@@ -88,6 +88,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d DAGSpec\) RunParams\(task TaskSpec, conf json.RawMessage\) \(json.RawMessage, error\)](<#DAGSpec.RunParams>)
   - [func \(d \*DAGSpec\) SecretReach\(kind, policy string\) SecretReach](<#DAGSpec.SecretReach>)
   - [func \(d \*DAGSpec\) TaskGroupRoots\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupRoots>)
+  - [func \(d \*DAGSpec\) TaskStreamJSON\(t TaskSpec\) \(\[\]byte, error\)](<#DAGSpec.TaskStreamJSON>)
   - [func \(d \*DAGSpec\) Validate\(\) error](<#DAGSpec.Validate>)
   - [func \(d \*DAGSpec\) ValidateSchedule\(\) error](<#DAGSpec.ValidateSchedule>)
 - [type DagCallbackScope](<#DagCallbackScope>)
@@ -211,6 +212,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskState](<#TaskState>)
   - [func \(s TaskState\) IsTerminal\(\) bool](<#TaskState.IsTerminal>)
 - [type TaskStateEntry](<#TaskStateEntry>)
+- [type TaskStream](<#TaskStream>)
 - [type TaskType](<#TaskType>)
 - [type TenancyMode](<#TenancyMode>)
   - [func ParseTenancyMode\(s string\) \(TenancyMode, error\)](<#ParseTenancyMode>)
@@ -654,7 +656,7 @@ CheckDockerfileWord refuses a value the Dockerfile format would split into new w
 The value is named in the error because a stray newline in YAML is invisible in the source.
 
 <a name="CheckEngineTasks"></a>
-## func [CheckEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L134>)
+## func [CheckEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L145>)
 
 ```go
 func CheckEngineTasks(enabled bool, d *DAGSpec) error
@@ -773,7 +775,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L425>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L429>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -1435,7 +1437,7 @@ type DAG struct {
 ```
 
 <a name="DAGSpec"></a>
-## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L181>)
+## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L185>)
 
 DAGSpec is the canonical serialized representation of a DAG consumed by the control plane. It mirrors docs/api/dag\-schema.json.
 
@@ -1517,6 +1519,10 @@ type DAGSpec struct {
     // edges were expanded into the tasks' DependsOn at compile time, so the
     // scheduler never reads it. Absent means the DAG has no groups.
     TaskGroups []TaskGroupSpec `json:"task_groups,omitempty"`
+    // Streams are the DAG's streams keyed by name (ADR 0126): what each
+    // extracts, transforms and loads, defined once for its plan, data and
+    // commit tasks. Experimental, see TaskTypeStream.
+    Streams map[string]StreamSpec `json:"streams,omitempty"`
     // DagCallbacks lists the DAG-level callbacks the DAG declares,
     // DagCallbackOnFailure and DagCallbackOnSuccess (ADR 0113). The callables
     // stay in the DAG module, DagModule, which the callback attempt imports.
@@ -1590,7 +1596,7 @@ func (d *DAGSpec) DeclaresCallback(kind string) bool
 DeclaresCallback reports whether the DAG declares the DAG\-level callback kind \(DagCallbackOnFailure or DagCallbackOnSuccess\).
 
 <a name="DAGSpec.HasEngineTasks"></a>
-### func \(\*DAGSpec\) [HasEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L128>)
+### func \(\*DAGSpec\) [HasEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L139>)
 
 ```go
 func (d *DAGSpec) HasEngineTasks() bool
@@ -1627,8 +1633,17 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
+<a name="DAGSpec.TaskStreamJSON"></a>
+### func \(\*DAGSpec\) [TaskStreamJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L162>)
+
+```go
+func (d *DAGSpec) TaskStreamJSON(t TaskSpec) ([]byte, error)
+```
+
+TaskStreamJSON is the stream spec the agent hands the engine for task t \(ADR 0126 item 3\): its stream's definition with the stream's name and the task's role, one JSON object. It is nil for a task that is not a stream task.
+
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L447>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L451>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -2002,7 +2017,7 @@ type DbtManifestInfo struct {
 ```
 
 <a name="DefaultArgs"></a>
-## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L206-L210>)
+## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L210-L214>)
 
 DefaultArgs holds retry and timeout defaults applied to every task in a DAG.
 
@@ -2207,7 +2222,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L377-L414>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L381-L418>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2699,7 +2714,7 @@ type PageCursor struct {
 ```
 
 <a name="ParamSpec"></a>
-## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L188-L194>)
+## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L192-L198>)
 
 ParamSpec is one author\-declared DAG\-run parameter: a default value and the JSON Schema its trigger\-time conf value is validated against. Both are carried as raw JSON so an arbitrary default and an arbitrary schema round\-trip verbatim. Schema is \{\} \(or absent\) when the author declared a bare default with no constraints, in which case any conf value for that key is accepted.
 
@@ -2825,7 +2840,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L364-L372>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L368-L376>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2928,7 +2943,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L350-L360>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L354-L364>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3065,7 +3080,7 @@ func (g SecretUseGate) Stamp(current *DAGSpec, next *DAGSpec) error
 Stamp admits next as a new version of a DAG whose current version is current \(nil for a new DAG\). Under permissive, a version that would receive the whole vault of a kind its current version does not is marked declared\-only for that kind instead of refused, so a deploy\-only principal can still push a DAG that uses no secrets. A version that declares a name its current version does not reach is refused with ErrSecretUseDenied.
 
 <a name="StagingConfig"></a>
-## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L203>)
+## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L203-L207>)
 
 StagingConfig is the opt\-in per\-DAG\-run shared staging volume \(ADR 0022\). Size is a Kubernetes quantity \(e.g. "5Gi"\); StorageClass empty uses the cluster default RWX class.
 
@@ -3099,7 +3114,7 @@ type StagingVolumeState struct {
 ```
 
 <a name="StreamFormat"></a>
-## type [StreamFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L62>)
+## type [StreamFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L64>)
 
 StreamFormat is the file format of a file sink. Empty means StreamFormatParquet.
 
@@ -3114,7 +3129,7 @@ const StreamFormatParquet StreamFormat = "parquet"
 ```
 
 <a name="StreamMode"></a>
-## type [StreamMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L34>)
+## type [StreamMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L36>)
 
 StreamMode is how a stream's rows land in the sink \(ADR 0127 item 11\).
 
@@ -3136,7 +3151,7 @@ const (
 ```
 
 <a name="StreamRole"></a>
-## type [StreamRole](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L18>)
+## type [StreamRole](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L20>)
 
 StreamRole is which part of a stream's commit protocol a task performs \(ADR 0127 item 1\).
 
@@ -3161,7 +3176,7 @@ const (
 ```
 
 <a name="StreamSchemaChange"></a>
-## type [StreamSchemaChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L48>)
+## type [StreamSchemaChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L50>)
 
 StreamSchemaChange is what a new plan does when the source schema changed \(ADR 0128 item 7\).
 
@@ -3183,7 +3198,7 @@ const (
 ```
 
 <a name="StreamSink"></a>
-## type [StreamSink](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L118-L122>)
+## type [StreamSink](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L129-L133>)
 
 StreamSink is where a stream writes: a path under a managed connection, in Format.
 
@@ -3196,7 +3211,7 @@ type StreamSink struct {
 ```
 
 <a name="StreamSource"></a>
-## type [StreamSource](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L105-L109>)
+## type [StreamSource](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L116-L120>)
 
 StreamSource is what a stream reads: a table or a query over a managed connection, exactly one of the two.
 
@@ -3209,16 +3224,12 @@ type StreamSource struct {
 ```
 
 <a name="StreamSpec"></a>
-## type [StreamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L75-L101>)
+## type [StreamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L80-L102>)
 
-StreamSpec is a stream task's dag.json \`stream\` property. The compiler writes it from the \`streams\` section of dexaflow.yaml; the agent hands it to the engine unchanged. It carries connection ids, never credentials.
+StreamSpec is one stream of a DAG, an entry of dag.json's \`streams\` keyed by the stream's name: what it reads, how it transforms and where it loads. The compiler writes it from the \`streams\` section of dexaflow.yaml. Each of the stream's tasks names it \(TaskStream\); the agent hands the engine the definition with the task's role \(DAGSpec.TaskStreamJSON\). It carries connection ids, never credentials.
 
 ```go
 type StreamSpec struct {
-    // Name is the stream's name, also the id of its task group.
-    Name string `json:"name"`
-    // Role is the part of the commit protocol this task performs.
-    Role StreamRole `json:"role"`
     // Source is what the stream reads.
     Source StreamSource `json:"source"`
     // Transform is the optional SQL applied between source and sink. The
@@ -3244,7 +3255,7 @@ type StreamSpec struct {
 ```
 
 <a name="StreamTransform"></a>
-## type [StreamTransform](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L112-L114>)
+## type [StreamTransform](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L123-L125>)
 
 StreamTransform is the SQL a stream applies to the rows it read.
 
@@ -3315,7 +3326,7 @@ type TaskConfig struct {
 ```
 
 <a name="TaskGroupSpec"></a>
-## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L216-L230>)
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L220-L234>)
 
 TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
 
@@ -3408,7 +3419,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L233-L347>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L237-L351>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3436,10 +3447,10 @@ type TaskSpec struct {
     // TimeBranch is what a time_branch task decides on (#2349); set only on
     // that type.
     TimeBranch *TimeBranchSpec `json:"time_branch,omitempty"`
-    // Stream is what a stream task extracts, transforms and loads, and which
-    // part of the commit protocol it performs (ADR 0126, ADR 0127); set only
-    // on that type.
-    Stream *StreamSpec `json:"stream,omitempty"`
+    // Stream names the stream of DAGSpec.Streams a stream task belongs to
+    // and its part of the commit protocol (ADR 0126, ADR 0127); set only on
+    // that type.
+    Stream *TaskStream `json:"stream,omitempty"`
     // TaskGroup is the GroupID of the innermost task group the task was
     // declared in (#2338), empty outside any group. Display only.
     TaskGroup string `json:"task_group,omitempty"`
@@ -3542,7 +3553,7 @@ AirflowClass is the Airflow operator or sensor a task stands for, as the module 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L431>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L435>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3551,7 +3562,7 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.IsEngineTask"></a>
-### func \(TaskSpec\) [IsEngineTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L125>)
+### func \(TaskSpec\) [IsEngineTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L136>)
 
 ```go
 func (t TaskSpec) IsEngineTask() bool
@@ -3569,7 +3580,7 @@ func (t TaskSpec) OperatorName() string
 OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L441>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L445>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -3647,6 +3658,21 @@ type TaskStateEntry struct {
     Value     []byte // JSON
     UpdatedAt time.Time
     ExpiresAt *time.Time
+}
+```
+
+<a name="TaskStream"></a>
+## type [TaskStream](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L106-L112>)
+
+TaskStream is a stream task's dag.json \`stream\` property: which stream of the DAG the task belongs to and its part of the commit protocol.
+
+```go
+type TaskStream struct {
+    // Name is the stream, a key of DAGSpec.Streams and the id of its task
+    // group.
+    Name string `json:"name"`
+    // Role is the part of the commit protocol this task performs.
+    Role StreamRole `json:"role"`
 }
 ```
 

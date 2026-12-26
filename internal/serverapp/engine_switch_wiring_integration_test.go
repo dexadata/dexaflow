@@ -48,10 +48,14 @@ func TestEngineSwitchWiringAgainstPostgres(t *testing.T) {
 		t.Fatalf("CreateUser: %v", cerr)
 	}
 	body, err := json.Marshal(domain.DAGSpec{SchemaVersion: "1.0", DagID: "engine_switch", DagVersion: "v1", Image: "img:v1",
-		Tasks: []domain.TaskSpec{{TaskID: "orders.data", Type: domain.TaskTypeStream, Connections: []string{"pg", "lake"},
-			Stream: &domain.StreamSpec{Name: "orders", Role: domain.StreamRoleData,
-				Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
-				Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}}}})
+		Streams: map[string]domain.StreamSpec{"orders": {
+			Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+			Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}},
+		Tasks: []domain.TaskSpec{
+			streamTask("orders.plan", domain.StreamRolePlan),
+			streamTask("orders.data", domain.StreamRoleData, "orders.plan"),
+			streamTask("orders.commit", domain.StreamRoleCommit, "orders.data"),
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,4 +107,10 @@ func TestEngineSwitchWiringAgainstPostgres(t *testing.T) {
 			}
 		})
 	}
+}
+
+// streamTask is a task of the stream "orders" declaring both its connections.
+func streamTask(id string, role domain.StreamRole, deps ...string) domain.TaskSpec {
+	return domain.TaskSpec{TaskID: id, Type: domain.TaskTypeStream, Connections: []string{"pg", "lake"},
+		DependsOn: deps, Stream: &domain.TaskStream{Name: "orders", Role: role}}
 }

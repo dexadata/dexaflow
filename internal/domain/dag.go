@@ -163,6 +163,10 @@ type DAGSpec struct {
 	// edges were expanded into the tasks' DependsOn at compile time, so the
 	// scheduler never reads it. Absent means the DAG has no groups.
 	TaskGroups []TaskGroupSpec `json:"task_groups,omitempty"`
+	// Streams are the DAG's streams keyed by name (ADR 0126): what each
+	// extracts, transforms and loads, defined once for its plan, data and
+	// commit tasks. Experimental, see TaskTypeStream.
+	Streams map[string]StreamSpec `json:"streams,omitempty"`
 	// DagCallbacks lists the DAG-level callbacks the DAG declares,
 	// DagCallbackOnFailure and DagCallbackOnSuccess (ADR 0113). The callables
 	// stay in the DAG module, DagModule, which the callback attempt imports.
@@ -253,10 +257,10 @@ type TaskSpec struct {
 	// TimeBranch is what a time_branch task decides on (#2349); set only on
 	// that type.
 	TimeBranch *TimeBranchSpec `json:"time_branch,omitempty"`
-	// Stream is what a stream task extracts, transforms and loads, and which
-	// part of the commit protocol it performs (ADR 0126, ADR 0127); set only
-	// on that type.
-	Stream *StreamSpec `json:"stream,omitempty"`
+	// Stream names the stream of DAGSpec.Streams a stream task belongs to
+	// and its part of the commit protocol (ADR 0126, ADR 0127); set only on
+	// that type.
+	Stream *TaskStream `json:"stream,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -470,8 +474,9 @@ func (d *DAGSpec) Validate() error {
 	if _, err := ScheduleLocation(d.ScheduleTZ); err != nil {
 		return fmt.Errorf("invalid schedule_timezone: %w", err)
 	}
-	// A stream task is checked before the schema so a refusal names the task
-	// and the field in the words of dexaflow.yaml, not a JSON pointer.
+	// Streams are checked before the schema so a refusal names the stream or
+	// the task and the field in the words of dexaflow.yaml, not a JSON
+	// pointer.
 	if err := d.validateStreams(); err != nil {
 		return err
 	}
