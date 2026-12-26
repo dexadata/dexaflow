@@ -134,6 +134,7 @@ this page.
 - [ADR 0122: the default DAG version label names the content only, and a revert makes the older version current again](/project/adrs/0122-content-only-default-label/) (Accepted)
 - [ADR 0123: a stopped task gets SIGTERM and a grace before its process group is killed, so an operator's on_kill runs](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/) (Accepted)
 - [ADR 0124: a task instance has a state store that survives its retries, so a resumable operator reattaches to its external job](/project/adrs/0124-task-state-store/) (Accepted)
+- [ADR 0131: dynamic task mapping, a task expanded at run time into one instance per item, under a cap](/project/adrs/0131-dynamic-task-mapping/) (Proposed)
 
 ## Template
 

@@ -50,6 +50,18 @@ _SUPPORTED_TRIGGER_RULES = {
 }
 
 
+# The compile switch of dynamic task mapping (ADR 0131): with it set to 1 the
+# parser compiles @task .expand() and .partial().expand(); without it every
+# form is refused as before. The server still refuses a mapped task at
+# validation until the scheduler runs them (Spec 0001).
+_TASK_MAPPING_ENV = "DEXAFLOW_EXPERIMENTAL_TASK_MAPPING"
+
+
+def _task_mapping_enabled() -> bool:
+    """Whether this compile may emit mapped tasks (ADR 0131)."""
+    return os.environ.get(_TASK_MAPPING_ENV) == "1"
+
+
 def _synchronous_deferrable(config: dict) -> bool:
     """compat.deferrable from dexaflow.yaml (#2444); refuse is the default."""
     compat = config.get("compat") or {}
@@ -65,7 +77,7 @@ def compile_dag(
     """Compile the DAG in ``source`` into a dag.json dictionary."""
     config = _load_config(config_path)
     _PROJECT_IMPORTS.clear()
-    dag = _load_dag(source, config.get("dag_id"))
+    dag = _load_dag(source, config.get("dag_id"), mapping=_task_mapping_enabled())
     _warn_unshipped_imports(source, config)
     _reject_unhonored_dag_args(dag)
     _reject_reserved_task_ids(dag)
@@ -251,14 +263,15 @@ def _load_config(path: str) -> dict[str, Any]:
         return json.loads(handle.read() or "{}") or {}
 
 
-def _load_dag(source: str, dag_id: str | None):
+def _load_dag(source: str, dag_id: str | None, *, mapping: bool = False):
     """Load the DAG(s) from ``source`` and select one. The default backend is the
     dependency-free structural shim (ADR 0024); set LEOFLOW_PARSER_BACKEND=airflow
-    to use the real Airflow DagBag (requires apache-airflow installed)."""
+    to use the real Airflow DagBag (requires apache-airflow installed).
+    ``mapping`` lets the shim build mapped tasks (ADR 0131)."""
     if os.environ.get("LEOFLOW_PARSER_BACKEND") == "airflow":
         dags, error = _load_dags_airflow(source)
     else:
-        dags, error = _load_dags_shim(source)
+        dags, error = _load_dags_shim(source, mapping=mapping)
 
     if isinstance(error, _Refusal):
         raise error.raise_as(source)
@@ -372,12 +385,14 @@ def _clean_project_path(value) -> str:
     return os.path.normpath(text).replace(os.sep, "/") if text else "."
 
 
-def _load_dags_shim(source: str):
+def _load_dags_shim(source: str, *, mapping: bool = False):
     """Exec the DAG file against the structural shim; return ({dag_id: DAG}, error).
     An unsupported operator surfaces as a clear import error (ADR 0024); the
-    error is a _Refusal that keeps the class of the refusal and the dag.py line."""
+    error is a _Refusal that keeps the class of the refusal and the dag.py line.
+    ``mapping`` turns the shim's dynamic task mapping on for this file only."""
     _ensure_shim_on_path()
     import airflow._core as core  # the shim
+    import airflow._mapping as shim_mapping
 
     core.reset()
     # Put the DAG's own directory on sys.path so sibling-module imports
@@ -392,7 +407,10 @@ def _load_dags_shim(source: str):
         _warn_stdlib_shadows(source_dir)
     before = set(sys.modules)
     try:
-        runpy.run_path(source, run_name="__leoflow_dag__")
+        with shim_mapping.enabled_for(mapping):
+            runpy.run_path(source, run_name="__leoflow_dag__")
+    except shim_mapping.MappingError as exc:
+        return {}, _Refusal(CompileError, str(exc), exc, source)
     except ModuleNotFoundError as exc:
         if _is_removed_core_operator_module(exc.name):
             return {}, _Refusal(UnsupportedOperatorError,
@@ -747,7 +765,8 @@ _MAX_LITERAL_ARG_BYTES = 100 * 1024
 
 def _check_literal_payload_size(task_id: str, kind: str, payload: dict[str, Any]) -> None:
     """Reject a literal-arg payload too large to ride in one env var at dispatch
-    (#149). ``kind`` is "call_args" or "operator_args"; the error names the task,
+    (#149). ``kind`` is "call_args", "operator_args" or "mapping" (a mapped
+    literal is sliced into call_args per instance, ADR 0131); the error names the task,
     the size, and the fix (small constants only; large data via a Connection or
     external storage fetched inside the task)."""
     size = len(json.dumps(payload).encode("utf-8"))
@@ -1757,6 +1776,12 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         entry["entrypoint"] = _python_entrypoint(task, source)
         xcom_input, call_args = _bind_call_arguments(task)
         _capture_templates_dict(task, call_args)
+        mapping = getattr(task, "__dexaflow_mapping__", None)
+        if mapping:
+            # ADR 0131: the mapped arguments in call order; the partial ones
+            # stay in xcom_input and call_args.
+            entry["mapping"] = {"expand": [dict(e) for e in mapping]}
+            _check_literal_payload_size(task.task_id, "mapping", entry["mapping"])
         if xcom_input:
             entry["xcom_input"] = xcom_input
         if call_args:

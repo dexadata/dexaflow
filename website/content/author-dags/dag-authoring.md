@@ -691,6 +691,10 @@ as a `NameError`, is not a refusal and keeps its own class and traceback.
 - **Dynamic task mapping** (`.expand` / `.partial`): refused. Static fan-in
   (collecting a list of task calls into a downstream task) works; dynamic
   fan-out, expanding one task into N instances at run time, does not.
+  Support is designed in
+  [ADR 0131](/project/adrs/0131-dynamic-task-mapping/) and
+  [Spec 0001](/project/specs/0001-dynamic-task-mapping/); it is
+  experimental work in progress, and no release runs a mapped task yet.
 - **Setup and teardown tasks** (`as_setup()`, `as_teardown()`, `@setup`,
   `@teardown`): refused at compile; express the cleanup as a downstream task
   with `trigger_rule="all_done"`. Not planned beyond the refusal.

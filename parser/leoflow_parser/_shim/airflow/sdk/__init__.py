@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import functools
 
+from airflow import _mapping
 from airflow._core import (
     DAG,
-    MAPPING_REFUSAL,
     BaseOperator,
     Label,
     Param,
@@ -183,12 +183,19 @@ def _task_factory(func, op_class, dec_kwargs, *, mappable):
     maker.kwargs = dict(dec_kwargs)
     maker.override = override
     if mappable:
-        def _no_dynamic_mapping(*_a, **_k):
-            raise NotImplementedError(MAPPING_REFUSAL)
+        # Dynamic task mapping (ADR 0131): refused unless the compile turned it
+        # on, at the line of dag.py that used it (_mapping).
+        def _build_mapped(fixed, args, mapped):
+            op = _mapping.build(func, op_class, dec_kwargs, fixed, args, mapped)
+            for value in fixed.values():
+                for xarg in _iter_xcomargs(value):
+                    op.upstream_task_ids.add(xarg.operator.task_id)
+            return XComArg(op)
 
-        maker.expand = _no_dynamic_mapping
-        maker.expand_kwargs = _no_dynamic_mapping
-        maker.partial = _no_dynamic_mapping
+        task_id = dec_kwargs.get("task_id") or func.__name__
+        maker.expand = lambda *args, **mapped: _build_mapped({}, args, mapped)
+        maker.partial = lambda *args, **fixed: _mapping.partial(_build_mapped, task_id, args, fixed)
+        maker.expand_kwargs = _mapping.refuse
     return maker
 
 
