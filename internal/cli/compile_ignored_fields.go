@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -66,8 +65,7 @@ func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.Leofl
 		verb, pronoun = "is", "it"
 	}
 	name := filepath.Base(s.configFile)
-	//nolint:errcheck // advisory output; a write failure must not fail the build
-	fmt.Fprintf(w, "warning: the project builds from its own Dockerfile (%s), so %s in %s %s ignored: "+
+	termf(w, "warning: the project builds from its own Dockerfile (%s), so %s in %s %s ignored: "+
 		"only the generated Dockerfile applies %s. Install %s in your Dockerfile, or remove the Dockerfile to build from "+
 		"%s (a project Dockerfile is the escape hatch of ADR 0003)\n",
 		s.dockerfile, strings.Join(fields, ", "), name, verb, pronoun, pronoun, name)
@@ -82,11 +80,9 @@ func warnIgnoredBuildFields(w io.Writer, configFile string, cfg *domain.LeoflowC
 		return
 	}
 	if c := strings.TrimSpace(cfg.Build.Context); c != "" && filepath.Clean(c) != "." {
-		//nolint:errcheck // advisory output; a write failure must not fail the compile
-		fmt.Fprintf(w, "warning: build.context is ignored: the build always uses the directory holding %s, not %q (#1062)\n", configFile, cfg.Build.Context)
+		termf(w, "warning: build.context is ignored: the build always uses the directory holding %s, not %q (#1062)\n", configFile, cfg.Build.Context)
 	}
 	if len(cfg.Build.Labels) > 0 {
-		//nolint:errcheck // advisory output; a write failure must not fail the compile
-		fmt.Fprintln(w, "warning: build.labels is ignored: no label is set on the image, whichever builder runs")
+		termln(w, "warning: build.labels is ignored: no label is set on the image, whichever builder runs")
 	}
 }

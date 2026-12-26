@@ -93,11 +93,9 @@ func runRegistryLogin(cmd *cobra.Command, host string, f registryLoginFlags) err
 		return err
 	}
 	out := cmd.OutOrStdout()
-	//nolint:errcheck // command output
-	fmt.Fprintf(out, "signed in to %s as %s%s; the credential is stored for %s\n", host, user, via, where)
+	termf(out, "signed in to %s as %s%s; the credential is stored for %s\n", host, user, via, where)
 	if via != "" {
-		//nolint:errcheck // command output
-		fmt.Fprintln(out, "  a push needs the write:packages scope on that token; if the registry refuses one: gh auth refresh -h github.com -s write:packages")
+		termln(out, "  a push needs the write:packages scope on that token; if the registry refuses one: gh auth refresh -h github.com -s write:packages")
 	}
 	return nil
 }

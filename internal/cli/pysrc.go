@@ -140,7 +140,7 @@ func ensurePysrc(cmd *cobra.Command) {
 	if err != nil {
 		return
 	}
-	logf := func(format string, args ...any) { devPrintf(cmd.OutOrStdout(), format+"\n", args...) }
+	logf := func(format string, args ...any) { termf(cmd.OutOrStdout(), format+"\n", args...) }
 	if err := ensurePysrcIn(dir, logf); err != nil {
 		logf("⚠ could not refresh bundled parser sources: %v (using what is on disk)", err)
 	}

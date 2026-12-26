@@ -135,11 +135,9 @@ func pinPushImage(cmd *cobra.Command, data []byte, spec *domain.DAGSpec, img pus
 			return nil, nil, fmt.Errorf("--image %q could not be pinned by digest: %w\n  %s", image, rerr, pinFix)
 		case rerr != nil:
 			unpinned = rerr
-			//nolint:errcheck // advisory
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not pin image %q by digest, so it is registered as a tag: %v\n", image, rerr)
+			termf(cmd.ErrOrStderr(), "warning: could not pin image %q by digest, so it is registered as a tag: %v\n", image, rerr)
 		default:
-			//nolint:errcheck // informational
-			fmt.Fprintf(cmd.OutOrStdout(), "image: %s (pinned from %s)\n", pinned.Ref, image)
+			termf(cmd.OutOrStdout(), "image: %s (pinned from %s)\n", pinned.Ref, image)
 			image = pinned.Ref
 		}
 	}
@@ -182,8 +180,7 @@ func pushRegistry(ctx context.Context, w io.Writer, dir string) build.Registry {
 	}
 	cfg, err := loadProjectConfigLenient(dir)
 	if err != nil {
-		//nolint:errcheck // advisory
-		fmt.Fprintf(w, "warning: reading registry.auth_method: %v; the registry is read with the default credentials\n", err)
+		termf(w, "warning: reading registry.auth_method: %v; the registry is read with the default credentials\n", err)
 		return registryFor(ctx, nil)
 	}
 	warnAuthMethod(w, cfg)

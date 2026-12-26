@@ -116,14 +116,14 @@ func seedDeclaredConnections(ctx context.Context, cmd *cobra.Command, ws *Worksp
 	for _, conn := range seed {
 		resp, cerr := c.CreateConnectionWithResponse(ctx, connectionBody(conn))
 		if cerr != nil || resp.StatusCode() >= 300 {
-			devPrintf(cmd.OutOrStdout(), "  (warning) could not seed connection %q from the environment; define it with `dexaflow connections set %s`\n", conn.ConnID, conn.ConnID)
+			termf(cmd.OutOrStdout(), "  (warning) could not seed connection %q from the environment; define it with `dexaflow connections set %s`\n", conn.ConnID, conn.ConnID)
 			continue
 		}
-		devPrintf(cmd.OutOrStdout(), "▸ seeded connection %q from AIRFLOW_CONN_%s (value not shown; `dexaflow connections set` overrides it)\n",
+		termf(cmd.OutOrStdout(), "▸ seeded connection %q from AIRFLOW_CONN_%s (value not shown; `dexaflow connections set` overrides it)\n",
 			conn.ConnID, strings.ToUpper(conn.ConnID))
 	}
 	for _, s := range skipped {
-		devPrintf(cmd.OutOrStdout(), "  (warning) not seeding %s\n", s)
+		termf(cmd.OutOrStdout(), "  (warning) not seeding %s\n", s)
 	}
 }
 
