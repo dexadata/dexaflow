@@ -14,6 +14,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/cli/httpclient"
 	"github.com/dexadata/dexaflow/internal/connuri"
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/streams"
 )
 
 // connectionsToSeed decides which of a DAG's declared connections Lite may take
@@ -128,7 +129,8 @@ func seedDeclaredConnections(ctx context.Context, cmd *cobra.Command, ws *Worksp
 }
 
 // declaredConnectionNames collects every connection id the workspace declares,
-// at the DAG level and per task, sorted so the seeding output is stable.
+// at the DAG level, per task and per stream (source and sink), sorted so the
+// seeding output is stable.
 func declaredConnectionNames(ws *WorkspaceSpec) []string {
 	declared := map[string]bool{}
 	for _, p := range ws.Projects {
@@ -140,6 +142,15 @@ func declaredConnectionNames(ws *WorkspaceSpec) []string {
 		}
 		for _, t := range p.Config.Tasks {
 			for _, id := range t.Connections {
+				declared[id] = true
+			}
+		}
+		// A stream declares its source and sink connections itself.
+		for _, s := range p.Config.Streams {
+			if s == nil {
+				continue
+			}
+			for _, id := range streams.Connections(s) {
 				declared[id] = true
 			}
 		}

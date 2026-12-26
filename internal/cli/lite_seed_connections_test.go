@@ -103,3 +103,25 @@ func TestConnectionsToSeed(t *testing.T) {
 }
 
 var _ = domain.Connection{}
+
+// A stream's source and sink connections are declared by the stream itself
+// (the compiler adds them to dag.json), so Lite seeds them from the
+// environment like the ones under connections:.
+func TestDeclaredConnectionNamesIncludesStreams(t *testing.T) {
+	t.Parallel()
+	ws := &WorkspaceSpec{Projects: []Project{
+		{Config: &domain.LeoflowConfig{
+			Connections: []string{"api"},
+			Streams: map[string]*domain.StreamConfig{
+				"orders":    {Source: domain.StreamSourceConfig{Connection: "warehouse_pg"}, Sink: domain.StreamSinkConfig{Connection: "lake"}},
+				"customers": {Source: domain.StreamSourceConfig{Connection: "warehouse_pg"}, Sink: domain.StreamSinkConfig{Connection: "lake"}},
+				"broken":    nil,
+			},
+		}},
+		{Config: nil},
+	}}
+	got := strings.Join(declaredConnectionNames(ws), " ")
+	if got != "api lake warehouse_pg" {
+		t.Fatalf("declared %q, want %q", got, "api lake warehouse_pg")
+	}
+}
