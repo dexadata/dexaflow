@@ -54,8 +54,8 @@ pub struct PlannedGeneration<P> {
     /// past the previous bound publishes nothing and keeps the cursor, so
     /// its data and commit tasks have no work.
     pub publish: bool,
-    /// Whether this plan found Dexaflow's copy different from the sink and
-    /// rewrote it.
+    /// Whether this plan found Dexaflow's copy different from the sink (or
+    /// unreadable) and rewrote it.
     pub repaired_copy: bool,
     /// The source's plan.
     pub plan: P,
@@ -97,8 +97,8 @@ impl<P> PlannedGeneration<P> {
 /// # Errors
 ///
 /// [`Error::Invalid`] for an incremental stream in replace mode, or on a
-/// sink that is at least once for the mode; the error of the sink, of the
-/// copy, or of `plan_with`.
+/// sink that is at least once for the mode; the error of the sink or of
+/// `plan_with`. A copy that fails is never an error.
 pub async fn run_plan_task<S, C, P, F, Fut>(
     sink: &S,
     copy: &C,
@@ -123,11 +123,12 @@ where
         ));
     }
     let head = sink.read_cursor().await?;
-    let copied = copy.read(&task.stream).await?;
-    let repaired_copy = copied != head;
-    if repaired_copy {
-        copy.write(&task.stream, head.as_ref()).await?;
-    }
+    // The copy is a cache: one that cannot be read is repaired like one that
+    // differs, and one that cannot be written never stops the stream.
+    let repaired_copy = match copy.read(&task.stream).await {
+        Ok(copied) if copied == head => false,
+        _ => copy.write(&task.stream, head.as_ref()).await.is_ok(),
+    };
     let from = if task.incremental {
         head.as_ref().and_then(|h| h.cursor.clone())
     } else {

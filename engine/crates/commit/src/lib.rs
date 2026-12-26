@@ -185,11 +185,29 @@ where
     Ok(report)
 }
 
+/// How many times the copy is written when the sink's head keeps moving
+/// under it.
+const COPY_ROUNDS: usize = 3;
+
+/// Copies the sink's head, then reads the head again and copies it once
+/// more if a later generation published meanwhile, so a late retry leaves
+/// the newest head rather than its own. A copy that still lags is repaired
+/// by the next plan.
 async fn copy_head<S: Sink, C: CursorCopy>(sink: &S, copy: &C, stream: &StreamRef) -> bool {
-    match sink.read_cursor().await {
-        Ok(head) => copy.write(stream, head.as_ref()).await.is_ok(),
-        Err(_) => false,
+    let Ok(mut head) = sink.read_cursor().await else {
+        return false;
+    };
+    for _ in 0..COPY_ROUNDS {
+        if copy.write(stream, head.as_ref()).await.is_err() {
+            return false;
+        }
+        match sink.read_cursor().await {
+            Ok(now) if now == head => return true,
+            Ok(now) => head = now,
+            Err(_) => return false,
+        }
     }
+    false
 }
 
 async fn commit_and_clean<S, L>(

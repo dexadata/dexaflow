@@ -18,13 +18,21 @@
 //!   the lag is read late rather than never. Reread rows repeat in append
 //!   mode.
 //! - An integer cursor's new bound is its highest value, read after every
-//!   transaction then writing to the relation (or one of its partitions)
-//!   has ended. The plan waits up to the safety lag for them and fails with
+//!   transaction then writing to the table (or one of its partitions or
+//!   inheritance children) has ended. The plan waits up to the safety lag
+//!   for them (not at all for a zero lag) and fails with
 //!   [`Error::OpenTransactions`] past it; it never moves the bound over a
-//!   value it may not see. This assumes values are handed out in increasing
-//!   order at insert time, as an identity column or a sequence with a cache
-//!   of 1 (the default) does. A value taken by `nextval()` long before its
-//!   insert, or from a sequence cache larger than 1, can still be skipped.
+//!   value it may not see. An integer cursor is refused on a view, a
+//!   materialized view or a foreign table, and on a standby, where those
+//!   writers cannot be seen.
+//!
+//!   The rule holds only when the insert itself takes the value, in
+//!   increasing order: an identity column, or a column defaulting to
+//!   `nextval()` of a sequence with a cache of 1 (the default). A value
+//!   taken by an earlier statement, as most ORMs do (`nextval()` first, then
+//!   the insert), or from a block of values (a sequence cache above 1, an
+//!   ORM's pooled allocation) can commit below a bound already stored and
+//!   is skipped. Tables written that way need a time cursor.
 //! - A new bound at or below the stored one plans nothing: the stored
 //!   cursor never moves backward.
 //! - Updates are seen only when they move the cursor, and deletes are never

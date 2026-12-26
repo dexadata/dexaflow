@@ -107,6 +107,10 @@ pub trait SourcePlan: Serialize + for<'de> Deserialize<'de> + Send + Sync {
     /// The cursor an incremental stream stores when this plan's generation
     /// publishes: the upper bound of its window (ADR 0128 item 3). `None`
     /// for a full refresh, or when nothing is past the previous bound.
+    ///
+    /// A bound is always above the cursor the plan was made from: the
+    /// engine compares cursors only for equality, so a source that returned
+    /// a lower one would move the stored cursor backward (ADR 0127 item 13).
     fn bound(&self) -> Option<Cursor> {
         None
     }

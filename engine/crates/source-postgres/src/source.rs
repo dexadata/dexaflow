@@ -846,6 +846,7 @@ async fn cursor_values(
     let t = table.sql();
     match *ty {
         Type::INT2 | Type::INT4 | Type::INT8 => {
+            check_writers_visible(client, table).await?;
             let row = client
                 .query_one(&format!("SELECT max({col})::int8 FROM {t}"), &[])
                 .await?;
@@ -907,15 +908,47 @@ const WRITER_POLL: Duration = Duration::from_millis(50);
 
 /// The transactions that hold a write lock on the relation or one of its
 /// partitions, other than this session's.
-const OPEN_WRITERS: &str = "SELECT DISTINCT l.virtualtransaction FROM pg_locks l \
+const OPEN_WRITERS: &str = "WITH RECURSIVE rel(oid) AS ( \
+       SELECT to_regclass($1::text)::oid \
+       UNION SELECT i.inhrelid FROM pg_inherits i JOIN rel ON i.inhparent = rel.oid) \
+     SELECT DISTINCT l.virtualtransaction FROM pg_locks l \
      WHERE l.locktype = 'relation' AND l.pid IS DISTINCT FROM pg_backend_pid() \
+     AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
      AND l.mode IN ('RowExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock') \
-     AND (l.relation = to_regclass($1::text) \
-          OR l.relation IN (SELECT relid FROM pg_partition_tree(to_regclass($1::text))))";
+     AND l.relation IN (SELECT oid FROM rel)";
 
-/// Waits, for at most `lag_micros`, until every transaction that was
-/// writing to the relation when the highest cursor value was read has
-/// ended.
+/// Refuses an integer cursor where the writers cannot be seen: on a view, a
+/// materialized view or a foreign table, whose writers lock other relations
+/// or another server, and on a standby, whose `pg_locks` does not show the
+/// primary's writers.
+async fn check_writers_visible(client: &Client, table: &TableRef) -> Result<()> {
+    let row = client
+        .query_one(
+            "SELECT c.relkind::text, pg_is_in_recovery() FROM pg_class c \
+             WHERE c.oid = to_regclass($1::text)",
+            &[&table.sql()],
+        )
+        .await?;
+    let relkind: String = row.try_get(0)?;
+    let standby: bool = row.try_get(1)?;
+    if !matches!(relkind.as_str(), "r" | "p") {
+        return Err(Error::InvalidRequest(format!(
+            "{table} is not a table, so the plan cannot see its writers; an integer cursor \
+             needs a table (read the base table, or use a time cursor)"
+        )));
+    }
+    if standby {
+        return Err(Error::InvalidRequest(format!(
+            "the connection reaches a standby, which cannot see the primary's writers of {table}; \
+             an integer cursor needs the primary (or use a time cursor)"
+        )));
+    }
+    Ok(())
+}
+
+/// Waits, for at most `lag_micros` (not at all for a zero lag), until every
+/// transaction that was writing to the relation or one of its partitions or
+/// inheritance children when the highest cursor value was read has ended.
 ///
 /// An integer cursor has no clock to hold back by the safety lag. A value is
 /// taken when a writer inserts and becomes visible when that writer commits,
@@ -929,13 +962,12 @@ const OPEN_WRITERS: &str = "SELECT DISTINCT l.virtualtransaction FROM pg_locks l
 /// of other relations are never waited for.
 ///
 /// This holds for values handed out in increasing order at insert time, as
-/// a sequence with a cache of 1 (the default) or an identity column does; a
-/// value taken by `nextval()` long before its insert, or from a sequence
-/// cache, is not covered; the crate documentation says so.
+/// a sequence with a cache of 1 (the default) or an identity column does
+/// when the insert itself takes the value. A value taken by an earlier
+/// statement (`nextval()` before the insert, as most ORMs do) or from a
+/// cache of values (a sequence cache, an ORM's pooled allocation) is not
+/// covered; the crate documentation says so.
 async fn wait_for_writers(client: &Client, table: &TableRef, lag_micros: i64) -> Result<()> {
-    if lag_micros <= 0 {
-        return Ok(());
-    }
     let relation = table.sql();
     let writers: Vec<String> = client
         .query(OPEN_WRITERS, &[&relation])
@@ -949,7 +981,7 @@ async fn wait_for_writers(client: &Client, table: &TableRef, lag_micros: i64) ->
     let still_open = format!(
         "SELECT count(*)::int8 FROM ({OPEN_WRITERS}) w WHERE w.virtualtransaction = ANY($2)"
     );
-    let lag = Duration::from_micros(u64::try_from(lag_micros).unwrap_or(u64::MAX));
+    let lag = Duration::from_micros(u64::try_from(lag_micros).unwrap_or(0));
     let started = std::time::Instant::now();
     loop {
         let open: i64 = client

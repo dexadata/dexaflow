@@ -8,6 +8,7 @@
 use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dexaflow_engine_core::{Error, SinkHead, StreamRef};
 
@@ -110,13 +111,21 @@ impl CursorCopy for FileCursorCopy {
     }
 }
 
+/// Numbers the temporary files of one process, so two tasks of one process
+/// never share one.
+static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
+
 fn write_atomically(path: &Path, head: Option<&SinkHead>) -> std::io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| std::io::Error::other("a copy path has a parent"))?;
     std::fs::create_dir_all(dir)?;
     let bytes = serde_json::to_vec(&head).map_err(std::io::Error::other)?;
-    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let tmp = path.with_extension(format!(
+        "json.{}.{}.tmp",
+        std::process::id(),
+        NEXT_TMP.fetch_add(1, Ordering::Relaxed)
+    ));
     {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(&bytes)?;
