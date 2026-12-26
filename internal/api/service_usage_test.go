@@ -192,7 +192,7 @@ func TestServiceUsageNeedsTheServiceToken(t *testing.T) {
 // TestServiceUsageServesOutcomeMetrics covers ADR 0126: an attempt whose
 // process reported its work carries the fields it measured, zero included,
 // and leaves out the ones it did not; an attempt that reported nothing, every
-// Python and Bash task, has none of the keys, as before.
+// task run by an agent before this release, has none of the keys, as before.
 func TestServiceUsageServesOutcomeMetrics(t *testing.T) {
 	// Arrange
 	rows, zero, cpu, peak := int64(1200), int64(0), 3.5, int64(1<<28)

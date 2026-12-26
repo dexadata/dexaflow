@@ -122,7 +122,9 @@ func TestRunnerReportsOutcomeMetricsOnAFailure(t *testing.T) {
 	}
 }
 
-// Python and Bash tasks write no file: their reports carry nothing new.
+// Python and Bash tasks write no file: with a runner that measures nothing
+// (the exec runner measures, see process_usage_test.go) their reports carry
+// no metrics.
 func TestRunnerWithoutAMetricsFileReportsNone(t *testing.T) {
 	for _, spec := range []*agentv1.TaskSpec{
 		{Operator: "python", Entrypoint: "dag:t"},

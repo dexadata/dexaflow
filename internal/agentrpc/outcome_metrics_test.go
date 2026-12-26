@@ -112,7 +112,7 @@ func TestReportStateRecordsOutcomeMetricsOnAReschedule(t *testing.T) {
 }
 
 // A report from an agent that sends none (every agent before this field,
-// and every Python and Bash task) writes nothing new.
+// or one whose process measured nothing) writes nothing new.
 func TestReportStateWithoutMetricsRecordsNone(t *testing.T) {
 	store := &metricsStore{}
 	sendReport(t, store, &agentv1.ReportStateRequest{State: agentv1.TaskState_TASK_STATE_SUCCESS})

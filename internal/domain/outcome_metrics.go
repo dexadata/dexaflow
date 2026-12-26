@@ -9,8 +9,9 @@ import (
 // TaskOutcomeMetrics is what a task's process measured about its own work in
 // one attempt (ADR 0126): rows and bytes read and written, CPU seconds and
 // peak resident memory. A nil field was not measured, which is not the same
-// as zero: an empty load read and wrote zero rows. Python and Bash tasks
-// report none.
+// as zero: an empty load read and wrote zero rows. The agent measures CPU
+// seconds and peak memory for every task; rows and bytes come from a process
+// that reports them, such as the engine.
 type TaskOutcomeMetrics struct {
 	RowsRead        *int64
 	RowsWritten     *int64

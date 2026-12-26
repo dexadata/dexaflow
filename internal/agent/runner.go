@@ -374,9 +374,13 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	emitTaskBoot(r.Sink, argv, env)
 	// The task state store (ADR 0124): the bridge lives for the attempt.
 	stateBridge := startTaskStateBridge(runCtx, r.Client)
-	exitCode, runErr := cmd.Run(timeoutCtx, argv, append(env, stateBridge.env()...), stdout, stderr)
+	// The CPU time and peak memory of the process, measured by the agent
+	// for every task kind (ADR 0126): they do not depend on what the process
+	// chose to report.
+	var usage *processUsage
+	exitCode, runErr := cmd.Run(withUsageSink(timeoutCtx, &usage), argv, append(env, stateBridge.env()...), stdout, stderr)
 	stateBridge.close()
-	r.metrics = r.loadOutcomeMetrics()
+	r.metrics = withMeasuredUsage(r.loadOutcomeMetrics(), usage)
 	stdout.flush()
 	stderr.flush()
 	exitCode, bashOut := r.afterBash(timeoutCtx, exitCode, runErr, stdout, stderr)

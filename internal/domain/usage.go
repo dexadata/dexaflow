@@ -40,7 +40,8 @@ type UsageEvent struct {
 	LastFailureKind    string
 	RecordedAt         time.Time
 	// Metrics is what the attempt's process reported about its work (ADR
-	// 0126); nil when it reported nothing, as Python and Bash tasks do.
+	// 0126); nil when nothing was measured, as for an attempt an older agent
+	// ran or one that never started.
 	Metrics *TaskOutcomeMetrics
 }
 
