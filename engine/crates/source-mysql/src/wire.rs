@@ -78,6 +78,10 @@ pub struct Config {
     pub read_timeout: Duration,
     /// TLS: required and verified unless disabled ([`crate::tls`]).
     pub tls: Tls,
+    /// Largest payload the client accepts, so a broken or hostile server
+    /// cannot make it allocate without bound: 1 GiB, MySQL's own ceiling
+    /// for `max_allowed_packet`, by default.
+    pub max_payload: usize,
 }
 
 impl std::fmt::Debug for Config {
@@ -107,6 +111,7 @@ impl Config {
             connect_timeout: Duration::from_secs(10),
             read_timeout: Duration::from_mins(30),
             tls: Tls::verify_identity(),
+            max_payload: 1 << 30,
         }
     }
 
@@ -250,6 +255,7 @@ enum At {
 pub struct Conn {
     stream: Transport,
     read_timeout: Duration,
+    max_payload: usize,
     buf: Vec<u8>,
     start: usize,
     end: usize,
@@ -333,6 +339,7 @@ impl Conn {
         let mut conn = Self {
             stream: Transport::Plain(stream),
             read_timeout: config.read_timeout,
+            max_payload: config.max_payload,
             buf: vec![0; READ_BUFFER],
             start: 0,
             end: 0,
@@ -615,6 +622,12 @@ impl Conn {
         joined.clear();
         let mut len = len;
         loop {
+            if joined.len() + len > self.max_payload {
+                return Err(protocol(format!(
+                    "the server sent a payload larger than {} bytes",
+                    self.max_payload
+                )));
+            }
             self.fill(4 + len).await?;
             let s = self.start + 4;
             joined.extend_from_slice(&self.buf[s..s + len]);
@@ -811,10 +824,14 @@ pub(crate) fn lenenc(p: &[u8], at: &mut usize) -> Result<Option<u64>> {
     Ok(Some(v))
 }
 
+/// The column count that starts a result set. A prepared statement's
+/// count is two bytes, and no server sends more columns than that in a
+/// result: a larger count is refused before anything is allocated for it.
 fn column_count(p: &[u8]) -> Result<usize> {
     let mut at = 0;
     lenenc(p, &mut at)?
-        .and_then(|v| usize::try_from(v).ok())
+        .and_then(|v| u16::try_from(v).ok())
+        .map(usize::from)
         .ok_or_else(|| protocol("bad column count"))
 }
 
@@ -945,6 +962,8 @@ mod tests {
         assert!(!is_terminator(&[0x00, 0xFE]));
         assert!(!is_terminator(&[]));
         assert_eq!(column_count(&[3]).unwrap(), 3);
+        assert_eq!(column_count(&[0xFC, 0xFF, 0xFF]).unwrap(), 65_535);
+        assert!(column_count(&[0xFD, 0, 0, 1]).is_err());
         assert!(column_count(&[0xFB]).is_err());
     }
 
@@ -1517,6 +1536,109 @@ mod tests {
             Conn::connect(&by_address).await,
             Err(Error::Io(_))
         ));
+    }
+
+    /// A small, seeded generator, so a failure names its case.
+    struct Bytes(u64);
+
+    impl Bytes {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            usize::try_from(self.next() % u64::try_from(n).unwrap()).unwrap()
+        }
+
+        fn take(&mut self, max: usize) -> Vec<u8> {
+            let n = self.below(max + 1);
+            (0..n).map(|_| self.next().to_le_bytes()[0]).collect()
+        }
+
+        /// Random bytes, often starting with a byte the parsers branch on.
+        fn packet(&mut self, max: usize) -> Vec<u8> {
+            let mut p = self.take(max);
+            if let Some(first) = p.first_mut()
+                && self.below(2) == 0
+            {
+                *first = [0x00, 0x01, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF][self.below(7)];
+            }
+            p
+        }
+    }
+
+    #[test]
+    fn parsers_take_arbitrary_bytes_without_panicking() {
+        let mut g = Bytes(0x9E37_79B9_7F4A_7C15);
+        for _ in 0..20_000 {
+            let p = g.packet(40);
+            let _ = lenenc(&p, &mut 0);
+            let _ = column_count(&p);
+            let _ = text_row(&p, g.below(6));
+            let _ = server_error(&p);
+            let _ = is_terminator(&p);
+            let _ = HandshakePacket::deserialize((), &mut ParseBuf(&p));
+            let _ = Column::deserialize((), &mut ParseBuf(&p));
+            let _ = AuthSwitchRequest::deserialize((), &mut ParseBuf(&p));
+        }
+    }
+
+    #[tokio::test]
+    async fn arbitrary_server_replies_fail_cleanly() {
+        let mut g = Bytes(0xD1B5_4A32_D192_ED03);
+        for case in 0..300 {
+            // Either the greeting is noise, or a good login is followed by
+            // noise in reply to a query, a prepare or an execute.
+            let noise: Vec<Vec<u8>> = (0..=g.below(4)).map(|_| g.packet(64)).collect();
+            let early = g.below(3) == 0;
+            let steps = if early {
+                noise.into_iter().map(Step::Send).collect()
+            } else {
+                let mut s = login(CapabilityFlags::all());
+                s.push(Step::Recv);
+                s.extend(noise.into_iter().map(Step::Send));
+                s
+            };
+            let (mut config, _server) = scripted(steps).await;
+            config.read_timeout = Duration::from_millis(300);
+            let Ok(mut c) = Conn::connect(&config).await else {
+                continue;
+            };
+            let r = match case % 3 {
+                0 => c.query("SELECT 1").await.map(|_| ()),
+                1 => c.prepare("SELECT 1").await.map(|_| ()),
+                _ => c.execute(1).await.map(|_| ()),
+            };
+            if r.is_ok() {
+                // Whatever the noise let through, reading on ends.
+                while let Ok(Some(_)) = c.next_row().await {}
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn payloads_past_the_limit_are_refused_before_they_are_held() {
+        let mut def = Vec::new();
+        Column::new(ColumnType::MYSQL_TYPE_VAR_STRING)
+            .with_name(b"v")
+            .serialize(&mut def);
+        let mut row = vec![0xFE];
+        row.extend_from_slice(&u64::try_from(3 * MAX_PAYLOAD).unwrap().to_le_bytes());
+        row.resize(3 * MAX_PAYLOAD + 9, b'x');
+        let (mut config, _server) =
+            scripted(session(vec![vec![vec![1], def, row, DONE.to_vec()]])).await;
+        config.max_payload = 2 * MAX_PAYLOAD;
+        let mut c = Conn::connect(&config).await.unwrap();
+        let e = c.query("SELECT v").await.unwrap_err();
+        assert!(e.to_string().contains("larger than"), "{e}");
+        assert!(
+            c.joined.capacity() <= 2 * MAX_PAYLOAD + 1,
+            "{}",
+            c.joined.capacity()
+        );
     }
 
     #[test]

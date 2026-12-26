@@ -964,4 +964,66 @@ mod tests {
             "{shown}"
         );
     }
+
+    #[test]
+    fn arbitrary_rows_fail_cleanly() {
+        let all = [
+            Decoder::Int8,
+            Decoder::UInt8,
+            Decoder::Int16,
+            Decoder::UInt16,
+            Decoder::Int32,
+            Decoder::UInt32,
+            Decoder::Int64,
+            Decoder::UInt64,
+            Decoder::Float32,
+            Decoder::Float64,
+            Decoder::Decimal128 {
+                precision: 10,
+                scale: 2,
+            },
+            Decoder::Decimal256 {
+                precision: 65,
+                scale: 30,
+            },
+            Decoder::Bit,
+            Decoder::Year,
+            Decoder::Date,
+            Decoder::DateTime,
+            Decoder::Timestamp,
+            Decoder::Time,
+            Decoder::Text,
+            Decoder::Json,
+            Decoder::Binary,
+        ];
+        // xorshift, seeded, so a failure names its case.
+        let mut x: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for case in 0..20_000 {
+            let n = usize::try_from(next() % 4).unwrap() + 1;
+            let columns: Vec<PlannedColumn> = (0..n)
+                .map(|i| {
+                    let d = all[usize::try_from(next()).unwrap() % all.len()];
+                    col(&format!("c{i}"), d)
+                })
+                .collect();
+            let mut d = RowDecoder::new(&columns, BatchLimits::default());
+            let len = usize::try_from(next() % 48).unwrap();
+            let mut raw: Vec<u8> = (0..len).map(|_| next().to_le_bytes()[0]).collect();
+            if case % 2 == 0
+                && let Some(first) = raw.first_mut()
+            {
+                // Most real rows start with the 0x00 header.
+                *first = 0;
+            }
+            if d.push(&raw).is_ok() {
+                let _ = d.finish();
+            }
+        }
+    }
 }
