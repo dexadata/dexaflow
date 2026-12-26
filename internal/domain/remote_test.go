@@ -378,7 +378,12 @@ func TestRemotePokeRate(t *testing.T) {
 		rate float64
 		warn bool
 	}{
-		"no remote task":                {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypePython}}}, 0, false},
+		"no remote task": {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypePython}}}, 0, false},
+		// Register validates before it counts; these specs never get that
+		// far, and counting them must neither panic nor divide by zero.
+		"remote task without its spec": {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypeRemote}}}, 0, false},
+		"zero cap, not validated": {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypeRemote,
+			Remote: &RemoteSpec{ConnID: "w", SQL: "s", MaxPollIntervalSeconds: intPtr(0)}}}}, 0, false},
 		"defaults, 16 runs assumed":     {withTasks(100, 0, sqlRemote), 100 * 16 / 600.0, false},
 		"defaults, one run":             {withTasks(1000, 1, sqlRemote), 1000 / 600.0, false},
 		"fixed minute, one run":         {withTasks(300, 1, fixed(60)), 5, false},

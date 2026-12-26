@@ -187,7 +187,7 @@ Three constraints shape it:
    through the same state store) is the condition ADR 0016 names to
    revisit deferrable execution.
 
-   The measurement (2026-12-26, #2963) ran the real scheduler, dispatcher
+   The measurement (2026-12-26, #2945) ran the real scheduler, dispatcher
    and execution store against Postgres 16 with the pod replaced by the
    calls of one poke, at 1,000 and 10,000 waiting tasks (harness
    `test/load/remote_waits`):
@@ -201,7 +201,9 @@ Three constraints shape it:
 
    One poke is 11 to 15 transactions and about 4 KB of WAL; its delay from
    due to dispatch stayed at two to three ticks at every size. A prototype
-   poller held 10,000 jobs in 21 MiB and 0.04 core at a 60 s interval.
+   poller held 10,000 jobs in 21 MiB and 0.04 core at a 60 s interval; a
+   one shot poke process (read the handle, one status request, write it)
+   used about 3 ms of CPU and 4.2 MiB.
 
    So the control plane is not what limits waiting tasks; Kubernetes is.
    Pod creates a second are waiting tasks over the wait, and each needs a
@@ -211,7 +213,7 @@ Three constraints shape it:
    167, which the dispatch client cannot serve. Three guards follow:
 
    - The floor of `poll_interval_seconds` is 30 s (item 1): at 5 s, 1,000
-     tasks needed 200 creates a second.
+     tasks would ask for 200 creates a second.
    - Register warns, without refusing, when a DAG's remote tasks could
      start more than 5 poke pods a second: one per task per
      `max_poll_interval_seconds`, across `max_active_runs` runs (16 when
@@ -219,9 +221,11 @@ Three constraints shape it:
    - The per tenant poller is designed, in a new ADR that would supersede
      item 7's last sentence, when one tenant needs more than about 5
      sustained poke creates a second (about 3,000 waiting tasks at the
-     default cap, or 300 at a fixed minute). Below that the poke pods
-     reserve under a core in all, by an estimate of a 6 s pod at a 100m
-     request; the node cost of a pod start was not measured.
+     default cap, or 300 at a fixed minute). The rate is chosen for the
+     dispatch client, a tenth of its budget, not for cost: by an estimate
+     of a 6 s poke pod at a 100m request, 5 creates a second already keep
+     about 30 pods and 3 cores of requests, against well under one core
+     for a poller pod. The node cost of a pod start was not measured.
 
 9. **Result.** A succeeded poke returns, as the task's XCom return value,
    the job id, the final status, a link to the job where the system has

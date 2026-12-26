@@ -304,6 +304,8 @@ type result struct {
 	RunBytes        int64   `json:"dag_runs_bytes"`
 }
 
+// expectedRate is N / wait, the rate the scheduler is asked for. The rate a
+// run reaches is N / (wait + poke delay + poke time), a little lower.
 func expectedRate(c config) float64 {
 	if c.parkedOnly {
 		return 0

@@ -116,9 +116,10 @@ func (r RemoteSpec) PollWaitSeconds(n int) int {
 
 // RemotePokeWarnRate is the sustained poke rate, in pod creates a second,
 // above which register warns about a DAG's remote tasks (ADR 0130 item 8).
-// Every poke is a pod create and a delete, and the cluster profile's
-// dispatch client allows 50 requests a second for the whole installation,
-// so one DAG past a tenth of it crowds out every other task's pods.
+// Every poke not taken by a warm worker is a pod create and a delete, and
+// the cluster profile's dispatch client allows 50 requests a second for the
+// whole installation, so one DAG past a tenth of it crowds out every other
+// task's pods.
 const RemotePokeWarnRate = 5.0
 
 // remoteRunsAssumed is the number of runs at once the poke rate counts when
@@ -129,7 +130,8 @@ const remoteRunsAssumed = 16
 // ask for once their waits reach the cap: one poke per task per
 // max_poll_interval, times the runs that may be active at once
 // (max_active_runs, 16 when unset). It is the steady state of a long job;
-// the first polls of a fresh run are faster and shorter lived.
+// the first polls of a fresh run come faster, while the wait doubles up to
+// the cap.
 func (d *DAGSpec) RemotePokeRate() float64 {
 	perRun := 0.0
 	for _, t := range d.Tasks {
@@ -154,7 +156,9 @@ func (d *DAGSpec) RemotePokeRate() float64 {
 // when every run is active and every job is long.
 func (d *DAGSpec) RemotePokeWarning() string {
 	rate := d.RemotePokeRate()
-	if rate <= RemotePokeWarnRate {
+	// The rate is a sum of reciprocals, so a DAG exactly at the limit can
+	// land a rounding error above it; that DAG is not warned.
+	if rate <= RemotePokeWarnRate+1e-9 {
 		return ""
 	}
 	return fmt.Sprintf("the remote tasks of this DAG can start %.1f poke pods a second once their waits reach max_poll_interval_seconds "+
