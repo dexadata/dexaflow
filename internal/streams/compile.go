@@ -53,7 +53,8 @@ func Compile(dir string, cfg *domain.LeoflowConfig, meta Meta) (domain.DAGSpec, 
 		if err != nil {
 			return domain.DAGSpec{}, err
 		}
-		tasks, group := Render(Input{Name: name, Config: s, SQL: sql})
+		tasks, group, def := Render(Input{Name: name, Config: s, SQL: sql})
+		define(&spec, name, def)
 		spec.Tasks = append(spec.Tasks, tasks...)
 		spec.TaskGroups = append(spec.TaskGroups, group)
 		spec.Connections = declare(spec.Connections, Connections(s))
@@ -121,7 +122,8 @@ func Expand(dir string, cfg *domain.LeoflowConfig, spec *domain.DAGSpec) error {
 		if err != nil {
 			return err
 		}
-		tasks, group := Render(Input{Name: name, ID: t.TaskID, Parent: t.TaskGroup, Config: s, SQL: sql, Upstream: t.DependsOn})
+		tasks, group, def := Render(Input{Name: name, ID: t.TaskID, Parent: t.TaskGroup, Config: s, SQL: sql, Upstream: t.DependsOn})
+		define(spec, name, def)
 		inherit(tasks, t)
 		out = append(out, tasks...)
 		spec.TaskGroups = append(spec.TaskGroups, group)
@@ -232,4 +234,12 @@ func declare(declared, conns []string) []string {
 		}
 	}
 	return declared
+}
+
+// define stores a stream's definition once, at DAG level, under its name.
+func define(spec *domain.DAGSpec, name string, def domain.StreamSpec) {
+	if spec.Streams == nil {
+		spec.Streams = map[string]domain.StreamSpec{}
+	}
+	spec.Streams[name] = def
 }

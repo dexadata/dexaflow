@@ -83,7 +83,8 @@ The transform is optional, and it can come from one of three places:
 Giving the SQL in two places at once (a `transform` block and a
 `streams/<name>.sql` file) is a compile error, so a reader of the project
 always knows which SQL runs. The compiler reads the file and carries its
-text in `dag.json`, on the data task, which is the one that applies it:
+text in `dag.json`, in the stream's definition, which `dag.json` stores once
+per stream:
 changing it makes a new DAG version, and nothing reads the project again at
 run time. A file must stay inside the project (a link
 that leads out of it is refused), must not be empty, and is limited to

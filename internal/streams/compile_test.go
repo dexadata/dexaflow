@@ -56,14 +56,19 @@ func TestCompileStreamsOnly(t *testing.T) {
 	if spec.Tasks[3].DependsOn != nil {
 		t.Errorf("streams are independent; orders.plan depends on %v", spec.Tasks[3].DependsOn)
 	}
-	if got := spec.Tasks[4].Stream.Transform; got == nil || got.SQL != "select id from input" {
-		t.Errorf("convention SQL not carried on the data task: %+v", got)
+	if got := spec.Streams["orders"].Transform; got == nil || got.SQL != "select id from input" {
+		t.Errorf("convention SQL not stored with the stream: %+v", got)
 	}
-	if spec.Tasks[3].Stream.Transform != nil || spec.Tasks[5].Stream.Transform != nil {
-		t.Error("the SQL must ride on the data task only")
-	}
-	if spec.Tasks[0].Stream.Transform != nil {
+	if spec.Streams["customers"].Transform != nil {
 		t.Error("a stream with no SQL must carry no transform")
+	}
+	if len(spec.Streams) != 2 {
+		t.Errorf("streams %v, want each stream defined once", spec.Streams)
+	}
+	for _, task := range spec.Tasks {
+		if task.Stream == nil || spec.Streams[task.Stream.Name].Sink.ConnID == "" {
+			t.Errorf("%s names no defined stream: %+v", task.TaskID, task.Stream)
+		}
 	}
 	if !reflect.DeepEqual(spec.TaskGroups, []domain.TaskGroupSpec{{GroupID: "customers"}, {GroupID: "orders"}}) {
 		t.Errorf("groups %+v", spec.TaskGroups)
@@ -162,6 +167,12 @@ func TestExpandMixedProject(t *testing.T) {
 	if !reflect.DeepEqual(spec.Connections, []string{"pg", "lake"}) {
 		t.Errorf("connections %v", spec.Connections)
 	}
+	if def, ok := spec.Streams["orders"]; !ok || def.Sink.ConnID != "lake" || len(spec.Streams) != 1 {
+		t.Errorf("streams %+v, want orders defined once", spec.Streams)
+	}
+	if err := spec.Validate(); err != nil {
+		t.Errorf("the expanded DAG must validate: %v", err)
+	}
 	if HasPlaceholders(spec) {
 		t.Error("a placeholder survived")
 	}
@@ -175,7 +186,7 @@ func TestExpandMixedProject(t *testing.T) {
 func TestExpandInsideTaskGroup(t *testing.T) {
 	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
 	p := placeholder("load.orders", "load")
-	p.Stream = &domain.StreamSpec{Name: "orders"}
+	p.Stream = &domain.TaskStream{Name: "orders"}
 	spec := &domain.DAGSpec{SchemaVersion: "1.0", DagID: "m", Tasks: []domain.TaskSpec{p}, TaskGroups: []domain.TaskGroupSpec{{GroupID: "load"}}}
 	if err := Expand(t.TempDir(), cfg, spec); err != nil {
 		t.Fatal(err)
@@ -204,7 +215,7 @@ func TestExpandRefusals(t *testing.T) {
 		"twice": {map[string]*domain.StreamConfig{"orders": stream()}, []domain.TaskSpec{
 			placeholder("orders", ""), func() domain.TaskSpec {
 				p := placeholder("g.orders", "g")
-				p.Stream = &domain.StreamSpec{Name: "orders"}
+				p.Stream = &domain.TaskStream{Name: "orders"}
 				return p
 			}(),
 		}, "placed twice"},
