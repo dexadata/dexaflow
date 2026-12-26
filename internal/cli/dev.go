@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -126,8 +127,14 @@ type devOptions struct {
 	runtimeSrc  string
 	serverBin   string
 	agentBin    string
-	noUp        bool
-	postgres    string // "auto" (default), "docker", or "managed" (relocatable PG, no Docker)
+	// engineBin pins the Dexa Engine binary; empty, Local looks for it
+	// (resolveEngineBin). Used only with the engine on.
+	engineBin string
+	// engineMaxConnections bounds the connections one stream task opens
+	// (no pool does it in Local).
+	engineMaxConnections int
+	noUp                 bool
+	postgres             string // "auto" (default), "docker", or "managed" (relocatable PG, no Docker)
 	// Resolved from ~/.dexaflow/config.yaml (written by `dexaflow setup`), not flags.
 	adminHash  string
 	adminEmail string
@@ -389,12 +396,14 @@ func newLiteCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&o.executor, "executor", "auto", "execution mode: 'auto' (default; k3d if Docker is present, else subprocess), 'k8s' (dedicated k3d cluster, real pods), or 'subprocess' (host, fast, unsandboxed)")
 	cmd.Flags().IntVar(&o.port, "port", devDefaultPort, "HTTP/UI port (dev default 8088, distinct from the demo's 8080)")
-	cmd.Flags().StringVar(&o.host, "host", "127.0.0.1", "address to bind the UI/API to; use 0.0.0.0 to reach it from your internal network/VPN (insecure — see the warning)")
+	cmd.Flags().StringVar(&o.host, "host", "127.0.0.1", "address to bind the UI/API to; use 0.0.0.0 to reach it from your internal network/VPN (insecure, see the warning)")
 	cmd.Flags().StringVar(&o.image, "image", "leoflow-dev:local", "placeholder image recorded in dag.json (subprocess mode only)")
 	cmd.Flags().StringVar(&o.composeFile, "compose", "", "compose file for the local Postgres (default: a managed one under ~/.dexaflow, materialized on first run)")
 	cmd.Flags().StringVar(&o.runtimeSrc, "runtime-src", "runtime/python", "source of the leoflow_runtime package installed into the dev venv")
 	cmd.Flags().StringVar(&o.serverBin, "server-bin", "", "dexaflow-server binary (default: PATH, then ./bin)")
 	cmd.Flags().StringVar(&o.agentBin, "agent-bin", "", "dexaflow-agent binary (default: PATH, then ./bin)")
+	cmd.Flags().StringVar(&o.engineBin, "engine-bin", "", "dexaflow-engine binary for stream tasks, with DEXAFLOW_EXPERIMENTAL_ENGINE=true (default: DEXAFLOW_ENGINE_BINARY, beside this binary, ~/.dexaflow/bin, PATH, then ./bin)")
+	cmd.Flags().IntVar(&o.engineMaxConnections, "engine-max-connections", defaultLiteEngineConnections, "most connections one stream task opens to its source, with DEXAFLOW_EXPERIMENTAL_ENGINE=true (Local has no pool per connection)")
 	cmd.Flags().BoolVar(&o.noUp, "no-up", false, "skip docker compose (Lite's own Postgres is already running; this does not point Lite at another database); the dev DB + venv are still provisioned")
 	cmd.Flags().BoolVar(&o.fresh, "fresh", false, "drop the local dev database first, so the session starts with nothing registered (DESTRUCTIVE: registered DAGs, runs and history)")
 	cmd.Flags().StringVar(&o.postgres, "postgres", datastoreAuto, "Postgres backend: 'auto' (default; the managed PG when a restore or an earlier --postgres managed pinned this install to it, else the Docker postgres:18 when the Docker daemon answers and has the Compose v2 plugin, else a managed relocatable PG under ~/.dexaflow on a Unix socket, no Docker), 'docker', or 'managed' (best on full distros; minimal hosts may lack its system libs)")
@@ -488,6 +497,12 @@ func runDev(cmd *cobra.Command, dir string, o devOptions) error {
 		return berr
 	}
 
+	// With Dexa Engine on, the engine binary is found and the executor
+	// settled first: no task image carries the engine yet (#2954).
+	engineEnv, eerr := prepareLiteEngine(ctx, cmd, &o)
+	if eerr != nil {
+		return eerr
+	}
 	// "auto" (the default) uses k3d when Docker is present, else the unsandboxed
 	// subprocess executor so `dexaflow lite` still runs without Docker.
 	o.executor = autoExecutor(cmd, o.executor)
@@ -505,6 +520,7 @@ func runDev(cmd *cobra.Command, dir string, o devOptions) error {
 	if err != nil {
 		return err
 	}
+	serverEnv = slices.Concat(serverEnv, engineEnv)
 
 	server, serr := startDevServer(ctx, cmd, serverBin, serverEnv)
 	if serr != nil {
