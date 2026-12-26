@@ -138,6 +138,7 @@ this page.
 - [ADR 0127: a stream publishes through one idempotent commit, so a retry or a late pod never duplicates or loses rows](/project/adrs/0127-stream-commit-and-retry/) (Accepted)
 - [ADR 0128: a stream reads one consistent view of its source and maps types by a written table, so splits and retries agree on the data](/project/adrs/0128-stream-read-consistency-and-types/) (Accepted)
 - [ADR 0129: one connector contract in Arrow batches with a conformance kit, so sources and sinks are added without changing the engine](/project/adrs/0129-connector-contract-and-conformance/) (Accepted)
+- [ADR 0130: a remote task submits work to an external system and follows it from short pokes, with no pod while it waits](/project/adrs/0130-remote-task-kind/) (Proposed)
 
 ## Template
 
