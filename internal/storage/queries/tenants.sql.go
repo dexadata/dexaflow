@@ -276,6 +276,22 @@ func (q *Queries) TenantHasDefaultPool(ctx context.Context, name string) (bool, 
 	return has_default, err
 }
 
+const tryLockTenantDagCreation = `-- name: TryLockTenantDagCreation :one
+SELECT pg_try_advisory_xact_lock(hashtextextended('dexaflow.max_dags:' || $1::uuid::text, 0))
+`
+
+// Serializes the registers that would create a DAG in a tenant with
+// max_dags, until their transactions end, so each one counts the DAGs the
+// one before it committed (#2830). It does not wait: the caller retries for
+// a bounded time, so a burst of first registers cannot each hold a pool
+// connection without limit.
+func (q *Queries) TryLockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockTenantDagCreation, tenantID)
+	var pg_try_advisory_xact_lock bool
+	err := row.Scan(&pg_try_advisory_xact_lock)
+	return pg_try_advisory_xact_lock, err
+}
+
 const updateTenantLimits = `-- name: UpdateTenantLimits :exec
 UPDATE tenants
 SET max_dags = COALESCE($1::int, max_dags),

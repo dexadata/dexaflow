@@ -453,6 +453,25 @@ func (q *Queries) GetDagVersionByHash(ctx context.Context, arg GetDagVersionByHa
 	return i, err
 }
 
+const getDagVersionLabel = `-- name: GetDagVersionLabel :one
+SELECT v.version FROM dag_versions v
+JOIN dags d ON d.id = v.dag_id
+WHERE v.id = $1 AND d.tenant_id = $2
+`
+
+type GetDagVersionLabelParams struct {
+	ID       pgtype.UUID `json:"id"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+}
+
+// The label of a version of a dag of the given tenant, by its id.
+func (q *Queries) GetDagVersionLabel(ctx context.Context, arg GetDagVersionLabelParams) (string, error) {
+	row := q.db.QueryRow(ctx, getDagVersionLabel, arg.ID, arg.TenantID)
+	var version string
+	err := row.Scan(&version)
+	return version, err
+}
+
 const getDagWithVersion = `-- name: GetDagWithVersion :one
 SELECT d.id, d.tenant_id, d.dag_id, d.description, d.is_paused, d.is_active, d.owner, d.tags, d.schedule, d.schedule_timezone, d.start_date, d.end_date, d.max_active_runs, d.catchup, d.current_version_id, d.created_at, d.updated_at, d.next_run_at, d.schedule_epoch, d.schedule_tracked_since, v.version AS current_version_label,
        COALESCE((v.spec->>'max_active_tasks')::integer, 0)::integer AS max_active_tasks

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -148,9 +149,9 @@ func int32Ptr(n *int) *int32 {
 // does not have yet once it holds max_dags of them. A new
 // version of a DAG the tenant already has never counts against max_dags.
 //
-// The DAG count is read, not locked, like the max_active_runs check in
-// CreateDagRun: registrations of different new DAGs racing at the cap can
-// overshoot it by the number of concurrent writers.
+// This check runs before the register's transaction, to refuse early;
+// holdMaxDags checks max_dags again inside it, under a lock, so first
+// registers racing at the cap cannot overshoot it.
 func checkRegistrationLimits(ctx context.Context, q *queries.Queries, tid pgtype.UUID, spec domain.DAGSpec) error {
 	limits, err := loadTenantLimits(ctx, q, tid)
 	if err != nil {
@@ -162,23 +163,90 @@ func checkRegistrationLimits(ctx context.Context, q *queries.Queries, tid pgtype
 	if terr := domain.CheckTaskPoolSlots(spec, limits.MaxTaskPoolSlots); terr != nil {
 		return terr
 	}
-	if limits.MaxDags <= 0 {
-		return nil
+	_, err = checkMaxDags(ctx, q, tid, spec.DagID, limits.MaxDags)
+	return err
+}
+
+// holdMaxDags is the max_dags check of a register, on its transaction qtx:
+// when the tenant has max_dags and the DAG is new, it takes the tenant's DAG
+// creation lock (held until the transaction ends) and counts again, so
+// concurrent first registers are decided one after the other.
+//
+// The recount sees the DAGs the previous lock holder committed because the
+// register's transaction is READ COMMITTED (the pool default), where each
+// statement takes a new snapshot. The wait is bounded (dagCreationWait), so
+// a burst of first registers queues for seconds, not for a pool connection
+// each without limit; a register that waits longer is refused as a conflict
+// to retry.
+func holdMaxDags(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, dagID string) error {
+	limits, err := loadTenantLimits(ctx, qtx, tid)
+	if err != nil || limits.MaxDags <= 0 {
+		return err
 	}
-	if _, gerr := q.GetDagByDagID(ctx, queries.GetDagByDagIDParams{TenantID: tid, DagID: spec.DagID}); gerr == nil {
-		return nil
+	isNew, err := checkMaxDags(ctx, qtx, tid, dagID, 0)
+	if err != nil || !isNew {
+		return err
+	}
+	if lerr := lockDagCreation(ctx, qtx, tid, dagID); lerr != nil {
+		return lerr
+	}
+	_, err = checkMaxDags(ctx, qtx, tid, dagID, limits.MaxDags)
+	return err
+}
+
+// dagCreationWait bounds how long a first register waits for the tenant's
+// DAG creation lock, and dagCreationPoll how often it tries again.
+const (
+	dagCreationWait = 5 * time.Second
+	dagCreationPoll = 25 * time.Millisecond
+)
+
+// lockDagCreation takes the tenant's DAG creation lock on qtx's
+// transaction, trying again until dagCreationWait has passed; then the
+// register is refused as a conflict to retry.
+func lockDagCreation(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, dagID string) error {
+	deadline := time.Now().Add(dagCreationWait)
+	for {
+		got, err := qtx.TryLockTenantDagCreation(ctx, tid)
+		if err != nil {
+			return fmt.Errorf("locking dag creation: %w", err)
+		}
+		if got {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return domain.Safef(domain.ErrConflict,
+				"dag %q: other first registers of this tenant are deciding its max_dags; retry the register", dagID)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(dagCreationPoll):
+		}
+	}
+}
+
+// checkMaxDags refuses dagID when it is new to the tenant and the tenant
+// already holds maxDags DAGs; maxDags 0 or less is no limit. It reports
+// whether the DAG is new.
+func checkMaxDags(ctx context.Context, q *queries.Queries, tid pgtype.UUID, dagID string, maxDags int) (bool, error) {
+	if _, gerr := q.GetDagByDagID(ctx, queries.GetDagByDagIDParams{TenantID: tid, DagID: dagID}); gerr == nil {
+		return false, nil
 	} else if !errors.Is(gerr, pgx.ErrNoRows) {
-		return fmt.Errorf("looking up dag: %w", gerr)
+		return false, fmt.Errorf("looking up dag: %w", gerr)
+	}
+	if maxDags <= 0 {
+		return true, nil
 	}
 	n, err := q.CountTenantDags(ctx, tid)
 	if err != nil {
-		return fmt.Errorf("counting dags: %w", err)
+		return true, fmt.Errorf("counting dags: %w", err)
 	}
-	if n >= int64(limits.MaxDags) {
-		return domain.Safef(domain.ErrLimitExceeded,
-			"dag %q cannot be registered: the tenant has %d DAGs and its limit max_dags of %d is reached", spec.DagID, n, limits.MaxDags)
+	if n >= int64(maxDags) {
+		return true, domain.Safef(domain.ErrLimitExceeded,
+			"dag %q cannot be registered: the tenant has %d DAGs and its limit max_dags of %d is reached", dagID, n, maxDags)
 	}
-	return nil
+	return true, nil
 }
 
 // runCreation is one DAG run to create under the tenant's daily run cap

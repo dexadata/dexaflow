@@ -223,6 +223,18 @@ func reusable(ctx context.Context, reg Resolver, image string, platforms []strin
 	return &pinned, "", nil
 }
 
+// Holds reports whether reg holds image for every one of platforms: an index
+// that lists each, or a single image of the one platform asked. A single
+// image whose platform reg cannot read does not count, and with no platforms
+// nothing does, as Select then never reuses an image.
+func Holds(ctx context.Context, reg Resolver, image string, platforms []string) bool {
+	if len(platforms) == 0 {
+		return false
+	}
+	found, _, _ := reusable(ctx, reg, image, platforms, "image") //nolint:errcheck // a registry that cannot be read holds nothing here
+	return found != nil
+}
+
 // unwrap returns the cause of err without the context Resolve adds, or err
 // when it wraps nothing.
 func unwrap(err error) error {
