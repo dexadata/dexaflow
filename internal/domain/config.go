@@ -78,6 +78,14 @@ type LeoflowConfig struct {
 	// Compat holds the project's opt-ins that relax an Airflow compatibility
 	// refusal (#2444). Nil keeps every refusal.
 	Compat *CompatConfig `json:"compat,omitempty" yaml:"compat,omitempty"`
+	// Streams declares Dexa Engine streams (ADR 0126), keyed by name. A
+	// project with streams and no DAG file compiles with no Python parser;
+	// a dag.py places a stream with stream(name). Experimental.
+	Streams map[string]*StreamConfig `json:"streams,omitempty" yaml:"streams,omitempty"`
+	// DAG holds the DAG fields of a project with no DAG file (streams only,
+	// #2948). A dag.py declares them in Python and a dbt: block under
+	// dbt.schedule, so the compiler refuses this block next to either.
+	DAG *DAGConfig `json:"dag,omitempty" yaml:"dag,omitempty"`
 }
 
 // Values of CompatConfig.Deferrable.
@@ -323,6 +331,12 @@ func (c *LeoflowConfig) Validate() error {
 		return err
 	}
 	if err := c.validateDbtProject(); err != nil {
+		return err
+	}
+	if err := c.validateStreams(); err != nil {
+		return err
+	}
+	if err := c.validateDAGFields(); err != nil {
 		return err
 	}
 	if err := c.validateBuildDockerfile(); err != nil {

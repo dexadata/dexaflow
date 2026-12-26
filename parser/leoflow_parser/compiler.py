@@ -1792,6 +1792,10 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         entry["time_wait"] = _time_wait_spec(task, dag, *_time_sensor(task))
     elif task_type == "time_branch":
         entry["time_branch"] = _time_branch_spec(task, dag, _time_branch(task))
+    elif task_type == "stream_group":
+        # The name, not the task_id: inside a task group the task_id carries
+        # the group's prefix.
+        entry["stream"] = {"name": task.stream_name}
     _check_callbacks(task, task_type, entry, dag)
     if task_type == "airflow_operator" and entry.get(_ON_FAILURE_CALLBACK):
         # The callable cannot travel in operator_args, so the runtime imports
@@ -2117,6 +2121,10 @@ def _operator_type(task) -> str:
     # per dbt node after parsing. It carries no operator semantics here.
     if getattr(type(task), "__leoflow_dbt_group__", False):
         return "dbt_group"
+    # A stream placeholder (ADR 0126): the Go compiler replaces it with the
+    # stream's plan, data and commit tasks from dexaflow.yaml streams:.
+    if getattr(type(task), "__dexaflow_stream__", False):
+        return "stream_group"
     # EmptyOperator (#2337) does nothing, so it compiles to a bash task that runs
     # `true`: one short pod, and no new task type for the scheduler to learn.
     if _is_empty_operator(task):

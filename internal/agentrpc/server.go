@@ -51,6 +51,10 @@ type TaskSpec struct {
 	// injects it as LEOFLOW_OPERATOR_ARGS; the runtime decodes it. Empty when the
 	// operator takes no args.
 	OperatorArgsJSON string
+	// StreamJSON is a stream task's dag.json `stream` property, JSON (ADR 0126
+	// item 3). The agent hands it to the engine runtime. Empty for every other
+	// task.
+	StreamJSON string
 	// LogicalDate is the DagRun's logical date in RFC3339; the agent derives the
 	// runtime's LEOFLOW_TS/LEOFLOW_DS from it (ADR 0040). Empty leaves them unset.
 	LogicalDate string
@@ -429,6 +433,7 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		CallArgsJson:            spec.CallArgsJSON,
 		OperatorClass:           spec.OperatorClass,
 		OperatorArgsJson:        spec.OperatorArgsJSON,
+		StreamJson:              spec.StreamJSON,
 		LogicalDate:             spec.LogicalDate,
 		DependsOn:               spec.DependsOn,
 		LogUrl:                  s.logURL(id),

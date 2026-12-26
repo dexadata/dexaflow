@@ -308,6 +308,68 @@
       "additionalProperties": false
     },
 
+    "streams": {
+      "type": "object",
+      "description": "Dexa Engine streams (ADR 0126), experimental: refused unless DEXAFLOW_EXPERIMENTAL_ENGINE is set. Each key names a stream; it compiles to a task group of that name with a plan, a data and a commit task. A project with streams and no DAG file compiles with no Python parser; a dag.py places a stream with stream(name) from dexaflow.",
+      "propertyNames": { "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["source", "sink"],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "object",
+            "required": ["connection"],
+            "additionalProperties": false,
+            "oneOf": [
+              { "required": ["table"], "not": { "required": ["query"] } },
+              { "required": ["query"], "not": { "required": ["table"] } }
+            ],
+            "properties": {
+              "connection": { "type": "string", "minLength": 1, "description": "Managed connection id the stream reads (ADR 0129 item 5). Declared for the stream's tasks by the compiler." },
+              "table": { "type": "string", "minLength": 1, "description": "Table to read. Exactly one of table and query." },
+              "query": { "type": "string", "minLength": 1, "description": "Query to read. Exactly one of table and query." }
+            }
+          },
+          "transform": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "description": "Optional SQL applied to the rows read: inline (sql) or in a file (sql_file). Without this block the compiler reads streams/<name>.sql when it exists. Two forms at once is a compile error.",
+            "properties": {
+              "sql": { "type": "string", "minLength": 1 },
+              "sql_file": { "type": "string", "minLength": 1, "description": "Path relative to dexaflow.yaml." }
+            }
+          },
+          "sink": {
+            "type": "object",
+            "required": ["connection", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "connection": { "type": "string", "minLength": 1, "description": "Managed connection id the stream loads into." },
+              "path": { "type": "string", "minLength": 1, "description": "Location inside the sink, such as a prefix of an object store bucket." },
+              "format": { "type": "string", "enum": ["parquet"], "default": "parquet" }
+            }
+          },
+          "mode": { "type": "string", "enum": ["replace", "append", "merge"], "default": "replace", "description": "Load mode (ADR 0127 item 11). merge needs key." },
+          "key": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "Columns a merge matches rows on. Only with mode merge." },
+          "cursor_column": { "type": "string", "minLength": 1, "description": "Makes the stream incremental (ADR 0128 item 3). Only with mode append or merge." },
+          "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Longest time a source transaction may stay open (ADR 0128 item 3). Only with cursor_column." },
+          "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "default": "fail", "description": "What a new plan does with a changed source schema (ADR 0128 item 7)." }
+        }
+      }
+    },
+    "dag": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "DAG fields of a project with streams and no DAG file (#2948). A dag.py declares them in Python and a dbt project under dbt.schedule, so the compiler refuses this block next to either.",
+      "properties": {
+        "schedule": { "type": "string", "description": "A cron expression or a preset such as @daily. Absent: the DAG runs on demand." },
+        "start_date": { "type": "string", "description": "YYYY-MM-DD (midnight UTC) or an RFC 3339 timestamp." },
+        "catchup": { "type": "boolean", "description": "Whether missed schedule slots run. Default false." },
+        "max_active_runs": { "type": "integer", "minimum": 1, "description": "Active run limit. Default 1, since two active runs of one stream cannot both commit (ADR 0127)." }
+      }
+    },
     "compat": {
       "type": "object",
       "additionalProperties": false,

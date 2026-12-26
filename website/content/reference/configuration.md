@@ -49,6 +49,8 @@ chart's own values (image, replicas, ingress, Postgres/Redis wiring), see the
 | `dbt_groups` | object | _(none)_ | dbt projects embedded as task groups in a `dag.py` (ADR 0043), each key the name passed to `dbt_group(name)`; see [dbt](/author-dags/dbt/). |
 | `alerts` | object | _(none)_ | On-failure alerts the scheduler sends when a run fails, with no task pod; see [Alerting](/author-dags/alerting/). |
 | `callbacks` | object | _(none)_ | The attempt that runs the DAG's on_failure_callback and on_success_callback once a run settles (ADR 0113): the secrets it may read and its deadlines. Without this block it gets the DAG-level connections and variables. |
+| `streams` | object, keyed by stream name | _(none)_ | Experimental. Dexa Engine streams (ADR 0126): each has a `source`, an optional SQL `transform` and a `sink`, and compiles to a task group of its name with a plan, a data and a commit task. Refused unless `DEXAFLOW_EXPERIMENTAL_ENGINE` is set; see [Streams](/author-dags/streams/). |
+| `dag` | object | _(none)_ | The DAG fields of a [streams-only](/author-dags/streams/#a-project-with-only-streams) project, which has no DAG file: `schedule`, `start_date` (`YYYY-MM-DD` or RFC 3339), `catchup` (default false) and `max_active_runs` (default 1). Refused next to a `dag.py` or a `dbt:` block, which declare their own. |
 | `compat` | object | _(none)_ | Opt-ins that relax an Airflow compatibility refusal for the whole project (#2444). |
 | `tasks` | object, keyed by task_id | _(none)_ | Per-task overrides (ADR 0023): `retries`, `retry_delay_seconds`, `execution_timeout_seconds`, `size`, `env`, `resources`, `execution`, `connections`, `variables`. An unknown task id fails the compile. `size` is the task's pool slots, 1 to 1024 (ADR 0066, see [Task size](/author-dags/dag-authoring/#task-size-size-adr-0066)). |
 
@@ -1158,6 +1160,19 @@ default. See [OpenLineage](/operate/openlineage/).
 
 <!-- END GENERATED configref -->
 
+### Experimental (`experimental.*`)
+
+Switches for features that may change without a deprecation period and sit
+outside the compatibility promises. Each is off by default.
+
+<!-- BEGIN GENERATED configref settings experimental. -->
+
+| Variable | Key | Type | Default | Edition | Purpose |
+|---|---|---|---|---|---|
+| `DEXAFLOW_EXPERIMENTAL_ENGINE` | `experimental.engine` | bool | `false` | both | Admit the task kinds of Dexa Engine, the native runtime ([ADR 0126](/project/adrs/0126-native-engine-runtime/)): while it is off, registering a DAG version with a `stream` task, or making one current, answers 400 naming this setting. Experimental: the task kinds may change without a deprecation period and are outside the compatibility promises. Off by default. |
+
+<!-- END GENERATED configref -->
+
 ### UI (`ui.*`)
 
 <!-- BEGIN GENERATED configref settings ui. -->
@@ -1841,6 +1856,7 @@ The CLI also reads these variables, which have no config key:
 | `DEXAFLOW_USERNAME` | _(empty)_ | Default of `--username` for `dexaflow auth create-token`. |
 | `DEXAFLOW_PASSWORD` | _(empty)_ | Default of `--password` for `dexaflow auth create-token` and `dexaflow auth create-user`. Prefer `--password-stdin`. |
 | `DEXAFLOW_IAP_TOKEN` | _(empty)_ | A Google ID token for a control plane behind Identity-Aware Proxy, sent as `Proxy-Authorization` over `https` only, so IAP lets the request through and `Authorization` keeps carrying the Dexaflow token (ADR 0120). For a service account: `gcloud auth print-identity-token --audiences=OAUTH_CLIENT_ID --include-email`. See [Run on GKE behind Identity-Aware Proxy](/operate/gke-iap/). |
+| `DEXAFLOW_EXPERIMENTAL_ENGINE` | _(empty)_ | Set to `1` to compile `streams:` in dexaflow.yaml, which run on Dexa Engine, an experimental runtime (ADR 0126). Unset, `compile`, `validate` and `deploy` refuse a project with streams. The server needs the same setting to accept them. See [Streams](/author-dags/streams/). |
 | `DEXAFLOW_TARGET` | _(empty)_ | Named control plane a command uses when `--target` is not given; it beats the target selected for the workspace, and `--server` or `--server-url` beat it. See [Workspaces and targets](/operate/workspaces-and-targets/). |
 | `DEXAFLOW_OIDC_TOKEN` | _(empty)_ | The OIDC token a CI provider minted for the job, which `dexaflow auth ci-token` exchanges for a short-lived deploy session. Pipelines written by `dexaflow ci init` set it when the control plane offers a CI OIDC issuer. See [Deploying without a stored token (CI OIDC)](/operate/cicd-deploy/credentials/#deploying-without-a-stored-token-ci-oidc). |
 | `DEXAFLOW_TRUSTED_WORKSPACES` | _(empty)_ | Workspace roots whose `dexaflow.workspace.yaml` is read even when another user owns it, separated by the OS path-list separator (`:` on Linux and macOS), or `*` for every workspace. A CI container that runs as root over a checkout the runner owns typically sets `*`. See [Workspaces and targets](/operate/workspaces-and-targets/). |
@@ -1862,6 +1878,11 @@ when debugging a task; do not set them yourself.
 | `DEXAFLOW_TASK_STATE_SOCKET` | _(empty)_ | Set by the agent on every task it runs, never by an operator: the Unix socket the Python runtime sends `context["task_state_store"]` requests to. The agent forwards each with the attempt's credential, which the task never sees ([ADR 0124](/project/adrs/0124-task-state-store/)). |
 | `DEXAFLOW_LOG_EVENTS` | _(empty)_ | Set to `1` by the agent on every task it runs, never by an operator: the Python runtime then writes each logging record and the task's error as one structured line, which the control plane stores with its level, logger, source and traceback for the log viewer. |
 | `DEXAFLOW_TASK_STOP_GRACE_SECONDS` | `10` | Read by the agent: the seconds a task it stops (pod deletion or preemption, `execution_timeout`, mark failed, a clear) gets between SIGTERM and the SIGKILL of its process group, so an operator's `on_kill` can cancel its external job. The executor sets it on a task pod that declares `termination_grace_period_seconds`, to that value less 20 s; `0` kills at once; capped at 40 ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)). |
+| `DEXAFLOW_ENGINE_BINARY` | `dexaflow-engine` | Read by the agent: the Dexa Engine binary it starts for an experimental `stream` task ([ADR 0126](/project/adrs/0126-native-engine-runtime/)), looked up on `PATH` when it is a bare name. |
+| `DEXAFLOW_STREAM_TASK_FILE` | _(empty)_ | Set by the agent on a `stream` task, never by an operator: the path of the file with the attempt's identity and the stream spec the engine reads. Removed when the engine exits. |
+| `DEXAFLOW_STREAM_CONNECTIONS_FILE` | _(empty)_ | Set by the agent on a `stream` task, never by an operator: the path of a file only the task's user can read, with the typed fields (host, port, database, user, secret, extras) of exactly the connections the stream names ([ADR 0129](/project/adrs/0129-connector-contract-and-conformance/)). The engine gets no `AIRFLOW_CONN_*` or `AIRFLOW_VAR_*` variable. Removed when the engine exits. |
+| `DEXAFLOW_STREAM_RESULT_FILE` | _(empty)_ | Set by the agent on a `stream` task, never by an operator: where the engine writes its result, which the agent pushes as the task's return value. |
+| `DEXAFLOW_ATTEMPT_EPOCH` | _(empty)_ | Set by the agent on a `stream` task, never by an operator: the attempt epoch of the try ([ADR 0051](/project/adrs/0051-separate-orchestration-and-execution-state-machines/)), part of the staging path of the stream commit protocol ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). |
 | `DEXAFLOW_CONTROL_PLANE_ADDR` | _(empty)_ | gRPC address of the control plane the agent dials, from `executor.agent_control_plane_addr` (or `server.grpc_addr`). |
 | `DEXAFLOW_AGENT_TOKEN` | _(empty)_ | The agent's bearer token under the `envvar` agent token transport. |
 | `DEXAFLOW_AGENT_TOKEN_TRANSPORT` | _(empty)_ | `exchange` when `auth.agent_token_transport` is `exchange`: the agent then reads a projected ServiceAccount token from `DEXAFLOW_AGENT_TOKEN_PATH` and exchanges it for its bearer. |

@@ -673,6 +673,23 @@ func TestRegisterAndHeartbeatReturnServerTime(t *testing.T) {
 	}
 }
 
+// TestGetTaskSpecMapsTheStream: a stream task's spec (ADR 0126 item 3)
+// reaches the agent as the JSON the store read from dag.json, unchanged.
+func TestGetTaskSpecMapsTheStream(t *testing.T) {
+	store := &fakeStore{spec: TaskSpec{
+		Operator:   "stream",
+		StreamJSON: `{"name":"orders","role":"data"}`,
+	}}
+	srv, a := newServer(store)
+	spec, err := srv.GetTaskSpec(ctxWithToken(t, a), &agentv1.GetTaskSpecRequest{})
+	if err != nil {
+		t.Fatalf("GetTaskSpec: %v", err)
+	}
+	if spec.GetStreamJson() != store.spec.StreamJSON {
+		t.Errorf("stream_json = %q, want %q", spec.GetStreamJson(), store.spec.StreamJSON)
+	}
+}
+
 // TestGetTaskSpecMapsOperatorFields covers the airflow_operator wiring (ADR 0040
 // A4): the store's OperatorClass + OperatorArgsJSON must reach the proto so the
 // agent can dispatch the runtime's --operator mode (review polish #6).

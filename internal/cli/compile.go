@@ -253,6 +253,9 @@ func validateProject(dir string, cfg *domain.LeoflowConfig) error {
 	if verr := cfg.Validate(); verr != nil {
 		return fmt.Errorf("invalid %s: %w", projectConfigPath(dir), verr)
 	}
+	if serr := checkStreamsProject(dir, cfg); serr != nil {
+		return serr
+	}
 	return errDbtBlockWithDagSource(dir, cfg)
 }
 
@@ -290,8 +293,12 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 	}
 	// Self-heal the extracted parser sources before running the parser, so a binary
 	// upgrade (new features like dbt vs a stale ~/.dexaflow/pysrc) never surfaces as
-	// a confusing "not supported" error (#239).
-	ensurePysrc(cmd)
+	// a confusing "not supported" error (#239). A streams-only project runs no
+	// parser, so it needs none (#2948).
+	streamsOnly := isStreamsOnly(dir, cfg)
+	if !streamsOnly {
+		ensurePysrc(cmd)
+	}
 	// The image is the --image flag when set, else derived from the dexaflow.yaml
 	// registry block (url/image_name:tag), so a yaml-driven build needs no flag.
 	// The resolved value flows into dag.json and the build, keeping the
@@ -303,6 +310,16 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 	if cfg.Dbt != nil {
 		return runDbtCompile(cmd, dir, o, cfg, image)
 	}
+	if streamsOnly {
+		return runStreamsCompile(cmd, dir, o, cfg, image)
+	}
+	return runParserCompile(cmd, dir, o, cfg, image)
+}
+
+// runParserCompile compiles a dag.py project: the parser writes dag.json,
+// the dbt groups and streams it places are expanded, and the shared overlay,
+// validation and build tail follow.
+func runParserCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig, image string) error {
 	command, err := resolveParserCommand(cmd, o.parserCmd)
 	if err != nil {
 		return err
@@ -321,6 +338,9 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 		return rerr
 	}
 	if eerr := expandDbtGroupsInFile(cmd, dir, o.output, cfg, o.local); eerr != nil {
+		return eerr
+	}
+	if eerr := expandStreamsInFile(cmd.ErrOrStderr(), dir, o.output, cfg); eerr != nil {
 		return eerr
 	}
 	if oerr := overlayProject(o.output, cfg); oerr != nil {

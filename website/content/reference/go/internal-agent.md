@@ -164,7 +164,7 @@ func ParentWatcherFromEnv(getenv func(string) string) func() bool
 ParentWatcherFromEnv returns a Runner.ParentGone for the pid named by ParentPIDEnv, or nil when it is unset, malformed, or not this process's parent at startup \(a wrapper between the server and the agent\).
 
 <a name="ReadReturnValue"></a>
-## func [ReadReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L155>)
+## func [ReadReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L160>)
 
 ```go
 func ReadReturnValue(path string) (value []byte, ok bool, err error)
@@ -211,7 +211,7 @@ func TaskStopGraceFromEnv() time.Duration
 TaskStopGraceFromEnv reads the stop grace from TaskStopGraceEnv: whole seconds, negative read as zero, capped at MaxTaskStopGrace, and DefaultTaskStopGrace when unset or not a number.
 
 <a name="XComEnvVar"></a>
-## func [XComEnvVar](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L138>)
+## func [XComEnvVar](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L143>)
 
 ```go
 func XComEnvVar(name string, value []byte) string
@@ -330,7 +330,7 @@ func (NoopLogSink) Send(*agentv1.LogLine) error
 Send discards the line.
 
 <a name="Runner"></a>
-## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L203>)
+## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L206>)
 
 Runner orchestrates a single task execution inside the worker container: it registers with the control plane, fetches the task spec and XCom inputs, runs the user process while streaming logs, pushes the return value, and reports the terminal state.
 
@@ -432,7 +432,7 @@ type Runner struct {
 ```
 
 <a name="Runner.Run"></a>
-### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L226>)
+### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L229>)
 
 ```go
 func (r *Runner) Run(ctx context.Context) error

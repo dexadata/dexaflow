@@ -1,0 +1,316 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
+)
+
+// The secret of every connection in these tests. It must never reach the
+// engine's environment, the agent's log lines or the task's failure message.
+const streamTestSecret = "s3cr3t-p@ss"
+
+// engineCmd is a CommandRunner double for the engine binary: it reads the
+// contract files while the process "runs", since the agent removes them once
+// it exits.
+type engineCmd struct {
+	argv, env   []string
+	taskFile    []byte
+	connFile    []byte
+	connMode    os.FileMode
+	taskMode    os.FileMode
+	dirMode     os.FileMode
+	result      string
+	exitCode    int
+	readErr     error
+	taskPath    string
+	connPath    string
+	resultPath  string
+	writeResult bool
+}
+
+func (c *engineCmd) Run(_ context.Context, argv, env []string, _, _ io.Writer) (int, error) {
+	c.argv, c.env = argv, env
+	c.taskPath = envValue(env, "DEXAFLOW_STREAM_TASK_FILE")
+	c.connPath = envValue(env, "DEXAFLOW_STREAM_CONNECTIONS_FILE")
+	c.resultPath = envValue(env, "DEXAFLOW_STREAM_RESULT_FILE")
+	read := func(path string) ([]byte, os.FileMode) {
+		b, err := os.ReadFile(path) //nolint:gosec // a test temp file
+		if err != nil {
+			c.readErr = err
+			return nil, 0
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			c.readErr = err
+			return nil, 0
+		}
+		return b, info.Mode().Perm()
+	}
+	c.taskFile, c.taskMode = read(c.taskPath)
+	c.connFile, c.connMode = read(c.connPath)
+	if info, err := os.Stat(filepath.Dir(c.connPath)); err == nil {
+		c.dirMode = info.Mode().Perm()
+	}
+	if c.writeResult && c.resultPath != "" {
+		if err := os.WriteFile(c.resultPath, []byte(c.result), 0o600); err != nil {
+			c.readErr = err
+		}
+	}
+	return c.exitCode, nil
+}
+
+func streamSpec() *agentv1.TaskSpec {
+	return &agentv1.TaskSpec{
+		TenantId: "t1", DagId: "etl", DagVersion: "v7", RunId: "run-uuid", AirflowRunId: "manual__2026-12-26",
+		TaskId: "orders.data", TryNumber: 2, AttemptEpoch: 3, Operator: "stream",
+		LogicalDate:         "2026-12-26T00:00:00Z",
+		DataIntervalStart:   "2026-12-25T00:00:00Z",
+		DataIntervalEnd:     "2026-12-26T00:00:00Z",
+		DeclaredConnections: []string{"pg_main", "lake"},
+		StreamJson: `{"name":"orders","role":"data","source":{"conn_id":"pg_main","table":"public.orders"},` +
+			`"sink":{"conn_id":"lake","path":"raw/orders"}}`,
+	}
+}
+
+func streamClient(spec *agentv1.TaskSpec) *fakeClient {
+	return &fakeClient{
+		spec: spec,
+		vars: map[string]string{"api_key": streamTestSecret},
+		conns: map[string]string{
+			"pg_main": "postgres://loader:" + strings.ReplaceAll(streamTestSecret, "@", "%40") +
+				"@db.internal:6432/sales?sslmode=require",
+			"lake": `{"conn_type":"aws","login":"AKIA1","password":"` + streamTestSecret +
+				`","extra":{"region_name":"us-east-1","endpoint_url":"http://minio:9000"}}`,
+			"unrelated": "postgres://other:" + streamTestSecret + "@other/db",
+		},
+	}
+}
+
+// BuildCommand runs the engine binary's stream mode for a stream task, from
+// DEXAFLOW_ENGINE_BINARY when it is set.
+func TestBuildCommandStream(t *testing.T) {
+	t.Setenv("DEXAFLOW_ENGINE_BINARY", "")
+	argv, err := BuildCommand("stream", "", "")
+	if err != nil || strings.Join(argv, " ") != "dexaflow-engine stream" {
+		t.Fatalf("BuildCommand(stream) = %v, %v; want dexaflow-engine stream", argv, err)
+	}
+	t.Setenv("DEXAFLOW_ENGINE_BINARY", "/opt/engine/bin/dexaflow-engine")
+	argv, _ = BuildCommand("stream", "", "")
+	if argv[0] != "/opt/engine/bin/dexaflow-engine" || argv[1] != "stream" {
+		t.Errorf("BuildCommand(stream) with DEXAFLOW_ENGINE_BINARY = %v", argv)
+	}
+}
+
+// A stream task runs the engine with its task file and the typed fields of
+// exactly the connections the stream names (ADR 0126 item 3, ADR 0129 item
+// 5), and no credential in the environment.
+func TestRunnerRunsAStreamThroughTheEngine(t *testing.T) {
+	client := streamClient(streamSpec())
+	cmd := &engineCmd{writeResult: true, result: `{"marker":"staging/orders/g/orders.data/2.3/_done.json"}`}
+	sink := &recordingSink{}
+	r := newRunner(client, &fakeCmd{}, sink)
+	r.Cmd = cmd
+	r.ReturnPath = filepath.Join(t.TempDir(), "return_value.json")
+	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
+
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if cmd.readErr != nil {
+		t.Fatalf("reading the contract files: %v", cmd.readErr)
+	}
+	if last := client.states[len(client.states)-1]; last != agentv1.TaskState_TASK_STATE_SUCCESS {
+		t.Fatalf("final state = %v, want success", last)
+	}
+	if len(cmd.argv) != 2 || cmd.argv[1] != "stream" {
+		t.Errorf("argv = %v, want the engine's stream mode", cmd.argv)
+	}
+
+	var task struct {
+		Version int `json:"version"`
+		Task    struct {
+			TenantID          string `json:"tenant_id"`
+			DagID             string `json:"dag_id"`
+			DagVersion        string `json:"dag_version"`
+			RunID             string `json:"run_id"`
+			AirflowRunID      string `json:"airflow_run_id"`
+			TaskID            string `json:"task_id"`
+			TryNumber         int    `json:"try_number"`
+			AttemptEpoch      int64  `json:"attempt_epoch"`
+			LogicalDate       string `json:"logical_date"`
+			DataIntervalStart string `json:"data_interval_start"`
+			DataIntervalEnd   string `json:"data_interval_end"`
+		} `json:"task"`
+		Stream map[string]any `json:"stream"`
+	}
+	if err := json.Unmarshal(cmd.taskFile, &task); err != nil {
+		t.Fatalf("task file %s: %v", cmd.taskFile, err)
+	}
+	if task.Version != 1 || task.Task.TenantID != "t1" || task.Task.DagID != "etl" || task.Task.DagVersion != "v7" ||
+		task.Task.RunID != "run-uuid" || task.Task.AirflowRunID != "manual__2026-12-26" || task.Task.TaskID != "orders.data" ||
+		task.Task.TryNumber != 2 || task.Task.AttemptEpoch != 3 || task.Task.LogicalDate != "2026-12-26T00:00:00Z" ||
+		task.Task.DataIntervalStart != "2026-12-25T00:00:00Z" || task.Task.DataIntervalEnd != "2026-12-26T00:00:00Z" {
+		t.Errorf("task file identity = %+v", task)
+	}
+	if task.Stream["name"] != "orders" || task.Stream["role"] != "data" {
+		t.Errorf("task file stream = %v, want the spec's stream", task.Stream)
+	}
+
+	var conns struct {
+		Connections map[string]typedConnection `json:"connections"`
+	}
+	if err := json.Unmarshal(cmd.connFile, &conns); err != nil {
+		t.Fatalf("connections file: %v", err)
+	}
+	if len(conns.Connections) != 2 {
+		t.Fatalf("connections = %v, want exactly pg_main and lake", keysOf(conns.Connections))
+	}
+	pg, port := conns.Connections["pg_main"], 6432
+	if pg.ConnType != "postgres" || pg.Host != "db.internal" || pg.Port == nil || *pg.Port != port ||
+		pg.Database != "sales" || pg.User != "loader" || pg.Secret != streamTestSecret || pg.Extras["sslmode"] != "require" {
+		t.Errorf("pg_main = %+v", pg)
+	}
+	lake := conns.Connections["lake"]
+	if lake.ConnType != "aws" || lake.User != "AKIA1" || lake.Secret != streamTestSecret || lake.Port != nil ||
+		lake.Extras["region_name"] != "us-east-1" || lake.Extras["endpoint_url"] != "http://minio:9000" {
+		t.Errorf("lake = %+v", lake)
+	}
+	if cmd.connMode != 0o600 || cmd.taskMode != 0o600 || cmd.dirMode != 0o700 {
+		t.Errorf("modes: connections %o, task %o, dir %o; want 600, 600, 700", cmd.connMode, cmd.taskMode, cmd.dirMode)
+	}
+
+	for _, kv := range cmd.env {
+		if strings.HasPrefix(kv, "AIRFLOW_CONN_") || strings.HasPrefix(kv, "AIRFLOW_VAR_") || strings.Contains(kv, streamTestSecret) {
+			t.Errorf("engine env carries a credential: %q", kv)
+		}
+	}
+	if envValue(cmd.env, "DEXAFLOW_ATTEMPT_EPOCH") != "3" {
+		t.Errorf("DEXAFLOW_ATTEMPT_EPOCH = %q, want 3", envValue(cmd.env, "DEXAFLOW_ATTEMPT_EPOCH"))
+	}
+	if cmd.resultPath != r.ReturnPath {
+		t.Errorf("result file = %q, want the return value path %q", cmd.resultPath, r.ReturnPath)
+	}
+	if len(client.pushed) != 1 || !strings.Contains(string(client.pushed[0].GetValue()), "_done.json") {
+		t.Errorf("pushed = %v, want the engine's result as the return value", client.pushed)
+	}
+	for _, line := range sink.lines {
+		if strings.Contains(line, streamTestSecret) {
+			t.Errorf("log line carries a credential: %q", line)
+		}
+	}
+	for _, path := range []string{cmd.taskPath, cmd.connPath, filepath.Dir(cmd.connPath)} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s still exists after the run (err %v), want it removed", path, err)
+		}
+	}
+}
+
+// The same connection named as source and sink is written once.
+func TestStreamConnectionsDeduplicates(t *testing.T) {
+	spec := streamSpec()
+	spec.StreamJson = `{"name":"orders","role":"data","source":{"conn_id":"pg_main","table":"a"},"sink":{"conn_id":"pg_main","path":"b"}}`
+	client := streamClient(spec)
+	cmd := &engineCmd{}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var conns struct {
+		Connections map[string]typedConnection `json:"connections"`
+	}
+	if err := json.Unmarshal(cmd.connFile, &conns); err != nil || len(conns.Connections) != 1 {
+		t.Fatalf("connections = %s (%v), want only pg_main", cmd.connFile, err)
+	}
+}
+
+// A connection the stream names but the task was not given fails the task
+// before the engine starts, naming the connection and no credential.
+func TestRunnerFailsAStreamWithAMissingConnection(t *testing.T) {
+	client := streamClient(streamSpec())
+	delete(client.conns, "lake")
+	cmd := &engineCmd{}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	_ = r.Run(context.Background())
+	if cmd.argv != nil {
+		t.Fatalf("engine ran with argv %v, want it never started", cmd.argv)
+	}
+	last := client.reports[len(client.reports)-1]
+	if last.GetState() != agentv1.TaskState_TASK_STATE_FAILED || !strings.Contains(last.GetErrorMessage(), `"lake"`) {
+		t.Fatalf("last report = %v %q, want failed naming \"lake\"", last.GetState(), last.GetErrorMessage())
+	}
+	if strings.Contains(last.GetErrorMessage(), streamTestSecret) {
+		t.Errorf("failure message carries a credential: %q", last.GetErrorMessage())
+	}
+}
+
+// A stream spec that does not parse, or names no connection, fails the task
+// before the engine starts, and no message echoes the connection value.
+func TestRunnerFailsABadStreamSpec(t *testing.T) {
+	cases := map[string]struct {
+		mutate func(*agentv1.TaskSpec, *fakeClient)
+		want   string
+	}{
+		"no stream":         {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = "" }, "no stream"},
+		"not json":          {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = "{" }, "stream spec"},
+		"no source conn id": {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = `{"source":{},"sink":{"conn_id":"lake"}}` }, "source"},
+		"no sink conn id":   {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = `{"source":{"conn_id":"pg_main"},"sink":{}}` }, "sink"},
+		"bad uri": {func(_ *agentv1.TaskSpec, c *fakeClient) {
+			c.conns["pg_main"] = "db.internal:" + streamTestSecret
+		}, `"pg_main"`},
+		"extra not an object": {func(_ *agentv1.TaskSpec, c *fakeClient) {
+			c.conns["lake"] = `{"conn_type":"aws","password":"` + streamTestSecret + `","extra":"[1,2]"}`
+		}, `"lake"`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			spec := streamSpec()
+			client := streamClient(spec)
+			tc.mutate(spec, client)
+			cmd := &engineCmd{}
+			r := newRunner(client, &fakeCmd{}, &recordingSink{})
+			r.Cmd = cmd
+			_ = r.Run(context.Background())
+			if cmd.argv != nil {
+				t.Fatalf("engine ran, want it never started")
+			}
+			last := client.reports[len(client.reports)-1]
+			if last.GetState() != agentv1.TaskState_TASK_STATE_FAILED || !strings.Contains(last.GetErrorMessage(), tc.want) {
+				t.Fatalf("last report = %v %q, want failed naming %q", last.GetState(), last.GetErrorMessage(), tc.want)
+			}
+			if strings.Contains(last.GetErrorMessage(), streamTestSecret) {
+				t.Errorf("failure message carries a credential: %q", last.GetErrorMessage())
+			}
+		})
+	}
+}
+
+// A non stream task keeps its AIRFLOW_CONN_* environment and gets no engine
+// contract files.
+func TestBuildEnvLeavesOtherTasksAlone(t *testing.T) {
+	client := streamClient(&agentv1.TaskSpec{Operator: "bash", Entrypoint: "echo"})
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	env, err := r.buildEnv(context.Background(), client.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if envValue(env, "AIRFLOW_CONN_PG_MAIN") == "" || envValue(env, "DEXAFLOW_STREAM_TASK_FILE") != "" {
+		t.Errorf("bash env = %v, want its connections and no stream files", env)
+	}
+}
+
+func keysOf(m map[string]typedConnection) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

@@ -2041,6 +2041,15 @@ settings:
     edition: both
     description: >-
       Bound on one POST, from `1ms` to `1m`. Emission never holds the scheduler.
+  experimental.engine:
+    edition: both
+    description: >-
+      Admit the task kinds of Dexa Engine, the native runtime
+      ([ADR 0126](/project/adrs/0126-native-engine-runtime/)): while it is off,
+      registering a DAG version with a `stream` task, or making one current,
+      answers 400 naming this setting. Experimental: the task kinds may change
+      without a deprecation period and are outside the compatibility promises.
+      Off by default.
   observability.log_level:
     edition: both
     description: >-
@@ -2365,6 +2374,20 @@ project:
     notes: >-
       dbt projects embedded as task groups in a `dag.py` (ADR 0043), each key
       the name passed to `dbt_group(name)`; see [dbt](/author-dags/dbt/).
+  streams:
+    type: object, keyed by stream name
+    notes: >-
+      Experimental. Dexa Engine streams (ADR 0126): each has a `source`, an
+      optional SQL `transform` and a `sink`, and compiles to a task group of
+      its name with a plan, a data and a commit task. Refused unless
+      `DEXAFLOW_EXPERIMENTAL_ENGINE` is set; see
+      [Streams](/author-dags/streams/).
+  dag:
+    notes: >-
+      The DAG fields of a [streams-only](/author-dags/streams/#a-project-with-only-streams)
+      project, which has no DAG file: `schedule`, `start_date` (`YYYY-MM-DD` or
+      RFC 3339), `catchup` (default false) and `max_active_runs` (default 1).
+      Refused next to a `dag.py` or a `dbt:` block, which declare their own.
   alerts:
     notes: >-
       On-failure alerts the scheduler sends when a run fails, with no task pod;
@@ -2425,6 +2448,41 @@ environment:
       declares `termination_grace_period_seconds`, to that value less 20 s;
       `0` kills at once; capped at 40
       ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)).
+  - name: ENGINE_BINARY
+    group: task
+    default: dexaflow-engine
+    description: >-
+      Read by the agent: the Dexa Engine binary it starts for an experimental
+      `stream` task ([ADR 0126](/project/adrs/0126-native-engine-runtime/)),
+      looked up on `PATH` when it is a bare name.
+  - name: STREAM_TASK_FILE
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: the path of
+      the file with the attempt's identity and the stream spec the engine
+      reads. Removed when the engine exits.
+  - name: STREAM_CONNECTIONS_FILE
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: the path of a
+      file only the task's user can read, with the typed fields (host, port,
+      database, user, secret, extras) of exactly the connections the stream
+      names ([ADR 0129](/project/adrs/0129-connector-contract-and-conformance/)).
+      The engine gets no `AIRFLOW_CONN_*` or `AIRFLOW_VAR_*` variable. Removed
+      when the engine exits.
+  - name: STREAM_RESULT_FILE
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: where the
+      engine writes its result, which the agent pushes as the task's return
+      value.
+  - name: ATTEMPT_EPOCH
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: the attempt
+      epoch of the try ([ADR 0051](/project/adrs/0051-separate-orchestration-and-execution-state-machines/)),
+      part of the staging path of the stream commit protocol
+      ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)).
   - name: CONTROL_PLANE_ADDR
     group: task
     description: >-
@@ -2639,6 +2697,13 @@ environment:
       and `Authorization` keeps carrying the Dexaflow token (ADR 0120). For a
       service account: `gcloud auth print-identity-token --audiences=OAUTH_CLIENT_ID
       --include-email`. See [Run on GKE behind Identity-Aware Proxy](/operate/gke-iap/).
+  - name: EXPERIMENTAL_ENGINE
+    group: cli
+    description: >-
+      Set to `1` to compile `streams:` in dexaflow.yaml, which run on Dexa
+      Engine, an experimental runtime (ADR 0126). Unset, `compile`,
+      `validate` and `deploy` refuse a project with streams. The server needs
+      the same setting to accept them. See [Streams](/author-dags/streams/).
   - name: TARGET
     group: cli
     description: >-

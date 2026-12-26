@@ -41,6 +41,7 @@ type ServerConfig struct {
 	Agent         AgentSection         `mapstructure:"agent"`
 	Helm          HelmSection          `mapstructure:"helm"`
 	Lineage       LineageSection       `mapstructure:"lineage"`
+	Experimental  ExperimentalSection  `mapstructure:"experimental"`
 	// SecretKey (LEOFLOW_SECRET_KEY) encrypts connection secrets at rest (ADR
 	// 0019). Raw 32 chars, 64-char hex, or base64. Empty disables connection
 	// writes.

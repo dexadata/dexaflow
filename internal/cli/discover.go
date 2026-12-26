@@ -170,7 +170,7 @@ func pathDepth(p string) int {
 // project is marked by either a dag.py (a Python DAG; dexaflow.yaml optional) OR
 // a dexaflow.yaml carrying a dbt: block with no dag.py (a pure dbt project, whose
 // DAG is generated from the dbt manifest — the zero-config Lite path documented
-// in docs/dbt.md). The returned Project's Config is fully defaulted; when no
+// in docs/dbt.md) OR a streams: section with no dag.py (a streams-only project). The returned Project's Config is fully defaulted; when no
 // dexaflow.yaml exists the DagID falls back to filepath.Base(path).
 func projectAt(path string) (Project, bool) {
 	yamlPath := projectConfigPath(path)
@@ -221,8 +221,9 @@ func projectAt(path string) (Project, bool) {
 	}, true
 }
 
-// dbtOnlyProjectAt recognizes a pure dbt project: a dexaflow.yaml carrying a dbt:
-// block, with no dag.py. Its DAG is generated from the dbt manifest at compile
+// dbtOnlyProjectAt recognizes a project with no dag.py: a dexaflow.yaml
+// carrying a dbt: block (a pure dbt project) or a streams: section (a
+// streams-only project). Its DAG is generated from the dbt manifest at compile
 // time, so it has no Python source. A directory with no dexaflow.yaml, or a
 // dexaflow.yaml without a dbt: block (or one that fails to parse — we can't tell
 // it's dbt without parsing), is not a project.
@@ -231,7 +232,9 @@ func dbtOnlyProjectAt(path, yamlPath string) (Project, bool) {
 		return Project{}, false
 	}
 	cfg, lerr := loadProjectConfigLenient(path)
-	if lerr != nil || cfg.Dbt == nil {
+	// A streams-only project (#2948) has no dag.py either: its streams are
+	// the DAG, compiled with no parser.
+	if lerr != nil || (cfg.Dbt == nil && len(cfg.Streams) == 0) {
 		return Project{}, false
 	}
 	id := cfg.DagID

@@ -75,7 +75,10 @@ behind.`,
 					return fmt.Errorf("dbt project not found: no dbt_project.yml under %s (dbt.project = %q): %w", proj, cfg.Dbt.Project, serr)
 				}
 			}
-			if cfg.Dbt == nil {
+			if serr := checkStreamsResolve(dir, cfg); serr != nil {
+				return serr
+			}
+			if cfg.Dbt == nil && !isStreamsOnly(dir, cfg) {
 				dagSrc := dagSourcePath(dir, cfg)
 				if _, serr := os.Stat(dagSrc); serr != nil {
 					return fmt.Errorf("DAG source not found: %w", serr)
@@ -115,6 +118,11 @@ func checkDagParses(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, p
 	if cfg.Dbt != nil {
 		_, werr := fmt.Fprintln(cmd.ErrOrStderr(),
 			"note: --parse has no dag.py to import in a dbt project; the dbt project is checked by compile")
+		return werr
+	}
+	if isStreamsOnly(dir, cfg) {
+		_, werr := fmt.Fprintln(cmd.ErrOrStderr(),
+			"note: --parse has no dag.py to import in a streams-only project; its streams were checked above")
 		return werr
 	}
 	ensurePysrc(cmd)
