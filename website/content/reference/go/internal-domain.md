@@ -333,6 +333,10 @@ const (
     MaxRemotePollIntervalSeconds = 24 * 60 * 60
     // DefaultRemotePollIntervalSeconds is the wait when the task sets none.
     DefaultRemotePollIntervalSeconds = 60
+    // DefaultRemotePollBackoff is how many intervals the wait grows to when
+    // the task sets no cap, so many waiting tasks do not start a pod each
+    // interval (ADR 0130 item 1).
+    DefaultRemotePollBackoff = 10
 )
 ```
 
@@ -2865,7 +2869,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="RemoteHTTP"></a>
-## type [RemoteHTTP](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L66-L72>)
+## type [RemoteHTTP](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L70-L76>)
 
 RemoteHTTP is the request of an http action. Endpoint is a path under the connection's host, so a DAG cannot point the task at another host; credentials come from the connection, never from Headers.
 
@@ -2880,7 +2884,7 @@ type RemoteHTTP struct {
 ```
 
 <a name="RemoteSpec"></a>
-## type [RemoteSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L39-L61>)
+## type [RemoteSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L43-L65>)
 
 RemoteSpec is a remote task's dag.json \`remote\` property \(ADR 0130 item 1\): the connection of the external system and exactly one action. It carries a connection id, never a credential.
 
@@ -2899,8 +2903,8 @@ type RemoteSpec struct {
     // PollIntervalSeconds is the wait after the first poll; nil is
     // DefaultRemotePollIntervalSeconds.
     PollIntervalSeconds *int `json:"poll_interval_seconds,omitempty"`
-    // MaxPollIntervalSeconds caps the wait as it doubles; nil keeps the
-    // interval fixed.
+    // MaxPollIntervalSeconds caps the wait as it doubles; nil is ten times
+    // the interval, at most a day. Equal to the interval keeps it fixed.
     MaxPollIntervalSeconds *int `json:"max_poll_interval_seconds,omitempty"`
     // TimeoutSeconds is how long the job may run from its first submit; nil
     // is no limit.
@@ -2911,7 +2915,7 @@ type RemoteSpec struct {
 ```
 
 <a name="RemoteSpec.CancelsOnStop"></a>
-### func \(RemoteSpec\) [CancelsOnStop](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L110>)
+### func \(RemoteSpec\) [CancelsOnStop](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L115>)
 
 ```go
 func (r RemoteSpec) CancelsOnStop() bool
@@ -2920,16 +2924,16 @@ func (r RemoteSpec) CancelsOnStop() bool
 CancelsOnStop reports whether a stop cancels the job \(ADR 0130 item 6\).
 
 <a name="RemoteSpec.PollIntervals"></a>
-### func \(RemoteSpec\) [PollIntervals](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L85>)
+### func \(RemoteSpec\) [PollIntervals](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L90>)
 
 ```go
 func (r RemoteSpec) PollIntervals() (interval, maxInterval int)
 ```
 
-PollIntervals returns the interval and the cap with the defaults of ADR 0130 item 1 filled in: the interval defaults to 60 seconds and the cap to the interval.
+PollIntervals returns the interval and the cap with the defaults of ADR 0130 item 1 filled in: the interval defaults to 60 seconds and the cap to ten times the interval, at most a day. A cap equal to the interval keeps the wait fixed.
 
 <a name="RemoteSpec.PollWaitSeconds"></a>
-### func \(RemoteSpec\) [PollWaitSeconds](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L100>)
+### func \(RemoteSpec\) [PollWaitSeconds](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L105>)
 
 ```go
 func (r RemoteSpec) PollWaitSeconds(n int) int
@@ -3681,7 +3685,7 @@ func (t TaskSpec) OperatorName() string
 OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
 
 <a name="TaskSpec.RemoteJSON"></a>
-### func \(TaskSpec\) [RemoteJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L114>)
+### func \(TaskSpec\) [RemoteJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L119>)
 
 ```go
 func (t TaskSpec) RemoteJSON() ([]byte, error)
