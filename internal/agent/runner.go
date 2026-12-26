@@ -193,6 +193,9 @@ type Runner struct {
 	// finalFailure marks the FAILED report about to be sent as final: the
 	// task's code asked to fail without a retry (FinalFailurePath).
 	finalFailure bool
+	// streamDir is the directory of a stream task's contract files, removed
+	// once the engine exits (removeStreamFiles); empty for any other task.
+	streamDir string
 	// Resolver resolves a declared secret name from an external backend, pod-side
 	// (ADR 0060). Nil = no external backend configured: the resolution chain is the
 	// vault only, byte-identical to the pre-0060 env-export. SecretBackend is the
@@ -281,6 +284,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 		return r.failWithReason(ctx, 1, err.Error(), classifyEnvFailure(err))
 	}
 	slog.Info("agent startup", "phase", "environment built")
+	defer r.removeStreamFiles()
 	return r.execute(ctx, argv, env, time.Duration(spec.GetExecutionTimeoutSeconds())*time.Second)
 }
 
