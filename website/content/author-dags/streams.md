@@ -20,7 +20,7 @@ optional SQL transform in between. You declare it under `streams:` in
 dag_id: lake_load
 dag:
   schedule: "@hourly"
-  start_date: 2026-01-01
+  start_date: "2026-01-01"
 streams:
   orders:
     source:
