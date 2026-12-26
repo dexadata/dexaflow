@@ -202,8 +202,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "Dag ayrıştırma isteği başarısız oldu. Henüz işlenmemiş bekleyen ayrıştırma istekleri olabilir.",
-        "title": "Dag Yeniden Ayrıştırılamadı"
+        "description": "Dexaflow'da yeniden ayrıştırılacak bir Dag dosyası yok. Bir Dag, yeni bir sürüm dağıtıldığında değişir (dexaflow deploy); dexaflow local dosyaları her kaydedildiğinde Dag'ı yeniden yükler.",
+        "title": "Yeniden ayrıştırılacak bir şey yok"
       },
       "success": {
         "description": "Dag yakında yeniden ayrıştırılacak.",

@@ -256,7 +256,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	registerIDE(r, deps.UI.Workspace, deps.UI.MonacoDir, deps.UI.ExamplesFS)
 	registerUIStubs(r, deps.Stores.Specs, deps.Stores.DagRuns)
 	registerAPIStubs(r)
-	registerAirflow33Unserved(r)
+	registerAirflow33Unserved(r, deps)
 	registerTaskStateStore(r, deps.Stores.TaskState)
 	if deps.UI.SPA != nil {
 		static := gin.WrapH(http.StripPrefix("/static", deps.UI.SPA.StaticHandler()))

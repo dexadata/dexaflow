@@ -203,8 +203,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "Dag parsing verzoek mislukt. Er kunnen nog wachtende parse verzoeken afgehandeld worden.",
-        "title": "Mislukt om de Dag te reparsen"
+        "description": "Dexaflow heeft geen Dag-bestand om opnieuw te parsen. Een Dag verandert wanneer een nieuwe versie wordt uitgerold (dexaflow deploy); dexaflow local laadt een Dag opnieuw telkens als de bestanden worden opgeslagen.",
+        "title": "Niets om opnieuw te parsen"
       },
       "success": {
         "description": "Dag zal snel gereparsed worden.",

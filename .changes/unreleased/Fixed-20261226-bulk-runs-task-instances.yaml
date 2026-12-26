@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  The bulk actions of the Dag Runs and Task Instances lists work instead of answering 501 (#2909): "Clear Dag Runs" with its preview, and "Mark as" and "Delete" on selected runs or task instances, also across DAGs. Each run or task instance goes through its own route, so it is checked and audited as the single action is. Delete Task Instance works on a finished run (409 while the run or the task instance is still active), and a later clear of the run brings the task back. Reparse Dag answers 409 with how a Dag changes in Dexaflow, which the UI's toast now says, instead of 501.
+time: 2026-12-26T19:30:00.000000+00:00
