@@ -49,6 +49,11 @@ pub(crate) trait TablePointer: Send + Sync {
     fn announce<'a>(&'a self, head: &'a Head) -> BoxFuture<'a, ()>;
 }
 
+/// Most versions the head is looked for past the hint before the listing
+/// is cheaper: a hint is repaired at the next run, so it is rarely more
+/// than one behind.
+const PROBE_MAX: u32 = 16;
+
 /// The pointer kept as create only metadata files under `metadata/`.
 pub(crate) struct MetadataFiles {
     pub(crate) store: Arc<dyn ObjectStore>,
@@ -83,19 +88,22 @@ impl MetadataFiles {
 
     /// The newest version. The hint is a lower bound when the version it
     /// names still exists: versions are created one after another, so the
-    /// head is the last of the run that follows it. Otherwise the listing
-    /// of `metadata/` decides.
+    /// head is the last of the run that follows it. Otherwise, or when
+    /// [`PROBE_MAX`] or more newer versions follow it, the listing of
+    /// `metadata/` decides.
     async fn head_version(&self) -> Result<Option<u64>, Error> {
         if let Some(mut v) = self.hint().await
             && self.exists(v).await?
         {
-            while let Some(next) = v.checked_add(1) {
+            for _ in 0..PROBE_MAX {
+                let Some(next) = v.checked_add(1) else {
+                    return Ok(Some(v));
+                };
                 if !self.exists(next).await? {
-                    break;
+                    return Ok(Some(v));
                 }
                 v = next;
             }
-            return Ok(Some(v));
         }
         Ok(self.versions().await?.into_iter().map(|(v, _)| v).max())
     }

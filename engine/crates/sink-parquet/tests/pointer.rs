@@ -199,6 +199,25 @@ async fn a_hint_left_behind_is_followed_forward_and_repaired() {
 }
 
 #[tokio::test]
+async fn a_hint_far_behind_gives_way_to_the_listing() {
+    let t = Table::new();
+    for i in 0..20 {
+        t.publish(&format!("r{i:02}")).await;
+    }
+    t.set_hint("1").await;
+    t.counts();
+    assert_eq!(t.cursor().await, "r19");
+    assert_eq!(t.counts(), (1, 1), "one listing, then the hint is repaired");
+    assert_eq!(t.hint().await.as_deref(), Some("20"));
+    // Fifteen behind is still followed forward (sixteen probes find the
+    // head and the version after it missing).
+    t.set_hint("5").await;
+    t.counts();
+    assert_eq!(t.cursor().await, "r19");
+    assert_eq!(t.counts(), (0, 1));
+}
+
+#[tokio::test]
 async fn an_already_applied_commit_repairs_the_hint() {
     let t = Table::new();
     let m = t.publish("r1").await;
