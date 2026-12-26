@@ -427,6 +427,31 @@ which would move the pointer before `promote` ran.
 when the release run can no longer be re-run and a chart has to be published
 again; it runs the same image check first.
 
+### The engine image
+
+`ghcr.io/dexadata/dexaflow-engine` (Dexa Engine, experimental, ADR 0126) is
+published by `.github/workflows/release-engine.yaml`, a workflow of its own on
+the same tag. It builds both architectures on native runners, checks that the
+binary reports the release version, scans with ADR 0108's criterion (rc:
+fixable HIGH or CRITICAL; GA: fixable CRITICAL), pushes by digest, tags
+`vX.Y.Z` and `X.Y.Z`, signs and verifies the signature, and attests provenance
+and an SPDX SBOM. A GA builds it again from its own tag; it is not promoted
+from the rc (ADR 0109 covers the images `release.yaml` publishes).
+
+It is off the cut's path on purpose: `release.yaml` does not wait for it, and
+`cut-release.sh` leaves its run out of the tag's runs it watches
+(`ENGINE_IMAGE_WORKFLOW`), so a red or slow engine run never drafts a release.
+Read its result after the cut; a failure is fixed in a later pull request.
+
+- **Drop it from the cuts:** set the repository variable
+  `ENGINE_IMAGE_RELEASE` to `off` (Settings, Secrets and variables, Actions,
+  Variables). Delete the variable to bring it back.
+- **Publish it for a tag after the fact:** rerun the failed jobs of its run,
+  or `gh workflow run release-engine.yaml --ref vX.Y.Z`. A tag that already
+  holds an engine image is never moved to a different build.
+- **The first release that publishes it:** make the `dexaflow-engine` package
+  public, as for any new image above.
+
 ## If the cut dies after the prepare PR merged
 
 The cut is a transaction with an irreversible middle. Once the prepare PR is

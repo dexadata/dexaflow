@@ -971,6 +971,23 @@ runs_started() { # <runs-json>
   echo "${r:-no}"
 }
 
+# ENGINE_IMAGE_WORKFLOW: the `name:` of .github/workflows/release-engine.yaml,
+# which publishes the Dexa Engine image on the same tag. The engine is
+# experimental and must never delay a release (ADR 0126), so the cut does not
+# watch that run: a red or slow engine image never drafts a release or keeps
+# the watch waiting. The self-test checks the name against the workflow file.
+ENGINE_IMAGE_WORKFLOW="Release engine image"
+
+# release_runs <runs-json>: the tag's runs the cut judges, every run but the
+# engine image's. A payload that is not a list is passed through unchanged, so
+# run_verdict still reads it as unreadable. Pure, for --self-test.
+release_runs() { # <runs-json>
+  local r
+  r=$(printf '%s' "$1" | jq -c --arg skip "$ENGINE_IMAGE_WORKFLOW" \
+        'if type == "array" then [.[] | select((.workflowName // "") != $skip)] else . end' 2>/dev/null) || r="$1"
+  printf '%s' "${r:-$1}"
+}
+
 # latest_runs <runs-json>: keeps the newest run of each workflow. A pull
 # request's guards run again on the same commit when a label changes, and the
 # concurrency group of a pull request cancels the older run, so the commit
@@ -1709,6 +1726,7 @@ main() {
     # --branch filters server-side, same window problem as wait_sha_green.
     j=$(gh run list --branch "$tag" --limit 100 --json databaseId,status,conclusion,workflowName,createdAt 2>/dev/null \
           | jq '[.[]]' 2>/dev/null)
+    j="$(release_runs "$j")"
     if [ "$started" = no ] && [ "$(runs_started "$j")" = yes ]; then
       started=yes; rstart=$SECONDS
       log "$tag release jobs started after $((SECONDS - qstart))s in the queue"

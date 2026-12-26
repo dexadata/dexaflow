@@ -1,0 +1,411 @@
+name: Release engine image
+
+# The Dexa Engine image (ADR 0126 item 8, #2944): one `dexaflow-engine` image
+# per Dexaflow release, same version, under the same scan, SBOM and signature
+# gates as the other release images (ADR 0014, ADR 0108).
+#
+# ── Off the release's critical path ─────────────────────────────────────────
+#
+# The engine is experimental and must never delay a release (ADR 0126,
+# "Consequences"). So this is its own workflow, not jobs of release.yaml:
+#
+# - nothing in release.yaml waits for it, and its gate and promote jobs do not
+#   read its result;
+# - scripts/cut-release.sh leaves this workflow out of the tag's runs it
+#   watches (ENGINE_IMAGE_WORKFLOW there must equal the `name:` above; its
+#   self-test checks it), so a red engine run never drafts a release;
+# - the repository variable ENGINE_IMAGE_RELEASE set to `off` drops it from
+#   every cut until it is set back (RELEASING.md, "The engine image").
+#
+# A failed run leaves at most untagged digests. To publish the image of a tag
+# after the fact, rerun the failed jobs, or run this workflow by hand on the
+# tag (`gh workflow run release-engine.yaml --ref vX.Y.Z`).
+#
+# ── Pull requests ───────────────────────────────────────────────────────────
+#
+# A pull request that changes the image's inputs runs the same build, smoke
+# and scan on both architectures, and pushes nothing. That is the evidence a
+# tag-only step needs before it merges (AGENTS.md, "Changes that only run on a
+# tag").
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    branches: [main, "release-*"]
+    paths:
+      - "engine/Dockerfile"
+      - "engine/.dockerignore"
+      - "engine/rust-toolchain.toml"
+      - "engine/Cargo.lock"
+      - ".github/workflows/release-engine.yaml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-engine-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE: dexaflow-engine
+  # The Trivy binary the scan runs, the same as release.yaml's and security.yaml's.
+  TRIVY_VERSION: "v0.75.0"
+
+jobs:
+  plan:
+    name: Plan the engine image
+    # A pull request always builds; a tag publishes unless the image was
+    # dropped from the cuts.
+    if: github.event_name == 'pull_request' || vars.ENGINE_IMAGE_RELEASE != 'off'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: read # the check runs of the tagged commit
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+      severity: ${{ steps.plan.outputs.severity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Decide
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ]; then
+            # The rc criterion, the stricter of the two.
+            { echo publish=false; echo version=dev; echo severity=CRITICAL,HIGH; } >>"$GITHUB_OUTPUT"
+            echo "Pull request: build, smoke and scan on both architectures, push nothing." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$REF_TYPE" != tag ]; then
+            echo "::error::run this workflow on a release tag (gh workflow run release-engine.yaml --ref vX.Y.Z), not on ${TAG}"
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::${TAG} is not a release tag"
+            exit 1
+          fi
+          # ADR 0108: an rc refuses every fixable HIGH or CRITICAL finding; a GA
+          # only a fixable CRITICAL, and reports the HIGH ones.
+          if [[ "$TAG" == *-* ]]; then severity=CRITICAL,HIGH; else severity=CRITICAL; fi
+          { echo publish=true; echo "version=${TAG#v}"; echo "severity=${severity}"; } >>"$GITHUB_OUTPUT"
+          echo "Tag ${TAG}: publish ${IMAGE}:${TAG} and :${TAG#v}, scan gate ${severity}." >>"$GITHUB_STEP_SUMMARY"
+
+      # The same question release.yaml's ci-gate asks: no image for a tag on a
+      # commit whose required checks are not green.
+      - name: Gate, required checks of the base branch passed on the tagged commit
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CI_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base="$(bash scripts/release-base.sh "${GITHUB_REF_NAME#v}")"
+          bash scripts/release-ci-gate.sh "$GITHUB_SHA" "$base" --wait 900
+
+  # One leg per architecture, each on a native runner: a Rust build under QEMU
+  # emulation takes many times longer, and cross compiling to arm64 needs a
+  # second C toolchain in the image.
+  build:
+    name: Build, smoke and scan (${{ matrix.arch }})
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write # push by digest, tag events only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Loaded into the runner's Docker, so the smoke and the scan below read
+      # the image before anything is pushed.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: engine
+          file: engine/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          build-args: |
+            VERSION=${{ needs.plan.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          # No buildx attestations: provenance and the SBOM are attested on
+          # the published index in the publish job, and a plain image
+          # manifest per leg keeps that index exactly the two scanned images.
+          provenance: false
+          sbom: false
+          load: true
+          tags: ${{ env.IMAGE }}:scan
+
+      - name: Smoke, the binary reports this release and runs as non-root
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          got="$(docker run --rm "${IMAGE}:scan" --version)"
+          if [ "$got" != "dexaflow-engine ${VERSION}" ]; then
+            echo "::error::the image reports '${got}', expected 'dexaflow-engine ${VERSION}'"
+            exit 1
+          fi
+          user="$(docker inspect --format '{{.Config.User}}' "${IMAGE}:scan")"
+          if [ "$user" != "65532:65532" ]; then
+            echo "::error::the image runs as '${user}', expected 65532:65532"
+            exit 1
+          fi
+          # A usage error exits 2, so the exit code contract holds in the image.
+          code=0
+          docker run --rm "${IMAGE}:scan" --no-such-flag 2>/dev/null || code=$?
+          if [ "$code" != 2 ]; then
+            echo "::error::an unknown flag exited ${code}, expected 2"
+            exit 1
+          fi
+          echo "${{ matrix.arch }}: ${got}, user ${user}" >>"$GITHUB_STEP_SUMMARY"
+
+      # Report: every fixable finding at HIGH and above, gate or not, so a GA
+      # shows the HIGH findings it does not block on (ADR 0108 item 2).
+      - name: Trivy image scan (report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}:scan
+          scanners: vuln
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          severity: CRITICAL,HIGH
+          format: table
+          output: trivy-engine.txt
+
+      - name: Scan report to the job summary
+        if: always()
+        run: |
+          {
+            echo "### Trivy, ${IMAGE} (${{ matrix.arch }}), fixable HIGH and CRITICAL"
+            echo '```'
+            if [ -s trivy-engine.txt ]; then cat trivy-engine.txt; else echo "no findings"; fi
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      # Gate: the rc or GA criterion the plan chose. The binary carries its
+      # crate list (cargo-auditable, engine/Dockerfile), so this covers the
+      # Rust dependencies, not only the distroless packages.
+      - name: Trivy image scan (gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}:scan
+          scanners: vuln
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          severity: ${{ needs.plan.outputs.severity }}
+          exit-code: 1
+          format: table
+
+      - name: Log in to GHCR
+        if: needs.plan.outputs.publish == 'true'
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same build again, now pushed by digest and untagged. Every layer
+      # comes from the builder's cache of the step above, so this is the image
+      # that was smoked and scanned; the next step checks the binary in it.
+      - name: Push by digest
+        id: push
+        if: needs.plan.outputs.publish == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: engine
+          file: engine/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          build-args: |
+            VERSION=${{ needs.plan.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          provenance: false
+          sbom: false
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Check and record the pushed digest
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          SOURCE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          got="$(docker run --rm --pull always "${SOURCE}@${DIGEST}" --version)"
+          if [ "$got" != "dexaflow-engine ${VERSION}" ]; then
+            echo "::error::the pushed image reports '${got}', expected 'dexaflow-engine ${VERSION}'"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          name: engine-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Tags, signature, SBOM and provenance, the order release.yaml uses for the
+  # runtime image: the index is assembled from the two scanned digests, tagged
+  # with the release's two spellings, signed by digest, read back, then
+  # attested. No moving tag: the engine has no `latest`.
+  publish:
+    name: Publish, sign and attest
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write     # tags and the cosign SBOM attestation
+      id-token: write     # keyless cosign signing and Sigstore attestations
+      attestations: write # the GitHub provenance attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: v2.4.3
+
+      - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      # A version tag never moves (ADR 0033). A rerun of this job finds the
+      # tags already on the same index and goes on; a new build for a tag that
+      # already has an image is refused.
+      - name: Create the multi-arch manifest
+        id: manifest
+        env:
+          SOURCE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE }}
+          DIGESTS: ${{ runner.temp }}/digests
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mapfile -t digests < <(ls "$DIGESTS")
+          if [ "${#digests[@]}" -ne 2 ]; then
+            echo "::error::want the amd64 and arm64 digests, got ${#digests[@]}: ${digests[*]}"
+            exit 1
+          fi
+          tags=("${SOURCE}:${TAG}" "${SOURCE}:${TAG#v}")
+          sources=()
+          for d in "${digests[@]}"; do sources+=("${SOURCE}@sha256:${d}"); done
+          digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
+          platforms_of() {
+            docker buildx imagetools inspect --raw "$1" |
+              jq -r '[.manifests[] | select(.platform.os != "unknown") | .digest] | sort | join(",")'
+          }
+          want="$(printf 'sha256:%s\n' "${digests[@]}" | sort | paste -sd, -)"
+          for tag in "${tags[@]}"; do
+            if docker buildx imagetools inspect "$tag" >/dev/null 2>&1; then
+              have="$(platforms_of "$tag")"
+              if [ "$have" != "$want" ]; then
+                echo "::error::${tag} already exists with other images (${have}); a version tag is never moved"
+                exit 1
+              fi
+              echo "${tag} already holds these digests; leaving it"
+            else
+              docker buildx imagetools create -t "$tag" "${sources[@]}"
+            fi
+          done
+          digest="$(digest_of "${tags[0]}")"
+          if [ "$(digest_of "${tags[1]}")" != "$digest" ]; then
+            echo "::error::${tags[0]} and ${tags[1]} resolve to different digests"
+            exit 1
+          fi
+          platforms="$(docker buildx imagetools inspect --raw "${tags[0]}" |
+            jq -r '[.manifests[].platform | select(.os != "unknown") | .os + "/" + .architecture] | sort | join(",")')"
+          if [ "$platforms" != "linux/amd64,linux/arm64" ]; then
+            echo "::error::the manifest of ${tags[0]} holds ${platforms}, want linux/amd64,linux/arm64"
+            exit 1
+          fi
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          printf '%s\n' "${tags[@]}" >tags.txt
+          printf '%s@%s\n' "$SOURCE" "$digest" >images.refs
+          printf '%s  %s\n' "${digest#sha256:}" "$SOURCE" >images.sha256
+
+      - name: Sign with cosign (keyless) and read the signature back
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: |
+          set -euo pipefail
+          while read -r tag; do
+            ./scripts/cosign-retry.sh sign --yes "${tag}@${DIGEST}"
+          done <tags.txt
+          # Pinned to this workflow at a tag, so a signature from any other
+          # Sigstore identity does not pass.
+          ./scripts/cosign-retry.sh verify \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            --certificate-identity-regexp "^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/release-engine\.yaml@refs/tags/" \
+            "$(head -n1 tags.txt)@${DIGEST}" >/dev/null
+
+      - name: Provenance for the image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: images.sha256
+
+      - name: SPDX SBOM on the image (cosign attest)
+        run: bash scripts/release-attest.sh sbom images.refs
+
+      - name: Summary
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: |
+          {
+            echo "### ${IMAGE}"
+            echo
+            sed 's/^/- /' tags.txt
+            echo
+            echo "Digest \`${DIGEST}\`: signed, signature verified, provenance and SPDX SBOM attested."
+          } >>"$GITHUB_STEP_SUMMARY"
