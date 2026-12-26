@@ -46,6 +46,10 @@ type Repository struct {
 	// sets it from its configuration (default true) through
 	// WithDagsArePausedAtCreation.
 	pausedAtCreation bool
+	// clearKeepsSchedule is the server's dag_clear_keeps_schedule (#2872):
+	// whether a history clear keeps the schedule's place when the request
+	// does not say. The zero value starts the schedule over, as before.
+	clearKeepsSchedule bool
 	// singleTenant refuses the creation of a second tenant (#2762): see
 	// WithSingleTenant.
 	singleTenant bool
@@ -117,6 +121,9 @@ func NewRepository(pg *Postgres, opts ...Option) *Repository {
 
 // DagsArePausedAtCreation reports the setting WithDagsArePausedAtCreation gave.
 func (r *Repository) DagsArePausedAtCreation() bool { return r.pausedAtCreation }
+
+// ClearKeepsSchedule reports the setting WithClearKeepsSchedule gave.
+func (r *Repository) ClearKeepsSchedule() bool { return r.clearKeepsSchedule }
 
 func toInt32(n int) int32 {
 	switch {

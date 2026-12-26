@@ -350,11 +350,18 @@ func (r *Repository) FavoriteDagIDs(ctx context.Context, tenant, userID string) 
 // rows) while keeping the DAG and its versions registered, the safe "clear"
 // the UI trash maps to (ADR 0020), and the stored XCom values of those runs.
 // Returns ErrNotFound when the DAG is absent, and ErrConflict while a task
-// instance of the DAG is running.
-func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) error {
+// instance of the DAG is running. resetSchedule decides whether the schedule
+// starts over (true) or keeps its place after the newest cleared run (false,
+// #2872); nil leaves it to dag_clear_keeps_schedule (WithClearKeepsSchedule).
+// It reports whether the schedule kept its place.
+func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) (kept bool, err error) {
+	keep := r.clearKeepsSchedule
+	if resetSchedule != nil {
+		keep = !*resetSchedule
+	}
 	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// Like DeleteDag, the cascade covers every run and task instance of the
 	// DAG, so it runs without the API statement timeout.
@@ -362,11 +369,11 @@ func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) 
 		if perr := r.prepareDagRemoval(ctx, q, dag); perr != nil {
 			return perr
 		}
-		_, cerr := q.ClearDagRuns(ctx, queries.ClearDagRunsParams{TenantID: dag.TenantID, DagID: dag.ID})
+		_, cerr := q.ClearDagRuns(ctx, queries.ClearDagRunsParams{TenantID: dag.TenantID, DagID: dag.ID, KeepSchedule: keep})
 		return cerr
 	})
 	if err != nil {
-		return fmt.Errorf("clearing dag history: %w", err)
+		return false, fmt.Errorf("clearing dag history: %w", err)
 	}
-	return nil
+	return keep, nil
 }

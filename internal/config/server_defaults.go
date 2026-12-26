@@ -360,6 +360,7 @@ var serverDefaults = map[string]any{
 	"variable_encryption": VariableEncryptionOff,
 	// Airflow's default (#1705): new DAGs start paused.
 	"dags_are_paused_at_creation": true,
+	"dag_clear_keeps_schedule":    false,
 	"secrets.backend":             "",
 	"secrets.backend_kwargs":      "",
 	// Gate (ADR 0062): false sends every API body uncompressed, as before.

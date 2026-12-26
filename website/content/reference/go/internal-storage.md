@@ -90,6 +90,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [type Option](<#Option>)
   - [func WithCipher\(c secrets.Cipher\) Option](<#WithCipher>)
   - [func WithCiphertextFormat\(f secrets.Format\) Option](<#WithCiphertextFormat>)
+  - [func WithClearKeepsSchedule\(keep bool\) Option](<#WithClearKeepsSchedule>)
   - [func WithDagsArePausedAtCreation\(paused bool\) Option](<#WithDagsArePausedAtCreation>)
   - [func WithExternalSecretCoverage\(c externalSecretCoverage\) Option](<#WithExternalSecretCoverage>)
   - [func WithSingleTenant\(single bool\) Option](<#WithSingleTenant>)
@@ -182,8 +183,9 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) AlertEndpoint\(ctx context.Context, tenantID, connID string\) \(endpointURL string, headers map\[string\]string, err error\)](<#Repository.AlertEndpoint>)
   - [func \(r \*Repository\) BootstrapAdmin\(ctx context.Context, tenant, email, password string\) \(bool, error\)](<#Repository.BootstrapAdmin>)
   - [func \(r \*Repository\) BootstrapAdminHash\(ctx context.Context, tenant, email, hash string\) \(bool, error\)](<#Repository.BootstrapAdminHash>)
-  - [func \(r \*Repository\) ClearDagHistory\(ctx context.Context, tenant, dagID string\) error](<#Repository.ClearDagHistory>)
+  - [func \(r \*Repository\) ClearDagHistory\(ctx context.Context, tenant, dagID string, resetSchedule \*bool\) \(kept bool, err error\)](<#Repository.ClearDagHistory>)
   - [func \(r \*Repository\) ClearImportError\(ctx context.Context, tenant, filename string\) error](<#Repository.ClearImportError>)
+  - [func \(r \*Repository\) ClearKeepsSchedule\(\) bool](<#Repository.ClearKeepsSchedule>)
   - [func \(r \*Repository\) ClearTaskInstances\(ctx context.Context, tenant, dagID, runID string, taskIDs \[\]string, onlyFailed bool, opts domain.ClearOptions\) \(int, error\)](<#Repository.ClearTaskInstances>)
   - [func \(r \*Repository\) ConvergeVariableEncryption\(ctx context.Context\) \(VariableSweepResult, error\)](<#Repository.ConvergeVariableEncryption>)
   - [func \(r \*Repository\) CreateAPIToken\(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs \[\]string, expiresAt time.Time\) \(auth.APIToken, error\)](<#Repository.CreateAPIToken>)
@@ -1333,7 +1335,7 @@ type Option func(*repoConfig)
 ```
 
 <a name="WithCipher"></a>
-### func [WithCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L40>)
+### func [WithCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L42>)
 
 ```go
 func WithCipher(c secrets.Cipher) Option
@@ -1342,7 +1344,7 @@ func WithCipher(c secrets.Cipher) Option
 WithCipher sets the encryption cipher used for connection secrets \(ADR 0019\) and sealed Variable values \(\#507\). Without it, connection writes fail rather than storing plaintext.
 
 <a name="WithCiphertextFormat"></a>
-### func [WithCiphertextFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L48>)
+### func [WithCiphertextFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L50>)
 
 ```go
 func WithCiphertextFormat(f secrets.Format) Option
@@ -1350,8 +1352,17 @@ func WithCiphertextFormat(f secrets.Format) Option
 
 WithCiphertextFormat sets the format secrets are written in and the boot sweep converges them to \(\#2808\): v2, bound to their row, or v1, bound to nothing, which an operator sets before rolling back below the release that reads v2. Without it, v2.
 
+<a name="WithClearKeepsSchedule"></a>
+### func [WithClearKeepsSchedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L81>)
+
+```go
+func WithClearKeepsSchedule(keep bool) Option
+```
+
+WithClearKeepsSchedule sets whether a DAG history clear keeps the schedule's place by default \(the server's dag\_clear\_keeps\_schedule, \#2872\): the scheduler then continues after the newest cleared run instead of starting over. A request's reset\_schedule overrides it. Without it, a clear starts the schedule over, as before.
+
 <a name="WithDagsArePausedAtCreation"></a>
-### func [WithDagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L70>)
+### func [WithDagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L72>)
 
 ```go
 func WithDagsArePausedAtCreation(paused bool) Option
@@ -1360,7 +1371,7 @@ func WithDagsArePausedAtCreation(paused bool) Option
 WithDagsArePausedAtCreation sets whether a DAG registered for the first time starts paused when its spec has no is\_paused\_upon\_creation \(the server's dags\_are\_paused\_at\_creation, \#1705\). It never affects a DAG that exists. Without it, new DAGs are registered active.
 
 <a name="WithExternalSecretCoverage"></a>
-### func [WithExternalSecretCoverage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L62>)
+### func [WithExternalSecretCoverage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L64>)
 
 ```go
 func WithExternalSecretCoverage(c externalSecretCoverage) Option
@@ -1369,7 +1380,7 @@ func WithExternalSecretCoverage(c externalSecretCoverage) Option
 WithExternalSecretCoverage sets the operator\-configured external\-backend coverage used by the D6 registration check \(ADR 0060 B1\). Without it, the check is the pre\-0060 vault\-existence check \(a declared name must exist in the vault\). It must be wired from operator/Helm config, never from a DAG.
 
 <a name="WithSingleTenant"></a>
-### func [WithSingleTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L77>)
+### func [WithSingleTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L88>)
 
 ```go
 func WithSingleTenant(single bool) Option
@@ -1378,7 +1389,7 @@ func WithSingleTenant(single bool) Option
 WithSingleTenant sets whether EnsureTenant refuses to create a second tenant \(tenancy.mode single, \#2762\). It never affects a tenant that exists, nor a database that already holds several. Without it, tenants are created freely.
 
 <a name="WithVariableEncryption"></a>
-### func [WithVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L54>)
+### func [WithVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L56>)
 
 ```go
 func WithVariableEncryption(m VariableEncryption) Option
@@ -1387,7 +1398,7 @@ func WithVariableEncryption(m VariableEncryption) Option
 WithVariableEncryption sets how Variable values are written and which way the boot sweep converges them. The default is off.
 
 <a name="WithXComBackend"></a>
-### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L84>)
+### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L95>)
 
 ```go
 func WithXComBackend(b XComValueDeleter) Option
@@ -2221,7 +2232,7 @@ func (r ReencryptResult) Clean() bool
 Clean reports whether the pass moved everything it found: nothing skipped and nothing unreadable. Only a clean pass completes a rotation.
 
 <a name="Repository"></a>
-## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L31-L57>)
+## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L31-L61>)
 
 Repository implements the API resource and auth user\-store interfaces over Postgres using the sqlc\-generated query set.
 
@@ -2232,7 +2243,7 @@ type Repository struct {
 ```
 
 <a name="NewRepository"></a>
-### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L108>)
+### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L112>)
 
 ```go
 func NewRepository(pg *Postgres, opts ...Option) *Repository
@@ -2241,7 +2252,7 @@ func NewRepository(pg *Postgres, opts ...Option) *Repository
 NewRepository builds a Repository backed by the given Postgres connection, configured by opts. Every option is optional here: tools and tests that need none of them get the zero behavior each option documents. The server builds its repository through NewServerRepository, which also checks that the dependencies it must decide were given.
 
 <a name="NewServerRepository"></a>
-### func [NewServerRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L104>)
+### func [NewServerRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L115>)
 
 ```go
 func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error)
@@ -2295,13 +2306,13 @@ func (r *Repository) BootstrapAdminHash(ctx context.Context, tenant, email, hash
 BootstrapAdminHash provisions the Lite admin from a precomputed bcrypt hash \(so the plaintext never reaches the control plane\). It RECONCILES: if the admin already exists, its password is reset to this hash. The Lite config \(admin\_password\_hash\) is the source of truth, so the password the setup printed always logs in, even against a pre\-existing or stale database, without anyone having to wipe Docker volumes. The only sanctioned way to change the password, \`reset\-password\`, also writes the config, so the two never drift. Every path also grants the admin role of the admin's own tenant, idempotently: a new admin is created and granted in one transaction, and an existing admin without the role \(left by a crash between the two steps in an older release, \#513\) gets it back. Returns true only when the admin was newly created \(false when an existing one was reconciled\). See internal/serverapp bootstrapAdmin.
 
 <a name="Repository.ClearDagHistory"></a>
-### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L354>)
+### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L357>)
 
 ```go
-func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) error
+func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) (kept bool, err error)
 ```
 
-ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running.
+ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running. resetSchedule decides whether the schedule starts over \(true\) or keeps its place after the newest cleared run \(false, \#2872\); nil leaves it to dag\_clear\_keeps\_schedule \(WithClearKeepsSchedule\). It reports whether the schedule kept its place.
 
 <a name="Repository.ClearImportError"></a>
 ### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L665>)
@@ -2311,6 +2322,15 @@ func (r *Repository) ClearImportError(ctx context.Context, tenant, filename stri
 ```
 
 ClearImportError removes any recorded error for a file \(a good re\-import\).
+
+<a name="Repository.ClearKeepsSchedule"></a>
+### func \(\*Repository\) [ClearKeepsSchedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L126>)
+
+```go
+func (r *Repository) ClearKeepsSchedule() bool
+```
+
+ClearKeepsSchedule reports the setting WithClearKeepsSchedule gave.
 
 <a name="Repository.ClearTaskInstances"></a>
 ### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L455>)
@@ -2431,7 +2451,7 @@ func (r *Repository) DagStats(ctx context.Context, tenant string) (domain.DagSta
 DagStats returns the home dashboard's DAG counters: the total active DAG count plus how many DAGs have a latest run in the failed/running/queued state.
 
 <a name="Repository.DagsArePausedAtCreation"></a>
-### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L119>)
+### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L123>)
 
 ```go
 func (r *Repository) DagsArePausedAtCreation() bool
@@ -3501,7 +3521,7 @@ func (r *Repository) UserEmailInUse(ctx context.Context, tenant, email string) (
 UserEmailInUse reports whether any user of the tenant holds this address, compared case\-insensitively, whatever way it signs in. OIDC just\-in\-time provisioning asks it before inserting so an address that already belongs to an account is refused by name instead of colliding on the exact\-text \(tenant, email\) unique constraint, or slipping past it in another case.
 
 <a name="Repository.XComValues"></a>
-### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L124>)
+### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L135>)
 
 ```go
 func (r *Repository) XComValues() XComValueDeleter
@@ -4829,7 +4849,7 @@ func (r *XComReader) ListXComEntries(ctx context.Context, tenant, dagID, runID, 
 ListXComEntries returns the metadata of every non\-expired XCom pushed by a task instance \(keys and timestamps, no values\), for the XCom list view.
 
 <a name="XComValueDeleter"></a>
-## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L61-L63>)
+## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L65-L67>)
 
 XComValueDeleter deletes a stored XCom value by its backend key. xcom.Backend satisfies it \(Redis in production, xcom\_store under Lite\).
 

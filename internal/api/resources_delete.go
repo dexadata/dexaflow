@@ -12,6 +12,12 @@ import (
 // cannot tell them apart from the status, and a client can.
 const dagDeleteHeader = "Dexaflow-Dag-Delete"
 
+// dagScheduleHeader names, on a 204 of a history clear, whether the
+// schedule kept its place ("kept") or starts over ("reset", #2872). A client
+// that asked for one can tell an older server, which sends none and always
+// starts over.
+const dagScheduleHeader = "Dexaflow-Schedule"
+
 // deleteDagHandler implements DELETE /api/v2/dags/{dag_id}. By default (the UI
 // trash) it CLEARS the DAG's run history (deletes its runs, task instances, and
 // XCom while keeping the DAG registered), because a GitOps DAG does not reload on
@@ -19,7 +25,10 @@ const dagDeleteHeader = "Dexaflow-Dag-Delete"
 // ?deregister=true it removes the DAG artifact entirely (cascade). The flag is
 // read as a boolean (true, 1, True, false, ...); any other value is a 400
 // rather than a silent clear. Both modes answer 409 while a task instance of
-// the DAG is running, as Airflow does. Returns 204 with dagDeleteHeader.
+// the DAG is running, as Airflow does. reset_schedule (a boolean, #2872) says
+// whether a clear starts the schedule over (true) or keeps its place after
+// the newest cleared run (false); absent, dag_clear_keeps_schedule decides.
+// A deregister always starts over. Returns 204 with dagDeleteHeader.
 func deleteDagHandler(repo DagRepository, audit AuditWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		dagID := c.Param("dag_id")
@@ -33,20 +42,43 @@ func deleteDagHandler(repo DagRepository, audit AuditWriter) gin.HandlerFunc {
 			}
 			deregister = v
 		}
-		var err error
-		action, outcome := "dag.history.clear", "history-cleared"
-		if deregister {
-			action, outcome = "dag.delete", "deregistered"
-			err = repo.DeleteDag(c.Request.Context(), tenantOf(c), dagID)
-		} else {
-			err = repo.ClearDagHistory(c.Request.Context(), tenantOf(c), dagID)
+		var resetSchedule *bool
+		if raw, ok := c.GetQuery("reset_schedule"); ok {
+			v, perr := strconv.ParseBool(raw)
+			if perr != nil {
+				AbortProblem(c, http.StatusBadRequest, "bad request",
+					"reset_schedule must be true or false")
+				return
+			}
+			resetSchedule = &v
 		}
+		if deregister && resetSchedule != nil {
+			AbortProblem(c, http.StatusBadRequest, "bad request",
+				"reset_schedule applies to a history clear; a deregister always starts the schedule over")
+			return
+		}
+		if deregister {
+			if err := repo.DeleteDag(c.Request.Context(), tenantOf(c), dagID); err != nil {
+				handleRepoError(c, err)
+				return
+			}
+			recordDagAudit(c, audit, "dag.delete", "")
+			c.Header(dagDeleteHeader, "deregistered")
+			c.Status(http.StatusNoContent)
+			return
+		}
+		kept, err := repo.ClearDagHistory(c.Request.Context(), tenantOf(c), dagID, resetSchedule)
 		if err != nil {
 			handleRepoError(c, err)
 			return
 		}
-		recordDagAudit(c, audit, action, "")
-		c.Header(dagDeleteHeader, outcome)
+		schedule := "reset"
+		if kept {
+			schedule = "kept"
+		}
+		recordDagAuditWith(c, audit, "dag.history.clear", map[string]string{"schedule": schedule})
+		c.Header(dagDeleteHeader, "history-cleared")
+		c.Header(dagScheduleHeader, schedule)
 		c.Status(http.StatusNoContent)
 	}
 }

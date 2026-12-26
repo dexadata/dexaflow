@@ -54,7 +54,7 @@ distinct actions (ADR 0020).
 
 | Action | Effect |
 |---|---|
-| **Clear history** (UI "Clear Dag history" · `dexaflow dags delete <id>` · `DELETE /api/v2/dags/<id>`) | deletes runs, task instances and XCom; the **DAG stays registered** and its schedule starts over |
+| **Clear history** (UI "Clear Dag history" · `dexaflow dags delete <id>` · `DELETE /api/v2/dags/<id>`) | deletes runs, task instances and XCom; the **DAG stays registered** and its schedule starts over, unless it keeps its place (below) |
 | **Deregister** (`dexaflow dags delete <id> --deregister` · `DELETE /api/v2/dags/<id>?deregister=true`) | removes the DAG artifact (DAG + versions + history) |
 
 Both answer **409** while a task of the DAG is running (as Airflow does): wait
@@ -74,6 +74,20 @@ runs left it starts the schedule over, on its next tick:
 
 Clear the history of a scheduled DAG only when that is what you want; pause it
 first if you need time to decide.
+
+To clear the history and keep the schedule's place, so the scheduler continues
+after the newest cleared scheduled run and nothing above runs again, pass
+`--keep-schedule` (`DELETE /api/v2/dags/<id>?reset_schedule=false`). An
+operator can make that the default with `dag_clear_keeps_schedule: true`
+([configuration](/reference/configuration/)); then `--reset-schedule`
+(`?reset_schedule=true`) starts the schedule over on purpose. The place is
+kept across later clears and moves on with every new run. Manual and backfill
+runs do not set it, and it is never later than the clear, so a manual run
+dated in the future does not hold the schedule. The answer's
+`Dexaflow-Schedule` header (`kept` or `reset`) and the `dag.history.clear`
+audit entry say which happened; the CLI warns when a server before 0.6.4,
+which ignores the flag, sent neither. A deregister always starts over, as on
+Airflow.
 
 ### How to remove a DAG
 
