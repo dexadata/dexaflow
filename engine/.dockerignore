@@ -1,0 +1,3 @@
+# Kept out of the image build context: build output and local test runs.
+target/
+mutants.out*/
