@@ -164,7 +164,7 @@ backend, in three tiers:
 Logs, trigger, clear, and pause are served by the public `/api/v2/*` Dexaflow
 already exposes; the UI calls those directly.
 
-The `~` wildcard of the public API is served for the two lists the UI reads
+The `~` wildcard of the public API is served for the three lists the UI reads
 across runs ([#1929](https://github.com/dexadata/dexaflow/issues/1929)):
 `GET /api/v2/dags/~/dagRuns` lists the runs of every DAG of the caller's
 tenant, newest logical date first, for the Dag Runs page and the home view,
@@ -172,8 +172,10 @@ with the per-DAG filters plus `dag_id_pattern` and `run_after_gte` /
 `run_after_lte` (a run's `run_after` is its logical date); and
 `GET /api/v2/dags/{dag_id}/dagRuns/~/taskInstances` lists a DAG's task
 instances over all its runs, newest run first, for the failed tasks of the DAG
-overview. Both page by offset. `GET /api/v2/dags/~/dagRuns/~/taskInstances`
-stays an empty list.
+overview; and `GET /api/v2/dags/~/dagRuns/~/taskInstances` lists the task
+instances of every DAG of the tenant, newest run first, for the Task Instances
+page and the task counts of the home view, with the same filters plus
+`dag_id_pattern`. All three page by offset.
 
 The Jobs and Providers pages stay hidden: `/ui/auth/menus` does not advertise
 them, and `GET /api/v2/jobs` and `GET /api/v2/providers` answer empty lists.
@@ -462,7 +464,15 @@ Known gaps the 3.3 UI exposes, none of them a crash:
     showing the version it had. [Clearing a run that is still
     running](/author-dags/dag-authoring/#clearing-a-run-that-is-still-running)
     shows how to read the field and how to move the run once it has finished.
-- Deadline alerts and run duration stats answer empty.
+- Deadline alerts and run duration stats answer empty, and so do the
+  dependencies blocking a task instance (`.../taskInstances/{task_id}/{map_index}/dependencies`),
+  so the task page shows no "Dependencies blocking this task" panel.
+- The bulk actions of the Variables and Connections pages
+  (`PATCH /api/v2/variables`, `PATCH /api/v2/connections`), the Import
+  Variables dialog among them, apply as on Airflow, one entity at a time
+  through the same path as the single-entity routes, so masked secrets and the
+  audit log behave the same. They are not one transaction: an entity that
+  fails is reported in `errors` and the others still apply.
 - Operator names follow the class a task was compiled to, so two shapes read
   differently from Airflow (#2847): a TaskFlow task shows `PythonOperator`
   (`BranchPythonOperator`, `ShortCircuitOperator` for `@task.branch` and
@@ -493,8 +503,6 @@ Known gaps the 3.3 UI exposes, none of them a crash:
   - Bulk actions on task instances (`PATCH .../dagRuns/{dag_run_id}/taskInstances`)
     and deleting a task instance (`DELETE .../taskInstances/{task_id}`). Clear
     or mark the task instances one at a time.
-  - Bulk edits of variables and connections (`PATCH /api/v2/variables`,
-    `PATCH /api/v2/connections`). Edit or delete them one at a time.
   - Creating, updating and deleting XCom entries under
     `.../taskInstances/{task_id}/xcomEntries`. Reading them works.
   - Reparsing a DAG file (`PUT /api/v2/parseDagFile/{file_token}`). Dexaflow

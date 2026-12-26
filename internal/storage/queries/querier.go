@@ -172,6 +172,7 @@ type Querier interface {
 	CountTenantDagRunsFiltered(ctx context.Context, arg CountTenantDagRunsFilteredParams) (int64, error)
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
+	CountTenantTaskInstancesAcrossRuns(ctx context.Context, arg CountTenantTaskInstancesAcrossRunsParams) (int64, error)
 	// How many of the user's roles make it an administrator, the way the
 	// authorizer decides it (pkg/authn): a role named admin, a permission with the
 	// admin action, or a write on users (which can create users and grant any
@@ -1029,6 +1030,11 @@ type Querier interface {
 	ListTenantNames(ctx context.Context) ([]ListTenantNamesRow, error)
 	// "role:action:resource" for every grant of a tenant's built-in roles.
 	ListTenantRolePermissions(ctx context.Context, name string) ([]string, error)
+	// The task instances of every active DAG of the tenant across their runs,
+	// newest run first, for the cross-DAG Task Instances page and the home
+	// dashboard's task counts (GET /api/v2/dags/~/dagRuns/~/taskInstances): the
+	// filters of the per-DAG list plus a DAG id pattern.
+	ListTenantTaskInstancesAcrossRuns(ctx context.Context, arg ListTenantTaskInstancesAcrossRunsParams) ([]ListTenantTaskInstancesAcrossRunsRow, error)
 	// The events after the cursor in serving order, (xid, id), among those whose
 	// writing transaction is below the snapshot's xmin: every transaction that
 	// wrote them has finished, and every row written later sorts after them. The

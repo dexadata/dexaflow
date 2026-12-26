@@ -124,8 +124,11 @@ enableGitInfo = true
       enable = false
 
   [[params.versions]]
-    version = "v0.6.2 (latest)"
+    version = "v0.6.3 (latest)"
     url = "https://dexaflow.dexadata.ai/"
+  [[params.versions]]
+    version = "v0.6.2"
+    url = "https://dexaflow.dexadata.ai/v0.6.2/"
   [[params.versions]]
     version = "v0.6.1"
     url = "https://dexaflow.dexadata.ai/v0.6.1/"

@@ -93,6 +93,14 @@ func xtWriteBodies(f *routeWalkFixture) map[string]string {
 		"POST /api/v2/variables":         fmt.Sprintf(`{"key":%q,"value":"owned-by-a"}`, f.variable),
 		"POST /api/v2/connections": fmt.Sprintf(
 			`{"connection_id":%q,"conn_type":"http","host":"owned-by-a"}`, f.connection),
+		// The bulk routes answer 200 and report each entity: B's keys are
+		// missing in A's tenant, so the update and delete find nothing.
+		"PATCH /api/v2/variables": fmt.Sprintf(
+			`{"actions":[{"action":"update","entities":[{"key":%q,"value":"changed-by-a"}]},{"action":"delete","entities":[%q]}]}`,
+			f.variable, f.variable),
+		"PATCH /api/v2/connections": fmt.Sprintf(
+			`{"actions":[{"action":"update","entities":[{"connection_id":%q,"conn_type":"http","host":"changed-by-a"}]},{"action":"delete","entities":[%q]}]}`,
+			f.connection, f.connection),
 		"POST /api/v2/pools":           fmt.Sprintf(`{"name":%q,"slots":2,"description":"owned-by-a"}`, f.pool),
 		"POST /api/v2/users":           fmt.Sprintf(`{"username":%q,"email":%q,"password":%q,"roles":["viewer"]}`, f.userEmail, f.userEmail, rwPassword),
 		"POST /api/v2/apiTokens":       fmt.Sprintf(`{"name":%q,"scope":"read","expires_in_seconds":3600}`, f.tokenName),
@@ -110,11 +118,15 @@ var ownTenantWrites = map[string]bool{
 	"POST /api/v2/dags/:dag_id/versions/dry_run": true,
 	"POST /api/v2/variables":                     true,
 	"POST /api/v2/connections":                   true,
-	"POST /api/v2/pools":                         true,
-	"POST /api/v2/users":                         true,
-	"POST /api/v2/apiTokens":                     true,
-	"PUT /api/v2/importErrors":                   true,
-	"DELETE /api/v2/importErrors":                true,
+	// A bulk call reports each entity in a 200: it touches only A's own
+	// objects under B's names, which the final check proves.
+	"PATCH /api/v2/variables":     true,
+	"PATCH /api/v2/connections":   true,
+	"POST /api/v2/pools":          true,
+	"POST /api/v2/users":          true,
+	"POST /api/v2/apiTokens":      true,
+	"PUT /api/v2/importErrors":    true,
+	"DELETE /api/v2/importErrors": true,
 	// Favorites are rows of A's own tenant keyed by a DAG id string, so A's
 	// favorite of B's id changes nothing of B and shows A nothing of B.
 	"POST /api/v2/dags/:dag_id/favorite":   true,

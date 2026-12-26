@@ -89,3 +89,39 @@ WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id) AND ti.t
   AND (sqlc.narg('pool')::text IS NULL OR ti.pool = sqlc.narg('pool'))
   AND (sqlc.narg('logical_date_gte')::timestamptz IS NULL OR r.logical_date >= sqlc.narg('logical_date_gte'))
   AND (sqlc.narg('logical_date_lte')::timestamptz IS NULL OR r.logical_date <= sqlc.narg('logical_date_lte'));
+
+-- name: ListTenantTaskInstancesAcrossRuns :many
+-- The task instances of every active DAG of the tenant across their runs,
+-- newest run first, for the cross-DAG Task Instances page and the home
+-- dashboard's task counts (GET /api/v2/dags/~/dagRuns/~/taskInstances): the
+-- filters of the per-DAG list plus a DAG id pattern.
+SELECT sqlc.embed(ti), r.run_id AS run_name, r.logical_date AS run_logical_date,
+       v.version AS dag_version_label, d.dag_id AS dag_name
+FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id
+JOIN dags d ON d.id = r.dag_id
+LEFT JOIN dag_versions v ON v.id = r.dag_version_id
+WHERE r.tenant_id = sqlc.arg(tenant_id) AND ti.tenant_id = sqlc.arg(tenant_id) AND d.is_active AND ti.type = 'task'
+  AND (cardinality(sqlc.arg(states)::text[]) = 0 OR ti.state::text = ANY(sqlc.arg(states)::text[]))
+  AND (sqlc.narg('dag_id_pattern')::text IS NULL OR d.dag_id ILIKE '%' || sqlc.narg('dag_id_pattern') || '%')
+  AND (sqlc.narg('task_id_pattern')::text IS NULL OR ti.task_id ILIKE '%' || sqlc.narg('task_id_pattern') || '%')
+  AND (sqlc.narg('task_id_prefix_pattern')::text IS NULL OR ti.task_id ILIKE sqlc.narg('task_id_prefix_pattern') || '%')
+  AND (sqlc.narg('pool')::text IS NULL OR ti.pool = sqlc.narg('pool'))
+  AND (sqlc.narg('logical_date_gte')::timestamptz IS NULL OR r.logical_date >= sqlc.narg('logical_date_gte'))
+  AND (sqlc.narg('logical_date_lte')::timestamptz IS NULL OR r.logical_date <= sqlc.narg('logical_date_lte'))
+ORDER BY r.logical_date DESC, d.dag_id, r.run_id DESC, ti.task_id, ti.map_index
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
+
+-- name: CountTenantTaskInstancesAcrossRuns :one
+SELECT count(*)
+FROM task_instances ti
+JOIN dag_runs r ON r.id = ti.dag_run_id
+JOIN dags d ON d.id = r.dag_id
+WHERE r.tenant_id = sqlc.arg(tenant_id) AND ti.tenant_id = sqlc.arg(tenant_id) AND d.is_active AND ti.type = 'task'
+  AND (cardinality(sqlc.arg(states)::text[]) = 0 OR ti.state::text = ANY(sqlc.arg(states)::text[]))
+  AND (sqlc.narg('dag_id_pattern')::text IS NULL OR d.dag_id ILIKE '%' || sqlc.narg('dag_id_pattern') || '%')
+  AND (sqlc.narg('task_id_pattern')::text IS NULL OR ti.task_id ILIKE '%' || sqlc.narg('task_id_pattern') || '%')
+  AND (sqlc.narg('task_id_prefix_pattern')::text IS NULL OR ti.task_id ILIKE sqlc.narg('task_id_prefix_pattern') || '%')
+  AND (sqlc.narg('pool')::text IS NULL OR ti.pool = sqlc.narg('pool'))
+  AND (sqlc.narg('logical_date_gte')::timestamptz IS NULL OR r.logical_date >= sqlc.narg('logical_date_gte'))
+  AND (sqlc.narg('logical_date_lte')::timestamptz IS NULL OR r.logical_date <= sqlc.narg('logical_date_lte'));
