@@ -446,6 +446,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [type XComReader](<#XComReader>)
   - [func NewXComReader\(pg \*Postgres, backend xcom.Backend\) \*XComReader](<#NewXComReader>)
   - [func \(r \*XComReader\) GetXCom\(ctx context.Context, tenant, dagID, runID, taskID, key string\) \(xcom.Entry, error\)](<#XComReader.GetXCom>)
+  - [func \(r \*XComReader\) ListTenantXComEntries\(ctx context.Context, tenant string, filter domain.XComListFilter\) \(\[\]domain.XComListEntry, int, error\)](<#XComReader.ListTenantXComEntries>)
   - [func \(r \*XComReader\) ListXComEntries\(ctx context.Context, tenant, dagID, runID, taskID string\) \(\[\]domain.XComEntryMeta, error\)](<#XComReader.ListXComEntries>)
 - [type XComValueDeleter](<#XComValueDeleter>)
 
@@ -4838,6 +4839,15 @@ func (r *XComReader) GetXCom(ctx context.Context, tenant, dagID, runID, taskID, 
 ```
 
 GetXCom returns the XCom entry for the named value, or domain.ErrNotFound when it is absent or expired \(in the index or in Redis\).
+
+<a name="XComReader.ListTenantXComEntries"></a>
+### func \(\*XComReader\) [ListTenantXComEntries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L128>)
+
+```go
+func (r *XComReader) ListTenantXComEntries(ctx context.Context, tenant string, filter domain.XComListFilter) ([]domain.XComListEntry, int, error)
+```
+
+ListTenantXComEntries returns the live XCom entries of the tenant's active DAGs that filter selects \(metadata only, no values\), with the number of entries it selects in all, for the XComs page.
 
 <a name="XComReader.ListXComEntries"></a>
 ### func \(\*XComReader\) [ListXComEntries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L107>)
