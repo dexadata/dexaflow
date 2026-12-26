@@ -19,22 +19,31 @@ func TestWorkspaceDirFromConfig(t *testing.T) {
 			t.Errorf("got=%q err=%v, want /tmp/my-ws", got, err)
 		}
 	})
-	t.Run("missing workspace falls back to the default ~/leoflow-projects path", func(t *testing.T) {
+	// The fallback is the workspace `dexaflow lite` itself uses when config.yaml
+	// names none (defaultWorkspaceIn), so the restored projects land where Lite
+	// looks for them. It used to be ~/leoflow-projects, a directory nothing
+	// else reads.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	want := defaultWorkspaceIn(home)
+	t.Run("missing workspace falls back to the workspace Lite uses", func(t *testing.T) {
 		got, err := workspaceDirFromConfig([]byte("admin_email: a@b\n"))
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
-		if !strings.HasSuffix(got, "leoflow-projects") {
-			t.Errorf("got=%q, want a path ending in leoflow-projects", got)
+		if got != want {
+			t.Errorf("got=%q, want %q", got, want)
 		}
 	})
-	t.Run("empty config also falls back to the default", func(t *testing.T) {
+	t.Run("empty config also falls back to the workspace Lite uses", func(t *testing.T) {
 		got, err := workspaceDirFromConfig(nil)
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
-		if !strings.HasSuffix(got, "leoflow-projects") {
-			t.Errorf("got=%q, want a path ending in leoflow-projects", got)
+		if got != want {
+			t.Errorf("got=%q, want %q", got, want)
 		}
 	})
 }
