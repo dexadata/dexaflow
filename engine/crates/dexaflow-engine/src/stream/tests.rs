@@ -385,7 +385,7 @@ fn run_fails_when_stderr_is_closed() {
 
 fn task_json_with_limits(limits: &str) -> String {
     format!(
-        r#"{{"version":1,"task":{{"task_id":"orders.data"}},"stream":{STREAM},"limits":{limits}}}"#
+        r#"{{"version":2,"task":{{"task_id":"orders.data"}},"stream":{STREAM},"limits":{limits}}}"#
     )
 }
 
@@ -454,4 +454,19 @@ fn run_states_the_connection_limit() {
     let env = env_of(&scratch, &task_json(STREAM), &connections_json());
     let (_, err) = run_with(&env);
     assert!(err.contains("the connector's default connections"), "{err}");
+}
+
+#[test]
+fn limits_need_version_2_and_version_2_needs_limits() {
+    // Version 2 is the file with limits: an engine that predates them refuses
+    // it instead of running without the bound (version skew in Local, where
+    // the binary may come from PATH).
+    let v1_with = format!(
+        r#"{{"version":1,"task":{{}},"stream":{STREAM},"limits":{{"max_connections":2}}}}"#
+    );
+    assert!(refusal(&v1_with, &connections_json()).contains("version 1"));
+    let v2_without = format!(r#"{{"version":2,"task":{{}},"stream":{STREAM}}}"#);
+    assert!(refusal(&v2_without, &connections_json()).contains("version 2"));
+    let v3 = format!(r#"{{"version":3,"task":{{}},"stream":{STREAM}}}"#);
+    assert!(refusal(&v3, &connections_json()).contains("version 3"));
 }

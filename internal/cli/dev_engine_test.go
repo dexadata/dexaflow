@@ -215,8 +215,9 @@ func TestPrepareLiteEngineOn(t *testing.T) {
 	if o.executor != "subprocess" {
 		t.Errorf("executor = %q, want subprocess", o.executor)
 	}
-	if !strings.Contains(out.String(), "subprocess executor") {
-		t.Errorf("stdout %q does not say why the executor changed", out.String())
+	if !strings.Contains(out.String(), "subprocess executor") || !strings.Contains(out.String(), "every task") ||
+		!strings.Contains(out.String(), "unsandboxed") {
+		t.Errorf("stdout %q does not say that every task, Python included, now runs unsandboxed", out.String())
 	}
 	if got := errOut.String(); !strings.Contains(got, bin) || !strings.Contains(got, "v9.9.9") ||
 		!strings.Contains(got, "at most 2 connections") {
@@ -264,6 +265,15 @@ func TestPrepareLiteEngineOffAndRefusals(t *testing.T) {
 			t.Errorf("%s: env %v, want an error", name, env)
 		}
 	}
+	silent := filepath.Join(t.TempDir(), "silent-engine")
+	if err := os.WriteFile(silent, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil { //nolint:gosec // a test executable
+		t.Fatal(err)
+	}
+	cmd, _, _ = engineCmd()
+	o = devOptions{executor: "subprocess", engineBin: silent, engineMaxConnections: 2}
+	if _, err := prepareLiteEngine(context.Background(), cmd, &o); err == nil || !strings.Contains(err.Error(), "did not report its version") {
+		t.Errorf("an engine that does not answer --version: err = %v", err)
+	}
 	t.Setenv("DEXAFLOW_EXPERIMENTAL_ENGINE", "maybe")
 	cmd, _, _ = engineCmd()
 	o = devOptions{executor: "auto", engineMaxConnections: 2}
@@ -272,25 +282,37 @@ func TestPrepareLiteEngineOffAndRefusals(t *testing.T) {
 	}
 }
 
-// A version that differs from this CLI's is called out; equal or unknown
-// versions are not.
-func TestReportEngineBinary(t *testing.T) {
+// The engine ships with this CLI, so a release engine of another version is
+// refused with the fix: an older one may not honor what this CLI's agent
+// writes. An engine that does not answer is refused too. A local build
+// ("dev") of either side cannot be compared and only gets a warning.
+func TestCheckEngineVersion(t *testing.T) {
 	for _, c := range []struct {
 		got, mine string
+		refuse    bool
 		warn      bool
 	}{
-		{"v0.6.4", "v0.6.5", true},
-		{"v0.6.5", "v0.6.5", false},
-		{"", "v0.6.5", false},
-		{"dev", "", false},
+		{"v0.6.4", "v0.6.5", true, false},
+		{"v0.6.5", "v0.6.5", false, false},
+		{"", "v0.6.5", true, false},
+		{"dev", "v0.6.5", false, true},
+		{"v0.6.4", "dev", false, true},
+		{"v0.6.4", "", false, true},
+		{"dev", "dev", false, false},
 	} {
 		cmd, _, errOut := engineCmd()
-		reportEngineBinary(cmd, "/bin/e", c.got, c.mine, 2)
-		if strings.Contains(errOut.String(), "WARNING") != c.warn {
-			t.Errorf("engine %q, CLI %q: %q", c.got, c.mine, errOut.String())
+		err := checkEngineVersion(cmd, "/bin/e", c.got, c.mine, 2)
+		if (err != nil) != c.refuse {
+			t.Errorf("engine %q, CLI %q: err = %v, want refusal %v", c.got, c.mine, err, c.refuse)
 		}
-		if c.got == "" && !strings.Contains(errOut.String(), "version unavailable") {
-			t.Errorf("unknown version not said: %q", errOut.String())
+		if err != nil && !strings.Contains(err.Error(), "--engine-bin") {
+			t.Errorf("engine %q, CLI %q: error %q does not name the fix", c.got, c.mine, err)
+		}
+		if strings.Contains(errOut.String(), "WARNING") != c.warn {
+			t.Errorf("engine %q, CLI %q: stderr %q, want warning %v", c.got, c.mine, errOut.String(), c.warn)
+		}
+		if err == nil && !strings.Contains(errOut.String(), "/bin/e") {
+			t.Errorf("engine %q, CLI %q: the binary is not reported: %q", c.got, c.mine, errOut.String())
 		}
 	}
 }

@@ -61,10 +61,25 @@ func TestRunnerPassesTheConnectionLimitToTheEngine(t *testing.T) {
 	if got, want := limits["max_connections"], float64(3); got != want || len(limits) != 1 {
 		t.Errorf("limits = %v, want exactly max_connections %v", limits, want)
 	}
+	if v := taskFileVersion(t, cmd.taskFile); v != 2 {
+		t.Errorf("task file version = %d with a limit, want 2 so an engine without limits refuses it", v)
+	}
 }
 
-// Without the variable, or with it empty, the task file carries no limits object, so the engine
-// keeps its own default and the file an older engine reads stays the same.
+// taskFileVersion decodes the version of a task file.
+func taskFileVersion(t *testing.T, taskFile []byte) int {
+	t.Helper()
+	var f struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(taskFile, &f); err != nil {
+		t.Fatalf("task file %s: %v", taskFile, err)
+	}
+	return f.Version
+}
+
+// Without the variable, or with it empty, the task file carries no limits object and stays at
+// version 1, so the engine keeps its own default and an older engine reads the same file.
 func TestStreamTaskFileHasNoLimitsWithoutTheVariable(t *testing.T) {
 	for _, env := range [][]string{{"PATH=/usr/bin"}, {"DEXAFLOW_ENGINE_MAX_CONNECTIONS="}} {
 		cmd, _ := runStreamWithAgentEnv(t, streamSpec(), env...)
@@ -73,6 +88,9 @@ func TestStreamTaskFileHasNoLimitsWithoutTheVariable(t *testing.T) {
 		}
 		if limits, ok := taskFileLimits(t, cmd.taskFile); ok {
 			t.Errorf("%v: task file limits = %v, want none", env, limits)
+		}
+		if v := taskFileVersion(t, cmd.taskFile); v != 1 {
+			t.Errorf("%v: task file version = %d without a limit, want 1", env, v)
 		}
 	}
 }
