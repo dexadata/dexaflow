@@ -386,21 +386,23 @@ func TestAdmissionRunsInTheBufferedDispatcher(t *testing.T) {
 			return admission.Decision{}, errors.New("down")
 		}),
 	} {
-		testBufferedAdmission(t, want, hook)
+		testBufferedAdmission(t, want, time.Minute, hook)
 	}
-	testBufferedAdmission(t, executor.Unavailable, admission.HookFunc(func(context.Context, *admission.Request) (admission.Decision, error) {
+	testBufferedAdmission(t, executor.Unavailable, time.Minute, admission.HookFunc(func(context.Context, *admission.Request) (admission.Decision, error) {
 		panic("boom")
 	}))
-	testBufferedAdmission(t, executor.Unavailable, admission.HookFunc(func(ctx context.Context, _ *admission.Request) (admission.Decision, error) {
+	testBufferedAdmission(t, executor.Unavailable, 20*time.Millisecond, admission.HookFunc(func(ctx context.Context, _ *admission.Request) (admission.Decision, error) {
 		<-ctx.Done()
 		return admission.Admit(), nil
 	}))
-	testBufferedAdmission(t, executor.Unavailable, admit(admission.Hold("freeze")))
+	testBufferedAdmission(t, executor.Unavailable, time.Minute, admit(admission.Hold("freeze")))
 }
 
-func testBufferedAdmission(t *testing.T, want executor.Disposition, hook admission.Hook) {
+// timeout is the hook deadline: short only for the hook that waits for it, so
+// a slow runner cannot turn a refusal into a timeout (Unavailable).
+func testBufferedAdmission(t *testing.T, want executor.Disposition, timeout time.Duration, hook admission.Hook) {
 	t.Helper()
-	d, exec, _, _ := admissionDispatcher(t, AdmissionOptions{Timeout: 20 * time.Millisecond}, hook)
+	d, exec, _, _ := admissionDispatcher(t, AdmissionOptions{Timeout: timeout}, hook)
 	sink := &admissionSink{got: make(chan executor.Disposition, 1)}
 	b := NewBuffered(d, sink, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, BufferConfig{BufferSize: 4, Workers: 1})
 	if _, err := b.Dispatch(context.Background(), "run", "etl", "ver", pythonTask()); err != nil {
