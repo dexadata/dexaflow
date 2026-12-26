@@ -3125,7 +3125,7 @@ func (r *Repository) RemoveFavorite(ctx context.Context, tenant, userID, dagID s
 RemoveFavorite clears a DAG's favorite mark for the user \(idempotent\).
 
 <a name="Repository.ResumeTenant"></a>
-### func \(\*Repository\) [ResumeTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L93>)
+### func \(\*Repository\) [ResumeTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L94>)
 
 ```go
 func (r *Repository) ResumeTenant(ctx context.Context, tenant string) error
@@ -3367,7 +3367,7 @@ func (r *Repository) SingleTenant() bool
 SingleTenant reports whether the repository refuses to create a second tenant \(WithSingleTenant\).
 
 <a name="Repository.SuspendTenant"></a>
-### func \(\*Repository\) [SuspendTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L72>)
+### func \(\*Repository\) [SuspendTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L73>)
 
 ```go
 func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.TenantSuspension) error
@@ -3405,7 +3405,7 @@ func (r *Repository) TenantHasDefaultPool(ctx context.Context, tenant string) (b
 TenantHasDefaultPool reports whether the tenant has its default pool.
 
 <a name="Repository.TenantLimits"></a>
-### func \(\*Repository\) [TenantLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L18>)
+### func \(\*Repository\) [TenantLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L19>)
 
 ```go
 func (r *Repository) TenantLimits(ctx context.Context, tenant string) (domain.TenantLimits, error)
@@ -3423,7 +3423,7 @@ func (r *Repository) TenantRolePermissions(ctx context.Context, tenant string) (
 TenantRolePermissions lists a tenant's built\-in role grants as "role:action:resource", so a caller can compare two tenants' ladders.
 
 <a name="Repository.TenantSuspension"></a>
-### func \(\*Repository\) [TenantSuspension](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L56>)
+### func \(\*Repository\) [TenantSuspension](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L57>)
 
 ```go
 func (r *Repository) TenantSuspension(ctx context.Context, tenant string) (domain.TenantSuspension, error)
