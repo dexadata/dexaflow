@@ -1,0 +1,3 @@
+kind: Changed
+body: '**One vocabulary for executor, runtime and task kind** (#2939): the docs now use three words for three layers. The executor is where a task''s pod runs (Kubernetes, or a host subprocess in Lite), the runtime is what executes the task inside the pod (the Python runtime), and the task kind is what the task does (`python`, `bash`, `airflow_operator`, and the kinds the scheduler settles with no pod). The glossary and core concepts define them, the architecture page draws them as separate layers with the path of one task, and `dexaflow setup` and `dexaflow lite --executor` describe themselves in the same terms. No behavior change.'
+time: 2026-12-26T05:00:00.000000+00:00

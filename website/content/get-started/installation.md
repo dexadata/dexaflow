@@ -5,7 +5,7 @@ aliases:
 # --- end AUTO redirect aliases ---
 title: Installation
 weight: 30
-description: Install the dexaflow CLI and provision the managed Python runtime.
+description: Install the dexaflow CLI and provision the managed Python environment.
 ---
 
 Dexaflow ships in **two editions** — pick the install path that matches the one
@@ -78,7 +78,7 @@ picks the highest path available**; without Docker it uses subprocess. Run
    same build, with the same checksum, the first time `dexaflow lite` builds its
    venv; offline, that build fails with a message naming the two ways out
    (network access, or installing `python3.11`).
-2. **Extracts the DAG parser and task runtime** (embedded in the binary) to
+2. **Extracts the DAG parser and the Python runtime** (embedded in the binary) to
    `~/.dexaflow/pysrc`.
 3. **Points `parser_cmd` at the parser** in `~/.dexaflow/config.yaml`. The parser is
    pure Python with its dependencies vendored (the Airflow shim and PyYAML — ADR
@@ -181,7 +181,7 @@ dexaflow doctor
     subprocess  always available (dev-only, no isolation)
     kubernetes  available (Docker present; k3d/kubectl fetched on demand)
 
-  next: run `dexaflow setup` to bootstrap the managed runtime.
+  next: run `dexaflow setup` to bootstrap the managed Python environment.
 ```
 
 ### Confirming the installed version
@@ -219,7 +219,7 @@ go install github.com/dexadata/dexaflow/cmd/dexaflow-agent@latest
 dexaflow setup
 ```
 
-The subsequent `dexaflow setup` provisions the same managed runtime the
+The subsequent `dexaflow setup` provisions the same managed Python environment the
 install-script path uses (managed CPython under `~/.dexaflow/`).
 
 ### Uninstalling Lite

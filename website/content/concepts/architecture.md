@@ -10,13 +10,16 @@ description: "The Go control plane, the split API/scheduler roles, and the execu
 
 Dexaflow is a **Go control plane** that compiles each DAG to an immutable artifact and
 runs it **pod-per-task**. The diagram below traces one DAG from `dexaflow compile` in
-dev, through the split API/scheduler roles of the control plane, to the executor that
-launches task pods — the sections that follow walk each stage in turn.
+dev, through the split API/scheduler roles of the control plane, to the
+**executor** that decides where each task's pod runs, and into the pod, where the
+**agent** starts the **runtime** the task's **kind** needs. The sections that
+follow walk each stage in turn; the three layers are defined in
+[Executor, runtime and task kind](#executor-runtime-and-task-kind).
 
 ```mermaid
 flowchart LR
   subgraph Dev["Dev / CI"]
-    A[dexaflow.yaml + dag.py] -->|dexaflow compile| B[dag.json + image]
+    A[dexaflow.yaml + dag.py] -->|dexaflow compile| B["dag.json (task kinds)<br/>+ image FROM the runtime image"]
   end
   B -->|dexaflow push| API
 
@@ -26,25 +29,42 @@ flowchart LR
     end
     subgraph SCHR["role=scheduler · privileged"]
       SCH[Scheduler<br/>state machine]
-      EXR[Executor router + dispatch]
+      NOPOD["Kinds settled with no pod<br/>latest_only · time_branch · time_wait<br/>external_wait · trigger_dag_run"]
+      DSP[Dispatch]
       REC[Warm-pool reconciler<br/>+ slot index]
       GRPC[Agent gRPC endpoint]
-      SCH --- EXR
+      SCH --- NOPOD
+      SCH --- DSP
       SCH --- REC
       SCH --- GRPC
     end
   end
 
-  EXR -->|"client-go · pod-per-task"| K8S[(Kubernetes)]
-  EXR -->|dev| SUB[Subprocess]
-  K8S --> POD[Worker pod<br/>agent ⇄ gRPC ⇄ user code]
+  subgraph EXL["Executor · where the pod runs"]
+    K8S[Kubernetes executor<br/>client-go · pod-per-task]
+    SUB[Subprocess executor<br/>Lite, dev only]
+  end
+  DSP -->|"python · bash · airflow_operator"| K8S
+  DSP -->|Lite --executor subprocess| SUB
+
+  subgraph POD["Task pod (or host process) · from the DAG image"]
+    AG[Agent<br/>Go, PID 1]
+    subgraph RTL["Runtime · what executes the task"]
+      PY[Python runtime<br/>python · airflow_operator<br/>templated bash]
+    end
+    SH[bash -c<br/>plain bash, no runtime]
+    AG -->|starts| PY
+    AG -->|starts| SH
+  end
+  K8S --> AG
+  SUB --> AG
   REC -. "Cluster · warm pools ON" .-> WP
   subgraph WP["Warm pool · per dag_version"]
-    W1[Warm worker pod]
-    W2[Warm worker pod]
+    W1[Warm worker pod<br/>agent + runtime]
+    W2[Warm worker pod<br/>agent + runtime]
   end
   W1 <-->|"AwaitAssignment (bidi gRPC · TLS)<br/>lease · ack · reclaim"| GRPC
-  POD -. "gRPC over TLS<br/>token: envvar | exchange" .- GRPC
+  AG -. "gRPC over TLS<br/>token: envvar | exchange" .- GRPC
   GRPC -->|streamed task logs| LOG[(Log sink<br/>PVC · S3/GCS object store)]
 
   API --- PG[(Postgres<br/>metadata · audit_log<br/>Lite XCom/locks)]
@@ -60,10 +80,13 @@ deployment topology.
 
 **Control plane (Go).** Gin HTTP serving the Airflow-compatible `/api/v2/*` and
 `/ui/*`; a goroutine-based scheduler (state machine, leader-elected via Postgres
-advisory locks — [ADR 0009](/project/adrs/0009-leader-election/)); an
-executor router (Kubernetes via client-go, subprocess for dev —
-[ADR 0002](/project/adrs/0002-pod-per-task/); the inline http_api path was removed (ADR 0047/0048),
-[ADR 0047](/project/adrs/0047-deprecate-native-inline-http/)).
+advisory locks, [ADR 0009](/project/adrs/0009-leader-election/)); and
+dispatch, which hands each task that needs a pod to the executor (Kubernetes via
+client-go, or a subprocess for dev, [ADR 0002](/project/adrs/0002-pod-per-task/)).
+The scheduler settles the task kinds that need no pod itself, and since the
+inline `http_api` path was removed
+([ADR 0047](/project/adrs/0047-deprecate-native-inline-http/), ADR 0048) no
+task runs user code in the control plane.
 
 **Split roles — API and scheduler ([ADR 0049](/project/adrs/0049-split-api-and-scheduler-roles/)).**
 `server.role` selects which components a process runs. `role=api` serves only the
@@ -90,7 +113,9 @@ verification failure is a hard `403` that never falls back to a default identity
 
 **Worker pod.** Each task runs in its own pod from the DAG's image. The
 **agent** (Go, PID 1) talks gRPC to the control plane: fetches the task spec,
-runs the user code, streams logs, pushes XCom, reports state. That channel is
+starts the runtime the task kind needs (the Python runtime, or `bash -c` for a
+plain `bash` task), streams logs, pushes XCom, reports state. The agent never runs
+user code in its own process. That channel is
 **TLS** ([#58](https://github.com/dexadata/dexaflow/issues/58)) — one-way
 (server) TLS: the agent verifies the control plane's certificate against a CA and
 authenticates itself with its bearer token, never a client cert. The Helm chart
@@ -121,6 +146,53 @@ On **Cluster**, Redis stores XCom (≤256 KB) and the multi-node locks.
 **Stack:** Go 1.26 · Gin · sqlc/pgx · golang-migrate · client-go · gRPC ·
 log/slog · Prometheus · OpenTelemetry · Cobra · Viper. Python only in the DAG
 parser sidecar and inside user task containers.
+
+## Executor, runtime and task kind
+
+Three layers sit between the scheduler and your code. Each answers one
+question, and every setting or flag belongs to one of them
+([Glossary](/reference/glossary/)):
+
+| Layer | Question it answers | Today | Configured by |
+|---|---|---|---|
+| **Executor** | Where does a task's pod run? | Kubernetes (Cluster, and Lite on k3d); a host subprocess (Lite, dev only) | `executor.*`, `execution.*` warm pools, Lite's `--executor` |
+| **Runtime** | What executes the task inside the pod? | The Python runtime, started by the agent; a plain `bash` command needs none | the runtime image the DAG image is built `FROM` (`base_image` in `dexaflow.yaml`) |
+| **Task kind** | What does the task do? | `python`, `bash`, `airflow_operator`; `latest_only`, `time_branch`, `time_wait`, `external_wait`, `trigger_dag_run` with no pod | the operator in `dag.py`, compiled to the task's `type` in `dag.json` |
+
+The path of one task through them:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant SCH as Scheduler (control plane)
+  participant EX as Executor (Kubernetes or subprocess)
+  participant AG as Agent (Go, in the pod)
+  participant RT as Runtime (Python runtime)
+  SCH->>SCH: Read the task kind from dag.json
+  alt kind settled with no pod (latest_only, time_wait, ...)
+    SCH->>SCH: Settle the task, no executor involved
+  else kind runs in a pod (python, bash, airflow_operator)
+    SCH->>EX: Dispatch the attempt
+    EX->>AG: Create the pod (or reuse a warm pod) and start the agent
+    AG->>SCH: GetTaskSpec over gRPC
+    alt python, airflow_operator or templated bash
+      AG->>RT: Start the Python runtime with the spec
+      RT-->>AG: Exit code, return value file
+    else plain bash
+      AG->>AG: Run bash -c, no runtime
+    end
+    AG->>SCH: Logs, XCom, final state
+  end
+```
+
+Two names are easy to mix up. The **runtime image**
+(`ghcr.io/dexadata/dexaflow-runtime`) is the image that carries the agent and
+the Python runtime: say "runtime image" when the image is meant, and "runtime"
+for the process that runs the task. A second runtime, Dexa Engine, is decided
+in [ADR 0126](/project/adrs/0126-native-engine-runtime/): it adds runtimes and
+task kinds, and leaves the executor layer unchanged. And Airflow's `KubernetesExecutor` and
+`CeleryExecutor` are executors in the same sense as Dexaflow's: they decide where
+a task runs, not what runs it.
 
 ## Execution: dedicated pods, warm pools, and the token transport
 
@@ -226,7 +298,7 @@ The pipeline:
    `DEXAFLOW_XCOM_<PARAM>` with the array. A missing upstream contributes
    `null` so the reducer always receives `len(upstreams)` elements.
 
-4. **Runtime** (`_resolve_kwargs`) JSON-decodes the env var; the reducer
+4. **Python runtime** (`_resolve_kwargs`) JSON-decodes the env var; the reducer
    function receives the list directly as its parameter — no XCom API
    call inside the user code.
 

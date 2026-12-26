@@ -912,6 +912,12 @@ See [Cluster deploy defaults](/operate/workspaces-and-targets/#cluster-deploy-de
 
 ### Executor (`executor.*`)
 
+These settings belong to the executor layer: where a task's pod runs and how
+it is built (namespace, ServiceAccount, resources, placement, the Kubernetes
+client). None of them changes the runtime that executes the task inside the
+pod or the task kind; see
+[Executor, runtime and task kind](/concepts/core-concepts/#executor-runtime-and-task-kind).
+
 <!-- BEGIN GENERATED configref settings executor. !executor.defaults. -->
 
 | Variable | Key | Type | Default | Edition | Purpose |
@@ -977,8 +983,9 @@ across clusters.
 
 ### Warm worker pools (`execution.*`)
 
-Cluster-gated N:1 pod reuse ([ADR 0058](/project/adrs/0058-warm-worker-pools/)). Every field
-is operator-set. The default is a byte-for-byte no-op — warm pools OFF means a
+Cluster-gated N:1 pod reuse ([ADR 0058](/project/adrs/0058-warm-worker-pools/)), part of the
+executor layer: it changes which pod a task attempt runs in, not what runs
+inside it. Every field is operator-set. The default is a byte-for-byte no-op: warm pools OFF means a
 dedicated pod per task attempt.
 
 <!-- BEGIN GENERATED configref settings execution. !execution.source_mode. -->

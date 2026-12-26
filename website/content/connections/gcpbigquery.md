@@ -43,7 +43,7 @@ test `TestGcpbigqueryConnectionURIShapeIntegration` pins the scheme and the
 | Conn Type | yes | `gcpbigquery`. |
 | Extra | yes | JSON: `{"project":"my-proj","location":"EU"}`. |
 
-No Login/Password: credentials come from the runtime identity (see Security).
+No Login/Password: credentials come from the task's ambient identity (see Security).
 
 ## Example DAG (doc-only)
 
