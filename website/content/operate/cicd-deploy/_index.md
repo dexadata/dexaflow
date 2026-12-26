@@ -233,7 +233,9 @@ this order:
    could not answer (`5xx`, or `429` under load): the deploy goes on and the
    register runs the checks. A warning (a task that does not fit its size
    under `executor.unit.enforce: warn`) prints on stderr and the deploy goes
-   on.
+   on. An [admission hook](/operate/admission-hooks/) is not among these
+   checks: it decides each task attempt at dispatch, so a version it would
+   refuse still registers.
 4. **With the dry run: what the task pods will run as.** The dry run
    answer also says whether the server runs task pods as non-root
    (`taskPodSecurity.runAsNonRoot`) and, for each ServiceAccount a task pod

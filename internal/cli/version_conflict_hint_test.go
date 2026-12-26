@@ -53,6 +53,12 @@ func TestVersionConflictHintStaysOutOfOtherErrors(t *testing.T) {
 	if versionConflictHint(nil, "v1", labelDefault) != nil {
 		t.Error("a nil error must stay nil")
 	}
+	// A 409 that is not about the label, such as the DAG deleted while the
+	// version was registered, gets no label explanation (#2830).
+	deleted := apiStatusError(http.StatusConflict, []byte(`{"detail":"dag \"etl\" was deleted while this version was being registered; push it again"}`))
+	if err := versionConflictHint(deleted, "v1", labelDefault); strings.Contains(err.Error(), "hint:") {
+		t.Errorf("a deleted-while-registering 409 got the label hint: %q", err)
+	}
 }
 
 func conflictServer(t *testing.T) *httptest.Server {

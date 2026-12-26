@@ -153,7 +153,10 @@ only from its trusted issuer
 ([deploys through the issuer only](/reference/configuration/#deploys-through-the-issuer-only)):
 a deploy token, a session token and a password login all get `403` on
 `dexaflow deploy`, `dexaflow push` and `dexaflow rollback`, and `deploy` says
-that the control plane takes deploys only through its trusted issuer. Deploy
+that the control plane takes deploys only through its trusted issuer. A
+[CI OIDC](#deploying-without-a-stored-token-ci-oidc) token is refused the same
+way, so with `auth.ci_oidc.issuers` also set the server logs a warning at
+boot. Deploy
 through the platform that owns deployments instead. When that platform runs
 `dexaflow deploy` itself, it passes a bearer its issuer minted for the deploy
 audience, with the `dexaflow:deploy` scope and a user linked to the issuer,
