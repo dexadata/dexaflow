@@ -67,7 +67,7 @@ func newVariablesSetCommand() *cobra.Command {
 			return werr
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().StringVar(&desc, "description", "", "human-readable description")
 	cmd.Flags().BoolVar(&valueStdin, "value-stdin", false, "read the value from stdin instead of the positional argument")
@@ -122,7 +122,7 @@ func newVariablesListCommand() *cobra.Command {
 			return printVariableList(cmd.OutOrStdout(), coll)
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
@@ -145,7 +145,7 @@ func newVariablesGetCommand() *cobra.Command {
 			return printVariable(cmd.OutOrStdout(), v)
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
@@ -169,7 +169,7 @@ func newVariablesDeleteCommand() *cobra.Command {
 			return werr
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }

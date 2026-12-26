@@ -312,8 +312,8 @@ is not usable (an error status, a body or a value no deploy could use) stops
 it at once, `--plan` included, and so does a timeout once the answer has
 started. A read that gets no answer at all (the server unreachable, a
 timeout before it answers) warns, and the deploy stops right after the
-preflight if the server answers that; `--plan`, which builds nothing, goes on
-with the local settings. `--all` and `--watch` read again for the next DAG or
+preflight if the server answers that; `--plan` runs the same preflight, so it
+stops there too. `--all` and `--watch` read again for the next DAG or
 the next save. Retry, or fix `deploy.defaults` on the server. `dexaflow sync`
 stops the same way, since it compares and rolls back by these labels;
 `dexaflow status` warns that its labels may differ from a deploy's.

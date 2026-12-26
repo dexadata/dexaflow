@@ -21,7 +21,7 @@ dexaflow auth create-user [flags]
       --password string    password for the new user (default: DEXAFLOW_PASSWORD or LEOFLOW_PASSWORD)
       --password-stdin     read the password from stdin instead of --password (avoids ps/shell-history exposure)
       --role stringArray   existing role to grant (repeatable); empty grants none
-      --server string      control plane base URL, over --target (default: the target in use, then server_url from the config file)
+      --server string      control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --token string       admin JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 

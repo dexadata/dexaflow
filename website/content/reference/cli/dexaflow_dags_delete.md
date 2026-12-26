@@ -28,7 +28,7 @@ dexaflow dags delete <dag_id> [flags]
   -h, --help             help for delete
       --keep-schedule    keep the schedule's place: it continues after the newest cleared run instead of starting over
       --reset-schedule   start the schedule over, whatever the server's dag_clear_keeps_schedule
-      --server string    control plane base URL (default: config server_url)
+      --server string    control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --token string     JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 

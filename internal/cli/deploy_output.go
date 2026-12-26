@@ -121,7 +121,9 @@ func (r *deployReport) addFailure(dagID string, err error) {
 		if r.DAGs[i].DagID != dagID {
 			continue
 		}
-		if r.DAGs[i].Status != deployStatusFailed {
+		// A DAG the plan found refused keeps that status and its reason, as
+		// the plan of one DAG reports it.
+		if r.DAGs[i].Status != deployStatusFailed && r.DAGs[i].Status != deployStatusRefused {
 			r.DAGs[i].Status = deployStatusFailed
 			r.DAGs[i].Error = err.Error()
 		}
@@ -147,6 +149,9 @@ func validateDeployOptions(o deployOptions) error {
 	if err := checkDeployWatch(o); err != nil {
 		return err
 	}
+	if o.skipBuild && o.rebuild {
+		return fmt.Errorf("--skip-build builds nothing, so it cannot --rebuild the image; drop one of them")
+	}
 	if o.plan && o.trigger {
 		return fmt.Errorf("--plan builds, pushes and registers nothing, so it cannot --trigger a run; drop one of them")
 	}
@@ -159,6 +164,9 @@ func validateDeployOptions(o deployOptions) error {
 // (status failed and its error), so a pipeline sees what went through.
 func runDeployCommand(cmd *cobra.Command, args []string, o deployOptions) error {
 	if err := validateDeployOptions(o); err != nil {
+		return err
+	}
+	if err := noteSkipBuildFlags(cmd.ErrOrStderr(), o); err != nil {
 		return err
 	}
 	o.cluster = &clusterDefaultsCache{}
@@ -256,6 +264,26 @@ func patchDagPausedRaw(ctx context.Context, serverURL, token, dagID string, paus
 	}
 	if resp.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("setting is_paused of %s: %w", dagID, apiStatusError(resp.StatusCode, raw))
+	}
+	return nil
+}
+
+// noteSkipBuildFlags says which of the flags passed do nothing under
+// --skip-build, which builds nothing (#2823).
+func noteSkipBuildFlags(w io.Writer, o deployOptions) error {
+	if !o.skipBuild {
+		return nil
+	}
+	for _, f := range []struct {
+		set  bool
+		name string
+	}{{o.builderSet, "--builder"}, {o.noSourceModeSet, "--" + noSourceModeFlag}} {
+		if !f.set {
+			continue
+		}
+		if _, err := fmt.Fprintf(w, "note: %s is not used with --skip-build, which builds nothing\n", f.name); err != nil {
+			return err
+		}
 	}
 	return nil
 }

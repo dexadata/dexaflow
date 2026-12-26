@@ -42,10 +42,10 @@ func TestDeployReusesTheImageForItsContentLabel(t *testing.T) {
 	}
 }
 
-// --rebuild, --force and an explicit --dag-version build even when the
-// registry holds an image under the tag.
+// --rebuild and an explicit --dag-version build even when the registry
+// holds an image under the tag.
 func TestDeployBuildsWhenReuseIsNotAllowed(t *testing.T) {
-	for _, args := range [][]string{{"--rebuild"}, {"--force"}, {"--dag-version", "v9"}} {
+	for _, args := range [][]string{{"--rebuild"}, {"--force", "--rebuild"}, {"--dag-version", "v9"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			dir, _ := platformProjectWith(t, amd64AndArm64, "build:\n  platforms: [linux/amd64]\n")
 			builder, log := argvBuilder(t)

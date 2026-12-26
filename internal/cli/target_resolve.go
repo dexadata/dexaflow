@@ -283,6 +283,11 @@ func saveSession(cmd *cobra.Command, server, token string) error {
 	})
 }
 
+// serverFlagHelp is the help of the --server flag of every command that
+// resolves its server with resolveServer, in its precedence.
+const serverFlagHelp = "control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, " +
+	"then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)"
+
 // serverTokenFlagHelp is the help of --token on the commands that call a
 // control plane. The flag has no default on purpose: a default read from the
 // environment would print the token in --help, and would make the legacy

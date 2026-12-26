@@ -63,7 +63,7 @@ func newStatusCommand() *cobra.Command {
 			return runStatus(cmd, args, o)
 		},
 	}
-	cmd.Flags().StringVar(&o.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(&o.serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&o.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().BoolVar(&o.allTargets, "all-targets", false, "report every target of the workspace, each with its own server and saved token")
 	cmd.Flags().StringVar(&o.output, "output", outputText, "output format: text, or json for one JSON document on stdout")
