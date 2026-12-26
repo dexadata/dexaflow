@@ -17,6 +17,9 @@ use crate::{TableId, check_job_id};
 /// The API root of the public service.
 pub const DEFAULT_ENDPOINT: &str = "https://bigquery.googleapis.com/bigquery/v2";
 
+/// How long a job may run before the client stops waiting for it.
+pub const DEFAULT_JOB_TIMEOUT: Duration = Duration::from_hours(6);
+
 /// A source of OAuth bearer tokens with a scope that covers BigQuery.
 pub trait TokenSource: Send + Sync {
     /// A current token.
@@ -159,6 +162,7 @@ pub struct RestWarehouse {
     location: Option<String>,
     tokens: Arc<dyn TokenSource>,
     poll: Duration,
+    job_timeout: Duration,
 }
 
 impl std::fmt::Debug for RestWarehouse {
@@ -183,6 +187,7 @@ impl RestWarehouse {
             location: location.map(str::to_owned),
             tokens,
             poll: Duration::from_millis(500),
+            job_timeout: DEFAULT_JOB_TIMEOUT,
         }
     }
 
@@ -200,6 +205,15 @@ impl RestWarehouse {
     #[must_use]
     pub fn with_poll_interval(mut self, interval: Duration) -> Self {
         self.poll = interval;
+        self
+    }
+
+    /// Gives up on a job still running after `timeout` (default six
+    /// hours) with [`Error::Store`]; the job id stays taken, so a retry of
+    /// the same attempt asks the same job again.
+    #[must_use]
+    pub fn with_job_timeout(mut self, timeout: Duration) -> Self {
+        self.job_timeout = timeout;
         self
     }
 
@@ -249,7 +263,14 @@ impl RestWarehouse {
             404 => return Ok(Done::NotFound(error_text(&job))),
             _ => return Err(http_error(status, &job)),
         }
+        let started = tokio::time::Instant::now();
         while job.pointer("/status/state").and_then(Value::as_str) != Some("DONE") {
+            if started.elapsed() >= self.job_timeout {
+                return Err(Error::store(format!(
+                    "job {job_id} is still running after {:?}",
+                    self.job_timeout
+                )));
+            }
             tokio::time::sleep(self.poll).await;
             job = self.get_job(job_id).await?;
         }

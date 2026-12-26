@@ -53,6 +53,6 @@ mod sql;
 mod warehouse;
 
 pub use names::{TableId, check_job_id, quote_column};
-pub use rest::{DEFAULT_ENDPOINT, RestWarehouse, TokenSource};
+pub use rest::{DEFAULT_ENDPOINT, DEFAULT_JOB_TIMEOUT, RestWarehouse, TokenSource};
 pub use sink::{BigQuerySink, MAX_PUBLISH_RUNS};
 pub use warehouse::{Publish, PublishOutcome, Tables, Warehouse};
