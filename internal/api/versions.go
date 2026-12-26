@@ -214,6 +214,9 @@ func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, dry
 	if digestWarning != "" {
 		warnings = append(warnings, digestWarning)
 	}
+	if w := spec.RemotePokeWarning(); w != "" {
+		warnings = append(warnings, w)
+	}
 	if err := domain.CheckSourceMode(a.sourceModeImage, spec); err != nil {
 		return nil, err
 	}

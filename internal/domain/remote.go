@@ -25,7 +25,10 @@ const (
 	// MaxRemotePayloadBytes bounds an HTTP body and a job's parameters.
 	MaxRemotePayloadBytes = 64 << 10
 	// MinRemotePollIntervalSeconds is the shortest wait between two pokes.
-	MinRemotePollIntervalSeconds = 5
+	// Each poke starts a pod, so the floor bounds the pod creates a remote
+	// task can ask for: 1,000 tasks at a 5 s wait would need 200 creates a
+	// second, four times the dispatch client's QPS (ADR 0130 item 8).
+	MinRemotePollIntervalSeconds = 30
 	// MaxRemotePollIntervalSeconds is the longest wait between two pokes,
 	// one day.
 	MaxRemotePollIntervalSeconds = 24 * 60 * 60
@@ -109,6 +112,55 @@ func (r RemoteSpec) PollWaitSeconds(n int) int {
 		wait *= 2
 	}
 	return min(wait, maxInterval)
+}
+
+// RemotePokeWarnRate is the sustained poke rate, in pod creates a second,
+// above which register warns about a DAG's remote tasks (ADR 0130 item 8).
+// Every poke is a pod create and a delete, and the cluster profile's
+// dispatch client allows 50 requests a second for the whole installation,
+// so one DAG past a tenth of it crowds out every other task's pods.
+const RemotePokeWarnRate = 5.0
+
+// remoteRunsAssumed is the number of runs at once the poke rate counts when
+// the DAG sets no max_active_runs: the default the repository fills in.
+const remoteRunsAssumed = 16
+
+// RemotePokeRate is the pod creates a second that the DAG's remote tasks
+// ask for once their waits reach the cap: one poke per task per
+// max_poll_interval, times the runs that may be active at once
+// (max_active_runs, 16 when unset). It is the steady state of a long job;
+// the first polls of a fresh run are faster and shorter lived.
+func (d *DAGSpec) RemotePokeRate() float64 {
+	perRun := 0.0
+	for _, t := range d.Tasks {
+		if t.Type != TaskTypeRemote || t.Remote == nil {
+			continue
+		}
+		_, maxInterval := t.Remote.PollIntervals()
+		if maxInterval > 0 {
+			perRun += 1 / float64(maxInterval)
+		}
+	}
+	runs := d.MaxActiveRuns
+	if runs <= 0 {
+		runs = remoteRunsAssumed
+	}
+	return perRun * float64(runs)
+}
+
+// RemotePokeWarning is the warning register returns when the DAG's remote
+// tasks would poke faster than RemotePokeWarnRate, or "" when they would
+// not. It warns and never refuses: the rate is an upper bound, reached only
+// when every run is active and every job is long.
+func (d *DAGSpec) RemotePokeWarning() string {
+	rate := d.RemotePokeRate()
+	if rate <= RemotePokeWarnRate {
+		return ""
+	}
+	return fmt.Sprintf("the remote tasks of this DAG can start %.1f poke pods a second once their waits reach max_poll_interval_seconds "+
+		"(one per task per wait, across max_active_runs runs), more than %.0f: each poke is a pod create and a delete, which share the "+
+		"dispatch client's request rate with every other task; raise max_poll_interval_seconds or lower max_active_runs "+
+		"(ADR 0130 item 8)", rate, RemotePokeWarnRate)
 }
 
 // CancelsOnStop reports whether a stop cancels the job (ADR 0130 item 6).

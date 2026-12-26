@@ -85,6 +85,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d \*DAGSpec\) ClearServerStamps\(\)](<#DAGSpec.ClearServerStamps>)
   - [func \(d \*DAGSpec\) DeclaresCallback\(kind string\) bool](<#DAGSpec.DeclaresCallback>)
   - [func \(d \*DAGSpec\) HasEngineTasks\(\) bool](<#DAGSpec.HasEngineTasks>)
+  - [func \(d \*DAGSpec\) RemotePokeRate\(\) float64](<#DAGSpec.RemotePokeRate>)
+  - [func \(d \*DAGSpec\) RemotePokeWarning\(\) string](<#DAGSpec.RemotePokeWarning>)
   - [func \(d DAGSpec\) RunParams\(task TaskSpec, conf json.RawMessage\) \(json.RawMessage, error\)](<#DAGSpec.RunParams>)
   - [func \(d \*DAGSpec\) SecretReach\(kind, policy string\) SecretReach](<#DAGSpec.SecretReach>)
   - [func \(d \*DAGSpec\) TaskGroupRoots\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupRoots>)
@@ -327,7 +329,10 @@ const (
     // MaxRemotePayloadBytes bounds an HTTP body and a job's parameters.
     MaxRemotePayloadBytes = 64 << 10
     // MinRemotePollIntervalSeconds is the shortest wait between two pokes.
-    MinRemotePollIntervalSeconds = 5
+    // Each poke starts a pod, so the floor bounds the pod creates a remote
+    // task can ask for: 1,000 tasks at a 5 s wait would need 200 creates a
+    // second, four times the dispatch client's QPS (ADR 0130 item 8).
+    MinRemotePollIntervalSeconds = 30
     // MaxRemotePollIntervalSeconds is the longest wait between two pokes,
     // one day.
     MaxRemotePollIntervalSeconds = 24 * 60 * 60
@@ -506,6 +511,12 @@ const MaxStreamSafetyLagSeconds = MaxTimeWaitSeconds
 
 ```go
 const MaxSuspensionReasonLength = 500
+```
+
+<a name="RemotePokeWarnRate"></a>RemotePokeWarnRate is the sustained poke rate, in pod creates a second, above which register warns about a DAG's remote tasks \(ADR 0130 item 8\). Every poke is a pod create and a delete, and the cluster profile's dispatch client allows 50 requests a second for the whole installation, so one DAG past a tenth of it crowds out every other task's pods.
+
+```go
+const RemotePokeWarnRate = 5.0
 ```
 
 <a name="ReservedMetadataPrefix"></a>ReservedMetadataPrefix is the label and annotation key prefix Dexaflow owns on the pods it creates. Components decide what a pod is from these keys \(a task attempt's identity, a warm worker and the pool it serves, the owning tenant\), so a DAG\-declared key under it would let a DAG change how its own pod is treated.
@@ -1632,6 +1643,24 @@ func (d *DAGSpec) HasEngineTasks() bool
 ```
 
 HasEngineTasks reports whether any task of d runs on the engine runtime.
+
+<a name="DAGSpec.RemotePokeRate"></a>
+### func \(\*DAGSpec\) [RemotePokeRate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L133>)
+
+```go
+func (d *DAGSpec) RemotePokeRate() float64
+```
+
+RemotePokeRate is the pod creates a second that the DAG's remote tasks ask for once their waits reach the cap: one poke per task per max\_poll\_interval, times the runs that may be active at once \(max\_active\_runs, 16 when unset\). It is the steady state of a long job; the first polls of a fresh run are faster and shorter lived.
+
+<a name="DAGSpec.RemotePokeWarning"></a>
+### func \(\*DAGSpec\) [RemotePokeWarning](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L155>)
+
+```go
+func (d *DAGSpec) RemotePokeWarning() string
+```
+
+RemotePokeWarning is the warning register returns when the DAG's remote tasks would poke faster than RemotePokeWarnRate, or "" when they would not. It warns and never refuses: the rate is an upper bound, reached only when every run is active and every job is long.
 
 <a name="DAGSpec.RunParams"></a>
 ### func \(DAGSpec\) [RunParams](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run_params.go#L18>)
@@ -2869,7 +2898,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="RemoteHTTP"></a>
-## type [RemoteHTTP](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L70-L76>)
+## type [RemoteHTTP](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L73-L79>)
 
 RemoteHTTP is the request of an http action. Endpoint is a path under the connection's host, so a DAG cannot point the task at another host; credentials come from the connection, never from Headers.
 
@@ -2884,7 +2913,7 @@ type RemoteHTTP struct {
 ```
 
 <a name="RemoteSpec"></a>
-## type [RemoteSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L43-L65>)
+## type [RemoteSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L46-L68>)
 
 RemoteSpec is a remote task's dag.json \`remote\` property \(ADR 0130 item 1\): the connection of the external system and exactly one action. It carries a connection id, never a credential.
 
@@ -2915,7 +2944,7 @@ type RemoteSpec struct {
 ```
 
 <a name="RemoteSpec.CancelsOnStop"></a>
-### func \(RemoteSpec\) [CancelsOnStop](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L115>)
+### func \(RemoteSpec\) [CancelsOnStop](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L167>)
 
 ```go
 func (r RemoteSpec) CancelsOnStop() bool
@@ -2924,7 +2953,7 @@ func (r RemoteSpec) CancelsOnStop() bool
 CancelsOnStop reports whether a stop cancels the job \(ADR 0130 item 6\).
 
 <a name="RemoteSpec.PollIntervals"></a>
-### func \(RemoteSpec\) [PollIntervals](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L90>)
+### func \(RemoteSpec\) [PollIntervals](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L93>)
 
 ```go
 func (r RemoteSpec) PollIntervals() (interval, maxInterval int)
@@ -2933,7 +2962,7 @@ func (r RemoteSpec) PollIntervals() (interval, maxInterval int)
 PollIntervals returns the interval and the cap with the defaults of ADR 0130 item 1 filled in: the interval defaults to 60 seconds and the cap to ten times the interval, at most a day. A cap equal to the interval keeps the wait fixed.
 
 <a name="RemoteSpec.PollWaitSeconds"></a>
-### func \(RemoteSpec\) [PollWaitSeconds](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L105>)
+### func \(RemoteSpec\) [PollWaitSeconds](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L108>)
 
 ```go
 func (r RemoteSpec) PollWaitSeconds(n int) int
@@ -3685,7 +3714,7 @@ func (t TaskSpec) OperatorName() string
 OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
 
 <a name="TaskSpec.RemoteJSON"></a>
-### func \(TaskSpec\) [RemoteJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L119>)
+### func \(TaskSpec\) [RemoteJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/remote.go#L171>)
 
 ```go
 func (t TaskSpec) RemoteJSON() ([]byte, error)

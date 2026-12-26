@@ -370,6 +370,46 @@ func TestRegisterVersionGatesStreamTasksOnTheExperimentalSwitch(t *testing.T) {
 	}
 }
 
+// A DAG whose remote tasks could start more poke pods a second than
+// domain.RemotePokeWarnRate registers with a warning naming the setting to
+// change (ADR 0130 item 8); one under the rate registers without it.
+func TestRegisterVersionWarnsOnAHighRemotePokeRate(t *testing.T) {
+	spec := func(tasks int) string {
+		d := domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1", MaxActiveRuns: 1}
+		fixed := 60
+		for i := 0; i < tasks; i++ {
+			d.Tasks = append(d.Tasks, domain.TaskSpec{TaskID: fmt.Sprintf("wait_%d", i), Type: domain.TaskTypeRemote,
+				Connections: []string{"warehouse"},
+				Remote: &domain.RemoteSpec{ConnID: "warehouse", SQL: "select 1",
+					PollIntervalSeconds: &fixed, MaxPollIntervalSeconds: &fixed}})
+		}
+		b, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	srv := newTestServer(Dependencies{
+		Observability: ObservabilityDeps{Logger: discardLogger()},
+		Server:        ServerDeps{CORSOrigins: []string{"*"}},
+		Auth: AuthDeps{
+			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+			RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+		},
+		Execution: ExecutionDeps{EngineTasks: true},
+		Stores:    StoreDeps{Versions: &fakeVersionRepo{created: true}},
+	})
+	for tasks, warn := range map[int]bool{300: false, 301: true} {
+		rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", spec(tasks))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%d tasks: register = %d %s, want 201", tasks, rec.Code, rec.Body.String())
+		}
+		if got := strings.Contains(rec.Body.String(), "poke pods a second"); got != warn {
+			t.Errorf("%d tasks: warning present = %v, want %v: %s", tasks, got, warn, rec.Body.String())
+		}
+	}
+}
+
 // The operator execution allowlist (issue #629) is enforced at registration: a
 // DAG whose task sets an execution field outside it answers 400 naming the
 // task and the field, and a DAG within it registers.

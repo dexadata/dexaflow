@@ -61,7 +61,8 @@ Three constraints shape it:
      defines, such as a job id and its parameters). An `endpoint` that is
      an absolute URL is refused: the connection fixes the host, so a DAG
      cannot point the task at another one.
-   - `poll_interval_seconds` (default 60, 5 to 86,400) and
+   - `poll_interval_seconds` (default 60, 30 to 86,400; the floor was 5
+     until the measurement of item 8 showed what a short wait costs) and
      `max_poll_interval_seconds` (default ten times the interval, at most
      86,400; at least the interval). The wait after the n-th poll is
      `min(interval x 2^n, max)`, so by default it backs off from one minute
@@ -180,18 +181,47 @@ Three constraints shape it:
 8. **Footprint and the per tenant poller.** While it waits a remote task
    holds no pod: one task instance row in `up_for_reschedule` and one state
    store row of under a kilobyte. Each poke costs a pod start, or a warm
-   worker (ADR 0089) when the DAG has one. The issue's measurement fixes
-   the numbers at 1,000 and 10,000 waiting tasks: database bytes, the
-   scheduler's reschedule scan time, pod starts per second at the default
-   and the capped interval, and the engine's CPU and peak memory per poke.
-   A per tenant poller (one engine process per tenant, in a pod under the
-   tenant's ServiceAccount and NetworkPolicy, holding the handles of many
-   waiting tasks and driven through the same state store) is the condition
-   ADR 0016 names to revisit deferrable execution. It is designed only if
-   the measurement shows the poke churn costs more than such a pod at the
-   tenant sizes we serve, and it would supersede item 7's last sentence
-   with a new ADR. A probe of 100 waiting jobs in one engine process used
-   4.5 MiB (ADR 0126), so the poller is cheap if it is ever needed.
+   worker (ADR 0089) when the DAG has one. A per tenant poller (one engine
+   process per tenant, in a pod under the tenant's ServiceAccount and
+   NetworkPolicy, holding the handles of many waiting tasks and driven
+   through the same state store) is the condition ADR 0016 names to
+   revisit deferrable execution.
+
+   The measurement (2026-12-26, #2963) ran the real scheduler, dispatcher
+   and execution store against Postgres 16 with the pod replaced by the
+   calls of one poke, at 1,000 and 10,000 waiting tasks (harness
+   `test/load/remote_waits`):
+
+   | waiting tasks, wait | pokes/s | tick p95 | control plane + Postgres CPU | DB tx/s | WAL/day |
+   |---|---:|---:|---:|---:|---:|
+   | 10,000, no poke due | 0 | 29 ms | 0.04 core | 12 | 0.1 GB |
+   | 1,000, 600 s (default cap) | 1.6 | 13 ms | 0.02 core | 24 | 0.7 GB |
+   | 10,000, 600 s (default cap) | 16 | 67 ms | 0.12 core | 187 | 6.9 GB |
+   | 10,000, fixed 60 s | 154 | 356 ms | 0.65 core | 1,706 | 56 GB |
+
+   One poke is 11 to 15 transactions and about 4 KB of WAL; its delay from
+   due to dispatch stayed at two to three ticks at every size. A prototype
+   poller held 10,000 jobs in 21 MiB and 0.04 core at a 60 s interval.
+
+   So the control plane is not what limits waiting tasks; Kubernetes is.
+   Pod creates a second are waiting tasks over the wait, and each needs a
+   create on the dispatch client (50 requests a second under the cluster
+   profile) and a delete on the maintenance client. 10,000 tasks at the
+   default cap need 17 a second; the same tasks at a fixed minute need
+   167, which the dispatch client cannot serve. Three guards follow:
+
+   - The floor of `poll_interval_seconds` is 30 s (item 1): at 5 s, 1,000
+     tasks needed 200 creates a second.
+   - Register warns, without refusing, when a DAG's remote tasks could
+     start more than 5 poke pods a second: one per task per
+     `max_poll_interval_seconds`, across `max_active_runs` runs (16 when
+     unset).
+   - The per tenant poller is designed, in a new ADR that would supersede
+     item 7's last sentence, when one tenant needs more than about 5
+     sustained poke creates a second (about 3,000 waiting tasks at the
+     default cap, or 300 at a fixed minute). Below that the poke pods
+     reserve under a core in all, by an estimate of a 6 s pod at a 100m
+     request; the node cost of a pod start was not measured.
 
 9. **Result.** A succeeded poke returns, as the task's XCom return value,
    the job id, the final status, a link to the job where the system has
@@ -216,7 +246,7 @@ Three constraints shape it:
    step (between the two writes, during a poll, during a cancel).
 3. Connectors: asynchronous HTTP (202 and a status URL), BigQuery jobs,
    then a Snowflake or Databricks statement API.
-4. The measurement of item 8.
+4. The measurement of item 8, done on 2026-12-26, and its guards.
 
 ## Consequences
 
@@ -230,8 +260,9 @@ Three constraints shape it:
 - A stop while the task waits does not cancel the job before 1.0 unless a
   clear follows. The docs of the task kind say so.
 - Pod churn grows with the number of waiting tasks over the poll wait.
-  The default backoff and warm workers bound it, and the measurement of
-  item 8 decides whether more is needed.
+  The default backoff, the 30 s floor and warm workers bound it, register
+  warns past 5 poke pods a second, and item 8 names the rate at which the
+  per tenant poller gets designed.
 
 ## Alternatives rejected
 

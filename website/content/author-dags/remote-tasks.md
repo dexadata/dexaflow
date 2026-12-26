@@ -59,7 +59,7 @@ And these settings:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `poll_interval` | 60 s | The wait after the first poll, 5 s to one day. |
+| `poll_interval` | 60 s | The wait after the first poll, 30 s to one day. |
 | `max_poll_interval` | ten times the interval, at most a day | The wait doubles after each poll up to this cap. Set it to the interval for a fixed wait. |
 | `timeout` | none | How long the job may run from its first submit; the task then cancels it and fails. |
 | `cancel_on_stop` | `True` | Whether a stop during a poke cancels the job. |
@@ -97,9 +97,16 @@ usual.
 - **A stop while the task waits does not cancel the job yet.** There is no
   pod to receive it, and the note of the stop says the external job keeps
   running. Clear the task, or cancel the job in the system.
-- **Many waiting tasks.** Each poke is a short pod. The default backoff
-  keeps a long job at one poke every ten minutes; a DAG with many remote
-  tasks should run them on a warm pool.
+- **Many waiting tasks.** Each poke is a short pod, so waiting tasks cost
+  pod creates, not the scheduler: pod creates a second = waiting tasks /
+  wait. The default backoff keeps a long job at one poke every ten
+  minutes, so 10,000 waiting tasks start about 17 pods a second, while a
+  fixed one minute wait for the same tasks would need 167, more than the
+  dispatch client's 50 requests a second under the cluster profile.
+  Register warns when a DAG's remote tasks, across `max_active_runs` runs
+  (16 when unset), could start more than 5 poke pods a second. A DAG with
+  many remote tasks should keep the default cap and run them on a warm
+  pool.
 - **Results stay small.** The task returns the job id, its status, a link
   and the system's statistics as its XCom value, never the rows a query
   returns.

@@ -2,6 +2,8 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 )
@@ -36,7 +38,7 @@ func TestRemoteIsAccepted(t *testing.T) {
 			r.SQL, r.Job = "", json.RawMessage(`{"job_id": 42, "params": {"day": "2026-12-26"}}`)
 		},
 		"poll settings": func(r *RemoteSpec) {
-			r.PollIntervalSeconds, r.MaxPollIntervalSeconds = intPtr(5), intPtr(600)
+			r.PollIntervalSeconds, r.MaxPollIntervalSeconds = intPtr(30), intPtr(600)
 		},
 		"max equal to the interval": func(r *RemoteSpec) {
 			r.PollIntervalSeconds, r.MaxPollIntervalSeconds = intPtr(120), intPtr(120)
@@ -119,10 +121,10 @@ func TestRemoteIsRefused(t *testing.T) {
 		"body too long": {func(d *DAGSpec) {
 			setHTTP(d, &RemoteHTTP{Method: "POST", Endpoint: "/x", Body: strings.Repeat("x", MaxRemotePayloadBytes+1)})
 		}, "http.body is longer than 65536 bytes"},
-		"interval too short": {func(d *DAGSpec) { d.Tasks[0].Remote.PollIntervalSeconds = intPtr(4) },
-			"poll_interval_seconds must be between 5 and 86400"},
+		"interval too short": {func(d *DAGSpec) { d.Tasks[0].Remote.PollIntervalSeconds = intPtr(MinRemotePollIntervalSeconds - 1) },
+			"poll_interval_seconds must be between 30 and 86400"},
 		"interval too long": {func(d *DAGSpec) { d.Tasks[0].Remote.PollIntervalSeconds = intPtr(MaxRemotePollIntervalSeconds + 1) },
-			"poll_interval_seconds must be between 5 and 86400"},
+			"poll_interval_seconds must be between 30 and 86400"},
 		"max under the interval": {func(d *DAGSpec) {
 			d.Tasks[0].Remote.PollIntervalSeconds, d.Tasks[0].Remote.MaxPollIntervalSeconds = intPtr(120), intPtr(119)
 		}, "max_poll_interval_seconds must be between poll_interval_seconds (120) and 86400"},
@@ -347,5 +349,54 @@ func TestRemoteLongestCap(t *testing.T) {
 	r.MaxPollIntervalSeconds = intPtr(MaxRemotePollIntervalSeconds)
 	if err := remoteDAG(r).Validate(); err != nil {
 		t.Fatalf("Validate() = %v, want nil", err)
+	}
+}
+
+// The poke rate counts one poke per task per capped wait across the runs
+// that may be active at once, and register warns past RemotePokeWarnRate
+// (ADR 0130 item 8).
+func TestRemotePokeRate(t *testing.T) {
+	withTasks := func(n, maxActiveRuns int, r func() *RemoteSpec) *DAGSpec {
+		d := remoteDAG(r())
+		d.MaxActiveRuns = maxActiveRuns
+		d.Tasks = d.Tasks[:0]
+		for i := 0; i < n; i++ {
+			d.Tasks = append(d.Tasks, TaskSpec{TaskID: fmt.Sprintf("wait_%d", i), Type: TaskTypeRemote, Connections: []string{"warehouse"}, Remote: r()})
+		}
+		d.Tasks = append(d.Tasks, TaskSpec{TaskID: "after", Type: TaskTypePython})
+		return d
+	}
+	fixed := func(s int) func() *RemoteSpec {
+		return func() *RemoteSpec {
+			r := sqlRemote()
+			r.PollIntervalSeconds, r.MaxPollIntervalSeconds = intPtr(s), intPtr(s)
+			return r
+		}
+	}
+	cases := map[string]struct {
+		d    *DAGSpec
+		rate float64
+		warn bool
+	}{
+		"no remote task":                {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypePython}}}, 0, false},
+		"defaults, 16 runs assumed":     {withTasks(100, 0, sqlRemote), 100 * 16 / 600.0, false},
+		"defaults, one run":             {withTasks(1000, 1, sqlRemote), 1000 / 600.0, false},
+		"fixed minute, one run":         {withTasks(300, 1, fixed(60)), 5, false},
+		"fixed minute, just past":       {withTasks(301, 1, fixed(60)), 301 / 60.0, true},
+		"defaults, many tasks and runs": {withTasks(200, 16, sqlRemote), 200 * 16 / 600.0, true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.d.RemotePokeRate(); math.Abs(got-tc.rate) > 1e-9 {
+				t.Fatalf("RemotePokeRate() = %v, want %v", got, tc.rate)
+			}
+			w := tc.d.RemotePokeWarning()
+			if (w != "") != tc.warn {
+				t.Fatalf("RemotePokeWarning() = %q, want a warning: %v", w, tc.warn)
+			}
+			if tc.warn && !strings.Contains(w, "max_poll_interval_seconds") {
+				t.Fatalf("warning %q does not name the setting to change", w)
+			}
+		})
 	}
 }
