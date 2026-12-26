@@ -10,6 +10,7 @@ members = [
     "crates/sink-parquet",
     "crates/source-contract",
     "crates/source-mysql",
+    "crates/source-object-store",
     "crates/source-postgres",
 ]
 

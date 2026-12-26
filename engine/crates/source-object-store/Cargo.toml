@@ -1,0 +1,34 @@
+[package]
+name = "dexaflow-source-object-store"
+version = "0.0.0"
+description = "Dexa Engine source for Parquet and CSV files on object storage (ADR 0128, ADR 0129)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+arrow-array = { version = "60.3.0", default-features = false }
+arrow-buffer = { version = "60.3.0", default-features = false }
+arrow-csv = { version = "60.3.0", default-features = false }
+arrow-schema = { version = "60.3.0", default-features = false, features = ["serde"] }
+bytes = "1.12.2"
+chrono = { version = "0.4.46", default-features = false }
+dexaflow-engine-core = { path = "../core", version = "0.0.0" }
+dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+object_store = { version = "0.14.3", default-features = false, features = ["aws", "azure", "gcp", "fs"] }
+parquet = { version = "60.3.0", default-features = false, features = ["arrow", "async", "object_store", "snap", "zstd", "lz4", "flate2", "flate2-rust_backend", "brotli"] }
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["rt", "sync"] }
+
+[dev-dependencies]
+arrow-select = { version = "60.3.0", default-features = false }
+cap = { version = "0.1.2", features = ["stats"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time"] }
+
+[lints]
+workspace = true
