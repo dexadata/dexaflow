@@ -4,7 +4,9 @@
 //! was given.
 //!
 //! Both are written against the [`Sink`] trait only, so every sink runs
-//! the same protocol and the same kill injection suite.
+//! the same protocol and the same kill injection suite. The plan task's
+//! driver ([`run_plan_task`]) fixes the generation's window from the sink's
+//! cursor and keeps Dexaflow's copy of it ([`CursorCopy`]) repaired.
 
 use std::future::Future;
 use std::pin::pin;
@@ -17,6 +19,12 @@ use dexaflow_engine_core::{
 };
 use futures::future::{Either, select};
 use futures::{Stream, StreamExt};
+
+mod copy;
+mod plan;
+
+pub use copy::{CursorCopy, FileCursorCopy, NoCopy};
+pub use plan::{PlanTask, PlannedGeneration, run_plan_task};
 
 /// Answers whether this attempt is still the live one, by one fenced write
 /// to the task state store (ADR 0127 item 10). It saves work; the sink's
@@ -113,6 +121,9 @@ pub struct CommitReport {
     pub outcome: CommitOutcome,
     /// Objects deleted from the generation's staging.
     pub cleaned: u64,
+    /// Whether Dexaflow's copy of the cursor was written. A failed copy
+    /// does not fail the commit: the next plan repairs it (ADR 0127 item 8).
+    pub copied: bool,
 }
 
 /// Runs one commit task attempt (ADR 0127 items 4 to 10).
@@ -130,6 +141,58 @@ pub struct CommitReport {
 /// for a marker that breaks the protocol; [`Error::Store`] when the sink
 /// fails.
 pub async fn run_commit_task<S, L>(
+    sink: &S,
+    plan: CommitPlan,
+    markers: &[String],
+    liveness: &L,
+    observer: &dyn StepObserver,
+) -> Result<CommitReport, Error>
+where
+    S: Sink,
+    L: Liveness,
+{
+    commit_and_clean(sink, plan, markers, liveness, observer).await
+}
+
+/// [`run_commit_task`], then Dexaflow's copy of the cursor (ADR 0127 item
+/// 8): after the publish, or after finding it applied, the copy gets the
+/// sink's head as the sink reports it, so a retry that runs after a later
+/// generation published never moves the copy backward.
+///
+/// # Errors
+///
+/// As [`run_commit_task`]. A failed copy is reported in
+/// [`CommitReport::copied`], not as an error.
+pub async fn run_commit_task_with_copy<S, L, C>(
+    sink: &S,
+    plan: CommitPlan,
+    markers: &[String],
+    liveness: &L,
+    copy: &C,
+    observer: &dyn StepObserver,
+) -> Result<CommitReport, Error>
+where
+    S: Sink,
+    L: Liveness,
+    C: CursorCopy,
+{
+    let stream = plan.stream.clone();
+    let mut report = commit_and_clean(sink, plan, markers, liveness, observer).await?;
+    report.copied = copy_head(sink, copy, &stream).await;
+    if report.copied {
+        observer.reached(Step::CursorCopied);
+    }
+    Ok(report)
+}
+
+async fn copy_head<S: Sink, C: CursorCopy>(sink: &S, copy: &C, stream: &StreamRef) -> bool {
+    match sink.read_cursor().await {
+        Ok(head) => copy.write(stream, head.as_ref()).await.is_ok(),
+        Err(_) => false,
+    }
+}
+
+async fn commit_and_clean<S, L>(
     sink: &S,
     plan: CommitPlan,
     markers: &[String],
@@ -197,5 +260,6 @@ async fn finish<S: Sink>(
         commit_id,
         outcome,
         cleaned,
+        copied: false,
     })
 }

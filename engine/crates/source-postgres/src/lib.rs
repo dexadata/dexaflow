@@ -6,6 +6,32 @@
 //! ([`types`]), and reports the CPU the server spent where the role may read
 //! it.
 //!
+//! # Incremental reads
+//!
+//! An incremental stream names a cursor column: an integer, a `timestamp`
+//! or a `timestamptz`. Each run reads the rows above the bound the sink
+//! stored and at or below a new bound (ADR 0128 item 3):
+//!
+//! - A time cursor's new bound is the smaller of its highest value and the
+//!   server clock minus the safety lag, and the next run rereads one lag
+//!   below the stored bound, so a row whose transaction stayed open up to
+//!   the lag is read late rather than never. Reread rows repeat in append
+//!   mode.
+//! - An integer cursor's new bound is its highest value, read after every
+//!   transaction then writing to the relation (or one of its partitions)
+//!   has ended. The plan waits up to the safety lag for them and fails with
+//!   [`Error::OpenTransactions`] past it; it never moves the bound over a
+//!   value it may not see. This assumes values are handed out in increasing
+//!   order at insert time, as an identity column or a sequence with a cache
+//!   of 1 (the default) does. A value taken by `nextval()` long before its
+//!   insert, or from a sequence cache larger than 1, can still be skipped.
+//! - A new bound at or below the stored one plans nothing: the stored
+//!   cursor never moves backward.
+//! - Updates are seen only when they move the cursor, and deletes are never
+//!   seen.
+//!
+//! [`CursorValue::to_cursor`] is the text the sink stores.
+//!
 //! Experimental: nothing in Dexaflow calls it yet.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 

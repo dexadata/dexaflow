@@ -694,7 +694,10 @@ async fn plan_window(
     let lower = plan::lower_bound(previous_bound, safety_lag);
     Ok(match (lower, plan::upper_bound(max_seen, clock)) {
         (_, None) => None,
-        (Some(l), Some(u)) if u <= l => None,
+        // The stored cursor never moves backward (ADR 0127 item 13): a source
+        // bound at or below the previous one, after the lag was raised or the
+        // clock stepped back, leaves nothing to read yet.
+        (_, Some(u)) if previous_bound.is_some_and(|p| u <= p) => None,
         (l, Some(u)) => Some(Window {
             column: cursor.to_string(),
             lower_exclusive: l,
@@ -847,6 +850,9 @@ async fn cursor_values(
                 .query_one(&format!("SELECT max({col})::int8 FROM {t}"), &[])
                 .await?;
             let max: Option<i64> = row.try_get(0)?;
+            if max.is_some() {
+                wait_for_writers(client, table, lag_micros).await?;
+            }
             Ok((max.map(CursorValue::Integer), None))
         }
         Type::TIMESTAMP => {
@@ -893,6 +899,74 @@ async fn cursor_values(
             "cursor column {cursor:?} is {}; a cursor is an integer, timestamp or timestamptz",
             ty.name()
         ))),
+    }
+}
+
+/// How often the plan checks whether the writers it waits for ended.
+const WRITER_POLL: Duration = Duration::from_millis(50);
+
+/// The transactions that hold a write lock on the relation or one of its
+/// partitions, other than this session's.
+const OPEN_WRITERS: &str = "SELECT DISTINCT l.virtualtransaction FROM pg_locks l \
+     WHERE l.locktype = 'relation' AND l.pid IS DISTINCT FROM pg_backend_pid() \
+     AND l.mode IN ('RowExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock') \
+     AND (l.relation = to_regclass($1::text) \
+          OR l.relation IN (SELECT relid FROM pg_partition_tree(to_regclass($1::text))))";
+
+/// Waits, for at most `lag_micros`, until every transaction that was
+/// writing to the relation when the highest cursor value was read has
+/// ended.
+///
+/// An integer cursor has no clock to hold back by the safety lag. A value is
+/// taken when a writer inserts and becomes visible when that writer commits,
+/// so a writer still open when the plan reads the highest value may hold a
+/// lower one that would land below the committed bound and never be read
+/// (ADR 0128 item 3). Such a writer took its value before the highest one
+/// was read and holds its write lock on the relation until it ends, so it
+/// is among the lock holders read right after. Once every one of them has
+/// ended, every value at or below the highest one is committed or never
+/// will be, and the data tasks, which read later, see all of them. Writers
+/// of other relations are never waited for.
+///
+/// This holds for values handed out in increasing order at insert time, as
+/// a sequence with a cache of 1 (the default) or an identity column does; a
+/// value taken by `nextval()` long before its insert, or from a sequence
+/// cache, is not covered; the crate documentation says so.
+async fn wait_for_writers(client: &Client, table: &TableRef, lag_micros: i64) -> Result<()> {
+    if lag_micros <= 0 {
+        return Ok(());
+    }
+    let relation = table.sql();
+    let writers: Vec<String> = client
+        .query(OPEN_WRITERS, &[&relation])
+        .await?
+        .iter()
+        .map(|r| r.try_get(0))
+        .collect::<std::result::Result<_, _>>()?;
+    if writers.is_empty() {
+        return Ok(());
+    }
+    let still_open = format!(
+        "SELECT count(*)::int8 FROM ({OPEN_WRITERS}) w WHERE w.virtualtransaction = ANY($2)"
+    );
+    let lag = Duration::from_micros(u64::try_from(lag_micros).unwrap_or(u64::MAX));
+    let started = std::time::Instant::now();
+    loop {
+        let open: i64 = client
+            .query_one(&still_open, &[&relation, &writers])
+            .await?
+            .try_get(0)?;
+        if open == 0 {
+            return Ok(());
+        }
+        let waited = started.elapsed();
+        if waited >= lag {
+            return Err(Error::OpenTransactions {
+                count: u64::try_from(open).unwrap_or(0),
+                waited_seconds: waited.as_secs(),
+            });
+        }
+        tokio::time::sleep(WRITER_POLL.min(lag.saturating_sub(waited))).await;
     }
 }
 

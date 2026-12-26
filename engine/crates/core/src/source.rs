@@ -19,6 +19,8 @@ use arrow_array::RecordBatch;
 use futures::Stream;
 use serde::{Deserialize, Serialize};
 
+use crate::Cursor;
+
 /// How every data task and retry of a stream reads the same rows
 /// (ADR 0128 item 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +103,13 @@ pub trait SourcePlan: Serialize + for<'de> Deserialize<'de> + Send + Sync {
 
     /// What the source spent on planning.
     fn planning_cost(&self) -> SourceCost;
+
+    /// The cursor an incremental stream stores when this plan's generation
+    /// publishes: the upper bound of its window (ADR 0128 item 3). `None`
+    /// for a full refresh, or when nothing is past the previous bound.
+    fn bound(&self) -> Option<Cursor> {
+        None
+    }
 }
 
 /// A source connector.

@@ -30,6 +30,9 @@ pub enum Step {
     Published,
     /// The commit task deleted the generation's orphans.
     CleanedUp,
+    /// The commit task wrote Dexaflow's copy of the sink's cursor (ADR 0127
+    /// item 8).
+    CursorCopied,
 }
 
 impl fmt::Display for Step {
@@ -45,6 +48,7 @@ impl fmt::Display for Step {
             Self::SnapshotWritten => f.write_str("snapshot_written"),
             Self::Published => f.write_str("published"),
             Self::CleanedUp => f.write_str("cleaned_up"),
+            Self::CursorCopied => f.write_str("cursor_copied"),
         }
     }
 }
@@ -81,6 +85,7 @@ mod tests {
             Step::SnapshotWritten,
             Step::Published,
             Step::CleanedUp,
+            Step::CursorCopied,
         ]
         .iter()
         .map(ToString::to_string)
@@ -98,7 +103,8 @@ mod tests {
                 "manifest_written",
                 "snapshot_written",
                 "published",
-                "cleaned_up"
+                "cleaned_up",
+                "cursor_copied"
             ]
         );
         NoObserver.reached(Step::Published);
