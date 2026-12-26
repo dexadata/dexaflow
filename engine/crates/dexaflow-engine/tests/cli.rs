@@ -30,7 +30,9 @@ fn no_argument_is_a_usage_error() {
     let out = engine(&[]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("usage: dexaflow-engine --version | stream"));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("usage: dexaflow-engine --version | stream")
+    );
 }
 
 #[test]

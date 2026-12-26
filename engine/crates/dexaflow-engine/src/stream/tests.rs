@@ -1,6 +1,9 @@
 //! Tests of the stream mode's side of the agent contract (ADR 0126 item 3,
 //! ADR 0129 item 5).
 
+// A test that cannot load its fixture has nothing to assert on.
+#![allow(clippy::panic)]
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +28,11 @@ impl Scratch {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = fs::remove_dir_all(&dir);
-        assert!(fs::create_dir_all(&dir).is_ok(), "creating {}", dir.display());
+        assert!(
+            fs::create_dir_all(&dir).is_ok(),
+            "creating {}",
+            dir.display()
+        );
         Self(dir)
     }
 
@@ -58,10 +65,7 @@ fn connections_json() -> String {
 
 fn env_of(scratch: &Scratch, task: &str, conns: &str) -> HashMap<String, String> {
     HashMap::from([
-        (
-            TASK_FILE_ENV.to_owned(),
-            scratch.write("task.json", task),
-        ),
+        (TASK_FILE_ENV.to_owned(), scratch.write("task.json", task)),
         (
             CONNECTIONS_FILE_ENV.to_owned(),
             scratch.write("connections.json", conns),
@@ -115,7 +119,10 @@ fn debug_output_never_shows_a_secret_or_an_extra_value() {
     let shown = format!("{inv:?} {:#?}", inv.sink_connection());
     assert!(!shown.contains(SECRET), "{shown}");
     assert!(!shown.contains("us-east-1"), "{shown}");
-    assert!(shown.contains("region_name"), "extras keys are shown: {shown}");
+    assert!(
+        shown.contains("region_name"),
+        "extras keys are shown: {shown}"
+    );
 }
 
 #[test]
@@ -130,8 +137,16 @@ fn one_connection_as_source_and_sink_is_enough() {
 #[test]
 fn every_mode_and_schema_setting_reads() {
     for (mode, extra, want) in [
-        ("append", r#","cursor_column":"id","safety_lag_seconds":0"#, Mode::Append),
-        ("merge", r#","key":["id"],"cursor_column":"id""#, Mode::Merge),
+        (
+            "append",
+            r#","cursor_column":"id","safety_lag_seconds":0"#,
+            Mode::Append,
+        ),
+        (
+            "merge",
+            r#","key":["id"],"cursor_column":"id""#,
+            Mode::Merge,
+        ),
         ("replace", "", Mode::Replace),
     ] {
         for (setting, want_change) in [
@@ -172,18 +187,54 @@ fn refusal(task: &str, conns: &str) -> String {
 #[test]
 fn refuses_a_stream_the_go_side_also_refuses() {
     let bad = [
-        (r#"{"name":"","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"}}"#, "name"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"","table":"t"},"sink":{"conn_id":"b","path":"p"}}"#, "source.conn_id"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a"},"sink":{"conn_id":"b","path":"p"}}"#, "exactly one of table or query"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t","query":"q"},"sink":{"conn_id":"b","path":"p"}}"#, "exactly one of table or query"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"","path":"p"}}"#, "sink.conn_id"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":""}}"#, "sink.path"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"merge"}"#, "key"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"key":["id"]}"#, "key"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"merge","key":[""]}"#, "key"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"cursor_column":"id"}"#, "cursor_column"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"append","safety_lag_seconds":5}"#, "safety_lag_seconds"),
-        (r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"transform":{"sql":""}}"#, "transform.sql"),
+        (
+            r#"{"name":"","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"}}"#,
+            "name",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"","table":"t"},"sink":{"conn_id":"b","path":"p"}}"#,
+            "source.conn_id",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a"},"sink":{"conn_id":"b","path":"p"}}"#,
+            "exactly one of table or query",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t","query":"q"},"sink":{"conn_id":"b","path":"p"}}"#,
+            "exactly one of table or query",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"","path":"p"}}"#,
+            "sink.conn_id",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":""}}"#,
+            "sink.path",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"merge"}"#,
+            "key",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"key":["id"]}"#,
+            "key",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"merge","key":[""]}"#,
+            "key",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"cursor_column":"id"}"#,
+            "cursor_column",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"mode":"append","safety_lag_seconds":5}"#,
+            "safety_lag_seconds",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"transform":{"sql":""}}"#,
+            "transform.sql",
+        ),
     ];
     let conns = r#"{"connections":{"a":{"conn_type":"postgres"},"b":{"conn_type":"aws"}}}"#;
     for (stream, want) in bad {
@@ -227,7 +278,8 @@ fn refuses_connections_the_stream_does_not_name_and_missing_ones() {
 
 #[test]
 fn a_malformed_connections_file_never_echoes_its_content() {
-    let conns = format!(r#"{{"connections":{{"pg_main":{{"conn_type":"postgres","port":"{SECRET}"}}}}}}"#);
+    let conns =
+        format!(r#"{{"connections":{{"pg_main":{{"conn_type":"postgres","port":"{SECRET}"}}}}}}"#);
     let text = refusal(&task_json(STREAM), &conns);
     assert!(text.contains("connections file"), "{text}");
     assert!(text.contains("line 1"), "{text}");
@@ -247,7 +299,10 @@ fn a_missing_variable_or_file_is_named() {
         Err(e) => assert!(e.to_string().contains(CONNECTIONS_FILE_ENV), "{e}"),
         Ok(_) => panic!("loaded with no connections file"),
     }
-    let gone = Path::new(&scratch.0).join("absent.json").display().to_string();
+    let gone = Path::new(&scratch.0)
+        .join("absent.json")
+        .display()
+        .to_string();
     env.insert(CONNECTIONS_FILE_ENV.to_owned(), gone.clone());
     match load(&env) {
         Err(e) => assert!(e.to_string().contains(&gone), "{e}"),
@@ -275,10 +330,16 @@ fn run_names_the_stream_and_the_connector_it_lacks_and_no_secret() {
     let env = env_of(&scratch, &task_json(STREAM), &connections_json());
     let (code, err) = run_with(&env);
     assert_eq!(code, EXIT_UNSUPPORTED);
-    assert!(err.contains("stream orders: data task orders.data, try 2.3"), "{err}");
+    assert!(
+        err.contains("stream orders: data task orders.data, try 2.3"),
+        "{err}"
+    );
     assert!(err.contains("source pg_main (postgres)"), "{err}");
     assert!(err.contains("sink lake (aws)"), "{err}");
-    assert!(err.contains("no source connector for conn_type postgres"), "{err}");
+    assert!(
+        err.contains("no source connector for conn_type postgres"),
+        "{err}"
+    );
     assert!(!err.contains(SECRET), "{err}");
 }
 
