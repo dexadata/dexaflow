@@ -17,9 +17,11 @@ name: Release engine image
 # - the repository variable ENGINE_IMAGE_RELEASE set to `off` drops it from
 #   every cut until it is set back (RELEASING.md, "The engine image").
 #
-# A failed run leaves at most untagged digests. To publish the image of a tag
-# after the fact, rerun the failed jobs, or run this workflow by hand on the
-# tag (`gh workflow run release-engine.yaml --ref vX.Y.Z`).
+# A run that fails before the publish job leaves only untagged digests: rerun
+# the failed jobs, or run this workflow by hand on the tag
+# (`gh workflow run release-engine.yaml --ref vX.Y.Z`). A publish that failed
+# after it tagged is recovered only by rerunning that job within the week the
+# digest artifacts are kept, because a tag is never moved to another build.
 #
 # ── Pull requests ───────────────────────────────────────────────────────────
 #
@@ -297,7 +299,10 @@ jobs:
           name: engine-digest-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
-          retention-days: 1
+          # A week, not a day: a publish that failed after tagging is only
+          # recovered by rerunning it on these same digests, since a new
+          # build for a tag that already has an image is refused below.
+          retention-days: 7
 
   # Tags, signature, SBOM and provenance, the order release.yaml uses for the
   # runtime image: the index is assembled from the two scanned digests, tagged

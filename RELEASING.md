@@ -448,7 +448,9 @@ Read its result after the cut; a failure is fixed in a later pull request.
   Variables). Delete the variable to bring it back.
 - **Publish it for a tag after the fact:** rerun the failed jobs of its run,
   or `gh workflow run release-engine.yaml --ref vX.Y.Z`. A tag that already
-  holds an engine image is never moved to a different build.
+  holds an engine image is never moved to a different build, so a run whose
+  publish job failed after tagging is recovered by rerunning that job within
+  seven days, while its digest artifacts are kept.
 - **The first release that publishes it:** make the `dexaflow-engine` package
   public, as for any new image above.
 
