@@ -25,18 +25,20 @@ dexaflow lite [path] [flags]
 ### Options
 
 ```
-      --agent-bin string     dexaflow-agent binary (default: PATH, then ./bin)
-      --compose string       compose file for the local Postgres (default: a managed one under ~/.dexaflow, materialized on first run)
-      --executor string      execution mode: 'auto' (default; k3d if Docker is present, else subprocess), 'k8s' (dedicated k3d cluster, real pods), or 'subprocess' (host, fast, unsandboxed) (default "auto")
-      --fresh                drop the local dev database first, so the session starts with nothing registered (DESTRUCTIVE: registered DAGs, runs and history)
-  -h, --help                 help for lite
-      --host string          address to bind the UI/API to; use 0.0.0.0 to reach it from your internal network/VPN (insecure — see the warning) (default "127.0.0.1")
-      --image string         placeholder image recorded in dag.json (subprocess mode only) (default "leoflow-dev:local")
-      --no-up                skip docker compose (Lite's own Postgres is already running; this does not point Lite at another database); the dev DB + venv are still provisioned
-      --port int             HTTP/UI port (dev default 8088, distinct from the demo's 8080) (default 8088)
-      --postgres string      Postgres backend: 'auto' (default; the managed PG when a restore or an earlier --postgres managed pinned this install to it, else the Docker postgres:18 when the Docker daemon answers and has the Compose v2 plugin, else a managed relocatable PG under ~/.dexaflow on a Unix socket, no Docker), 'docker', or 'managed' (best on full distros; minimal hosts may lack its system libs) (default "auto")
-      --runtime-src string   source of the leoflow_runtime package installed into the dev venv (default "runtime/python")
-      --server-bin string    dexaflow-server binary (default: PATH, then ./bin)
+      --agent-bin string             dexaflow-agent binary (default: PATH, then ./bin)
+      --compose string               compose file for the local Postgres (default: a managed one under ~/.dexaflow, materialized on first run)
+      --engine-bin string            dexaflow-engine binary for stream tasks, with DEXAFLOW_EXPERIMENTAL_ENGINE=true (default: DEXAFLOW_ENGINE_BINARY, beside this binary, ~/.dexaflow/bin, PATH, then ./bin)
+      --engine-max-connections int   most connections one stream task opens to its source, with DEXAFLOW_EXPERIMENTAL_ENGINE=true (Local has no pool per connection) (default 2)
+      --executor string              execution mode: 'auto' (default; k3d if Docker is present, else subprocess), 'k8s' (dedicated k3d cluster, real pods), or 'subprocess' (host, fast, unsandboxed) (default "auto")
+      --fresh                        drop the local dev database first, so the session starts with nothing registered (DESTRUCTIVE: registered DAGs, runs and history)
+  -h, --help                         help for lite
+      --host string                  address to bind the UI/API to; use 0.0.0.0 to reach it from your internal network/VPN (insecure, see the warning) (default "127.0.0.1")
+      --image string                 placeholder image recorded in dag.json (subprocess mode only) (default "leoflow-dev:local")
+      --no-up                        skip docker compose (Lite's own Postgres is already running; this does not point Lite at another database); the dev DB + venv are still provisioned
+      --port int                     HTTP/UI port (dev default 8088, distinct from the demo's 8080) (default 8088)
+      --postgres string              Postgres backend: 'auto' (default; the managed PG when a restore or an earlier --postgres managed pinned this install to it, else the Docker postgres:18 when the Docker daemon answers and has the Compose v2 plugin, else a managed relocatable PG under ~/.dexaflow on a Unix socket, no Docker), 'docker', or 'managed' (best on full distros; minimal hosts may lack its system libs) (default "auto")
+      --runtime-src string           source of the leoflow_runtime package installed into the dev venv (default "runtime/python")
+      --server-bin string            dexaflow-server binary (default: PATH, then ./bin)
 ```
 
 ### Options inherited from parent commands

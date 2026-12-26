@@ -14,7 +14,7 @@ import (
 // engine binary (ADR 0126 item 6): the agent writes the task and connections
 // files, the engine reads them, names the stream on its log and exits 4,
 // since no connector is compiled in yet, with no credential anywhere in the
-// log. It runs when DEXAFLOW_ENGINE_CONTRACT_BINARY names a built
+// log. The connection limit the Local edition sets reaches the engine. It runs when DEXAFLOW_ENGINE_CONTRACT_BINARY names a built
 // dexaflow-engine (the Engine workflow builds one); otherwise it skips.
 func TestStreamEngineContract(t *testing.T) {
 	bin := os.Getenv("DEXAFLOW_ENGINE_CONTRACT_BINARY")
@@ -30,6 +30,7 @@ func TestStreamEngineContract(t *testing.T) {
 	sink := &recordingSink{}
 	r := newRunner(client, &fakeCmd{}, sink)
 	r.Cmd = NewExecRunner()
+	r.Env = append(os.Environ(), engineMaxConnectionsEnv+"=2")
 	r.ReturnPath = filepath.Join(t.TempDir(), "return_value.json")
 	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
 
@@ -44,6 +45,7 @@ func TestStreamEngineContract(t *testing.T) {
 	for _, want := range []string{
 		"stream orders: data task orders.data, try 2.3",
 		"source pg_main (postgres) to sink lake (aws)",
+		"stream orders: at most 2 connections to the source",
 		"no source connector for conn_type postgres",
 	} {
 		if !strings.Contains(log, want) {

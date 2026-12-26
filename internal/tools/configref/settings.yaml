@@ -2450,7 +2450,17 @@ environment:
     description: >-
       Read by the agent: the Dexa Engine binary it starts for an experimental
       `stream` task ([ADR 0126](/project/adrs/0126-native-engine-runtime/)),
-      looked up on `PATH` when it is a bare name.
+      looked up on `PATH` when it is a bare name. `dexaflow lite` sets it to
+      the binary it found.
+  - name: ENGINE_MAX_CONNECTIONS
+    group: task
+    description: >-
+      Read by the agent from its own environment, never a task's: the most
+      connections one experimental `stream` task opens to its source, written
+      into the engine's task file as `limits.max_connections`; a whole number
+      from 1 to 1024. Unset, the source connector keeps its default.
+      `dexaflow lite` sets it from `--engine-max-connections` (default 2),
+      since the Local edition bounds connections inside the task.
   - name: STREAM_TASK_FILE
     group: task
     description: >-

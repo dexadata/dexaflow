@@ -32,6 +32,17 @@ func engineBinary() string {
 	return defaultEngineBinary
 }
 
+// engineMaxConnectionsEnv bounds the connections one stream task opens to a
+// connection, where no pool does it for the task (the Local edition, which
+// sets it). Read from the agent's own environment, never the task's, so a DAG
+// author cannot raise it. Unset or empty, the engine keeps its default.
+const engineMaxConnectionsEnv = "DEXAFLOW_ENGINE_MAX_CONNECTIONS"
+
+// maxEngineConnections is the largest limit the agent hands over: far past
+// any one task's need, and below any server's own connection cap, so a typo
+// fails loudly instead of opening thousands of connections.
+const maxEngineConnections = 1024
+
 // The variables of the engine's child contract (ADR 0126 item 3): the paths
 // of the files the agent writes before the engine starts, and of the result
 // the engine writes. The result is the task's return value.
@@ -46,6 +57,12 @@ const (
 // that an older engine would misread raises it.
 const streamTaskFileVersion = 1
 
+// streamTaskFileVersionLimits is the version of a task file that carries
+// limits. An engine that predates them refuses it, so a limit is never
+// silently dropped by an older binary; a file without limits keeps
+// streamTaskFileVersion.
+const streamTaskFileVersionLimits = 2
+
 // streamTaskFile is the task file: who the attempt is, which the commit
 // protocol needs for its generation and staging paths (ADR 0127 items 2 and
 // 3), and the stream spec exactly as dag.json holds it. It carries no
@@ -54,6 +71,37 @@ type streamTaskFile struct {
 	Version int             `json:"version"`
 	Task    streamIdentity  `json:"task"`
 	Stream  json.RawMessage `json:"stream"`
+	// Limits is absent unless the agent was given one, so an engine that
+	// predates it reads the same file it always did.
+	Limits *streamLimits `json:"limits,omitempty"`
+}
+
+// streamLimits bounds what one stream task takes from its connections.
+type streamLimits struct {
+	// MaxConnections is the most connections the task opens to its source
+	// at once: the holder of a snapshot plus its readers (ADR 0128 item 2).
+	MaxConnections int `json:"max_connections"`
+}
+
+// streamLimitsOf reads the operator's limits from the agent's environment;
+// the last assignment wins, as exec resolves duplicates. The zero value
+// means none.
+func streamLimitsOf(agentEnv []string) (streamLimits, error) {
+	raw := ""
+	for _, kv := range agentEnv {
+		if v, ok := strings.CutPrefix(kv, engineMaxConnectionsEnv+"="); ok {
+			raw = v
+		}
+	}
+	if raw == "" {
+		return streamLimits{}, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > maxEngineConnections {
+		return streamLimits{}, fmt.Errorf("%w: %s=%q is not a whole number from 1 to %d",
+			errStreamSpec, engineMaxConnectionsEnv, raw, maxEngineConnections)
+	}
+	return streamLimits{MaxConnections: n}, nil
 }
 
 // streamIdentity is the attempt a stream task file describes.
@@ -151,8 +199,8 @@ func allowedEngineEnv(base []string) []string {
 // the file holds the ones the task declares. The stream spec is the engine's:
 // the agent only checks it is JSON. The files go in a fresh 0700 directory
 // under tmpRoot (the system's when empty); the caller removes dir after the
-// engine exits.
-func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, tmpRoot, resultPath string) (env []string, dir string, err error) {
+// engine exits. limits go in the task file unless they are the zero value.
+func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, limits streamLimits, tmpRoot, resultPath string) (env []string, dir string, err error) {
 	raw := strings.TrimSpace(spec.GetStreamJson())
 	if raw == "" {
 		return nil, "", fmt.Errorf("%w %q has no stream spec", errStreamSpec, spec.GetTaskId())
@@ -175,6 +223,9 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, t
 	}
 	taskPath, connPath := filepath.Join(dir, "task.json"), filepath.Join(dir, "connections.json")
 	task := streamTaskFile{Version: streamTaskFileVersion, Task: identityOf(spec), Stream: json.RawMessage(raw)}
+	if limits != (streamLimits{}) {
+		task.Version, task.Limits = streamTaskFileVersionLimits, &limits
+	}
 	if err := writePrivateJSON(taskPath, task); err != nil {
 		return nil, dir, err
 	}
