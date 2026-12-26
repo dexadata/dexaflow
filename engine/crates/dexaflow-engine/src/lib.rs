@@ -1,0 +1,141 @@
+//! Dexa Engine, the native runtime of Dexaflow (ADR 0126).
+//!
+//! The agent launches the engine as a child process, and the contract between
+//! the two is files, environment variables and exit codes. This crate is the
+//! whole binary behind a function that takes its arguments and its output
+//! streams, so every path is tested without starting a process.
+//!
+//! Today the engine only reports its version. Nothing in Dexaflow calls it.
+
+use std::io::Write;
+
+/// The version this binary reports.
+///
+/// A release build sets `DEXAFLOW_VERSION` to the Dexaflow release the engine
+/// ships with (one image per release, ADR 0126 item 8). A build without it is
+/// a development build and says so.
+pub const VERSION: &str = match option_env!("DEXAFLOW_VERSION") {
+    Some(v) => v,
+    None => "dev",
+};
+
+/// Exit code of a successful invocation.
+pub const EXIT_OK: u8 = 0;
+
+/// Exit code of an invocation the engine does not understand. The agent
+/// treats it like any other failed task; 2 is the conventional usage error.
+pub const EXIT_USAGE: u8 = 2;
+
+const USAGE: &str = "usage: dexaflow-engine --version";
+
+/// Runs one invocation of the engine and returns its exit code.
+///
+/// `args` are the command line arguments without the program name. Results go
+/// to `stdout` and diagnostics to `stderr`.
+///
+/// # Errors
+///
+/// Returns the error of a failed write to `stdout` or `stderr`.
+pub fn run<I, S>(args: I, stdout: &mut dyn Write, stderr: &mut dyn Write) -> std::io::Result<u8>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut args = args.into_iter();
+    let first = args.next();
+    let rest = args.next();
+    match (first.as_ref().map(AsRef::as_ref), rest) {
+        (Some("--version"), None) => {
+            writeln!(stdout, "dexaflow-engine {VERSION}")?;
+            Ok(EXIT_OK)
+        }
+        (None, _) => {
+            writeln!(stderr, "{USAGE}")?;
+            Ok(EXIT_USAGE)
+        }
+        (Some("--version"), Some(extra)) => {
+            writeln!(stderr, "unknown argument: {}", extra.as_ref())?;
+            writeln!(stderr, "{USAGE}")?;
+            Ok(EXIT_USAGE)
+        }
+        (Some(other), _) => {
+            writeln!(stderr, "unknown argument: {other}")?;
+            writeln!(stderr, "{USAGE}")?;
+            Ok(EXIT_USAGE)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EXIT_OK, EXIT_USAGE, VERSION, run};
+
+    fn call(args: &[&str]) -> (u8, String, String) {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run(args, &mut out, &mut err).unwrap_or(u8::MAX);
+        (
+            code,
+            String::from_utf8_lossy(&out).into_owned(),
+            String::from_utf8_lossy(&err).into_owned(),
+        )
+    }
+
+    #[test]
+    fn version_goes_to_stdout_only() {
+        let (code, out, err) = call(&["--version"]);
+        assert_eq!(code, EXIT_OK);
+        assert_eq!(out, format!("dexaflow-engine {VERSION}\n"));
+        assert_eq!(err, "");
+    }
+
+    #[test]
+    fn version_is_never_empty() {
+        assert_ne!(VERSION, "");
+    }
+
+    #[test]
+    fn no_argument_prints_usage_to_stderr() {
+        let (code, out, err) = call(&[]);
+        assert_eq!(code, EXIT_USAGE);
+        assert_eq!(out, "");
+        assert_eq!(err, "usage: dexaflow-engine --version\n");
+    }
+
+    #[test]
+    fn unknown_argument_is_named() {
+        let (code, out, err) = call(&["run"]);
+        assert_eq!(code, EXIT_USAGE);
+        assert_eq!(out, "");
+        assert_eq!(
+            err,
+            "unknown argument: run\nusage: dexaflow-engine --version\n"
+        );
+    }
+
+    #[test]
+    fn version_with_a_trailing_argument_is_refused_and_names_the_extra() {
+        let (code, out, err) = call(&["--version", "--json"]);
+        assert_eq!(code, EXIT_USAGE);
+        assert_eq!(out, "");
+        assert_eq!(
+            err,
+            "unknown argument: --json\nusage: dexaflow-engine --version\n"
+        );
+    }
+
+    #[test]
+    fn a_failed_write_is_an_error_not_a_success() {
+        struct Closed;
+        impl std::io::Write for Closed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut err = Vec::new();
+        assert!(run(["--version"], &mut Closed, &mut err).is_err());
+        assert!(run(["nope"], &mut Vec::new(), &mut Closed).is_err());
+    }
+}

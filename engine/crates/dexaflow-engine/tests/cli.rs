@@ -1,6 +1,9 @@
 //! The binary as a user or the agent runs it. Today it only answers what
 //! version it is; every other invocation is a usage error.
 
+// A test that cannot start the binary has nothing to assert on.
+#![allow(clippy::panic)]
+
 use std::process::{Command, Output};
 
 fn engine(args: &[&str]) -> Output {
@@ -19,14 +22,14 @@ fn version_flag_prints_name_and_version_and_exits_zero() {
         stdout,
         format!("dexaflow-engine {}\n", dexaflow_engine::VERSION)
     );
-    assert!(out.stderr.is_empty());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
 }
 
 #[test]
 fn no_argument_is_a_usage_error() {
     let out = engine(&[]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout.is_empty());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
     assert!(String::from_utf8_lossy(&out.stderr).contains("usage: dexaflow-engine --version"));
 }
 
