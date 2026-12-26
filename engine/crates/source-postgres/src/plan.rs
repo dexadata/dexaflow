@@ -121,22 +121,32 @@ pub(crate) fn split_count(bytes: u64, target: u64, readers: usize) -> usize {
     wanted.clamp(1, readers.max(1))
 }
 
+/// Whether the splits may be block ranges. Only under one shared snapshot:
+/// in a bounded window each split reads its own snapshot, and a row that an
+/// update moves to another block between two of them would be read twice or
+/// not at all. A key range holds a row whatever block it moves to, as long
+/// as the update leaves the key alone.
+pub(crate) fn block_ranges_allowed(stats: &RelationStats, view: ViewKind) -> bool {
+    view == ViewKind::SessionSnapshot && stats.has_physical_ranges()
+}
+
 /// Whether a plan of `count` splits needs the statistics of a split key:
-/// only when there is more than one split and no physical ranges.
-pub(crate) fn needs_key_stats(stats: &RelationStats, count: usize) -> bool {
-    count > 1 && !stats.has_physical_ranges()
+/// only when there is more than one split and block ranges are out.
+pub(crate) fn needs_key_stats(stats: &RelationStats, view: ViewKind, count: usize) -> bool {
+    count > 1 && !block_ranges_allowed(stats, view)
 }
 
 /// Splits and the reason, for the task log.
 pub(crate) fn plan_splits(
     stats: &RelationStats,
+    view: ViewKind,
     count: usize,
     key: Option<(&str, &KeyStats)>,
 ) -> (Vec<Split>, String) {
     if count <= 1 {
         return (vec![Split::Whole], "one split covers the relation".into());
     }
-    if stats.has_physical_ranges() {
+    if block_ranges_allowed(stats, view) {
         let blocks = block_splits(stats.heap_blocks, count);
         let reason = format!("{} block ranges of the heap", blocks.len());
         return (blocks, reason);
@@ -144,7 +154,7 @@ pub(crate) fn plan_splits(
     let Some((column, key_stats)) = key else {
         return (
             vec![Split::Whole],
-            "one read: no physical ranges and no split key".into(),
+            "one read: no block ranges under this view and no split key".into(),
         );
     };
     match key_splits(column, key_stats, count, stats.rows) {
@@ -409,21 +419,48 @@ mod tests {
 
     #[test]
     fn physical_ranges_need_a_heap_and_postgres_14() {
-        let (s, why) = plan_splits(&heap(100, 160_000), 4, None);
+        let (s, why) = plan_splits(&heap(100, 160_000), ViewKind::SessionSnapshot, 4, None);
         assert_eq!(s.len(), 4);
         assert_eq!(why, "4 block ranges of the heap");
         let mut m = heap(100, 140_000);
         m.relkind = 'm';
-        assert_eq!(plan_splits(&m, 4, None).0.len(), 4);
-        let (s, why) = plan_splits(&heap(100, 130_000), 4, None);
+        assert_eq!(
+            plan_splits(&m, ViewKind::SessionSnapshot, 4, None).0.len(),
+            4
+        );
+        let (s, why) = plan_splits(&heap(100, 130_000), ViewKind::SessionSnapshot, 4, None);
         assert_eq!(s, vec![Split::Whole]);
-        assert!(why.contains("no physical ranges"), "{why}");
+        assert!(why.contains("no block ranges"), "{why}");
         let mut v = heap(100, 160_000);
         v.relkind = 'v';
-        assert_eq!(plan_splits(&v, 4, None).0, vec![Split::Whole]);
-        let (s, why) = plan_splits(&heap(100, 160_000), 1, None);
+        assert_eq!(
+            plan_splits(&v, ViewKind::SessionSnapshot, 4, None).0,
+            vec![Split::Whole]
+        );
+        let (s, why) = plan_splits(&heap(100, 160_000), ViewKind::SessionSnapshot, 1, None);
         assert_eq!(s, vec![Split::Whole]);
         assert_eq!(why, "one split covers the relation");
+    }
+
+    #[test]
+    fn a_bounded_window_never_splits_by_blocks() {
+        let mut rel = heap(100, 160_000);
+        rel.rows = 1_000_000;
+        let w = ViewKind::BoundedWindow;
+        assert!(block_ranges_allowed(&rel, ViewKind::SessionSnapshot));
+        assert!(!block_ranges_allowed(&rel, w));
+        assert!(needs_key_stats(&rel, w, 2));
+        assert!(!needs_key_stats(&rel, w, 1));
+        let (s, why) = plan_splits(&rel, w, 4, None);
+        assert_eq!(s, vec![Split::Whole]);
+        assert!(why.contains("no block ranges"), "{why}");
+        let key = uniform_key(0, 1_000_000);
+        let (s, why) = plan_splits(&rel, w, 4, Some(("id", &key)));
+        assert!(
+            s.iter().all(|s| matches!(s, Split::KeyRange { .. })),
+            "{s:?}"
+        );
+        assert_eq!(s.len(), 4, "{why}");
     }
 
     fn uniform_key(min: i64, max: i64) -> KeyStats {
@@ -449,7 +486,12 @@ mod tests {
     #[test]
     fn a_uniform_indexed_key_gets_equal_ranges_open_at_both_ends() {
         let key = uniform_key(1, 1_000_001);
-        let (s, why) = plan_splits(&view_stats(1_000_000), 4, Some(("id", &key)));
+        let (s, why) = plan_splits(
+            &view_stats(1_000_000),
+            ViewKind::SessionSnapshot,
+            4,
+            Some(("id", &key)),
+        );
         assert_eq!(why, "4 ranges of key \"id\"");
         assert_eq!(
             s,
@@ -487,7 +529,12 @@ mod tests {
             histogram: vec![],
             common: vec![(1, 0.5), (2, 0.5)],
         };
-        let (s, _) = plan_splits(&view_stats(2), 4, Some(("k", &key)));
+        let (s, _) = plan_splits(
+            &view_stats(2),
+            ViewKind::SessionSnapshot,
+            4,
+            Some(("k", &key)),
+        );
         assert_eq!(s.len(), 2);
     }
 
@@ -550,22 +597,43 @@ mod tests {
             ),
         ];
         for (key, want) in cases {
-            let (s, why) = plan_splits(&rel, 4, Some(("id", &key)));
+            let (s, why) = plan_splits(&rel, ViewKind::SessionSnapshot, 4, Some(("id", &key)));
             assert_eq!(s, vec![Split::Whole], "{want}");
             assert!(why.starts_with("one read: "), "{why}");
             assert!(why.contains(want), "{want}: {why}");
         }
         // Exactly 4x the rows is not sparse yet.
         let edge = uniform_key(1, 4_000_000);
-        assert_eq!(plan_splits(&rel, 4, Some(("id", &edge))).0.len(), 4);
+        assert_eq!(
+            plan_splits(&rel, ViewKind::SessionSnapshot, 4, Some(("id", &edge)))
+                .0
+                .len(),
+            4
+        );
     }
 
     #[test]
     fn key_statistics_are_read_only_when_they_decide() {
-        assert!(needs_key_stats(&view_stats(10), 2));
-        assert!(!needs_key_stats(&view_stats(10), 1));
-        assert!(!needs_key_stats(&heap(10, 160_000), 2));
-        assert!(needs_key_stats(&heap(10, 130_000), 2));
+        assert!(needs_key_stats(
+            &view_stats(10),
+            ViewKind::SessionSnapshot,
+            2
+        ));
+        assert!(!needs_key_stats(
+            &view_stats(10),
+            ViewKind::SessionSnapshot,
+            1
+        ));
+        assert!(!needs_key_stats(
+            &heap(10, 160_000),
+            ViewKind::SessionSnapshot,
+            2
+        ));
+        assert!(needs_key_stats(
+            &heap(10, 130_000),
+            ViewKind::SessionSnapshot,
+            2
+        ));
     }
 
     #[test]
@@ -578,7 +646,12 @@ mod tests {
             histogram: vec![1, 100],
             common: vec![],
         };
-        assert_eq!(plan_splits(&rel, 2, Some(("k", &one_bucket))).0.len(), 2);
+        assert_eq!(
+            plan_splits(&rel, ViewKind::SessionSnapshot, 2, Some(("k", &one_bucket)))
+                .0
+                .len(),
+            2
+        );
         // Every row in the first of two ranges is twice the fair share of
         // one half: the limit itself is allowed.
         let all_in_one = KeyStats {
@@ -586,7 +659,12 @@ mod tests {
             common: vec![(5, 1.0)],
             ..one_bucket
         };
-        assert_eq!(plan_splits(&rel, 2, Some(("k", &all_in_one))).0.len(), 2);
+        assert_eq!(
+            plan_splits(&rel, ViewKind::SessionSnapshot, 2, Some(("k", &all_in_one)))
+                .0
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -596,15 +674,26 @@ mod tests {
         // even rest it holds 0.3 + 0.7 / 4, under 2 x 25%.
         key.common = vec![(10, 0.3)];
         assert_eq!(
-            plan_splits(&view_stats(1_000_000), 4, Some(("id", &key)))
-                .0
-                .len(),
+            plan_splits(
+                &view_stats(1_000_000),
+                ViewKind::SessionSnapshot,
+                4,
+                Some(("id", &key))
+            )
+            .0
+            .len(),
             4
         );
         // 40% gives 0.4 + 0.15 = 55%, above 50%.
         key.common = vec![(10, 0.4)];
         assert_eq!(
-            plan_splits(&view_stats(1_000_000), 4, Some(("id", &key))).0,
+            plan_splits(
+                &view_stats(1_000_000),
+                ViewKind::SessionSnapshot,
+                4,
+                Some(("id", &key))
+            )
+            .0,
             vec![Split::Whole]
         );
     }
@@ -634,7 +723,7 @@ mod tests {
 
     #[test]
     fn no_key_or_a_failed_key_is_one_read() {
-        let (s, why) = plan_splits(&view_stats(10), 4, None);
+        let (s, why) = plan_splits(&view_stats(10), ViewKind::SessionSnapshot, 4, None);
         assert_eq!(s, vec![Split::Whole]);
         assert!(why.contains("no split key"));
     }

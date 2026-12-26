@@ -15,7 +15,8 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// The server or the connection failed. An error the server sent shows
-    /// its own message and code, which the driver's display leaves out.
+    /// its own message and code, and any other error its causes, which the
+    /// driver's display leaves out.
     #[error("postgres: {}", server_message(.0))]
     Postgres(#[from] tokio_postgres::Error),
 
@@ -106,10 +107,18 @@ impl fmt::Display for SchemaChange {
 }
 
 fn server_message(e: &tokio_postgres::Error) -> String {
-    match e.as_db_error() {
-        Some(db) => format!("{db} (SQLSTATE {})", db.code().code()),
-        None => e.to_string(),
+    if let Some(db) = e.as_db_error() {
+        return format!("{db} (SQLSTATE {})", db.code().code());
     }
+    // The driver's display stops at its own words ("error performing TLS
+    // handshake"); the cause says what to fix.
+    let mut text = e.to_string();
+    let mut cause = std::error::Error::source(e);
+    while let Some(c) = cause {
+        text = format!("{text}: {c}");
+        cause = c.source();
+    }
+    text
 }
 
 #[cfg(test)]

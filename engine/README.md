@@ -37,8 +37,14 @@ may create schemas and roles (a superuser of a throwaway instance); without
 it those tests skip locally and fail under CI:
 
 ```sh
-export DEXAFLOW_ENGINE_TEST_PG="host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres"
+export DEXAFLOW_ENGINE_TEST_PG="host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable"
 ```
+
+The source requires TLS with `verify-full` unless a connection says
+`sslmode=disable`, so the kit's own string says it. Its TLS test reaches the
+same server as `localhost` and needs `DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT`, the
+path of the PEM root that signed the server's certificate for `localhost`;
+CI makes both, as the first step of the check job shows.
 
 The MySQL kit needs `DEXAFLOW_ENGINE_TEST_MYSQL`, the URL of a server where
 the user may create databases and users (root of a throwaway instance, 8.4

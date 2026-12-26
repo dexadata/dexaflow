@@ -5,6 +5,9 @@
 resolver = "3"
 members = [
     "crates/dexaflow-engine",
+    "crates/core",
+    "crates/commit",
+    "crates/sink-parquet",
     "crates/source-contract",
     "crates/source-mysql",
     "crates/source-object-store",

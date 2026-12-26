@@ -20,11 +20,13 @@ pub mod source;
 pub mod sql;
 pub mod types;
 
-pub use connection::{CostMode, config};
+pub use connection::{CostMode, Tls, config, tls};
 pub use contract::{
-    ConnectionLimits, CursorValue, Mode, OnSchemaChange, Plan, PlanRequest, Source, SourceCost,
-    Split, ViewKind,
+    ConnectionLimits, CursorValue, Mode, OnSchemaChange, Plan, PlanRequest, SourceCost, Split,
+    ViewKind,
 };
+/// The connector contract of the engine core, which this crate implements.
+pub use dexaflow_engine_core::{Session, Source, SourcePlan};
 pub use error::{Error, Result};
 pub use source::{PostgresSession, PostgresSource, SplitReader};
 pub use sql::TableRef;

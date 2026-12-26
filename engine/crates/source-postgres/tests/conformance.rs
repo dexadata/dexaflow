@@ -29,7 +29,7 @@ use common::{Db, full, read_all, rows};
 use dexaflow_source_postgres::contract::{ConnectionLimits, CursorValue, Mode, Window};
 use dexaflow_source_postgres::error::SchemaChange;
 use dexaflow_source_postgres::{
-    CostMode, Error, OnSchemaChange, PostgresSource, Source, Split, ViewKind,
+    CostMode, Error, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls, ViewKind,
 };
 
 fn one_conn() -> ConnectionLimits {
@@ -362,6 +362,77 @@ async fn empty_wide_and_large_inputs() {
     db.drop().await;
 }
 
+/// Reads every split through the core contract alone, as an engine driver
+/// that knows no connector would.
+async fn drive<S>(source: &S, request: &S::Request) -> (usize, usize, SourceCost)
+where
+    S: dexaflow_engine_core::Source,
+    S::Error: std::fmt::Debug,
+{
+    use dexaflow_engine_core::{Session as _, SourcePlan as _};
+    use futures_util::TryStreamExt;
+    let plan = source.plan(request).await.unwrap();
+    let session = source.open(&plan).await.unwrap();
+    let mut rows = 0;
+    for split in plan.splits() {
+        let batches: Vec<RecordBatch> = session
+            .read(split)
+            .await
+            .unwrap()
+            .try_collect()
+            .await
+            .unwrap();
+        rows += batches.iter().map(RecordBatch::num_rows).sum::<usize>();
+    }
+    (rows, plan.splits().len(), session.close().await.unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_core_contract_drives_a_parallel_read() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE driven (id int8, pad text);
+         INSERT INTO driven SELECT g, repeat('p', 100) FROM generate_series(1, 50000) g;
+         ANALYZE driven;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 3,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let (rows, splits, cost) = drive(&source, &full(db.table("driven"))).await;
+    assert_eq!(rows, 50_000);
+    assert_eq!(splits, 2);
+    assert_eq!(cost.unmeasured_connections, 0);
+    assert!(cost.statements >= 2, "{cost:?}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_read_never_looks_complete() {
+    use futures_util::StreamExt;
+    let Some(db) = Db::new().await else { return };
+    db.exec("CREATE TABLE bad (n numeric(10, 2)); INSERT INTO bad VALUES (1), ('NaN'), (2)")
+        .await;
+    let source = db.source(one_conn());
+    let plan = source.plan(&full(db.table("bad"))).await.unwrap();
+    let session = source.open(&plan).await.unwrap();
+    // As a stream: the error, then the end.
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    assert!(r.next().await.unwrap().is_err());
+    assert!(r.next().await.is_none());
+    drop(r);
+    // Batch by batch: the error, then the error again.
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    assert!(r.next_batch().await.is_err());
+    let again = r.next_batch().await.unwrap_err().to_string();
+    assert!(again.contains("failed earlier"), "{again}");
+    drop(r);
+    session.close().await.unwrap();
+    db.drop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_snapshot_reads_one_state_under_concurrent_writes() {
     let Some(db) = Db::new().await else { return };
@@ -644,6 +715,71 @@ async fn the_snapshot_budget_refuses_or_falls_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn bounded_window_splits_hold_rows_that_updates_move() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE moving (id int8 PRIMARY KEY, pad text NOT NULL);
+         INSERT INTO moving SELECT g, repeat('p', 100) FROM generate_series(1, 40000) g;
+         ANALYZE moving;",
+    )
+    .await;
+    // Too slow for a snapshot: each split reads under a snapshot of its own.
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        read_bytes_per_second: 1,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let mut inc = full(db.table("moving"));
+    inc.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::from_secs(0),
+        previous_bound: None,
+    };
+    inc.split_key = Some("id".into());
+    let plan = source.plan(&inc).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert!(
+        plan.splits.len() > 1,
+        "{:?} {}",
+        plan.splits,
+        plan.split_reason
+    );
+    assert!(
+        plan.splits
+            .iter()
+            .all(|s| !matches!(s, Split::Blocks { .. })),
+        "{:?}",
+        plan.splits
+    );
+    let session = source.open(&plan).await.unwrap();
+    let mut ids = Vec::new();
+    for (i, split) in plan.splits.iter().enumerate() {
+        if i == 1 {
+            // Between two splits, an update grows every other row: each one
+            // moves to a new block, at the end of the heap.
+            db.exec("UPDATE moving SET pad = repeat('q', 300) WHERE id % 2 = 0")
+                .await;
+        }
+        let mut r = session.read(split).await.unwrap();
+        while let Some(b) = r.next_batch().await.unwrap() {
+            ids.extend(
+                b.column(0)
+                    .as_primitive::<Int64Type>()
+                    .values()
+                    .iter()
+                    .copied(),
+            );
+        }
+    }
+    session.close().await.unwrap();
+    let distinct: BTreeSet<i64> = ids.iter().copied().collect();
+    assert_eq!(ids.len(), 40_000, "every row once");
+    assert_eq!(distinct.len(), 40_000);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn windows_read_past_the_bound_and_leave_the_lag_for_later() {
     let Some(db) = Db::new().await else { return };
     db.exec(
@@ -881,7 +1017,7 @@ async fn a_role_that_cannot_measure_still_reads() {
     .await;
     let mut config = db.config.clone();
     config.user(&role);
-    let source = PostgresSource::new(config, one_conn());
+    let source = PostgresSource::new(config, one_conn()).with_cost_mode(CostMode::Measure);
     let plan = source.plan(&full(db.table("r"))).await.unwrap();
     assert_eq!(plan.planning_cost.unmeasured_connections, 1);
     let session = source.open(&plan).await.unwrap();
@@ -906,7 +1042,8 @@ async fn a_role_that_cannot_measure_still_reads() {
             target_split_bytes: 64 << 10,
             ..ConnectionLimits::default()
         },
-    );
+    )
+    .with_cost_mode(CostMode::Measure);
     let plan = parallel.plan(&full(db.table("r"))).await.unwrap();
     assert_eq!(plan.splits.len(), 2, "{}", plan.split_reason);
     let batches = read_all(&parallel, &plan).await;
@@ -918,8 +1055,9 @@ async fn a_role_that_cannot_measure_still_reads() {
         assert!(r.next_batch().await.unwrap().is_none(), "the end is sticky");
     }
     assert_eq!(session.close().await.unwrap().unmeasured_connections, 3);
-    // Turning measurement off counts the connection unmeasured too.
-    let off = db.source(one_conn()).with_cost_mode(CostMode::Off);
+    // Measurement is off unless asked for, even for a role that may: the
+    // connection counts as unmeasured.
+    let off = PostgresSource::new(db.config.clone(), one_conn());
     let plan = off.plan(&full(db.table("r"))).await.unwrap();
     assert_eq!(plan.planning_cost.statements, 0);
     assert_eq!(plan.planning_cost.unmeasured_connections, 1);
@@ -928,6 +1066,75 @@ async fn a_role_that_cannot_measure_still_reads() {
         s = db.schema
     ))
     .await;
+    db.drop().await;
+}
+
+/// Ends the server backends of connections named `app`.
+async fn terminate(db: &Db, app: &str) -> i64 {
+    oracle_i64(
+        db,
+        &format!(
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity \
+             WHERE application_name = '{app}'"
+        ),
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dead_snapshot_holder_fails_the_task_instead_of_a_short_read() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE held (id int8, pad text);
+         INSERT INTO held SELECT g, repeat('p', 200) FROM generate_series(1, 200000) g;
+         ANALYZE held;",
+    )
+    .await;
+    let app = format!("{}_holder", db.schema);
+    let mut config = db.config.clone();
+    config.application_name(&app);
+
+    // The holder reads alone: its end cuts the COPY, and the read fails.
+    let source = PostgresSource::new(config.clone(), one_conn());
+    let plan = source.plan(&full(db.table("held"))).await.unwrap();
+    let session = source.open(&plan).await.unwrap();
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    assert!(r.next_batch().await.unwrap().is_some());
+    let shown = format!("{r:?}");
+    assert!(
+        shown.starts_with("SplitReader") && shown.contains("finished: false"),
+        "{shown}"
+    );
+    assert_eq!(terminate(&db, &app).await, 1);
+    let mut outcome = Ok(());
+    loop {
+        match r.next_batch().await {
+            Ok(Some(_)) => {}
+            Ok(None) => break,
+            Err(e) => {
+                outcome = Err(e);
+                break;
+            }
+        }
+    }
+    assert!(outcome.is_err(), "a cut read must not end as if complete");
+    drop(r);
+    assert!(session.close().await.is_err());
+
+    // Parallel readers: a reader that starts after the holder ended cannot
+    // join the snapshot, and the session cannot commit it.
+    let source = PostgresSource::new(
+        config,
+        ConnectionLimits {
+            max_connections: 2,
+            ..ConnectionLimits::default()
+        },
+    );
+    let plan = source.plan(&full(db.table("held"))).await.unwrap();
+    let session = source.open(&plan).await.unwrap();
+    assert_eq!(terminate(&db, &app).await, 1, "only the holder is open");
+    assert!(session.read(&plan.splits[0]).await.is_err());
+    assert!(session.close().await.is_err());
     db.drop().await;
 }
 
@@ -940,9 +1147,88 @@ async fn a_measurement_the_server_refuses_for_another_reason_fails() {
     // silently unmeasured.
     let mut config = db.config.clone();
     config.options("-c log_parser_stats=on");
-    let source = PostgresSource::new(config, one_conn());
+    let source = PostgresSource::new(config, one_conn()).with_cost_mode(CostMode::Measure);
     let err = source.plan(&full(db.table("t"))).await.unwrap_err();
     assert!(err.to_string().contains("log_statement_stats"), "{err}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_query_source_is_refused_with_the_way_out() {
+    let Some(db) = Db::new().await else { return };
+    db.exec("CREATE TABLE q (id int8)").await;
+    let source = db.source(one_conn());
+    let mut req = full(db.table("q"));
+    req.query = Some("SELECT id FROM q WHERE id > 1".into());
+    match source.plan(&req).await {
+        Err(Error::InvalidRequest(why)) => assert!(why.contains("create a view"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    db.drop().await;
+}
+
+/// Variable naming the PEM root that signed the test server's certificate,
+/// issued to `localhost`. CI sets it; locally the TLS test skips without it.
+const TLS_ROOT: &str = "DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT";
+
+/// The test server's settings on another host name, TLS required.
+fn tls_config(db: &Db, host: &str) -> tokio_postgres::Config {
+    let mut c = tokio_postgres::Config::new();
+    c.host(host)
+        .port(db.config.get_ports().first().copied().unwrap_or(5432))
+        .user(db.config.get_user().unwrap_or("postgres"))
+        .dbname(db.config.get_dbname().unwrap_or("postgres"))
+        .ssl_mode(tokio_postgres::config::SslMode::Require);
+    if let Some(p) = db.config.get_password() {
+        c.password(p);
+    }
+    c
+}
+
+/// Whether the connection that read the view used TLS.
+async fn read_ssl(source: &PostgresSource, db: &Db) -> Result<bool, Error> {
+    let plan = source.plan(&full(db.table("tls_state"))).await?;
+    let session = source.open(&plan).await?;
+    let mut r = session.read(&plan.splits[0]).await?;
+    let b = r.next_batch().await?.expect("one row");
+    drop(r);
+    session.close().await?;
+    Ok(b.column(0).as_boolean().value(0))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::print_stderr)] // says why it skips, as the kit's server check does
+async fn connections_use_tls_and_check_the_server() {
+    let Some(db) = Db::new().await else { return };
+    let Ok(root) = std::env::var(TLS_ROOT) else {
+        assert!(std::env::var_os("CI").is_none(), "{TLS_ROOT} is not set");
+        eprintln!("{TLS_ROOT} is not set: skipping");
+        db.drop().await;
+        return;
+    };
+    db.exec("CREATE VIEW tls_state AS SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+        .await;
+    let pem = std::fs::read(&root).unwrap();
+    let trusted = Tls::verify_full_with_roots(&pem).unwrap();
+
+    // The server's certificate chains to the given root and names the host.
+    let source =
+        PostgresSource::new(tls_config(&db, "localhost"), one_conn()).with_tls(trusted.clone());
+    assert!(
+        read_ssl(&source, &db).await.unwrap(),
+        "the read went over TLS"
+    );
+    // The public roots do not vouch for a test root.
+    let source = PostgresSource::new(tls_config(&db, "localhost"), one_conn());
+    let err = read_ssl(&source, &db).await.unwrap_err().to_string();
+    assert!(err.contains("certificate"), "{err}");
+    // The right root, a name the certificate does not hold.
+    let source = PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn()).with_tls(trusted);
+    let err = read_ssl(&source, &db).await.unwrap_err().to_string();
+    assert!(err.contains("certificate"), "{err}");
+    // Plain text only when asked for: the kit's own config says disable.
+    let plain = db.source(one_conn());
+    assert!(!read_ssl(&plain, &db).await.unwrap());
     db.drop().await;
 }
 
