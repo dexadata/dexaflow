@@ -2223,7 +2223,7 @@ type SecretsSection struct {
 <a name="ServerConfig"></a>
 ## type [ServerConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L24-L101>)
 
-ServerConfig is the full configuration for the leoflow\-server control plane. It mirrors the nested YAML described in the Phase 2 prompt.
+ServerConfig is the full configuration of the dexaflow\-server control plane, one section per top\-level key of the server YAML file.
 
 ```go
 type ServerConfig struct {

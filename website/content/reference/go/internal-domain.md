@@ -4011,7 +4011,7 @@ type UserChange struct {
 <a name="Variable"></a>
 ## type [Variable](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/variable.go#L6-L18>)
 
-Variable is a tenant\-scoped key/value setting consumed by DAGs and managed from the Admin UI. Value is stored as\-is \(plaintext for the MVP\); the API masks values of secret\-ish keys.
+Variable is a tenant\-scoped key/value setting consumed by DAGs and managed from the Admin UI. Value is the plaintext; storage seals it with the server's secret key at rest \(\#507\), and the API masks values of secret\-ish keys.
 
 ```go
 type Variable struct {

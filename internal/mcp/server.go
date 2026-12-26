@@ -367,8 +367,8 @@ type diagnoseRunOutput struct {
 // diagnoseRun composes the run, its task instances, and each failed task's log
 // tail into a single diagnosis (ADR 0050 D7), so an agent gets one answer
 // instead of chaining four calls it would likely mis-sequence. It is
-// deliberately client-side composition for the MVP; a server-side aggregate
-// endpoint is the later optimization for chattiness. Log tails are truncated and
+// deliberately client-side composition; a server-side aggregate endpoint would
+// only save round trips. Log tails are truncated and
 // sanitized because log content is untrusted (D10).
 func (h *handlers) diagnoseRun(ctx context.Context, req *mcpsdk.CallToolRequest, in diagnoseRunInput) (*mcpsdk.CallToolResult, diagnoseRunOutput, error) {
 	if in.DagID == "" || in.RunID == "" {

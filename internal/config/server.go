@@ -19,8 +19,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ServerConfig is the full configuration for the leoflow-server control plane.
-// It mirrors the nested YAML described in the Phase 2 prompt.
+// ServerConfig is the full configuration of the dexaflow-server control plane,
+// one section per top-level key of the server YAML file.
 type ServerConfig struct {
 	Server        ServerSection        `mapstructure:"server"`
 	Database      DatabaseSection      `mapstructure:"database"`
