@@ -85,19 +85,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     # The conformance kit of the Postgres source reads a real server (ADR
-    # 0129 item 7); its tests fail under CI when this server is missing.
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: postgres
-        ports: [5432:5432]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    # 0129 item 7); its tests fail under CI when this server is missing. The
+    # kit connects in plain text; its TLS test reaches the same server as
+    # localhost, with the root the first step makes.
     env:
-      DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres
+      DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
     defaults:
       run:
         working-directory: engine
@@ -106,6 +98,39 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Start a Postgres server with TLS for the conformance kit
+        working-directory: ${{ runner.temp }}
+        run: |
+          # A service container cannot take server options, so the server
+          # runs here. A throwaway root signs a certificate for localhost:
+          # the kit checks that reads verify it and that the public roots
+          # refuse it. The key is copied inside the container so the server
+          # user owns it, as Postgres requires.
+          mkdir pg-tls && cd pg-tls
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout root.key -out root.pem -days 1 -subj "/CN=engine CI root"
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout server.key -out server.csr -subj "/CN=localhost"
+          printf 'subjectAltName=DNS:localhost\n' > san.cnf
+          openssl x509 -req -in server.csr -CA root.pem -CAkey root.key -CAcreateserial \
+            -out server.crt -days 1 -extfile san.cnf
+          chmod 644 server.key
+          docker run -d --name engine-pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
+            -v "$PWD:/certs:ro" --entrypoint bash mirror.gcr.io/library/postgres:18 -c \
+            'install -o postgres -m 600 /certs/server.key /tmp/server.key &&
+             install -o postgres -m 644 /certs/server.crt /tmp/server.crt &&
+             exec docker-entrypoint.sh postgres -c ssl=on \
+               -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key'
+          echo "DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT=$PWD/root.pem" >> "$GITHUB_ENV"
+          # Over TCP: the server the image runs while it initializes listens
+          # on its socket only.
+          for _ in $(seq 1 30); do
+            if docker exec engine-pg pg_isready -h 127.0.0.1 -U postgres; then exit 0; fi
+            sleep 2
+          done
+          docker logs engine-pg
+          exit 1
 
       - name: Install the pinned toolchain
         run: |
