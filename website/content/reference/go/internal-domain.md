@@ -387,7 +387,7 @@ const (
 )
 ```
 
-<a name="ConnectionPoolPrefix"></a>ConnectionPoolPrefix starts the name of the pool that limits the reads of one connection \(ADR 0128 item 4\). A connection id never holds a colon, so the pool of a connection cannot collide with another connection's, and a pool an operator names without the prefix is never taken for one.
+<a name="ConnectionPoolPrefix"></a>ConnectionPoolPrefix starts the name of the pool that limits the reads of one connection \(ADR 0128 item 4\). The name is the prefix followed by the whole connection id, so two connections never share a pool, and a pool an operator names without the prefix is never taken for one.
 
 ```go
 const ConnectionPoolPrefix = "connection:"
@@ -427,6 +427,12 @@ const DefaultMarkerRecursionDepth = 10
 
 ```go
 const DefaultPoolName = "default_pool"
+```
+
+<a name="DefaultStreamDataConnections"></a>DefaultStreamDataConnections is how many connections a data task that sets no pool\_slots opens to its source, and so the slots it takes in the connection's pool: a snapshot holder plus one reader. The plan task opens one. The engine is handed the task's pool\_slots as its connection limit.
+
+```go
+const DefaultStreamDataConnections = 2
 ```
 
 <a name="DefaultTenant"></a>DefaultTenant is the tenant the first migration creates, the only one a single\-tenant install has.
@@ -749,7 +755,7 @@ func ClientMessageOr(err error, fallback string) string
 ClientMessageOr returns the phrase Dexaflow composed for err, or fallback when err carries no such phrase. It is the deny\-by\-default rule every client boundary applies: the HTTP API \(safeDetail\) and the agent gRPC service \(safeMessage\) both read it from here, so the rule has one copy \(\#1078\). Only a SafeError, an error someone deliberately wrote as client\-facing, contributes text; everything else, including every fmt.Errorf wrap of a driver error, is replaced, so a newly introduced storage error cannot leak by omission.
 
 <a name="ConnectionPoolName"></a>
-## func [ConnectionPoolName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L18>)
+## func [ConnectionPoolName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L24>)
 
 ```go
 func ConnectionPoolName(connID string) string
@@ -767,7 +773,7 @@ func DAGSchemaJSON() []byte
 DAGSchemaJSON returns a copy of the embedded dag.json JSON Schema that DAGSpec.Validate applies \(pkg/dagspec serves it, \#1877\).
 
 <a name="IsConnectionPool"></a>
-## func [IsConnectionPool](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L23>)
+## func [IsConnectionPool](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L29>)
 
 ```go
 func IsConnectionPool(pool string) bool
@@ -1570,13 +1576,13 @@ type DAGSpec struct {
 ```
 
 <a name="DAGSpec.AssignConnectionPools"></a>
-### func \(\*DAGSpec\) [AssignConnectionPools](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L53>)
+### func \(\*DAGSpec\) [AssignConnectionPools](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L61>)
 
 ```go
 func (d *DAGSpec) AssignConnectionPools()
 ```
 
-AssignConnectionPools puts every stream task that reads a source and names no pool in its source connection's pool \(ADR 0128 item 4\). The register calls it before hashing, so a version's spec names the pool each reader draws on; the compiler may call it too and gets the same spec. A task that names a pool keeps it, and Validate refuses it when it is not the connection's. It runs in O\(tasks\).
+AssignConnectionPools puts every stream task that reads a source and names no pool in its source connection's pool, and sizes it in connections \(ADR 0128 item 4\): a data task that sets no pool\_slots takes DefaultStreamDataConnections, the plan task keeps its default of one. The register calls it before hashing, so a version's spec names the pool and the slots each reader draws on; the compiler may call it too and gets the same spec. A task that names a pool or a size keeps it, and Validate refuses a pool that is not the connection's. It runs in O\(tasks\).
 
 <a name="DAGSpec.CallbackStartWithin"></a>
 ### func \(\*DAGSpec\) [CallbackStartWithin](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L114>)
@@ -1624,7 +1630,7 @@ func (d *DAGSpec) ClearServerStamps()
 ClearServerStamps drops what only the server may set on a spec, so a client cannot send it.
 
 <a name="DAGSpec.ConnectionPools"></a>
-### func \(\*DAGSpec\) [ConnectionPools](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L67>)
+### func \(\*DAGSpec\) [ConnectionPools](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L80>)
 
 ```go
 func (d *DAGSpec) ConnectionPools() []string

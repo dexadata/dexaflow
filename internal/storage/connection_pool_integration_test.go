@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dexadata/dexaflow/internal/domain"
 )
@@ -114,9 +115,10 @@ func TestRegisterCreatesConnectionPoolsIntegration(t *testing.T) {
 func TestRegisterCreatesThePoolOfALongConnectionIDIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	src := "pg.ü-" + suffix + "_" + strings.Repeat("x", 250-len("pg.ü-")-len(suffix)-1)
-	if len(src) != 250+1 { // ü is two bytes: 250 characters
-		t.Fatalf("test id has %d bytes", len(src))
+	head := "pg.ü-" + suffix + "_"
+	src := head + strings.Repeat("x", 250-utf8.RuneCountInString(head))
+	if n := utf8.RuneCountInString(src); n != 250 {
+		t.Fatalf("test id has %d characters, want 250", n)
 	}
 	pool := domain.ConnectionPoolName(src)
 	t.Cleanup(func() { _ = repo.DeletePool(context.Background(), "default", pool) })

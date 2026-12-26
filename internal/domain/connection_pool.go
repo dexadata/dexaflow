@@ -7,10 +7,16 @@ import (
 )
 
 // ConnectionPoolPrefix starts the name of the pool that limits the reads of
-// one connection (ADR 0128 item 4). A connection id never holds a colon, so
-// the pool of a connection cannot collide with another connection's, and a
-// pool an operator names without the prefix is never taken for one.
+// one connection (ADR 0128 item 4). The name is the prefix followed by the
+// whole connection id, so two connections never share a pool, and a pool an
+// operator names without the prefix is never taken for one.
 const ConnectionPoolPrefix = "connection:"
+
+// DefaultStreamDataConnections is how many connections a data task that sets
+// no pool_slots opens to its source, and so the slots it takes in the
+// connection's pool: a snapshot holder plus one reader. The plan task opens
+// one. The engine is handed the task's pool_slots as its connection limit.
+const DefaultStreamDataConnections = 2
 
 // ConnectionPoolName is the pool that limits the concurrent reads of the
 // connection connID: every stream task that reads it draws on this pool, and
@@ -45,18 +51,25 @@ func (d *DAGSpec) sourcePool(t TaskSpec) (string, bool) {
 }
 
 // AssignConnectionPools puts every stream task that reads a source and names
-// no pool in its source connection's pool (ADR 0128 item 4). The register
-// calls it before hashing, so a version's spec names the pool each reader
-// draws on; the compiler may call it too and gets the same spec. A task that
-// names a pool keeps it, and Validate refuses it when it is not the
-// connection's. It runs in O(tasks).
+// no pool in its source connection's pool, and sizes it in connections (ADR
+// 0128 item 4): a data task that sets no pool_slots takes
+// DefaultStreamDataConnections, the plan task keeps its default of one. The
+// register calls it before hashing, so a version's spec names the pool and
+// the slots each reader draws on; the compiler may call it too and gets the
+// same spec. A task that names a pool or a size keeps it, and Validate
+// refuses a pool that is not the connection's. It runs in O(tasks).
 func (d *DAGSpec) AssignConnectionPools() {
 	for i := range d.Tasks {
-		if d.Tasks[i].Pool != "" {
+		t := &d.Tasks[i]
+		pool, ok := d.sourcePool(*t)
+		if !ok {
 			continue
 		}
-		if pool, ok := d.sourcePool(d.Tasks[i]); ok {
-			d.Tasks[i].Pool = pool
+		if t.Pool == "" {
+			t.Pool = pool
+		}
+		if t.PoolSlots == 0 && t.Stream.Role == StreamRoleData {
+			t.PoolSlots = DefaultStreamDataConnections
 		}
 	}
 }

@@ -179,11 +179,19 @@ project usually does not own, a production database for example, so its
 reads are limited per connection
 ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). The
 plan and data tasks of a stream draw on the pool named `connection:<conn_id>`
-of their source connection, and a data task takes as many slots as the
-connections it opens. Every stream that reads one connection, in any DAG of
-the tenant, shares that pool: a pool of 4 slots allows four connections to the
-source at once, however many streams read it. The commit task writes only to
-the sink and takes no slot there.
+of their source connection, and a slot of that pool is one connection: a task
+takes as many slots as the connections it may open. A data task opens 2 unless
+its size says otherwise (a snapshot holder plus one reader; set it with
+`tasks.<task_id>.size` in `dexaflow.yaml`), the plan task opens 1, and the
+engine is told the task's size as its connection limit. Every stream that reads
+one connection, in any DAG of the tenant, shares that pool: a pool of 4 slots
+allows four connections to the source at once, so two data tasks of size 2 run
+together and a third waits, however many streams they belong to. The commit
+task writes only to the sink and takes no slot there.
+
+Any other task may name the pool too. A Python task that queries the same
+database with `pool="connection:pg_main"` then shares the source's limit with
+the streams, which keeps a hand written extract from piling onto them.
 
 The server sets the pool when the version is registered; a stream task that
 names another pool is refused. A register that reads a connection with no such
