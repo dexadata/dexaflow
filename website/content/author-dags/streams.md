@@ -99,28 +99,43 @@ the commit waits for all of them. At run time the plan cuts the source into
 splits and spreads them over the data tasks, the largest first to the least
 loaded one. A data task the plan gave no split skips itself and shows as
 skipped; the commit runs once none of its data tasks failed
-(`none_failed_min_one_success`) and publishes every split in one step, so a
-reader sees the load whole or not at all. A failed data task stops the
-commit, and its retry reads the same view.
+(`none_failed_min_one_success`), checks that every data task that got
+splits returned its files, and publishes all of them in the sink's one
+atomic step, so a reader that follows the sink's log sees the load whole or
+not at all ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). A
+failed data task stops the commit.
 
 Every data task reads the one view the plan fixed
 ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)).
 Spreading splits over pods is only safe when that view can be read from any
-pod: a durable snapshot, a bounded window on `cursor_column`, or files listed
-at plan time. A view that lives in one database transaction cannot leave its
-pod, so the plan then gives every split to `orders.data_0`, which reads them
-over parallel connections inside its transaction, and the other data tasks
-skip. For Postgres this is the case of a full refresh (no `cursor_column`):
-the load is correct, and `data_tasks` above 1 only adds pods that start and
-skip. An incremental Postgres stream reads a bounded window, which the plan
-spreads.
+pod and any retry: a durable snapshot, a bounded window on `cursor_column`,
+or files listed at plan time. A retry of a data task then reads the same
+view. A view that lives in one database transaction (a session snapshot)
+cannot leave its pod or survive a retry: the stream then reads on one data
+task, as ADR 0128 says. The plan gives every split to `orders.data_0`, which
+reads them over parallel connections inside its transaction, the other data
+tasks skip, and a retry takes a new snapshot, which the commit protocol
+keeps consistent. Which view a run gets is the source connector's choice,
+made at plan time; for the Postgres source a full refresh (no
+`cursor_column`) is a session snapshot, so `data_tasks` above 1 only adds
+pods that start and skip.
 
 Each data task holds its own source connections, so N data tasks can open N
 times the connections of one. In `dexaflow local`, which has no pools, the
-data tasks that read split the connection's limit evenly between them. `pool` and `pool_slots` set on `stream(...)`
-reach every data task, and a `tasks:` override of `orders.data` applies to
-each of them before an override of one of them by its own id, such as
-`orders.data_2`.
+plan spreads the splits over at most as many data tasks as the connection's
+limit allows and splits the limit between them, so together they never open
+more than it. `pool` and `pool_slots` set on `stream(...)` reach every data
+task, and a `tasks:` override of `orders.data` applies to each of them
+before an override of one of them by its own id, such as `orders.data_2`.
+
+Changing `data_tasks` renames the data tasks: going from 1 to 4 turns
+`orders.data` into `orders.data_0` and adds three new ids, which start
+without history in the grid. For a stream placed with
+`stream(...)` and `depends_on_past=True`, a new data task waits forever on
+its missing instance in the previous run unless
+`ignore_first_depends_on_past=True` is set too, so set it before you change
+the count. Do not mark a held data task success by hand: it would
+return no files, and the commit refuses to publish without them.
 
 ## The SQL of a stream
 
