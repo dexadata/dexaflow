@@ -82,7 +82,8 @@ def test_remote_job(monkeypatch, tmp_path):
         from dexaflow import remote
         from airflow.sdk import DAG
         with DAG("g"):
-            remote("nightly", connection="databricks", job={"job_id": 42, "params": {"day": "{{ ds }}"}})
+            remote("nightly", connection="databricks",
+                   job={"job_id": 42, "params": {"day": "{{ ds }}"}})
     """)
     assert _task(spec, "nightly")["remote"] == {
         "conn_id": "databricks", "job": {"job_id": 42, "params": {"day": "{{ ds }}"}},
@@ -117,7 +118,8 @@ def test_remote_through_the_old_package_name(monkeypatch, tmp_path):
     ('remote("q", connection="", sql="select 1")', "connection"),
     ('remote("q", sql="select 1")', "connection"),
     ('remote("q", connection="w")', "exactly one of sql, http or job"),
-    ('remote("q", connection="w", sql="select 1", job={"id": 1})', "exactly one of sql, http or job"),
+    ('remote("q", connection="w", sql="select 1", job={"id": 1})',
+     "exactly one of sql, http or job"),
     ('remote("q", connection="w", sql=42)', "sql must be a string"),
     ('remote("q", connection="w", job=[1])', "job must be a dict"),
     ('remote("q", connection="w", http="/x")', "http must be a dict"),
@@ -133,3 +135,28 @@ def test_remote_refuses_a_malformed_call(monkeypatch, tmp_path, call, message):
             with DAG("g"):
                 {call}
         """)
+
+
+def test_remote_refuses_an_inherited_failure_callback_with_the_reason(monkeypatch, tmp_path):
+    # The engine has no interpreter, so a callback from default_args cannot run
+    # on a remote task; the refusal says why and how to opt the task out.
+    want = r"engine runtime runs no Python.*on_failure_callback=None"
+    with pytest.raises(ValueError, match=want):
+        _compile(monkeypatch, tmp_path, """
+            from dexaflow import remote
+            from airflow.sdk import DAG
+            def alert(context): ...
+            with DAG("g", default_args={"on_failure_callback": alert}):
+                remote("q", connection="w", sql="select 1")
+        """)
+
+
+def test_remote_runs_with_an_opted_out_callback(monkeypatch, tmp_path):
+    spec = _compile(monkeypatch, tmp_path, """
+        from dexaflow import remote
+        from airflow.sdk import DAG
+        def alert(context): ...
+        with DAG("g", default_args={"on_failure_callback": alert}):
+            remote("q", connection="w", sql="select 1", on_failure_callback=None)
+    """)
+    assert "on_failure_callback" not in _task(spec, "q")
