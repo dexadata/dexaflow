@@ -283,6 +283,11 @@ impl TableMetadata {
                 metadata_file: prev.to_owned(),
                 timestamp_ms: self.last_updated_ms,
             });
+            // The sweep deletes metadata files older than the retention,
+            // so the log names only those it keeps. An entry's time is when
+            // its file was built, never after the store wrote it.
+            next.metadata_log
+                .retain(|e| e.timestamp_ms >= p.expire_before_ms);
             let extra = next.metadata_log.len().saturating_sub(METADATA_LOG_MAX);
             next.metadata_log.drain(..extra);
         }
@@ -452,6 +457,28 @@ mod tests {
         }
         assert_eq!(t.metadata_log.len(), 100);
         assert_eq!(t.metadata_log[0].metadata_file, "v5");
+    }
+
+    #[test]
+    fn the_metadata_log_forgets_files_older_than_the_retention() {
+        let mut t = table();
+        for i in 0..5 {
+            t = t.publish(
+                Some(&format!("v{i}")),
+                &publish(&format!("r{i}"), 1000 * (i + 1), 0, None),
+            );
+        }
+        // Each entry carries the time its file was built: v0 at 0, v1 at
+        // 1000, and so on.
+        assert_eq!(t.metadata_log.len(), 5);
+        // Built at 3000 or later: v3 exactly at the limit is kept.
+        let t = t.publish(Some("v5"), &publish("r5", 6000, 3000, None));
+        let files: Vec<_> = t
+            .metadata_log
+            .iter()
+            .map(|e| (e.metadata_file.as_str(), e.timestamp_ms))
+            .collect();
+        assert_eq!(files, [("v3", 3000), ("v4", 4000), ("v5", 5000)]);
     }
 
     #[test]

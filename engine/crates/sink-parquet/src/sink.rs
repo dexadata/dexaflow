@@ -596,6 +596,21 @@ impl ParquetSink {
         }
     }
 
+    /// [`Self::decide`], and when the commit is already applied, the head
+    /// announced again: the commit that published it may have died before
+    /// it did.
+    async fn decided(
+        &self,
+        head: Option<&Head>,
+        m: &Manifest,
+    ) -> Result<Option<CommitOutcome>, Error> {
+        let outcome = Self::decide(head, m)?;
+        if let (Some(CommitOutcome::AlreadyApplied), Some(h)) = (&outcome, head) {
+            self.pointer.announce(h).await;
+        }
+        Ok(outcome)
+    }
+
     /// What the precondition and the replay check see in `head`.
     fn decide(head: Option<&Head>, m: &Manifest) -> Result<Option<CommitOutcome>, Error> {
         let table = head.map(|h| &h.metadata);
@@ -761,7 +776,12 @@ impl Sink for ParquetSink {
 
     async fn read_cursor(&self) -> Result<Option<SinkHead>, Error> {
         match self.pointer.current().await? {
-            Some(h) => h.metadata.head(),
+            Some(h) => {
+                // Every run plans from here, so a hint a killed commit left
+                // behind is repaired at the latest by the next run.
+                self.pointer.announce(&h).await;
+                h.metadata.head()
+            }
             None => Ok(None),
         }
     }
@@ -775,7 +795,7 @@ impl Sink for ParquetSink {
             ));
         }
         let mut head = self.pointer.current().await?;
-        if let Some(outcome) = Self::decide(head.as_ref(), manifest)? {
+        if let Some(outcome) = self.decided(head.as_ref(), manifest).await? {
             return Ok(outcome);
         }
         // The engine manifest goes first, so the sweep sees what this commit
@@ -828,13 +848,14 @@ impl Sink for ParquetSink {
                 (deleted_files, deleted_rows),
             );
             self.observer.reached(Step::SnapshotWritten);
-            if self.pointer.swap(head.as_ref(), &next).await? {
+            if let Some(new) = self.pointer.swap(head.as_ref(), &next).await? {
                 self.observer.reached(Step::Published);
+                self.pointer.announce(&new).await;
                 return Ok(CommitOutcome::Applied);
             }
             // Lost the race for this version: read the winner's table.
             head = self.pointer.current().await?;
-            if let Some(outcome) = Self::decide(head.as_ref(), &published)? {
+            if let Some(outcome) = self.decided(head.as_ref(), &published).await? {
                 return Ok(outcome);
             }
             Self::check_schema(head.as_ref(), &schema)?;
@@ -845,16 +866,15 @@ impl Sink for ParquetSink {
     }
 
     async fn status(&self, commit_id: &CommitId) -> Result<CommitStatus, Error> {
-        let made = self
-            .pointer
-            .current()
-            .await?
-            .is_some_and(|h| h.metadata.made_by(commit_id));
-        Ok(if made {
-            CommitStatus::Applied
-        } else {
-            CommitStatus::Absent
-        })
+        match self.pointer.current().await? {
+            Some(h) if h.metadata.made_by(commit_id) => {
+                // A retried commit task stops here, so this is where the
+                // hint its killed attempt never wrote gets written.
+                self.pointer.announce(&h).await;
+                Ok(CommitStatus::Applied)
+            }
+            _ => Ok(CommitStatus::Absent),
+        }
     }
 
     async fn abort(&self, generation: &Generation, attempt: &Attempt) -> Result<(), Error> {

@@ -13,6 +13,18 @@
 //! The sink writes the subset of Iceberg it needs itself: unpartitioned
 //! tables of primitive columns, append and full replace, snapshot expiry
 //! and manifest merge.
+//!
+//! # Readers
+//!
+//! - A reader given the table location reads `metadata/version-hint.text`.
+//!   The hint is written after each publish and may lag one when a commit
+//!   is killed in between; the next status check, commit or plan of the
+//!   stream repairs it, so it never stays behind past the next run.
+//! - A reader given the current metadata file sees exactly that snapshot.
+//! - A reader pinned to one metadata file, such as an external table
+//!   created from a file path, must be repointed after every publish, and
+//!   breaks once the sweep removes that file (after the retention). A
+//!   catalog pointer behind the same seam is the answer for those readers.
 
 mod iceberg;
 mod layout;

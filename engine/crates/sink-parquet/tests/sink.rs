@@ -1846,6 +1846,28 @@ async fn publish(f: &Fixture, run: &str, mode: LoadMode, ids: std::ops::Range<i6
 }
 
 #[tokio::test]
+async fn a_commit_never_moves_the_hint_behind_a_newer_publish() {
+    // The rival publishes version 2 and announces it the moment the first
+    // commit has published version 1, before that commit announces.
+    let (f, mine) = race_at(
+        &generation("r2"),
+        dexaflow_engine_core::Step::Published,
+        None,
+    )
+    .await;
+    assert_eq!(mine.unwrap(), CommitOutcome::Applied);
+    let hint = f
+        .store
+        .get(&Path::from("lake/orders/metadata/version-hint.text"))
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(&hint[..], b"2");
+}
+
+#[tokio::test]
 async fn snapshots_chain_and_carry_the_commit_and_the_cursor() {
     let f = fixture(WriterOptions::default());
     let m1 = publish(&f, "r1", LoadMode::Append, 0..5).await;
