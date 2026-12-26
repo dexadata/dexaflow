@@ -3,10 +3,12 @@
 package storage_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,5 +105,31 @@ func TestRegisterCreatesConnectionPoolsIntegration(t *testing.T) {
 	}
 	if got, _ := repo.GetPool(ctx, "default", pool); got.Slots != 2 || got.Description != "prod replica" {
 		t.Errorf("pool after the second register = %+v, want the operator's 2 slots kept", got)
+	}
+}
+
+// A connection id at the schema's 250 character limit, with characters a
+// hand made pool name would rarely hold, gets its pool created and found by
+// name, scoped to the registering tenant.
+func TestRegisterCreatesThePoolOfALongConnectionIDIntegration(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	src := "pg.ü-" + suffix + "_" + strings.Repeat("x", 250-len("pg.ü-")-len(suffix)-1)
+	if len(src) != 250+1 { // ü is two bytes: 250 characters
+		t.Fatalf("test id has %d bytes", len(src))
+	}
+	pool := domain.ConnectionPoolName(src)
+	t.Cleanup(func() { _ = repo.DeletePool(context.Background(), "default", pool) })
+	spec := connectionPoolDAG("conn_pool_long_"+suffix, "v1", src)
+	hash, err := spec.CanonicalHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.RegisterDagVersionAs(ctx, "default", domain.DagRegistration{Spec: spec, SpecHash: hash, ConnectionPoolSlots: 2})
+	if err != nil || !slices.Equal(got.CreatedPools, []string{pool}) {
+		t.Fatalf("register = %+v, %v; want %s created", got, err, pool)
+	}
+	if p, err := repo.GetPool(ctx, "default", pool); err != nil || p.Slots != 2 {
+		t.Fatalf("GetPool = %+v, %v", p, err)
 	}
 }

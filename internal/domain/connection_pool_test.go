@@ -146,3 +146,39 @@ func TestStreamReaderPoolIsTheConnectionPool(t *testing.T) {
 		t.Fatalf("Validate() with a commit task in its own pool = %v, want nil", err)
 	}
 }
+
+// A slot of a connection pool is a connection (ADR 0128 item 4): a data task
+// that sets no pool_slots opens DefaultStreamDataConnections (a snapshot
+// holder plus one reader), the plan task opens one, and a size the author or
+// the compiler set is kept. The commit task is left alone.
+func TestAssignConnectionPoolsSizesReadersInConnections(t *testing.T) {
+	tasks := streamTasks()
+	sized := tasks[1]
+	sized.TaskID, sized.PoolSlots = "orders.data_2", 6
+	spec := streamDAG(append(tasks, sized)...)
+	spec.AssignConnectionPools()
+	want := map[string]int{"orders.plan": 0, "orders.data": DefaultStreamDataConnections, "orders.data_2": 6, "orders.commit": 0}
+	for _, task := range spec.Tasks {
+		if task.PoolSlots != want[task.TaskID] {
+			t.Errorf("task %s pool_slots = %d, want %d", task.TaskID, task.PoolSlots, want[task.TaskID])
+		}
+	}
+	if DefaultStreamDataConnections != 2 {
+		t.Errorf("DefaultStreamDataConnections = %d, want 2 (a snapshot holder plus one reader)", DefaultStreamDataConnections)
+	}
+	if spec.Tasks[0].EffectivePoolSlots() != 1 {
+		t.Errorf("plan task takes %d slots, want 1", spec.Tasks[0].EffectivePoolSlots())
+	}
+}
+
+// The pool name is derived from the connection id alone and keeps it whole:
+// an id at the schema's 250 character limit, or with characters a pool name
+// of its own would rarely hold, maps to one pool and back.
+func TestConnectionPoolNameKeepsTheWholeID(t *testing.T) {
+	for _, id := range []string{strings.Repeat("a", 250), "pg.main-01_x", "a:b", "ünï code", "conn%2Fx"} {
+		pool := ConnectionPoolName(id)
+		if !IsConnectionPool(pool) || strings.TrimPrefix(pool, ConnectionPoolPrefix) != id {
+			t.Errorf("ConnectionPoolName(%q) = %q, not a connection pool for that id", id, pool)
+		}
+	}
+}

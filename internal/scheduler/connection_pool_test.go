@@ -99,3 +99,24 @@ func TestActivePoolCountsChargesUndefinedConnectionPoolToDefaultPool(t *testing.
 		t.Errorf("connection pool occupancy = %d, want 6 once the pool is defined", got)
 	}
 }
+
+// TestPoolsNotNamedForAConnectionBehaveAsBefore: only a name with the prefix
+// and an id after it is confined. A defined pool keeps its own budget, and an
+// undefined one, including names that only look like a connection pool,
+// still fails open without confine (ADR 0053).
+func TestPoolsNotNamedForAConnectionBehaveAsBefore(t *testing.T) {
+	budgets := map[string]int{PoolKey(testTenant, defaultPoolName): 1, PoolKey(testTenant, "batch"): 3}
+	for name, want := range map[string]int{
+		"batch":         3,
+		"made-up":       5,
+		"connection":    5,
+		"connection:":   5,
+		"connections:x": 5,
+		"Connection:pg": 5,
+		"":              1,
+	} {
+		if got := countQueued(PlanRun(poolRun(pooledTasks(5, name), budgets, nil))); got != want {
+			t.Errorf("pool %q promoted %d, want %d", name, got, want)
+		}
+	}
+}
