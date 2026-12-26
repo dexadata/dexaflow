@@ -141,6 +141,8 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*ReadRouted\) LatestRunsForDags\(ctx context.Context, tenant string, dagIDs \[\]string, perDag int\) \(map\[string\]\[\]domain.DagRun, error\)](<#ReadRouted.LatestRunsForDags>)
   - [func \(r \*ReadRouted\) ListAuditLogs\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogs>)
   - [func \(r \*ReadRouted\) ListAuditLogsAfter\(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogsAfter>)
+  - [func \(r \*ReadRouted\) ListAuditLogsFiltered\(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogsFiltered>)
+  - [func \(r \*ReadRouted\) ListAuditLogsFilteredAfter\(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogsFilteredAfter>)
   - [func \(r \*ReadRouted\) ListDagRuns\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.DagRun, int, error\)](<#ReadRouted.ListDagRuns>)
   - [func \(r \*ReadRouted\) ListDagRunsAfter\(ctx context.Context, tenant, dagID string, states \[\]string, after domain.PageCursor, limit int\) \(\[\]domain.DagRun, int, error\)](<#ReadRouted.ListDagRunsAfter>)
   - [func \(r \*ReadRouted\) ListDagRunsPage\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.DagRun, error\)](<#ReadRouted.ListDagRunsPage>)
@@ -231,6 +233,8 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) ListAPITokens\(ctx context.Context, tenant, ownerID string, limit, offset int\) \(\[\]auth.APIToken, int, error\)](<#Repository.ListAPITokens>)
   - [func \(r \*Repository\) ListAuditLogs\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogs>)
   - [func \(r \*Repository\) ListAuditLogsAfter\(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogsAfter>)
+  - [func \(r \*Repository\) ListAuditLogsFiltered\(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogsFiltered>)
+  - [func \(r \*Repository\) ListAuditLogsFilteredAfter\(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogsFilteredAfter>)
   - [func \(r \*Repository\) ListConnections\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.Connection, int, error\)](<#Repository.ListConnections>)
   - [func \(r \*Repository\) ListConnectionsFiltered\(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int\) \(conns \[\]domain.Connection, total int, err error\)](<#Repository.ListConnectionsFiltered>)
   - [func \(r \*Repository\) ListDagCallbackTries\(ctx context.Context, tenant, dagID, runID string\) \(\[\]domain.DagCallbackTry, error\)](<#Repository.ListDagCallbackTries>)
@@ -1848,13 +1852,31 @@ func (r *ReadRouted) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 ListAuditLogs reads from the replica.
 
 <a name="ReadRouted.ListAuditLogsAfter"></a>
-### func \(\*ReadRouted\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L206>)
+### func \(\*ReadRouted\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L228>)
 
 ```go
 func (r *ReadRouted) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
 ```
 
 ListAuditLogsAfter reads from the replica.
+
+<a name="ReadRouted.ListAuditLogsFiltered"></a>
+### func \(\*ReadRouted\) [ListAuditLogsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L206>)
+
+```go
+func (r *ReadRouted) ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsFiltered reads from the replica.
+
+<a name="ReadRouted.ListAuditLogsFilteredAfter"></a>
+### func \(\*ReadRouted\) [ListAuditLogsFilteredAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L217>)
+
+```go
+func (r *ReadRouted) ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsFilteredAfter reads from the replica.
 
 <a name="ReadRouted.ListDagRuns"></a>
 ### func \(\*ReadRouted\) [ListDagRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L101>)
@@ -1938,7 +1960,7 @@ func (r *ReadRouted) ListTaskInstancesWithFilter(ctx context.Context, tenant, da
 ListTaskInstancesWithFilter reads from the replica.
 
 <a name="ReadRouted.SetFallbackObserver"></a>
-### func \(\*ReadRouted\) [SetFallbackObserver](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L291>)
+### func \(\*ReadRouted\) [SetFallbackObserver](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L313>)
 
 ```go
 func (r *ReadRouted) SetFallbackObserver(f func(reason string, err error))
@@ -2745,13 +2767,31 @@ func (r *Repository) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 ListAuditLogs returns a page of audit\-log entries for the tenant, newest first, optionally filtered to a single DAG \(dagID == "" means no filter\).
 
 <a name="Repository.ListAuditLogsAfter"></a>
-### func \(\*Repository\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L330>)
+### func \(\*Repository\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L367>)
 
 ```go
 func (r *Repository) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
 ```
 
 ListAuditLogsAfter returns up to limit of the tenant's audit entries strictly before the cursor, newest first, optionally filtered to one DAG, and the number of entries matching the filter: the cursor's Total when it carries one, else a COUNT. It is the keyset form of ListAuditLogs; the cursor key is the entry id.
+
+<a name="Repository.ListAuditLogsFiltered"></a>
+### func \(\*Repository\) [ListAuditLogsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L293>)
+
+```go
+func (r *Repository) ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsFiltered is ListAuditLogs with every filter of Airflow's event log list.
+
+<a name="Repository.ListAuditLogsFilteredAfter"></a>
+### func \(\*Repository\) [ListAuditLogsFilteredAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L373>)
+
+```go
+func (r *Repository) ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsFilteredAfter is ListAuditLogsAfter with every filter of Airflow's event log list.
 
 <a name="Repository.ListConnections"></a>
 ### func \(\*Repository\) [ListConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L536>)

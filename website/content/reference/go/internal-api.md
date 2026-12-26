@@ -69,6 +69,8 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ExecutionDeps](<#ExecutionDeps>)
 - [type ExecutorInfo](<#ExecutorInfo>)
 - [type FavoriteStore](<#FavoriteStore>)
+- [type FilteredAuditLogPageReader](<#FilteredAuditLogPageReader>)
+- [type FilteredAuditLogReader](<#FilteredAuditLogReader>)
 - [type GridSummaries](<#GridSummaries>)
 - [type GridSummaryCache](<#GridSummaryCache>)
 - [type HealthChecker](<#HealthChecker>)
@@ -962,6 +964,28 @@ type FavoriteStore interface {
     AddFavorite(ctx context.Context, tenant, userID, dagID string) error
     RemoveFavorite(ctx context.Context, tenant, userID, dagID string) error
     FavoriteDagIDs(ctx context.Context, tenant, userID string) (map[string]bool, error)
+}
+```
+
+<a name="FilteredAuditLogPageReader"></a>
+## type [FilteredAuditLogPageReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_audit_filter.go#L25-L27>)
+
+FilteredAuditLogPageReader is the keyset form of FilteredAuditLogReader.
+
+```go
+type FilteredAuditLogPageReader interface {
+    ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
+}
+```
+
+<a name="FilteredAuditLogReader"></a>
+## type [FilteredAuditLogReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_audit_filter.go#L20-L22>)
+
+FilteredAuditLogReader lists audit entries with every filter of Airflow's GET /api/v2/eventLogs \(\#2911\). The storage repository implements it; a reader without it is asked for the DAG filter alone.
+
+```go
+type FilteredAuditLogReader interface {
+    ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error)
 }
 ```
 
