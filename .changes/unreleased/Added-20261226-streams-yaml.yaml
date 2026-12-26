@@ -1,0 +1,3 @@
+kind: Added
+body: '**Streams in dexaflow.yaml, experimental** (#2947, #2948): a `streams:` section declares Dexa Engine streams (a source, an optional SQL transform given inline, by `sql_file` or as `streams/<name>.sql`, and a sink), each compiled to a task group with a plan, a data and a commit task. A project with only streams declares `schedule`, `start_date`, `catchup` and `max_active_runs` under a `dag:` block and compiles and deploys with no Python; a `dag.py` places a stream with `stream(name)` from `dexaflow`. Off unless `DEXAFLOW_EXPERIMENTAL_ENGINE=1`. See [Streams](https://dexaflow.dexadata.ai/author-dags/streams/).'
+time: 2026-12-26T05:00:00.000000+00:00
