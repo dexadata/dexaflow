@@ -423,7 +423,7 @@ before rolling back.
 ### Defaults
 
 Every field in `dexaflow.yaml` is optional. Zero-valued fields are filled by
-`LeoflowConfig.ApplyDefaults()` (`internal/domain/config.go`) from the values
+`DexaflowConfig.ApplyDefaults()` (`internal/domain/config.go`) from the values
 declared in [`leoflow-yaml-schema.json`](https://github.com/dexadata/dexaflow/blob/main/docs/api/leoflow-yaml-schema.json).
 Defaults are hardcoded for v1; making them workspace-configurable is a v2
 roadmap item.

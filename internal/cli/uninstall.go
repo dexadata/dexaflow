@@ -86,7 +86,7 @@ func runUninstall(cmd *cobra.Command, yes, purge bool) error {
 		return nil
 	}
 
-	if rerr := removeLeoflowHome(cmd, root, purge); rerr != nil {
+	if rerr := removeDexaflowHome(cmd, root, purge); rerr != nil {
 		return rerr
 	}
 	devPrintf(out, "✓ removed the Dexaflow install at %s\n", root)
@@ -173,16 +173,16 @@ func confirmDestructive(cmd *cobra.Command) bool {
 	return answer == "yes" || answer == "y"
 }
 
-// removeLeoflowHome removes the Dexaflow home, stopping a running managed Postgres
+// removeDexaflowHome removes the Dexaflow home, stopping a running managed Postgres
 // first (so no orphaned process points at a half-removed data dir). With purge it
 // also drops this install's Docker volume and removes the datastore; without it,
 // the datastore (managed pgdata / the Docker volume) is preserved for a reinstall.
-func removeLeoflowHome(cmd *cobra.Command, root string, purge bool) error {
+func removeDexaflowHome(cmd *cobra.Command, root string, purge bool) error {
 	// root may be the ~/.dexaflow link to a pre-rename ~/.dexaflow
 	// (config.HomeDirIn). Work on the real directory, then drop the link, so the
 	// data goes and no dangling link stays behind.
 	if target, err := filepath.EvalSymlinks(root); err == nil && target != root {
-		if rerr := removeLeoflowHome(cmd, target, purge); rerr != nil {
+		if rerr := removeDexaflowHome(cmd, target, purge); rerr != nil {
 			return rerr
 		}
 		if _, serr := os.Stat(target); errors.Is(serr, os.ErrNotExist) {

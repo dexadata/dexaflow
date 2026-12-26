@@ -44,7 +44,7 @@ func platformsFromFlag(cmd *cobra.Command) (platforms []string, set bool, err er
 
 // applyPlatformFlag puts --platform over every other source of
 // build.platforms and returns the source to report.
-func applyPlatformFlag(cmd *cobra.Command, cfg *domain.LeoflowConfig, source string) (string, error) {
+func applyPlatformFlag(cmd *cobra.Command, cfg *domain.DexaflowConfig, source string) (string, error) {
 	platforms, set, err := platformsFromFlag(cmd)
 	if err != nil || !set {
 		return source, err
@@ -60,7 +60,7 @@ func applyPlatformFlag(cmd *cobra.Command, cfg *domain.LeoflowConfig, source str
 // source, so a malformed value from dexaflow.yaml, a target or the workspace
 // defaults is refused, with its source named, before anything is parsed,
 // built or sent. An empty list selects the tool's default and is left alone.
-func checkPlatforms(cfg *domain.LeoflowConfig, source string) error {
+func checkPlatforms(cfg *domain.DexaflowConfig, source string) error {
 	platforms := buildPlatforms(cfg)
 	if len(platforms) == 0 {
 		return nil
@@ -72,7 +72,7 @@ func checkPlatforms(cfg *domain.LeoflowConfig, source string) error {
 }
 
 // buildPlatforms returns the platforms a project builds for.
-func buildPlatforms(cfg *domain.LeoflowConfig) []string {
+func buildPlatforms(cfg *domain.DexaflowConfig) []string {
 	if cfg.Build == nil {
 		return nil
 	}
@@ -85,7 +85,7 @@ func buildPlatforms(cfg *domain.LeoflowConfig) []string {
 // generated Dockerfile may split into a dependency image and a code layer
 // (splitFor, ADR 0077); a build no daemonless path covers goes to the
 // remote builder the project or its target configured (remoteFor, ADR 0083).
-func selectBuilder(ctx context.Context, dir, dockerfile string, o compileOptions, cfg *domain.LeoflowConfig, image string) (b build.Builder, reason string) {
+func selectBuilder(ctx context.Context, dir, dockerfile string, o compileOptions, cfg *domain.DexaflowConfig, image string) (b build.Builder, reason string) {
 	split, noSplit := splitFor(ctx, dir, dockerfile, o, cfg, image)
 	opts := build.Options{Tool: o.builder, Reuse: o.reuse, Split: split, NoSplit: noSplit, Rebuild: o.rebuild,
 		Registry: registryFor(ctx, cfg), Push: o.push, Remote: remoteFor(ctx, cfg), RemoteSource: o.remoteSource, LocalOnly: cfg.Build.LocalOnly()}
@@ -95,7 +95,7 @@ func selectBuilder(ctx context.Context, dir, dockerfile string, o compileOptions
 // remoteFor is the remote builder build.remote_builder configures, reading
 // the pushed digest with the project's registry client, or nil when none is
 // configured.
-func remoteFor(ctx context.Context, cfg *domain.LeoflowConfig) build.Remote {
+func remoteFor(ctx context.Context, cfg *domain.DexaflowConfig) build.Remote {
 	if cfg.Build == nil || cfg.Build.RemoteBuilder == nil {
 		return nil
 	}
@@ -113,7 +113,7 @@ func remoteFor(ctx context.Context, cfg *domain.LeoflowConfig) build.Remote {
 // printBuildSettings says what a build is about to do: the platforms and
 // where they came from (unless the caller printed them already, as deploy
 // does), and the builder path with the reason it was chosen.
-func printBuildSettings(out io.Writer, o compileOptions, cfg *domain.LeoflowConfig, b build.Builder, reason string) error {
+func printBuildSettings(out io.Writer, o compileOptions, cfg *domain.DexaflowConfig, b build.Builder, reason string) error {
 	var s strings.Builder
 	if !o.settingsShown {
 		fmt.Fprintf(&s, "platforms:  %s (from %s)\n", strings.Join(buildPlatforms(cfg), ","), orDefault(o.platformsSource))
@@ -160,7 +160,7 @@ func checkLocalPush(warn io.Writer, refused error, b build.Builder) error {
 // uploads, whatever the Dockerfile copies: on Cloud Build the archive stays
 // in the project's source bucket; on the in-cluster builder the files reach
 // a cache everyone bound to the builder shares.
-func warnUploadedSecrets(w io.Writer, files []build.LayerFile, cfg *domain.LeoflowConfig) {
+func warnUploadedSecrets(w io.Writer, files []build.LayerFile, cfg *domain.DexaflowConfig) {
 	bucket := "the Cloud Build source bucket"
 	var inCluster *domain.BuildKitConfig
 	if cfg.Build != nil && cfg.Build.RemoteBuilder != nil {

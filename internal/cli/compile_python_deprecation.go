@@ -81,7 +81,7 @@ type pythonDeprecationHit struct {
 // An explicit base_image pointing anywhere else is somebody else's image and
 // gets no warning, even when python_version is set: the field is unused for the
 // FROM in that case, and nagging about it would train people to ignore this.
-func warnDeprecatedPython(w io.Writer, cfg *domain.LeoflowConfig) {
+func warnDeprecatedPython(w io.Writer, cfg *domain.DexaflowConfig) {
 	hit, ok := deprecatedPythonForBuild(cfg)
 	if !ok {
 		return
@@ -126,7 +126,7 @@ func writeWrapped(b *strings.Builder, text string, indentFirst bool) {
 // last screen of a long command, not the first, so the finding has to appear
 // where the eye lands. One line, not the full argument: the argument is above,
 // and repeating it in full is how a warning becomes wallpaper.
-func remindDeprecatedPythonAfterBuild(w io.Writer, cfg *domain.LeoflowConfig) {
+func remindDeprecatedPythonAfterBuild(w io.Writer, cfg *domain.DexaflowConfig) {
 	hit, ok := deprecatedPythonForBuild(cfg)
 	if !ok {
 		return
@@ -212,7 +212,7 @@ func deprecationRemedy(hit pythonDeprecationHit, d domain.PythonDeprecation) str
 // deprecatedPythonForBuild returns the deprecation-relevant facts about this
 // config's build, and whether a deprecated line is involved at all. See
 // warnDeprecatedPython for why an unrelated base_image opts out.
-func deprecatedPythonForBuild(cfg *domain.LeoflowConfig) (pythonDeprecationHit, bool) {
+func deprecatedPythonForBuild(cfg *domain.DexaflowConfig) (pythonDeprecationHit, bool) {
 	if cfg == nil {
 		return pythonDeprecationHit{}, false
 	}

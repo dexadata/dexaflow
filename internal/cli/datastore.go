@@ -16,9 +16,9 @@ import (
 // (a foreign Postgres, another install) Lite picks the next free one.
 const defaultDevDBPort = 5432
 
-// leoflowHome returns the per-user Dexaflow home (~/.dexaflow) — the install
+// dexaflowHome returns the per-user Dexaflow home (~/.dexaflow) — the install
 // identity that scopes the datastore to this user.
-func leoflowHome() (string, error) {
+func dexaflowHome() (string, error) {
 	h, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("resolving home dir: %w", err)
@@ -33,14 +33,14 @@ func leoflowHome() (string, error) {
 // same Docker volume (the datastore's identity) instead of orphaning it. Two
 // users (different HOME) get different names, so their datastores never share or
 // clobber, and `uninstall` targets exactly this install's container and volume.
-func projectName(leoflowRoot string) string {
-	sum := sha256.Sum256([]byte(leoflowRoot))
+func projectName(dexaflowRoot string) string {
+	sum := sha256.Sum256([]byte(dexaflowRoot))
 	return "leoflow-" + hex.EncodeToString(sum[:])[:12]
 }
 
 // devProjectName is projectName for the current user's Dexaflow home.
 func devProjectName() string {
-	root, err := leoflowHome()
+	root, err := dexaflowHome()
 	if err != nil {
 		return "leoflow"
 	}

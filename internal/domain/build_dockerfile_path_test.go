@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func buildDockerfileCfg(dockerfile string) *LeoflowConfig {
-	c := &LeoflowConfig{SchemaVersion: "1.0", DagID: "sales", Build: &BuildConfig{Dockerfile: dockerfile}}
+func buildDockerfileCfg(dockerfile string) *DexaflowConfig {
+	c := &DexaflowConfig{SchemaVersion: "1.0", DagID: "sales", Build: &BuildConfig{Dockerfile: dockerfile}}
 	c.ApplyDefaults()
 	return c
 }

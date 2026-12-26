@@ -33,7 +33,7 @@ import (
 // returns the value verbatim, so `--project-dir ./transform` from WORKDIR
 // /home/leoflow lands on /home/leoflow/transform — which is where
 // filepath.Clean puts the COPY destination.
-func dbtGroupProjectDirs(cfg *domain.LeoflowConfig) []string {
+func dbtGroupProjectDirs(cfg *domain.DexaflowConfig) []string {
 	seen := make(map[string]bool, len(cfg.DbtGroups))
 	dirs := make([]string, 0, len(cfg.DbtGroups))
 	for _, group := range cfg.DbtGroups {
@@ -69,7 +69,7 @@ const publishedBaseRepo = "ghcr.io/dexadata/dexaflow-runtime"
 // published runtime base (publishedBaseRepo:py<python_version>) so the image is
 // reproducible and pullable from any builder, not just a host that ran
 // `dexaflow lite` to build the local base.
-func resolveBaseImage(cfg *domain.LeoflowConfig) string {
+func resolveBaseImage(cfg *domain.DexaflowConfig) string {
 	if cfg.BaseImage != "" {
 		return cfg.BaseImage
 	}
@@ -131,7 +131,7 @@ func baseImageNote(baseImage, source, pythonVersion, cliVersion string) string {
 // prints nothing for a project's own Dockerfile, whose FROM the CLI did not
 // choose, nor on the skip path, which builds nothing: the reused image's base
 // was chosen when it was built.
-func noteGeneratedBase(w io.Writer, ownDockerfile bool, b build.Builder, cfg *domain.LeoflowConfig, source string) {
+func noteGeneratedBase(w io.Writer, ownDockerfile bool, b build.Builder, cfg *domain.DexaflowConfig, source string) {
 	if ownDockerfile || b.Path() == build.PathSkip {
 		return
 	}
@@ -144,7 +144,7 @@ func noteGeneratedBase(w io.Writer, ownDockerfile bool, b build.Builder, cfg *do
 // derived from the registry block (url/image_name:tag, the tag picked by
 // tag_strategy); a missing url or image_name yields "" so the caller can fail
 // with an actionable message rather than building an untagged image.
-func resolveBuildImage(flagImage string, cfg *domain.LeoflowConfig, dagVersion string, rev gitRevision) string {
+func resolveBuildImage(flagImage string, cfg *domain.DexaflowConfig, dagVersion string, rev gitRevision) string {
 	if flagImage != "" {
 		return flagImage
 	}
@@ -222,7 +222,7 @@ func writeCopy(b *strings.Builder, field, path string) error {
 // through shellArgs, which quotes every element and terminates the option list
 // with `--` so an entry beginning with a dash is a package name rather than an
 // option to the tool (#1064).
-func writeInstallLayers(b *strings.Builder, cfg *domain.LeoflowConfig, deps []string) error {
+func writeInstallLayers(b *strings.Builder, cfg *domain.DexaflowConfig, deps []string) error {
 	if len(cfg.SystemPackages) > 0 {
 		args, aerr := shellArgs("system_packages", cfg.SystemPackages)
 		if aerr != nil {
@@ -259,7 +259,7 @@ func writeInstallLayers(b *strings.Builder, cfg *domain.LeoflowConfig, deps []st
 // dbt task exit within seconds of pod start, after a green compile and a green
 // Lite run, because Lite's subprocess executor reads from disk and never needs
 // the image (#20).
-func writeDagSourceCopies(b *strings.Builder, cfg *domain.LeoflowConfig, dagSource string) error {
+func writeDagSourceCopies(b *strings.Builder, cfg *domain.DexaflowConfig, dagSource string) error {
 	// Before filepath.Base, which eats everything up to the last slash: a
 	// poisoned dag_source then injected nothing but was never refused either,
 	// and the author got no word about what was wrong with their yaml.
@@ -317,7 +317,7 @@ func writeDagSourceCopies(b *strings.Builder, cfg *domain.LeoflowConfig, dagSour
 // For a dbt project (cfg.Dbt set, ADR 0042) the source is the dbt project
 // directory, not a dag.py: the final layer COPYs that directory to the workdir
 // and sets no PYTHONPATH, since dbt ships no importable Python module.
-func generatedDockerfile(cfg *domain.LeoflowConfig, dagSource string) (string, error) {
+func generatedDockerfile(cfg *domain.DexaflowConfig, dagSource string) (string, error) {
 	// The same check Validate runs (#1268), so this generator cannot render a
 	// value `dexaflow validate` refuses even when a caller skipped Validate.
 	// The per-instruction guards below stay as the renderer's own assertion.
@@ -435,7 +435,7 @@ const dockerignoreHeader = "# added by dexaflow compile --build from exclude_pat
 // file, so nothing extra can enter the context. If the process dies mid-build
 // the workspace is left with the MERGED file — a superset of the user's, so it
 // excludes more and never less. That is the right direction to fail in.
-func ensureDockerignore(w io.Writer, dir string, cfg *domain.LeoflowConfig, ownDockerfile bool) (cleanup func(), baked []string, err error) {
+func ensureDockerignore(w io.Writer, dir string, cfg *domain.DexaflowConfig, ownDockerfile bool) (cleanup func(), baked []string, err error) {
 	noop := func() {}
 	path := filepath.Join(dir, dockerignoreName)
 
@@ -454,7 +454,7 @@ func ensureDockerignore(w io.Writer, dir string, cfg *domain.LeoflowConfig, ownD
 	// "removed after the build" and no longer tracking dexaflow.yaml.
 	//
 	// So strip our block on the way in and treat what remains as theirs.
-	if stripped, found := stripLeoflowBlock(original); found {
+	if stripped, found := stripDexaflowBlock(original); found {
 		//nolint:errcheck // the note is best-effort; the build proceeds either way
 		fmt.Fprintf(w, "note: removing a leoflow block in %s left behind by an interrupted build\n", dockerignoreName)
 		original = stripped
@@ -540,7 +540,7 @@ func ensureDockerignore(w io.Writer, dir string, cfg *domain.LeoflowConfig, ownD
 // Scoped per project directory rather than added to the default ExcludePaths,
 // because `logs` is an ordinary name a non-dbt project may want shipped. A
 // project with no dbt gets none of these.
-func dbtBuildArtifacts(cfg *domain.LeoflowConfig) []string {
+func dbtBuildArtifacts(cfg *domain.DexaflowConfig) []string {
 	dirs := dbtGroupProjectDirs(cfg)
 	if cfg.Dbt != nil && cfg.Dbt.Project != "" {
 		project := filepath.Clean(cfg.Dbt.Project)
@@ -568,7 +568,7 @@ func dbtBuildArtifacts(cfg *domain.LeoflowConfig) []string {
 // from, mirroring generatedDockerfile's decisions. A plain dag.py project copies
 // one file and nothing else; a dbt project or group at "." copies the whole
 // context; a group at `transform` copies that directory wholesale.
-func copiedRoots(cfg *domain.LeoflowConfig) []string {
+func copiedRoots(cfg *domain.DexaflowConfig) []string {
 	groups := dbtGroupProjectDirs(cfg)
 	if cfg.Dbt != nil && cfg.Dbt.Project != "" {
 		if project := filepath.Clean(cfg.Dbt.Project); !slices.Contains(groups, project) {
@@ -656,7 +656,7 @@ func secretCandidatesIn(dir, place string) []secretCandidate {
 // that a .env "will be baked into the image" for an image whose only content is
 // dag.py is a security warning that cries wolf on the most common project
 // shape. One that cries wolf trains people to ignore the one that is real.
-func warnUnexcludedSecrets(w io.Writer, dir string, cfg *domain.LeoflowConfig, merged []byte, ownDockerfile bool) (found []string) {
+func warnUnexcludedSecrets(w io.Writer, dir string, cfg *domain.DexaflowConfig, merged []byte, ownDockerfile bool) (found []string) {
 	// Built from the MERGED file, not just exclude_paths, so an author who
 	// excluded .env in their own .dockerignore — the docker-native, obvious
 	// place — is not told to go and duplicate it in dexaflow.yaml.
@@ -757,10 +757,10 @@ func expandPattern(pat string) []string {
 	return forms
 }
 
-// stripLeoflowBlock removes the block this tool appends — the header line and
+// stripDexaflowBlock removes the block this tool appends — the header line and
 // everything after it — and reports whether one was there. Our block is always
 // written last, so everything from the header on is ours.
-func stripLeoflowBlock(content []byte) (rest []byte, found bool) {
+func stripDexaflowBlock(content []byte) (rest []byte, found bool) {
 	i := bytes.Index(content, []byte(dockerignoreHeader))
 	if i < 0 {
 		return content, false
@@ -898,7 +898,7 @@ func shellArgs(field string, words []string) (string, error) {
 // yaml-driven Dockerfile is generated from the config into a temporary file in
 // dir (so it shares the build context) and the returned cleanup removes it. The
 // caller always defers cleanup; a build error still leaves the workspace clean.
-func ensureDockerfile(dir, name string, cfg *domain.LeoflowConfig, dagSource string) (path string, cleanup func(), err error) {
+func ensureDockerfile(dir, name string, cfg *domain.DexaflowConfig, dagSource string) (path string, cleanup func(), err error) {
 	existing := filepath.Join(dir, name)
 	// The generated name is always written again: one left by a build that
 	// did not clean up is never taken as the project's own.
@@ -932,7 +932,7 @@ func ensureDockerfile(dir, name string, cfg *domain.LeoflowConfig, dagSource str
 // project carries it, and making it copy the whole context would change what
 // every image contains. Entries already copied are skipped so listing dag.py,
 // which is a natural mistake, does not emit a duplicate COPY.
-func extraIncludePaths(cfg *domain.LeoflowConfig, copied map[string]bool) ([]string, error) {
+func extraIncludePaths(cfg *domain.DexaflowConfig, copied map[string]bool) ([]string, error) {
 	var out []string
 	for _, raw := range cfg.IncludePaths {
 		// Before TrimSpace, not after: a LEADING newline was stripped here, so

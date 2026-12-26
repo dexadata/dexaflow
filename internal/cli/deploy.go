@@ -555,7 +555,7 @@ func selectChanged(cmd *cobra.Command, ws *WorkspaceSpec, o deployOptions) ([]Pr
 // mandatory. It returns a loud, actionable error (never a silent attempt) when
 // the registry URL or image name is missing — Lite runs locally and needs none,
 // but deploy does, full stop.
-func requireRegistry(cfg *domain.LeoflowConfig) error {
+func requireRegistry(cfg *domain.DexaflowConfig) error {
 	if cfg != nil && cfg.Registry != nil &&
 		strings.TrimSpace(cfg.Registry.URL) != "" && strings.TrimSpace(cfg.Registry.ImageName) != "" {
 		return nil
@@ -608,7 +608,7 @@ func repinImageInSpec(data []byte, digestRef string) ([]byte, error) {
 // registry config, the resolved version, and the project's git revision,
 // applying the tag strategy (so tag_strategy: git_sha yields a genuine commit
 // tag, not the version label).
-func deployImageRef(cfg *domain.LeoflowConfig, version string, rev gitRevision) string {
+func deployImageRef(cfg *domain.DexaflowConfig, version string, rev gitRevision) string {
 	tag := resolveImageTag(cfg.Registry.TagStrategy, version, rev)
 	return composeImageRef(cfg.Registry.URL, cfg.Registry.ImageName, tag)
 }
@@ -678,7 +678,7 @@ func resolveServerChoiceTokenFor(cmd *cobra.Command, serverFlag, tokenFlag strin
 }
 
 // loadDeployProject loads and validates the project config of a deploy.
-func loadDeployProject(dir string) (*domain.LeoflowConfig, error) {
+func loadDeployProject(dir string) (*domain.DexaflowConfig, error) {
 	cfg, err := loadProjectConfig(dir)
 	if err != nil {
 		return nil, err
@@ -694,7 +694,7 @@ func loadDeployProject(dir string) (*domain.LeoflowConfig, error) {
 // advertises (cluster, nil when none; applyDeployDefaults), and enforces the
 // registry a Pro deploy pushes to, unless it runs in source mode, which
 // pushes nothing. It returns where each value came from.
-func settleDeployConfig(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, cluster *defaultsLayer) (defaultsProvenance, error) {
+func settleDeployConfig(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, cluster *defaultsLayer) (defaultsProvenance, error) {
 	prov, err := applyDeployDefaults(cmd, dir, cfg, cluster)
 	if err != nil {
 		return defaultsProvenance{}, err
@@ -711,7 +711,7 @@ func settleDeployConfig(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfi
 // deploySettings says, before anything is built, where the deploy goes,
 // where each setting it did not get from the project in dir came from, and
 // what the cluster advertises about where its tasks run.
-func deploySettings(choice *serverChoice, dir string, cfg *domain.LeoflowConfig, prov defaultsProvenance) string {
+func deploySettings(choice *serverChoice, dir string, cfg *domain.DexaflowConfig, prov defaultsProvenance) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "server:     %s (%s)\n", choice.URL, choice.Source)
 	if sm := prov.sourceMode; sm.on() {
@@ -841,7 +841,7 @@ type deployRun struct {
 	cmd              *cobra.Command
 	dir              string
 	o                deployOptions
-	cfg              *domain.LeoflowConfig
+	cfg              *domain.DexaflowConfig
 	serverURL, token string
 	// cluster is the deploy defaults layer cfg was settled with, nil for
 	// none; the compile applies it again so it builds what was labeled.
@@ -1042,7 +1042,7 @@ func deployOutput(dir string) string {
 // of a source mode deploy ("" for a build), which the label hashes.
 // `dexaflow status` computes the local label with it too, so status and
 // deploy cannot disagree on a DAG's label.
-func deployContentLabel(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, dockerfile, sourceModeImage string) (string, error) {
+func deployContentLabel(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, dockerfile, sourceModeImage string) (string, error) {
 	return contentLabel(cmd, dir, compileOptions{output: deployOutput(dir), dockerfile: dockerfile,
 		sourceMode: sourceModeImage != "", image: sourceModeImage}, cfg)
 }

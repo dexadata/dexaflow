@@ -259,7 +259,7 @@ func k3dImport(ctx context.Context, cmd *cobra.Command, image string) error {
 
 // ensureProjectDockerfile generates a default Dockerfile when the project lacks
 // one, layering the DAG source onto the task base image.
-func ensureProjectDockerfile(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig) error {
+func ensureProjectDockerfile(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig) error {
 	df := filepath.Join(dir, "Dockerfile")
 	if _, err := os.Stat(df); err == nil {
 		return nil

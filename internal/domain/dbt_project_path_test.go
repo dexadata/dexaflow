@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func dbtCfg(project string) *LeoflowConfig {
-	return &LeoflowConfig{
+func dbtCfg(project string) *DexaflowConfig {
+	return &DexaflowConfig{
 		SchemaVersion: "1.0",
 		DagID:         "sales",
 		Dbt:           &DbtConfig{Project: project, Schedule: "@daily"},
@@ -140,7 +140,7 @@ func TestValidateDbtGroupsProjectRejectsEscapingAndAbsolutePaths(t *testing.T) {
 		{"absolute manifest", &DbtConfig{Project: "t", Manifest: "/tmp/manifest.json"}, "dbt_groups.transform.manifest"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &LeoflowConfig{DbtGroups: map[string]*DbtConfig{"transform": tc.group}}
+			cfg := &DexaflowConfig{DbtGroups: map[string]*DbtConfig{"transform": tc.group}}
 			err := cfg.validateDbtProject()
 			if !errors.Is(err, ErrInvalidDbtProject) {
 				t.Fatalf("validateDbtProject() = %v, want ErrInvalidDbtProject", err)
@@ -158,7 +158,7 @@ func TestValidateDbtGroupsProjectRejectsEscapingAndAbsolutePaths(t *testing.T) {
 // the first offender found by range order would name a different group on
 // different runs — an error message that changes between identical compiles.
 func TestValidateDbtGroupsErrorIsDeterministic(t *testing.T) {
-	cfg := &LeoflowConfig{DbtGroups: map[string]*DbtConfig{
+	cfg := &DexaflowConfig{DbtGroups: map[string]*DbtConfig{
 		"zulu": {Project: "../z"}, "alpha": {Project: "../a"},
 		"mike": {Project: "../m"}, "bravo": {Project: "../b"},
 	}}
@@ -179,7 +179,7 @@ func TestValidateDbtGroupsErrorIsDeterministic(t *testing.T) {
 // TestValidateDbtGroupsAcceptsContainedPaths is the bidirectional half: the
 // guard must not start refusing the shapes the docs teach.
 func TestValidateDbtGroupsAcceptsContainedPaths(t *testing.T) {
-	cfg := &LeoflowConfig{DbtGroups: map[string]*DbtConfig{
+	cfg := &DexaflowConfig{DbtGroups: map[string]*DbtConfig{
 		"transform": {Project: "./transform"},
 		"marketing": {Project: "marketing", Manifest: "target/manifest.json"},
 		"root":      {Project: "."},

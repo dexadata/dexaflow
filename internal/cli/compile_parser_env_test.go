@@ -36,7 +36,7 @@ func TestRunParserSetsProjectConfigEnv(t *testing.T) {
 	stub := "#!/bin/sh\nprintf '%s' \"$LEOFLOW_PROJECT_CONFIG_JSON\"\nexit 0\n"
 	writeExecutable(t, stubPath, stub)
 
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "carry_via_env",
 		Owner: "marker-from-go",
 		Tags:  []string{"alpha-cut"},
@@ -64,7 +64,7 @@ func TestRunParserSetsProjectConfigEnv(t *testing.T) {
 		t.Fatal("parser stub printed nothing — LEOFLOW_PROJECT_CONFIG_JSON was empty")
 	}
 
-	var roundTrip domain.LeoflowConfig
+	var roundTrip domain.DexaflowConfig
 	if jerr := json.Unmarshal([]byte(captured), &roundTrip); jerr != nil {
 		t.Fatalf("captured env var is not valid JSON: %v\n---\n%s", jerr, captured)
 	}

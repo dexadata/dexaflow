@@ -26,7 +26,7 @@ func TestSupportedPythonVersionsMatchesSchemaEnum(t *testing.T) {
 			} `json:"python_version"`
 		} `json:"properties"`
 	}
-	if uerr := json.Unmarshal(leoflowSchemaJSON, &doc); uerr != nil {
+	if uerr := json.Unmarshal(dexaflowSchemaJSON, &doc); uerr != nil {
 		t.Fatalf("unmarshal schema: %v", uerr)
 	}
 	if !slices.Equal(got, doc.Properties.PythonVersion.Enum) {
@@ -112,7 +112,7 @@ func TestDeprecatedPythonVersionUnknown(t *testing.T) {
 // ApplyDefaults to the schema. They are two statements of one fact and the
 // schema is the one that is enforced.
 func TestApplyDefaultsPythonVersionIsSupported(t *testing.T) {
-	c := &LeoflowConfig{DagID: "d"}
+	c := &DexaflowConfig{DagID: "d"}
 	c.ApplyDefaults()
 	versions, err := SupportedPythonVersions()
 	if err != nil {
@@ -136,14 +136,14 @@ func TestValidateAcceptsEverySupportedPythonVersion(t *testing.T) {
 		t.Fatalf("SupportedPythonVersions: %v", err)
 	}
 	for _, v := range versions {
-		c := &LeoflowConfig{DagID: "d", PythonVersion: v}
+		c := &DexaflowConfig{DagID: "d", PythonVersion: v}
 		c.ApplyDefaults()
 		c.PythonVersion = v
 		if verr := c.Validate(); verr != nil {
 			t.Errorf("python_version %q is published but Validate() rejects it: %v", v, verr)
 		}
 	}
-	c := &LeoflowConfig{DagID: "d", PythonVersion: "3.9"}
+	c := &DexaflowConfig{DagID: "d", PythonVersion: "3.9"}
 	c.ApplyDefaults()
 	c.PythonVersion = "3.9"
 	if verr := c.Validate(); verr == nil {
@@ -193,7 +193,7 @@ func TestRetiredPythonVersionIsRecordedAndUnselectable(t *testing.T) {
 // schema error ("value must be one of") reads as a typo to an author whose
 // project built fine on the previous release.
 func TestValidateNamesTheReplacementForARetiredPythonVersion(t *testing.T) {
-	c := &LeoflowConfig{DagID: "d"}
+	c := &DexaflowConfig{DagID: "d"}
 	c.ApplyDefaults()
 	c.PythonVersion = "3.10"
 	verr := c.Validate()

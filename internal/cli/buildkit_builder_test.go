@@ -160,7 +160,7 @@ func TestDeployPreflightRefusalStopsAnInClusterBuild(t *testing.T) {
 // in-cluster builder, whose cache everyone bound to it shares.
 func TestUploadedSecretsWarningNamesTheInClusterBuilder(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Build: &domain.BuildConfig{RemoteBuilder: &domain.RemoteBuilderConfig{
+	cfg := &domain.DexaflowConfig{Build: &domain.BuildConfig{RemoteBuilder: &domain.RemoteBuilderConfig{
 		BuildKit: &domain.BuildKitConfig{Namespace: "dexaflow-builder"}}}}
 	var w strings.Builder
 	warnUploadedSecrets(&w, []build.LayerFile{{Path: ".env", Source: "x"}}, cfg)

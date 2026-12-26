@@ -35,7 +35,7 @@ type buildInputs struct {
 // and index credentials with lookup (os.LookupEnv). Only the index URL is
 // read here, to compose it; a secret stays a variable name for the tool to
 // read, and is only checked to be set.
-func resolveBuildInputs(cfg *domain.LeoflowConfig, lookup func(string) (string, bool)) buildInputs {
+func resolveBuildInputs(cfg *domain.DexaflowConfig, lookup func(string) (string, bool)) buildInputs {
 	if cfg.Build == nil {
 		return buildInputs{}
 	}
@@ -64,7 +64,7 @@ func resolveBuildInputs(cfg *domain.LeoflowConfig, lookup func(string) (string, 
 // checkBuildInputs fails a build b that builds when a secret or credential
 // variable is not set (a reused image needs none), and warns about inputs
 // the generated Dockerfile does not read.
-func checkBuildInputs(w io.Writer, o compileOptions, cfg *domain.LeoflowConfig, b build.Builder, ownDockerfile bool) error {
+func checkBuildInputs(w io.Writer, o compileOptions, cfg *domain.DexaflowConfig, b build.Builder, ownDockerfile bool) error {
 	if o.inputs.err != nil && b.Path() != build.PathSkip {
 		return o.inputs.err
 	}
@@ -75,7 +75,7 @@ func checkBuildInputs(w io.Writer, o compileOptions, cfg *domain.LeoflowConfig, 
 // withIndex gives uv the package index of the build, or, when its
 // credentials are missing, takes uv out with why: the build fails on them
 // later, unless it reuses an image.
-func withIndex(uv *uvTool, noWheels string, o compileOptions, cfg *domain.LeoflowConfig) (tool *uvTool, why string) {
+func withIndex(uv *uvTool, noWheels string, o compileOptions, cfg *domain.DexaflowConfig) (tool *uvTool, why string) {
 	if uv == nil || cfg.Build == nil || cfg.Build.PackageIndex == nil {
 		return uv, noWheels
 	}
@@ -89,7 +89,7 @@ func withIndex(uv *uvTool, noWheels string, o compileOptions, cfg *domain.Leoflo
 // warnUnreadBuildInputs warns that build.args and build.secrets reach no
 // line of the generated Dockerfile: only a project's own Dockerfile reads
 // them, with ARG and RUN --mount=type=secret.
-func warnUnreadBuildInputs(w io.Writer, cfg *domain.LeoflowConfig, ownDockerfile bool) {
+func warnUnreadBuildInputs(w io.Writer, cfg *domain.DexaflowConfig, ownDockerfile bool) {
 	if ownDockerfile || cfg.Build == nil {
 		return
 	}
@@ -112,7 +112,7 @@ func warnUnreadBuildInputs(w io.Writer, cfg *domain.LeoflowConfig, ownDockerfile
 // covers: its Dockerfile and, with a package index, the index URL without
 // credentials, so an image built from one index is not reused for a build
 // from another.
-func depsKeyContent(dockerfile string, cfg *domain.LeoflowConfig) string {
+func depsKeyContent(dockerfile string, cfg *domain.DexaflowConfig) string {
 	if cfg.Build == nil || cfg.Build.PackageIndex == nil {
 		return dockerfile
 	}

@@ -70,7 +70,7 @@ type cliDeps struct {
 	verifyRegistryLogin func(ctx context.Context, host, user, secret string) error
 
 	// psqlRestore replays a dump into the Lite database (runPsqlRestore).
-	psqlRestore func(ctx context.Context, leoflowHome string, dump []byte) error
+	psqlRestore func(ctx context.Context, dexaflowHome string, dump []byte) error
 	// provisionForRestore brings up the datastore a restore replays into
 	// and returns the stop to defer (provisionManagedForRestore).
 	provisionForRestore func(ctx context.Context, cmd *cobra.Command) (func(), error)

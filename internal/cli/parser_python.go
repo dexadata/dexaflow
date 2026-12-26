@@ -82,7 +82,7 @@ type declaredParser struct {
 
 // hostDeclaredParser looks up interpreters on this host.
 func hostDeclaredParser() declaredParser {
-	return declaredParser{managed: leoflowManagedPython(), lookPath: exec.LookPath, runVersion: pythonVersion}
+	return declaredParser{managed: dexaflowManagedPython(), lookPath: exec.LookPath, runVersion: pythonVersion}
 }
 
 // pick returns the parser command to try first for a project, and the
@@ -90,7 +90,7 @@ func hostDeclaredParser() declaredParser {
 // one to run: no declared python_version, a parser_cmd of another shape, a
 // parser at least as new as the declared minor, or no interpreter of that
 // minor on this host. A warning for the last two of those goes to w.
-func (d declaredParser) pick(ctx context.Context, w io.Writer, command string, cfg *domain.LeoflowConfig) (alt string, have int) {
+func (d declaredParser) pick(ctx context.Context, w io.Writer, command string, cfg *domain.DexaflowConfig) (alt string, have int) {
 	if cfg == nil || cfg.PythonVersion == "" || cfg.PythonVersionDefaulted {
 		return "", 0
 	}

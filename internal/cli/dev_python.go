@@ -215,10 +215,10 @@ func provisionManagedPython(ctx context.Context, out io.Writer, stateDir string,
 	return p, nil
 }
 
-// leoflowManagedPython returns the path to the managed relocatable CPython that
+// dexaflowManagedPython returns the path to the managed relocatable CPython that
 // `dexaflow setup` installs under ~/.dexaflow/python, or "" if the home directory
 // cannot be resolved.
-func leoflowManagedPython() string {
+func dexaflowManagedPython() string {
 	h, err := os.UserHomeDir()
 	if err != nil {
 		return ""
@@ -519,7 +519,7 @@ func pyvenvMinor(dir string) (int, bool) {
 //     to install an interpreter that is on its way out, to keep using a version
 //     that is on its way out. Warn and fall back, which is the nudge that
 //     matches the direction of travel.
-func devEnforcedPythonVersion(cmd *cobra.Command, cfg *domain.LeoflowConfig) string {
+func devEnforcedPythonVersion(cmd *cobra.Command, cfg *domain.DexaflowConfig) string {
 	if cfg == nil || cfg.PythonVersionDefaulted || cfg.BaseImage != "" {
 		return ""
 	}
