@@ -1,7 +1,7 @@
 [package]
 name = "dexaflow-sink-parquet"
 version = "0.0.0"
-description = "Dexa Engine sink: Parquet files on object storage, published by a create only manifest and a compare and set log (ADR 0127)"
+description = "Dexa Engine sink: Parquet files on object storage, published as an Iceberg table by a create only metadata file (ADR 0127)"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -19,6 +19,9 @@ object_store = { version = "0.14.3", default-features = false, features = ["toki
 parquet = { version = "60.3.0", default-features = false, features = ["arrow", "async", "snap", "zstd", "lz4"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
+uuid = { version = "1.30.0", default-features = false }
+apache-avro = { version = "0.23.0", default-features = false }
 
 [dev-dependencies]
 async-trait = "0.1.92"

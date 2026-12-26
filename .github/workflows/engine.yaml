@@ -122,6 +122,15 @@ jobs:
           have deny 0.22.3 || cargo install --locked cargo-deny@0.22.3
           have mutants 27.1.0 || cargo install --locked cargo-mutants@27.1.0
 
+      - name: Install the Iceberg readers the kill injection suite checks against
+        run: |
+          # Two independent readers of the table the Parquet sink publishes
+          # (ADR 0127 consequences). The suite reads it back with both when
+          # DEXAFLOW_ICEBERG_READERS names this interpreter.
+          python3 -m venv "$RUNNER_TEMP/readers"
+          "$RUNNER_TEMP/readers/bin/pip" install --quiet duckdb==2.0.1 'pyiceberg[pyarrow]==0.12.0'
+          echo "DEXAFLOW_ICEBERG_READERS=$RUNNER_TEMP/readers/bin/python" >> "$GITHUB_ENV"
+
       - name: Format
         run: cargo fmt --all -- --check
 
