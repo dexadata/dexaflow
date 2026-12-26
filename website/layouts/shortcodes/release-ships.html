@@ -1,0 +1,26 @@
+{{- /*
+  What each release ships, from website/data/releases.yaml (#2836): one row
+  per GA, newest first, written by scripts/release-notes.sh at the cut.
+
+    {{< release-ships >}}
+*/ -}}
+{{- $rows := site.Data.releases.releases -}}
+{{- if not $rows }}
+<p>No release has a row yet: the first is written at the next GA.</p>
+{{- else }}
+<table>
+<thead><tr><th>Release</th><th>Airflow UI bundle</th><th>Task SDK</th><th>Airflow core</th><th>Python (runtime)</th><th>Python (data variant)</th></tr></thead>
+<tbody>
+{{- range $rows }}
+<tr>
+<td>{{ .release }}</td>
+<td><a href="https://airflow.apache.org/docs/apache-airflow/{{ .ui_bundle }}/release_notes.html">{{ .ui_bundle }}</a></td>
+<td><a href="https://pypi.org/project/apache-airflow-task-sdk/{{ .task_sdk }}/">{{ .task_sdk }}</a></td>
+<td><a href="https://airflow.apache.org/docs/apache-airflow/{{ .airflow_core }}/release_notes.html">{{ .airflow_core }}</a></td>
+<td>{{ replace .python "," ", " }}</td>
+<td>{{ replace .data_python "," ", " }}</td>
+</tr>
+{{- end }}
+</tbody>
+</table>
+{{- end }}

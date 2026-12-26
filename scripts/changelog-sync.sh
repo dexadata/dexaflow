@@ -49,6 +49,10 @@ CHANGELOG_SYNC_SLUG="${CHANGELOG_SYNC_SLUG:-dexadata/dexaflow}"
 # branch that predates it), so the path of the script is not always the repo.
 CHANGELOG_SYNC_REPO="${CHANGELOG_SYNC_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 FRAGMENT_SUBDIR=".changes/unreleased"
+# The table of what each release ships (#2836). A patch GA's prepare commit
+# writes its row on the release branch, so the sync carries it like a section.
+RELEASES_DATA_PATH="website/data/releases.yaml"
+CHANGELOG_SYNC_NOTES="${CHANGELOG_SYNC_NOTES:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release-notes.sh}"
 
 cs_log()  { printf 'changelog-sync: %s\n' "$*" >&2; }
 cs_die()  { printf 'changelog-sync: %s\n' "$*" >&2; exit 2; }
@@ -208,6 +212,20 @@ sync_tree() {
 		inserted=$((inserted + 1))
 	done
 
+	# 1b. Rows of the release table that the tag has and the target lacks
+	#     or has otherwise; the tag's row is what shipped.
+	local row
+	if [ -f "$dir/$RELEASES_DATA_PATH" ] && git -C "$repo" show "v$ver:$RELEASES_DATA_PATH" >"$work/rel.yaml" 2>/dev/null; then
+		for v in ${want[@]+"${want[@]}"}; do
+			row="$(bash "$CHANGELOG_SYNC_NOTES" --ships-row-of "$work/rel.yaml" "v$v")"
+			[ -n "$row" ] || continue
+			[ "$(bash "$CHANGELOG_SYNC_NOTES" --ships-row-of "$dir/$RELEASES_DATA_PATH" "v$v")" = "$row" ] && continue
+			printf '%s\n' "$row" | bash "$CHANGELOG_SYNC_NOTES" --put-ships-row "$dir/$RELEASES_DATA_PATH" "v$v" ||
+				{ cs_log "could not write the $v row of $RELEASES_DATA_PATH"; rm -rf "$work"; return 2; }
+			cs_log "wrote the $v row of $RELEASES_DATA_PATH from v$ver"
+		done
+	fi
+
 	# 2. Fragments.
 	local consumed released f name text removed=0 by_content=0 kept=0
 	consumed="$(git -C "$repo" log --diff-filter=D --name-only --format= "v$minor.0..v$ver" -- "$FRAGMENT_SUBDIR" 2>/dev/null |
@@ -242,6 +260,10 @@ materialize() {
 	local ref="$1" dir="$2" repo="$CHANGELOG_SYNC_REPO" p
 	mkdir -p "$dir/$FRAGMENT_SUBDIR"
 	git -C "$repo" show "$ref:CHANGELOG.md" >"$dir/CHANGELOG.md" 2>/dev/null || return 2
+	if git -C "$repo" cat-file -e "$ref:$RELEASES_DATA_PATH" 2>/dev/null; then
+		mkdir -p "$dir/$(dirname "$RELEASES_DATA_PATH")"
+		git -C "$repo" show "$ref:$RELEASES_DATA_PATH" >"$dir/$RELEASES_DATA_PATH" || return 2
+	fi
 	while IFS= read -r p; do
 		[ -n "$p" ] || continue
 		git -C "$repo" show "$ref:$p" >"$dir/$p" 2>/dev/null || return 2
@@ -260,7 +282,7 @@ check_one() {
 	if ! diff -rq "$t/before" "$t/after" >/dev/null 2>&1 || [ "$rc" != 0 ]; then
 		printf '%s is not in sync with v%s:\n' "$ref" "$ver"
 		sed 's/^changelog-sync: /  /' "$t/log"
-		(cd "$t" && diff -rq before after 2>/dev/null | sed -e 's|^Only in before/\.changes/unreleased: |  pending fragment already shipped: |' -e 's|^Files before/CHANGELOG.md and after/CHANGELOG.md differ|  CHANGELOG.md lacks released section(s)|')
+		(cd "$t" && diff -rq before after 2>/dev/null | sed -e 's|^Only in before/\.changes/unreleased: |  pending fragment already shipped: |' -e 's|^Files before/CHANGELOG.md and after/CHANGELOG.md differ|  CHANGELOG.md lacks released section(s)|' -e "s|^Files before/$RELEASES_DATA_PATH and after/$RELEASES_DATA_PATH differ|  $RELEASES_DATA_PATH lacks released row(s)|")
 		rm -rf "$t"; return 1
 	fi
 	rm -rf "$t"
@@ -307,8 +329,10 @@ sync_pr() {
 		cs_log "origin/main already carries the changelog of v$ver; no pull request needed"
 		_cs_cleanup; return "$rc"
 	fi
+	local -a sync_paths=(CHANGELOG.md "$FRAGMENT_SUBDIR")
+	[ -f "$wt/$RELEASES_DATA_PATH" ] && sync_paths+=("$RELEASES_DATA_PATH")
 	if ! { git -C "$wt" checkout -q -B "$branch" &&
-		git -C "$wt" add -A CHANGELOG.md "$FRAGMENT_SUBDIR" &&
+		git -C "$wt" add -A "${sync_paths[@]}" &&
 		git -C "$wt" commit -q --signoff -m "changelog: sync v$ver to main"; }; then
 		cs_log "could not commit the sync"; _cs_cleanup; return 2
 	fi
@@ -385,6 +409,7 @@ self_test() {
 	_frag() { mkdir -p "$r/.changes/unreleased"; printf 'kind: %s\nbody: |-\n  %s\n' "$2" "$3" >"$r/.changes/unreleased/$1"; }
 	mkdir -p "$r"; _g init -q -b main
 	printf '%s\n' '# Changelog' '' '## [Unreleased]' '' '## [0.9.0] - 2026-01-01' '' '### Added' '' '- the start' >"$r/CHANGELOG.md"
+	mkdir -p "$r/website/data"; printf '%s\n' '# rows' 'releases:' '- release: "0.9.0"' '  ui_bundle: "3.3.1"' >"$r/$RELEASES_DATA_PATH"
 	_g add -A; _g commit -qm "release: promote v0.9.0 GA"; _g tag v0.9.0
 	_frag a.yaml Fixed 'Fix a (#1).'; _g add -A; _g commit -qm "fix: a (#1)"
 	_frag b.yaml Added 'Add b (#2), held for 1.0.'; _g add -A; _g commit -qm "feat: b (#2)"
@@ -395,6 +420,7 @@ self_test() {
 	_frag a.yaml Fixed 'Fix a (#1).'; _frag c.yaml Fixed 'Fix c (#3).'; _frag d.yaml Fixed 'Fix d (#4).'
 	_g add -A; _g commit -qm "picks"
 	printf '%s\n' '# Changelog' '' '## [Unreleased]' '' '## [0.9.1] - 2026-01-05' '' '### Fixed' '' '- Fix a (#1).' '- Fix c (#3).' '- Fix d (#4).' '' '## [0.9.0] - 2026-01-01' '' '### Added' '' '- the start' >"$r/CHANGELOG.md"
+	printf '%s\n' '# rows' 'releases:' '- release: "0.9.1"' '  ui_bundle: "3.3.2"' '- release: "0.9.0"' '  ui_bundle: "3.3.1"' >"$r/$RELEASES_DATA_PATH"
 	rm -f "$r/.changes/unreleased/"*.yaml; _g add -A; _g commit -qm "release: promote v0.9.1 GA"; _g tag v0.9.1
 	_g checkout -q main
 	# main renamed c, and edited d after the pick (so it is not what shipped).
@@ -418,6 +444,8 @@ self_test() {
 	_eq "$(diff <(section_of "$r/CHANGELOG.md" 0.9.1) <(git -C "$r" show v0.9.1:CHANGELOG.md | section_of /dev/stdin 0.9.1) && echo same)" "same" "the section is verbatim from the tag"
 	_eq "$(cd "$r/.changes/unreleased" && ls | tr '\n' ' ')" "b.yaml d.yaml " "a and the renamed c are removed; b and d stay"
 	_eq "$(grep -c 'KEPT d.yaml' "$tmp/log")" "1" "the kept fragment is reported"
+	_eq "$(grep '^- release:' "$r/$RELEASES_DATA_PATH" | tr -d '\n')" '- release: "0.9.1"- release: "0.9.0"' "the patch GA's row of the release table comes to main"
+	_eq "$(grep -c 'row of website/data/releases.yaml' "$tmp/log")" "1" "the carried row is reported"
 	_eq "$(grep -c 'removed c-renamed.yaml' "$tmp/log")" "1" "the content match is reported"
 
 	# Idempotent: d resolved by hand, then a second run changes nothing.
