@@ -201,3 +201,15 @@ def test_a_literal_mapping_too_large_for_dag_json_is_refused(monkeypatch, tmp_pa
     with pytest.raises(ValueError) as excinfo:
         _compile(monkeypatch, tmp_path, "square.expand(x=['v' * 4096] * 64)")
     assert "mapping on task 'square'" in str(excinfo.value)
+
+
+def test_enabled_for_restores_the_previous_state(monkeypatch, tmp_path):
+    _compile(monkeypatch, tmp_path, "square.expand(x=[1])")  # puts the shim on sys.path
+    import airflow._mapping as shim_mapping
+
+    assert shim_mapping._STATE["enabled"] is False
+    with shim_mapping.enabled_for(True):
+        with shim_mapping.enabled_for(False):
+            assert shim_mapping._STATE["enabled"] is False
+        assert shim_mapping._STATE["enabled"] is True
+    assert shim_mapping._STATE["enabled"] is False

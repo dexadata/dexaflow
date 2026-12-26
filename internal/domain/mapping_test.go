@@ -94,6 +94,22 @@ func TestLiteralProductNeverOverflows(t *testing.T) {
 	if p, ok := cappedProduct(nil, DefaultMaxMapLength); !ok || p != 1 {
 		t.Fatalf("cappedProduct() = %d, %v; want 1, true", p, ok)
 	}
+	if p, ok := cappedProduct([]int{3, 5, 7}, DefaultMaxMapLength); !ok || p != 105 {
+		t.Fatalf("cappedProduct(3, 5, 7) = %d, %v; want 105, true", p, ok)
+	}
+	// The largest product that fits an int is exact, one more is an overflow.
+	if p, ok := cappedProduct([]int{math.MaxInt / 2, 2}, DefaultMaxMapLength); ok || p != math.MaxInt-1 {
+		t.Fatalf("cappedProduct(MaxInt/2, 2) = %d, %v; want MaxInt-1, false", p, ok)
+	}
+	if p, ok := cappedProduct([]int{math.MaxInt/2 + 1, 2}, DefaultMaxMapLength); ok || p != -1 {
+		t.Fatalf("cappedProduct(MaxInt/2+1, 2) = %d, %v; want -1, false", p, ok)
+	}
+	if got := instancesText(-1); got != "more than 9223372036854775807" {
+		t.Errorf("instancesText(-1) = %q", got)
+	}
+	if got := instancesText(0); got != "0" {
+		t.Errorf("instancesText(0) = %q", got)
+	}
 }
 
 // Until the scheduler runs mapped tasks, registration refuses them, after the
@@ -167,6 +183,7 @@ func TestMapItemIndexes(t *testing.T) {
 		{3, []int{2, 3}, []int{1, 0}},
 		{5, []int{2, 3}, []int{1, 2}},
 		{7, []int{2, 2, 2}, []int{1, 1, 1}},
+		{math.MaxInt - 2, []int{math.MaxInt / 2, 2}, []int{math.MaxInt/2 - 1, 1}},
 		{4, []int{2, 2, 2}, []int{1, 0, 0}},
 	}
 	for _, c := range cases {
@@ -186,6 +203,7 @@ func TestMapItemIndexes(t *testing.T) {
 		{0, []int{-1}},
 		{0, nil},
 		{0, []int{math.MaxInt, 4}},
+		{0, []int{math.MaxInt/2 + 1, 2}},
 	} {
 		if got, err := MapItemIndexes(c.index, c.lengths); err == nil {
 			t.Errorf("MapItemIndexes(%d, %v) = %v, want an error", c.index, c.lengths, got)

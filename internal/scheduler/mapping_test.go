@@ -51,6 +51,7 @@ func TestPlanExpansion(t *testing.T) {
 		{"the default cap", []domain.MappedArg{lit("x", 1024), lit("y", 1)}, 0, 1024, ""},
 		{"above the default cap", []domain.MappedArg{lit("x", 1025)}, 0, 0, "above scheduler.max_map_length 1024"},
 		{"a cap above the ceiling is the ceiling", []domain.MappedArg{lit("x", 10001)}, 1 << 30, 0, "above scheduler.max_map_length 10000"},
+		{"the largest exact product is named", []domain.MappedArg{from("x", "huge"), lit("y", 2)}, 0, 0, "expands into 9223372036854775806 instances"},
 		{"overflow is refused", []domain.MappedArg{from("x", "huge"), from("y", "huge"), lit("z", 3)}, 0, 0, "more than"},
 		{"no record", []domain.MappedArg{lit("x", 2), from("y", "ghost")}, 0, 0, `upstream "ghost" wrote no return value to map over`},
 		{"not a list or a dict", []domain.MappedArg{from("x", "other")}, 0, 0, `upstream "other" returned a value that is neither a list nor a dict`},
