@@ -78,7 +78,7 @@ fn load(env: &HashMap<String, String>) -> Result<Invocation, ContractError> {
 }
 
 #[test]
-fn loads_the_task_and_exactly_its_connections() {
+fn loads_the_task_and_its_connections() {
     let scratch = Scratch::new();
     let env = env_of(&scratch, &task_json(STREAM), &connections_json());
     let inv = match load(&env) {
@@ -269,15 +269,33 @@ fn refuses_a_task_file_of_another_version() {
 }
 
 #[test]
-fn refuses_connections_the_stream_does_not_name_and_missing_ones() {
-    let extra = connections_json().replacen(
+fn keeps_other_declared_connections_and_refuses_missing_ones() {
+    let scratch = Scratch::new();
+    let more = connections_json().replacen(
         r#"{"connections":{"#,
-        r#"{"connections":{"other":{"conn_type":"postgres","secret":"x"},"#,
+        r#"{"connections":{"catalog":{"conn_type":"http","host":"catalog.internal"},"#,
         1,
     );
-    assert!(refusal(&task_json(STREAM), &extra).contains(r#""other""#));
+    let env = env_of(&scratch, &task_json(STREAM), &more);
+    let inv = match load(&env) {
+        Ok(inv) => inv,
+        Err(e) => panic!("load with a third declared connection: {e}"),
+    };
+    assert_eq!(
+        inv.connection("catalog").and_then(|c| c.host.as_deref()),
+        Some("catalog.internal")
+    );
+    assert_eq!(
+        inv.connection("pg_main").map(|c| c.conn_type.as_str()),
+        Some("postgres")
+    );
+    assert!(inv.connection("absent").is_none());
     let missing = r#"{"connections":{"pg_main":{"conn_type":"postgres"}}}"#;
-    assert!(refusal(&task_json(STREAM), missing).contains(r#""lake""#));
+    let text = refusal(&task_json(STREAM), missing);
+    assert!(text.contains(r#""lake""#), "{text}");
+    assert!(text.contains("declare"), "{text}");
+    let no_source = r#"{"connections":{"lake":{"conn_type":"aws"}}}"#;
+    assert!(refusal(&task_json(STREAM), no_source).contains(r#""pg_main""#));
 }
 
 #[test]

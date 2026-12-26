@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,8 +110,8 @@ func TestBuildCommandStream(t *testing.T) {
 }
 
 // A stream task runs the engine with its task file and the typed fields of
-// exactly the connections the stream names (ADR 0126 item 3, ADR 0129 item
-// 5), and no credential in the environment.
+// the connections the task declares (ADR 0126 item 3, ADR 0129 item 5), and
+// no credential in the environment.
 func TestRunnerRunsAStreamThroughTheEngine(t *testing.T) {
 	client := streamClient(streamSpec())
 	cmd := &engineCmd{writeResult: true, result: `{"marker":"staging/orders/g/orders.data/2.3/_done.json"}`}
@@ -212,11 +213,15 @@ func TestRunnerRunsAStreamThroughTheEngine(t *testing.T) {
 	}
 }
 
-// The same connection named as source and sink is written once.
-func TestStreamConnectionsDeduplicates(t *testing.T) {
+// The connections file holds every connection the task declares, once, and
+// none it was delivered without declaring: the agent never reads the stream
+// spec for them, so a connector that needs a third connection (staging,
+// catalog) needs no agent change (ADR 0129 item 5).
+func TestStreamConnectionsAreTheDeclaredOnes(t *testing.T) {
 	spec := streamSpec()
-	spec.StreamJson = `{"name":"orders","role":"data","source":{"conn_id":"pg_main","table":"a"},"sink":{"conn_id":"pg_main","path":"b"}}`
+	spec.DeclaredConnections = []string{"pg_main", "lake", "catalog", "pg_main"}
 	client := streamClient(spec)
+	client.conns["catalog"] = "http://catalog.internal"
 	cmd := &engineCmd{}
 	r := newRunner(client, &fakeCmd{}, &recordingSink{})
 	r.Cmd = cmd
@@ -226,13 +231,120 @@ func TestStreamConnectionsDeduplicates(t *testing.T) {
 	var conns struct {
 		Connections map[string]typedConnection `json:"connections"`
 	}
-	if err := json.Unmarshal(cmd.connFile, &conns); err != nil || len(conns.Connections) != 1 {
-		t.Fatalf("connections = %s (%v), want only pg_main", cmd.connFile, err)
+	if err := json.Unmarshal(cmd.connFile, &conns); err != nil {
+		t.Fatalf("connections file %s: %v", cmd.connFile, err)
+	}
+	got := keysOf(conns.Connections)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"catalog", "lake", "pg_main"}) {
+		t.Fatalf("connections = %v, want catalog, lake and pg_main", got)
+	}
+	if conns.Connections["catalog"].Host != "catalog.internal" {
+		t.Errorf("catalog = %+v", conns.Connections["catalog"])
 	}
 }
 
-// A connection the stream names but the task was not given fails the task
-// before the engine starts, naming the connection and no credential.
+// The engine starts from an allow list, not from the agent's environment
+// minus the connections: the agent's token, the pod's secrets and cloud keys,
+// and the DAG's own environment never reach it. What it gets on purpose: the
+// process basics, the workload identity file pointers a cloud SDK reads, and
+// the contract variables, the task state store socket among them (ADR 0126
+// item 3, ADR 0127 item 10).
+func TestStreamEngineEnvironmentIsAnAllowList(t *testing.T) {
+	spec := streamSpec()
+	spec.Environment = map[string]string{"DAG_SETTING": "from-the-dag", "SNOWFLAKE_PASSWORD": streamTestSecret}
+	client := streamClient(spec)
+	cmd := &engineCmd{}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
+	r.HomeDir = filepath.Join(t.TempDir(), "home")
+	r.Env = []string{
+		"PATH=/usr/bin", "HOME=/root", "TZ=UTC", "LANG=C.UTF-8",
+		"AWS_ROLE_ARN=arn:aws:iam::1:role/r", "AWS_WEB_IDENTITY_TOKEN_FILE=/var/run/token", "AWS_REGION=us-east-1",
+		"LEOFLOW_AGENT_TOKEN=" + streamTestSecret, "DEXAFLOW_AGENT_TOKEN=" + streamTestSecret,
+		"API_SECRET=" + streamTestSecret, "GITHUB_TOKEN=" + streamTestSecret, "DB_PASSWORD=" + streamTestSecret,
+		"AWS_ACCESS_KEY_ID=AKIA2", "AWS_SECRET_ACCESS_KEY=" + streamTestSecret, "AWS_SESSION_TOKEN=" + streamTestSecret,
+		"GOOGLE_APPLICATION_CREDENTIALS=/secrets/key.json", "AZURE_CLIENT_SECRET=" + streamTestSecret,
+		"LEOFLOW_SERVER_ADDR=server:9090",
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	names := map[string]bool{}
+	for _, kv := range cmd.env {
+		name, _, _ := strings.Cut(kv, "=")
+		if names[name] {
+			t.Errorf("engine env sets %s twice", name)
+		}
+		names[name] = true
+		if strings.Contains(kv, streamTestSecret) {
+			t.Errorf("engine env carries a secret: %s=...", name)
+		}
+	}
+	for _, name := range []string{
+		"LEOFLOW_AGENT_TOKEN", "DEXAFLOW_AGENT_TOKEN", "API_SECRET", "GITHUB_TOKEN", "DB_PASSWORD",
+		"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS",
+		"AZURE_CLIENT_SECRET", "LEOFLOW_SERVER_ADDR", "DAG_SETTING", "SNOWFLAKE_PASSWORD",
+		"PYTHONUNBUFFERED", "LEOFLOW_RETURN_VALUE_PATH", "AIRFLOW_CTX_DAG_ID",
+	} {
+		if names[name] {
+			t.Errorf("engine env has %s, which is not on the allow list", name)
+		}
+	}
+	for _, name := range []string{
+		"PATH", "TZ", "LANG", "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_REGION",
+		"DEXAFLOW_STREAM_TASK_FILE", "DEXAFLOW_STREAM_CONNECTIONS_FILE", "DEXAFLOW_ATTEMPT_EPOCH",
+		"DEXAFLOW_TASK_STATE_SOCKET",
+	} {
+		if !names[name] {
+			t.Errorf("engine env lacks %s", name)
+		}
+	}
+	if got := envValue(cmd.env, "TMPDIR"); got != r.TmpDir {
+		t.Errorf("TMPDIR = %q, want the attempt's %q", got, r.TmpDir)
+	}
+	if got := envValue(cmd.env, "HOME"); !strings.HasPrefix(got, r.HomeDir) {
+		t.Errorf("HOME = %q, want the attempt's under %q", got, r.HomeDir)
+	}
+}
+
+// The contract files go under EngineDir when it is set: the Local edition
+// points it at a directory the server removes when the agent process exits,
+// however it exits, so a SIGKILLed agent leaves no credential on the host.
+func TestStreamFilesGoUnderTheEngineDir(t *testing.T) {
+	client := streamClient(streamSpec())
+	cmd := &engineCmd{}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	r.EngineDir = filepath.Join(t.TempDir(), "engine")
+	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if filepath.Dir(filepath.Dir(cmd.connPath)) != r.EngineDir {
+		t.Errorf("connections file %q, want it in a directory under %q", cmd.connPath, r.EngineDir)
+	}
+}
+
+// Without EngineDir the files go under the attempt's TMPDIR, which a warm
+// worker wipes before the next attempt.
+func TestStreamFilesFallBackToTheAttemptTmpDir(t *testing.T) {
+	client := streamClient(streamSpec())
+	cmd := &engineCmd{}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if filepath.Dir(filepath.Dir(cmd.connPath)) != r.TmpDir {
+		t.Errorf("connections file %q, want it in a directory under %q", cmd.connPath, r.TmpDir)
+	}
+}
+
+// A connection the task declares but was not given fails the task before
+// the engine starts, naming the connection and no credential.
 func TestRunnerFailsAStreamWithAMissingConnection(t *testing.T) {
 	client := streamClient(streamSpec())
 	delete(client.conns, "lake")
@@ -252,17 +364,16 @@ func TestRunnerFailsAStreamWithAMissingConnection(t *testing.T) {
 	}
 }
 
-// A stream spec that does not parse, or names no connection, fails the task
-// before the engine starts, and no message echoes the connection value.
+// A missing or unparsable stream spec, or a connection that does not parse,
+// fails the task before the engine starts, and no message echoes the
+// connection value. The spec's fields are the engine's to check.
 func TestRunnerFailsABadStreamSpec(t *testing.T) {
 	cases := map[string]struct {
 		mutate func(*agentv1.TaskSpec, *fakeClient)
 		want   string
 	}{
-		"no stream":         {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = "" }, "no stream"},
-		"not json":          {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = "{" }, "stream spec"},
-		"no source conn id": {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = `{"source":{},"sink":{"conn_id":"lake"}}` }, "source"},
-		"no sink conn id":   {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = `{"source":{"conn_id":"pg_main"},"sink":{}}` }, "sink"},
+		"no stream": {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = "" }, "no stream"},
+		"not json":  {func(s *agentv1.TaskSpec, _ *fakeClient) { s.StreamJson = "{" }, "stream spec"},
 		"bad uri": {func(_ *agentv1.TaskSpec, c *fakeClient) {
 			c.conns["pg_main"] = "db.internal:" + streamTestSecret
 		}, `"pg_main"`},
