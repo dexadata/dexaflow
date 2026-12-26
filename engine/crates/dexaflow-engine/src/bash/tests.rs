@@ -1,3 +1,6 @@
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+
 use super::{
     Args, Context, FALLBACK_FLAG, Plan, RENDERED_NOTICE, Unsupported, is_templated, parse_args,
     plan, render, shell_quote,
@@ -56,10 +59,13 @@ fn shell_quote_matches_python_shlex() {
 
 #[test]
 fn templated_is_the_agents_test() {
-    assert!(is_templated("echo {{ ds }}"));
-    assert!(is_templated("{% if x %}y{% endif %}"));
-    assert!(!is_templated("echo {# note #} ${HOME}"));
-    assert!(!is_templated("echo { {"));
+    assert!(is_templated(b"echo {{ ds }}"));
+    assert!(is_templated(b"{% if x %}y{% endif %}"));
+    assert!(!is_templated(b"echo {# note #} ${HOME}"));
+    assert!(!is_templated(b"echo { {"));
+    assert!(is_templated(b"\xff{{"));
+    assert!(!is_templated(b"{"));
+    assert!(!is_templated(b""));
 }
 
 #[test]
@@ -288,15 +294,15 @@ fn parse_args_reads_command_and_fallback() {
     assert_eq!(
         parse_args(&["echo hi"]),
         Ok(Args {
-            command: "echo hi".to_owned(),
+            command: "echo hi".into(),
             fallback: vec![],
         })
     );
     assert_eq!(
         parse_args(&["echo {{ x }}", FALLBACK_FLAG, "python", "-m", "rt"]),
         Ok(Args {
-            command: "echo {{ x }}".to_owned(),
-            fallback: vec!["python".to_owned(), "-m".to_owned(), "rt".to_owned()],
+            command: "echo {{ x }}".into(),
+            fallback: vec!["python".into(), "-m".into(), "rt".into()],
         })
     );
     let none: [&str; 0] = [];
@@ -311,13 +317,13 @@ fn parse_args_reads_command_and_fallback() {
 
 fn args(command: &str, fallback: &[&str]) -> Args {
     Args {
-        command: command.to_owned(),
-        fallback: fallback.iter().map(|s| (*s).to_owned()).collect(),
+        command: command.into(),
+        fallback: fallback.iter().map(OsString::from).collect(),
     }
 }
 
-fn bash(cmd: &str) -> Vec<String> {
-    vec!["bash".to_owned(), "-c".to_owned(), cmd.to_owned()]
+fn bash(cmd: &str) -> Vec<OsString> {
+    vec!["bash".into(), "-c".into(), cmd.into()]
 }
 
 #[test]
@@ -352,7 +358,7 @@ fn plan_falls_back_with_a_notice_naming_the_reason() {
             &run_ctx()
         ),
         Plan::Exec {
-            argv: vec!["python".to_owned(), "-m".to_owned(), "rt".to_owned()],
+            argv: vec!["python".into(), "-m".into(), "rt".into()],
             notice: Some(
                 "[dexaflow] the template runs on the Python runtime: the name var".to_owned()
             ),
@@ -375,5 +381,65 @@ fn notice_matches_the_python_runtime_line() {
     assert_eq!(
         RENDERED_NOTICE,
         "[dexaflow] rendered bash command from the run context"
+    );
+}
+
+#[test]
+fn plan_runs_a_plain_command_that_is_not_utf8_untouched() {
+    let raw = OsString::from_vec(b"printf '\xff'".to_vec());
+    let plan_args = Args {
+        command: raw.clone(),
+        fallback: vec!["python".into()],
+    };
+    assert_eq!(
+        plan(&plan_args, &run_ctx()),
+        Plan::Exec {
+            argv: vec!["bash".into(), "-c".into(), raw],
+            notice: None,
+        }
+    );
+}
+
+#[test]
+fn plan_hands_a_templated_command_that_is_not_utf8_to_the_runtime() {
+    let raw = OsString::from_vec(b"echo \xff {{ ds }}".to_vec());
+    let with = Args {
+        command: raw.clone(),
+        fallback: vec!["python".into()],
+    };
+    assert_eq!(
+        plan(&with, &run_ctx()),
+        Plan::Exec {
+            argv: vec!["python".into()],
+            notice: Some(
+                "[dexaflow] the template runs on the Python runtime: a command that is not UTF-8"
+                    .to_owned()
+            ),
+        }
+    );
+    let without = Args {
+        command: raw,
+        fallback: vec![],
+    };
+    assert_eq!(
+        plan(&without, &run_ctx()),
+        Plan::Refuse(Unsupported("a command that is not UTF-8".to_owned()))
+    );
+}
+
+#[test]
+fn parse_args_keeps_bytes_that_are_not_utf8() {
+    let raw = OsString::from_vec(b"\xff".to_vec());
+    let parsed = parse_args(&[raw.clone(), "--fallback".into(), raw.clone()]);
+    assert_eq!(
+        parsed,
+        Ok(Args {
+            command: raw.clone(),
+            fallback: vec![raw.clone()],
+        })
+    );
+    assert_eq!(
+        parse_args(&["echo".into(), raw]),
+        Err("unknown argument: \u{fffd}".to_owned())
     );
 }

@@ -31,6 +31,7 @@
 //! length and one output string of about the same size. `params` is decoded
 //! once into a JSON tree; a lookup walks one map per path segment.
 
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 
 /// The lifecycle line the Python runtime prints when it rendered a command,
@@ -51,14 +52,17 @@ fn unsupported(reason: impl Into<String>) -> Unsupported {
     Unsupported(reason.into())
 }
 
-/// The arguments of `dexaflow-engine bash`.
+/// The arguments of `dexaflow-engine bash`. They are kept as the operating
+/// system gave them: the agent's command is UTF-8 (it comes from a protobuf
+/// string), but a command run by hand may be any bytes, and `bash -c` runs
+/// those too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
     /// The task's command, as the agent would pass it to `bash -c`.
-    pub command: String,
+    pub command: OsString,
     /// The program and arguments to run when the command is not rendered
     /// natively; empty when the agent passed none.
-    pub fallback: Vec<String>,
+    pub fallback: Vec<OsString>,
 }
 
 /// The flag that starts the fallback program in the argument list.
@@ -70,7 +74,7 @@ pub const FALLBACK_FLAG: &str = "--fallback";
 ///
 /// Returns a usage message when the command is missing or empty, when an
 /// unknown argument follows it, or when `--fallback` names no program.
-pub fn parse_args<S: AsRef<str>>(args: &[S]) -> Result<Args, String> {
+pub fn parse_args<S: AsRef<OsStr>>(args: &[S]) -> Result<Args, String> {
     let Some((command, rest)) = args.split_first() else {
         return Err("bash requires a command".to_owned());
     };
@@ -86,7 +90,12 @@ pub fn parse_args<S: AsRef<str>>(args: &[S]) -> Result<Args, String> {
             }
             program.iter().map(|s| s.as_ref().to_owned()).collect()
         }
-        Some((other, _)) => return Err(format!("unknown argument: {}", other.as_ref())),
+        Some((other, _)) => {
+            return Err(format!(
+                "unknown argument: {}",
+                other.as_ref().to_string_lossy()
+            ));
+        }
     };
     Ok(Args {
         command: command.to_owned(),
@@ -100,7 +109,7 @@ pub enum Plan {
     /// Print `notice` (when set) on stdout, then replace the engine with `argv`.
     Exec {
         /// The program and its arguments.
-        argv: Vec<String>,
+        argv: Vec<OsString>,
         /// A lifecycle line for the task log.
         notice: Option<String>,
     },
@@ -111,28 +120,33 @@ pub enum Plan {
 /// Reports whether the command is templated, with the agent's own test
 /// (`internal/agent/command.go`): it contains `{{` or `{%`.
 #[must_use]
-pub fn is_templated(command: &str) -> bool {
-    command.contains("{{") || command.contains("{%")
+pub fn is_templated(command: &[u8]) -> bool {
+    command
+        .windows(2)
+        .any(|pair| pair == b"{{" || pair == b"{%")
 }
 
 /// Decides what runs for `args` in the run context `ctx`.
 #[must_use]
 pub fn plan(args: &Args, ctx: &Context) -> Plan {
-    let bash = |cmd: String| vec!["bash".to_owned(), "-c".to_owned(), cmd];
-    if !is_templated(&args.command) {
+    let bash = |cmd: OsString| vec![OsString::from("bash"), OsString::from("-c"), cmd];
+    if !is_templated(args.command.as_encoded_bytes()) {
         return Plan::Exec {
             argv: bash(args.command.clone()),
             notice: None,
         };
     }
-    match render(&args.command, ctx) {
-        Ok(rendered) => {
-            let notice = (rendered != args.command).then(|| RENDERED_NOTICE.to_owned());
-            Plan::Exec {
-                argv: bash(rendered),
-                notice,
-            }
-        }
+    // The runtime renders any bytes; this renderer reads text only.
+    let rendered = args
+        .command
+        .to_str()
+        .ok_or_else(|| unsupported("a command that is not UTF-8"))
+        .and_then(|text| render(text, ctx).map(|out| (out != text, out)));
+    match rendered {
+        Ok((changed, out)) => Plan::Exec {
+            argv: bash(OsString::from(out)),
+            notice: changed.then(|| RENDERED_NOTICE.to_owned()),
+        },
         Err(why) if args.fallback.is_empty() => Plan::Refuse(why),
         Err(why) => Plan::Exec {
             argv: args.fallback.clone(),

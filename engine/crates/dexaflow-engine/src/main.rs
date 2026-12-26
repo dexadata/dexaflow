@@ -21,7 +21,7 @@ const EXIT_NOT_EXECUTABLE: u8 = 126;
 const EXIT_NOT_FOUND: u8 = 127;
 
 fn main() -> ExitCode {
-    let cli: Vec<String> = std::env::args().skip(1).collect();
+    let cli: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let step = {
         let mut stdout = std::io::stdout().lock();
         let mut stderr = std::io::stderr().lock();
@@ -37,7 +37,7 @@ fn main() -> ExitCode {
 /// Replaces this process with `argv`, so the program keeps the engine's pid,
 /// its signals and its streams, and its exit code is the task's. Returns only
 /// when the program cannot start.
-fn exec(argv: &[String]) -> ExitCode {
+fn exec(argv: &[std::ffi::OsString]) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let Some((program, rest)) = argv.split_first() else {
         return ExitCode::from(EXIT_NOT_FOUND);
@@ -45,7 +45,8 @@ fn exec(argv: &[String]) -> ExitCode {
     let err = std::process::Command::new(program).args(rest).exec();
     let _ = writeln!(
         std::io::stderr(),
-        "dexaflow-engine: cannot run {program}: {err}"
+        "dexaflow-engine: cannot run {}: {err}",
+        program.to_string_lossy()
     );
     if err.kind() == std::io::ErrorKind::NotFound {
         ExitCode::from(EXIT_NOT_FOUND)

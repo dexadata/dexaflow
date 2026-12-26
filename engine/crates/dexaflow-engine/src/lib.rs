@@ -8,6 +8,7 @@
 //! The engine reports its version and runs the `bash` pilot (issue #2943),
 //! which the agent calls only when its experimental flag is on.
 
+use std::ffi::OsString;
 use std::io::Write;
 
 pub mod bash;
@@ -80,49 +81,65 @@ pub enum Step {
     /// Exit with this code.
     Exit(u8),
     /// Replace the engine process with this program and its arguments.
-    Exec(Vec<String>),
+    Exec(Vec<OsString>),
 }
 
 /// Reads one invocation and returns what the binary does next. `bash` plans a
 /// Bash task from the environment lookup `env`; every other invocation is
-/// [`run`].
+/// [`run`], whose arguments must be UTF-8.
 ///
 /// # Errors
 ///
 /// Returns the error of a failed write to `stdout` or `stderr`.
 pub fn dispatch(
-    args: &[String],
+    args: &[OsString],
     env: impl Fn(&str) -> Option<String>,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> std::io::Result<Step> {
-    let Some(("bash", rest)) = args.split_first().map(|(a, r)| (a.as_str(), r)) else {
-        return run(args, stdout, stderr).map(Step::Exit);
-    };
-    let parsed = match bash::parse_args(rest) {
-        Ok(parsed) => parsed,
-        Err(why) => {
-            writeln!(stderr, "{why}")?;
-            writeln!(stderr, "{USAGE}")?;
-            return Ok(Step::Exit(EXIT_USAGE));
-        }
-    };
-    match bash::plan(&parsed, &bash::Context::from_env(env)) {
-        bash::Plan::Exec { argv, notice } => {
-            if let Some(line) = notice {
-                writeln!(stdout, "{line}")?;
-            }
-            stdout.flush()?;
-            Ok(Step::Exec(argv))
-        }
-        bash::Plan::Refuse(why) => {
-            writeln!(
-                stderr,
-                "[dexaflow] the template needs the Python runtime: {why}"
-            )?;
-            Ok(Step::Exit(EXIT_UNSUPPORTED))
-        }
+    if let Some((sub, rest)) = args.split_first()
+        && sub == "bash"
+    {
+        let parsed = match bash::parse_args(rest) {
+            Ok(parsed) => parsed,
+            Err(why) => return usage_error(stderr, &why),
+        };
+        return match bash::plan(&parsed, &bash::Context::from_env(env)) {
+            bash::Plan::Exec { argv, notice } => exec_after(stdout, notice, argv),
+            bash::Plan::Refuse(why) => refuse(stderr, &why),
+        };
     }
+    let text: Option<Vec<&str>> = args.iter().map(|a| a.to_str()).collect();
+    match text {
+        Some(text) => run(text, stdout, stderr).map(Step::Exit),
+        None => usage_error(stderr, "an argument is not UTF-8"),
+    }
+}
+
+fn exec_after(
+    stdout: &mut dyn Write,
+    notice: Option<String>,
+    argv: Vec<OsString>,
+) -> std::io::Result<Step> {
+    if let Some(line) = notice {
+        writeln!(stdout, "{line}")?;
+    }
+    stdout.flush()?;
+    Ok(Step::Exec(argv))
+}
+
+fn usage_error(stderr: &mut dyn Write, why: &str) -> std::io::Result<Step> {
+    writeln!(stderr, "{why}")?;
+    writeln!(stderr, "{USAGE}")?;
+    Ok(Step::Exit(EXIT_USAGE))
+}
+
+fn refuse(stderr: &mut dyn Write, why: &bash::Unsupported) -> std::io::Result<Step> {
+    writeln!(
+        stderr,
+        "[dexaflow] the template needs the Python runtime: {why}"
+    )?;
+    Ok(Step::Exit(EXIT_UNSUPPORTED))
 }
 
 #[cfg(test)]
