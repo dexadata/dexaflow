@@ -5,9 +5,13 @@
 //! whole binary behind a function that takes its arguments and its output
 //! streams, so every path is tested without starting a process.
 //!
-//! Today the engine only reports its version. Nothing in Dexaflow calls it.
+//! The engine reports its version and runs the `bash` pilot (issue #2943),
+//! which the agent calls only when its experimental flag is on.
 
+use std::ffi::OsString;
 use std::io::Write;
+
+pub mod bash;
 
 /// The version this binary reports.
 ///
@@ -26,7 +30,8 @@ pub const EXIT_OK: u8 = 0;
 /// treats it like any other failed task; 2 is the conventional usage error.
 pub const EXIT_USAGE: u8 = 2;
 
-const USAGE: &str = "usage: dexaflow-engine --version";
+/// The usage line every usage error prints.
+pub const USAGE: &str = "usage: dexaflow-engine --version | dexaflow-engine bash <command> [--fallback <program> <arg>...]";
 
 /// Runs one invocation of the engine and returns its exit code.
 ///
@@ -66,9 +71,80 @@ where
     }
 }
 
+/// Exit code of a `bash` task whose template needs the Python runtime when
+/// the agent passed no fallback. Nothing ran.
+pub const EXIT_UNSUPPORTED: u8 = 3;
+
+/// What the binary does once its arguments are read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// Exit with this code.
+    Exit(u8),
+    /// Replace the engine process with this program and its arguments.
+    Exec(Vec<OsString>),
+}
+
+/// Reads one invocation and returns what the binary does next. `bash` plans a
+/// Bash task from the environment lookup `env`; every other invocation is
+/// [`run`], whose arguments must be UTF-8.
+///
+/// # Errors
+///
+/// Returns the error of a failed write to `stdout` or `stderr`.
+pub fn dispatch(
+    args: &[OsString],
+    env: impl Fn(&str) -> Option<String>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> std::io::Result<Step> {
+    if let Some((sub, rest)) = args.split_first()
+        && sub == "bash"
+    {
+        let parsed = match bash::parse_args(rest) {
+            Ok(parsed) => parsed,
+            Err(why) => return usage_error(stderr, &why),
+        };
+        return match bash::plan(&parsed, &bash::Context::from_env(env)) {
+            bash::Plan::Exec { argv, notice } => exec_after(stdout, notice, argv),
+            bash::Plan::Refuse(why) => refuse(stderr, &why),
+        };
+    }
+    let text: Option<Vec<&str>> = args.iter().map(|a| a.to_str()).collect();
+    match text {
+        Some(text) => run(text, stdout, stderr).map(Step::Exit),
+        None => usage_error(stderr, "an argument is not UTF-8"),
+    }
+}
+
+fn exec_after(
+    stdout: &mut dyn Write,
+    notice: Option<String>,
+    argv: Vec<OsString>,
+) -> std::io::Result<Step> {
+    if let Some(line) = notice {
+        writeln!(stdout, "{line}")?;
+    }
+    stdout.flush()?;
+    Ok(Step::Exec(argv))
+}
+
+fn usage_error(stderr: &mut dyn Write, why: &str) -> std::io::Result<Step> {
+    writeln!(stderr, "{why}")?;
+    writeln!(stderr, "{USAGE}")?;
+    Ok(Step::Exit(EXIT_USAGE))
+}
+
+fn refuse(stderr: &mut dyn Write, why: &bash::Unsupported) -> std::io::Result<Step> {
+    writeln!(
+        stderr,
+        "[dexaflow] the template needs the Python runtime: {why}"
+    )?;
+    Ok(Step::Exit(EXIT_UNSUPPORTED))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{EXIT_OK, EXIT_USAGE, VERSION, run};
+    use super::{EXIT_OK, EXIT_USAGE, USAGE, VERSION, run};
 
     fn call(args: &[&str]) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -98,7 +174,7 @@ mod tests {
         let (code, out, err) = call(&[]);
         assert_eq!(code, EXIT_USAGE);
         assert_eq!(out, "");
-        assert_eq!(err, "usage: dexaflow-engine --version\n");
+        assert_eq!(err, format!("{USAGE}\n"));
     }
 
     #[test]
@@ -106,10 +182,7 @@ mod tests {
         let (code, out, err) = call(&["run"]);
         assert_eq!(code, EXIT_USAGE);
         assert_eq!(out, "");
-        assert_eq!(
-            err,
-            "unknown argument: run\nusage: dexaflow-engine --version\n"
-        );
+        assert_eq!(err, format!("unknown argument: run\n{USAGE}\n"));
     }
 
     #[test]
@@ -117,10 +190,7 @@ mod tests {
         let (code, out, err) = call(&["--version", "--json"]);
         assert_eq!(code, EXIT_USAGE);
         assert_eq!(out, "");
-        assert_eq!(
-            err,
-            "unknown argument: --json\nusage: dexaflow-engine --version\n"
-        );
+        assert_eq!(err, format!("unknown argument: --json\n{USAGE}\n"));
     }
 
     #[test]
