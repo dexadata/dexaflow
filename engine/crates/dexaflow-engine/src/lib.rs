@@ -13,7 +13,6 @@ use std::ffi::OsString;
 use std::io::Write;
 
 pub mod bash;
-
 pub mod fanout;
 pub mod stream;
 pub mod telemetry;

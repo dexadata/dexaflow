@@ -2568,6 +2568,15 @@ environment:
       Set by the agent on a `stream` task, never by an operator: where the
       engine writes its result, which the agent pushes as the task's return
       value.
+  - name: STREAM_SKIP_FILE
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: where a data
+      task the plan left without a split writes its reason before it exits
+      with code 99; the agent then reports the attempt skipped (the static
+      fan out of `data_tasks`,
+      [ADR 0126](/project/adrs/0126-native-engine-runtime/)). Exit 99 with no
+      file is an ordinary failure.
   - name: ENGINE_SCRATCH_DIR
     group: task
     description: >-
