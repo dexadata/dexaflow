@@ -103,8 +103,8 @@ jobs:
             echo "author is dependabot: a dependency bump carries no user-facing change"
             exit 0
           fi
-          labels=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels -q '.labels[].name')
-          reason=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' | bash scripts/check-changelog-entry.sh --skip-reason)
+          labels=$(bash scripts/ci-retry.sh gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels -q '.labels[].name')
+          reason=$(bash scripts/ci-retry.sh gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' | bash scripts/check-changelog-entry.sh --skip-reason)
           if printf '%s\n' "$labels" | grep -qx 'skip-changelog'; then
             echo "exempt=true" >> "$GITHUB_OUTPUT"
             echo "skip-changelog is set: no changelog entry required"

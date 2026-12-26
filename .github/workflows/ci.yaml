@@ -104,8 +104,8 @@ jobs:
       - name: Install protoc-gen plugins
         run: |
           set -euo pipefail
-          go install "google.golang.org/protobuf/cmd/protoc-gen-go@$(go list -m -f '{{.Version}}' google.golang.org/protobuf)"
-          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
+          bash scripts/ci-retry.sh go install "google.golang.org/protobuf/cmd/protoc-gen-go@$(go list -m -f '{{.Version}}' google.golang.org/protobuf)"
+          bash scripts/ci-retry.sh go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
       - name: buf generate
         run: buf generate
       - name: Fail on drift
@@ -187,7 +187,7 @@ jobs:
           cache: true
       - name: actionlint
         run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          bash scripts/ci-retry.sh go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint" -color
 
   # ─────────────────────────────────────────────────────────────────────
@@ -447,7 +447,7 @@ jobs:
 
       - name: Apply migrations
         run: |
-          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
           migrate -path migrations -database "$DATABASE_URL" up
 
       - name: Wait for the S3 store
@@ -557,7 +557,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - name: Install golang-migrate
-        run: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+        run: bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
       - name: Database outage behaviour
         run: bash test/e2e/lite-db-outage.sh
 
@@ -752,7 +752,7 @@ jobs:
       - name: Build binaries
         run: make build
       - name: Install golang-migrate
-        run: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+        run: bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
       - name: Cache the Playwright browser
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1005,7 +1005,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci-install-k3d-kubectl.sh
-          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
       - name: Apply migrations
         if: steps.gate.outputs.run == 'true'
         run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
@@ -1117,7 +1117,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci-install-k3d-kubectl.sh
-          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
       - name: Apply migrations
         if: steps.gate.outputs.run == 'true'
         run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
@@ -1199,7 +1199,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci-install-k3d-kubectl.sh
-          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
           # Pinned to 1.9.* to match the adapter version every other dbt install
           # in the repo pins (the three dbt e2e images and the adapter-contracts
           # legs); this step was the one that pinned nothing at all.
@@ -1353,7 +1353,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci-install-k3d-kubectl.sh
-          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
       - name: Apply migrations
         if: steps.gate.outputs.run == 'true'
         run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up

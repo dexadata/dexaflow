@@ -55,7 +55,13 @@ jobs:
           case "$HEAD_REF" in
             release/v*|docs/promote-v*|changelog/sync-v*) echo "release pull request from cut-release.sh: exempt"; exit 0 ;;
           esac
-          m=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR" -q '.milestone.title // empty')
+          # No checkout in this job, so scripts/ci-retry.sh is not here: the
+          # same bounded retry, inline.
+          for i in 1 2 3 4; do
+            if m=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR" -q '.milestone.title // empty'); then break; fi
+            [ "$i" = 4 ] && exit 1
+            sleep $((i * 10))
+          done
           if [[ "$m" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "planned for $m"; exit 0
           fi
@@ -101,7 +107,7 @@ jobs:
         run: |
           set -euo pipefail
           pr=$(bash scripts/merge-queue-pr.sh "$QUEUE_REF")
-          info=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" \
+          info=$(bash scripts/ci-retry.sh gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" \
             -q '[.user.login, .head.ref, (.milestone.title // "-")] | @tsv')
           IFS=$'\t' read -r author head_ref m <<<"$info"
           if [ "$author" = "dependabot[bot]" ]; then
