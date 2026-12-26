@@ -1,5 +1,8 @@
 """Reads a table the Parquet sink published with two independent Iceberg
 readers, DuckDB and PyIceberg, and prints what each one sees as JSON.
+DuckDB reads it twice: by the newest metadata file, and by the table
+location, which goes through version-hint.text as a reader without a
+catalog does.
 
 Usage: iceberg_readers.py <table directory> <id column>
 
@@ -23,13 +26,13 @@ def current_metadata(table):
     return os.path.join(meta, f"v{max(versions)}.metadata.json")
 
 
-def duckdb_ids(metadata, column):
+def duckdb_ids(path, column):
     import duckdb
 
     con = duckdb.connect()
     con.execute("INSTALL iceberg; LOAD iceberg")
     rows = con.execute(
-        f'SELECT "{column}" FROM iceberg_scan(?) ORDER BY 1', [metadata]
+        f'SELECT "{column}" FROM iceberg_scan(?) ORDER BY 1', [path]
     ).fetchall()
     return [r[0] for r in rows]
 
@@ -65,6 +68,7 @@ def main():
             {
                 "metadata": metadata,
                 "duckdb": duckdb_ids(metadata, column),
+                "duckdb_by_location": duckdb_ids(table, column),
                 "pyiceberg": pyiceberg_view(metadata, column),
             }
         )

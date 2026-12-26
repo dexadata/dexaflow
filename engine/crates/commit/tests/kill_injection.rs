@@ -471,6 +471,11 @@ fn assert_readers_agree(root: &FsPath, expected: &[i64]) {
             .collect()
     };
     assert_eq!(ids(&v["duckdb"]), expected, "DuckDB");
+    assert_eq!(
+        ids(&v["duckdb_by_location"]),
+        expected,
+        "DuckDB by the table location (version-hint.text)"
+    );
     assert_eq!(ids(&v["pyiceberg"]["ids"]), expected, "PyIceberg");
     assert_eq!(v["pyiceberg"]["pruned_below"], 0, "lower bounds");
     assert_eq!(v["pyiceberg"]["pruned_above"], 0, "upper bounds");
