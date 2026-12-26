@@ -1,0 +1,311 @@
+//! The BigQuery sink against the real service, for the SQL and the job
+//! handling the file warehouse cannot check. It runs only when
+//! `DEXAFLOW_ENGINE_TEST_BIGQUERY` names a project, a dataset that exists,
+//! a staging bucket and, optionally, a location:
+//!
+//! ```sh
+//! export DEXAFLOW_ENGINE_TEST_BIGQUERY="project=my-proj dataset=dexaflow_test bucket=my-bucket location=US"
+//! ```
+//!
+//! Credentials come from the environment the way Cloud Storage clients find
+//! them (`GOOGLE_APPLICATION_CREDENTIALS`, or the metadata server). Each run
+//! writes tables named after the process id and drops them at the end. It
+//! costs a few load and query jobs on tiny tables.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "tests"
+)]
+#![allow(clippy::print_stderr, reason = "a skipped live test says why")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use arrow_array::{
+    ArrayRef, BinaryArray, BooleanArray, Date32Array, Decimal128Array, Float64Array, Int64Array,
+    RecordBatch, StringArray, Time64MicrosecondArray, TimestampMicrosecondArray,
+};
+use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit};
+use dexaflow_engine_commit::{AssumeLive, DataTask, run_commit_task, run_data_task};
+use dexaflow_engine_core::{
+    Attempt, CommitId, CommitOutcome, CommitPlan, Cursor, Error, Expected, Generation, LoadMode,
+    NoObserver, Sink, StreamRef,
+};
+use dexaflow_sink_bigquery::{BigQuerySink, RestWarehouse, TableId, TokenSource, Warehouse};
+use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
+use object_store::gcp::GoogleCloudStorageBuilder;
+use object_store::path::Path;
+
+const ENV: &str = "DEXAFLOW_ENGINE_TEST_BIGQUERY";
+
+struct Live {
+    settings: BTreeMap<String, String>,
+    store: Arc<object_store::gcp::GoogleCloudStorage>,
+}
+
+impl Live {
+    fn new() -> Option<Self> {
+        let Ok(raw) = std::env::var(ENV) else {
+            eprintln!("{ENV} is not set: skipping");
+            return None;
+        };
+        let settings: BTreeMap<String, String> = raw
+            .split_whitespace()
+            .filter_map(|kv| kv.split_once('='))
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        let store = GoogleCloudStorageBuilder::from_env()
+            .with_bucket_name(&settings["bucket"])
+            .build()
+            .unwrap();
+        Some(Self {
+            settings,
+            store: Arc::new(store),
+        })
+    }
+
+    fn table(&self, name: &str) -> TableId {
+        TableId::new(
+            &self.settings["project"],
+            &self.settings["dataset"],
+            &format!("{name}_{}", std::process::id()),
+        )
+        .unwrap()
+    }
+
+    fn warehouse(&self) -> RestWarehouse {
+        let tokens: Arc<dyn TokenSource> = Arc::new(Arc::clone(self.store.credentials()));
+        RestWarehouse::new(
+            &self.settings["project"],
+            self.settings.get("location").map(String::as_str),
+            tokens,
+        )
+    }
+
+    fn sink(&self, target: &TableId, try_number: u32) -> BigQuerySink<RestWarehouse> {
+        let prefix = format!("dexaflow-live/{}", target.table());
+        let staging = ParquetStaging::new(
+            self.store.clone(),
+            Path::from(prefix.as_str()),
+            &format!("gs://{}/{prefix}", self.settings["bucket"]),
+            WriterOptions::default(),
+        );
+        BigQuerySink::new(self.warehouse(), staging, target.clone())
+            .unwrap()
+            .with_commit_attempt(try_number, 1)
+    }
+
+    async fn drop(&self, target: &TableId) {
+        let w = self.warehouse();
+        let tables = dexaflow_sink_bigquery::Tables::of(target.clone()).unwrap();
+        for t in [&tables.target, &tables.head, &tables.log] {
+            w.drop_table(t).await.unwrap();
+        }
+    }
+}
+
+fn stream() -> StreamRef {
+    StreamRef::new("t", "d", "live").unwrap()
+}
+
+fn generation(run: &str) -> Generation {
+    Generation {
+        run_id: run.into(),
+        plan_try: 1,
+        plan_epoch: 1,
+    }
+}
+
+async fn stage<W: Warehouse>(sink: &BigQuerySink<W>, g: &Generation, batch: RecordBatch) -> String {
+    run_data_task(
+        sink,
+        &DataTask {
+            stream: stream(),
+            generation: g.clone(),
+            attempt: Attempt::new("live.data", 1, 1).unwrap(),
+            schema: batch.schema(),
+        },
+        futures::stream::iter([Ok(batch)]),
+        futures::future::pending(),
+        &NoObserver,
+    )
+    .await
+    .unwrap()
+}
+
+fn ids(r: std::ops::Range<i64>) -> RecordBatch {
+    let schema: SchemaRef = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
+    RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from_iter_values(r))]).unwrap()
+}
+
+#[tokio::test]
+async fn appends_conflicts_and_replace_against_bigquery() {
+    let Some(live) = Live::new() else { return };
+    let target = live.table("dexaflow_live_protocol");
+    let sink = live.sink(&target, 1);
+    let commit = |g: &Generation, mode, expected, to: Option<&str>| CommitPlan {
+        stream: stream(),
+        generation: g.clone(),
+        mode,
+        expected,
+        cursor_to: to.map(|c| Cursor(c.into())),
+    };
+
+    let g1 = generation("r1");
+    let m = stage(&sink, &g1, ids(0..100)).await;
+    let r = run_commit_task(
+        &sink,
+        commit(&g1, LoadMode::Append, Expected::Cursor(None), Some("100")),
+        std::slice::from_ref(&m),
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.outcome, CommitOutcome::Applied);
+    // A later try of the same commit finds it applied.
+    let again = run_commit_task(
+        &live.sink(&target, 2),
+        commit(&g1, LoadMode::Append, Expected::Cursor(None), Some("100")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.outcome, CommitOutcome::AlreadyApplied);
+
+    let g2 = generation("r2");
+    let m = stage(&sink, &g2, ids(100..150)).await;
+    // Planned from a stale cursor: a conflict.
+    let err = run_commit_task(
+        &sink,
+        commit(&g2, LoadMode::Append, Expected::Cursor(None), Some("150")),
+        std::slice::from_ref(&m),
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await;
+    assert!(matches!(err, Err(Error::Conflict)), "{err:?}");
+    run_commit_task(
+        &sink,
+        commit(
+            &g2,
+            LoadMode::Append,
+            Expected::Cursor(Some(Cursor("100".into()))),
+            Some("150"),
+        ),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let head = sink.read_cursor().await.unwrap().unwrap();
+    assert_eq!(head.cursor, Some(Cursor("150".into())));
+
+    // A full refresh replaces everything in one transaction.
+    let g3 = generation("r3");
+    let m = stage(&sink, &g3, ids(0..7)).await;
+    run_commit_task(
+        &sink,
+        commit(
+            &g3,
+            LoadMode::Replace,
+            Expected::Replaces(Some(CommitId::of(&stream(), &g2))),
+            None,
+        ),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sink.read_cursor().await.unwrap().unwrap().cursor, None);
+    live.drop(&target).await;
+}
+
+#[tokio::test]
+async fn the_type_table_holds_against_bigquery() {
+    let Some(live) = Live::new() else { return };
+    let target = live.table("dexaflow_live_types");
+    let sink = live.sink(&target, 1);
+    let fields = vec![
+        Field::new("b", DataType::Boolean, true),
+        Field::new("i", DataType::Int64, true),
+        Field::new("f", DataType::Float64, true),
+        Field::new("n", DataType::Decimal128(18, 4), true),
+        Field::new("bn", DataType::Decimal128(38, 20), true),
+        Field::new("s", DataType::Utf8, true),
+        Field::new("by", DataType::Binary, true),
+        Field::new("d", DataType::Date32, true),
+        Field::new("t", DataType::Time64(TimeUnit::Microsecond), true),
+        Field::new("ts", DataType::Timestamp(TimeUnit::Microsecond, None), true),
+        Field::new(
+            "tz",
+            DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+            true,
+        ),
+    ];
+    let columns: Vec<ArrayRef> = vec![
+        Arc::new(BooleanArray::from(vec![Some(true)])),
+        Arc::new(Int64Array::from(vec![Some(1)])),
+        Arc::new(Float64Array::from(vec![Some(f64::NAN)])),
+        Arc::new(
+            Decimal128Array::from(vec![Some(12_345)])
+                .with_precision_and_scale(18, 4)
+                .unwrap(),
+        ),
+        Arc::new(
+            Decimal128Array::from(vec![Some(1)])
+                .with_precision_and_scale(38, 20)
+                .unwrap(),
+        ),
+        Arc::new(StringArray::from(vec![Some("ação")])),
+        Arc::new(BinaryArray::from(vec![Some(&b"\x00\xff"[..])])),
+        Arc::new(Date32Array::from(vec![Some(19_000)])),
+        Arc::new(Time64MicrosecondArray::from(vec![Some(1)])),
+        Arc::new(TimestampMicrosecondArray::from(vec![Some(1)])),
+        Arc::new(TimestampMicrosecondArray::from(vec![Some(1)]).with_timezone("UTC")),
+    ];
+    let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
+    let g = generation("r1");
+    let m = stage(&sink, &g, batch).await;
+    run_commit_task(
+        &sink,
+        CommitPlan {
+            stream: stream(),
+            generation: g,
+            mode: LoadMode::Replace,
+            expected: Expected::Replaces(None),
+            cursor_to: None,
+        },
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let types = live.warehouse().column_types(&target).await.unwrap();
+    let want = [
+        ("b", "BOOL"),
+        ("i", "INT64"),
+        ("f", "FLOAT64"),
+        ("n", "NUMERIC"),
+        ("bn", "BIGNUMERIC"),
+        ("s", "STRING"),
+        ("by", "BYTES"),
+        ("d", "DATE"),
+        ("t", "TIME"),
+        ("ts", "DATETIME"),
+        ("tz", "TIMESTAMP"),
+    ];
+    let got: Vec<(&str, &str)> = types
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    assert_eq!(got, want);
+    live.drop(&target).await;
+}
