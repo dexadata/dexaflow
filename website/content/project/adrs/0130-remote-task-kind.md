@@ -62,9 +62,12 @@ Three constraints shape it:
      an absolute URL is refused: the connection fixes the host, so a DAG
      cannot point the task at another one.
    - `poll_interval_seconds` (default 60, 5 to 86,400) and
-     `max_poll_interval_seconds` (default equal to the interval, at least
-     the interval). The wait after the n-th poll is
-     `min(interval x 2^n, max)`.
+     `max_poll_interval_seconds` (default ten times the interval, at most
+     86,400; at least the interval). The wait after the n-th poll is
+     `min(interval x 2^n, max)`, so by default it backs off from one minute
+     to ten. A cap equal to the interval keeps the wait fixed. With a fixed
+     one minute wait, 1,000 waiting tasks would start 1,000 pods a minute;
+     many waits on one DAG are expected to run on a warm pool (ADR 0089).
    - `timeout_seconds`: how long the job may run, counted from the first
      submit across pokes and retries of the same try; unset means no limit
      beyond the task's own retries. On timeout the poke cancels the job and
@@ -92,11 +95,22 @@ Three constraints shape it:
      fresh random token, submit with that token, write `running` with the
      job id, then reschedule.
    - `submitting` (the previous attempt died between submit and the
-     second write): submit again with the same token. A system that dedupes
-     on a client token (BigQuery's client chosen job id, Databricks'
-     idempotency token, Snowflake's request id) returns the first job; for
-     the others, the connector first looks the job up by the token tag of
-     item 5 and submits only if none exists.
+     second write): submit again with the same token. The `submitting`
+     write is fenced (ADR 0124 item 4) and comes before the submit, so a
+     superseded pod never submits. What the resubmit guarantees depends on
+     the connector's class, which each connector declares (ADR 0129) and
+     its docs name, as the sinks of ADR 0127 do:
+     - **idempotent**: the system dedupes on a client token (BigQuery's
+       client chosen job id, Databricks' idempotency token, Snowflake's
+       request id), so the resubmit returns the first job. Generic HTTP is
+       idempotent only where the server honors an idempotency key header,
+       which carries the token.
+     - **at least once**: the connector looks the job up by the token tag
+       of item 5 and submits only if none is found. The lookup and the
+       submit are not one atomic step, and a system's tag search can lag
+       behind a submit, so a job submitted just before the pod died can be
+       missed and run twice. Generic HTTP without an idempotency key is in
+       this class.
    - `running`: ask the status once. Still running: write the poll count
      and reschedule at the next wait of item 1. Done: write `succeeded`
      with the result and exit 0. Failed: write `failed` with the system's
@@ -117,7 +131,8 @@ Three constraints shape it:
 
 4. **Retries reattach.** A pod lost during a poke (preemption, OOM, a lost
    node) leaves the handle in `running`. The retry reads it and polls the
-   same job: the external work runs once. Retries are the task's own
+   same job: the external work runs once, apart from the window of item 3
+   for an at least once connector. Retries are the task's own
    (`retries`, `retry_delay`); a failed job is a failed try.
 
 5. **A clear finds the earlier job by its tag.** Every submit tags the job
@@ -127,6 +142,10 @@ Three constraints shape it:
    clear the handle is gone, so the first attempt has no handle. Before it
    submits, it asks the connector for the jobs still running with its
    `dexaflow_ti` tag and cancels each one (when `cancel_on_stop` holds).
+   The search covers only running jobs, in the project or account of the
+   task's connection. A search that fails (an error, a timeout, a denied
+   permission) fails the poke, so the task never submits over a blind
+   spot; it is retried as any failed try.
    A connector whose system has no such search declares it in its
    capabilities (ADR 0129); for it, the earlier job runs to its end, and
    the docs of that connector say so. The store is not changed: the wipe
@@ -143,13 +162,20 @@ Three constraints shape it:
    `up_for_reschedule`) reaches no engine. Before 1.0 the job then runs to
    its end unless a clear follows (item 5). After 1.0 a stop of a waiting
    remote task may dispatch one short cancel attempt; that is a scheduler
-   change and gets its own decision.
+   change and gets its own decision. Until then the note recorded on a stop
+   of a waiting remote task says that the external job keeps running, and
+   the docs of the task kind say so too.
 
 7. **Never in the control plane.** Submit, poll and cancel run in the task
    pod, in the engine runtime, with the typed fields of exactly the
    connections the task declares (ADR 0129 item 5). The scheduler only
    honors the reschedule time the attempt reported. No poll is done by the
    control plane, and no process holds the jobs of several tasks.
+   For `http`, the request goes to the connection's host only: a redirect
+   to another host is not followed, a status URL the system returns is
+   followed only when it is on the connection's host, and a header the DAG
+   sets never replaces the connection's authentication header (the
+   connection's headers are applied last).
 
 8. **Footprint and the per tenant poller.** While it waits a remote task
    holds no pod: one task instance row in `up_for_reschedule` and one state
@@ -171,7 +197,9 @@ Three constraints shape it:
    the job id, the final status, a link to the job where the system has
    one, and the system's statistics the connector maps (rows affected,
    bytes processed or billed). Rows and bytes also go to the outcome
-   metrics of #2942.
+   metrics of #2942. The rows a query returns never travel through XCom;
+   a task that needs them writes them where the next task reads them. The
+   status message kept in the handle and in the result is cut to 4 KiB.
 
 10. **Experimental and off.** A remote task is an engine task: the server
     refuses a version with one unless `experimental.engine` is on, and the
@@ -194,15 +222,16 @@ Three constraints shape it:
 
 - An orchestration only task costs seconds of pod time per poke instead of
   a pod for the whole wait, with no new component to run.
-- The external job runs once across retries and lost pods. After a clear
-  it runs once too where the system can find jobs by tag; elsewhere the
-  earlier job may still run when the new one starts, and the connector's
-  docs say so.
+- The external job runs once across retries and lost pods with an
+  idempotent connector. With an at least once connector a pod lost right
+  after a submit can run the job twice. After a clear the earlier job is
+  cancelled where the system can find jobs by tag; elsewhere it may still
+  run when the new one starts. Each connector's docs name its class.
 - A stop while the task waits does not cancel the job before 1.0 unless a
   clear follows. The docs of the task kind say so.
-- Pod churn grows with the number of waiting tasks over the poll interval.
-  The capped backoff and warm workers bound it, and the measurement of item
-  8 decides whether more is needed.
+- Pod churn grows with the number of waiting tasks over the poll wait.
+  The default backoff and warm workers bound it, and the measurement of
+  item 8 decides whether more is needed.
 
 ## Alternatives rejected
 

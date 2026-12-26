@@ -60,7 +60,7 @@ And these settings:
 | Setting | Default | Meaning |
 |---|---|---|
 | `poll_interval` | 60 s | The wait after the first poll, 5 s to one day. |
-| `max_poll_interval` | the interval | The wait doubles after each poll up to this cap. |
+| `max_poll_interval` | ten times the interval, at most a day | The wait doubles after each poll up to this cap. Set it to the interval for a fixed wait. |
 | `timeout` | none | How long the job may run from its first submit; the task then cancels it and fails. |
 | `cancel_on_stop` | `True` | Whether a stop during a poke cancels the job. |
 
@@ -73,7 +73,8 @@ usual.
 - `connection` names a managed connection, and the task declares only that
   one: the engine never receives the credentials of another.
 - An `endpoint` is a path that starts with a single `/`. A full URL is
-  refused, so a DAG cannot send the request to another host.
+  refused, so a DAG cannot send the request to another host; a redirect or
+  a status URL to another host is not followed either.
 - `Authorization`, `Proxy-Authorization` and `Cookie` headers are refused:
   credentials come from the connection, never from the DAG.
 - An `on_failure_callback` cannot run on a remote task, since the engine
@@ -85,9 +86,20 @@ usual.
 
 - **A retry reattaches.** The task keeps the job's handle in its task state
   store, so a retry after a lost pod polls the same job instead of
-  submitting it again.
+  submitting it again. If the pod is lost in the instant between the submit
+  and that write, an idempotent connector (the system dedupes on a client
+  token) still runs the job once; an at least once connector can run it
+  twice. Each connector's page says which it is.
 - **A clear starts over.** Clearing the task wipes the handle. The next run
   first cancels the earlier job when the system can find it by its tag,
-  then submits a new one.
+  then submits a new one. If that search fails, the try fails instead of
+  submitting a second job.
 - **A stop while the task waits does not cancel the job yet.** There is no
-  pod to receive it. Clear the task, or cancel the job in the system.
+  pod to receive it, and the note of the stop says the external job keeps
+  running. Clear the task, or cancel the job in the system.
+- **Many waiting tasks.** Each poke is a short pod. The default backoff
+  keeps a long job at one poke every ten minutes; a DAG with many remote
+  tasks should run them on a warm pool.
+- **Results stay small.** The task returns the job id, its status, a link
+  and the system's statistics as its XCom value, never the rows a query
+  returns.
