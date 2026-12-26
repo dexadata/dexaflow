@@ -458,3 +458,35 @@ async fn a_file_copy_survives_a_new_process_and_starts_empty() {
     again.write(&stream(), None).await.unwrap();
     assert_eq!(again.read(&stream()).await.unwrap(), None);
 }
+
+/// A copy that cannot be read or written never stops a plan: the sink is
+/// the truth, and the next plan tries the copy again.
+#[tokio::test]
+async fn a_broken_copy_never_stops_the_plan() {
+    struct Broken;
+    impl CursorCopy for Broken {
+        async fn read(&self, _: &StreamRef) -> Result<Option<SinkHead>, Error> {
+            Err(Error::store("unreadable"))
+        }
+        async fn write(&self, _: &StreamRef, _: Option<&SinkHead>) -> Result<(), Error> {
+            Err(Error::store("read only"))
+        }
+    }
+    let (_, sink) = fixture();
+    run_once(&sink, &MemoryCopy::default(), &[1], "r1").await;
+    let planned = plan(&sink, &Broken, &[1, 2], "r2").await;
+    assert!(!planned.repaired_copy);
+    assert_eq!(planned.from, Some(Cursor("1".into())));
+    assert_eq!(planned.plan.ids, [2]);
+    // A copy that cannot be read but can be written is repaired.
+    let dir = tempfile::tempdir().unwrap();
+    let file = FileCursorCopy::new(dir.path());
+    std::fs::create_dir_all(dir.path().join("t/d")).unwrap();
+    std::fs::write(dir.path().join("t/d/orders.json"), b"not json").unwrap();
+    let planned = plan(&sink, &file, &[1, 2], "r3").await;
+    assert!(planned.repaired_copy);
+    assert_eq!(
+        file.read(&stream()).await.unwrap(),
+        sink.read_cursor().await.unwrap()
+    );
+}

@@ -1362,18 +1362,24 @@ async fn an_integer_cursor_waits_for_transactions_that_may_hold_lower_values() {
     };
     assert_eq!(got, [11, 12]);
 
-    // A zero lag says no writer stays open: nothing to wait for.
+    // A zero lag waits for nothing, and still refuses to bound over an open
+    // writer.
     let open = db.other().await;
     open.batch_execute("BEGIN; INSERT INTO seq_ev (pad) VALUES ('open')")
         .await
         .unwrap();
     db.exec("INSERT INTO seq_ev (pad) VALUES ('after')").await;
+    let err = source.plan(&inc(Duration::ZERO)).await;
+    assert!(
+        matches!(err, Err(Error::OpenTransactions { count: 1, .. })),
+        "{err:?}"
+    );
+    open.batch_execute("ROLLBACK").await.unwrap();
     let plan = source.plan(&inc(Duration::ZERO)).await.unwrap();
     assert_eq!(
         plan.window.map(|w| w.upper_inclusive),
         Some(CursorValue::Integer(14))
     );
-    open.batch_execute("ROLLBACK").await.unwrap();
     db.drop().await;
 }
 
@@ -1453,5 +1459,55 @@ async fn the_wait_covers_partitions_and_ignores_other_relations() {
     );
     part.batch_execute("ROLLBACK").await.unwrap();
     other.batch_execute("ROLLBACK").await.unwrap();
+    db.drop().await;
+}
+
+/// Writers of a child under legacy inheritance hold values of the parent's
+/// cursor; a view hides its writers, so an integer cursor on one is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_follows_inheritance_and_refuses_views() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE SEQUENCE iev_id;
+         CREATE TABLE iev (id int8 NOT NULL DEFAULT nextval('iev_id'));
+         CREATE TABLE iev_child () INHERITS (iev);
+         INSERT INTO iev SELECT FROM generate_series(1, 5);
+         CREATE VIEW iev_view AS SELECT id FROM iev;",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let inc = |table: &str| {
+        let mut r = full(db.table(table));
+        r.mode = Mode::Incremental {
+            cursor: "id".into(),
+            safety_lag: Duration::from_millis(300),
+            previous_bound: None,
+        };
+        r
+    };
+    let child = db.other().await;
+    child
+        .batch_execute("BEGIN; INSERT INTO iev_child DEFAULT VALUES")
+        .await
+        .unwrap();
+    let err = source.plan(&inc("iev")).await;
+    assert!(
+        matches!(err, Err(Error::OpenTransactions { count: 1, .. })),
+        "{err:?}"
+    );
+    child.batch_execute("ROLLBACK").await.unwrap();
+    assert!(source.plan(&inc("iev")).await.is_ok());
+    let err = source.plan(&inc("iev_view")).await;
+    assert!(matches!(err, Err(Error::InvalidRequest(_))), "{err:?}");
+    // A time cursor on the view is fine: its bound comes from the clock.
+    db.exec("CREATE VIEW iev_tview AS SELECT id, now() AS at FROM iev")
+        .await;
+    let mut req = full(db.table("iev_tview"));
+    req.mode = Mode::Incremental {
+        cursor: "at".into(),
+        safety_lag: Duration::from_secs(1),
+        previous_bound: None,
+    };
+    assert!(source.plan(&req).await.is_ok());
     db.drop().await;
 }
