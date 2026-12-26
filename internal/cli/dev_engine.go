@@ -77,7 +77,7 @@ func engineExecutor(mode string, enabled bool) (resolved, note string, err error
 	case "auto":
 		return "subprocess", "▸ Dexa Engine is on: running tasks via the subprocess executor (the engine runs on this host).", nil
 	case "k8s":
-		return "", "", fmt.Errorf("dexa engine tasks run only on the subprocess executor in the Local edition " +
+		return "", "", fmt.Errorf("stream tasks run Dexa Engine, which runs only on the subprocess executor in the Local edition " +
 			"(no task image carries the engine yet); pass --executor subprocess, " +
 			"or turn the engine off (unset DEXAFLOW_EXPERIMENTAL_ENGINE)")
 	default:
@@ -96,7 +96,7 @@ func resolveEngineBin(explicit string) (string, error) {
 	}
 	path, err := resolveBinaryNamed(explicit, engineBinaryName)
 	if err != nil {
-		return "", fmt.Errorf("dexa engine is on but %s was not found beside this binary, in ~/.dexaflow/bin, "+
+		return "", fmt.Errorf("the engine is on (DEXAFLOW_EXPERIMENTAL_ENGINE) but %s was not found beside this binary, in ~/.dexaflow/bin, "+
 			"on PATH, or in ./bin; build it with `cargo build --release --manifest-path engine/Cargo.toml` "+
 			"and pass --engine-bin, or set DEXAFLOW_ENGINE_BINARY", engineBinaryName)
 	}
