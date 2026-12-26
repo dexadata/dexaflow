@@ -24,6 +24,9 @@ type fakeDagRepo struct {
 	gotPaused   *bool
 	gotFilter   domain.DagFilter
 	cleared     []string
+	resets      []*bool
+	// keepsSchedule is the dag_clear_keeps_schedule the fake clears under.
+	keepsSchedule bool
 }
 
 func (f *fakeDagRepo) ListDags(context.Context, string, int, int) ([]domain.DAG, int, error) {
@@ -156,14 +159,18 @@ func (f *fakeDagRepo) DeleteDag(_ context.Context, _, dagID string) error {
 	return ErrNotFound
 }
 
-func (f *fakeDagRepo) ClearDagHistory(_ context.Context, _, dagID string) error {
+func (f *fakeDagRepo) ClearDagHistory(_ context.Context, _, dagID string, resetSchedule *bool) (bool, error) {
 	for _, d := range f.dags {
 		if d.DagID == dagID {
 			f.cleared = append(f.cleared, dagID) // keeps the DAG, records the clear
-			return nil
+			f.resets = append(f.resets, resetSchedule)
+			if resetSchedule != nil {
+				return !*resetSchedule, nil
+			}
+			return f.keepsSchedule, nil
 		}
 	}
-	return ErrNotFound
+	return false, ErrNotFound
 }
 
 type fakeRunRepo struct {

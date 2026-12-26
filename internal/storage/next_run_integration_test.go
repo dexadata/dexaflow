@@ -88,7 +88,7 @@ func TestNextRunIsClearedByAChangeDuringATick(t *testing.T) {
 			}
 		}},
 		{name: "cleared history", change: func(ctx context.Context, t *testing.T, repo *storage.Repository, tenant string) {
-			if err := repo.ClearDagHistory(ctx, tenant, "etl"); err != nil {
+			if _, err := repo.ClearDagHistory(ctx, tenant, "etl", nil); err != nil {
 				t.Fatal(err)
 			}
 		}},

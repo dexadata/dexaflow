@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -85,5 +86,60 @@ func TestDagsDeleteFlagTokenBeatsConfig(t *testing.T) {
 	}
 	if gotAuth != "Bearer flag-token" {
 		t.Errorf("auth = %q, want the explicit flag to win (Bearer flag-token)", gotAuth)
+	}
+}
+
+// A schedule flag against a server that does not answer Dexaflow-Schedule
+// (one before 0.6.4, which ignores reset_schedule) warns that the flag may
+// not have applied; a server that answers it gets no warning (#2872).
+func TestDagsDeleteWarnsWhenTheServerIgnoresTheScheduleFlag(t *testing.T) {
+	isolatedHome(t)
+	for header, warned := range map[string]bool{"": true, "kept": false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if header != "" {
+				w.Header().Set("Dexaflow-Schedule", header)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		_, errOut, err := run(t, "dags", "delete", "etl", "--server", srv.URL, "--token", "t", "--keep-schedule")
+		srv.Close()
+		if err != nil {
+			t.Fatalf("header %q: %v", header, err)
+		}
+		if got := strings.Contains(errOut, "may not have kept"); got != warned {
+			t.Errorf("header %q: warned=%v, want %v: %q", header, got, warned, errOut)
+		}
+	}
+}
+
+// TestDagsDeleteScheduleFlags: --keep-schedule and --reset-schedule pass
+// reset_schedule on a history clear (#2872); together, or with --deregister,
+// they are refused before any request.
+func TestDagsDeleteScheduleFlags(t *testing.T) {
+	isolatedHome(t)
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	for flag, want := range map[string]string{"--keep-schedule": "reset_schedule=false", "--reset-schedule": "reset_schedule=true"} {
+		queries = nil
+		if _, errOut, err := run(t, "dags", "delete", "etl", "--server", srv.URL, "--token", "t", flag); err != nil {
+			t.Fatalf("%s: %v (%s)", flag, err, errOut)
+		}
+		if len(queries) != 1 || queries[0] != want {
+			t.Errorf("%s sent %v, want %q", flag, queries, want)
+		}
+	}
+	queries = nil
+	for _, extra := range [][]string{{"--keep-schedule", "--reset-schedule"}, {"--deregister", "--keep-schedule"}} {
+		args := append([]string{"dags", "delete", "etl", "--server", srv.URL, "--token", "t"}, extra...)
+		if _, _, err := run(t, args...); err == nil {
+			t.Errorf("%v: want an error", extra)
+		}
+	}
+	if len(queries) != 0 {
+		t.Errorf("a refused command reached the server: %v", queries)
 	}
 }

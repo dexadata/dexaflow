@@ -48,10 +48,21 @@ func recordResourceAudit(c *gin.Context, w ResourceAuditWriter, action, resource
 // recordDagAudit writes a best-effort entry on the DAG of the request, with
 // runID when the action is on one run.
 func recordDagAudit(c *gin.Context, w AuditWriter, action, runID string) {
+	recordDagRunAudit(c, w, action, runID, nil)
+}
+
+// recordDagAuditWith is recordDagAudit for a DAG level action with metadata.
+func recordDagAuditWith(c *gin.Context, w AuditWriter, action string, metadata map[string]string) {
+	recordDagRunAudit(c, w, action, "", metadata)
+}
+
+// recordDagRunAudit records action on the request's DAG (and runID, when
+// set) with metadata, best effort.
+func recordDagRunAudit(c *gin.Context, w AuditWriter, action, runID string, metadata map[string]string) {
 	if w == nil {
 		return
 	}
-	if err := w.RecordRunActionAudit(c.Request.Context(), tenantOf(c), actingUserID(c), action, c.Param("dag_id"), runID, nil); err != nil {
+	if err := w.RecordRunActionAudit(c.Request.Context(), tenantOf(c), actingUserID(c), action, c.Param("dag_id"), runID, metadata); err != nil {
 		slog.Warn("recording dag audit", "action", action, "dag", logSafe(c.Param("dag_id")), "error", logSafe(err.Error()))
 	}
 }

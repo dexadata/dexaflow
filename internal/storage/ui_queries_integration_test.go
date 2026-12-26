@@ -941,7 +941,7 @@ func TestClearDagHistoryIntegration(t *testing.T) {
 		t.Fatalf("create run: %v", err)
 	}
 
-	if err := repo.ClearDagHistory(ctx, "default", dagID); err != nil {
+	if _, err := repo.ClearDagHistory(ctx, "default", dagID, nil); err != nil {
 		t.Fatalf("ClearDagHistory: %v", err)
 	}
 	// The DAG still exists.
@@ -957,7 +957,7 @@ func TestClearDagHistoryIntegration(t *testing.T) {
 		t.Errorf("clear should wipe runs, got %d", len(runs))
 	}
 	// Clearing a missing DAG is ErrNotFound.
-	if err := repo.ClearDagHistory(ctx, "default", "no-such-"+dagID); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := repo.ClearDagHistory(ctx, "default", "no-such-"+dagID, nil); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("clear missing dag = %v, want ErrNotFound", err)
 	}
 }
