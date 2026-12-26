@@ -142,7 +142,8 @@ def test_stream_imports_and_wires_at_runtime():
     task (ADR 0126)."""
     from dexaflow import stream
 
-    def extract(): ...
+    def extract():
+        return None
 
     with DAG("lake", schedule="@daily") as dag:
         pull = PythonOperator(task_id="extract", python_callable=extract)
