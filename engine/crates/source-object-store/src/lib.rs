@@ -36,8 +36,8 @@ pub use error::{Error, Result};
 pub use object_store;
 pub use plan::{FileKind, Part, Split};
 pub use source::{
-    Format, LAST_MODIFIED, ObjectStoreSession, ObjectStoreSource, Plan, PlanRequest, Relation,
-    SplitReader,
+    Format, LAST_MODIFIED, MAX_READ_IN_LAG, ObjectStoreSession, ObjectStoreSource, Plan,
+    PlanRequest, Relation, SplitReader,
 };
-pub use store::{PlannedObject, Store};
+pub use store::{PlannedObject, ReadObject, Store};
 pub use types::{CsvType, PlannedColumn};

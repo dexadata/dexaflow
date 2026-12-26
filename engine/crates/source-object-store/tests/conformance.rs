@@ -551,6 +551,39 @@ async fn incremental_windows_follow_last_modified_with_the_lag() {
             w.lower_exclusive,
             Some(CursorValue::TimestampTz(t1 - lag_us))
         );
+        // With the versions the first plan read inside the lag, the reread
+        // skips them: the file at the bound is not read twice.
+        let first = at(t1 + lag_us + 10).plan(&request(None)).await.unwrap();
+        let first_read: Vec<&str> = first.read_in_lag.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(first_read, vec!["n/1.csv"]);
+        let skip = PlanRequest {
+            previous_read: first.read_in_lag.clone(),
+            ..request(Some(bound))
+        };
+        let plan = at(t2 + lag_us).plan(&skip).await.unwrap();
+        let paths: Vec<&str> = plan.objects.iter().map(|o| o.path.as_str()).collect();
+        assert_eq!(paths, vec!["n/2.csv"], "{:?}", f.backend);
+        // Both stay in the lag below the new bound, the skipped one too.
+        let kept: Vec<&str> = plan.read_in_lag.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(kept, vec!["n/1.csv", "n/2.csv"]);
+        // Another version of the same path is read.
+        let mut other = first.read_in_lag.clone();
+        other[0].version.push('x');
+        let plan = at(t2 + lag_us)
+            .plan(&PlanRequest {
+                previous_read: other,
+                ..request(Some(bound))
+            })
+            .await
+            .unwrap();
+        assert_eq!(plan.objects.len(), 2);
+        // A full refresh keeps none.
+        let full = f
+            .source()
+            .plan(&PlanRequest::full("n", csv(&[])))
+            .await
+            .unwrap();
+        assert_eq!(full.read_in_lag, vec![]);
         // Only what lies inside the lag before the bound is read again
         // (ADR 0128 item 3): the file at the bound, not the older one.
         let mut r = request(Some(CursorValue::TimestampTz(t2)));

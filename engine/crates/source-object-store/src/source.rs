@@ -5,7 +5,14 @@
 //! exactly those versions (the immutable input view of ADR 0128 item 1):
 //! a file written later waits for the next plan, and a file rewritten or
 //! deleted after the plan fails the read instead of changing it.
+//!
+//! An incremental stream reads again the safety lag below its committed
+//! bound (ADR 0128 item 3), since a store may list a file late. The plan
+//! names the versions it saw in that lag ([`Plan::read_in_lag`]); passed
+//! back with the next request, they are skipped, so a file is read twice
+//! only when it was rewritten, which gives it a new version.
 
+use std::collections::HashSet;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -34,12 +41,15 @@ use crate::error::{Error, Result};
 use crate::plan::{
     FileKind, Part, Split, check_kind, hidden, in_window, pack, row_group_ranges, rows_per_batch,
 };
-use crate::store::{PlannedObject, Store, VersionedReader};
+use crate::store::{PlannedObject, ReadObject, Store, VersionedReader};
 use crate::types::{PlannedColumn, arrow_schema};
 
 /// The cursor of an incremental file stream: the object's last modified
 /// time, which the store sets.
 pub const LAST_MODIFIED: &str = "_last_modified";
+
+/// Versions a plan keeps to skip on the next plan's reread of the lag.
+pub const MAX_READ_IN_LAG: usize = 10_000;
 
 /// Files read at once while planning.
 const PLAN_CONCURRENCY: usize = 16;
@@ -100,6 +110,10 @@ pub struct PlanRequest {
     pub on_schema_change: OnSchemaChange,
     /// The previous plan's columns, if any.
     pub previous_columns: Option<Vec<PlannedColumn>>,
+    /// The committed plan's [`Plan::read_in_lag`]: the versions read inside
+    /// the safety lag, which the next window lists again and skips.
+    #[serde(default)]
+    pub previous_read: Vec<ReadObject>,
 }
 
 impl PlanRequest {
@@ -112,6 +126,7 @@ impl PlanRequest {
             mode: Mode::FullRefresh,
             on_schema_change: OnSchemaChange::Fail,
             previous_columns: None,
+            previous_read: Vec::new(),
         }
     }
 }
@@ -132,6 +147,12 @@ pub struct Plan {
     pub view: ViewKind,
     /// The window of an incremental stream; its top is the bound to commit.
     pub window: Option<Window>,
+    /// The listed versions inside the safety lag below the window's top,
+    /// read now or before: the next plan lists them again, so the stream
+    /// commits them with the bound and passes them back as
+    /// [`PlanRequest::previous_read`]. At most [`MAX_READ_IN_LAG`], the
+    /// newest kept: an older one past that is read again, as without them.
+    pub read_in_lag: Vec<ReadObject>,
     /// The files read, with the versions the reads are pinned to.
     pub objects: Vec<PlannedObject>,
     /// The splits.
@@ -186,6 +207,37 @@ impl Plan {
     pub fn arrow_schema(&self) -> SchemaRef {
         arrow_schema(&self.columns)
     }
+}
+
+/// The listed versions the next plan reads again: those in the safety lag
+/// below the window's top, newest first when more than [`MAX_READ_IN_LAG`],
+/// then in path order.
+fn read_in_lag(
+    listed: &[object_store::ObjectMeta],
+    window: &Window,
+    request: &PlanRequest,
+) -> Vec<ReadObject> {
+    let Mode::Incremental { safety_lag, .. } = &request.mode else {
+        return Vec::new();
+    };
+    let lower = lower_bound(Some(window.upper_inclusive), *safety_lag);
+    let mut kept: Vec<&object_store::ObjectMeta> = listed
+        .iter()
+        .filter(|m| {
+            in_window(
+                m.last_modified.timestamp_micros(),
+                lower,
+                window.upper_inclusive,
+            )
+        })
+        .collect();
+    if kept.len() > MAX_READ_IN_LAG {
+        kept.sort_by_key(|m| std::cmp::Reverse(m.last_modified));
+        kept.truncate(MAX_READ_IN_LAG);
+    }
+    let mut read: Vec<ReadObject> = kept.into_iter().filter_map(ReadObject::of_meta).collect();
+    read.sort();
+    read
 }
 
 /// The object storage source.
@@ -443,6 +495,10 @@ impl ObjectStoreSource {
             check_kind(m.location.as_ref(), kind)?;
         }
         let window = self.window(request, &listed)?;
+        let previous: HashSet<&ReadObject> = request.previous_read.iter().collect();
+        let read_before = |m: &object_store::ObjectMeta| {
+            !previous.is_empty() && ReadObject::of_meta(m).is_some_and(|r| previous.contains(&r))
+        };
         let chosen: Vec<PlannedObject> = listed
             .iter()
             .filter(|m| {
@@ -451,7 +507,7 @@ impl ObjectStoreSource {
                         m.last_modified.timestamp_micros(),
                         w.lower_exclusive,
                         w.upper_inclusive,
-                    )
+                    ) && !read_before(m)
                 })
             })
             .map(PlannedObject::from_meta)
@@ -469,6 +525,9 @@ impl ObjectStoreSource {
                 })?,
             None => current,
         };
+        let read_in_lag = window
+            .as_ref()
+            .map_or_else(Vec::new, |w| read_in_lag(&listed, w, request));
         let splits = pack(parts, self.limits.target_split_bytes);
         let bytes: u64 = splits.iter().map(Split::bytes).sum();
         let view = ViewKind::Immutable;
@@ -481,6 +540,7 @@ impl ObjectStoreSource {
             file_columns,
             view,
             window,
+            read_in_lag,
             objects: chosen,
             max_data_tasks: splits.len().max(1),
             connections: task_connections(view, self.limits.max_connections, splits.len()),
@@ -997,5 +1057,84 @@ impl Reading {
                 None => self.current = None,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use object_store::ObjectMeta;
+    use object_store::path::Path;
+
+    use super::*;
+
+    fn meta(path: &str, micros: i64, e_tag: Option<&str>, version: Option<&str>) -> ObjectMeta {
+        ObjectMeta {
+            location: Path::from(path),
+            last_modified: chrono::DateTime::from_timestamp_micros(micros).unwrap(),
+            size: 1,
+            e_tag: e_tag.map(Into::into),
+            version: version.map(Into::into),
+        }
+    }
+
+    fn incremental(lag_micros: u64) -> PlanRequest {
+        PlanRequest {
+            mode: Mode::Incremental {
+                cursor: LAST_MODIFIED.into(),
+                safety_lag: Duration::from_micros(lag_micros),
+                previous_bound: None,
+            },
+            ..PlanRequest::full("d", Format::Parquet)
+        }
+    }
+
+    fn window(upper: i64) -> Window {
+        Window {
+            column: LAST_MODIFIED.into(),
+            lower_exclusive: None,
+            upper_inclusive: CursorValue::TimestampTz(upper),
+        }
+    }
+
+    #[test]
+    fn the_lag_below_the_top_is_kept_with_versions_over_tags() {
+        let listed = [
+            meta("d/old", 89, Some("e0"), None),
+            meta("d/edge", 90, Some("e1"), None),
+            meta("d/b", 91, Some("e2"), Some("v2")),
+            meta("d/a", 100, Some("e3"), None),
+            meta("d/late", 101, Some("e4"), None),
+            meta("d/none", 95, None, None),
+        ];
+        let read = read_in_lag(&listed, &window(100), &incremental(10));
+        assert_eq!(
+            read,
+            vec![
+                ReadObject {
+                    path: "d/a".into(),
+                    version: "e3".into()
+                },
+                ReadObject {
+                    path: "d/b".into(),
+                    version: "v2".into()
+                },
+            ]
+        );
+        let full = PlanRequest::full("d", Format::Parquet);
+        assert_eq!(read_in_lag(&listed, &window(100), &full), vec![]);
+    }
+
+    #[test]
+    fn past_the_cap_the_newest_are_kept() {
+        let n = i64::try_from(MAX_READ_IN_LAG).unwrap() + 2;
+        let listed: Vec<ObjectMeta> = (0..n)
+            .map(|i| meta(&format!("d/{i:06}"), 1_000 + i, Some("e"), None))
+            .collect();
+        let read = read_in_lag(&listed, &window(1_000 + n), &incremental(1_000_000));
+        assert_eq!(read.len(), MAX_READ_IN_LAG);
+        assert_eq!(read[0].path, "d/000002");
+        assert_eq!(read.last().unwrap().path, format!("d/{:06}", n - 1));
     }
 }

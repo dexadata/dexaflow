@@ -43,6 +43,28 @@ pub struct PlannedObject {
     pub last_modified: i64,
 }
 
+/// An object an earlier plan read, named by the version it read: its
+/// version id, or its entity tag on a store without versions.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ReadObject {
+    /// Path in the store.
+    pub path: String,
+    /// The version id, else the entity tag.
+    pub version: String,
+}
+
+impl ReadObject {
+    /// The object a listing gives, if the store names its version.
+    #[must_use]
+    pub fn of_meta(meta: &ObjectMeta) -> Option<Self> {
+        let version = meta.version.as_ref().or(meta.e_tag.as_ref())?;
+        Some(Self {
+            path: meta.location.to_string(),
+            version: version.clone(),
+        })
+    }
+}
+
 impl PlannedObject {
     /// The planned form of a listed object.
     ///
