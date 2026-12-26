@@ -67,6 +67,11 @@ func BuildCommand(operator, entrypoint, operatorClass string) ([]string, error) 
 			return nil, errors.New("airflow_operator task requires an operator class")
 		}
 		return []string{pythonInterpreter(), "-u", "-m", "leoflow_runtime", "--operator", operatorClass}, nil
+	case streamOperator:
+		// A stream task runs on the engine runtime (ADR 0126 item 3). The
+		// engine reads its task and connections from the files streamEnv
+		// writes; the argv carries no path and no value.
+		return []string{engineBinary(), "stream"}, nil
 	default:
 		return nil, fmt.Errorf("unsupported operator %q", operator)
 	}

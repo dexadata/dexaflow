@@ -105,6 +105,9 @@ func (r *Runner) buildEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string
 		// decodes this and instantiates the captured provider operator with it.
 		env = append(env, "LEOFLOW_OPERATOR_ARGS="+opArgs)
 	}
+	if spec.GetOperator() == streamOperator {
+		return r.engineEnv(ctx, spec, env)
+	}
 	secretEnv, err := r.secretsEnv(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -120,6 +123,41 @@ func (r *Runner) buildEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string
 		return nil, err
 	}
 	return append(env, brEnv...), nil
+}
+
+// engineEnv finishes the environment of a stream task, which the engine
+// runtime runs (ADR 0126 item 3): the connections it names go in a private
+// file as typed fields instead of AIRFLOW_CONN_* values, and no variable is
+// exported. The directory of the contract files is removed once the engine
+// exits (removeStreamFiles).
+func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []string) ([]string, error) {
+	_, conns, err := r.resolveSecrets(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	pathEnv, err := r.outputPathEnv()
+	if err != nil {
+		return nil, err
+	}
+	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, r.TmpDir, r.ReturnPath)
+	r.streamDir = dir
+	if err != nil {
+		r.removeStreamFiles()
+		return nil, err
+	}
+	return env, nil
+}
+
+// removeStreamFiles removes a stream task's contract files, the connections
+// file with its credentials first among them.
+func (r *Runner) removeStreamFiles() {
+	if r.streamDir == "" {
+		return
+	}
+	if err := os.RemoveAll(r.streamDir); err != nil {
+		slog.Warn("removing the stream task files", "error", err)
+	}
+	r.streamDir = ""
 }
 
 // outputPathEnv renders the env vars that point the runtime at the agent-owned
@@ -505,8 +543,25 @@ func dagRunEnv(spec *agentv1.TaskSpec) []string {
 // non-live task instance resolves nothing, from the vault or externally. Other
 // vault errors stay best-effort (a task using no secrets still runs).
 func (r *Runner) secretsEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string, error) {
-	vars := map[string]string{}
-	conns := map[string]string{}
+	vars, conns, err := r.resolveSecrets(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(vars)+len(conns))
+	for k, v := range vars {
+		out = append(out, "AIRFLOW_VAR_"+strings.ToUpper(k)+"="+v)
+	}
+	for id, uri := range conns {
+		out = append(out, "AIRFLOW_CONN_"+strings.ToUpper(id)+"="+uri)
+	}
+	return out, nil
+}
+
+// resolveSecrets returns the task's variables and connection URIs by name,
+// resolved as secretsEnv describes.
+func (r *Runner) resolveSecrets(ctx context.Context, spec *agentv1.TaskSpec) (vars, conns map[string]string, err error) {
+	vars = map[string]string{}
+	conns = map[string]string{}
 	// vaultDenied records a liveness-enforce PermissionDenied on either vault RPC;
 	// it gates the external branch (B2) so a non-live TI resolves nothing.
 	vaultDenied := false
@@ -550,7 +605,7 @@ func (r *Runner) secretsEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]stri
 			// Mark the failure by KIND so classifyEnvFailure can recognize it without
 			// reading the provider's error text, which must never reach the durable
 			// outcome record (#930).
-			return nil, fmt.Errorf("%w: %w", errSecretResolution, err)
+			return nil, nil, fmt.Errorf("%w: %w", errSecretResolution, err)
 		}
 		for ref, val := range resolved {
 			if ref.Kind == secretsource.KindConnection {
@@ -565,15 +620,7 @@ func (r *Runner) secretsEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]stri
 		// and vars are final here (vault populated above, external override applied).
 		r.warnUnresolvedDeclared(spec, vars, conns)
 	}
-
-	out := make([]string, 0, len(vars)+len(conns))
-	for k, v := range vars {
-		out = append(out, "AIRFLOW_VAR_"+strings.ToUpper(k)+"="+v)
-	}
-	for id, uri := range conns {
-		out = append(out, "AIRFLOW_CONN_"+strings.ToUpper(id)+"="+uri)
-	}
-	return out, nil
+	return vars, conns, nil
 }
 
 // warnUnresolvedDeclared logs the declared names the operator's backend covers but
