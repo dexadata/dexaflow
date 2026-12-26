@@ -2410,6 +2410,21 @@ environment:
       Interpreter the agent runs Python tasks with. The Lite subprocess
       executor sets it to the DAG's virtual environment; task images leave it
       unset. Not passed on to the task.
+  - name: ENGINE_BASH
+    group: task
+    description: >-
+      Experimental, off by default. Read by the agent: a true value runs each
+      `bash` task through the Dexa Engine binary, which renders the common
+      template syntax natively and falls back to the Python runtime for the
+      rest (#2943). Without the binary the task runs as before and the agent
+      logs why. Only `DEXAFLOW_ENGINE_BASH` is read.
+  - name: ENGINE_BINARY
+    group: task
+    default: dexaflow-engine
+    description: >-
+      Experimental. The Dexa Engine program the agent starts when
+      `DEXAFLOW_ENGINE_BASH` is on: a path, or a name looked up on `PATH`.
+      Only `DEXAFLOW_ENGINE_BINARY` is read.
   - name: TASK_STATE_SOCKET
     group: task
     description: >-

@@ -258,6 +258,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	argv = engineCommand(r.Env, spec, argv)
 	env, err := r.buildEnv(ctx, spec)
 	if err != nil {
 		// A buildEnv failure, notably a hard external-secret resolver error (ADR
