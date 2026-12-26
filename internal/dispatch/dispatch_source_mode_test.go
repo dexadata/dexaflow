@@ -176,3 +176,72 @@ func TestDispatchIgnoresSourceSizeOutsideSourceMode(t *testing.T) {
 		})
 	}
 }
+
+// ADR 0125: a version with a source package dispatches on a dedicated pod
+// that carries it, never on a warm worker, even with the mode's warm pools
+// on and a free worker.
+func TestDispatchSourcePackageTakesADedicatedPod(t *testing.T) {
+	pkg := &domain.SourcePackage{Format: domain.SourcePackageFormat, Entry: "dag.py", SHA256: "abc", Data: "H4sI"}
+	res := &fakeResolver{resolved: Resolved{TaskInstanceID: "ti-1", Image: runtimeImage, Source: "print(1)\n", SourcePackage: pkg}}
+	exec := &fakeExecutor{}
+	placer := &fakePlacer{ok: true}
+	d := newDispatcher(res, &fakeIssuer{token: "t"}, exec)
+	d.SetWarmPlacer(placer)
+	d.SetSourceModeImage(runtimeImage)
+	d.SetSourceModeWarm(true)
+	d.SetSourcePackages(true)
+
+	if _, err := d.Dispatch(context.Background(), "run-1", "etl", "ver-1", pythonTask()); err != nil {
+		t.Fatalf("Dispatch: %v", err)
+	}
+	if placer.calls != 0 {
+		t.Errorf("warm placer offered %d times, want none for a package version", placer.calls)
+	}
+	if !exec.req.SourceMode || exec.req.SourcePackage != pkg {
+		t.Errorf("req SourceMode %v, SourcePackage %+v; want the package on a source-mode pod", exec.req.SourceMode, exec.req.SourcePackage)
+	}
+}
+
+// A package version is refused while packages are off (turned off since it
+// was registered, say), and when its package no longer fits the annotation
+// cap; outside source mode the package is not shipped at all.
+func TestDispatchSourcePackageRefusals(t *testing.T) {
+	small := &domain.SourcePackage{Format: domain.SourcePackageFormat, Entry: "dag.py", SHA256: "abc", Data: "H4sI"}
+	big := &domain.SourcePackage{Format: domain.SourcePackageFormat, Entry: "dag.py", SHA256: "abc", Data: strings.Repeat("A", domain.MaxSourceModeBytes+1)}
+	cases := map[string]struct {
+		pkg      *domain.SourcePackage
+		packages bool
+		want     string
+	}{
+		"packages off": {small, false, "execution.source_mode.packages is off"},
+		"over the cap": {big, true, "over the"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			res := &fakeResolver{resolved: Resolved{TaskInstanceID: "ti-1", Image: runtimeImage, Source: "print(1)\n", SourcePackage: c.pkg}}
+			exec := &fakeExecutor{}
+			d := newDispatcher(res, &fakeIssuer{token: "t"}, exec)
+			d.SetSourceModeImage(runtimeImage)
+			d.SetSourcePackages(c.packages)
+			disp, err := d.Dispatch(context.Background(), "run-1", "etl", "ver-1", pythonTask())
+			if err == nil || disp != executor.Refused || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Dispatch = %v, %v; want Refused with %q", disp, err, c.want)
+			}
+			if exec.req.TaskID != "" {
+				t.Errorf("executor was called for a refused attempt")
+			}
+		})
+	}
+	t.Run("outside source mode", func(t *testing.T) {
+		res := &fakeResolver{resolved: Resolved{TaskInstanceID: "ti-1", Image: "etl@sha256:own", Source: "print(1)\n", SourcePackage: small}}
+		exec := &fakeExecutor{}
+		d := newDispatcher(res, &fakeIssuer{token: "t"}, exec)
+		d.SetSourceModeImage(runtimeImage)
+		if _, err := d.Dispatch(context.Background(), "run-1", "etl", "ver-1", pythonTask()); err != nil {
+			t.Fatalf("Dispatch: %v", err)
+		}
+		if exec.req.SourcePackage != nil {
+			t.Errorf("package shipped outside source mode")
+		}
+	})
+}

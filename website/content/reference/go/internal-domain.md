@@ -185,6 +185,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(g SecretUseGate\) Check\(current \*DAGSpec, target DAGSpec\) error](<#SecretUseGate.Check>)
   - [func \(g SecretUseGate\) Open\(\) bool](<#SecretUseGate.Open>)
   - [func \(g SecretUseGate\) Stamp\(current \*DAGSpec, next \*DAGSpec\) error](<#SecretUseGate.Stamp>)
+- [type SourcePackage](<#SourcePackage>)
 - [type StagingConfig](<#StagingConfig>)
 - [type StagingVolumeState](<#StagingVolumeState>)
 - [type SuspensionMode](<#SuspensionMode>)
@@ -368,6 +369,10 @@ const (
     // execution.source_mode.warm_pools, which delivers it with each
     // assignment instead (ADR 0095), is off.
     DedicatedSourceMode = "source mode"
+    // DedicatedSourcePackage: a source package is extracted by the agent of a
+    // dedicated pod as it starts, and warm workers do not receive packages
+    // (ADR 0125).
+    DedicatedSourcePackage = "source package"
 )
 ```
 
@@ -465,6 +470,12 @@ const MaxSuspensionReasonLength = 500
 
 ```go
 const ReservedMetadataPrefix = "leoflow.io/"
+```
+
+<a name="SourcePackageFormat"></a>SourcePackageFormat is the only SourcePackage.Format a server accepts: a gzip compressed tar of regular files \(ADR 0125\).
+
+```go
+const SourcePackageFormat = "tar+gzip/v1"
 ```
 
 <a name="TaskStateMaxKeys"></a>TaskStateMaxKeys is how many live keys one task instance may hold.
@@ -649,7 +660,7 @@ CheckImageReference refuses a value going into FROM, which has no quoting at all
 FROM's operand also goes through the same shell lexer as COPY's \(BuildKit's dispatchFrom calls shlex.ProcessWordWithMatches\), so the lexer's characters are refused here too \(\#1271\). Measured against Docker 29.8.2's builder: \`FROM busybox:1.36$SUFFIX\` with no ARG declared pulls busybox:1.36 behind an UndefinedArgInFrom warning, \`busybox:1.3'6'\` and \`busybox:1.3\\6\` pull busybox:1.36 with no warning at all, and a stray \`"\` fails the parse. No image reference can contain any of them, so refusing them costs nothing either, and a build that pulls a different image than base\_image names is the worst place for a silent rewrite: that image runs every task.
 
 <a name="CheckRegistryPrefix"></a>
-## func [CheckRegistryPrefix](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L186>)
+## func [CheckRegistryPrefix](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L192>)
 
 ```go
 func CheckRegistryPrefix(field, v string) error
@@ -748,7 +759,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L421>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L444>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -1140,7 +1151,7 @@ type BuildSecret struct {
 ```
 
 <a name="CIOIDCDefaults"></a>
-## type [CIOIDCDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L54-L57>)
+## type [CIOIDCDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L60-L63>)
 
 CIOIDCDefaults are the CI OIDC issuers a deployDefaults answer lists \(ADR 0092\).
 
@@ -1152,7 +1163,7 @@ type CIOIDCDefaults struct {
 ```
 
 <a name="CIOIDCIssuer"></a>
-## type [CIOIDCIssuer](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L62-L71>)
+## type [CIOIDCIssuer](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L68-L77>)
 
 CIOIDCIssuer is one CI OIDC issuer as \`dexaflow ci init\` needs it: which provider it is and the audience a pipeline asks its token for. It carries no rule and no tenant.
 
@@ -1410,7 +1421,7 @@ type DAG struct {
 ```
 
 <a name="DAGSpec"></a>
-## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L181>)
+## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L187>)
 
 DAGSpec is the canonical serialized representation of a DAG consumed by the control plane. It mirrors docs/api/dag\-schema.json.
 
@@ -1507,6 +1518,12 @@ type DAGSpec struct {
     // Code tab can show the Python a human wrote (not the compiled spec). It is
     // part of the artifact: changing it produces a new version.
     Source string `json:"source,omitempty"`
+    // SourcePackage carries, in source mode, the DAG source with the local
+    // modules and data files beside it, so a project of several files runs on
+    // the runtime image with no build (ADR 0125). Source stays the DAG
+    // source's own text, which the Code view shows. Nil for a single file
+    // source and for every version that builds an image.
+    SourcePackage *SourcePackage `json:"source_package,omitempty"`
 }
 ```
 
@@ -1603,7 +1620,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L443>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L466>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1983,7 +2000,7 @@ type DbtManifestInfo struct {
 ```
 
 <a name="DefaultArgs"></a>
-## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L206-L210>)
+## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L229-L233>)
 
 DefaultArgs holds retry and timeout defaults applied to every task in a DAG.
 
@@ -2066,7 +2083,7 @@ AsResources expands the simplified default cpu/memory into a full Resources with
 Guaranteed QoS is reached only when BOTH cpu and memory are set \(and thus equal across requests and limits\). A partial default — only cpu, or only memory — leaves the other dimension unset, so Kubernetes classifies the pod as Burstable, not Guaranteed.
 
 <a name="DeployDefaults"></a>
-## type [DeployDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L16-L50>)
+## type [DeployDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L16-L56>)
 
 DeployDefaults are the build and push settings a cluster advertises to \`dexaflow deploy\` \(\#1704\): what a project, its workspace and its target leave unset is taken from here, so a platform team states its registry once instead of in every repository. The task service account and the warm pools \(\#1890\) are only reported by a deploy. The operator sets them in the server's deploy.defaults; GET /api/v2/deployDefaults serves them. None is a secret: registry credentials never go here.
 
@@ -2085,6 +2102,12 @@ type DeployDefaults struct {
     // when deploy.defaults.source_mode is on; it is never set by hand, so
     // it cannot drift from the image the server runs.
     SourceModeImage string `json:"source_mode_image" mapstructure:"-"`
+    // SourceModePackages says the server runs source packages (ADR 0125):
+    // a source-mode deploy may send the DAG source with the local modules
+    // and data files beside it. The server fills it from
+    // execution.source_mode.packages; false, or absent from an older
+    // server, means a source-mode deploy carries dag.py alone.
+    SourceModePackages bool `json:"source_mode_packages" mapstructure:"-"`
     // RemoteBuilder replaces build.remote_builder for projects, targets and
     // workspaces that set none (ADR 0083, #1890); nil advertises none. The
     // server fills it from deploy.defaults.remote_builder.
@@ -2109,7 +2132,7 @@ type DeployDefaults struct {
 ```
 
 <a name="DeployDefaults.IsEmpty"></a>
-### func \(DeployDefaults\) [IsEmpty](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L102>)
+### func \(DeployDefaults\) [IsEmpty](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L108>)
 
 ```go
 func (d DeployDefaults) IsEmpty() bool
@@ -2118,7 +2141,7 @@ func (d DeployDefaults) IsEmpty() bool
 IsEmpty reports whether d sets no deploy setting \(CIOIDC is not one\).
 
 <a name="DeployDefaults.Validate"></a>
-### func \(DeployDefaults\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L110>)
+### func \(DeployDefaults\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L116>)
 
 ```go
 func (d DeployDefaults) Validate(prefix string) error
@@ -2188,7 +2211,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L373-L410>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L396-L433>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2680,7 +2703,7 @@ type PageCursor struct {
 ```
 
 <a name="ParamSpec"></a>
-## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L188-L194>)
+## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L211-L217>)
 
 ParamSpec is one author\-declared DAG\-run parameter: a default value and the JSON Schema its trigger\-time conf value is validated against. Both are carried as raw JSON so an arbitrary default and an arbitrary schema round\-trip verbatim. Schema is \{\} \(or absent\) when the author declared a bare default with no constraints, in which case any conf value for that key is accepted.
 
@@ -2806,7 +2829,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L360-L368>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L383-L391>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -2909,7 +2932,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L346-L356>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L369-L379>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3045,8 +3068,22 @@ func (g SecretUseGate) Stamp(current *DAGSpec, next *DAGSpec) error
 
 Stamp admits next as a new version of a DAG whose current version is current \(nil for a new DAG\). Under permissive, a version that would receive the whole vault of a kind its current version does not is marked declared\-only for that kind instead of refused, so a deploy\-only principal can still push a DAG that uses no secrets. A version that declares a name its current version does not reach is refused with ErrSecretUseDenied.
 
+<a name="SourcePackage"></a>
+## type [SourcePackage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L204>)
+
+SourcePackage is a source\-mode version's project files \(ADR 0125\): Data is the base64 \(standard encoding\) of a gzip compressed tar, and SHA256 the hex SHA\-256 of the decoded bytes. Entry is the DAG source's path in the package, a .py file at its root whose content is the spec's Source. The executor ships Data in a pod annotation, so MaxSourceModeBytes caps its encoded length.
+
+```go
+type SourcePackage struct {
+    Format string `json:"format"`
+    Entry  string `json:"entry"`
+    SHA256 string `json:"sha256"`
+    Data   string `json:"data"`
+}
+```
+
 <a name="StagingConfig"></a>
-## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L203>)
+## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L222-L226>)
 
 StagingConfig is the opt\-in per\-DAG\-run shared staging volume \(ADR 0022\). Size is a Kubernetes quantity \(e.g. "5Gi"\); StorageClass empty uses the cluster default RWX class.
 
@@ -3140,7 +3177,7 @@ type TaskConfig struct {
 ```
 
 <a name="TaskGroupSpec"></a>
-## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L216-L230>)
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L239-L253>)
 
 TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
 
@@ -3233,7 +3270,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L233-L343>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L256-L366>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3363,7 +3400,7 @@ AirflowClass is the Airflow operator or sensor a task stands for, as the module 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L427>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L450>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3381,7 +3418,7 @@ func (t TaskSpec) OperatorName() string
 OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L437>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L460>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -4059,7 +4096,7 @@ type VariablePatch struct {
 ```
 
 <a name="WarmPolicy"></a>
-## type [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L32-L54>)
+## type [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L36-L58>)
 
 WarmPolicy is what decides whether a task attempt may run on a warm worker: whether warm pools are on, and the operator settings a warm pod is created with before any task is known. Dispatch places an attempt with it, and the register response reports each task's mode with it, so the report says what dispatch does.
 
@@ -4090,7 +4127,7 @@ type WarmPolicy struct {
 ```
 
 <a name="WarmPolicy.DedicatedReason"></a>
-### func \(WarmPolicy\) [DedicatedReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L82>)
+### func \(WarmPolicy\) [DedicatedReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L90>)
 
 ```go
 func (p WarmPolicy) DedicatedReason(v WarmVersion, t TaskSpec) string
@@ -4099,7 +4136,7 @@ func (p WarmPolicy) DedicatedReason(v WarmVersion, t TaskSpec) string
 DedicatedReason says why an attempt of task t of version v takes a dedicated pod, or "" when it may be placed on a warm worker. Warm placement degrades, it never strands: a task the warm pod could not run as its own pod would takes the dedicated path.
 
 <a name="WarmPolicy.HasWarmTask"></a>
-### func \(WarmPolicy\) [HasWarmTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L94>)
+### func \(WarmPolicy\) [HasWarmTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L102>)
 
 ```go
 func (p WarmPolicy) HasWarmTask(tasks []TaskSpec) bool
@@ -4108,7 +4145,7 @@ func (p WarmPolicy) HasWarmTask(tasks []TaskSpec) bool
 HasWarmTask reports whether at least one of tasks may be placed on a warm worker of a version VersionReason accepts: the per\-task half of DedicatedReason. A version with no such task keeps no warm pool, since its idle workers would serve none of its tasks \(\#2065\); a version with no task has none.
 
 <a name="WarmPolicy.VersionReason"></a>
-### func \(WarmPolicy\) [VersionReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L66>)
+### func \(WarmPolicy\) [VersionReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L72>)
 
 ```go
 func (p WarmPolicy) VersionReason(v WarmVersion) string
@@ -4117,7 +4154,7 @@ func (p WarmPolicy) VersionReason(v WarmVersion) string
 VersionReason says why no task of version v may run on a warm worker, or "" when its tasks may \(each still subject to DedicatedReason\).
 
 <a name="WarmPoolDefaults"></a>
-## type [WarmPoolDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L77-L87>)
+## type [WarmPoolDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L83-L93>)
 
 WarmPoolDefaults are the warm pool settings of a cluster, as a deploy reads them \(\#1890\): a DAG that declares no min\_idle\_workers gets MinIdleWorkers, and every value is capped at MaxPoolSize, while warm pools are Enabled. EffectiveMinIdle resolves them for one version.
 
@@ -4136,7 +4173,7 @@ type WarmPoolDefaults struct {
 ```
 
 <a name="WarmPoolDefaults.EffectiveMinIdle"></a>
-### func \(\*WarmPoolDefaults\) [EffectiveMinIdle](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L163>)
+### func \(\*WarmPoolDefaults\) [EffectiveMinIdle](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L169>)
 
 ```go
 func (w *WarmPoolDefaults) EffectiveMinIdle(dagMinIdle int) int
@@ -4149,7 +4186,7 @@ EffectiveMinIdle resolves the warm\-worker target for one dag\_version under mod
 - The resolved value is clamped to \[0, max\_pool\_size\] so an author can never provision more warmth than the operator's per\-version cap allows, and a nonsensical negative never underflows.
 
 <a name="WarmVersion"></a>
-## type [WarmVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L58-L62>)
+## type [WarmVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L62-L68>)
 
 WarmVersion is what of a DAG version the warm decision reads: the image its tasks run, whether it carries its dag.py, and its staging block.
 
@@ -4157,7 +4194,9 @@ WarmVersion is what of a DAG version the warm decision reads: the image its task
 type WarmVersion struct {
     Image     string
     HasSource bool
-    Staging   *StagingConfig
+    // HasPackage marks a version that carries a source package (ADR 0125).
+    HasPackage bool
+    Staging    *StagingConfig
 }
 ```
 

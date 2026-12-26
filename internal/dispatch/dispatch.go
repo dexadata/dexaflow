@@ -92,6 +92,9 @@ type Resolved struct {
 	// on a globally-correct workdir. Empty for Pro (the container image carries
 	// the source) and ignored by the KubernetesExecutor.
 	Source string
+	// SourcePackage is the version's source package (ADR 0125), shipped to
+	// a dedicated pod with the source in source mode; nil for none.
+	SourcePackage *domain.SourcePackage
 }
 
 // Resolver loads a task instance's execution context from storage.
@@ -200,6 +203,10 @@ type Dispatcher struct {
 	// attempt may go to a warm worker, which receives the dag.py with the
 	// assignment (ADR 0095).
 	sourceModeWarm bool
+	// sourcePackages is execution.source_mode.packages: a source-mode
+	// version may carry a source package, which its dedicated pod's agent
+	// extracts (ADR 0125). Off, a version with one is refused at dispatch.
+	sourcePackages bool
 	// admission is the operator's chain of admission hooks (ADR 0100), run
 	// after refuseBeforeToken and before the token is minted. Nil: none.
 	admission *admissionChain
@@ -294,6 +301,12 @@ func (d *Dispatcher) SetSourceModeImage(image string, previous ...string) {
 // receive the version's dag.py with each assignment (ADR 0095). Off, the
 // default, keeps every source-mode attempt on a dedicated pod.
 func (d *Dispatcher) SetSourceModeWarm(on bool) { d.sourceModeWarm = on }
+
+// SetSourcePackages lets source-mode attempts carry their version's source
+// package (ADR 0125). Off, the default, refuses an attempt of a version that
+// carries one, since the runtime image may hold an agent that cannot extract
+// it and would run the task without its files.
+func (d *Dispatcher) SetSourcePackages(on bool) { d.sourcePackages = on }
 
 // SetAgentTLSCAConfigMap configures the CA ConfigMap mounted into task pods so
 // agents verify the control plane's gRPC TLS cert (issue #58). Empty = the agent
@@ -394,7 +407,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 	// the warm workers' ServiceAccount; none of the task's own placement or pod
 	// metadata; and a size that fits a warm pod (one unit, ADR 0066 §3, or the
 	// default limits, #537). Any other attempt takes the dedicated path below.
-	version := domain.WarmVersion{Image: r.Image, HasSource: r.Source != "", Staging: r.Staging}
+	version := domain.WarmVersion{Image: r.Image, HasSource: r.Source != "", HasPackage: r.SourcePackage != nil, Staging: r.Staging}
 	if d.placer != nil && d.WarmPolicy().DedicatedReason(version, unforced) == "" {
 		wa := &agentv1.WorkAssignment{
 			AssignmentId: uuid.NewString(),
@@ -428,6 +441,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 		ImagePullPolicy:      r.ImagePullPolicy,
 		Source:               r.Source,
 		SourceMode:           sourceMode,
+		SourcePackage:        sourcePackageOf(sourceMode, r.SourcePackage),
 		Operator:             string(task.Type),
 		Entrypoint:           task.Entrypoint,
 		Env:                  stripReservedEnv(task.Env),
@@ -532,8 +546,37 @@ func (d *Dispatcher) refuseBeforeToken(runID, dagID string, task domain.TaskSpec
 		if refused := domain.CheckSourceModeSize(dagID, r.Source); refused != nil {
 			return false, refused
 		}
+		if refused := d.checkSourcePackage(dagID, r.SourcePackage); refused != nil {
+			return false, refused
+		}
 	}
 	return sourceMode, nil
+}
+
+// checkSourcePackage refuses a source package dispatch may not ship (ADR
+// 0125): packages turned off since the version was registered, or one whose
+// encoded data no longer fits the annotation cap. The agent checks the rest
+// before the task starts.
+func (d *Dispatcher) checkSourcePackage(dagID string, p *domain.SourcePackage) error {
+	if p == nil {
+		return nil
+	}
+	if !d.sourcePackages {
+		return fmt.Errorf("source package: DAG %q carries a source package, but execution.source_mode.packages is off; turn it on or deploy the DAG again with a build", dagID)
+	}
+	if n := len(p.Data); n > domain.MaxSourceModeBytes {
+		return fmt.Errorf("source package: DAG %q package is %d bytes encoded, over the %d byte limit; build an image instead", dagID, n, domain.MaxSourceModeBytes)
+	}
+	return nil
+}
+
+// sourcePackageOf is the package a dedicated pod carries: the version's,
+// in source mode only.
+func sourcePackageOf(sourceMode bool, p *domain.SourcePackage) *domain.SourcePackage {
+	if !sourceMode {
+		return nil
+	}
+	return p
 }
 
 // checkUnit applies the resource unit to a task about to dispatch and returns

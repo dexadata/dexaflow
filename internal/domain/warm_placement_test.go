@@ -81,6 +81,7 @@ func TestWarmPlacementReasonVersion(t *testing.T) {
 		{"source mode with warm pools", WarmPolicy{Enabled: true, SourceModeImage: "rt@sha256:1", SourceModeWarm: true}, WarmVersion{Image: "rt@sha256:1", HasSource: true}, "node_selector set"},
 		{"runtime image without source", WarmPolicy{Enabled: true, SourceModeImage: "rt@sha256:1"}, WarmVersion{Image: "rt@sha256:1"}, "node_selector set"},
 		{"other image with source", WarmPolicy{Enabled: true, SourceModeImage: "rt@sha256:1"}, WarmVersion{Image: "etl:v1", HasSource: true}, "node_selector set"},
+		{"source package with warm pools", WarmPolicy{Enabled: true, SourceModeImage: "rt@sha256:1", SourceModeWarm: true}, WarmVersion{Image: "rt@sha256:1", HasSource: true, HasPackage: true}, "source package"},
 	}
 	for _, c := range cases {
 		if got := c.policy.DedicatedReason(c.version, task); got != c.want {

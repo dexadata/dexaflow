@@ -338,7 +338,11 @@ def _warn_unshipped_imports(source: str, config: dict[str, Any]) -> None:
     ModuleNotFoundError. The image carries dag.py, the include_paths entries
     and the dbt group projects. A project with its own Dockerfile decides with
     its COPY lines, a dbt group at the root ships everything, and a DAG source
-    in a subdirectory is placed apart, so those are left alone."""
+    in a subdirectory is placed apart, so those are left alone. A source
+    mode deploy that sends the project as a source package (ADR 0125) carries
+    them, and says so in DEXAFLOW_SOURCE_PACKAGE_COMPILE."""
+    if os.environ.get("DEXAFLOW_SOURCE_PACKAGE_COMPILE") == "1":
+        return
     folder = Path(source).resolve().parent
     if "/" in _clean_project_path(config.get("dag_source") or "dag.py") or config.get("dbt"):
         return

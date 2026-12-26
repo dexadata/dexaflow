@@ -122,6 +122,10 @@ func (c *ServerConfig) AdvertisedDeployDefaults() domain.DeployDefaults {
 	if c.Deploy.Defaults.SourceMode {
 		d.SourceModeImage = c.Execution.SourceMode.RuntimeImage()
 	}
+	// A capability, not a default: advertised whenever the server runs
+	// packages, so a deploy whose own target names the runtime image learns
+	// it too (ADR 0125).
+	d.SourceModePackages = c.SourcePackagesOn()
 	d.RemoteBuilder = c.Deploy.Defaults.RemoteBuilder.config()
 	d.TaskServiceAccount = ""
 	if c.Deploy.Defaults.AdvertiseTaskServiceAccount {
@@ -213,6 +217,29 @@ type SourceModeSection struct {
 	// dedicated pod. Bind via DEXAFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS
 	// (legacy LEOFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS).
 	WarmPools bool `mapstructure:"warm_pools"`
+	// Packages lets a source-mode version carry a source package, the DAG
+	// source with the local modules and data files beside it, which the
+	// agent of the task pod extracts before the task starts (ADR 0125).
+	// Default false: a version with a package is refused. Turn it on only
+	// when Image carries an agent from 0.6.4 or later; an older agent runs
+	// the task without the package's files. GET /api/v2/deployDefaults
+	// advertises it, so dexaflow deploy sends packages only to a server that
+	// runs them. Bind via DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES (legacy
+	// LEOFLOW_EXECUTION_SOURCE_MODE_PACKAGES).
+	Packages bool `mapstructure:"packages"`
+}
+
+// PackagesOn reports whether source-mode versions may carry a source
+// package: source mode is on and so is its packages setting.
+func (s SourceModeSection) PackagesOn() bool { return s.Enabled && s.Packages }
+
+// SourcePackagesOn reports whether this server runs source packages: the
+// packages setting is on (PackagesOn) and tasks run in pods. The subprocess
+// executor of a local install runs the agent on the host, in the project
+// directory, which never reads a package, so it neither advertises nor takes
+// one (ADR 0125).
+func (c *ServerConfig) SourcePackagesOn() bool {
+	return c.Execution.SourceMode.PackagesOn() && c.Executor.Type != "subprocess"
 }
 
 // WarmPoolsOn reports whether source-mode versions may run on warm workers:

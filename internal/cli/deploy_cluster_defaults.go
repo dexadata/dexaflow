@@ -132,6 +132,7 @@ func clusterLayer(ctx context.Context, serverURL, token string) (*defaultsLayer,
 		name:               "the deploy defaults of " + serverURL,
 		taskServiceAccount: d.TaskServiceAccount,
 		warmPools:          d.WarmPools,
+		sourceModePackages: d.SourceModePackages,
 	}, nil
 }
 
@@ -159,7 +160,8 @@ func fetchClusterDefaults(ctx context.Context, serverURL, token string) (d domai
 		return d, false, err
 	}
 	d = domain.DeployDefaults{Registry: got.Registry, Platforms: got.Platforms, BaseImage: got.BaseImage, SourceModeImage: got.SourceModeImage,
-		RemoteBuilder: remoteBuilderOf(got.RemoteBuilder), TaskServiceAccount: got.TaskServiceAccount}
+		RemoteBuilder: remoteBuilderOf(got.RemoteBuilder), TaskServiceAccount: got.TaskServiceAccount,
+		SourceModePackages: got.SourceModePackages}
 	if w := got.WarmPools; w != nil {
 		d.WarmPools = &domain.WarmPoolDefaults{Enabled: w.Enabled, MinIdleWorkers: w.MinIdleWorkers, MaxPoolSize: w.MaxPoolSize}
 	}

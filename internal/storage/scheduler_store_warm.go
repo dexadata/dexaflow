@@ -34,6 +34,9 @@ type activeWarmVersion struct {
 	// with source mode on it runs in source mode and is excluded from warm pools
 	// (ADR 0067 §3): a warm pod cannot carry the task's source.
 	hasSource bool
+	// hasPackage marks a version that carries a source package, which only
+	// a dedicated pod's agent extracts (ADR 0125): it gets no warm pool.
+	hasPackage bool
 	// prewarm marks a version held only as its DAG's current version, with no
 	// active run (ADR 0082). It gets a target only when the DAG declares
 	// min_idle_workers and the resolved idle target is above 0.
@@ -65,8 +68,9 @@ func warmTargets(versions []activeWarmVersion, exec WarmExecution, policy *domai
 			continue
 		}
 		seen[v.dagVersionID] = true
-		if v.staging {
-			// ADR 0058 D5: staging versions never get a warm pool.
+		if v.staging || v.hasPackage {
+			// ADR 0058 D5: staging versions never get a warm pool, and
+			// ADR 0125: nor do source package versions.
 			continue
 		}
 		if !exec.SourceWarmPools && domain.SourceModeApplies(exec.SourceRuntimeImage, v.image, v.hasSource, exec.SourcePreviousRuntimeImages...) {
@@ -185,7 +189,9 @@ func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.War
 			// warmTargets. Defense-in-depth alongside the dispatch-path guard.
 			staging:   spec.Staging != nil && spec.Staging.Enabled,
 			hasSource: spec.Source != "",
-			prewarm:   c.prewarm,
+			// ADR 0125: a package version runs on dedicated pods only.
+			hasPackage: spec.SourcePackage != nil,
+			prewarm:    c.prewarm,
 			// #2065: the per-task half of the decision dispatch places with.
 			noWarmTask: noWarmTask(s.warmPlacement, s.warmPolicy.ForTenant(tenantName), spec.Tasks),
 		})

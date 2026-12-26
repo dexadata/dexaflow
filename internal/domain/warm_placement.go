@@ -22,6 +22,10 @@ const (
 	// execution.source_mode.warm_pools, which delivers it with each
 	// assignment instead (ADR 0095), is off.
 	DedicatedSourceMode = "source mode"
+	// DedicatedSourcePackage: a source package is extracted by the agent of a
+	// dedicated pod as it starts, and warm workers do not receive packages
+	// (ADR 0125).
+	DedicatedSourcePackage = "source package"
 )
 
 // WarmPolicy is what decides whether a task attempt may run on a warm worker:
@@ -58,7 +62,9 @@ type WarmPolicy struct {
 type WarmVersion struct {
 	Image     string
 	HasSource bool
-	Staging   *StagingConfig
+	// HasPackage marks a version that carries a source package (ADR 0125).
+	HasPackage bool
+	Staging    *StagingConfig
 }
 
 // VersionReason says why no task of version v may run on a warm worker, or ""
@@ -69,6 +75,8 @@ func (p WarmPolicy) VersionReason(v WarmVersion) string {
 		return DedicatedWarmPoolsOff
 	case v.Staging != nil && v.Staging.Enabled:
 		return DedicatedStaging
+	case v.HasPackage:
+		return DedicatedSourcePackage
 	case !p.SourceModeWarm && SourceModeApplies(p.SourceModeImage, v.Image, v.HasSource, p.SourceModePrevious...):
 		return DedicatedSourceMode
 	}

@@ -125,3 +125,32 @@ func TestRunParserOmitsEnvWhenConfigNil(t *testing.T) {
 		t.Errorf("expected stub to report UNSET when projectConfig is nil; got %q", got)
 	}
 }
+
+// ADR 0125: a compile for a deploy that sends a source package tells the
+// parser so, which then does not warn about local imports a build would
+// leave out; any other compile does not.
+func TestRunParserMarksASourcePackageCompile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script parser stub assumes a POSIX env-dumping shell")
+	}
+	dir := t.TempDir()
+	stubPath := filepath.Join(dir, "stub_parser.sh")
+	writeExecutable(t, stubPath, "#!/bin/sh\nprintf '[%s]' \"$DEXAFLOW_SOURCE_PACKAGE_COMPILE\"\nexit 0\n")
+	for _, packaged := range []bool{true, false} {
+		cmd := &cobra.Command{}
+		var stdout bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&bytes.Buffer{})
+		if err := runParser(cmd, stubPath, parserArgs{source: "/dev/null", config: "/dev/null", output: filepath.Join(dir, "dag.json"),
+			image: "stub:v1", dagVersion: "v1", sourcePackage: packaged}); err != nil {
+			t.Fatal(err)
+		}
+		want := "[]"
+		if packaged {
+			want = "[1]"
+		}
+		if got := stdout.String(); got != want {
+			t.Errorf("packaged=%v: parser saw %s, want %s", packaged, got, want)
+		}
+	}
+}

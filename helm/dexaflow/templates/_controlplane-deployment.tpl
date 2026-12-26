@@ -890,6 +890,12 @@ spec:
             - name: DEXAFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS
               value: "true"
             {{- end }}
+            {{- if .ctx.Values.execution.sourceMode.packages }}
+            # Source packages: the DAG source with the files beside it, which
+            # the task pod's agent extracts (ADR 0125). Stamped only when on.
+            - name: DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES
+              value: "true"
+            {{- end }}
             {{- end }}
             {{- $admission := (.ctx.Values.execution.admission | default dict) }}
             {{- $admissionWebhook := ($admission.webhook | default dict) }}

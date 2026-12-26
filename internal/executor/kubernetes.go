@@ -705,22 +705,47 @@ const SourceMountPath = "/opt/leoflow/source"
 // sourceVolumeName is the downward API volume that projects SourceAnnotation.
 const sourceVolumeName = "leoflow-dag-source"
 
+// SourcePackageAnnotation carries a source-mode task's source package, base64
+// encoded (ADR 0125), in place of SourceAnnotation.
+const SourcePackageAnnotation = "leoflow.io/dag-source-package"
+
+// SourcePackageFile is the name the package is projected as under
+// SourceMountPath, which the agent reads (DEXAFLOW_SOURCE_PACKAGE).
+const SourcePackageFile = "source-package.b64"
+
 // mountSource ships a source-mode task's dag.py (ADR 0067 §3): the source goes
 // in a pod annotation, a downward API volume projects it read-only as dag.py,
 // and the container runs from that directory. No new object, RBAC or cleanup:
 // the file lives and dies with the pod. Outside source mode the source is
 // ignored and the pod is unchanged.
+//
+// A version with a source package (ADR 0125) ships the package instead,
+// projected as SourcePackageFile, and names it and its SHA-256 in the
+// container's environment: the agent checks the digest against that value,
+// which no later patch of the annotation can change, then extracts the
+// package and runs the task from it.
 func mountSource(pod *corev1.Pod, req Request) {
 	if !req.SourceMode {
 		return
 	}
-	pod.Annotations[SourceAnnotation] = req.Source
+	annotation, file := SourceAnnotation, "dag.py"
+	if p := req.SourcePackage; p != nil {
+		annotation, file = SourcePackageAnnotation, SourcePackageFile
+		pod.Annotations[annotation] = p.Data
+		c := &pod.Spec.Containers[0]
+		c.Env = append(c.Env,
+			corev1.EnvVar{Name: "DEXAFLOW_SOURCE_PACKAGE", Value: SourceMountPath + "/" + SourcePackageFile},
+			corev1.EnvVar{Name: "DEXAFLOW_SOURCE_PACKAGE_SHA256", Value: p.SHA256},
+		)
+	} else {
+		pod.Annotations[annotation] = req.Source
+	}
 	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
 		Name: sourceVolumeName,
 		VolumeSource: corev1.VolumeSource{DownwardAPI: &corev1.DownwardAPIVolumeSource{
 			Items: []corev1.DownwardAPIVolumeFile{{
-				Path:     "dag.py",
-				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.annotations['" + SourceAnnotation + "']"},
+				Path:     file,
+				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.annotations['" + annotation + "']"},
 			}},
 		}},
 	})

@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dexadata/dexaflow/internal/sourcepkg"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
 
@@ -174,4 +175,39 @@ func anyContains(haystack []string, needle string) bool {
 		}
 	}
 	return false
+}
+
+// TestE2ESourcePackageImportsLocalModulesIntegration (ADR 0125): a task run
+// from an extracted source package, the way the agent runs it, imports a
+// local package beside the DAG source and reads a data file by a relative
+// path, with the stop grace runner the pod uses.
+func TestE2ESourcePackageImportsLocalModulesIntegration(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skipf("python3 not on PATH: %v", err)
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	path, digest := writePackage(t, []sourcepkg.File{
+		{Path: "dag.py", Data: []byte("from lib.transform import shout\nprint(shout(open('sql/q.sql').read().strip()))\n")},
+		{Path: "lib/__init__.py"},
+		{Path: "lib/transform.py", Data: []byte("def shout(s):\n    return 'PACKAGE_' + s.upper()\n")},
+		{Path: "sql/q.sql", Data: []byte("select 1\n")},
+	})
+	dir, err := PrepareSourcePackage(envOf(map[string]string{SourcePackageEnv: path, SourcePackageSHA256Env: digest}))
+	if err != nil {
+		t.Fatalf("PrepareSourcePackage: %v", err)
+	}
+	sink := &captureSink{}
+	stdout := &logWriter{sink: sink, stream: "stdout", level: agentv1.LogLevel_LOG_LEVEL_INFO}
+	stderr := &logWriter{sink: sink, stream: "stderr", level: agentv1.LogLevel_LOG_LEVEL_ERROR}
+	runner := RunInDir(WithStopGrace(NewExecRunner(), time.Second), dir)
+	code, rerr := runner.Run(context.Background(), []string{py, "-u", "-m", "dag"}, append(os.Environ(), "PYTHONUNBUFFERED=1"), stdout, stderr)
+	stdout.flush()
+	stderr.flush()
+	if rerr != nil || code != 0 {
+		t.Fatalf("run = %d, %v; stderr %v", code, rerr, sink.messagesFor("stderr"))
+	}
+	if !anyContains(sink.messagesFor("stdout"), "PACKAGE_SELECT 1") {
+		t.Fatalf("stdout = %v, want the local module's output", sink.messagesFor("stdout"))
+	}
 }

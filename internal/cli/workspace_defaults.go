@@ -22,6 +22,9 @@ type defaultsLayer struct {
 	// about where tasks run (#1890); a workspace or a target sets neither.
 	taskServiceAccount string
 	warmPools          *domain.WarmPoolDefaults
+	// sourceModePackages is the cluster's word that it runs source
+	// packages (ADR 0125); a workspace or a target never sets it.
+	sourceModePackages bool
 }
 
 // defaultsProvenance says where applyWorkspaceDefaults found what it applied.
