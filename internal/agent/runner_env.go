@@ -158,6 +158,7 @@ func (r *Runner) outputPathEnv() ([]string, error) {
 		{r.CallbackErrorPath, "LEOFLOW_CALLBACK_ERROR_PATH=", "callback error"},
 		{r.SkipPath, "LEOFLOW_SKIP_PATH=", "skip"},
 		{r.FinalFailurePath, "LEOFLOW_FINAL_FAILURE_PATH=", "final failure"},
+		{r.MetricsPath, metricsPathEnv + "=", "outcome metrics"},
 	} {
 		if f.path == "" {
 			continue
@@ -412,6 +413,9 @@ func runContextEnv(spec *agentv1.TaskSpec, clockOffset time.Duration) []string {
 	if n := spec.GetTryNumber(); n > 0 {
 		env = append(env, fmt.Sprintf("LEOFLOW_TRY_NUMBER=%d", n))
 	}
+	// Always set, 0 included: a token minted before epochs existed is epoch 0,
+	// and the process must still be able to name its attempt (ADR 0127).
+	env = append(env, fmt.Sprintf("%s=%d", attemptEpochEnv, spec.GetAttemptEpoch()))
 	if n := spec.GetMaxTries(); n > 0 {
 		env = append(env, fmt.Sprintf("LEOFLOW_MAX_TRIES=%d", n))
 	}

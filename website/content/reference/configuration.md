@@ -1714,7 +1714,11 @@ started; `ended_at` is the time of the change that ended the attempt when
 the task has no end time of its own, as for a reschedule poke),
 `last_failure_kind` (`infra` when an infrastructure fault, not the task,
 failed it; left out otherwise), and `recorded_at`. The duration is
-`ended_at` minus `started_at` when both are set.
+`ended_at` minus `started_at` when both are set. An attempt whose process
+reported its work ([ADR 0126](/project/adrs/0126-native-engine-runtime/))
+also carries `rows_read`, `rows_written`, `bytes_read`, `bytes_written`,
+`cpu_seconds` and `peak_memory_bytes`; each is left out when it was not
+measured, which is not the same as `0`. Python and Bash tasks report none.
 
 How to consume it:
 
@@ -1909,6 +1913,8 @@ when debugging a task; do not set them yourself.
 | `DEXAFLOW_BASH_OUTPUT_PATH` | _(empty)_ | Set by the agent, never by an operator, on the Python runtime step that runs a bash task's `output_processor` after its command succeeded: the file holding the command's last line of output (#2996). |
 | `DEXAFLOW_SOURCE_PACKAGE` | _(empty)_ | Set by the Kubernetes executor on a source-mode task pod whose version carries a source package, never by an operator: the projected file holding the package, base64 encoded. The agent checks it against `DEXAFLOW_SOURCE_PACKAGE_SHA256`, extracts it under `$TMPDIR` and runs the task from there ([ADR 0125](/project/adrs/0125-source-mode-packages/)). |
 | `DEXAFLOW_SOURCE_PACKAGE_SHA256` | _(empty)_ | Set by the Kubernetes executor beside `DEXAFLOW_SOURCE_PACKAGE`, never by an operator: the hex SHA-256 the decoded package must have. It lives in the container's environment so a later patch of the pod's annotation cannot change it. |
+| `DEXAFLOW_ATTEMPT_EPOCH` | _(empty)_ | Set by the agent on every task it runs, never by an operator: which execution of the try this attempt is (0 for a credential minted before epochs existed). With `LEOFLOW_TRY_NUMBER` it names the attempt, which scopes a stream's staging files ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). |
+| `DEXAFLOW_TASK_METRICS_PATH` | _(empty)_ | Set by the agent on every task it runs, never by an operator: the file a task process may write one JSON object of outcome metrics to (`rows_read`, `rows_written`, `bytes_read`, `bytes_written`, `cpu_seconds`, `peak_memory_bytes`). The agent reads it after the process exits and sends it with the attempt's last report, and the attempt's usage event carries it ([usage events](/operate/usage-events/#what-an-event-is)). Python and Bash tasks write none. |
 | `DEXAFLOW_TASK_STOP_GRACE_SECONDS` | `10` | Read by the agent: the seconds a task it stops (pod deletion or preemption, `execution_timeout`, mark failed, a clear) gets between SIGTERM and the SIGKILL of its process group, so an operator's `on_kill` can cancel its external job. The executor sets it on a task pod, and the Local subprocess executor on its agent, when the task declares `termination_grace_period_seconds`, to that value less 20 s; `0` kills at once; capped at 40 ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)). |
 | `DEXAFLOW_CONTROL_PLANE_ADDR` | _(empty)_ | gRPC address of the control plane the agent dials, from `executor.agent_control_plane_addr` (or `server.grpc_addr`). |
 | `DEXAFLOW_AGENT_TOKEN` | _(empty)_ | The agent's bearer token under the `envvar` agent token transport. |

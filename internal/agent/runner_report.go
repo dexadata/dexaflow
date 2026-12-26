@@ -178,7 +178,14 @@ func jitterDelay(d time.Duration) time.Duration {
 // work can be assigned to it anyway; and the warm-worker-lost reaper is keyed
 // on the warm pod's own liveness, so a live worker retrying is never falsely
 // reaped for it.
+//
+// A report sent after the task process exited carries the outcome metrics it
+// wrote (ADR 0126), whichever path built the report. r.metrics is read only
+// once the process exited, so RUNNING, sent before it starts, never has any.
 func (r *Runner) reportRequest(ctx context.Context, req *agentv1.ReportStateRequest) error {
+	if req.Metrics == nil {
+		req.Metrics = r.metrics
+	}
 	r.lastReportLanded = false
 	err := r.deliverReport(ctx, req)
 	if err != nil && !r.lastReportLanded {
