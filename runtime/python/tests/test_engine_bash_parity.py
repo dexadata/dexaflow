@@ -10,7 +10,8 @@ differently. The commands of the example DAGs must render natively, so the
 pilot covers what users write today.
 
 The test needs the engine binary: ``DEXAFLOW_ENGINE_CONTRACT_BINARY``, or a build at
-``engine/target/{debug,release}/dexaflow-engine``. Without one it is skipped.
+``engine/target/{debug,release}/dexaflow-engine``. Without one it is skipped;
+with the variable set, a missing binary fails the run.
 """
 
 from __future__ import annotations
@@ -32,7 +33,12 @@ FALLBACK_EXIT = 99
 def _engine_binary() -> Path | None:
     explicit = os.environ.get("DEXAFLOW_ENGINE_CONTRACT_BINARY")
     if explicit:
-        return Path(explicit)
+        # The contract job names its build: a missing binary there fails the
+        # run instead of skipping it.
+        path = Path(explicit)
+        if not path.is_file():
+            raise RuntimeError(f"DEXAFLOW_ENGINE_CONTRACT_BINARY={explicit} is not a file")
+        return path
     for profile in ("debug", "release"):
         candidate = REPO / "engine" / "target" / profile / "dexaflow-engine"
         if candidate.exists():

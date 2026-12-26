@@ -20,6 +20,11 @@ import (
 func builtEngine(t *testing.T) string {
 	t.Helper()
 	if p := os.Getenv("DEXAFLOW_ENGINE_CONTRACT_BINARY"); p != "" {
+		// The contract job names its build: a missing binary there is a
+		// failure, never a skip.
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("DEXAFLOW_ENGINE_CONTRACT_BINARY=%s: %v", p, err)
+		}
 		return p
 	}
 	for _, profile := range []string{"debug", "release"} {
@@ -47,6 +52,9 @@ func runArgv(t *testing.T, ctx context.Context, argv, env []string) (code int, o
 func TestBashEngineContractMatchesTodaysPathUnderTheAgentRunner(t *testing.T) {
 	engine := builtEngine(t)
 	if _, err := exec.LookPath("python3"); err != nil {
+		if os.Getenv("DEXAFLOW_ENGINE_CONTRACT_BINARY") != "" {
+			t.Fatal("the contract job needs python3 for the runtime path")
+		}
 		t.Skip("python3 is needed for the runtime path")
 	}
 	runtimeDir, err := filepath.Abs(filepath.Join("..", "..", "runtime", "python"))
