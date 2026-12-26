@@ -22,6 +22,11 @@ pub enum Error {
     /// fails without retry and the run needs a new plan (ADR 0127 item 6).
     #[error("another generation published first; the run needs a new plan")]
     Conflict,
+    /// The generation can never publish: a file or manifest it records is
+    /// gone or older than the sink's publish window. A retry gives the same
+    /// answer; clearing the plan task starts a new generation that can.
+    #[error("this generation can no longer publish ({0}); clear the plan task to start a new one")]
+    Stale(String),
     /// The attempt is no longer the live one (ADR 0127 item 10).
     #[error("this attempt is no longer the live one")]
     NotLive,
@@ -54,6 +59,7 @@ mod tests {
         assert!(!Error::Invalid(String::new()).is_retryable());
         assert!(!Error::SchemaMismatch(String::new()).is_retryable());
         assert!(!Error::Conflict.is_retryable());
+        assert!(!Error::Stale(String::new()).is_retryable());
         assert!(!Error::NotLive.is_retryable());
     }
 
@@ -61,5 +67,10 @@ mod tests {
     fn messages_name_the_cause() {
         assert_eq!(Error::store("boom").to_string(), "storage: boom");
         assert!(Error::Conflict.to_string().contains("new plan"));
+        assert!(
+            Error::Stale("x".into())
+                .to_string()
+                .contains("clear the plan task")
+        );
     }
 }

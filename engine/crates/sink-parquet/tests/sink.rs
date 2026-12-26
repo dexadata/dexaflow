@@ -5,6 +5,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
+    clippy::many_single_char_names,
+    clippy::unchecked_time_subtraction,
     reason = "tests"
 )]
 
@@ -17,7 +19,9 @@ use dexaflow_engine_core::{
     Attempt, CommitId, CommitOutcome, CommitPlan, CommitStatus, Cursor, Error, Expected,
     Generation, LoadMode, Manifest, Sink, SinkClass, StagedWriter, StreamRef,
 };
-use dexaflow_sink_parquet::{Codec, ParquetSink, WriterOptions};
+use dexaflow_sink_parquet::{
+    Clock, Codec, DEFAULT_RETENTION, MIN_RETENTION, ParquetSink, WriterOptions,
+};
 use object_store::memory::InMemory;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt, PutPayload};
@@ -536,9 +540,9 @@ async fn a_missing_or_changed_file_stops_the_publish() {
         .put(&path, PutPayload::from_static(b"short"))
         .await
         .unwrap();
-    assert!(matches!(f.sink.commit(&m).await, Err(Error::Invalid(e)) if e.contains("bytes")));
+    assert!(matches!(f.sink.commit(&m).await, Err(Error::Stale(e)) if e.contains("bytes")));
     f.store.delete(&path).await.unwrap();
-    assert!(matches!(f.sink.commit(&m).await, Err(Error::Invalid(e)) if e.contains("missing")));
+    assert!(matches!(f.sink.commit(&m).await, Err(Error::Stale(e)) if e.contains("missing")));
     assert_eq!(f.sink.visible_files().await.unwrap().len(), 0);
 }
 
@@ -837,33 +841,6 @@ async fn an_aborted_writer_leaves_no_marker_and_no_finished_file() {
 }
 
 #[tokio::test]
-async fn sweep_deletes_old_unreferenced_staging_only() {
-    let f = fixture(small_files());
-    let g = generation("r1");
-    let orphan = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..1)]).await;
-    let live = stage(&f.sink, &g, &attempt("a", 2), &[batch(0..1)]).await;
-    let m = manifest(
-        &f.sink,
-        plan(&g, LoadMode::Append, Expected::Cursor(None), None),
-        &[live],
-    )
-    .await;
-    f.sink.commit(&m).await.unwrap();
-    assert_eq!(
-        f.sink
-            .sweep(SystemTime::now() - Duration::from_secs(3600))
-            .await
-            .unwrap(),
-        0
-    );
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    let deleted = f.sink.sweep(SystemTime::now()).await.unwrap();
-    assert_eq!(deleted, 3, "orphan part, orphan marker, live marker");
-    assert!(f.sink.read_marker(&orphan).await.is_err());
-    assert_eq!(visible_ids(&f).await, vec![0]);
-}
-
-#[tokio::test]
 async fn a_local_directory_works_as_the_store() {
     let dir = tempfile::tempdir().unwrap();
     let store: Arc<dyn ObjectStore> =
@@ -1027,24 +1004,16 @@ async fn an_earlier_manifest_is_checked_before_it_publishes() {
     )
     .await;
     let r = f.sink.commit(&m2).await;
+    // The superseded attempt's file is gone (aborted or swept): this commit
+    // id can never publish, and the error says what to do.
+    let err = r.unwrap_err();
     assert!(
-        matches!(&r, Err(Error::Invalid(e)) if e.contains("missing")),
-        "{r:?}"
+        matches!(&err, Error::Stale(e) if e.contains("missing")),
+        "{err:?}"
     );
+    assert!(!err.is_retryable());
+    assert!(err.to_string().contains("clear the plan task"), "{err}");
     assert_eq!(f.sink.visible_files().await.unwrap().len(), 0);
-}
-
-#[tokio::test]
-async fn sweep_keeps_an_object_modified_exactly_at_the_cutoff() {
-    let f = fixture(WriterOptions::default());
-    let loc = stage(&f.sink, &generation("r1"), &attempt("a", 1), &[]).await;
-    let meta = f.store.head(&f.sink.location(&loc).unwrap()).await.unwrap();
-    let at = SystemTime::from(meta.last_modified);
-    assert_eq!(f.sink.sweep(at).await.unwrap(), 0);
-    assert_eq!(
-        f.sink.sweep(at + Duration::from_millis(1)).await.unwrap(),
-        1
-    );
 }
 
 #[tokio::test]
@@ -1230,4 +1199,436 @@ async fn a_file_rolls_only_once_it_reaches_the_target() {
         );
     }
     assert_eq!(marker.files.iter().map(|x| x.rows).sum::<u64>(), 20_000);
+}
+
+#[derive(Default)]
+struct ClockState {
+    fixed: Option<SystemTime>,
+    jump: Option<(u32, Duration)>,
+}
+
+/// A clock the test moves; unset, it reads the real time.
+#[derive(Clone, Default)]
+struct TestClock(Arc<std::sync::Mutex<ClockState>>);
+
+impl TestClock {
+    fn clock(&self) -> Clock {
+        let c = Arc::clone(&self.0);
+        Arc::new(move || {
+            let mut st = c.lock().unwrap();
+            if let Some((left, by)) = st.jump {
+                if left == 0 {
+                    st.jump = None;
+                    st.fixed = Some(SystemTime::now() + by);
+                } else {
+                    st.jump = Some((left - 1, by));
+                }
+            }
+            st.fixed.unwrap_or_else(SystemTime::now)
+        })
+    }
+    fn set(&self, at: SystemTime) {
+        self.0.lock().unwrap().fixed = Some(at);
+    }
+    fn later(&self, by: Duration) {
+        self.set(SystemTime::now() + by);
+    }
+    /// Lets `reads` more reads see the current time, then moves it by `by`.
+    fn jump_after(&self, reads: u32, by: Duration) {
+        self.0.lock().unwrap().jump = Some((reads, by));
+    }
+}
+
+fn clocked(options: WriterOptions) -> (Fixture, TestClock) {
+    let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
+    let clock = TestClock::default();
+    let sink = ParquetSink::new(Arc::clone(&store), Path::from("lake/orders"), options)
+        .with_clock(clock.clock());
+    (Fixture { store, sink }, clock)
+}
+
+#[tokio::test]
+async fn sweep_deletes_old_unreferenced_staging_only() {
+    let (f, clock) = clocked(small_files());
+    let g = generation("r1");
+    let orphan = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..1)]).await;
+    let live = stage(&f.sink, &g, &attempt("a", 2), &[batch(0..1)]).await;
+    let m = manifest(
+        &f.sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), None),
+        &[live],
+    )
+    .await;
+    f.sink.commit(&m).await.unwrap();
+    assert_eq!(
+        f.sink.sweep().await.unwrap(),
+        0,
+        "nothing is older than the retention"
+    );
+    clock.later(DEFAULT_RETENTION + Duration::from_secs(60));
+    let deleted = f.sink.sweep().await.unwrap();
+    assert_eq!(deleted, 3, "orphan part, orphan marker, live marker");
+    assert!(f.sink.read_marker(&orphan).await.is_err());
+    assert_eq!(visible_ids(&f).await, vec![0]);
+}
+
+#[tokio::test]
+async fn sweep_keeps_an_object_modified_exactly_at_the_cutoff() {
+    let (f, clock) = clocked(WriterOptions::default());
+    let loc = stage(&f.sink, &generation("r1"), &attempt("a", 1), &[]).await;
+    let meta = f.store.head(&f.sink.location(&loc).unwrap()).await.unwrap();
+    let at = SystemTime::from(meta.last_modified);
+    clock.set(at + DEFAULT_RETENTION);
+    assert_eq!(f.sink.sweep().await.unwrap(), 0);
+    clock.set(at + DEFAULT_RETENTION + Duration::from_millis(1));
+    assert_eq!(f.sink.sweep().await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn the_retention_has_a_floor() {
+    let f = fixture(WriterOptions::default());
+    let short = f
+        .sink
+        .with_retention(MIN_RETENTION - Duration::from_secs(1));
+    assert!(matches!(short, Err(Error::Invalid(e)) if e.contains("floor")));
+    let g = fixture(WriterOptions::default());
+    assert!(g.sink.with_retention(MIN_RETENTION).is_ok());
+}
+
+#[tokio::test]
+async fn sweep_reclaims_replaced_generations_once_they_age_out() {
+    let (f, clock) = clocked(WriterOptions::default());
+    let g1 = generation("r1");
+    let l1 = stage(&f.sink, &g1, &attempt("a", 1), &[batch(0..10)]).await;
+    let m1 = manifest(
+        &f.sink,
+        plan(&g1, LoadMode::Replace, Expected::Replaces(None), None),
+        &[l1],
+    )
+    .await;
+    f.sink.commit(&m1).await.unwrap();
+    let g2 = generation("r2");
+    let l2 = stage(&f.sink, &g2, &attempt("a", 1), &[batch(10..20)]).await;
+    let m2 = manifest(
+        &f.sink,
+        plan(
+            &g2,
+            LoadMode::Replace,
+            Expected::Replaces(Some(m1.commit_id.clone())),
+            None,
+        ),
+        &[l2],
+    )
+    .await;
+    f.sink.commit(&m2).await.unwrap();
+    // Within the retention the replaced generation stays.
+    clock.later(DEFAULT_RETENTION - Duration::from_secs(60));
+    f.sink.sweep().await.unwrap();
+    assert!(
+        f.store
+            .head(&f.sink.location(&m1.files[0].path).unwrap())
+            .await
+            .is_ok()
+    );
+    // Past it, its data goes; the visible generation and every record stay.
+    clock.later(DEFAULT_RETENTION + Duration::from_secs(60));
+    f.sink.sweep().await.unwrap();
+    assert!(
+        f.store
+            .head(&f.sink.location(&m1.files[0].path).unwrap())
+            .await
+            .is_err()
+    );
+    assert_eq!(visible_ids(&f).await, (10..20).collect::<Vec<_>>());
+    assert_eq!(
+        f.sink.status(&m1.commit_id).await.unwrap(),
+        CommitStatus::Applied
+    );
+    assert_eq!(
+        names(&f.store, "lake/orders/_dexaflow/manifests")
+            .await
+            .len(),
+        2
+    );
+    // A late rerun of the old commit changes nothing.
+    assert_eq!(
+        f.sink.commit(&m1).await.unwrap(),
+        CommitOutcome::AlreadyApplied
+    );
+    assert_eq!(visible_ids(&f).await, (10..20).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn sweep_keeps_the_files_of_a_young_manifest_that_is_not_logged_yet() {
+    let (f, clock) = clocked(WriterOptions::default());
+    let g = generation("r1");
+    let loc = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..10)]).await;
+    let m = manifest(
+        &f.sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), None),
+        &[loc],
+    )
+    .await;
+    let mpath = Path::from(format!(
+        "lake/orders/_dexaflow/manifests/{}.json",
+        m.commit_id
+    ));
+    f.store
+        .put(&mpath, serde_json::to_vec(&m).unwrap().into())
+        .await
+        .unwrap();
+    // The data files are old but the manifest that lists them is young.
+    let file = f
+        .store
+        .head(&f.sink.location(&m.files[0].path).unwrap())
+        .await
+        .unwrap();
+    let manifest_at = SystemTime::from(f.store.head(&mpath).await.unwrap().last_modified);
+    clock.set(manifest_at + DEFAULT_RETENTION);
+    assert!(SystemTime::from(file.last_modified) <= manifest_at);
+    f.sink.sweep().await.unwrap();
+    assert!(
+        f.store
+            .head(&f.sink.location(&m.files[0].path).unwrap())
+            .await
+            .is_ok()
+    );
+    // Once the manifest is older than the retention it can never publish,
+    // and its files go.
+    clock.set(manifest_at + DEFAULT_RETENTION + Duration::from_secs(1));
+    f.sink.sweep().await.unwrap();
+    assert!(
+        f.store
+            .head(&f.sink.location(&m.files[0].path).unwrap())
+            .await
+            .is_err()
+    );
+}
+
+/// Runs a sweep the moment the commit has written its manifest, before it
+/// verifies the files and appends to the log, with the clock set by `jump`.
+struct SweepMidCommit {
+    sink: ParquetSink,
+    clock: TestClock,
+    jump: Option<Duration>,
+    deleted: std::sync::Mutex<Option<u64>>,
+}
+
+impl dexaflow_engine_core::StepObserver for SweepMidCommit {
+    fn reached(&self, step: dexaflow_engine_core::Step) {
+        if step != dexaflow_engine_core::Step::ManifestWritten {
+            return;
+        }
+        if let Some(j) = self.jump {
+            self.clock.later(j);
+        }
+        let n = futures::executor::block_on(self.sink.sweep()).unwrap();
+        *self.deleted.lock().unwrap() = Some(n);
+    }
+}
+
+async fn sweep_mid_commit(
+    jump: Option<Duration>,
+) -> (Fixture, Arc<SweepMidCommit>, Result<CommitOutcome, Error>) {
+    let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
+    let clock = TestClock::default();
+    let make = || {
+        ParquetSink::new(Arc::clone(&store), Path::from("lake/orders"), small_files())
+            .with_clock(clock.clock())
+    };
+    let plain = make();
+    let g = generation("r1");
+    stage(&plain, &g, &attempt("a", 1), &[batch(0..10)]).await;
+    let live = stage(&plain, &g, &attempt("a", 2), &[batch(0..10), batch(10..20)]).await;
+    let m = manifest(
+        &plain,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("20")),
+        &[live],
+    )
+    .await;
+    let observer = Arc::new(SweepMidCommit {
+        sink: make(),
+        clock: clock.clone(),
+        jump,
+        deleted: std::sync::Mutex::new(None),
+    });
+    let committing = make().with_observer(observer.clone());
+    let r = committing.commit(&m).await;
+    (Fixture { store, sink: plain }, observer, r)
+}
+
+#[tokio::test]
+async fn a_sweep_between_the_manifest_and_the_log_spares_what_the_commit_publishes() {
+    let (f, observer, r) = sweep_mid_commit(Some(DEFAULT_RETENTION / 4)).await;
+    assert_eq!(*observer.deleted.lock().unwrap(), Some(0));
+    assert_eq!(r.unwrap(), CommitOutcome::Applied);
+    assert_eq!(visible_ids(&f).await, (0..20).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn a_commit_frozen_past_the_retention_refuses_rather_than_publish_missing_files() {
+    // The sweep runs as if the commit had been frozen past the retention:
+    // it deletes the files. The commit then refuses; nothing is published
+    // with a missing file.
+    let (f, observer, r) =
+        sweep_mid_commit(Some(DEFAULT_RETENTION + Duration::from_secs(60))).await;
+    assert!(observer.deleted.lock().unwrap().is_some_and(|n| n > 0));
+    let err = r.unwrap_err();
+    assert!(matches!(err, Error::Stale(_)), "{err:?}");
+    assert_eq!(f.sink.visible_files().await.unwrap().len(), 0);
+    assert!(f.sink.read_cursor().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_commit_refuses_files_or_a_manifest_older_than_the_publish_window() {
+    let (f, clock) = clocked(WriterOptions::default());
+    let g = generation("r1");
+    let loc = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..10)]).await;
+    let m = manifest(
+        &f.sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), None),
+        &[loc],
+    )
+    .await;
+    clock.later(DEFAULT_RETENTION / 2 + Duration::from_secs(60));
+    let r = f.sink.commit(&m).await;
+    assert!(
+        matches!(&r, Err(Error::Stale(e)) if e.contains("publish window") && e.contains("file")),
+        "{r:?}"
+    );
+    // The manifest is written now; later it is too old itself.
+    clock.later(DEFAULT_RETENTION);
+    let r = f.sink.commit(&m).await;
+    assert!(
+        matches!(&r, Err(Error::Stale(e)) if e.contains("manifest")),
+        "{r:?}"
+    );
+    assert_eq!(f.sink.visible_files().await.unwrap().len(), 0);
+}
+
+/// Freezes the commit right after it verified its files: the clock jumps on
+/// the read that follows the verification (one read per file, then the
+/// verification time).
+struct FreezeAfterVerify {
+    clock: TestClock,
+    files: u32,
+}
+
+impl dexaflow_engine_core::StepObserver for FreezeAfterVerify {
+    fn reached(&self, step: dexaflow_engine_core::Step) {
+        if step == dexaflow_engine_core::Step::ManifestWritten {
+            self.clock.jump_after(
+                self.files + 1,
+                DEFAULT_RETENTION / 4 + Duration::from_secs(60),
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_commit_frozen_after_its_verification_does_not_append() {
+    let (f, clock) = clocked(WriterOptions::default());
+    let g = generation("r1");
+    let loc = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..10)]).await;
+    let m = manifest(
+        &f.sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), None),
+        &[loc],
+    )
+    .await;
+    let frozen = ParquetSink::new(
+        Arc::clone(&f.store),
+        Path::from("lake/orders"),
+        WriterOptions::default(),
+    )
+    .with_clock(clock.clock())
+    .with_observer(Arc::new(FreezeAfterVerify {
+        clock: clock.clone(),
+        files: 1,
+    }));
+    let r = frozen.commit(&m).await;
+    assert!(
+        matches!(&r, Err(Error::Stale(e)) if e.contains("verified")),
+        "{r:?}"
+    );
+    assert!(f.sink.read_cursor().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_unlogged_manifest_reads_only_the_entries_written_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn ObjectStore> =
+        Arc::new(object_store::local::LocalFileSystem::new_with_prefix(dir.path()).unwrap());
+    let f = Fixture {
+        sink: ParquetSink::new(
+            Arc::clone(&store),
+            Path::from("orders"),
+            WriterOptions::default(),
+        ),
+        store,
+    };
+    let g0 = generation("r0");
+    let m0 = manifest(
+        &f.sink,
+        plan(&g0, LoadMode::Append, Expected::Cursor(None), None),
+        &[],
+    )
+    .await;
+    f.sink.commit(&m0).await.unwrap();
+    // Entry 0 is an hour old and unreadable: a walk that reaches it fails.
+    let entry = dir
+        .path()
+        .join("orders/_dexaflow/log/00000000000000000000.json");
+    std::fs::write(&entry, b"{").unwrap();
+    let file = std::fs::File::options().write(true).open(&entry).unwrap();
+    file.set_modified(SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
+    drop(file);
+    let g1 = generation("r1");
+    let m1 = manifest(
+        &f.sink,
+        plan(&g1, LoadMode::Append, Expected::Cursor(None), None),
+        &[],
+    )
+    .await;
+    let mpath = Path::from(format!("orders/_dexaflow/manifests/{}.json", m1.commit_id));
+    f.store
+        .put(&mpath, serde_json::to_vec(&m1).unwrap().into())
+        .await
+        .unwrap();
+    assert_eq!(
+        f.sink.status(&m1.commit_id).await.unwrap(),
+        CommitStatus::Absent
+    );
+}
+
+#[test]
+fn the_retention_defaults_to_a_week_with_a_day_floor() {
+    assert_eq!(DEFAULT_RETENTION, Duration::from_hours(168));
+    assert_eq!(MIN_RETENTION, Duration::from_hours(24));
+}
+
+#[tokio::test]
+async fn a_file_exactly_at_the_publish_window_still_publishes() {
+    for (extra, publishes) in [(Duration::ZERO, true), (Duration::from_millis(1), false)] {
+        let (f, clock) = clocked(WriterOptions::default());
+        let g = generation("r1");
+        let loc = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..10)]).await;
+        let m = manifest(
+            &f.sink,
+            plan(&g, LoadMode::Append, Expected::Cursor(None), None),
+            &[loc],
+        )
+        .await;
+        let at = SystemTime::from(
+            f.store
+                .head(&f.sink.location(&m.files[0].path).unwrap())
+                .await
+                .unwrap()
+                .last_modified,
+        );
+        clock.set(at + DEFAULT_RETENTION / 2 + extra);
+        let r = f.sink.commit(&m).await;
+        assert_eq!(r.is_ok(), publishes, "{extra:?}: {r:?}");
+    }
 }

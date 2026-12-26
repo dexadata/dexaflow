@@ -30,7 +30,7 @@ use dexaflow_engine_core::{
     Attempt, CommitOutcome, CommitPlan, Cursor, Error, Expected, Generation, LoadMode, NoObserver,
     Step, StepObserver, StreamRef,
 };
-use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
+use dexaflow_sink_parquet::{DEFAULT_RETENTION, ParquetSink, WriterOptions};
 use object_store::local::LocalFileSystem;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt};
@@ -764,4 +764,74 @@ fn the_child_reports_a_failed_task_instead_of_hiding_it() {
     );
     assert!(matches!(done(&c), Outcome::Failed(e) if e.contains("not a done marker")));
     assert_eq!(visible_ids(root).len(), 0);
+}
+
+/// Runs the retention job in this process, with the clock `ahead` of now.
+fn sweep(root: &FsPath, ahead: std::time::Duration) -> u64 {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let at = std::time::SystemTime::now() + ahead;
+    let s = sink(root, Arc::new(NoObserver)).with_clock(Arc::new(move || at));
+    rt.block_on(s.sweep()).unwrap()
+}
+
+#[test]
+fn a_sweep_after_a_commit_died_never_publishes_a_hole() {
+    let past = DEFAULT_RETENTION + std::time::Duration::from_secs(3600);
+    for at in ["markers_read", "manifest_written", "published"] {
+        for ahead in [std::time::Duration::ZERO, past] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let g = generation("r1", 1);
+            let c = commit_spec(
+                root,
+                &g,
+                Expected::Cursor(None),
+                "600",
+                &stage_both(root, &g, 0),
+            );
+            killed(&with_kill(c.clone(), at));
+            let deleted = sweep(root, ahead);
+            let outcome = done(&c);
+            let what =
+                format!("kill at {at}, sweep {ahead:?} ahead, deleted {deleted}: {outcome:?}");
+            match (at, ahead.is_zero()) {
+                // Nothing was old enough: the retry publishes everything.
+                (_, true) => {
+                    assert_eq!(deleted, 0, "{what}");
+                    assert!(
+                        matches!(outcome, Outcome::Applied | Outcome::AlreadyApplied),
+                        "{what}"
+                    );
+                    assert_eq!(visible_ids(root), all(2 * TASK_ROWS), "{what}");
+                }
+                // Published before the sweep: the visible files are kept.
+                ("published", false) => {
+                    assert_eq!(outcome, Outcome::AlreadyApplied, "{what}");
+                    assert_eq!(visible_ids(root), all(2 * TASK_ROWS), "{what}");
+                }
+                // The sweep took the staging of a commit frozen past the
+                // retention: the retry refuses and nothing is published.
+                (_, false) => {
+                    assert!(matches!(&outcome, Outcome::Failed(_)), "{what}");
+                    assert_eq!(visible_ids(root), Vec::<i64>::new(), "{what}");
+                    assert_eq!(cursor_history(root), Vec::<Option<i64>>::new(), "{what}");
+                    // A new plan publishes the window once.
+                    let g2 = generation("r1", 2);
+                    let c2 = commit_spec(
+                        root,
+                        &g2,
+                        Expected::Cursor(None),
+                        "600",
+                        &stage_both(root, &g2, 0),
+                    );
+                    assert_eq!(done(&c2), Outcome::Applied, "{what}");
+                    assert_eq!(visible_ids(root), all(2 * TASK_ROWS), "{what}");
+                }
+            }
+            assert_never_backward(root);
+        }
+    }
 }

@@ -7,10 +7,20 @@
 //! was checked against. Only one writer can create a given entry, so the
 //! log append is the compare and set of ADR 0127 item 6, and it is the one
 //! step that makes a generation visible.
+//!
+//! # Retention and the publish window
+//!
+//! The sweep deletes staged data older than the retention (at least 24 h)
+//! that no reader can need. A commit, in turn, refuses to publish a file or
+//! a manifest older than half the retention, and refuses to append to the
+//! log if more than a quarter of the retention passed since it verified its
+//! files. So a file the sweep may delete is a file no commit can still
+//! publish, whatever order the two run in, as long as a commit process is
+//! not frozen for more than a quarter of the retention.
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{
@@ -20,7 +30,7 @@ use dexaflow_engine_core::{
 };
 use futures::{StreamExt, TryStreamExt};
 use object_store::path::Path;
-use object_store::{ObjectStore, ObjectStoreExt, PutMode, PutOptions};
+use object_store::{ObjectMeta, ObjectStore, ObjectStoreExt, PutMode, PutOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::layout::Layout;
@@ -34,6 +44,17 @@ const MAX_RACES: usize = 64;
 /// there with its size.
 const VERIFY_CONCURRENCY: usize = 16;
 
+/// The shortest retention a sink accepts.
+pub const MIN_RETENTION: Duration = Duration::from_hours(24);
+
+/// The retention of a sink that does not set one.
+pub const DEFAULT_RETENTION: Duration = Duration::from_hours(7 * 24);
+
+/// How far apart two timestamps of the same store may be and still be
+/// compared as ordered: a log entry is created after its manifest, but a
+/// store with several front ends may stamp them a little out of order.
+const STORE_SKEW: Duration = Duration::from_mins(5);
+
 /// One entry of the log: one published generation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct LogEntry {
@@ -45,16 +66,29 @@ struct LogEntry {
     cursor: Option<dexaflow_engine_core::Cursor>,
 }
 
+/// A log entry as listed: its sequence number and when the store wrote it.
+#[derive(Debug, Clone, Copy)]
+struct Listed {
+    seq: u64,
+    at: SystemTime,
+}
+
+/// The clock a sink compares store timestamps with.
+pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
+
 /// The Parquet sink of one stream, rooted at a prefix of an object store.
 pub struct ParquetSink {
     store: Arc<dyn ObjectStore>,
     layout: Layout,
     options: WriterOptions,
     observer: Arc<dyn StepObserver>,
+    retention: Duration,
+    clock: Clock,
 }
 
 impl ParquetSink {
-    /// A sink for the stream whose files live under `root` in `store`.
+    /// A sink for the stream whose files live under `root` in `store`, with
+    /// the [`DEFAULT_RETENTION`].
     #[must_use]
     pub fn new(store: Arc<dyn ObjectStore>, root: Path, options: WriterOptions) -> Self {
         Self {
@@ -62,6 +96,8 @@ impl ParquetSink {
             layout: Layout::new(root),
             options,
             observer: Arc::new(NoObserver),
+            retention: DEFAULT_RETENTION,
+            clock: Arc::new(SystemTime::now),
         }
     }
 
@@ -72,6 +108,42 @@ impl ParquetSink {
         self
     }
 
+    /// Sets how long unreferenced staged data is kept. Every sink of one
+    /// root must use the same value.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `retention` is shorter than [`MIN_RETENTION`].
+    pub fn with_retention(mut self, retention: Duration) -> Result<Self, Error> {
+        if retention < MIN_RETENTION {
+            return Err(Error::Invalid(format!(
+                "retention {retention:?} is shorter than the floor of {MIN_RETENTION:?}"
+            )));
+        }
+        self.retention = retention;
+        Ok(self)
+    }
+
+    /// Replaces the clock, for simulations and tests that move time.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    fn now(&self) -> SystemTime {
+        (self.clock)()
+    }
+
+    /// The oldest a file or a manifest may be for a commit to publish it.
+    fn publish_window(&self) -> Duration {
+        self.retention / 2
+    }
+
+    fn older_than(&self, at: SystemTime, age: Duration) -> bool {
+        self.now().checked_sub(age).is_some_and(|limit| at < limit)
+    }
+
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, rel: &str) -> Result<Option<T>, Error> {
         match self.store.get(&self.layout.abs(rel)?).await {
             Ok(r) => {
@@ -80,6 +152,14 @@ impl ParquetSink {
                     .map(Some)
                     .map_err(|e| Error::Invalid(format!("{rel}: {e}")))
             }
+            Err(object_store::Error::NotFound { .. }) => Ok(None),
+            Err(e) => Err(Error::store(e)),
+        }
+    }
+
+    async fn head_object(&self, rel: &str) -> Result<Option<ObjectMeta>, Error> {
+        match self.store.head(&self.layout.abs(rel)?).await {
+            Ok(m) => Ok(Some(m)),
             Err(object_store::Error::NotFound { .. }) => Ok(None),
             Err(e) => Err(Error::store(e)),
         }
@@ -103,24 +183,28 @@ impl ParquetSink {
         }
     }
 
-    /// The sequence numbers of the log, ascending.
-    async fn log_seqs(&self) -> Result<Vec<u64>, Error> {
+    /// The log, ascending by sequence number.
+    async fn log(&self) -> Result<Vec<Listed>, Error> {
         let dir = self.layout.abs(&Layout::log_dir())?;
-        let mut seqs: Vec<u64> = self
+        let mut entries: Vec<Listed> = self
             .store
             .list(Some(&dir))
             .map_err(Error::store)
             .try_filter_map(|meta| {
-                let seq = self
+                let listed = self
                     .layout
                     .rel(&meta.location)
-                    .and_then(|r| Layout::log_seq(&r));
-                async move { Ok(seq) }
+                    .and_then(|r| Layout::log_seq(&r))
+                    .map(|seq| Listed {
+                        seq,
+                        at: SystemTime::from(meta.last_modified),
+                    });
+                async move { Ok(listed) }
             })
             .try_collect()
             .await?;
-        seqs.sort_unstable();
-        Ok(seqs)
+        entries.sort_unstable_by_key(|e| e.seq);
+        Ok(entries)
     }
 
     async fn entry(&self, seq: u64) -> Result<LogEntry, Error> {
@@ -134,18 +218,29 @@ impl ParquetSink {
         Ok(e)
     }
 
-    async fn head(&self, seqs: &[u64]) -> Result<Option<LogEntry>, Error> {
-        match seqs.last() {
-            Some(&s) => self.entry(s).await.map(Some),
+    async fn head(&self, log: &[Listed]) -> Result<Option<LogEntry>, Error> {
+        match log.last() {
+            Some(l) => self.entry(l.seq).await.map(Some),
             None => Ok(None),
         }
     }
 
-    /// Whether any entry in `seqs` records `id`, newest first: a retry
-    /// finds its own entry at the top.
-    async fn logged(&self, id: &CommitId, seqs: &[u64]) -> Result<bool, Error> {
-        for &s in seqs.iter().rev() {
-            if self.entry(s).await?.commit_id == *id {
+    /// Whether an entry of `log` records `id`, reading newest first and only
+    /// the entries the store wrote after `since` (the manifest of `id`, which
+    /// is always written before its entry), less the store's skew. A retry
+    /// finds its own entry at the top; a manifest that never got an entry
+    /// costs the entries written since it, not the whole log.
+    async fn logged_since(
+        &self,
+        id: &CommitId,
+        log: &[Listed],
+        since: SystemTime,
+    ) -> Result<bool, Error> {
+        let floor = since
+            .checked_sub(STORE_SKEW)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        for l in log.iter().rev().take_while(|l| l.at >= floor) {
+            if self.entry(l.seq).await?.commit_id == *id {
                 return Ok(true);
             }
         }
@@ -154,26 +249,26 @@ impl ParquetSink {
 
     async fn verify_one(&self, f: &StagedFile) -> Result<(), Error> {
         let meta = self
-            .store
-            .head(&self.layout.abs(&f.path)?)
-            .await
-            .map_err(|e| match e {
-                object_store::Error::NotFound { .. } => {
-                    Error::Invalid(format!("listed file {} is missing", f.path))
-                }
-                e => Error::store(e),
-            })?;
-        if meta.size == f.bytes {
-            Ok(())
-        } else {
-            Err(Error::Invalid(format!(
+            .head_object(&f.path)
+            .await?
+            .ok_or_else(|| Error::Stale(format!("listed file {} is missing", f.path)))?;
+        if meta.size != f.bytes {
+            return Err(Error::Stale(format!(
                 "listed file {} has {} bytes, its marker says {}",
                 f.path, meta.size, f.bytes
-            )))
+            )));
         }
+        if self.older_than(SystemTime::from(meta.last_modified), self.publish_window()) {
+            return Err(Error::Stale(format!(
+                "listed file {} is older than the publish window",
+                f.path
+            )));
+        }
+        Ok(())
     }
 
-    /// Checks every listed file is there with its size, a few at a time.
+    /// Checks every listed file is there with its size and young enough to
+    /// publish, a few at a time.
     async fn verify(&self, files: &[StagedFile]) -> Result<(), Error> {
         futures::stream::iter(files.iter().cloned())
             .map(|f| async move { self.verify_one(&f).await })
@@ -185,7 +280,7 @@ impl ParquetSink {
     /// Writes the manifest of `m`, or reads the one already written for its
     /// commit id. The first manifest written for a generation is the one
     /// that publishes: a commit retried after a data task rerun publishes
-    /// the earlier, equally complete, set of files.
+    /// the earlier, equally complete, set of files, if it still can.
     async fn write_manifest(&self, m: &Manifest) -> Result<Manifest, Error> {
         let rel = Layout::manifest(&m.commit_id);
         let body = serde_json::to_vec(m).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -193,6 +288,10 @@ impl ParquetSink {
             self.observer.reached(Step::ManifestWritten);
             return Ok(m.clone());
         }
+        let meta = self
+            .head_object(&rel)
+            .await?
+            .ok_or_else(|| Error::store(format!("manifest {rel} vanished")))?;
         let existing: Manifest = self
             .get_json(&rel)
             .await?
@@ -208,11 +307,33 @@ impl ParquetSink {
                 "manifest {rel} records another plan for this commit id"
             )));
         }
-        if existing != *m {
-            self.verify(&existing.files).await?;
+        if self.older_than(SystemTime::from(meta.last_modified), self.publish_window()) {
+            return Err(Error::Stale(format!(
+                "manifest {rel} is older than the publish window"
+            )));
         }
         self.observer.reached(Step::ManifestWritten);
         Ok(existing)
+    }
+
+    /// The visible publishes, newest first: every append back to the newest
+    /// replace, and that replace.
+    async fn visible_manifests(&self, log: &[Listed]) -> Result<Vec<Manifest>, Error> {
+        let mut manifests = Vec::new();
+        for l in log.iter().rev() {
+            let e = self.entry(l.seq).await?;
+            let m: Manifest = self.get_json(&e.manifest).await?.ok_or_else(|| {
+                Error::Invalid(format!(
+                    "manifest {} of entry {} is missing",
+                    e.manifest, l.seq
+                ))
+            })?;
+            manifests.push(m);
+            if e.mode == LoadMode::Replace {
+                break;
+            }
+        }
+        Ok(manifests)
     }
 
     /// The files a reader that follows the log sees, oldest publish first:
@@ -223,18 +344,8 @@ impl ParquetSink {
     /// [`Error::Store`] when the backend fails; [`Error::Invalid`] when a
     /// record is malformed.
     pub async fn visible_files(&self) -> Result<Vec<StagedFile>, Error> {
-        let seqs = self.log_seqs().await?;
-        let mut manifests = Vec::new();
-        for &s in seqs.iter().rev() {
-            let e = self.entry(s).await?;
-            let m: Manifest = self.get_json(&e.manifest).await?.ok_or_else(|| {
-                Error::Invalid(format!("manifest {} of entry {s} is missing", e.manifest))
-            })?;
-            manifests.push(m);
-            if e.mode == LoadMode::Replace {
-                break;
-            }
-        }
+        let log = self.log().await?;
+        let manifests = self.visible_manifests(&log).await?;
         Ok(manifests.into_iter().rev().flat_map(|m| m.files).collect())
     }
 
@@ -247,19 +358,51 @@ impl ParquetSink {
         self.layout.abs(rel)
     }
 
-    /// The retention job of ADR 0127 item 9: deletes every staged object
-    /// last modified before `cutoff` that no published manifest lists.
-    /// Returns how many objects it deleted.
+    /// The retention job of ADR 0127 item 9. Deletes every object under
+    /// `data/` last modified before now less the retention, except the
+    /// files of the visible publishes and the files of every manifest, logged
+    /// or not, written within the retention. Returns how many objects it
+    /// deleted.
+    ///
+    /// What it keeps bounds the storage: the visible data, the data of every
+    /// generation published or attempted within the retention, and staging
+    /// younger than the retention. Replaced data older than that is
+    /// reclaimed. Manifests and log entries are kept (one small object each
+    /// per commit) so a late commit of an old generation still finds its
+    /// record.
+    ///
+    /// A manifest older than the retention that never got a log entry can
+    /// never publish (a commit refuses a manifest older than half the
+    /// retention), so its files go as well.
     ///
     /// # Errors
     ///
     /// [`Error::Store`] when the backend fails.
-    pub async fn sweep(&self, cutoff: SystemTime) -> Result<u64, Error> {
-        let mut referenced = HashSet::new();
-        for s in self.log_seqs().await? {
-            let e = self.entry(s).await?;
-            if let Some(m) = self.get_json::<Manifest>(&e.manifest).await? {
-                referenced.extend(m.files.into_iter().map(|f| f.path));
+    pub async fn sweep(&self) -> Result<u64, Error> {
+        let cutoff = self
+            .now()
+            .checked_sub(self.retention)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        let mut keep: HashSet<String> = HashSet::new();
+        let log = self.log().await?;
+        for m in self.visible_manifests(&log).await? {
+            keep.extend(m.files.into_iter().map(|f| f.path));
+        }
+        let manifests = self.layout.abs(&Layout::manifest_dir())?;
+        let recent: Vec<String> = self
+            .store
+            .list(Some(&manifests))
+            .map_err(Error::store)
+            .try_filter_map(|meta| {
+                let young = SystemTime::from(meta.last_modified) >= cutoff;
+                let rel = self.layout.rel(&meta.location).filter(|_| young);
+                async move { Ok(rel) }
+            })
+            .try_collect()
+            .await?;
+        for rel in recent {
+            if let Some(m) = self.get_json::<Manifest>(&rel).await? {
+                keep.extend(m.files.into_iter().map(|f| f.path));
             }
         }
         let dir = self.layout.abs(crate::layout::DATA)?;
@@ -269,11 +412,11 @@ impl ParquetSink {
             .map_err(Error::store)
             .try_filter(|meta| {
                 let old = SystemTime::from(meta.last_modified) < cutoff;
-                let keep = self
+                let kept = self
                     .layout
                     .rel(&meta.location)
-                    .is_none_or(|r| referenced.contains(&r));
-                futures::future::ready(old && !keep)
+                    .is_none_or(|r| keep.contains(&r));
+                futures::future::ready(old && !kept)
             })
             .map_ok(|meta| meta.location)
             .try_collect()
@@ -303,6 +446,18 @@ impl ParquetSink {
             .map_err(Error::store)
             .try_collect()
             .await
+    }
+
+    /// Whether `id` is published: its manifest exists and an entry written
+    /// after it records it.
+    async fn applied(&self, id: &CommitId, log: &[Listed]) -> Result<bool, Error> {
+        match self.head_object(&Layout::manifest(id)).await? {
+            Some(meta) => {
+                self.logged_since(id, log, SystemTime::from(meta.last_modified))
+                    .await
+            }
+            None => Ok(false),
+        }
     }
 }
 
@@ -359,8 +514,8 @@ impl Sink for ParquetSink {
     }
 
     async fn read_cursor(&self) -> Result<Option<SinkHead>, Error> {
-        let seqs = self.log_seqs().await?;
-        Ok(self.head(&seqs).await?.map(|e| SinkHead {
+        let log = self.log().await?;
+        Ok(self.head(&log).await?.map(|e| SinkHead {
             commit_id: e.commit_id,
             cursor: e.cursor,
         }))
@@ -374,13 +529,13 @@ impl Sink for ParquetSink {
                 "manifest commit id does not match its generation".into(),
             ));
         }
-        let mut seqs = self.log_seqs().await?;
-        let manifest_rel = Layout::manifest(&manifest.commit_id);
-        let seen_manifest = self.get_json::<Manifest>(&manifest_rel).await?.is_some();
-        if seen_manifest && self.logged(&manifest.commit_id, &seqs).await? {
+        // The log is listed before the manifest is looked up: an entry that
+        // records this id is always written after its manifest.
+        let mut log = self.log().await?;
+        if self.applied(&manifest.commit_id, &log).await? {
             return Ok(CommitOutcome::AlreadyApplied);
         }
-        let mut head = self.head(&seqs).await?;
+        let mut head = self.head(&log).await?;
         let as_head = |h: &Option<LogEntry>| {
             h.as_ref().map(|e| SinkHead {
                 commit_id: e.commit_id.clone(),
@@ -390,9 +545,18 @@ impl Sink for ParquetSink {
         if !manifest.expected.holds(as_head(&head).as_ref()) {
             return Err(Error::Conflict);
         }
-        self.verify(&manifest.files).await?;
+        // The manifest goes first, so the sweep sees what this commit is
+        // about to publish; the files are checked after it.
         let published = self.write_manifest(manifest).await?;
+        self.verify(&published.files).await?;
+        let verified_at = self.now();
+        let manifest_rel = Layout::manifest(&published.commit_id);
         for _ in 0..MAX_RACES {
+            if self.older_than(verified_at, self.publish_window() / 2) {
+                return Err(Error::Stale(
+                    "too long passed since the files were verified".into(),
+                ));
+            }
             let seq = head.as_ref().map_or(0, |e| e.seq + 1);
             let entry = LogEntry {
                 format: FORMAT,
@@ -409,13 +573,16 @@ impl Sink for ParquetSink {
             }
             // Lost the race for this entry. Only entries after the last one
             // checked can hold this commit id.
-            let checked = seqs.len();
-            seqs = self.log_seqs().await?;
-            let fresh = seqs.get(checked..).unwrap_or_default();
-            if self.logged(&published.commit_id, fresh).await? {
+            let checked = log.len();
+            log = self.log().await?;
+            let fresh = log.get(checked..).unwrap_or_default();
+            if self
+                .logged_since(&published.commit_id, fresh, SystemTime::UNIX_EPOCH)
+                .await?
+            {
                 return Ok(CommitOutcome::AlreadyApplied);
             }
-            head = self.head(&seqs).await?;
+            head = self.head(&log).await?;
             if !published.expected.holds(as_head(&head).as_ref()) {
                 return Err(Error::Conflict);
             }
@@ -426,15 +593,8 @@ impl Sink for ParquetSink {
     }
 
     async fn status(&self, commit_id: &CommitId) -> Result<CommitStatus, Error> {
-        if self
-            .get_json::<Manifest>(&Layout::manifest(commit_id))
-            .await?
-            .is_none()
-        {
-            return Ok(CommitStatus::Absent);
-        }
-        let seqs = self.log_seqs().await?;
-        Ok(if self.logged(commit_id, &seqs).await? {
+        let log = self.log().await?;
+        Ok(if self.applied(commit_id, &log).await? {
             CommitStatus::Applied
         } else {
             CommitStatus::Absent

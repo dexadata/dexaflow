@@ -11,12 +11,12 @@ publish.workspace = true
 [dependencies]
 arrow-array = "60.3.0"
 arrow-schema = "60.3.0"
-dexaflow-engine-core = { path = "../core" }
+dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 futures = { version = "0.3.34", default-features = false, features = ["std", "executor"] }
-dexaflow-sink-parquet = { path = "../sink-parquet" }
+dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
 object_store = { version = "0.14.3", default-features = false, features = ["fs", "tokio"] }
 parquet = { version = "60.3.0", default-features = false, features = ["arrow", "async", "object_store", "snap"] }
 serde = { version = "1.0.230", features = ["derive"] }
