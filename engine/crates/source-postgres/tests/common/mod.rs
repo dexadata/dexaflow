@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use arrow_array::RecordBatch;
 use dexaflow_source_postgres::contract::{ConnectionLimits, Mode, PlanRequest};
-use dexaflow_source_postgres::{OnSchemaChange, Plan, PostgresSource, Source, TableRef};
+use dexaflow_source_postgres::{CostMode, OnSchemaChange, Plan, PostgresSource, Source, TableRef};
 use tokio_postgres::{Client, Config, NoTls};
 
 /// Environment variable with the test server's connection string.
@@ -79,7 +79,7 @@ impl Db {
 
     /// A source with these limits.
     pub(crate) fn source(&self, limits: ConnectionLimits) -> PostgresSource {
-        PostgresSource::new(self.config.clone(), limits)
+        PostgresSource::new(self.config.clone(), limits).with_cost_mode(CostMode::Measure)
     }
 
     /// A new connection, for writers that run beside a read.
@@ -121,6 +121,7 @@ pub(crate) fn full(table: TableRef) -> PlanRequest {
         on_schema_change: OnSchemaChange::Fail,
         previous_schema: None,
         split_key: None,
+        query: None,
     }
 }
 
