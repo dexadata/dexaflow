@@ -19,9 +19,12 @@
 //! - Anything the statistics cannot vouch for (nulls in the key, no index,
 //!   no statistics, a sparse or skewed key) is one read, never a guess.
 
-use std::time::Duration;
+pub(crate) use dexaflow_source_contract::{
+    choose_view, estimate_seconds, lower_bound, reader_connections, split_count, task_connections,
+    upper_bound,
+};
 
-use crate::contract::{CursorValue, OnSchemaChange, PlannedColumn, PlannedSchema, Split, ViewKind};
+use crate::contract::{OnSchemaChange, PlannedColumn, PlannedSchema, Split, ViewKind};
 use crate::error::SchemaChange;
 
 /// Postgres 14 added TID range scans.
@@ -66,59 +69,6 @@ pub(crate) struct KeyStats {
     pub(crate) histogram: Vec<i64>,
     /// `pg_stats.most_common_vals` with their frequencies.
     pub(crate) common: Vec<(i64, f64)>,
-}
-
-/// Connections that read splits: a session snapshot keeps one connection to
-/// hold the exported snapshot, unless the limit is one, in which case that
-/// connection reads too.
-pub(crate) fn reader_connections(view: ViewKind, max_connections: usize) -> usize {
-    match view {
-        ViewKind::SessionSnapshot if max_connections >= 2 => max_connections - 1,
-        _ => max_connections.max(1),
-    }
-}
-
-/// Connections one data task opens for `splits` splits: the readers it can
-/// use at once, plus the holder of a session snapshot when the holder does
-/// not read itself.
-pub(crate) fn task_connections(view: ViewKind, max_connections: usize, splits: usize) -> usize {
-    let readers = reader_connections(view, max_connections).min(splits.max(1));
-    match view {
-        ViewKind::SessionSnapshot if max_connections >= 2 => readers + 1,
-        _ => readers,
-    }
-}
-
-/// Seconds to read `bytes` at `rate` bytes per second per connection.
-pub(crate) fn estimate_seconds(bytes: u64, rate: u64, readers: usize) -> u64 {
-    let per_second = rate
-        .max(1)
-        .saturating_mul(u64::try_from(readers.max(1)).unwrap_or(u64::MAX));
-    bytes.div_ceil(per_second)
-}
-
-/// The view of a stream (ADR 0128 items 1 and 2). A full refresh needs the
-/// snapshot and fails when it cannot finish inside the age limit; an
-/// incremental stream falls back to the bounded window.
-pub(crate) fn choose_view(
-    incremental: bool,
-    estimate_seconds: u64,
-    max_age: Duration,
-) -> Result<ViewKind, (u64, u64)> {
-    let max = max_age.as_secs();
-    if estimate_seconds <= max {
-        Ok(ViewKind::SessionSnapshot)
-    } else if incremental {
-        Ok(ViewKind::BoundedWindow)
-    } else {
-        Err((estimate_seconds, max))
-    }
-}
-
-/// How many splits: one per target size, never more than the readers.
-pub(crate) fn split_count(bytes: u64, target: u64, readers: usize) -> usize {
-    let wanted = usize::try_from(bytes.div_ceil(target.max(1))).unwrap_or(usize::MAX);
-    wanted.clamp(1, readers.max(1))
 }
 
 /// Whether the splits may be block ranges. Only under one shared snapshot:
@@ -275,30 +225,6 @@ fn to_i64(v: i128) -> i64 {
     i64::try_from(clamped).unwrap_or_default()
 }
 
-/// The lower bound of a window: the previous bound minus the safety lag for
-/// time cursors, so a row committed late is read on the next run (ADR 0128
-/// item 3). Integer cursors have no clock and reread nothing.
-pub(crate) fn lower_bound(previous: Option<CursorValue>, lag: Duration) -> Option<CursorValue> {
-    let lag = i64::try_from(lag.as_micros()).unwrap_or(i64::MAX);
-    previous.map(|p| match p {
-        CursorValue::Integer(_) => p,
-        CursorValue::Timestamp(v) => CursorValue::Timestamp(v.saturating_sub(lag)),
-        CursorValue::TimestampTz(v) => CursorValue::TimestampTz(v.saturating_sub(lag)),
-    })
-}
-
-/// The upper bound: the smaller of the highest cursor seen and the source
-/// clock minus the lag (ADR 0128 item 3); `None` when the source has no row.
-pub(crate) fn upper_bound(
-    max_seen: Option<CursorValue>,
-    clock_minus_lag: Option<CursorValue>,
-) -> Option<CursorValue> {
-    match (max_seen, clock_minus_lag) {
-        (Some(m), Some(c)) => Some(m.min(c)),
-        (m, _) => m,
-    }
-}
-
 /// The columns a new plan reads, given the previous plan's schema and the
 /// policy (ADR 0128 item 7). Drops and type changes always fail.
 pub(crate) fn reconcile_schema(
@@ -306,34 +232,15 @@ pub(crate) fn reconcile_schema(
     current: &[PlannedColumn],
     policy: OnSchemaChange,
 ) -> Result<Vec<PlannedColumn>, SchemaChange> {
-    for old in &previous.columns {
-        let Some(new) = current.iter().find(|c| c.name == old.name) else {
-            return Err(SchemaChange::Dropped(old.name.clone()));
-        };
-        if (new.source_oid, new.source_typmod) != (old.source_oid, old.source_typmod)
-            || (new.type_oid, new.typmod) != (old.type_oid, old.typmod)
-        {
-            return Err(SchemaChange::Retyped {
-                column: old.name.clone(),
-                from: old.source_type.clone(),
-                to: new.source_type.clone(),
-            });
-        }
-    }
-    let is_old = |c: &PlannedColumn| previous.columns.iter().any(|o| o.name == c.name);
-    match policy {
-        OnSchemaChange::Fail => match current.iter().find(|c| !is_old(c)) {
-            Some(added) => Err(SchemaChange::Added(added.name.clone())),
-            None => Ok(current.to_vec()),
-        },
-        OnSchemaChange::AddColumns => Ok(current.to_vec()),
-        OnSchemaChange::IgnoreNew => Ok(current.iter().filter(|c| is_old(c)).cloned().collect()),
-    }
+    dexaflow_source_contract::reconcile_schema(&previous.columns, current, policy)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::contract::CursorValue;
     use crate::types::Decoder;
 
     fn heap(blocks: u32, version: u32) -> RelationStats {

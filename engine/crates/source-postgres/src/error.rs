@@ -6,8 +6,6 @@
 //! (`SchemaChanged`), the plan not fitting the snapshot budget
 //! (`SnapshotTooLong`), or the server and the network (`Postgres`, `Protocol`).
 
-use std::fmt;
-
 /// Result of every fallible call of this crate.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -76,35 +74,7 @@ pub enum Error {
     InvalidRequest(String),
 }
 
-/// A difference between two schemas of the same relation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SchemaChange {
-    /// A column is in the old schema and not in the new one.
-    Dropped(String),
-    /// A column is in the new schema and not in the old one.
-    Added(String),
-    /// A column kept its name and changed its type.
-    Retyped {
-        /// Column name.
-        column: String,
-        /// Old type as Postgres names it.
-        from: String,
-        /// New type as Postgres names it.
-        to: String,
-    },
-}
-
-impl fmt::Display for SchemaChange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Dropped(c) => write!(f, "column {c:?} was dropped"),
-            Self::Added(c) => write!(f, "column {c:?} was added"),
-            Self::Retyped { column, from, to } => {
-                write!(f, "column {column:?} changed type from {from} to {to}")
-            }
-        }
-    }
-}
+pub use dexaflow_source_contract::SchemaChange;
 
 fn server_message(e: &tokio_postgres::Error) -> String {
     if let Some(db) = e.as_db_error() {

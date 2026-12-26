@@ -3,7 +3,15 @@
 # module. The two meet only at the agent's child contract.
 [workspace]
 resolver = "3"
-members = ["crates/dexaflow-engine", "crates/core", "crates/commit", "crates/sink-parquet", "crates/source-postgres"]
+members = [
+    "crates/dexaflow-engine",
+    "crates/core",
+    "crates/commit",
+    "crates/sink-parquet",
+    "crates/source-contract",
+    "crates/source-mysql",
+    "crates/source-postgres",
+]
 
 [workspace.package]
 edition = "2024"
@@ -29,6 +37,12 @@ panic = "warn"
 dbg_macro = "warn"
 print_stdout = "warn"
 print_stderr = "warn"
+
+# Dependencies are optimized in test builds too: the conformance kits push
+# hundreds of megabytes through arrow and parquet, and mutation testing runs
+# them once per mutant. Workspace crates stay at the debug level.
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 opt-level = 3

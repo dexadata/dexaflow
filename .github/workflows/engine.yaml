@@ -78,13 +78,16 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    # The conformance kit of the Postgres source reads a real server (ADR
-    # 0129 item 7); its tests fail under CI when this server is missing. The
+    # A full mutation run of the workspace takes most of this.
+    timeout-minutes: 90
+    # The conformance kits of the sources read real servers (ADR 0129 item
+    # 7); their tests fail under CI when a server is missing. The Postgres
     # kit connects in plain text; its TLS test reaches the same server as
-    # localhost, with the root the first step makes.
+    # localhost, with the root the first step makes; the MySQL kit does the
+    # same. MySQL 8.4 is the long term release; the kit also passed on 9.7.
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
+      DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED
     defaults:
       run:
         working-directory: engine
@@ -125,6 +128,33 @@ jobs:
             sleep 2
           done
           docker logs engine-pg
+          exit 1
+
+      - name: Start a MySQL server with TLS for the conformance kit
+        working-directory: ${{ runner.temp }}
+        run: |
+          # As for Postgres: a service container cannot take server options.
+          # The kit connects in plain text; its TLS test reaches the same
+          # server as localhost, with a certificate a throwaway root signs.
+          mkdir mysql-tls && cd mysql-tls
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout root.key -out root.pem -days 1 -subj "/CN=engine CI root"
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout server.key -out server.csr -subj "/CN=localhost"
+          printf 'subjectAltName=DNS:localhost\n' > san.cnf
+          openssl x509 -req -in server.csr -CA root.pem -CAkey root.key -CAcreateserial \
+            -out server.crt -days 1 -extfile san.cnf
+          chmod 644 server.key
+          docker run -d --name engine-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root \
+            -v "$PWD:/certs:ro" \
+            mirror.gcr.io/library/mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea \
+            --ssl-ca=/certs/root.pem --ssl-cert=/certs/server.crt --ssl-key=/certs/server.key
+          echo "DEXAFLOW_ENGINE_TEST_MYSQL_TLS_ROOT=$PWD/root.pem" >> "$GITHUB_ENV"
+          for _ in $(seq 1 60); do
+            if docker exec engine-mysql mysqladmin ping -h 127.0.0.1 -proot --silent; then exit 0; fi
+            sleep 2
+          done
+          docker logs engine-mysql
           exit 1
 
       - name: Install the pinned toolchain
@@ -183,15 +213,22 @@ jobs:
         env:
           # A mutant that turns a loop infinite can allocate without bound;
           # each test process gets 6 GiB of address space so it fails alone
-          # instead of starving the runner and the Postgres service.
+          # instead of starving the runner and the services.
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Every mutant of the workspace while it is small. When a full run
-          # stops fitting a pull request, this becomes `--in-diff` here and
-          # the full run moves to a schedule, as the Go side did (ADR 0101).
-          # Three jobs on the four cores of the runner: about 680 mutants of
-          # the Postgres source take 13 minutes that way.
-          cargo mutants --workspace --jobs 3 --timeout 30
+          # A pull request mutates the lines it changes; pushes, the weekly
+          # run and manual runs mutate the whole workspace, as the Go side
+          # does (ADR 0101). With three sources the whole workspace no longer
+          # fits a pull request. Three jobs on the four cores of the runner.
+          if [ "$EVENT" = "pull_request" ]; then
+            git diff --relative "$BASE...$HEAD" -- . > "$RUNNER_TEMP/pr.diff"
+            cargo mutants --workspace --jobs 3 --timeout 30 --in-diff "$RUNNER_TEMP/pr.diff"
+          else
+            cargo mutants --workspace --jobs 3 --timeout 30
+          fi
 
       - name: Dependency policy (advisories, licenses, sources)
         run: cargo deny check
