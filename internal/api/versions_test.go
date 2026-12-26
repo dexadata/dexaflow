@@ -45,6 +45,10 @@ type fakeVersionRepo struct {
 	current    *domain.DAGSpec
 	stamped    []domain.DAGSpec
 	registered []domain.DAGSpec
+	// currentVersion and isCurrent are what the register reports about the
+	// DAG's current version afterwards.
+	currentVersion string
+	isCurrent      bool
 }
 
 func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg domain.DagRegistration) (domain.DagRegistered, error) {
@@ -70,7 +74,7 @@ func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg 
 	if reg.IsPaused != nil {
 		paused = *reg.IsPaused
 	}
-	return domain.DagRegistered{Created: f.created, DagCreated: f.dagCreated, IsPaused: paused}, nil
+	return domain.DagRegistered{Created: f.created, DagCreated: f.dagCreated, IsPaused: paused, Current: f.isCurrent, CurrentVersion: f.currentVersion}, nil
 }
 
 func (f *fakeVersionRepo) SetCurrentDagVersionAs(_ context.Context, tenant string, req domain.DagSetCurrent) (domain.CurrentVersionChange, error) {

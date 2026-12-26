@@ -1797,7 +1797,7 @@ type UIServer interface {
 ```
 
 <a name="UnitMisfitRecorder"></a>
-## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L68-L70>)
+## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L74-L76>)
 
 UnitMisfitRecorder counts a task that does not fit the resource unit but is let through under executor.unit.enforce=warn, by stage. observability.Metrics satisfies it.
 
@@ -1808,7 +1808,7 @@ type UnitMisfitRecorder interface {
 ```
 
 <a name="UnpinnedImageRecorder"></a>
-## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L117-L119>)
+## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L134-L136>)
 
 UnpinnedImageRecorder counts an image not pinned by digest that deploy.require\_digest warned about \(outcome "warned"\) or refused \("refused"\), by stage. observability.Metrics satisfies it.
 

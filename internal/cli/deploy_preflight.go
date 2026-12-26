@@ -395,9 +395,10 @@ func credentialPlaces(method build.AuthMethod) string {
 	return "the docker config, its credential helpers or a cloud CLI session"
 }
 
-// registryHolds reports whether the registry already holds image, so a
-// deploy that may reuse it pushes nothing and needs no push check.
-func registryHolds(ctx context.Context, reg build.Registry, image string) bool {
-	_, err := reg.Resolve(ctx, image)
-	return err == nil
+// registryHolds reports whether the registry already holds image for every
+// platform the deploy builds, so a deploy that may reuse it pushes nothing
+// and needs no push check. An image missing a platform is built and pushed
+// again, so its push is checked.
+func registryHolds(ctx context.Context, reg build.Resolver, image string, platforms []string) bool {
+	return build.Holds(ctx, reg, image, platforms)
 }

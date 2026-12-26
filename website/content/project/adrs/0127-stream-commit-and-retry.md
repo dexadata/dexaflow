@@ -112,13 +112,33 @@ a write in the sink. It has to rest on one atomic step in the sink.
   opt in, needs a shared volume); a stream cannot run without one.
 - A load holds up to twice its data size while staging and sink both
   exist.
-- The first sink, Parquet files on object storage, is *idempotent*. Final
-  files stay where the data tasks wrote them; the publish is one manifest
-  object per generation written with a create only precondition, plus a
-  pointer to the current manifest updated by compare and set. The
-  guarantee holds for readers that follow the manifest. A reader that
-  lists the prefix sees orphans and files of unpublished generations, and
-  the documentation says so.
+- The first sink, Parquet files on object storage, is *idempotent* and
+  publishes an Apache Iceberg table (format version 2). Final files stay
+  where the data tasks wrote them. The publish is one table metadata file
+  written with a create only precondition: metadata version N+1 exists
+  only if no other commit created it, which is the compare and set of
+  item 6. That file names the snapshot, carries the commit id and the
+  cursor in the table properties and in the snapshot summary, and is the
+  only thing that changes what a reader sees. The per generation manifest
+  of item 4 stays as the engine's own record under a reserved prefix that
+  table readers ignore.
+- The engine writes the Iceberg metadata itself, for the subset it needs
+  (append and full replace, no partitions or identity partitions), behind
+  the sink contract of ADR 0129. Conformance is a gate: the kill
+  injection suite reads the table back with two independent Iceberg
+  readers. The Rust Iceberg library replaces this writer once it can
+  replace data and shares the engine's Arrow version.
+- The pointer is a seam. The first pointer is the create only metadata
+  file, which needs no catalog and is read directly by engines that
+  accept a table location or a metadata file. A catalog commit with a
+  requirement on the current snapshot is the same compare and set done
+  by the catalog, and is added as a second pointer for the engines that
+  only read through a catalog.
+- A reader that lists the prefix instead of reading the table sees
+  orphans and files of unpublished generations, and the documentation
+  says so. The table lists every snapshot it keeps, so the sink expires
+  old snapshots and merges manifests; the retention job of item 9 deletes
+  a replaced file only after no kept snapshot names it.
 - Two active runs of one incremental stream cannot both commit. Streams
   default to one active run.
 
@@ -134,6 +154,16 @@ a write in the sink. It has to rest on one atomic step in the sink.
 - **Fence the commit by asking the control plane first.** A check
   followed by a write in another system is not atomic; the superseded pod
   can pass the check and publish after it lost the attempt.
+- **A pointer format of our own for the first sink.** The smallest
+  code, and no engine can read the table: a listing of the prefix returns
+  orphans and replaced files as rows. Kept only as the engine's internal
+  record.
+- **Delta Lake for the first sink.** Its log entry is the same create
+  only write and it needs no catalog in any reader. Not chosen: Iceberg
+  is the table format this project standardizes on, and a second format
+  can be added later as another sink behind the same contract.
+- **The Rust Iceberg library for the first sink.** Today it appends only,
+  keeps the pointer in a catalog, and brings a second copy of Arrow.
 - **A clear counter per stream as the generation.** It needs a change in
   the clear path of the control plane; the plan attempt's identity gives
   the same property with what exists.

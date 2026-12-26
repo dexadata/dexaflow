@@ -37,6 +37,12 @@ type versionResponse struct {
 	Created    bool   `json:"created"`
 	DagCreated bool   `json:"dag_created"`
 	IsPaused   bool   `json:"is_paused"`
+	// Current says whether this content is the DAG's current version after
+	// the register, and CurrentVersion names that version: a register of
+	// content an older version holds creates nothing and changes nothing
+	// that runs (#2830).
+	Current        bool   `json:"current"`
+	CurrentVersion string `json:"current_version,omitempty"`
 	// Execution says where each task runs and what the version's warm pool
 	// does (#1707), from the decision dispatch places with.
 	Execution *executionReport `json:"execution,omitempty"`
@@ -83,11 +89,22 @@ const (
 	stageSetCurrent = "set_current"
 )
 
+// recording is what an admission check logs and counts: nothing (a dry run,
+// which lets nothing through), only its refusals (a register, before it
+// knows whether it creates a version), or everything (a change that is
+// applied).
+type recording int
+
+const (
+	recordNone recording = iota
+	recordRefusals
+	recordAll
+)
+
 // check returns the refusal for spec, after logging and counting, at stage,
-// every misfit tolerated under enforce: warn. A dry run lets nothing through,
-// so it neither logs nor counts; the misfits are returned as warnings either
-// way.
-func (g unitGate) check(spec *domain.DAGSpec, stage string, dryRun bool) ([]string, error) {
+// every misfit tolerated under enforce: warn, when rec is recordAll. The
+// misfits are returned as warnings either way.
+func (g unitGate) check(spec *domain.DAGSpec, stage string, rec recording) ([]string, error) {
 	warned, refused := g.unit.CheckSpec(spec)
 	if refused != nil {
 		return nil, refused
@@ -96,7 +113,7 @@ func (g unitGate) check(spec *domain.DAGSpec, stage string, dryRun bool) ([]stri
 	for _, w := range warned {
 		warnings = append(warnings, w.Error())
 	}
-	if dryRun {
+	if rec != recordAll {
 		return warnings, nil
 	}
 	for _, w := range warned {
@@ -132,15 +149,15 @@ type digestGate struct {
 }
 
 // check applies the gate to spec's image at stage: the warning to give under
-// warn, the refusal under enforce. Each is logged (a warning) and counted,
-// except in a dry run, which records nothing.
-func (g digestGate) check(spec *domain.DAGSpec, stage string, dryRun bool) (string, error) {
+// warn, the refusal under enforce. A refusal is counted unless rec is
+// recordNone; a warning is logged and counted only under recordAll.
+func (g digestGate) check(spec *domain.DAGSpec, stage string, rec recording) (string, error) {
 	check := g.mode.CheckImage
 	if stage == stageSetCurrent {
 		check = g.mode.CheckCurrentImage
 	}
 	warning, refused := check(spec.Image)
-	if dryRun || (warning == "" && refused == nil) {
+	if rec == recordNone || (warning == "" && refused == nil) || (refused == nil && rec != recordAll) {
 		return warning, refused
 	}
 	outcome := unpinnedRefused
@@ -191,17 +208,17 @@ func (a specAdmission) secretUseGate(c *gin.Context) domain.SecretUseGate {
 
 // checkWarn returns the first refusal of spec, each one the client's to fix,
 // or the warnings of an admitted spec. stage is stageRegister or
-// stageSetCurrent. A dry run (#1705) gets the same refusals and warnings, and
-// records nothing.
-func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, dryRun bool) ([]string, error) {
+// stageSetCurrent. rec says what is logged and counted: a dry run (#1705)
+// gets the same refusals and warnings, and records nothing.
+func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, rec recording) ([]string, error) {
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
-	warnings, err := a.unit.check(spec, stage, dryRun)
+	warnings, err := a.unit.check(spec, stage, rec)
 	if err != nil {
 		return nil, err
 	}
-	digestWarning, err := a.digest.check(spec, stage, dryRun)
+	digestWarning, err := a.digest.check(spec, stage, rec)
 	if err != nil {
 		return nil, err
 	}
@@ -221,6 +238,13 @@ func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, dry
 		return nil, err
 	}
 	return warnings, nil
+}
+
+// recordWarned logs and counts what spec was let through with at stage, once
+// it is known to be applied: a register that created a version.
+func (a specAdmission) recordWarned(spec *domain.DAGSpec, stage string) {
+	_, _ = a.unit.check(spec, stage, recordAll)   //nolint:errcheck // admitted already; only the records are wanted
+	_, _ = a.digest.check(spec, stage, recordAll) //nolint:errcheck // admitted already; only the records are wanted
 }
 
 // actorOf is the id of the authenticated user, or "" when there is none.
@@ -332,7 +356,13 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 	}
 	// Only the register's secret-use gate marks a version declared-only.
 	spec.ClearServerStamps()
-	warnings, aerr := admission.checkWarn(&spec, tenantOf(c), stageRegister, dryRun != nil)
+	// What a register let through is recorded only once it creates a
+	// version (recordWarned): one that changes nothing counts nothing.
+	rec := recordRefusals
+	if dryRun != nil {
+		rec = recordNone
+	}
+	warnings, aerr := admission.checkWarn(&spec, tenantOf(c), stageRegister, rec)
 	if aerr != nil {
 		AbortProblem(c, http.StatusBadRequest, "invalid dag spec", aerr.Error())
 		return
@@ -362,11 +392,23 @@ func registerVersion(c *gin.Context, repo DagVersionRepository, admission specAd
 	for _, kind := range *marked {
 		warnings = append(warnings, fmt.Sprintf("this version's tasks receive only the %s they declare: without use:%s a deploy cannot give the DAG the whole %s vault its current version does not receive", kind, strings.TrimSuffix(kind, "s"), strings.TrimSuffix(kind, "s")))
 	}
+	answerRegister(c, admission, execution, dryRun, &spec, hash, got, warnings)
+}
+
+// answerRegister answers a register of spec, stored under hash, that the
+// repository answered with got: it records what the register let through
+// when it created a version, then writes the answer, or the dry run's.
+func answerRegister(c *gin.Context, admission specAdmission, execution executionReporter, dryRun *taskPodReporter,
+	spec *domain.DAGSpec, hash string, got domain.DagRegistered, warnings []string) {
+	if got.Created && dryRun == nil {
+		admission.recordWarned(spec, stageRegister)
+	}
 	resp := versionResponse{DagID: spec.DagID, Version: spec.DagVersion, SpecHash: hash, Created: got.Created, DagCreated: got.DagCreated, IsPaused: got.IsPaused,
-		Execution: execution.report(&spec, got.Created && !got.DagCreated, got.IsPaused), Warnings: warnings}
+		Current: got.Current, CurrentVersion: got.CurrentVersion,
+		Execution: execution.report(spec, got.Created && !got.DagCreated, got.IsPaused), Warnings: warnings}
 	if dryRun != nil {
 		c.JSON(http.StatusOK, dryRunResponse{versionResponse: resp, DryRun: true, Warnings: warnings,
-			TaskPods: dryRun.report(c.Request.Context(), &spec)})
+			TaskPods: dryRun.report(c.Request.Context(), spec)})
 		return
 	}
 	status := http.StatusOK

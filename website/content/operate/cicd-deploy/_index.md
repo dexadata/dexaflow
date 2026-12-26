@@ -321,7 +321,9 @@ The JSON document has one entry per DAG:
 
 `created` says a new version was registered and `dag_created` that it was
 the DAG's first. `status` is `registered` (a new version), `unchanged` (the server already had
-this exact content), `current` (the content label is the current version, so
+this exact content as its current version; when that content is an older
+version, not the current one, the deploy fails instead and names
+`dexaflow rollback <dag_id> --to <label>`), `current` (the content label is the current version, so
 nothing was built), `reverted` (the content label was an older version, made
 current again as a revert with nothing built), `skipped` (unchanged since the `--changed-since` ref, with
 `reason`), or `failed` (one DAG of `--all`, with `error`). With
