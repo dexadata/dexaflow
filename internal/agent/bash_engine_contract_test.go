@@ -73,6 +73,11 @@ func TestBashEngineContractMatchesTodaysPathUnderTheAgentRunner(t *testing.T) {
 		"exit 75", // the reschedule code: the agent reads the exit code, not who wrote it
 		"exit 99", // the skip code
 		"printf 'no newline'",
+		// The signal state bash inherits: an ignored SIGPIPE would show in
+		// trap -p and turn a pipe writer's death by SIGPIPE (141) into a
+		// write error (1).
+		"trap -p",
+		"yes | head -1 >/dev/null; echo ${PIPESTATUS[0]}",
 		"echo {{ ds }} {{ params.region }} {{ params.n }}; exit 4",
 		"echo {{ ts_nodash }} {{ run_id }}\n",
 		"echo {{ ds | upper }}",                // falls back to the runtime

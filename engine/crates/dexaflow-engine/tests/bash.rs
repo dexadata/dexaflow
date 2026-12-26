@@ -146,3 +146,48 @@ fn bash_without_a_command_is_a_usage_error() {
     assert_eq!(out.status.code(), Some(2));
     assert!(text(&out.stderr).contains("bash requires a command"));
 }
+
+// The agent's command arrives from a protobuf string, so it is UTF-8; a
+// command run by hand may not be. It must run like `bash -c` would run it,
+// never crash the engine.
+#[test]
+fn a_plain_command_that_is_not_utf8_runs_as_bash_would() {
+    use std::os::unix::ffi::OsStrExt;
+    let cmd = std::ffi::OsStr::from_bytes(b"printf '%s' \xff; exit 6");
+    let out = engine().arg("bash").arg(cmd).output().unwrap();
+    assert_eq!(out.status.code(), Some(6));
+    assert_eq!(out.stdout, b"\xff");
+}
+
+#[test]
+fn a_templated_command_that_is_not_utf8_runs_the_fallback() {
+    use std::os::unix::ffi::OsStrExt;
+    let cmd = std::ffi::OsStr::from_bytes(b"echo \xff {{ ds }}");
+    let out = engine()
+        .arg("bash")
+        .arg(cmd)
+        .args(["--fallback", "sh", "-c", "exit 5"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(5));
+    assert_eq!(
+        text(&out.stdout),
+        "[dexaflow] the template runs on the Python runtime: a command that is not UTF-8\n"
+    );
+    let out = engine().arg("bash").arg(cmd).output().unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(dexaflow_engine::EXIT_UNSUPPORTED.into())
+    );
+}
+
+#[test]
+fn a_non_utf8_argument_elsewhere_is_a_usage_error() {
+    use std::os::unix::ffi::OsStrExt;
+    let out = engine()
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("not UTF-8"));
+}
