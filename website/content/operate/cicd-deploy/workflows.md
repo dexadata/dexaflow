@@ -132,9 +132,19 @@ dexaflow rollback my_pipeline --to v1.4.0-3fa2c1   # or to a label (or a version
 label, a `*` on the current one, when it was registered, the id of the user
 who registered it (`dexaflow admin users list` maps ids to emails), the
 commit it was built from (see [Where a version was built](#where-a-version-was-built))
-and the short image digest. `--to` matches a label first, then a version number. `dexaflow rollback` prints the version it moved from and
-the one it moved to, and takes `--server` and `--token` like the other
-commands. Both read and write through the API: the listing is
+and the short image digest. `--to` matches a label first, then a version number. `dexaflow rollback` prints the server it changes and where
+that came from (a flag, `DEXAFLOW_TARGET`, `DEXAFLOW_SERVER_URL`, the
+config file), then the version it moved from and the one it moved to, and
+takes `--server` and `--token` like the other commands.
+
+Before it switches, the rollback checks that the registry still holds the
+image the version pins: after retention or garbage collection the switch
+would succeed and every new run would fail to pull. An image the registry
+does not have stops it, naming `--skip-image-check` for an image reachable
+another way; a registry the CLI cannot read (credentials) is a note and the
+rollback goes on. On a terminal it asks before it changes a remote server,
+and `--yes` skips the question. `--output json` prints one document on stdout
+(`dag_id`, `server`, `changed`, `from`, `to`) and the human lines on stderr. Both read and write through the API: the listing is
 `GET /api/v2/dags/{dag_id}/dagVersions`, and the rollback is
 `PUT /api/v2/dags/{dag_id}/currentVersion` with `{"version": "<label>"}` or
 `{"version_number": <n>}`, which needs the same permission as registering a

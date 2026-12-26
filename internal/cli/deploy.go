@@ -46,6 +46,9 @@ type deployOptions struct {
 	active     bool
 	plan       bool
 	output     string
+	// builderSet and noSourceModeSet say --builder and --no-source-mode
+	// were passed, so a --skip-build deploy, which uses neither, can say so.
+	builderSet, noSourceModeSet bool
 	// changedSince is the git ref of --changed-since: deploy only the
 	// workspace's projects whose image inputs differ from it.
 	changedSince string
@@ -99,17 +102,18 @@ func newDeployCommand() *cobra.Command {
 			if cmd.Flags().Changed("changed-since") && o.changedSince == "" {
 				return fmt.Errorf("--changed-since needs a git ref (a commit, branch or tag); it was given an empty value, as an unset CI variable gives")
 			}
+			o.builderSet, o.noSourceModeSet = cmd.Flags().Changed("builder"), cmd.Flags().Changed(noSourceModeFlag)
 			return runDeployCommand(cmd, args, o)
 		},
 	}
 	cmd.Flags().BoolVar(&o.all, "all", false, "deploy every DAG project in the workspace")
-	cmd.Flags().BoolVar(&o.skipBuild, "skip-build", false, "register the image already in the registry (no build or push; the digest is read from the registry) but still recompile dag.json from dexaflow.yaml/dag.py")
+	cmd.Flags().BoolVar(&o.skipBuild, "skip-build", false, "register the image already in the registry (no build or push; the digest is read from the registry once, for the dry run and the register) but still recompile dag.json from dexaflow.yaml/dag.py; refuses --rebuild, and --builder and --no-source-mode do nothing with it")
 	cmd.Flags().BoolVar(&o.trigger, "trigger", false, "trigger a run immediately after registering")
 	addFollowFlags(cmd, &o.follow, &o.timeout)
 	cmd.Flags().BoolVarP(&o.yes, "yes", "y", false, "skip the confirmation prompt (for automation)")
-	cmd.Flags().BoolVar(&o.force, "force", false, "build, push and register even when the default content label is already deployed")
-	cmd.Flags().BoolVar(&o.rebuild, "rebuild", false, "build and push the image even when the registry already holds one for this content label, and build its dependency image again")
-	cmd.Flags().StringVar(&o.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().BoolVar(&o.force, "force", false, "register even when the default content label is already deployed (skips the content check); an image the registry already holds for the label is still reused, add --rebuild to build it again")
+	cmd.Flags().BoolVar(&o.rebuild, "rebuild", false, "build and push the image even when the registry already holds one for this content label, and build its dependency image again (builds nothing when the label is already the current version: give a new --dag-version for that)")
+	cmd.Flags().StringVar(&o.serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&o.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().String("registry", "", deployRegistryFlagUsage)
 	cmd.Flags().Bool(noSourceModeFlag, false, "build and push an image even when a target, the workspace defaults or the cluster set source_mode_image")
@@ -824,6 +828,9 @@ type deployRun struct {
 	// preflightWarnings is what the dry run of the register warned about,
 	// already printed.
 	preflightWarnings []string
+	// skipBuildRef is the digest a --skip-build deploy read for its tag, once:
+	// the dry run and the register both name it.
+	skipBuildRef string
 	// clusterUnread is set when the cluster's deploy defaults got no answer:
 	// the deploy stops as soon as the server answers the preflight, since it
 	// would otherwise build without them.
@@ -960,6 +967,9 @@ func (d *deployRun) registeredImage(image string, built build.Result) (string, e
 	if d.sourceMode.on() {
 		return image, nil
 	}
+	if d.o.skipBuild && d.skipBuildRef != "" {
+		return d.skipBuildRef, nil
+	}
 	return deployedDigest(d.cmd, registryFor(cmdContext(d.cmd), d.cfg), image, built)
 }
 
@@ -1065,6 +1075,10 @@ func (d *deployRun) dryRunImage(ctx context.Context, image string, reuse bool) d
 	}
 	if d.o.skipBuild || reuse {
 		if p, err := registryFor(ctx, d.cfg).Resolve(ctx, image); err == nil {
+			if d.o.skipBuild {
+				// The register names this digest too (registeredImage).
+				d.skipBuildRef = p.Ref
+			}
 			return dryImage{ref: p.Ref, decides: true}
 		}
 	}
@@ -1072,10 +1086,11 @@ func (d *deployRun) dryRunImage(ctx context.Context, image string, reuse bool) d
 }
 
 // mayReuse reports whether this deploy may take the skip path: the tag is the
-// content label (reusableImage), and neither --rebuild nor --force asks for a
-// build.
+// content label (reusableImage), and --rebuild does not ask for a build.
+// --force keeps it: it skips the content check, and a rebuild under a label
+// already registered would get a new digest and a 409 (#2823).
 func (d *deployRun) mayReuse(image, version string, origin labelOrigin) bool {
-	return reusableImage(image, version, origin) && !d.o.rebuild && !d.o.force
+	return reusableImage(image, version, origin) && !d.o.rebuild
 }
 
 // reusableImage reports whether the image tag is the default content label,
@@ -1091,6 +1106,12 @@ func reusableImage(image, version string, origin labelOrigin) bool {
 
 // plan says what a deploy of this DAG would do, and records it.
 func (d *deployRun) plan(ctx context.Context, version, image string, origin labelOrigin) error {
+	// The read-only steps of the preflight a deploy would stop at (#2824):
+	// the server answers and the token may deploy, and an image --skip-build
+	// registers is in the registry.
+	if _, err := d.checkServer(ctx); err != nil {
+		return err
+	}
 	in := planInput{dir: d.dir, serverURL: d.serverURL, token: d.token, dagID: d.cfg.DagID, version: version, image: image,
 		origin: origin, skipBuild: d.o.skipBuild, sourceMode: d.sourceMode.on(), force: d.o.force, paused: d.o.pausedOverride(),
 		reuse: d.mayReuse(image, version, origin), platforms: buildPlatforms(d.cfg), registry: registryFor(ctx, d.cfg)}
@@ -1098,8 +1119,17 @@ func (d *deployRun) plan(ctx context.Context, version, image string, origin labe
 	if err != nil {
 		return err
 	}
+	if serr := planSkipBuildImage(ctx, d.cmd.ErrOrStderr(), &res, in); serr != nil {
+		return serr
+	}
 	d.o.report.add(res)
-	return printPlan(d.cmd.OutOrStdout(), d.dir, res, in)
+	if perr := printPlan(d.cmd.OutOrStdout(), d.dir, res, in); perr != nil {
+		return perr
+	}
+	if res.Status == deployStatusRefused {
+		return fmt.Errorf("plan: the deploy of %s would be refused: %s", res.DagID, strings.TrimPrefix(res.Plan.Reason, "refused: "))
+	}
+	return nil
 }
 
 // alreadyCurrent finishes a deploy whose content is already the current
@@ -1160,6 +1190,12 @@ func (d *deployRun) preDeployCheck(ctx context.Context, version string, enabled 
 			dagID, version); werr != nil {
 			return true, werr
 		}
+		if d.o.rebuild {
+			if _, werr := fmt.Fprintf(d.cmd.ErrOrStderr(), "note: --rebuild builds nothing here: %s is already the current version. "+
+				"To build and register this content again, give a new --dag-version.\n", version); werr != nil {
+				return true, werr
+			}
+		}
 		return true, d.alreadyCurrent(ctx, version)
 	case deployStale:
 		c, verdict := judgeRevert(ctx, d.dir, check.versions, version, check.current)
@@ -1215,7 +1251,7 @@ func (d *deployRun) makeCurrentAgain(ctx context.Context, c revertCandidate, v r
 	if err := recheckCurrent(ctx, d.serverURL, d.token, dagID, c.running.Label); err != nil {
 		return err
 	}
-	if err := setCurrentVersion(ctx, out, d.cmd.ErrOrStderr(), client, dagID, listedVersion{number: c.target.Number, label: c.target.Label}); err != nil {
+	if _, err := setCurrentVersion(ctx, out, d.cmd.ErrOrStderr(), client, dagID, listedVersion{number: c.target.Number, label: c.target.Label}); err != nil {
 		return err
 	}
 	return d.applyPausedAndFinish(ctx, deployResult{DagID: dagID, Status: deployStatusReverted, Version: c.target.Label})

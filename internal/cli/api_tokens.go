@@ -227,7 +227,7 @@ func newTokensRevokeCommand() *cobra.Command {
 // addTokenServerFlags adds the --server and --token flags the token commands
 // share. Managing tokens needs a signed-in user: an API token is refused.
 func addTokenServerFlags(cmd *cobra.Command, serverURL, token *string) {
-	cmd.Flags().StringVar(serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(token, "token", "", tokenFlagHelp)
 }
 

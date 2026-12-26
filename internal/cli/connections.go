@@ -83,7 +83,7 @@ func newConnectionsSetCommand() *cobra.Command {
 			return printConnectionSet(cmd.OutOrStdout(), conn)
 		},
 	}
-	cmd.Flags().StringVar(&f.serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&f.serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&f.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().StringVar(&f.connType, "conn-type", "", "connection type, e.g. postgres, http, aws (required)")
 	cmd.Flags().StringVar(&f.host, "host", "", "connection host")
@@ -175,7 +175,7 @@ func newConnectionsListCommand() *cobra.Command {
 			return printConnectionList(cmd.OutOrStdout(), coll)
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
@@ -198,7 +198,7 @@ func newConnectionsGetCommand() *cobra.Command {
 			return printConnection(cmd.OutOrStdout(), conn)
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }
@@ -222,7 +222,7 @@ func newConnectionsDeleteCommand() *cobra.Command {
 			return werr
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	return cmd
 }

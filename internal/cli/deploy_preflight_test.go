@@ -130,7 +130,7 @@ func TestDeployDryRunOfAnImageNotYetBuilt(t *testing.T) {
 	dir, builder, log := deployFixtureAt(t, reg.host+"/team")
 	fake := &deployServer{dryRunStatus: http.StatusConflict, refusal: "version already registered with other content"}
 	// --force builds although the registry holds an image under every tag.
-	out, errOut, err := deployDir(t, fake, dir, builder, "--force", "--dag-version", "v9")
+	out, errOut, err := deployDir(t, fake, dir, builder, "--force", "--rebuild", "--dag-version", "v9")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s", err, out)
 	}
@@ -190,7 +190,7 @@ func TestDeployPreflightPassesAndSaysSo(t *testing.T) {
 	dir, builder, log := deployFixtureAt(t, reg.host+"/team")
 	fake := &deployServer{dryRunWarnings: []string{`task "train" asks for 2 CPU, more than size 1`}}
 	// --force builds, though the registry holds an image under every tag.
-	out, errOut, err := deployDir(t, fake, dir, builder, "--paused", "--force")
+	out, errOut, err := deployDir(t, fake, dir, builder, "--paused", "--force", "--rebuild")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s", err, out)
 	}
@@ -219,7 +219,7 @@ func TestDeployPrintsEachServerWarningOnce(t *testing.T) {
 	dir, builder, _ := deployFixtureAt(t, reg.host+"/team")
 	const misfit, unpinned = `task "train" asks for 2 CPU, more than size 1`, `image "x" is not pinned by digest`
 	fake := &deployServer{dryRunWarnings: []string{misfit}, registerWarnings: []string{misfit, unpinned}}
-	out, errOut, err := deployDir(t, fake, dir, builder, "--force")
+	out, errOut, err := deployDir(t, fake, dir, builder, "--force", "--rebuild")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s", err, out)
 	}
@@ -266,7 +266,7 @@ func TestDeployPreflightChecksTheRegistryPush(t *testing.T) {
 		t.Setenv("LEOFLOW_PARSER_CMD", recordingParser(t, filepath.Join(t.TempDir(), "parser.log")))
 		builder, log := argvBuilder(t)
 		fake := &deployServer{}
-		_, _, err := deployDir(t, fake, dir, builder, "--force")
+		_, _, err := deployDir(t, fake, dir, builder, "--force", "--rebuild")
 		if err == nil || !strings.Contains(err.Error(), "dexaflow registry login "+reg.host) || !strings.Contains(err.Error(), reg.host+"/team/etl") {
 			t.Fatalf("err = %v, want the refused repository and dexaflow registry login %s", err, reg.host)
 		}
@@ -294,7 +294,7 @@ func TestDeployPreflightChecksTheRegistryPush(t *testing.T) {
 				builder, _ = argvBuilder(t)
 			}
 			fake := &deployServer{}
-			out, errOut, err := deployDir(t, fake, dir, builder, "--force")
+			out, errOut, err := deployDir(t, fake, dir, builder, "--force", "--rebuild")
 			if err != nil {
 				t.Fatalf("deploy: %v\n%s", err, out)
 			}
@@ -307,7 +307,7 @@ func TestDeployPreflightChecksTheRegistryPush(t *testing.T) {
 		noDockerCredentials(t)
 		reg := newFakeOCIRegistry(t, singleManifest)
 		dir, builder, _ := deployFixtureAt(t, reg.host+"/team")
-		out, _, err := deployDir(t, &deployServer{}, dir, builder, "--force")
+		out, _, err := deployDir(t, &deployServer{}, dir, builder, "--force", "--rebuild")
 		if err != nil {
 			t.Fatalf("deploy: %v\n%s", err, out)
 		}
@@ -406,7 +406,7 @@ func TestDeployDryRunImageRefusalBeforeABuildIsANote(t *testing.T) {
 	reg := newFakeOCIRegistry(t, singleManifest)
 	dir, builder, log := deployFixtureAt(t, reg.host+"/team")
 	fake := &deployServer{policy: imagePolicy(t, reg.host+"/team/etl@"+reg.digest)}
-	out, errOut, err := deployDir(t, fake, dir, builder, "--force")
+	out, errOut, err := deployDir(t, fake, dir, builder, "--force", "--rebuild")
 	if err != nil {
 		t.Fatalf("deploy: %v\n%s", err, out)
 	}
@@ -450,7 +450,7 @@ func TestDeployDryRunImageRefusalTheDigestCannotChangeStops(t *testing.T) {
 				t.Fatal(err)
 			}
 			fake := &deployServer{policy: policy}
-			_, errOut, err := deployDir(t, fake, dir, builder, "--force")
+			_, errOut, err := deployDir(t, fake, dir, builder, "--force", "--rebuild")
 			if err == nil || !strings.Contains(err.Error(), "preflight: the server would refuse this register") || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want the preflight to stop on %s\n%s", err, tc.want, errOut)
 			}
@@ -479,7 +479,7 @@ func TestDeployDryRunServerErrorIsANote(t *testing.T) {
 		reg := newFakeOCIRegistry(t, singleManifest)
 		dir, builder, _ := deployFixtureAt(t, reg.host+"/team")
 		fake := &deployServer{dryRunStatus: status, refusal: "busy"}
-		out, errOut, err := deployDir(t, fake, dir, builder, "--force")
+		out, errOut, err := deployDir(t, fake, dir, builder, "--force", "--rebuild")
 		if err != nil || fake.registers != 1 || !strings.Contains(errOut, "note: ") {
 			t.Errorf("%d: err=%v registers=%d, want a note and the deploy through\n%s\n%s", status, err, fake.registers, out, errOut)
 		}

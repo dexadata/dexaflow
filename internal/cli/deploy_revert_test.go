@@ -372,13 +372,13 @@ func TestDeployPlanShowsARevert(t *testing.T) {
 }
 
 // TestDeployPlanRefusesAnOlderCheckout: the plan of an older checkout is
-// still refused, with the reason.
+// still refused, with the reason, and exits non-zero (#2824).
 func TestDeployPlanRefusesAnOlderCheckout(t *testing.T) {
 	c := newRevertCase(t, func(c *revertCase) string { return c.later })
 	gitRun(t, c.dir, "checkout", "-q", c.first)
 	out, _, err := c.deploy(t, "--plan")
-	if err != nil {
-		t.Fatalf("plan: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "would be refused") {
+		t.Fatalf("plan: err = %v, want the refusal", err)
 	}
 	if !strings.Contains(out, "refused") || !strings.Contains(out, "does not contain the current version's commit") {
 		t.Errorf("plan of an older checkout:\n%s", out)

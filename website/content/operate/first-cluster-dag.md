@@ -400,6 +400,8 @@ VERSION  LABEL    CURRENT  CREATED           CREATOR ID                         
 2        5d6e7f8  *        2026-10-02 09:12  7f3c2a10-5b1e-4c3d-9a8e-2f6b1c0d4e5a  5d6e7f81a9c2  sha256:4b1d0c9e2a7f
 1        1a2b3c4           2026-10-01 17:40  7f3c2a10-5b1e-4c3d-9a8e-2f6b1c0d4e5a  1a2b3c4d5e6f  sha256:9f2c81d07a3e
 $ dexaflow rollback first_cluster_dag
+server:     https://dexaflow.example.com (server_url in ~/.dexaflow/config.yaml)
+Make first_cluster_dag version 1a2b3c4 (#1) current on https://dexaflow.example.com? [y/N] y
 first_cluster_dag: current version changed from 5d6e7f8 (#2) to 1a2b3c4 (#1).
 New runs use 1a2b3c4 (#1) from the next scheduler tick; runs already created keep their version.
 ```
@@ -427,10 +429,14 @@ dexaflow deploy . --skip-build --dag-version "$VERSION"
 The two steps have to name the **same image**, and the name comes from
 `registry.tag_strategy` in `dexaflow.yaml`. Pass the same `--dag-version` to
 both, and run both from the same commit when the strategy is `git_sha`.
-`deploy --skip-build` still pins the digest: it reads it from the registry,
+`deploy --skip-build` still pins the digest: it reads it from the registry
+once, and the dry run and the register both name that digest, so a tag moved
+in between cannot register an image the dry run did not check. It reads it
 with the same credentials as a push (the docker config, or the `gcloud`, `aws`
 or `az` session for a cloud registry), so the deploy runner needs read access
 to the registry and no container tool.
+Since it builds nothing, `--skip-build` refuses `--rebuild`, and says so when
+`--builder` or `--no-source-mode` is passed, which it does not use.
 
 {{% alert title="Prefer tag_strategy: git_sha for a split pipeline" color="info" %}}
 With the default `version` strategy the tag is the DAG version label, which
