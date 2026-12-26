@@ -747,6 +747,10 @@ type Querier interface {
 	// reaper. The LIMIT bounds a single tick's reap work even after a large
 	// outage; the rest are picked up on the next tick.
 	ListAgentLostCandidates(ctx context.Context) ([]ListAgentLostCandidatesRow, error)
+	// The tenant's entries newest first, with the filters of Airflow's
+	// GET /api/v2/eventLogs: run, task, try and map index come from the entry's
+	// metadata; events is the event and its Airflow aliases, already expanded;
+	// event_patterns are ILIKE patterns (the event pattern and its aliases).
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]ListAuditLogsRow, error)
 	// Keyset form of ListAuditLogs: the entries strictly before the cursor
 	// (occurred_at, id) in the same order, so a deep page costs the same as the
