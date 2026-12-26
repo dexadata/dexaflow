@@ -182,3 +182,44 @@ func TestConnectionPoolNameKeepsTheWholeID(t *testing.T) {
 		}
 	}
 }
+
+// A stream compiled to N data tasks (static fan out, #2961: data_0 to
+// data_N-1 between plan and commit) puts every one of them in the source
+// connection's pool at the default connection count, not only the first; a
+// size the compiler copied from a tasks: override is kept on each.
+func TestAssignConnectionPoolsCoversEveryDataTaskOfAFanOut(t *testing.T) {
+	tasks := streamTasks()
+	plan, commit := tasks[0], tasks[2]
+	fan := make([]TaskSpec, 0, 6)
+	fan = append(fan, plan)
+	ids := make([]string, 0, 4)
+	for i := range 4 {
+		d := tasks[1]
+		d.TaskID = "orders.data_" + string(rune('0'+i))
+		ids = append(ids, d.TaskID)
+		fan = append(fan, d)
+	}
+	commit.DependsOn = ids
+	fan = append(fan, commit)
+	spec := streamDAG(slices.Clone(fan)...)
+	spec.AssignConnectionPools()
+	for _, task := range spec.Tasks[1:5] {
+		if task.Pool != "connection:pg_main" || task.PoolSlots != DefaultStreamDataConnections {
+			t.Errorf("fan out task %s = pool %q, %d slots; want connection:pg_main, %d", task.TaskID, task.Pool, task.PoolSlots, DefaultStreamDataConnections)
+		}
+	}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("Validate() = %v", err)
+	}
+
+	sized := streamDAG(slices.Clone(fan)...)
+	for i := 1; i <= 4; i++ {
+		sized.Tasks[i].PoolSlots = 3
+	}
+	sized.AssignConnectionPools()
+	for _, task := range sized.Tasks[1:5] {
+		if task.PoolSlots != 3 {
+			t.Errorf("fan out task %s pool_slots = %d, want the override's 3", task.TaskID, task.PoolSlots)
+		}
+	}
+}

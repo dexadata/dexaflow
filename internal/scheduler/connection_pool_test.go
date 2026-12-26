@@ -120,3 +120,14 @@ func TestPoolsNotNamedForAConnectionBehaveAsBefore(t *testing.T) {
 		}
 	}
 }
+
+// TestAFanOutSharesItsSourceLimit: the data tasks of one stream's static fan
+// out (#2961) each take their connections in the source's pool, so a pool of
+// 5 runs two data tasks of 2 connections from a fan out of 4 at once, and the
+// others wait for a slot rather than piling onto the source.
+func TestAFanOutSharesItsSourceLimit(t *testing.T) {
+	budgets := map[string]int{PoolKey(testTenant, domain.ConnectionPoolName("pg_main")): 5}
+	if got := countQueued(PlanRun(poolRun(streamReaders("orders", 4, 2), budgets, nil))); got != 2 {
+		t.Errorf("promoted %d of a fan out of 4 data tasks, want 2 (4 of 5 connections)", got)
+	}
+}
