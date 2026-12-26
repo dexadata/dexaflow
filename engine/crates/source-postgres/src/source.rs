@@ -27,11 +27,12 @@
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
@@ -41,7 +42,7 @@ use tokio_postgres::{Client, Config, CopyOutStream};
 use crate::connection::{CostMode, Session, Tls};
 use crate::contract::{
     ConnectionLimits, CursorValue, DiscoveredColumn, Estimate, Mode, Plan, PlanRequest,
-    PlannedColumn, PlannedSchema, Relation, Source, SourceCost, Split, ViewKind, Window,
+    PlannedColumn, PlannedSchema, Relation, SourceCost, Split, ViewKind, Window,
 };
 use crate::decode::{BatchLimits, CopyDecoder, DecodeColumn};
 use crate::error::{Error, Result, SchemaChange};
@@ -253,9 +254,10 @@ impl PostgresSource {
             schema,
             view,
             window,
-            max_data_tasks: match view {
-                ViewKind::SessionSnapshot => 1,
-                ViewKind::BoundedWindow => splits.len(),
+            max_data_tasks: if view.allows_many_data_tasks() {
+                splits.len()
+            } else {
+                1
             },
             connections: plan::task_connections(view, self.limits.max_connections, splits.len()),
             splits,
@@ -313,8 +315,12 @@ impl PostgresSource {
     }
 }
 
-impl Source for PostgresSource {
+impl dexaflow_engine_core::Source for PostgresSource {
+    type Relation = Relation;
+    type Request = PlanRequest;
+    type Plan = Plan;
     type Session = PostgresSession;
+    type Error = Error;
 
     fn discover(&self) -> impl Future<Output = Result<Vec<Relation>>> + Send {
         self.discover_all()
@@ -326,6 +332,20 @@ impl Source for PostgresSource {
 
     fn open(&self, plan: &Plan) -> impl Future<Output = Result<PostgresSession>> + Send {
         self.open_session(plan)
+    }
+}
+
+impl dexaflow_engine_core::Session for PostgresSession {
+    type Split = Split;
+    type Error = Error;
+    type Reader = SplitReader;
+
+    fn read(&self, split: &Split) -> impl Future<Output = Result<SplitReader>> + Send {
+        PostgresSession::read(self, split)
+    }
+
+    fn close(self) -> impl Future<Output = Result<SourceCost>> + Send {
+        PostgresSession::close(self)
     }
 }
 
@@ -418,6 +438,7 @@ impl PostgresSession {
             _permit: permit,
             stream_done: false,
             finished: false,
+            failed: false,
         })
     }
 
@@ -465,6 +486,9 @@ pub struct SplitReader {
     _permit: OwnedSemaphorePermit,
     stream_done: bool,
     finished: bool,
+    /// Set by the first error: the read is over, and no batch after it can
+    /// be trusted.
+    failed: bool,
 }
 
 impl std::fmt::Debug for SplitReader {
@@ -489,33 +513,43 @@ impl SplitReader {
         self.decoder.rows()
     }
 
-    /// The next batch, or `None` at the end of the split.
+    /// The next batch, or `None` at the end of the split. The same as the
+    /// reader's [`Stream`], for callers that do not want one.
     ///
     /// # Errors
     ///
     /// Fails on a server or connection error, a malformed stream, or a value
-    /// its column cannot hold.
+    /// its column cannot hold, and on every call after such a failure: a
+    /// failed read never looks complete.
     pub async fn next_batch(&mut self) -> Result<Option<RecordBatch>> {
+        if self.failed {
+            return Err(Error::InvalidRequest("the read failed earlier".into()));
+        }
+        self.next().await.transpose()
+    }
+
+    fn step(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<RecordBatch>>> {
         while !self.stream_done {
             if let Some(batch) = self.decoder.next_batch()? {
-                return Ok(Some(batch));
+                return Poll::Ready(Ok(Some(batch)));
             }
-            match self.stream.next().await {
-                Some(chunk) => self.decoder.feed(chunk?),
-                None => self.stream_done = true,
+            match self.stream.as_mut().poll_next(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Some(chunk)) => self.decoder.feed(chunk?),
+                Poll::Ready(None) => self.stream_done = true,
             }
         }
         if self.finished {
-            return Ok(None);
+            return Poll::Ready(Ok(None));
         }
         if let Some(batch) = self.decoder.finish()? {
-            return Ok(Some(batch));
+            return Poll::Ready(Ok(Some(batch)));
         }
         // The read only transaction of an own connection ends with the
         // connection; the holder's ends when the session closes.
         self.finished = true;
         self.account();
-        Ok(None)
+        Poll::Ready(Ok(None))
     }
 
     fn account(&mut self) {
@@ -524,6 +558,28 @@ impl SplitReader {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .add(&s.cost());
+        }
+    }
+}
+
+/// The batches of the split, under backpressure: the next chunk is asked of
+/// the server only when the caller polls for the next batch. The stream
+/// ends after its first error.
+impl Stream for SplitReader {
+    type Item = Result<RecordBatch>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        if this.failed {
+            return Poll::Ready(None);
+        }
+        match this.step(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Ok(batch)) => Poll::Ready(batch.map(Ok)),
+            Poll::Ready(Err(e)) => {
+                this.failed = true;
+                Poll::Ready(Some(Err(e)))
+            }
         }
     }
 }

@@ -1,18 +1,17 @@
-//! The source side of the connector contract (ADR 0129 item 1), as this
-//! crate implements it: `discover`, `plan`, `read`.
-//!
-//! The trait and its types live here until the engine's core crate owns the
-//! contract for every connector; the shapes follow the ADR so that move is a
-//! rename. Everything a plan fixes is serializable, because the plan task
-//! writes it to the stream's manifest and the data task reads it back.
+//! The types of the connector contract (ADR 0129 item 1) as this source
+//! fills them: the request, the plan and its splits. The traits, the view
+//! kinds, the estimate and the cost are the engine core's
+//! ([`dexaflow_engine_core::Source`]). Everything a plan fixes is
+//! serializable, because the plan task writes it to the stream's manifest
+//! and the data task reads it back.
 
 use std::collections::BTreeMap;
-use std::future::Future;
 use std::time::Duration;
 
+use dexaflow_engine_core::SourcePlan;
+pub use dexaflow_engine_core::{Estimate, SourceCost, ViewKind};
 use serde::{Deserialize, Serialize};
 
-use crate::error::Result;
 use crate::sql::TableRef;
 use crate::types::Decoder;
 
@@ -163,18 +162,6 @@ impl Default for ConnectionLimits {
     }
 }
 
-/// The view every data task and retry reads (ADR 0128 item 1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ViewKind {
-    /// One data task holds an exported snapshot and reads every split on
-    /// connections that import it.
-    SessionSnapshot,
-    /// Reads select rows at or below an upper bound fixed by the plan; data
-    /// tasks may run apart.
-    BoundedWindow,
-}
-
 /// A cursor window: exclusive at the bottom, inclusive at the top.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
@@ -212,17 +199,6 @@ pub enum Split {
     },
 }
 
-/// The size a plan expects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Estimate {
-    /// Bytes of the relation on disk.
-    pub bytes: u64,
-    /// Rows by the planner statistics.
-    pub rows: u64,
-    /// Expected read time at the connection's assumed rate.
-    pub seconds: u64,
-}
-
 /// What a plan fixed for every read of the stream.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
@@ -250,43 +226,32 @@ pub struct Plan {
     pub planning_cost: SourceCost,
 }
 
-/// CPU the source spent serving the reads, where it can be read (ADR 0128
-/// item 5).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct SourceCost {
-    /// Server user CPU seconds.
-    pub user_seconds: f64,
-    /// Server system CPU seconds.
-    pub system_seconds: f64,
-    /// Statements measured.
-    pub statements: u64,
-    /// Connections that could not be measured (no permission).
-    pub unmeasured_connections: u64,
-}
+impl SourcePlan for Plan {
+    type Split = Split;
 
-impl SourceCost {
-    /// Adds another measurement.
-    pub fn add(&mut self, other: &Self) {
-        self.user_seconds += other.user_seconds;
-        self.system_seconds += other.system_seconds;
-        self.statements += other.statements;
-        self.unmeasured_connections += other.unmeasured_connections;
+    fn view(&self) -> ViewKind {
+        self.view
     }
-}
 
-/// A source of the engine.
-pub trait Source {
-    /// An open read of one plan.
-    type Session;
+    fn splits(&self) -> &[Split] {
+        &self.splits
+    }
 
-    /// Lists the relations and their schemas.
-    fn discover(&self) -> impl Future<Output = Result<Vec<Relation>>> + Send;
+    fn max_data_tasks(&self) -> usize {
+        self.max_data_tasks
+    }
 
-    /// Fixes the view, the schema and the splits of one stream.
-    fn plan(&self, request: &PlanRequest) -> impl Future<Output = Result<Plan>> + Send;
+    fn connections(&self) -> usize {
+        self.connections
+    }
 
-    /// Opens the read of a plan; splits are read through the session.
-    fn open(&self, plan: &Plan) -> impl Future<Output = Result<Self::Session>> + Send;
+    fn estimate(&self) -> Estimate {
+        self.estimate
+    }
+
+    fn planning_cost(&self) -> SourceCost {
+        self.planning_cost
+    }
 }
 
 #[cfg(test)]
@@ -335,7 +300,10 @@ mod tests {
                 seconds: 3,
             },
             split_reason: "r".into(),
-            planning_cost: SourceCost::default(),
+            planning_cost: SourceCost {
+                statements: 3,
+                ..SourceCost::default()
+            },
         };
         let json = serde_json::to_string(&plan).unwrap();
         assert!(json.contains(r#""split":"blocks""#), "{json}");
@@ -345,31 +313,13 @@ mod tests {
         );
         let back: Plan = serde_json::from_str(&json).unwrap();
         assert_eq!(back, plan);
-    }
-
-    #[test]
-    fn costs_add_up() {
-        let mut a = SourceCost {
-            user_seconds: 1.0,
-            system_seconds: 0.5,
-            statements: 2,
-            unmeasured_connections: 0,
-        };
-        a.add(&SourceCost {
-            user_seconds: 0.25,
-            system_seconds: 0.25,
-            statements: 1,
-            unmeasured_connections: 1,
-        });
-        assert_eq!(
-            a,
-            SourceCost {
-                user_seconds: 1.25,
-                system_seconds: 0.75,
-                statements: 3,
-                unmeasured_connections: 1,
-            }
-        );
+        // What the drivers read through the core contract.
+        assert_eq!(SourcePlan::view(&plan), ViewKind::BoundedWindow);
+        assert_eq!(SourcePlan::splits(&plan), plan.splits.as_slice());
+        assert_eq!(SourcePlan::max_data_tasks(&plan), plan.max_data_tasks);
+        assert_eq!(SourcePlan::connections(&plan), plan.connections);
+        assert_eq!(SourcePlan::estimate(&plan), plan.estimate);
+        assert_eq!(SourcePlan::planning_cost(&plan), plan.planning_cost);
     }
 
     #[test]
