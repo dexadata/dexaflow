@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -71,15 +72,136 @@ func TestStreamIsAccepted(t *testing.T) {
 	}
 }
 
-// Several data tasks of one stream are allowed (ADR 0127 item 1, the static
-// fan out of ADR 0126 item 11).
+// fanOut is the stream "orders" with n data tasks, the static fan out of
+// ADR 0126 item 11: data task i is orders.data_<i> with index i, and the
+// commit waits for every one of them.
+func fanOut(n int) *DAGSpec {
+	base := streamTasks()
+	tasks := []TaskSpec{base[0]}
+	commit := base[2]
+	commit.DependsOn = nil
+	for i := range n {
+		data := base[1]
+		data.TaskID = fmt.Sprintf("orders.data_%d", i)
+		data.Stream = &TaskStream{Name: "orders", Role: StreamRoleData, Index: i}
+		tasks = append(tasks, data)
+		commit.DependsOn = append(commit.DependsOn, data.TaskID)
+	}
+	commit.TriggerRule = TriggerRuleNoneFailedMinOneSuccess
+	spec := streamDAG(append(tasks, commit)...)
+	stream := spec.Streams["orders"]
+	stream.DataTasks = n
+	spec.Streams["orders"] = stream
+	return spec
+}
+
+// A stream may declare several data tasks, each with its own index (ADR
+// 0127 item 1, the static fan out of ADR 0126 item 11), up to
+// MaxStreamDataTasks.
 func TestStreamWithSeveralDataTasks(t *testing.T) {
-	tasks := streamTasks()
-	second := tasks[1]
-	second.TaskID = "orders.data_2"
-	tasks[2].DependsOn = []string{"orders.data", "orders.data_2"}
-	if err := streamDAG(append(tasks, second)...).Validate(); err != nil {
-		t.Fatalf("Validate() = %v, want nil", err)
+	for _, n := range []int{2, 3, MaxStreamDataTasks} {
+		if err := fanOut(n).Validate(); err != nil {
+			t.Fatalf("%d data tasks: Validate() = %v, want nil", n, err)
+		}
+	}
+	one := streamDAG(streamTasks()...)
+	stream := one.Streams["orders"]
+	stream.DataTasks = 1
+	one.Streams["orders"] = stream
+	if err := one.Validate(); err != nil {
+		t.Fatalf("data_tasks 1 with one data task: Validate() = %v, want nil", err)
+	}
+}
+
+// The data tasks of a stream are exactly the indexes 0 to data_tasks - 1,
+// each once, since the plan assigns splits by index and the commit expects a
+// marker from every index that got work (ADR 0127 item 4).
+func TestStreamFanOutRefusals(t *testing.T) {
+	cases := map[string]struct {
+		mutate func(*DAGSpec)
+		want   string
+	}{
+		"fewer data tasks than declared": {func(d *DAGSpec) {
+			d.Tasks = append(d.Tasks[:2], d.Tasks[3:]...)
+		}, "declares 3 data tasks and has 2"},
+		"more data tasks than declared": {func(d *DAGSpec) {
+			s := d.Streams["orders"]
+			s.DataTasks = 2
+			d.Streams["orders"] = s
+		}, "declares 2 data tasks and has 3"},
+		"two data tasks with no data_tasks": {func(d *DAGSpec) {
+			s := d.Streams["orders"]
+			s.DataTasks = 0
+			d.Streams["orders"] = s
+		}, "declares 1 data tasks and has 3"},
+		"index repeated": {func(d *DAGSpec) { d.Tasks[2].Stream.Index = 0 }, "index 0 twice"},
+		"index out of range": {func(d *DAGSpec) {
+			d.Tasks[3].Stream.Index = 3
+		}, "index 3"},
+		"negative index": {func(d *DAGSpec) { d.Tasks[1].Stream.Index = -1 }, "index -1"},
+		"index on the plan": {func(d *DAGSpec) {
+			d.Tasks[0].Stream.Index = 1
+		}, "only a data task has an index"},
+		"index on the commit": {func(d *DAGSpec) {
+			d.Tasks[len(d.Tasks)-1].Stream.Index = 2
+		}, "only a data task has an index"},
+		"commit skipped with a data task": {func(d *DAGSpec) {
+			d.Tasks[len(d.Tasks)-1].TriggerRule = TriggerRuleAllSuccess
+		}, "none_failed_min_one_success"},
+		"commit after a failure": {func(d *DAGSpec) {
+			d.Tasks[len(d.Tasks)-1].TriggerRule = TriggerRuleAllDone
+		}, "none_failed_min_one_success"},
+		"commit not waiting for a data task": {func(d *DAGSpec) {
+			c := &d.Tasks[len(d.Tasks)-1]
+			c.DependsOn = c.DependsOn[:2]
+		}, `waits for every data task; it does not wait for "orders.data_2"`},
+		"data task not after the plan": {func(d *DAGSpec) {
+			d.Tasks[2].DependsOn = nil
+		}, `data task "orders.data_1" must wait for the plan "orders.plan"`},
+		"negative data_tasks": {func(d *DAGSpec) {
+			s := d.Streams["orders"]
+			s.DataTasks = -1
+			d.Streams["orders"] = s
+		}, "data_tasks"},
+		"data_tasks over the bound": {func(d *DAGSpec) {
+			s := d.Streams["orders"]
+			s.DataTasks = MaxStreamDataTasks + 1
+			d.Streams["orders"] = s
+		}, "data_tasks"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			spec := fanOut(3)
+			tc.mutate(spec)
+			err := spec.Validate()
+			if err == nil {
+				t.Fatalf("Validate() = nil, want a refusal naming %q", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Validate() = %v, want it to name %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// The engine gets the data task's index and the stream's data task count
+// in the same object, so a data task knows its share of the plan.
+func TestTaskStreamJSONCarriesTheFanOut(t *testing.T) {
+	spec := fanOut(3)
+	raw, err := spec.TaskStreamJSON(spec.Tasks[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["index"] != 2.0 || got["data_tasks"] != 3.0 || got["role"] != "data" {
+		t.Errorf("TaskStreamJSON = %s, want index 2 and data_tasks 3", raw)
+	}
+	raw, _ = spec.TaskStreamJSON(spec.Tasks[0])
+	if strings.Contains(string(raw), `"index"`) || !strings.Contains(string(raw), `"data_tasks":3`) {
+		t.Errorf("plan TaskStreamJSON = %s, want data_tasks and no index", raw)
 	}
 }
 
@@ -275,5 +397,52 @@ func TestStreamTaskOperatorName(t *testing.T) {
 	module, class := streamTasks()[1].AirflowClass()
 	if module != "" || class != "stream" {
 		t.Errorf("AirflowClass() = %q, %q, want \"\", \"stream\"", module, class)
+	}
+}
+
+// The schema holds the same fan out bounds as the Go validation, so a
+// dag.json the server stores and one it validates agree: data_tasks 1 to
+// MaxStreamDataTasks, a data task index 0 to MaxStreamDataTasks - 1.
+func TestStreamSchemaFanOutBounds(t *testing.T) {
+	s, err := schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(fanOut(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		edit func(map[string]any)
+		ok   bool
+	}{
+		"max data tasks": {func(d map[string]any) {
+			d["streams"].(map[string]any)["orders"].(map[string]any)["data_tasks"] = MaxStreamDataTasks
+		}, true},
+		"over max data tasks": {func(d map[string]any) {
+			d["streams"].(map[string]any)["orders"].(map[string]any)["data_tasks"] = MaxStreamDataTasks + 1
+		}, false},
+		"zero data tasks": {func(d map[string]any) {
+			d["streams"].(map[string]any)["orders"].(map[string]any)["data_tasks"] = 0
+		}, false},
+		"last index": {func(d map[string]any) {
+			d["tasks"].([]any)[1].(map[string]any)["stream"].(map[string]any)["index"] = MaxStreamDataTasks - 1
+		}, true},
+		"index past the last": {func(d map[string]any) {
+			d["tasks"].([]any)[1].(map[string]any)["stream"].(map[string]any)["index"] = MaxStreamDataTasks
+		}, false},
+	} {
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		tc.edit(doc)
+		edited, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateAgainst(s.dag, json.RawMessage(edited)); (err == nil) != tc.ok {
+			t.Errorf("%s: schema validation = %v, want ok %v", name, err, tc.ok)
+		}
 	}
 }

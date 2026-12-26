@@ -275,3 +275,75 @@ func TestInlineSQLAndQueryBound(t *testing.T) {
 		t.Fatalf("query past the limit: %v", err)
 	}
 }
+
+// A stream with data_tasks N renders N data tasks (the static fan out of
+// ADR 0126 item 11): <id>.data_<i> with index i, each after the plan, and
+// a commit after all of them that a data task with no split, which skips
+// itself, does not skip. The definition carries the count so the plan knows
+// how many shares to cut.
+func TestRenderFanOut(t *testing.T) {
+	s := stream()
+	s.DataTasks = 3
+	tasks, _, def := Render(Input{Name: "orders", ID: "load.orders", Config: s})
+	wantIDs := []string{"load.orders.plan", "load.orders.data_0", "load.orders.data_1", "load.orders.data_2", "load.orders.commit"}
+	if len(tasks) != len(wantIDs) {
+		t.Fatalf("%d tasks, want %d", len(tasks), len(wantIDs))
+	}
+	for i, task := range tasks {
+		if task.TaskID != wantIDs[i] || task.TaskGroup != "load.orders" || task.Type != domain.TaskTypeStream {
+			t.Errorf("task %d = %s in %s", i, task.TaskID, task.TaskGroup)
+		}
+	}
+	for i, data := range tasks[1:4] {
+		want := &domain.TaskStream{Name: "orders", Role: domain.StreamRoleData, Index: i}
+		if !reflect.DeepEqual(data.Stream, want) {
+			t.Errorf("%s stream %+v, want %+v", data.TaskID, data.Stream, want)
+		}
+		if !reflect.DeepEqual(data.DependsOn, []string{"load.orders.plan"}) {
+			t.Errorf("%s depends on %v, want the plan", data.TaskID, data.DependsOn)
+		}
+		if data.TriggerRule != "" {
+			t.Errorf("%s trigger rule %q, want the default", data.TaskID, data.TriggerRule)
+		}
+	}
+	commit := tasks[4]
+	if !reflect.DeepEqual(commit.DependsOn, wantIDs[1:4]) {
+		t.Errorf("commit depends on %v, want every data task", commit.DependsOn)
+	}
+	if commit.TriggerRule != domain.TriggerRuleNoneFailedMinOneSuccess {
+		t.Errorf("commit trigger rule %q, want none_failed_min_one_success", commit.TriggerRule)
+	}
+	if def.DataTasks != 3 {
+		t.Errorf("definition data_tasks %d, want 3", def.DataTasks)
+	}
+	spec := domain.DAGSpec{
+		SchemaVersion: "1.0", DagID: "d", DagVersion: "v", Image: "i:v",
+		TaskGroups:  []domain.TaskGroupSpec{{GroupID: "load"}, {GroupID: "load.orders", Parent: "load"}},
+		Streams:     map[string]domain.StreamSpec{"orders": def},
+		Tasks:       tasks,
+		Connections: []string{"lake", "pg"},
+	}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("a rendered fan out does not validate: %v", err)
+	}
+}
+
+// One data task keeps the ids, the default trigger rule and the definition
+// every stream had before the fan out, so an existing DAG compiles to the
+// same dag.json.
+func TestRenderOneDataTaskIsUnchanged(t *testing.T) {
+	for _, n := range []int{0, 1} {
+		s := stream()
+		s.DataTasks = n
+		tasks, _, def := Render(Input{Name: "orders", Config: s})
+		if len(tasks) != 3 || tasks[1].TaskID != "orders.data" || tasks[1].Stream.Index != 0 {
+			t.Fatalf("data_tasks %d: tasks %+v", n, tasks)
+		}
+		if tasks[2].TriggerRule != "" || !reflect.DeepEqual(tasks[2].DependsOn, []string{"orders.data"}) {
+			t.Errorf("data_tasks %d: commit %q after %v", n, tasks[2].TriggerRule, tasks[2].DependsOn)
+		}
+		if def.DataTasks != 0 {
+			t.Errorf("data_tasks %d: definition carries data_tasks %d, want it left out", n, def.DataTasks)
+		}
+	}
+}

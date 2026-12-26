@@ -457,3 +457,39 @@ func TestWarningsNameAnInheritedTaskCallback(t *testing.T) {
 		t.Fatalf("warnings %q, want one naming stream(\"orders\") and on_failure_callback", got)
 	}
 }
+
+// A placed stream with several data tasks gives every one of them the
+// placeholder's pool, since each holds its own source connections (ADR 0128
+// item 4); the trigger rule still goes to the plan only, and the tasks
+// that depended on the placeholder depend on the commit.
+func TestExpandFanOutCarriesThePoolToEveryDataTask(t *testing.T) {
+	s := stream()
+	s.DataTasks = 2
+	p := placeholder("orders", "", "extract")
+	p.Pool, p.PoolSlots, p.TriggerRule = "pg_pool", 3, "all_done"
+	after := domain.TaskSpec{TaskID: "report", Type: domain.TaskTypeBash, Entrypoint: "true", DependsOn: []string{"orders"}}
+	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": s}}
+	spec := &domain.DAGSpec{Tasks: []domain.TaskSpec{{TaskID: "extract", Type: domain.TaskTypeBash, Entrypoint: "true"}, p, after}}
+	if err := Expand(t.TempDir(), cfg, spec); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]domain.TaskSpec{}
+	for _, task := range spec.Tasks {
+		byID[task.TaskID] = task
+	}
+	for _, id := range []string{"orders.data_0", "orders.data_1"} {
+		if got := byID[id]; got.Pool != "pg_pool" || got.PoolSlots != 3 {
+			t.Errorf("%s pool %q slots %d, want pg_pool 3", id, got.Pool, got.PoolSlots)
+		}
+	}
+	if plan := byID["orders.plan"]; plan.TriggerRule != "all_done" || plan.Pool != "" {
+		t.Errorf("plan rule %q pool %q", plan.TriggerRule, plan.Pool)
+	}
+	commit := byID["orders.commit"]
+	if commit.TriggerRule != domain.TriggerRuleNoneFailedMinOneSuccess || commit.Pool != "" {
+		t.Errorf("commit rule %q pool %q, want its own rule and no pool", commit.TriggerRule, commit.Pool)
+	}
+	if !reflect.DeepEqual(byID["report"].DependsOn, []string{"orders.commit"}) {
+		t.Errorf("report depends on %v", byID["report"].DependsOn)
+	}
+}
