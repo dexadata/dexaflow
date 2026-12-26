@@ -209,12 +209,60 @@
         "$ref": "#/$defs/task_group"
       }
     },
+    "streams": {
+      "type": "object",
+      "description": "The DAG's streams keyed by name (experimental, ADR 0126). Each is run by one plan task, one or more data tasks and one commit task of type stream that name it.",
+      "maxProperties": 1000,
+      "propertyNames": { "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$" },
+      "additionalProperties": { "$ref": "#/$defs/stream" }
+    },
     "source": {
       "type": "string",
       "description": "Original dag.py source, captured at compile time for the UI Code view."
     }
   },
   "$defs": {
+    "stream": {
+      "type": "object",
+      "description": "One stream of the DAG (ADR 0126, ADR 0127, ADR 0128): what it reads, transforms and loads, shared by its plan, data and commit tasks. Connection ids only, never credentials; each of its tasks must declare both under connections.",
+      "required": ["source", "sink"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "object",
+          "required": ["conn_id"],
+          "additionalProperties": false,
+          "properties": {
+            "conn_id": { "type": "string", "minLength": 1, "maxLength": 250 },
+            "table": { "type": "string", "maxLength": 1024 },
+            "query": { "type": "string", "maxLength": 1048576 }
+          }
+        },
+        "transform": {
+          "type": "object",
+          "required": ["sql"],
+          "additionalProperties": false,
+          "properties": {
+            "sql": { "type": "string", "minLength": 1, "maxLength": 1048576, "description": "The resolved SQL text: the compiler reads an inline, file or conventional SQL into it." }
+          }
+        },
+        "sink": {
+          "type": "object",
+          "required": ["conn_id", "path"],
+          "additionalProperties": false,
+          "properties": {
+            "conn_id": { "type": "string", "minLength": 1, "maxLength": 250 },
+            "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+            "format": { "type": "string", "enum": ["parquet"], "description": "Default parquet." }
+          }
+        },
+        "mode": { "type": "string", "enum": ["replace", "append", "merge"], "description": "Default replace (ADR 0127 item 11)." },
+        "key": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 250 }, "description": "The merge key; required with mode merge and only with it." },
+        "cursor_column": { "type": "string", "maxLength": 250, "description": "Makes the stream incremental (ADR 0128 item 3); needs mode append or merge." },
+        "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "The longest time a source transaction may stay open (ADR 0128 item 3); only with cursor_column." },
+        "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "description": "Default fail (ADR 0128 item 7)." }
+      }
+    },
     "task_group": {
       "type": "object",
       "required": [
@@ -326,45 +374,12 @@
         },
         "stream": {
           "type": "object",
-          "description": "For type=stream: the stream this task belongs to and its part of the commit protocol (ADR 0126, ADR 0127, ADR 0128). Connection ids only, never credentials; both must be declared under connections.",
-          "required": ["name", "role", "source", "sink"],
+          "description": "For type=stream: the stream of the DAG's streams this task belongs to and its part of the commit protocol (ADR 0126, ADR 0127).",
+          "required": ["name", "role"],
           "additionalProperties": false,
           "properties": {
-            "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$", "description": "The stream's name, also the id of its task group." },
-            "role": { "type": "string", "enum": ["plan", "data", "commit"] },
-            "source": {
-              "type": "object",
-              "required": ["conn_id"],
-              "additionalProperties": false,
-              "properties": {
-                "conn_id": { "type": "string", "minLength": 1, "maxLength": 250 },
-                "table": { "type": "string", "maxLength": 1024 },
-                "query": { "type": "string", "maxLength": 1048576 }
-              }
-            },
-            "transform": {
-              "type": "object",
-              "required": ["sql"],
-              "additionalProperties": false,
-              "properties": {
-                "sql": { "type": "string", "minLength": 1, "maxLength": 1048576, "description": "The resolved SQL text: the compiler reads an inline, file or conventional SQL into it." }
-              }
-            },
-            "sink": {
-              "type": "object",
-              "required": ["conn_id", "path"],
-              "additionalProperties": false,
-              "properties": {
-                "conn_id": { "type": "string", "minLength": 1, "maxLength": 250 },
-                "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
-                "format": { "type": "string", "enum": ["parquet"], "description": "Default parquet." }
-              }
-            },
-            "mode": { "type": "string", "enum": ["replace", "append", "merge"], "description": "Default replace (ADR 0127 item 11)." },
-            "key": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 250 }, "description": "The merge key; required with mode merge and only with it." },
-            "cursor_column": { "type": "string", "maxLength": 250, "description": "Makes the stream incremental (ADR 0128 item 3); needs mode append or merge." },
-            "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "The longest time a source transaction may stay open (ADR 0128 item 3); only with cursor_column." },
-            "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "description": "Default fail (ADR 0128 item 7)." }
+            "name": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,199}$", "description": "A key of streams, also the id of the stream's task group." },
+            "role": { "type": "string", "enum": ["plan", "data", "commit"] }
           }
         },
         "time_branch": {

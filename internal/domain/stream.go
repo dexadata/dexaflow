@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -69,14 +71,13 @@ const StreamFormatParquet StreamFormat = "parquet"
 // bound the time sensors use.
 const MaxStreamSafetyLagSeconds = MaxTimeWaitSeconds
 
-// StreamSpec is a stream task's dag.json `stream` property. The compiler
-// writes it from the `streams` section of dexaflow.yaml; the agent hands it
-// to the engine unchanged. It carries connection ids, never credentials.
+// StreamSpec is one stream of a DAG, an entry of dag.json's `streams` keyed
+// by the stream's name: what it reads, how it transforms and where it loads.
+// The compiler writes it from the `streams` section of dexaflow.yaml. Each of
+// the stream's tasks names it (TaskStream); the agent hands the engine the
+// definition with the task's role (DAGSpec.TaskStreamJSON). It carries
+// connection ids, never credentials.
 type StreamSpec struct {
-	// Name is the stream's name, also the id of its task group.
-	Name string `json:"name"`
-	// Role is the part of the commit protocol this task performs.
-	Role StreamRole `json:"role"`
 	// Source is what the stream reads.
 	Source StreamSource `json:"source"`
 	// Transform is the optional SQL applied between source and sink. The
@@ -98,6 +99,16 @@ type StreamSpec struct {
 	// OnSchemaChange is what a new plan does with a changed source schema;
 	// empty is fail.
 	OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty"`
+}
+
+// TaskStream is a stream task's dag.json `stream` property: which stream of
+// the DAG the task belongs to and its part of the commit protocol.
+type TaskStream struct {
+	// Name is the stream, a key of DAGSpec.Streams and the id of its task
+	// group.
+	Name string `json:"name"`
+	// Role is the part of the commit protocol this task performs.
+	Role StreamRole `json:"role"`
 }
 
 // StreamSource is what a stream reads: a table or a query over a managed
@@ -144,46 +155,98 @@ func CheckEngineTasks(enabled bool, d *DAGSpec) error {
 	return nil
 }
 
-// validateStreams checks what the schema cannot: a stream spec only on a
-// stream task, one source shape, the mode's companions, and connections the
-// task declares (ADR 0129 item 5: the engine receives exactly the
-// connections the stream names, so both must be declared).
+// TaskStreamJSON is the stream spec the agent hands the engine for task t
+// (ADR 0126 item 3): its stream's definition with the stream's name and the
+// task's role, one JSON object. It is nil for a task that is not a stream
+// task.
+func (d *DAGSpec) TaskStreamJSON(t TaskSpec) ([]byte, error) {
+	if t.Stream == nil {
+		return nil, nil
+	}
+	stream, ok := d.Streams[t.Stream.Name]
+	if !ok {
+		return nil, fmt.Errorf("task %q names stream %q, which the DAG does not define", t.TaskID, t.Stream.Name)
+	}
+	b, err := json.Marshal(struct {
+		TaskStream
+		StreamSpec
+	}{*t.Stream, stream})
+	if err != nil {
+		return nil, fmt.Errorf("encoding the stream of task %q: %w", t.TaskID, err)
+	}
+	return b, nil
+}
+
+// validateStreams checks what the schema cannot: each stream's definition,
+// its tasks (one plan, one or more data, one commit, ADR 0127 item 1), a
+// stream property only on a stream task, and connections each task declares
+// (ADR 0129 item 5: the engine receives exactly the connections the stream
+// names, so both must be declared). It runs in O(streams + tasks x
+// declared connections).
 func (d *DAGSpec) validateStreams() error {
+	for _, name := range slices.Sorted(maps.Keys(d.Streams)) {
+		stream := d.Streams[name]
+		if err := stream.validate(); err != nil {
+			return fmt.Errorf("stream %q: %w", name, err)
+		}
+	}
+	roles := make(map[string]map[StreamRole]int, len(d.Streams))
 	for _, t := range d.Tasks {
-		if !t.IsEngineTask() {
-			if t.Stream != nil {
-				return fmt.Errorf("task %q has stream but type %q; only a stream task carries a stream", t.TaskID, t.Type)
-			}
-			continue
+		if err := d.validateStreamTask(t); err != nil {
+			return err
 		}
 		if t.Stream == nil {
-			return fmt.Errorf("stream task %q has no stream", t.TaskID)
+			continue
 		}
-		if err := t.Stream.validate(); err != nil {
-			return fmt.Errorf("stream task %q: %w", t.TaskID, err)
+		if roles[t.Stream.Name] == nil {
+			roles[t.Stream.Name] = map[StreamRole]int{}
 		}
-		declared := t.Connections
-		if len(declared) == 0 {
-			declared = d.Connections
+		roles[t.Stream.Name][t.Stream.Role]++
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Streams)) {
+		r := roles[name]
+		if r[StreamRolePlan] != 1 || r[StreamRoleCommit] != 1 || r[StreamRoleData] < 1 {
+			return fmt.Errorf("stream %q needs one plan task, one or more data tasks and one commit task; it has %d, %d and %d",
+				name, r[StreamRolePlan], r[StreamRoleData], r[StreamRoleCommit])
 		}
-		for _, id := range []string{t.Stream.Source.ConnID, t.Stream.Sink.ConnID} {
-			if !slices.Contains(declared, id) {
-				return fmt.Errorf("stream task %q uses connection %q, which neither the task nor the DAG declare under connections", t.TaskID, id)
-			}
+	}
+	return nil
+}
+
+// validateStreamTask checks one task's stream property against the DAG's
+// streams.
+func (d *DAGSpec) validateStreamTask(t TaskSpec) error {
+	if !t.IsEngineTask() {
+		if t.Stream != nil {
+			return fmt.Errorf("task %q has stream but type %q; only a stream task carries a stream", t.TaskID, t.Type)
+		}
+		return nil
+	}
+	if t.Stream == nil {
+		return fmt.Errorf("stream task %q has no stream", t.TaskID)
+	}
+	switch t.Stream.Role {
+	case StreamRolePlan, StreamRoleData, StreamRoleCommit:
+	default:
+		return fmt.Errorf("stream task %q: role %q is not plan, data or commit", t.TaskID, t.Stream.Role)
+	}
+	stream, ok := d.Streams[t.Stream.Name]
+	if !ok {
+		return fmt.Errorf("stream task %q names stream %q, which the DAG does not define under streams", t.TaskID, t.Stream.Name)
+	}
+	declared := t.Connections
+	if len(declared) == 0 {
+		declared = d.Connections
+	}
+	for _, id := range []string{stream.Source.ConnID, stream.Sink.ConnID} {
+		if !slices.Contains(declared, id) {
+			return fmt.Errorf("stream task %q uses connection %q, which neither the task nor the DAG declare under connections", t.TaskID, id)
 		}
 	}
 	return nil
 }
 
 func (s *StreamSpec) validate() error {
-	if s.Name == "" {
-		return fmt.Errorf("stream name is empty")
-	}
-	switch s.Role {
-	case StreamRolePlan, StreamRoleData, StreamRoleCommit:
-	default:
-		return fmt.Errorf("role %q is not plan, data or commit", s.Role)
-	}
 	if err := s.validateEnds(); err != nil {
 		return err
 	}

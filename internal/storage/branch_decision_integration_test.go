@@ -182,21 +182,32 @@ func TestTaskSpecCarriesTheBranchFieldsIntegration(t *testing.T) {
 	}
 }
 
-// TaskSpec carries a stream task's spec as JSON (ADR 0126 item 3), and
-// nothing for any other task.
+// TaskSpec carries a stream task's spec as JSON (ADR 0126 item 3), its
+// stream's definition joined with its role, and nothing for any other task.
 func TestTaskSpecCarriesTheStreamIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	dagID := fmt.Sprintf("stream_spec_%d", time.Now().UnixNano())
-	stream := &domain.StreamSpec{Name: "orders", Role: domain.StreamRoleData,
-		Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
-		Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}
-	tasks := []domain.TaskSpec{
-		// The register checks declared connections exist; this test reads the
-		// spec back and leaves the declaration to the domain tests.
-		{TaskID: "orders.data", Type: domain.TaskTypeStream, Stream: stream},
-		{TaskID: "after", Type: domain.TaskTypePython, Entrypoint: "dag:after", DependsOn: []string{"orders.data"}},
+	data := func(id string) domain.TaskSpec {
+		return domain.TaskSpec{TaskID: id, Type: domain.TaskTypeStream,
+			Stream: &domain.TaskStream{Name: "orders", Role: domain.StreamRoleData}}
 	}
-	registerSpec(t, repo, ctx, dagID, tasks)
+	// The register checks declared connections exist; this test reads the
+	// spec back and leaves the declaration to the domain tests.
+	dag := domain.DAGSpec{SchemaVersion: "1.0", DagID: dagID, DagVersion: "v1", Image: "img:v1",
+		Streams: map[string]domain.StreamSpec{"orders": {
+			Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+			Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}},
+		Tasks: []domain.TaskSpec{
+			data("orders.data"),
+			{TaskID: "after", Type: domain.TaskTypePython, Entrypoint: "dag:after", DependsOn: []string{"orders.data"}},
+		}}
+	hash, err := dag.CanonicalHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created, rerr := repo.RegisterDagVersion(ctx, "default", dag, hash); rerr != nil || !created {
+		t.Fatalf("register %s: created=%v err=%v", dagID, created, rerr)
+	}
 	if _, err := repo.CreateDagRun(ctx, "default", dagID, domain.DagRun{
 		RunID: "r1", State: domain.DagRunStateRunning, RunType: "manual", LogicalDate: time.Now().UTC(),
 	}); err != nil {
@@ -208,12 +219,9 @@ func TestTaskSpecCarriesTheStreamIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got domain.StreamSpec
-	if err := json.Unmarshal([]byte(spec.StreamJSON), &got); err != nil {
-		t.Fatalf("stream JSON %q: %v", spec.StreamJSON, err)
-	}
-	if spec.Operator != "stream" || !reflect.DeepEqual(&got, stream) {
-		t.Fatalf("spec operator %q stream %+v, want stream %+v", spec.Operator, got, stream)
+	const want = `{"name":"orders","role":"data","source":{"conn_id":"pg","table":"orders"},"sink":{"conn_id":"lake","path":"raw/orders"}}`
+	if spec.Operator != "stream" || spec.StreamJSON != want {
+		t.Fatalf("spec operator %q stream %s, want stream %s", spec.Operator, spec.StreamJSON, want)
 	}
 	id.TaskID = "after"
 	if spec, err = exec.TaskSpec(ctx, id); err != nil || spec.StreamJSON != "" {

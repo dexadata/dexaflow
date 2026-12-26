@@ -340,11 +340,10 @@ func TestRegisterVersionChecksSourceMode(t *testing.T) {
 func TestRegisterVersionGatesStreamTasksOnTheExperimentalSwitch(t *testing.T) {
 	b, err := json.Marshal(domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1",
 		TaskGroups: []domain.TaskGroupSpec{{GroupID: "orders"}},
-		Tasks: []domain.TaskSpec{{TaskID: "orders.data", TaskGroup: "orders", Type: domain.TaskTypeStream,
-			Connections: []string{"pg", "lake"},
-			Stream: &domain.StreamSpec{Name: "orders", Role: domain.StreamRoleData,
-				Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
-				Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}}}})
+		Streams: map[string]domain.StreamSpec{"orders": {
+			Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+			Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}},
+		Tasks: streamTasks("orders", []string{"pg", "lake"})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -971,5 +970,19 @@ func TestSetCurrentVersionHoldsADeployerToTheSecretsTheDagReceives(t *testing.T)
 	rec := authGet(secretGateServer(repo, "permissive", nil, deployerGrants...), http.MethodPut, "/api/v2/dags/etl/currentVersion", `{"version":"v1"}`)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "every variable of the tenant") {
 		t.Fatalf("widening rollback = %d %s, want 403", rec.Code, rec.Body.String())
+	}
+}
+
+// streamTasks is the plan, data and commit tasks of stream name, each
+// declaring conns, in the stream's task group.
+func streamTasks(name string, conns []string) []domain.TaskSpec {
+	task := func(role domain.StreamRole, deps ...string) domain.TaskSpec {
+		return domain.TaskSpec{TaskID: name + "." + string(role), TaskGroup: name, Type: domain.TaskTypeStream,
+			Connections: conns, DependsOn: deps, Stream: &domain.TaskStream{Name: name, Role: role}}
+	}
+	return []domain.TaskSpec{
+		task(domain.StreamRolePlan),
+		task(domain.StreamRoleData, name+".plan"),
+		task(domain.StreamRoleCommit, name+".data"),
 	}
 }
