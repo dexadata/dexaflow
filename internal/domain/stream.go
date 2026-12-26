@@ -261,11 +261,13 @@ func (p *streamParts) add(t *TaskSpec) {
 }
 
 // check refuses a stream whose tasks do not form its protocol: one plan,
-// exactly n data tasks with the indexes 0 to n - 1 once each, each after
-// the plan, and one commit after every data task. With more than one data
-// task the commit's trigger rule is none_failed_min_one_success, so a data
-// task that skipped itself (no split) does not skip the commit, and a
-// failed one still stops it.
+// exactly n data tasks with the indexes 0 to n - 1 once each, each after the
+// plan only and under the default trigger rule, and one commit after its data
+// tasks only. Exact upstreams matter: a commit that also waited for a task
+// outside the stream could run under none_failed_min_one_success after a
+// branch skipped the plan. With more than one data task the commit's trigger
+// rule is none_failed_min_one_success, so a data task that skipped itself (no
+// split) does not skip the commit, and a failed one still stops it.
 func (p *streamParts) check(n int) error {
 	if len(p.plans) != 1 || len(p.commits) != 1 || len(p.data) < 1 {
 		return fmt.Errorf("needs one plan task, one or more data tasks and one commit task; it has %d, %d and %d",
@@ -279,6 +281,7 @@ func (p *streamParts) check(n int) error {
 		return errors.New("has an index on its plan or commit task; only a data task has an index")
 	}
 	seen := make([]bool, n)
+	dataIDs := make(map[string]bool, n)
 	for _, t := range p.data {
 		i := t.Stream.Index
 		if i < 0 || i >= n {
@@ -288,14 +291,36 @@ func (p *streamParts) check(n int) error {
 			return fmt.Errorf("has index %d twice among its data tasks", i)
 		}
 		seen[i] = true
-		if !slices.Contains(t.DependsOn, plan.TaskID) {
-			return fmt.Errorf("data task %q must wait for the plan %q", t.TaskID, plan.TaskID)
+		dataIDs[t.TaskID] = true
+		if err := checkDataTask(t, plan.TaskID); err != nil {
+			return err
 		}
 		if !slices.Contains(commit.DependsOn, t.TaskID) {
 			return fmt.Errorf("commit %q waits for every data task; it does not wait for %q", commit.TaskID, t.TaskID)
 		}
 	}
+	for _, dep := range commit.DependsOn {
+		if !dataIDs[dep] {
+			return fmt.Errorf("commit %q must wait for its data tasks only; it also waits for %q", commit.TaskID, dep)
+		}
+	}
 	return checkCommitRule(commit, n)
+}
+
+// checkDataTask refuses a data task that waits for anything but its plan or
+// runs under a trigger rule of its own: it must run exactly when the plan
+// succeeded, since it reads the plan's return value.
+func checkDataTask(t *TaskSpec, plan string) error {
+	if !slices.Equal(t.DependsOn, []string{plan}) {
+		if !slices.Contains(t.DependsOn, plan) {
+			return fmt.Errorf("data task %q must wait for the plan %q", t.TaskID, plan)
+		}
+		return fmt.Errorf("data task %q must wait for the plan %q only; it waits for %v", t.TaskID, plan, t.DependsOn)
+	}
+	if t.TriggerRule != "" && t.TriggerRule != TriggerRuleAllSuccess {
+		return fmt.Errorf("data task %q has trigger rule %q; a data task runs only when its plan succeeded (all_success)", t.TaskID, t.TriggerRule)
+	}
+	return nil
 }
 
 // checkCommitRule refuses a commit trigger rule that could publish after a
