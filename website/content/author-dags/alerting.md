@@ -309,7 +309,7 @@ Python-executed task: a provider **operator** or a **`@task`**. It **cannot** ru
 on the two task types that leave no Python to run it, and the compiler rejects
 those **loudly** rather than dropping the callback silently:
 
-- **`bash`** — the runtime `exec`s bash in place, so no Python is left.
+- **`bash`**: the Python runtime, when it runs at all, `exec`s bash in place, so no Python is left.
 - **`http_api`** — *removed (ADR 0047/0048).* `HttpOperator` now runs in a pod like
   any provider operator (declare `connectors: [http]`); the old inline path ran in
   the control-plane process and is being removed.
@@ -399,7 +399,7 @@ its timestamps, why it failed and the `log_url` of its log. The UI is
 Airflow's own, which has no place for a DAG callback, so the run's page does
 not show it; the endpoint is where to look.
 
-**Upgrading.** A callback attempt runs the agent and runtime of the DAG's
+**Upgrading.** A callback attempt runs the agent and Python runtime of the DAG's
 image: rebuild the image on this release's base image, or the attempt fails
 with "unsupported operator". Callbacks start only once every scheduler and API
 replica runs this release and no session of an earlier release is connected to

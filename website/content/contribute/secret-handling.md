@@ -28,7 +28,7 @@ Dexaflow provides the scratch on both execution paths — use it, don't reinvent
   `MkdirTemp` (`internal/executor/subprocess.go`, `dbtScratchEnv`) — this Lite-side
   injection lands with the #882 fix.
 
-So a task reads `DBT_PROFILES_DIR` and writes there. The runtime's own fallback,
+So a task reads `DBT_PROFILES_DIR` and writes there. The Python runtime's own fallback,
 for any path that forgot to set it, must be a private `mkdtemp` — **never the CWD**
 (`runtime/python/leoflow_runtime/__main__.py`, `_dbt_profiles_dir`, also part of the
 #882 fix):

@@ -7,7 +7,7 @@ aliases:
 title: Editions & operating modes
 linkTitle: Editions & modes
 weight: 10
-description: "The two editions (Lite and Cluster) and the three runtime modes (Lite · Cluster · Demo): one engine, one UI, one DAG format."
+description: "The two editions (Lite and Cluster) and the three run modes (Lite · Cluster · Demo): one engine, one UI, one DAG format."
 ---
 
 Dexaflow ships in **two editions** that share the same engine, the same
@@ -48,9 +48,9 @@ edition badge reads CLUSTER either way.
 | Intended use | local, small, or **light production** projects on a **trusted/internal network** | teams and production workloads at scale |
 | Datastores | **Postgres, auto-selected** (Docker `postgres:18` or embedded managed); **no Redis**; see [below](#datastore-auto-selected-no-redis) | **external** managed Postgres + Redis ([versions](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#datastore-compatibility)) |
 
-## Runtime modes (Lite · Cluster · Demo)
+## Run modes (Lite · Cluster · Demo)
 
-This is the **runtime details** view — exact ports, database names, cluster
+This is the **run details** view: exact ports, database names, cluster
 names, and CLI surface per mode.
 
 | | **Lite** (`dexaflow lite`) | **Cluster** *(in validation)* | **Demo** (contributor) |
@@ -61,7 +61,7 @@ names, and CLI surface per mode.
 | Database | **`leoflow_dev`** (isolated; legacy schema name preserved for upgrade-in-place safety after the Dev → Lite rename) | external Postgres | `leoflow` |
 | Cluster | **k3d `leoflow-dev`** (isolated; legacy cluster name preserved) | real K8s (GKE/EKS) | k3d `leoflow-demo` |
 | DAG source | **live files, hot-reload** | immutable artifact via CI | frozen artifact (`compile` + `push`) |
-| Executor | k3d pods (default) or subprocess (`--executor`) | KubernetesExecutor | KubernetesExecutor |
+| Executor | Kubernetes on k3d (default) or subprocess (`--executor`) | Kubernetes | Kubernetes on k3d |
 
 ## Dexaflow Lite
 

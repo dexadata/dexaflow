@@ -27,7 +27,7 @@ dexaflow lite [path] [flags]
 ```
       --agent-bin string     dexaflow-agent binary (default: PATH, then ./bin)
       --compose string       compose file for the local Postgres (default: a managed one under ~/.dexaflow, materialized on first run)
-      --executor string      execution mode: 'auto' (default; k3d if Docker is present, else subprocess), 'k8s' (dedicated k3d cluster, real pods), or 'subprocess' (host, fast, unsandboxed) (default "auto")
+      --executor string      executor, where task pods run: 'auto' (default; k3d if Docker is present, else subprocess), 'k8s' (dedicated k3d cluster, real pods), or 'subprocess' (host, fast, unsandboxed) (default "auto")
       --fresh                drop the local dev database first, so the session starts with nothing registered (DESTRUCTIVE: registered DAGs, runs and history)
   -h, --help                 help for lite
       --host string          address to bind the UI/API to; use 0.0.0.0 to reach it from your internal network/VPN (insecure — see the warning) (default "127.0.0.1")

@@ -7,7 +7,7 @@ linkTitle: "setup"
 weight: 67
 ---
 
-Bootstrap the managed Dexaflow runtime (Python, parser, workspace).
+Bootstrap the managed Python environment (Python, parser, workspace).
 
 ### Synopsis
 

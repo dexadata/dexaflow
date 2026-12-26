@@ -269,8 +269,8 @@ imported copies. After a rebuild, import again and restart the Deployment
 (`kubectl -n dexaflow rollout restart deploy/dexaflow`); for a chart change,
 `helm upgrade dexaflow ./helm/dexaflow -n dexaflow --reset-then-reuse-values`.
 
-To test a change to the task runtime (the agent or the Python helper), build
-the base image locally and name it in the DAG's `dexaflow.yaml`:
+To test a change to the agent or the Python runtime, which both ship in the
+runtime image, build that image locally and name it in the DAG's `dexaflow.yaml`:
 
 ```bash
 docker build -t dexaflow-runtime:py3.11-dev \

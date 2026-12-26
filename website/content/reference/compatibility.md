@@ -33,7 +33,7 @@ integration tests on 16.
 The Airflow UI bundle embedded in the server, the Airflow Task SDK the
 runtime images install and the Airflow line it pairs with, and the Python
 lines of the runtime images and of their data variant, one row per release
-from 0.6.4 on. The UI bundle and the runtime are pinned independently (ADR
+from 0.6.4 on. The UI bundle and the Airflow line of the runtime images are pinned independently (ADR
 0121), so compare a DAG environment with the row of the release you run. Each
 release's notes open with the same lines.
 
