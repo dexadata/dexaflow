@@ -91,12 +91,14 @@ impl FileWarehouse {
                 Err(_) => std::thread::sleep(Duration::from_millis(2)),
             }
         }
+        // Released on every way out, a panic of `f` included, so a failed
+        // assertion fails its test instead of stalling every other user.
+        let _unlock = Unlock(lock);
         let mut db = self.read();
         let out = f(&mut db);
         let tmp = self.root.join(format!("db.{}.tmp", std::process::id()));
         std::fs::write(&tmp, serde_json::to_vec(&db).unwrap()).unwrap();
         std::fs::rename(&tmp, self.db_path()).unwrap();
-        std::fs::remove_file(&lock).unwrap();
         out
     }
 
@@ -232,6 +234,11 @@ impl Warehouse for FileWarehouse {
     }
 
     async fn publish(&self, job_id: &str, p: &Publish) -> Result<PublishOutcome, Error> {
+        // The files hold one column, `id`: the publish inserts exactly the
+        // staged columns.
+        if p.stage.is_some() {
+            assert_eq!(p.columns, vec!["id".to_owned()], "publish columns");
+        }
         self.with(|db| {
             if let Some(job) = db.jobs.get(job_id) {
                 return match job {
@@ -279,6 +286,8 @@ impl Warehouse for FileWarehouse {
                 return Err(Error::Conflict);
             }
             let staged = match &p.stage {
+                // The files hold one column, `id`: the publish inserts
+                // exactly the staged columns.
                 Some(s) => db.tables.get(&s.key()).cloned().expect("stage loaded"),
                 None => Vec::new(),
             };
@@ -312,5 +321,14 @@ impl Warehouse for FileWarehouse {
             db.tables.remove(&table.key());
         });
         Ok(())
+    }
+}
+
+/// Removes the lock file when dropped.
+struct Unlock(std::path::PathBuf);
+
+impl Drop for Unlock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
