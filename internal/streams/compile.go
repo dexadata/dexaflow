@@ -49,7 +49,7 @@ func Compile(dir string, cfg *domain.LeoflowConfig, meta Meta) (domain.DAGSpec, 
 	}
 	for _, name := range cfg.StreamNames() {
 		s := cfg.Streams[name]
-		sql, err := prepare(dir, name, s, spec.MaxActiveRuns)
+		sql, err := Prepare(dir, name, s, spec.MaxActiveRuns)
 		if err != nil {
 			return domain.DAGSpec{}, err
 		}
@@ -87,6 +87,21 @@ func applyDAGFields(spec *domain.DAGSpec, d *domain.DAGConfig) error {
 	return nil
 }
 
+// Warnings returns, for a parsed spec, what dag.py set on a stream
+// placeholder that its tasks cannot honor: a task on_failure_callback,
+// usually inherited from default_args, never runs on a stream task, which
+// runs no Python. The DAG's own callbacks and alerts still fire.
+func Warnings(spec *domain.DAGSpec) []string {
+	var out []string
+	for _, t := range spec.Tasks {
+		if t.Type == PlaceholderType && t.OnFailureCallback {
+			out = append(out, fmt.Sprintf("stream(%q) has a task on_failure_callback (often from default_args), "+
+				"which does not run on stream tasks; use the DAG's on_failure_callback or alerts: instead", placeholderName(t)))
+		}
+	}
+	return out
+}
+
 // HasPlaceholders reports whether a parsed spec places any stream.
 func HasPlaceholders(spec *domain.DAGSpec) bool {
 	return slices.ContainsFunc(spec.Tasks, func(t domain.TaskSpec) bool { return t.Type == PlaceholderType })
@@ -118,7 +133,7 @@ func Expand(dir string, cfg *domain.LeoflowConfig, spec *domain.DAGSpec) error {
 		if !ok || s == nil {
 			return fmt.Errorf("the DAG file places stream(%q) but dexaflow.yaml has no streams.%s", name, name)
 		}
-		sql, err := prepare(dir, name, s, spec.MaxActiveRuns)
+		sql, err := Prepare(dir, name, s, spec.MaxActiveRuns)
 		if err != nil {
 			return err
 		}
@@ -159,11 +174,14 @@ func Expand(dir string, cfg *domain.LeoflowConfig, spec *domain.DAGSpec) error {
 	return nil
 }
 
-// prepare runs the checks a stream must pass before it renders, the sink's
-// class and the active run limit, and resolves its SQL. runs is the DAG's
-// max_active_runs, zero when unset.
-func prepare(dir, name string, s *domain.StreamConfig, runs int) (string, error) {
+// Prepare runs the checks a stream must pass before it renders, the sink's
+// class, the size of its query and the active run limit, and resolves its
+// SQL. runs is the DAG's max_active_runs, zero when unset or not known yet.
+func Prepare(dir, name string, s *domain.StreamConfig, runs int) (string, error) {
 	if err := CheckSink(name, s); err != nil {
+		return "", err
+	}
+	if err := CheckSize(name, s); err != nil {
 		return "", err
 	}
 	if s.CursorColumn != "" && runs > 1 {
@@ -176,8 +194,10 @@ func prepare(dir, name string, s *domain.StreamConfig, runs int) (string, error)
 // inherit copies to a stream's tasks what dag.py set on its placeholder:
 // the trigger rule on the plan, which takes the placeholder's upstream, the
 // pool and pool slots on the data task, which holds the source connections
-// (ADR 0128 item 4), and the retry and timeout settings on every task, each
-// with its own copy. Anything else set on the placeholder is not carried.
+// (ADR 0128 item 4), and the retry, timeout and depends_on_past settings on
+// every task, each with its own copy, the way default_args reach every
+// operator. Anything else set on the placeholder is not carried; Warnings
+// names what a user would miss.
 func inherit(tasks []domain.TaskSpec, p domain.TaskSpec) {
 	tasks[0].TriggerRule = p.TriggerRule
 	tasks[1].Pool = p.Pool
@@ -188,6 +208,9 @@ func inherit(tasks []domain.TaskSpec, p domain.TaskSpec) {
 		tasks[i].RetryExponentialBackoff = p.RetryExponentialBackoff
 		tasks[i].MaxRetryDelaySeconds = cloneInt(p.MaxRetryDelaySeconds)
 		tasks[i].ExecutionTimeoutSeconds = cloneInt(p.ExecutionTimeoutSeconds)
+		tasks[i].DependsOnPast = p.DependsOnPast
+		tasks[i].WaitForDownstream = p.WaitForDownstream
+		tasks[i].IgnoreFirstDependsOnPast = p.IgnoreFirstDependsOnPast
 	}
 }
 

@@ -88,7 +88,8 @@ per stream:
 changing it makes a new DAG version, and nothing reads the project again at
 run time. A file must stay inside the project (a link
 that leads out of it is refused), must not be empty, and is limited to
-256 KiB.
+256 KiB. The same limit applies to inline `transform.sql` and to
+`source.query`.
 
 ## A project with only streams
 
@@ -130,8 +131,13 @@ The compiler replaces `stream("orders")` with the stream's three tasks: the
 plan waits for `prepare`, and `report` waits for the commit. Of what you set
 on `stream(...)`, the trigger rule goes to the plan, `pool` and `pool_slots`
 go to the data task, which opens the source connections, and the retries,
-retry delays and execution timeout go to all three. Nothing else set on it
-is carried; use `tasks.<name>.<role>` in `dexaflow.yaml` for the rest.
+retry delays, execution timeout, `depends_on_past`, `wait_for_downstream`
+and `ignore_first_depends_on_past` go to all three. Nothing else set on it
+is carried; use `tasks.<name>.<role>` in `dexaflow.yaml` for the rest. A
+task `on_failure_callback` (often inherited from `default_args`) cannot run
+on a stream task, which runs no Python, so `dexaflow compile` prints a
+warning for it; the DAG's own `on_failure_callback` and `alerts:` still
+fire when a stream task fails.
 
 Two active runs of one stream cannot both commit, so a DAG file that sets no
 `max_active_runs` and places a stream gets 1, and one that sets more than 1

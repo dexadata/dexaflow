@@ -423,3 +423,37 @@ func TestParquetSinkClassTable(t *testing.T) {
 		t.Fatalf("default format must be parquet: %v", err)
 	}
 }
+
+// depends_on_past and its companions, which default_args often set, reach
+// every task of the stream, the way default_args reach every operator.
+func TestExpandCarriesDependsOnPast(t *testing.T) {
+	p := placeholder("orders", "")
+	p.DependsOnPast, p.WaitForDownstream, p.IgnoreFirstDependsOnPast = true, true, true
+	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
+	spec := &domain.DAGSpec{Tasks: []domain.TaskSpec{p}}
+	if err := Expand(t.TempDir(), cfg, spec); err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range spec.Tasks {
+		if !task.DependsOnPast || !task.WaitForDownstream || !task.IgnoreFirstDependsOnPast {
+			t.Errorf("%s did not inherit depends_on_past: %+v", task.TaskID, task)
+		}
+	}
+}
+
+// A task failure callback cannot run on a stream task, which runs no
+// Python: compile says so instead of dropping it unseen.
+func TestWarningsNameAnInheritedTaskCallback(t *testing.T) {
+	p := placeholder("load.orders", "load")
+	p.Stream = &domain.TaskStream{Name: "orders"}
+	p.OnFailureCallback = true
+	spec := &domain.DAGSpec{Tasks: []domain.TaskSpec{
+		{TaskID: "extract", Type: domain.TaskTypeBash, OnFailureCallback: true},
+		p,
+		placeholder("customers", ""),
+	}}
+	got := Warnings(spec)
+	if len(got) != 1 || !strings.Contains(got[0], `stream("orders")`) || !strings.Contains(got[0], "on_failure_callback") {
+		t.Fatalf("warnings %q, want one naming stream(\"orders\") and on_failure_callback", got)
+	}
+}

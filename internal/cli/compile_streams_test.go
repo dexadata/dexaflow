@@ -230,7 +230,7 @@ func TestCompileMixedProjectExpandsStreams(t *testing.T) {
 		"cat > \"$out\" <<'JSON'\n"+
 		`{"schema_version":"1.0","dag_id":"mixed","dag_version":"v","image":"reg/m:v","connections":["pg"],"tasks":[`+
 		`{"task_id":"extract","type":"bash","entrypoint":"true"},`+
-		`{"task_id":"orders","type":"stream_group","depends_on":["extract"],"stream":{"name":"orders"}},`+
+		`{"task_id":"orders","type":"stream_group","depends_on":["extract"],"stream":{"name":"orders"},"on_failure_callback":true},`+
 		`{"task_id":"notify","type":"bash","entrypoint":"true","depends_on":["orders"]}]}`+"\n"+
 		"JSON\n")
 	t.Setenv("LEOFLOW_PARSER_CMD", parser)
@@ -256,6 +256,9 @@ func TestCompileMixedProjectExpandsStreams(t *testing.T) {
 	}
 	if spec.MaxActiveRuns != 1 {
 		t.Errorf("max_active_runs %d: a DAG file that sets none and places a stream gets 1", spec.MaxActiveRuns)
+	}
+	if !strings.Contains(stderr, `warning: stream("orders") has a task on_failure_callback`) {
+		t.Errorf("stderr does not warn about the callback a stream task cannot run:\n%s", stderr)
 	}
 }
 
