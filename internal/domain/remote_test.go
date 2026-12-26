@@ -315,3 +315,27 @@ func TestTaskRemoteJSON(t *testing.T) {
 		t.Fatalf("RemoteJSON() of a bash task = %s, %v; want nil, nil", other, err)
 	}
 }
+
+// Header names are RFC 9110 tokens: letters, digits and the listed symbols,
+// tested at the edge of each range.
+func TestRemoteHeaderNames(t *testing.T) {
+	for _, name := range []string{"a", "z", "A", "Z", "0", "9", "!", "~", "`", "X-Request-Id", "x_y.z+1"} {
+		if !validHeaderName(name) {
+			t.Errorf("validHeaderName(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{"", "(", ",", "{", "@", "[", "/", ":", "\"", " ", "X Y", "é"} {
+		if validHeaderName(name) {
+			t.Errorf("validHeaderName(%q) = true, want false", name)
+		}
+	}
+}
+
+// The longest cap is accepted, so the bound is inclusive at both ends.
+func TestRemoteLongestCap(t *testing.T) {
+	r := sqlRemote()
+	r.MaxPollIntervalSeconds = intPtr(MaxRemotePollIntervalSeconds)
+	if err := remoteDAG(r).Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want nil", err)
+	}
+}

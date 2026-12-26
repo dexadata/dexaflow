@@ -242,11 +242,9 @@ func validHeaderName(name string) bool {
 }
 
 func isTokenChar(c byte) bool {
-	switch {
-	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		return true
-	}
-	return strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
+	letter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+	digit := c >= '0' && c <= '9'
+	return letter || digit || strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
 }
 
 func sortedKeys(m map[string]string) []string {

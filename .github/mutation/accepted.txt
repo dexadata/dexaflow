@@ -14,3 +14,4 @@
 # internal/retention/janitor.go:352:8 CONDITIONALS_BOUNDARY the cutoff is a whole day and never equals a row's timestamp
 internal/agent/runner_env.go:168:43 CONDITIONALS_NEGATION only decides whether a failed removal of the stream files is logged; the removal itself and its test are unchanged
 internal/executor/subprocess.go:255:36 CONDITIONALS_NEGATION only decides whether a failed removal of a scratch dir is logged; the removal itself and its SIGKILL test are unchanged
+internal/domain/remote.go:103:28 CONDITIONALS_BOUNDARY the doubling loop of PollWaitSeconds may run one step past the cap; min() clamps the result either way (equivalent)

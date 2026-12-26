@@ -104,3 +104,27 @@ func TestCompileWithoutEngineTasksIgnoresTheSwitch(t *testing.T) {
 		t.Fatalf("validateDAGFile() = %v, want nil", err)
 	}
 }
+
+// An override that sets no connections leaves the compiled list alone.
+func TestApplyTaskOverrideWithoutConnectionsKeepsThem(t *testing.T) {
+	task := &domain.TaskSpec{TaskID: "a", Type: domain.TaskTypeBash, Connections: []string{"warehouse", "audit"}}
+	applyTaskOverride(task, &domain.TaskConfig{})
+	if !slices.Equal(task.Connections, []string{"warehouse", "audit"}) {
+		t.Fatalf("connections = %v, want them unchanged", task.Connections)
+	}
+}
+
+// The override's list is copied, so a task's appended connection never
+// reaches another task that shares the same override.
+func TestApplyTaskOverrideDoesNotShareTheList(t *testing.T) {
+	shared := make([]string, 1, 4)
+	shared[0] = "audit"
+	o := &domain.TaskConfig{Connections: shared}
+	first := &domain.TaskSpec{TaskID: "a", Type: domain.TaskTypeRemote, Remote: &domain.RemoteSpec{ConnID: "warehouse", SQL: "select 1"}}
+	second := &domain.TaskSpec{TaskID: "b", Type: domain.TaskTypeRemote, Remote: &domain.RemoteSpec{ConnID: "lake", SQL: "select 1"}}
+	applyTaskOverride(first, o)
+	applyTaskOverride(second, o)
+	if !slices.Equal(first.Connections, []string{"audit", "warehouse"}) || !slices.Equal(second.Connections, []string{"audit", "lake"}) {
+		t.Fatalf("connections = %v and %v, want each task's own", first.Connections, second.Connections)
+	}
+}
