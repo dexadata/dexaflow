@@ -33,11 +33,12 @@ use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
 use futures_util::StreamExt;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
+use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Config, CopyOutStream};
 
-use crate::connection::{CostMode, Session};
+use crate::connection::{CostMode, Session, Tls};
 use crate::contract::{
     ConnectionLimits, CursorValue, DiscoveredColumn, Estimate, Mode, Plan, PlanRequest,
     PlannedColumn, PlannedSchema, Relation, Source, SourceCost, Split, ViewKind, Window,
@@ -52,6 +53,7 @@ use crate::types::decoder_for;
 #[derive(Debug, Clone)]
 pub struct PostgresSource {
     config: Config,
+    tls: Tls,
     limits: ConnectionLimits,
     batch: BatchLimits,
     cost: CostMode,
@@ -65,11 +67,19 @@ struct Described {
 }
 
 impl PostgresSource {
-    /// A source on this server with these connection limits.
+    /// A source on this server with these connection limits. Connections
+    /// use TLS with `verify-full` against the public roots unless the config
+    /// says `sslmode=disable`; [`Self::with_tls`] sets other roots.
     #[must_use]
     pub fn new(config: Config, limits: ConnectionLimits) -> Self {
+        let tls = if config.get_ssl_mode() == SslMode::Disable {
+            Tls::disabled()
+        } else {
+            Tls::verify_full()
+        };
         Self {
             config,
+            tls,
             limits,
             batch: BatchLimits::default(),
             cost: CostMode::default(),
@@ -80,6 +90,14 @@ impl PostgresSource {
     #[must_use]
     pub fn with_batch_limits(mut self, batch: BatchLimits) -> Self {
         self.batch = batch;
+        self
+    }
+
+    /// Sets how connections are protected, as [`crate::connection::tls`]
+    /// reads it from a connection's extras.
+    #[must_use]
+    pub fn with_tls(mut self, tls: Tls) -> Self {
+        self.tls = tls;
         self
     }
 
@@ -103,7 +121,7 @@ impl PostgresSource {
     }
 
     async fn connect(&self) -> Result<Session> {
-        Session::connect(&self.config, self.cost).await
+        Session::connect(&self.config, &self.tls, self.cost).await
     }
 
     async fn discover_all(&self) -> Result<Vec<Relation>> {
@@ -151,6 +169,13 @@ impl PostgresSource {
     }
 
     async fn plan_stream(&self, req: &PlanRequest) -> Result<Plan> {
+        if req.query.is_some() {
+            return Err(Error::InvalidRequest(format!(
+                "the Postgres source reads tables and views, not a query; create a view \
+                 with the query and read it as the table of the stream (stream on {})",
+                req.table
+            )));
+        }
         let session = self.connect().await?;
         let client = &session.client;
         let stats = relation_stats(client, &req.table).await?;
@@ -210,15 +235,19 @@ impl PostgresSource {
             })?;
         let readers = plan::reader_connections(view, self.limits.max_connections);
         let count = plan::split_count(bytes, self.limits.target_split_bytes, readers);
-        let key_stats = match (&req.split_key, plan::needs_key_stats(&stats, count)) {
+        let key_stats = match (&req.split_key, plan::needs_key_stats(&stats, view, count)) {
             (Some(key), true) => Some((
                 key.as_str(),
                 key_stats(client, &req.table, key, &all).await?,
             )),
             _ => None,
         };
-        let (splits, split_reason) =
-            plan::plan_splits(&stats, count, key_stats.as_ref().map(|(k, s)| (*k, s)));
+        let (splits, split_reason) = plan::plan_splits(
+            &stats,
+            view,
+            count,
+            key_stats.as_ref().map(|(k, s)| (*k, s)),
+        );
         Ok(Plan {
             table: req.table.clone(),
             schema,
@@ -245,6 +274,7 @@ impl PostgresSource {
         let mut session = PostgresSession {
             plan: Arc::new(plan.clone()),
             config: self.config.clone(),
+            tls: self.tls.clone(),
             cost_mode: self.cost,
             batch: self.batch,
             select: select_columns(plan)?,
@@ -303,6 +333,7 @@ impl Source for PostgresSource {
 pub struct PostgresSession {
     plan: Arc<Plan>,
     config: Config,
+    tls: Tls,
     cost_mode: CostMode,
     batch: BatchLimits,
     select: Vec<SelectColumn>,
@@ -346,7 +377,7 @@ impl PostgresSession {
         let conn = match (&self.holder, &self.snapshot) {
             (Some(holder), None) => ReaderConn::Holder(Arc::clone(holder).lock_owned().await),
             (_, Some(snapshot)) => {
-                let s = Session::connect(&self.config, self.cost_mode).await?;
+                let s = Session::connect(&self.config, &self.tls, self.cost_mode).await?;
                 s.client
                     .batch_execute(&format!(
                         "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY; \
@@ -356,7 +387,7 @@ impl PostgresSession {
                 ReaderConn::Own(s)
             }
             (None, None) => {
-                let s = Session::connect(&self.config, self.cost_mode).await?;
+                let s = Session::connect(&self.config, &self.tls, self.cost_mode).await?;
                 s.client
                     .batch_execute(&format!(
                         "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY; \

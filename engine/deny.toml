@@ -33,8 +33,11 @@ allow = [
 confidence-threshold = 0.93
 # CC0-1.0 is a public domain dedication. tiny-keccak runs only at build time,
 # inside the const-random proc macro of ahash, which arrow-array enables.
+# CDLA-Permissive-2.0 is a permissive data license: webpki-roots is the
+# Mozilla set of root certificates, the trust anchors of TLS to a source.
 exceptions = [
     { crate = "tiny-keccak", allow = ["CC0-1.0"] },
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
 ]
 # The list is the policy, not a mirror of what is used today.
 unused-allowed-license = "allow"

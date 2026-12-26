@@ -3,12 +3,11 @@
 //! Postgres has no view of a backend's CPU, but with `log_statement_stats`
 //! on it measures each statement with `getrusage` and, when the session's
 //! `client_min_messages` is `log`, sends the result to the client as a
-//! notice. The source turns that on for its own connections when the role
-//! may set it (superusers, or a role granted `SET` on the parameter since
-//! Postgres 15) and sums the notices. Otherwise the connection is counted as
-//! unmeasured and nothing else changes. The server also writes each of these
-//! notices to its log, one entry per statement; a stream reads with few
-//! statements, so that is a few lines per split.
+//! notice. When the connection asks for it (`CostMode::Measure`), the source
+//! turns that on for its own connections where the role may set it and sums
+//! the notices. Otherwise the connection is counted as unmeasured and
+//! nothing else changes. The server also writes each notice to its log; the
+//! documentation of `CostMode` lists those lines.
 
 use crate::contract::SourceCost;
 
