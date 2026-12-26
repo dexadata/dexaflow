@@ -9,8 +9,23 @@ weight: 43
 
 Build, push, and register a DAG to a control plane (Cluster).
 
+### Synopsis
+
+Builds the DAG image, pushes it to the registry, pins it by digest and registers the compiled DAG with the control plane, after a preflight (the server answers, the token may deploy, the registry accepts the push, the server's dry run of the register). The target is the project in the current folder, a path, a dag_id of the workspace, or --all for every DAG of the workspace (dexaflow.workspace.yaml). The server is --server, else --target or DEXAFLOW_TARGET, else DEXAFLOW_SERVER_URL, else the workspace's default target, else server_url from the config file. Content already deployed as the current version is not built or registered again; the default version label is a hash of the DAG's content (c-<hash>).
+
 ```
 dexaflow deploy [path | dag_id] [flags]
+```
+
+### Examples
+
+```
+  dexaflow deploy                               # the project in the current folder
+  dexaflow deploy etl --target prod             # one DAG of the workspace, to a named target
+  dexaflow deploy --all --yes                   # every DAG of the workspace, no prompt (CI)
+  dexaflow deploy --plan --all                  # what would be built, pushed and registered
+  dexaflow deploy --trigger --follow --timeout 30m
+  dexaflow deploy --skip-build --dag-version v1 # register an image a build job pushed
 ```
 
 ### Options

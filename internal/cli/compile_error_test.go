@@ -45,6 +45,21 @@ ImportError: No module named 'nonexistent'`,
 			want: "ImportError: No module named 'nonexistent'",
 		},
 		{
+			name: "compile refusal names its class without the module path",
+			stderr: `Traceback (most recent call last):
+  File "/tmp/dag.py", line 13, in <module>
+    square.expand(x=make_items())
+NotImplementedError: dynamic task mapping
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "parser/leoflow_parser/compiler.py", line 257, in _load_dag
+    raise error.raise_as(source)
+leoflow_parser.errors.UnsupportedConstructError: failed to import dag.py, line 13: dynamic task mapping`,
+			want: "UnsupportedConstructError: failed to import dag.py, line 13: dynamic task mapping",
+		},
+		{
 			name:   "no python error pattern → empty",
 			stderr: "some non-python output\nrandom line",
 			want:   "",

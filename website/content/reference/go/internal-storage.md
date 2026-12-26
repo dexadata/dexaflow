@@ -185,7 +185,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) ClearImportError\(ctx context.Context, tenant, filename string\) error](<#Repository.ClearImportError>)
   - [func \(r \*Repository\) ClearTaskInstances\(ctx context.Context, tenant, dagID, runID string, taskIDs \[\]string, onlyFailed bool, opts domain.ClearOptions\) \(int, error\)](<#Repository.ClearTaskInstances>)
   - [func \(r \*Repository\) ConvergeVariableEncryption\(ctx context.Context\) \(VariableSweepResult, error\)](<#Repository.ConvergeVariableEncryption>)
-  - [func \(r \*Repository\) CreateAPIToken\(ctx context.Context, tenant, userID, name, hash string, scopes \[\]string, expiresAt time.Time\) \(auth.APIToken, error\)](<#Repository.CreateAPIToken>)
+  - [func \(r \*Repository\) CreateAPIToken\(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs \[\]string, expiresAt time.Time\) \(auth.APIToken, error\)](<#Repository.CreateAPIToken>)
   - [func \(r \*Repository\) CreateCLIDeviceAuthorization\(ctx context.Context, req auth.DeviceAuthorizationRequest\) \(auth.DeviceAuthorization, error\)](<#Repository.CreateCLIDeviceAuthorization>)
   - [func \(r \*Repository\) CreateDagRun\(ctx context.Context, tenant, dagID string, run domain.DagRun\) \(domain.DagRun, error\)](<#Repository.CreateDagRun>)
   - [func \(r \*Repository\) CreateOIDCUser\(ctx context.Context, tenant, email, provider, subject string, roles \[\]string\) \(\*auth.User, error\)](<#Repository.CreateOIDCUser>)
@@ -2286,7 +2286,7 @@ func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) 
 ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running.
 
 <a name="Repository.ClearImportError"></a>
-### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L660>)
+### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L665>)
 
 ```go
 func (r *Repository) ClearImportError(ctx context.Context, tenant, filename string) error
@@ -2322,7 +2322,7 @@ ConvergeVariableEncryption rewrites stored variable values into the form the mod
 ### func \(\*Repository\) [CreateAPIToken](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/api_tokens.go#L32>)
 
 ```go
-func (r *Repository) CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes []string, expiresAt time.Time) (auth.APIToken, error)
+func (r *Repository) CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs []string, expiresAt time.Time) (auth.APIToken, error)
 ```
 
 CreateAPIToken stores a new API token for userID, a user of tenant, under name, keeping only hash \(ADR 0074\). It runs in one transaction that locks the user row, so the MaxLiveAPITokensPerUser cap holds under concurrent creates, and that first revokes the user's expired tokens of the same name, so an expired token does not hold its name. Each token it retires that way gets an api\_token.retire\_expired audit row in the same transaction, naming when it expired and the token that took its name \(\#1768\). A user outside the tenant, or one at the cap, is domain.ErrValidation; a live token of the same owner and name is domain.ErrConflict.
@@ -2842,7 +2842,7 @@ func (r *Repository) ListDbtManifests(ctx context.Context, tenant, dagID, versio
 ListDbtManifests returns the dbt manifests stored with a version of the tenant's DAG, the current one when version is empty, without their bodies. An empty list when the version has none \(pushed before \#570, or no dbt\).
 
 <a name="Repository.ListImportErrors"></a>
-### func \(\*Repository\) [ListImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L594>)
+### func \(\*Repository\) [ListImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L599>)
 
 ```go
 func (r *Repository) ListImportErrors(ctx context.Context, tenant string) ([]domain.ImportError, error)
@@ -2851,7 +2851,7 @@ func (r *Repository) ListImportErrors(ctx context.Context, tenant string) ([]dom
 ListImportErrors returns the tenant's DAG parse/compile errors, newest first.
 
 <a name="Repository.ListImportErrorsFiltered"></a>
-### func \(\*Repository\) [ListImportErrorsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L613>)
+### func \(\*Repository\) [ListImportErrorsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L618>)
 
 ```go
 func (r *Repository) ListImportErrorsFiltered(ctx context.Context, tenant, filename, bundleName string, limit, offset int) (errs []domain.ImportError, total int, err error)
@@ -3268,7 +3268,7 @@ func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, s
 SetDagRunState sets a DAG run's state directly, backing the UI's mark run success/failed actions. Terminal states stamp ended\_at; re\-opening to a non\-terminal state clears it. started\_at is preserved. A terminal state is a verdict on the run's work too: in the same transaction its unfinished task instances are settled as Airflow 3 does, so a running attempt is told to stop and no task is left waiting forever \(\#2425\).
 
 <a name="Repository.SetImportError"></a>
-### func \(\*Repository\) [SetImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L646>)
+### func \(\*Repository\) [SetImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L651>)
 
 ```go
 func (r *Repository) SetImportError(ctx context.Context, tenant string, e domain.ImportError) error

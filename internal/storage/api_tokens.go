@@ -29,7 +29,7 @@ const MaxLiveAPITokensPerUser = 50
 // when it expired and the token that took its name (#1768). A user outside
 // the tenant, or one at the cap, is domain.ErrValidation; a live token of the
 // same owner and name is domain.ErrConflict.
-func (r *Repository) CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes []string, expiresAt time.Time) (auth.APIToken, error) {
+func (r *Repository) CreateAPIToken(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs []string, expiresAt time.Time) (auth.APIToken, error) {
 	tid, err := r.tenantID(ctx, tenant)
 	if err != nil {
 		return auth.APIToken{}, err
@@ -49,7 +49,7 @@ func (r *Repository) CreateAPIToken(ctx context.Context, tenant, userID, name, h
 		return auth.APIToken{}, err
 	}
 	row, err := q.InsertAPIToken(ctx, queries.InsertAPITokenParams{
-		TenantID: tid, UserID: uid, Name: name, TokenHash: hash, Scopes: scopes,
+		TenantID: tid, UserID: uid, Name: name, TokenHash: hash, Scopes: scopes, DagIds: nonNilStrings(dagIDs),
 		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
 	})
 	if err != nil {
@@ -63,7 +63,7 @@ func (r *Repository) CreateAPIToken(ctx context.Context, tenant, userID, name, h
 	}
 	return auth.APIToken{
 		ID: uuidToString(row.ID), TenantID: tenant, UserID: userID, Name: name,
-		Scopes: scopes, CreatedAt: row.CreatedAt.Time, ExpiresAt: expiresAt,
+		Scopes: scopes, DagIDs: dagIDs, CreatedAt: row.CreatedAt.Time, ExpiresAt: expiresAt,
 	}, nil
 }
 
@@ -139,7 +139,7 @@ func (r *Repository) FindAPITokenByHash(ctx context.Context, hash string) (*auth
 	}
 	return &auth.APIToken{
 		ID: uuidToString(row.ID), TenantID: row.Tenant, UserID: uuidToString(row.UserID),
-		Name: row.Name, Scopes: row.Scopes, CreatedAt: row.CreatedAt.Time, ExpiresAt: row.ExpiresAt.Time,
+		Name: row.Name, Scopes: row.Scopes, DagIDs: emptyAsNil(row.DagIds), CreatedAt: row.CreatedAt.Time, ExpiresAt: row.ExpiresAt.Time,
 		LastUsedAt: timePtr(row.LastUsedAt), RevokedAt: timePtr(row.RevokedAt),
 	}, nil
 }
@@ -187,7 +187,7 @@ func (r *Repository) ListAPITokens(ctx context.Context, tenant, ownerID string, 
 	for _, row := range rows {
 		out = append(out, auth.APIToken{
 			ID: uuidToString(row.ID), TenantID: tenant, UserID: uuidToString(row.UserID), UserEmail: row.UserEmail,
-			Name: row.Name, Scopes: row.Scopes, CreatedAt: row.CreatedAt.Time, ExpiresAt: row.ExpiresAt.Time,
+			Name: row.Name, Scopes: row.Scopes, DagIDs: emptyAsNil(row.DagIds), CreatedAt: row.CreatedAt.Time, ExpiresAt: row.ExpiresAt.Time,
 			LastUsedAt: timePtr(row.LastUsedAt),
 		})
 	}
@@ -226,4 +226,22 @@ func ownerFilter(ownerID string) (pgtype.UUID, bool) {
 	}
 	uid, err := parseUUID(ownerID)
 	return uid, err == nil
+}
+
+// nonNilStrings is ss, or an empty slice for nil: the dag_ids column is NOT
+// NULL, and pgx encodes a nil slice as NULL.
+func nonNilStrings(ss []string) []string {
+	if ss == nil {
+		return []string{}
+	}
+	return ss
+}
+
+// emptyAsNil is ss, or nil when it is empty: a token with no DAG limit
+// carries none, as before the column existed.
+func emptyAsNil(ss []string) []string {
+	if len(ss) == 0 {
+		return nil
+	}
+	return ss
 }

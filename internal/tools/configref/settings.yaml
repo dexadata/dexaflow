@@ -783,7 +783,8 @@ settings:
       `other`), the exact `issuer`, an optional `jwks_url` (discovered otherwise),
       the `audience` its tokens carry, the one `tenant` it deploys to, an optional
       `max_lifetime_seconds` (0 means 3600, at most 86400) and ordered `rules`, each
-      mapping `claims` patterns to a `role` and optional `scopes`. The tenant never
+      mapping `claims` patterns to a `role`, optional `scopes` and optional `dag_ids`
+      (the DAGs its sessions may deploy). The tenant never
       comes from a claim. In the configuration file, or as a JSON array of the same
       objects in this variable, which wins over the file. Empty (the default) leaves
       the exchange off. See [CI OIDC](/operate/cicd-deploy/credentials/#deploying-without-a-stored-token-ci-oidc).

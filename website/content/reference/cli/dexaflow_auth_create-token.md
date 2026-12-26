@@ -16,6 +16,7 @@ dexaflow auth create-token [flags]
 ### Options
 
 ```
+      --dag-ids strings             limit a deploy token to the DAGs whose dag_id matches one of these patterns, comma separated (team_a_*,report); the server refuses any other DAG (with --scope deploy; default: every DAG you may deploy)
   -h, --help                        help for create-token
       --name string                 name of the API token, unique among your live tokens (with --scope)
       --password string             password (default: DEXAFLOW_PASSWORD or LEOFLOW_PASSWORD)

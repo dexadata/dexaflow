@@ -38,12 +38,12 @@ type fakeAPITokens struct {
 	list      []auth.APIToken
 }
 
-func (f *fakeAPITokens) CreateAPIToken(_ context.Context, tenant, userID, name, hash string, scopes []string, expiresAt time.Time) (auth.APIToken, error) {
+func (f *fakeAPITokens) CreateAPIToken(_ context.Context, tenant, userID, name, hash string, scopes, dagIDs []string, expiresAt time.Time) (auth.APIToken, error) {
 	if f.createErr != nil {
 		return auth.APIToken{}, f.createErr
 	}
 	tok := auth.APIToken{ID: "tok-1", TenantID: tenant, UserID: userID, Name: name, Scopes: scopes,
-		CreatedAt: time.Now(), ExpiresAt: expiresAt}
+		DagIDs: dagIDs, CreatedAt: time.Now(), ExpiresAt: expiresAt}
 	f.created = append(f.created, tok)
 	f.hashes = append(f.hashes, hash)
 	return tok, nil

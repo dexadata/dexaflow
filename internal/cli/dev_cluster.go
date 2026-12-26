@@ -76,6 +76,9 @@ func devDockerfile(baseImage, dagSource string, deps []string, dbtGroups []strin
 		return "", ferr
 	}
 	var b strings.Builder
+	// The marker lets deploy and compile --build tell this file from the
+	// project's own and leave it out (#2822).
+	b.WriteString(liteDockerfileMarker + "\n")
 	b.WriteString("FROM " + from + "\n")
 	// Install the DAG's declared dependencies before COPY so the (rarely-changing)
 	// dependency layer is cached across edits to dag.py.

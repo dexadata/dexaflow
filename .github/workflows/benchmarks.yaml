@@ -56,7 +56,7 @@ jobs:
       - name: Install benchstat
         run: |
           set -euo pipefail
-          go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261009192801-be2c69fb417e
+          bash scripts/ci-retry.sh go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261009192801-be2c69fb417e
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       # base_ref goes through the environment rather than into the command
       # text: git refnames permit characters the shell would act on (#970).

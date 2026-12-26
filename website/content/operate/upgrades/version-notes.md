@@ -272,6 +272,7 @@ holds, then re-run.
 | 072 (`log_tail_followers`) | 72 | nothing: one statement, rolled back, so the table is not there yet | 71 |
 | 073 (`triggered_by`) | 73 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 72; retry when `dag_runs` is quiet |
 | 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
+| 075 (`api_token_dag_ids`) | 75 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 74; retry when `api_tokens` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -2167,6 +2168,20 @@ get a refusal it did not get before:
   says the DAG stays registered, that its schedule starts over (the latest slot
   runs again, or with catchup the whole history) and how to remove a DAG
   ([Removing a DAG](/author-dags/examples/#removing-a-dag-clear-vs-deregister)).
+
+## Upgrading to 0.6.4: deploy credentials limited to some DAGs
+
+Nothing to change on upgrade: migration 075 adds `api_tokens.dag_ids`, empty
+for every existing token, so no token gets a limit it did not have. Create a
+token with `--dag-ids` only once every server replica runs 0.6.4: a replica
+still on 0.6.3 does not read the column, and a limited token used against it
+deploys every DAG of the tenant. A CI rule with `dag_ids` is safe during the
+upgrade, since a 0.6.3 replica refuses the sessions that rule mints.
+
+**Rolling back below 0.6.4.** Migration 075's down migration revokes every
+token that carries a DAG limit before it drops the column, since an older
+release would treat it as unlimited; create those tokens again after the
+rollback, without the limit or with a narrower scope.
 
 ## Upgrading to 0.6.4: source mode can carry the files beside dag.py
 

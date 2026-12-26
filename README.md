@@ -192,11 +192,11 @@ with DAG("etl_vendas", schedule="0 5 * * *") as dag:
 ```
 
 ```bash
-dexaflow compile .              # generates Dockerfile, builds image, produces dag.json
-dexaflow push ./dag.json        # registers with the control plane
+dexaflow lite .                               # run it locally, hot reload on save
+dexaflow deploy . --server https://dexaflow.example.com   # build, push, pin and register on a cluster
 ```
 
-That is the entire developer surface. The CLI builds the image on the published Dexaflow task base (`ghcr.io/dexadata/dexaflow-runtime:py3.11`, selected by `python_version`), pushes to your registry, and registers a versioned DAG. The Airflow UI shows it at the next refresh.
+That is the entire developer surface. `deploy` builds the image on the published Dexaflow task base (`ghcr.io/dexadata/dexaflow-runtime:py3.11`, selected by `python_version`), pushes it to your registry, pins it by digest, and registers a versioned DAG; it prints the DAG's page in the UI. The lower level steps stay available for a split pipeline: `dexaflow compile . --build --push` builds and pushes, and `dexaflow push ./dag.json` registers what was compiled.
 
 ## Native map-reduce for ML/AI
 

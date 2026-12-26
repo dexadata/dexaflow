@@ -20,6 +20,15 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .errors import (
+    CompileError,
+    MissingModuleError,
+    ProviderNotAvailableError,
+    UnsupportedConstructError,
+    UnsupportedOperatorError,
+    source_line,
+)
+
 # Per-project config arrives from the Go CLI via this env var. The CLI parses
 # dexaflow.yaml with gopkg.in/yaml.v3 and hands the resolved (defaults
 # applied) struct here as JSON — so the parser has zero third-party deps and
@@ -251,8 +260,10 @@ def _load_dag(source: str, dag_id: str | None):
     else:
         dags, error = _load_dags_shim(source)
 
+    if isinstance(error, _Refusal):
+        raise error.raise_as(source)
     if error:
-        raise ValueError(f"failed to import {source}: {error}")
+        raise CompileError(f"failed to import {source}: {error}", source=source)
     if not dags:
         raise ValueError(f"no DAG found in {source}")
     if dag_id and dag_id in dags:
@@ -367,7 +378,8 @@ def _clean_project_path(value) -> str:
 
 def _load_dags_shim(source: str):
     """Exec the DAG file against the structural shim; return ({dag_id: DAG}, error).
-    An unsupported operator surfaces as a clear import error (ADR 0024)."""
+    An unsupported operator surfaces as a clear import error (ADR 0024); the
+    error is a _Refusal that keeps the class of the refusal and the dag.py line."""
     _ensure_shim_on_path()
     import airflow._core as core  # the shim
 
@@ -387,16 +399,19 @@ def _load_dags_shim(source: str):
         runpy.run_path(source, run_name="__leoflow_dag__")
     except ModuleNotFoundError as exc:
         if _is_removed_core_operator_module(exc.name):
-            return {}, _removed_core_operator_hint(exc.name)
+            return {}, _Refusal(UnsupportedOperatorError,
+                                _removed_core_operator_hint(exc.name), exc, source)
         if _is_provider_module(exc.name):
-            return {}, _provider_import_hint(exc.name)
-        return {}, _missing_module_hint(exc.name)
+            return {}, _Refusal(ProviderNotAvailableError,
+                                _provider_import_hint(exc.name), exc, source)
+        return {}, _Refusal(_missing_module_class(exc.name),
+                            _missing_module_hint(exc.name), exc, source)
     except ImportError as exc:
         # A missing name the shim does not provide (e.g. `chain`, a Branch operator).
-        return {}, _import_error_hint(exc)
+        return {}, _Refusal(_import_error_class(exc), _import_error_hint(exc), exc, source)
     except NotImplementedError as exc:
         # A construct the shim deliberately rejects (e.g. dynamic task mapping).
-        return {}, _unsupported(str(exc))
+        return {}, _Refusal(UnsupportedConstructError, _unsupported(str(exc)), exc, source)
     finally:
         _record_project_imports(source_dir, source, set(sys.modules) - before)
         # Isolate compiles: drop modules the DAG imported (incl. sibling helpers)
@@ -458,6 +473,49 @@ def _warn_stdlib_shadows(directory: str) -> None:
             print(f"warning: {os.path.join(directory, entry)} is named like the standard "
                   f"library module {stem!r}; `import {stem}` resolves to the standard "
                   "library, as in Airflow. Rename the file to import it.", file=sys.stderr)
+
+
+class _Refusal:
+    """A refusal met while dag.py was imported: the CompileError class that
+    names its cause, the message, and the original exception, whose traceback
+    holds the dag.py line."""
+
+    def __init__(self, cls: type[CompileError], detail: str, exc: BaseException,
+                 source: str) -> None:
+        self.cls = cls
+        self.detail = detail
+        self.exc = exc
+        self.line = source_line(exc.__traceback__, source)
+
+    def raise_as(self, source: str) -> CompileError:
+        """The CompileError to raise, chained to the original exception so the
+        printed traceback keeps its dag.py frame."""
+        where = f"{source}, line {self.line}" if self.line else source
+        err = self.cls(f"failed to import {where}: {self.detail}",
+                       source=source, line=self.line)
+        err.__cause__ = self.exc
+        return err
+
+
+def _missing_module_class(name: str | None) -> type[CompileError]:
+    """The class for a module that cannot be imported: an Airflow module (or an
+    asset, timetable or Cosmos module) is a construct Dexaflow does not support;
+    any other module is missing from the compile's interpreter."""
+    if not name or name == "airflow" or name.startswith("airflow.") \
+            or name == "cosmos" or name.startswith("cosmos."):
+        return UnsupportedConstructError
+    if any(name == m or name.startswith(m + ".") for m in _ASSET_MODULES):
+        return UnsupportedConstructError
+    return MissingModuleError
+
+
+def _import_error_class(exc: ImportError) -> type[CompileError]:
+    """The class for a name the shim does not export: an operator or a sensor
+    is an unsupported operator, any other name an unsupported construct."""
+    missing = _missing_import_name(str(exc)) or ""
+    if missing.endswith(("Operator", "Sensor")) and missing != "EmptyOperator":
+        return UnsupportedOperatorError
+    return UnsupportedConstructError
 
 
 def _unsupported(detail: str) -> str:
@@ -2108,7 +2166,7 @@ def _operator_type(task) -> str:
                            "dexaflow.yaml dependencies: and use @task"),
     ):
         if marker in name:
-            raise ValueError(
+            raise UnsupportedOperatorError(
                 f"unsupported operator {name!r} on task {task.task_id!r}: "
                 f"{feature} is not supported by Dexaflow yet — refusing to "
                 "silently mistranslate. See docs/dag-authoring.md for the "
@@ -2138,7 +2196,7 @@ def _operator_type(task) -> str:
         # a pod. The native inline path was the control-plane SSRF surface (H5).
         if "Python" in name:
             return "python"
-    raise ValueError(
+    raise UnsupportedOperatorError(
         f"unsupported operator {name!r} on task {task.task_id!r}: a custom operator "
         "class is not supported by Dexaflow, which runs @task functions, BashOperator, "
         "EmptyOperator and provider operators by their class path. Move the logic of "
@@ -2246,7 +2304,8 @@ def _trigger_rule(task, dag=None) -> str:
         rule = (getattr(dag, "default_args", None) or {}).get("trigger_rule", rule)
     value = getattr(rule, "value", str(rule))
     if value not in _SUPPORTED_TRIGGER_RULES:
-        raise ValueError(f"unsupported trigger rule {value!r} on task {task.task_id}")
+        raise UnsupportedConstructError(
+            f"unsupported trigger rule {value!r} on task {task.task_id}")
     return value
 
 

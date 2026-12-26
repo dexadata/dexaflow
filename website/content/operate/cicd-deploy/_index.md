@@ -158,9 +158,11 @@ start active sets `is_paused_upon_creation=False`; see
 ### What a deploy says, and the flags that change it
 
 Every deploy prints the server it goes to (and the target that chose it)
-before it builds, and ends with a line saying what happens next:
+before it builds, and ends with the DAG's page in the UI (`ui_url` under
+`--output json`) and a line saying what happens next:
 
 ```text
+ui:         https://cluster.example.com/dags/etl
 next: etl is paused, so nothing runs until `dexaflow admin dags unpause etl`; unpausing creates 13 catchup runs since start_date 2026-10-01T00:00:00Z, then one run per tick; next tick 2026-10-14T00:00:00Z (UTC).
 ```
 
@@ -231,7 +233,9 @@ this order:
    could not answer (`5xx`, or `429` under load): the deploy goes on and the
    register runs the checks. A warning (a task that does not fit its size
    under `executor.unit.enforce: warn`) prints on stderr and the deploy goes
-   on.
+   on. An [admission hook](/operate/admission-hooks/) is not among these
+   checks: it decides each task attempt at dispatch, so a version it would
+   refuse still registers.
 4. **With the dry run: what the task pods will run as.** The dry run
    answer also says whether the server runs task pods as non-root
    (`taskPodSecurity.runAsNonRoot`) and, for each ServiceAccount a task pod
@@ -342,6 +346,26 @@ for one reason, a `warm pool` line; see
 [Where a deploy's tasks run](/operate/warm-pools/#where-a-deploys-tasks-run).
 A server from before the field sends none, and the entry has no `execution`.
 `--plan` does not run the parser, so it has no tasks to report on.
+
+#### The register, and two deploys at once
+
+The register is sent again when it gets no answer or a gateway error (`502`,
+`503`, `504`, as from a control plane replica replaced during a rolling
+restart): three retries over about seven seconds. Sending it again is safe,
+since the server answers `200` for a spec it already holds. When no attempt
+gets a clean answer, the deploy reads the DAG back, and if the version it sent
+is current with the image it pushed, the deploy succeeded and says so; a lost
+answer after the server committed is no longer a failed deploy. Any other
+answer (`4xx`, `500`) is the server's verdict and is not retried.
+
+A deploy compiles into the project's `dag.json` and writes its generated
+build files in the project folder, so two deploys from one folder at once
+(staging and prod in parallel from one checkout, or `deploy --watch` next to
+a manual deploy) would register each other's spec. The second one is refused
+while the first runs, with a message that says so: run them one after the
+other, or from separate checkouts. The lock is a file under the user's cache
+directory (`~/.cache/dexaflow/deploy-locks` on Linux), named after the folder,
+so the project gets no new file.
 
 #### Links and checks from the server
 

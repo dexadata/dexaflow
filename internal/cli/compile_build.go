@@ -900,7 +900,9 @@ func shellArgs(field string, words []string) (string, error) {
 // caller always defers cleanup; a build error still leaves the workspace clean.
 func ensureDockerfile(dir, name string, cfg *domain.LeoflowConfig, dagSource string) (path string, cleanup func(), err error) {
 	existing := filepath.Join(dir, name)
-	if _, serr := os.Stat(existing); serr == nil {
+	// The generated name is always written again: one left by a build that
+	// did not clean up is never taken as the project's own.
+	if _, serr := os.Stat(existing); serr == nil && name != generatedDockerfileName {
 		return existing, func() {}, nil
 	}
 	content, gerr := generatedDockerfile(cfg, dagSource)

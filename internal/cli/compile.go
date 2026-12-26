@@ -135,7 +135,7 @@ func newCompileCommand() *cobra.Command {
 	cmd.Flags().String("registry", "", registryFlagUsage)
 	cmd.Flags().StringVar(&o.parserCmd, "parser-cmd", "", "override the parser command (default from config)")
 	cmd.Flags().StringVar(&o.dagVersion, "dag-version", "", "DAG version label (default: c- and a hash of the DAG's content, which git does not change)")
-	cmd.Flags().BoolVar(&o.build, "build", false, "build the DAG container image (requires --image)")
+	cmd.Flags().BoolVar(&o.build, "build", false, "build the DAG container image (needs --image, or registry.url and registry.image_name in dexaflow.yaml)")
 	cmd.Flags().BoolVar(&o.push, "push", false, "push the built image to its registry and write its digest into dag.json (requires --build)")
 	cmd.Flags().BoolVar(&o.rebuild, "rebuild", false, "build the dependency image again even when the registry holds one for its key (with --push)")
 	cmd.Flags().StringVar(&o.builder, "builder", "docker", "image build tool to shell out to (e.g. docker, podman, nerdctl)")
@@ -694,7 +694,7 @@ func buildAndPush(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.
 		// deploy warned with its settings.
 		warnAuthMethod(cmd.ErrOrStderr(), cfg)
 	}
-	name, _ := resolveDockerfileName(cmd, o, cfg)
+	name, _ := resolveDockerfileName(cmd, dir, o, cfg)
 	o.inputs = resolveBuildInputs(cfg, os.LookupEnv)
 	b, reason := selectBuilder(cmdContext(cmd), dir, name, o, cfg, image)
 	return buildImage(cmd, dir, o, cfg, image, b, reason)
@@ -707,11 +707,9 @@ func buildAndPush(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.
 // image it reuses was built from the same inputs, so what they refuse or warn
 // about holds for it as well.
 func buildImage(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig, image string, b build.Builder, reason string) error {
-	name, fromConfig := resolveDockerfileName(cmd, o, cfg)
-	if fromConfig {
-		if cerr := checkConfiguredDockerfile(dir, name); cerr != nil {
-			return cerr
-		}
+	name, fromConfig := resolveDockerfileName(cmd, dir, o, cfg)
+	if cerr := checkDockerfileChoice(cmd.ErrOrStderr(), dir, name, fromConfig); cerr != nil {
+		return cerr
 	}
 	dockerfile, cleanup, derr := ensureDockerfile(dir, name, cfg, dagSourcePath(dir, cfg))
 	if derr != nil {
@@ -848,14 +846,33 @@ func compiledImageRef(image string, built build.Result) string {
 // build.dockerfile, else the "Dockerfile" default. fromConfig reports that the
 // name came from build.dockerfile, which is the one source confined to the
 // project (#1272): the flag is the operator's own choice on the command line.
-func resolveDockerfileName(cmd *cobra.Command, o compileOptions, cfg *domain.LeoflowConfig) (name string, fromConfig bool) {
+// A default Dockerfile that `dexaflow lite` wrote into the project at dir is
+// left out of any compile but Lite's own (#2822): the name is then the
+// generated Dockerfile's, which ensureDockerfile writes.
+func resolveDockerfileName(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig) (name string, fromConfig bool) {
 	if cmd.Flags().Changed("dockerfile") {
 		return o.dockerfile, false
 	}
 	if cfg.Build != nil && cfg.Build.Dockerfile != "" {
 		return cfg.Build.Dockerfile, true
 	}
+	if !o.lite && liteDockerfileLeft(dir, o.dockerfile, false) {
+		return generatedDockerfileName, false
+	}
 	return o.dockerfile, false
+}
+
+// checkDockerfileChoice checks the Dockerfile name a build resolved: a
+// build.dockerfile must stay inside the project (checkConfiguredDockerfile),
+// and a Dockerfile Lite left that the build leaves out gets a note.
+func checkDockerfileChoice(warn io.Writer, dir, name string, fromConfig bool) error {
+	if fromConfig {
+		return checkConfiguredDockerfile(dir, name)
+	}
+	if name == generatedDockerfileName {
+		noteLiteDockerfile(warn, dir)
+	}
+	return nil
 }
 
 // checkConfiguredDockerfile refuses a build.dockerfile that resolves outside the
@@ -997,7 +1014,7 @@ func resolveVersionAndImage(cmd *cobra.Command, dir string, o *compileOptions, c
 // hash leaves out. In source mode (o.sourceMode) the label hashes the runtime
 // image o.image too.
 func contentLabel(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig) (string, error) {
-	dockerfile, _ := resolveDockerfileName(cmd, o, cfg)
+	dockerfile, _ := resolveDockerfileName(cmd, dir, o, cfg)
 	runtimeImage := ""
 	if o.sourceMode {
 		runtimeImage = o.image
@@ -1102,10 +1119,13 @@ func lastLines(s string, n int) string {
 }
 
 // pythonErrorRe matches a single Python exception-summary line of the form
-// `<CamelCaseName>Error: <message>` — the canonical last line of a traceback.
+// `<CamelCaseName>Error: <message>`, the canonical last line of a traceback.
 // The leading-uppercase + ending-in-Error shape filters out the noisy
-// `File "..."` and code-snippet lines that surround it.
-var pythonErrorRe = regexp.MustCompile(`^[A-Z][A-Za-z0-9_]*Error: .+$`)
+// `File "..."` and code-snippet lines that surround it. A class defined
+// outside builtins prints with its module path
+// (`leoflow_parser.errors.UnsupportedConstructError: ...`); the optional
+// lowercase dotted prefix accepts it, and the first group drops it.
+var pythonErrorRe = regexp.MustCompile(`^(?:[a-z_][a-z0-9_]*\.)*([A-Z][A-Za-z0-9_]*Error: .+)$`)
 
 // parserErrorSummary extracts the deepest Python exception summary
 // (`*Error: message`) from a parser traceback. The deepest line is the
@@ -1116,9 +1136,8 @@ var pythonErrorRe = regexp.MustCompile(`^[A-Z][A-Za-z0-9_]*Error: .+$`)
 func parserErrorSummary(stderr string) string {
 	var last string
 	for _, raw := range strings.Split(stderr, "\n") {
-		ln := strings.TrimSpace(raw)
-		if pythonErrorRe.MatchString(ln) {
-			last = ln
+		if m := pythonErrorRe.FindStringSubmatch(strings.TrimSpace(raw)); m != nil {
+			last = m[1]
 		}
 	}
 	return last

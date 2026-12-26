@@ -52,6 +52,11 @@ func TestRegisterDagVersionDuplicateVersionConflict(t *testing.T) {
 	if !errors.Is(rerr, domain.ErrConflict) {
 		t.Fatalf("want errors.Is(err, domain.ErrConflict), got %v", rerr)
 	}
+	// The client sees why: the label holds other content (#2830), not the
+	// generic conflict detail every 409 shares.
+	if msg := domain.ClientMessageOr(rerr, ""); !strings.Contains(msg, `"dev"`) || !strings.Contains(msg, "other content") {
+		t.Errorf("client message %q, want it to name the label and say it holds other content", msg)
+	}
 	// The raw SQLSTATE / constraint name must not leak into the surfaced error.
 	if msg := rerr.Error(); strings.Contains(msg, "23505") || strings.Contains(msg, "dag_versions_unique") {
 		t.Errorf("conflict error leaks the raw pg constraint: %q", msg)

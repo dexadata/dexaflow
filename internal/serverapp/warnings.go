@@ -59,6 +59,8 @@ func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
 		// Not OIDC-specific, but API-side for the same reason: the process that
 		// serves the sign-in page and the callback is the one that sets the cookie.
 		oidcWarnings = append(oidcWarnings, sessionCookieWarnings(cfg.Auth)...)
+		// The register and its allowlist checks run API side too.
+		oidcWarnings = append(oidcWarnings, deployWarnings(cfg)...)
 		for _, w := range oidcWarnings {
 			logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value, "missing_config_key", w.MissingKey)
 		}

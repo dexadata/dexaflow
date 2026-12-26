@@ -91,8 +91,10 @@ jobs:
       - name: helm-docs check (README in sync with values.yaml)
         run: |
           set -euo pipefail
-          curl -fsSL https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_x86_64.tar.gz \
-            | tar xz -C /usr/local/bin helm-docs
+          # To a file, not a pipe: a retried transfer would feed tar twice.
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/helm-docs.tgz \
+            https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_x86_64.tar.gz
+          tar xzf /tmp/helm-docs.tgz -C /usr/local/bin helm-docs
           helm-docs --version
           helm-docs --chart-search-root=helm/dexaflow --dry-run > /tmp/rendered-README.md
           if ! diff -u helm/dexaflow/README.md /tmp/rendered-README.md; then
@@ -143,7 +145,7 @@ jobs:
       - name: Install promtool
         run: |
           set -euo pipefail
-          curl -fsSLo /tmp/prometheus.tgz https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.linux-amd64.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/prometheus.tgz https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.linux-amd64.tar.gz
           echo "e811827af26d822afb09a4f28314f61b618b12cff5369835a67f674d8b46f39a  /tmp/prometheus.tgz" | sha256sum -c -
           tar xzf /tmp/prometheus.tgz -C /tmp prometheus-3.5.0.linux-amd64/promtool
           sudo install /tmp/prometheus-3.5.0.linux-amd64/promtool /usr/local/bin/promtool
@@ -160,8 +162,9 @@ jobs:
 
       - name: Render manifests + kubeconform schema
         run: |
-          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
-            | tar xz -C /usr/local/bin kubeconform
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/kubeconform.tgz \
+            https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          tar xzf /tmp/kubeconform.tgz -C /usr/local/bin kubeconform
           # agentTLS.enabled defaults to true (#263), so exercise the TLS-on render
           # path with BOTH the server cert and the CA trust bundle — the chart now
           # requires the pair (#280), mirroring a real cert-manager Pro install.

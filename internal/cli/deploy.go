@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,7 +95,21 @@ func newDeployCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "deploy [path | dag_id]",
 		Short: "Build, push, and register a DAG to a control plane (Cluster).",
-		Args:  cobra.MaximumNArgs(1),
+		Long: "Builds the DAG image, pushes it to the registry, pins it by digest and registers the compiled DAG " +
+			"with the control plane, after a preflight (the server answers, the token may deploy, the registry " +
+			"accepts the push, the server's dry run of the register). The target is the project in the current " +
+			"folder, a path, a dag_id of the workspace, or --all for every DAG of the workspace " +
+			"(dexaflow.workspace.yaml). The server is --server, else --target or DEXAFLOW_TARGET, else " +
+			"DEXAFLOW_SERVER_URL, else the workspace's default target, else server_url from the config file. " +
+			"Content already deployed as the current version is not built or registered again; the default " +
+			"version label is a hash of the DAG's content (c-<hash>).",
+		Example: "  dexaflow deploy                               # the project in the current folder\n" +
+			"  dexaflow deploy etl --target prod             # one DAG of the workspace, to a named target\n" +
+			"  dexaflow deploy --all --yes                   # every DAG of the workspace, no prompt (CI)\n" +
+			"  dexaflow deploy --plan --all                  # what would be built, pushed and registered\n" +
+			"  dexaflow deploy --trigger --follow --timeout 30m\n" +
+			"  dexaflow deploy --skip-build --dag-version v1 # register an image a build job pushed",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("changed-since") && o.changedSince == "" {
 				return fmt.Errorf("--changed-since needs a git ref (a commit, branch or tag); it was given an empty value, as an unset CI variable gives")
@@ -718,12 +733,24 @@ func orDefault(source string) string {
 	return source
 }
 
-// runDeploy orchestrates the pipeline-less promotion: validate the project,
+// runDeploy deploys the project at dir (deployProject) while it holds the
+// folder's deploy lock (lockDeployProject), so a second deploy from the same
+// folder is refused rather than sharing its dag.json and build files.
+func runDeploy(cmd *cobra.Command, dir string, o deployOptions) error {
+	release, err := lockDeployProject(dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return deployProject(cmd, dir, o)
+}
+
+// deployProject orchestrates the pipeline-less promotion: validate the project,
 // enforce the registry, build+push the image for the target platform, re-pin it
 // by digest into dag.json, and register that with the control plane. In
 // source mode it registers dag.py on the runtime image instead, with no
 // build or push. With --plan it stops after deciding what it would do.
-func runDeploy(cmd *cobra.Command, dir string, o deployOptions) (err error) {
+func deployProject(cmd *cobra.Command, dir string, o deployOptions) (err error) {
 	cfg, err := loadDeployProject(dir)
 	if err != nil {
 		return err
@@ -1253,6 +1280,9 @@ type registerRequest struct {
 	// build is where the version was built, sent with the register
 	// (#1702); its zero value sends nothing.
 	build domain.BuildInfo
+	// retryWaits are the waits before each retry of a register that got no
+	// answer or a gateway error (#2820); nil is registerRetryWaits.
+	retryWaits []time.Duration
 }
 
 // registerAnswer is the part of the register response the deploy reports.
@@ -1320,7 +1350,10 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 	if !r.build.IsZero() {
 		post.build = &r.build
 	}
-	status, header, raw, uerr := postVersion(ctx, post)
+	status, header, raw, landed, uerr := sendRegister(ctx, r, spec.DagID, post)
+	if landed {
+		return landedResult(ctx, out, r, spec.DagID)
+	}
 	if uerr != nil {
 		return deployResult{}, uerr
 	}
@@ -1330,6 +1363,7 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 	if status >= http.StatusMultipleChoices {
 		return deployResult{}, versionConflictHint(apiStatusError(status, raw), r.version, r.origin)
 	}
+
 	var answer registerAnswer
 	_ = json.Unmarshal(raw, &answer) //nolint:errcheck // an older server's body may say less; the register itself succeeded
 	uploadDbtManifests(ctx, r.warn, r.serverURL, r.token, spec.DagID, r.output, raw)
@@ -1360,9 +1394,10 @@ func registerDeployedDAG(ctx context.Context, out io.Writer, r registerRequest) 
 // trigger endpoint with a unique manual run id, and returns the run id the
 // server answers with (the one it was sent when the answer names none).
 func triggerDeployRun(ctx context.Context, out io.Writer, serverURL, token, dagID string) (string, error) {
-	runID := fmt.Sprintf("manual__%d", time.Now().UTC().Unix())
+	// Nanoseconds, so two triggers in one second do not collide (#2830).
+	runID := fmt.Sprintf("manual__%d", time.Now().UTC().UnixNano())
 	payload := []byte(fmt.Sprintf(`{"dag_run_id":%q}`, runID))
-	url := strings.TrimRight(serverURL, "/") + "/api/v2/dags/" + dagID + "/dagRuns"
+	url := strings.TrimRight(serverURL, "/") + "/api/v2/dags/" + neturl.PathEscape(dagID) + "/dagRuns"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("building trigger request: %w", err)
@@ -1384,7 +1419,7 @@ func triggerDeployRun(ctx context.Context, out io.Writer, serverURL, token, dagI
 		return "", fmt.Errorf("closing trigger response: %w", closeErr)
 	}
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		return "", fmt.Errorf("trigger returned %d: %s", resp.StatusCode, string(raw))
+		return "", fmt.Errorf("trigger returned %d: %s", resp.StatusCode, quotedBody(raw))
 	}
 	var answer struct {
 		DagRunID string `json:"dag_run_id"`

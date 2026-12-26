@@ -37,13 +37,15 @@ differences so none of them surprises you.
 
 ## Before the first deploy
 
-1. **Delete a Dockerfile that Lite wrote.** The k3d mode of `dexaflow lite`
+1. **A Dockerfile that Lite wrote is left out.** The k3d mode of `dexaflow lite`
    writes a `Dockerfile` next to `dag.py`, `FROM` the `leoflow-base` image it
-   builds on your machine, and leaves it there. A `Dockerfile` in the project
-   is built verbatim by `deploy`, so `dexaflow.yaml`'s dependencies stop
-   reaching the image, and its base exists on no other machine. Remove it, or
-   see [your own Dockerfile](/operate/first-cluster-dag/#advanced-your-own-dockerfile)
-   if you need one.
+   builds on your machine, and leaves it there for its next build. `deploy`,
+   `build` and `compile --build` recognize that file (its first line says Lite
+   wrote it, and older ones start `FROM leoflow-base:`), build with the
+   generated Dockerfile instead, and print a note; the content label ignores
+   it too. You can delete it. To build from a Dockerfile of your own, see
+   [your own Dockerfile](/operate/first-cluster-dag/#advanced-your-own-dockerfile);
+   a Lite file is used only when `build.dockerfile` names it.
 2. **Create the connections the DAG uses on Cluster.** They are never copied from
    Lite or baked into the image. `deploy` prints
    `note: this DAG expects connection(s): …` for the ones the DAG declares.
