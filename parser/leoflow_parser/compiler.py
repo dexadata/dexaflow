@@ -92,8 +92,15 @@ def compile_dag(
     schedule = _schedule(dag)
     if schedule is not None:
         spec["schedule"] = schedule
-    if config.get("owner"):
-        spec["owner"] = config["owner"]
+    # dexaflow.yaml names the owner of every DAG of the project; without it the
+    # DAG's default_args owner is the owner of its tasks, as on Airflow (#2914).
+    owner = config.get("owner") or _default_args_owner(dag)
+    if owner:
+        spec["owner"] = owner
+    doc_md = _doc_md(dag)
+    if doc_md:
+        # Shown behind the DAG page's "Dag Docs" button (#2910).
+        spec["doc_md"] = doc_md
     tags = config.get("tags") or sorted(getattr(dag, "tags", []) or [])
     if tags:
         spec["tags"] = list(tags)
@@ -1613,9 +1620,10 @@ _MAPPED_DAG_ARGS = frozenset({
     "dag_id", "schedule", "tags", "default_args", "params", "description",
     "start_date", "max_active_runs", "max_active_tasks", "catchup",
     "is_paused_upon_creation", "on_failure_callback", "on_success_callback",
+    "doc_md",
 })
 _COSMETIC_DAG_ARGS = frozenset({
-    "doc_md", "dag_display_name", "owner_links", "auto_register",
+    "dag_display_name", "owner_links", "auto_register",
     "disable_bundle_versioning", "rerun_with_latest_version", "task_group",
 })
 
@@ -1946,6 +1954,25 @@ _NOT_OPERATOR_DEFAULT_ARGS = frozenset(
     _MAPPED_TASK_ARGS | _SCHEDULING_ATTR_NAMES | set(_UNHONORED_TASK_ARGS)
     | set(_REFUSED_TASK_CALLBACKS) | {"deferrable", "task_group", "doc", "doc_md",
                                      "doc_json", "doc_rst", "doc_yaml"})
+
+
+def _doc_md(dag) -> str | None:
+    """The DAG's doc_md text. Airflow reads a value ending in ".md" as a file
+    in its template search path; Dexaflow carries the value as written, since
+    such a file is not an input of the version label."""
+    doc_md = getattr(dag, "doc_md", None)
+    if isinstance(doc_md, str) and doc_md:
+        return doc_md
+    return None
+
+
+def _default_args_owner(dag) -> str | None:
+    """The owner the DAG's default_args give its tasks, or None when they name
+    none or Airflow's own default, "airflow", which the UI shows anyway."""
+    owner = (getattr(dag, "default_args", None) or {}).get("owner")
+    if isinstance(owner, str) and owner and owner != "airflow":
+        return owner
+    return None
 
 
 def _add_operator_default_args(task, dag, operator_args: dict[str, Any]) -> None:

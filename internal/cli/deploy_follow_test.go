@@ -1,10 +1,15 @@
 package cli
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // TestDeployFollowNeedsTrigger: deploy is independent of runs, so --follow
@@ -21,6 +26,41 @@ func TestDeployFollowRefusesAll(t *testing.T) {
 	_, _, err := run(t, "deploy", "--all", "--trigger", "--follow", "--server", "http://127.0.0.1:1", "--token", "x", "--yes")
 	if err == nil || !strings.Contains(err.Error(), "--follow follows one run") {
 		t.Fatalf("err = %v, want --follow refused with --all", err)
+	}
+}
+
+// TestBareDeployAtTheWorkspaceRootRefusesFollow (#2821): a bare deploy at a
+// workspace root deploys every DAG, so --follow is refused there as it is
+// with an explicit --all, before any DAG is deployed.
+func TestBareDeployAtTheWorkspaceRootRefusesFollow(t *testing.T) {
+	isolateCLIEnv(t)
+	root := plainWorkspace(t)
+	t.Chdir(root)
+	out, _, err := run(t, "deploy", "--config", emptyConfig(t), "--server", "http://127.0.0.1:1", "--token", "x", "--yes", "--trigger", "--follow")
+	if err == nil || !strings.Contains(err.Error(), "--follow follows one run") {
+		t.Errorf("err = %v, want --follow refused at the workspace root", err)
+	}
+	if strings.Contains(out, "deploying orders") {
+		t.Errorf("the refusal must come before any deploy:\n%s", out)
+	}
+}
+
+// TestDeployAllKeepsTheExitCodeOfAFailure (#2821): deploy --all folds its
+// failures into one error that still carries a failure's exit code.
+func TestDeployAllKeepsTheExitCodeOfAFailure(t *testing.T) {
+	coded := &exitCodeError{code: exitRunFailed, err: errors.New("run failed")}
+	err := deployAllFailed([]deployFailure{
+		{dagID: "a", err: errors.New("plain")},
+		{dagID: "b", err: fmt.Errorf("deploying b: %w", coded)},
+	}, 3)
+	if got := exitCodeOf(err); got != exitRunFailed {
+		t.Errorf("exit code = %d, want %d (err %v)", got, exitRunFailed, err)
+	}
+	if want := "2 of 3 deploys failed: a, b"; err.Error() != want {
+		t.Errorf("message = %q, want %q", err.Error(), want)
+	}
+	if got := exitCodeOf(deployAllFailed([]deployFailure{{dagID: "a", err: errors.New("plain")}}, 1)); got != 1 {
+		t.Errorf("an uncoded failure exits %d, want 1", got)
 	}
 }
 
@@ -76,24 +116,33 @@ func pausedDeployServer(t *testing.T, dir string, runs *fakeRunServer) *httptest
 
 // TestDeployTriggerSaysAPausedRunWaits: `deploy --trigger` without --follow
 // says once that the run of a paused DAG waits until the unpause, and names
-// the command; with --follow the follower says it, and only once too.
+// the command; with --follow and --timeout the follower says it, and only
+// once too. With --follow and no --timeout off a terminal (CI) it refuses
+// before triggering, because the follow would wait for a run that never
+// starts (#2825).
 func TestDeployTriggerSaysAPausedRunWaits(t *testing.T) {
 	d := fastFollow(t)
-	for _, follow := range []bool{false, true} {
+	for _, extra := range [][]string{nil, {"--follow", "--timeout", "1h"}, {"--follow"}} {
 		dir, builder, _ := deployFixture(t)
 		runs := &fakeRunServer{paused: true, steps: successSteps()}
 		srv := pausedDeployServer(t, dir, runs)
-		args := []string{"deploy", dir, "--server", srv.URL, "--token", "x", "--yes", "--builder", builder, "--trigger"}
-		if follow {
-			args = append(args, "--follow")
-		}
+		args := append([]string{"deploy", dir, "--server", srv.URL, "--token", "x", "--yes", "--builder", builder, "--trigger"}, extra...)
 
 		out, _, err := runDeps(t, d, args...)
+		if len(extra) == 1 {
+			if err == nil || !strings.Contains(err.Error(), "--active") || !strings.Contains(err.Error(), "--timeout") {
+				t.Fatalf("deploy --trigger --follow on a paused DAG off a terminal: err = %v, want a refusal naming --active and --timeout\n%s", err, out)
+			}
+			if runs.triggers != 0 {
+				t.Errorf("the refusal must come before the trigger; %d run(s) triggered", runs.triggers)
+			}
+			continue
+		}
 		if err != nil {
-			t.Fatalf("deploy --trigger (follow %t): %v\n%s", follow, err, out)
+			t.Fatalf("deploy --trigger %v: %v\n%s", extra, err, out)
 		}
 		if n := strings.Count(out, "etl is paused: this run waits in queued until you unpause it: dexaflow admin dags unpause etl"); n != 1 {
-			t.Errorf("follow %t: the paused note printed %d time(s), want once:\n%s", follow, n, out)
+			t.Errorf("%v: the paused note printed %d time(s), want once:\n%s", extra, n, out)
 		}
 	}
 }
@@ -110,5 +159,34 @@ func TestDeployTriggerSaysNothingForAnActiveDAG(t *testing.T) {
 	}
 	if strings.Contains(out, "is paused") {
 		t.Errorf("an active DAG gets no pause note:\n%s", out)
+	}
+}
+
+// Ctrl-C during deploy --all stops the loop: the projects not started yet
+// are listed as not started instead of each failing with context canceled
+// (#2830).
+func TestDeployAllStopsWhenInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cmd := &cobra.Command{}
+	cmd.SetContext(ctx)
+	var out, errOut strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	projects := []Project{{DagID: "a", Path: t.TempDir()}, {DagID: "b", Path: t.TempDir()}}
+	failed := deployProjects(cmd, projects, deployOptions{})
+	if len(failed) != 2 {
+		t.Fatalf("failures %v, want both projects", failed)
+	}
+	for _, f := range failed {
+		if !errors.Is(f.err, context.Canceled) || !strings.Contains(f.err.Error(), "not started") {
+			t.Errorf("%s: err = %v, want not started, wrapping context.Canceled", f.dagID, f.err)
+		}
+	}
+	if strings.Contains(out.String(), "==> deploying") {
+		t.Errorf("an interrupted deploy --all still started a project:\n%s", out.String())
+	}
+	if !strings.Contains(errOut.String(), "interrupted") {
+		t.Errorf("stderr does not say the deploy was interrupted:\n%s", errOut.String())
 	}
 }

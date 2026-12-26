@@ -6,6 +6,16 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-24
+
+### Highlights
+
+- **A new Cluster install runs on Postgres alone.** Redis is now optional: XCom, the live log tail and the sign-in rate limits run on Postgres, and an upgrade that keeps its `redis.*` values keeps Redis until you move with `datastore: postgres`.
+- **Per-tenant and per-token API request limits**, and admins can change a local user's roles, password and active state.
+- **More Airflow operators run as written:** `TriggerDagRunOperator`, `ExternalTaskMarker`, the date and weekday branch operators, your own `BaseBranchOperator` subclass and `BranchSQLOperator`, and a stopped task runs its operator's `on_kill`.
+- **OpenLineage events** for runs and tasks, with the datasets of dbt tasks.
+- **The server can be served under a path prefix**, and the UI shows the calendar, the DAG dependencies view, the tenant-wide Dag Runs page and Pools in the cluster edition.
+
 ### Upgrade
 
 - **Every DAG gets a new version label once** (ADR 0122): the default `--dag-version` becomes `c-<content hash>`, so the first deploy after upgrading the CLI pushes one code layer and registers one new version per DAG, and `dexaflow status` and `dexaflow sync` show every DAG as drift until then. Nothing changes for a DAG deployed with an explicit `--dag-version`. See [Upgrading to 0.6.3: the default version label names the content only](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-063-the-default-version-label-names-the-content-only).

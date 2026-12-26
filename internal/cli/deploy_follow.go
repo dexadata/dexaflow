@@ -22,12 +22,19 @@ func checkDeployFollow(o deployOptions) error {
 // deployTrigger returns what deploy does once the DAG is registered (or found
 // already current) when --trigger is set: start a run and, with --follow,
 // follow it to its end. When the DAG is paused it says the run waits until the
-// unpause. It returns nil without --trigger.
-func deployTrigger(ctx context.Context, out io.Writer, serverURL, token string, o deployOptions) func(dagID string) error {
+// unpause. With --follow and no --timeout, off a terminal (a CI job), a
+// paused DAG is refused before the trigger: its run would wait in queued and
+// the follow would never end (#2825). On a terminal the follow waits, since
+// the user can unpause from elsewhere or press Ctrl-C. It returns nil without
+// --trigger.
+func deployTrigger(ctx context.Context, out io.Writer, serverURL, token string, o deployOptions, interactive bool) func(dagID string) error {
 	if !o.trigger {
 		return nil
 	}
 	return func(dagID string) error {
+		if o.follow && !interactive && o.timeout == 0 && dagPaused(ctx, serverURL, token, dagID) {
+			return followPausedRefusal(dagID)
+		}
 		runID, err := triggerDeployRun(ctx, out, serverURL, token, dagID)
 		if err != nil {
 			return err
@@ -39,4 +46,12 @@ func deployTrigger(ctx context.Context, out io.Writer, serverURL, token string, 
 		return followWithSignals(ctx, out, followTarget{base: serverURL, token: token, dagID: dagID, runID: runID},
 			followOptions{timeout: o.timeout})
 	}
+}
+
+// followPausedRefusal is the error of deploy --trigger --follow on a paused
+// DAG off a terminal: no run was started, and it says how to deploy so that
+// the run starts, or how to bound the wait.
+func followPausedRefusal(dagID string) error {
+	return fmt.Errorf("%s is paused, so a run would wait in queued and --follow, with no --timeout, would never end; no run was started. "+
+		"Deploy with --active to unpause it, unpause it first (dexaflow admin dags unpause %s), pass --timeout, or drop --follow", dagID, dagID)
 }

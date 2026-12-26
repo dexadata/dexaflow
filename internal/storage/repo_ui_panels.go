@@ -156,3 +156,58 @@ func (r *Repository) ListDagTaskInstancesAcrossRuns(ctx context.Context, tenant,
 	}
 	return out, int(cnt), nil
 }
+
+// ListTenantTaskInstances lists the task instances of every active DAG of the
+// tenant over all their runs, newest run first, with the total, for GET
+// /api/v2/dags/~/dagRuns/~/taskInstances: the Task Instances page and the
+// home dashboard's task counts.
+func (r *Repository) ListTenantTaskInstances(ctx context.Context, tenant string, filter domain.TaskInstanceFilter) ([]domain.RunTaskInstance, int, error) {
+	tid, err := r.tenantID(ctx, tenant)
+	if err != nil {
+		return nil, 0, err
+	}
+	states := filter.States
+	if states == nil {
+		states = []string{}
+	}
+	rows, err := r.q.ListTenantTaskInstancesAcrossRuns(ctx, queries.ListTenantTaskInstancesAcrossRunsParams{
+		TenantID:            tid,
+		States:              states,
+		DagIDPattern:        strPtr(filter.DagIDPattern),
+		TaskIDPattern:       strPtr(filter.TaskIDPattern),
+		TaskIDPrefixPattern: strPtr(filter.TaskIDPrefixPattern),
+		Pool:                strPtr(filter.Pool),
+		LogicalDateGte:      ptrTimestamptz(filter.LogicalDateGte),
+		LogicalDateLte:      ptrTimestamptz(filter.LogicalDateLte),
+		RowLimit:            toInt32(filter.Limit),
+		RowOffset:           toInt32(filter.Offset),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("listing the tenant's task instances: %w", err)
+	}
+	cnt, err := r.q.CountTenantTaskInstancesAcrossRuns(ctx, queries.CountTenantTaskInstancesAcrossRunsParams{
+		TenantID:            tid,
+		States:              states,
+		DagIDPattern:        strPtr(filter.DagIDPattern),
+		TaskIDPattern:       strPtr(filter.TaskIDPattern),
+		TaskIDPrefixPattern: strPtr(filter.TaskIDPrefixPattern),
+		Pool:                strPtr(filter.Pool),
+		LogicalDateGte:      ptrTimestamptz(filter.LogicalDateGte),
+		LogicalDateLte:      ptrTimestamptz(filter.LogicalDateLte),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("counting the tenant's task instances: %w", err)
+	}
+	out := make([]domain.RunTaskInstance, 0, len(rows))
+	for _, row := range rows {
+		ti := domain.RunTaskInstance{
+			TaskInstance:   mapTaskInstance(row.TaskInstance, row.DagName, row.RunName),
+			RunLogicalDate: timeVal(row.RunLogicalDate),
+		}
+		if row.DagVersionLabel != nil {
+			ti.RunVersion = *row.DagVersionLabel
+		}
+		out = append(out, ti)
+	}
+	return out, int(cnt), nil
+}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -154,27 +155,10 @@ func createVariableHandler(store VariableStore, audit ResourceAuditWriter) gin.H
 			AbortProblem(c, http.StatusBadRequest, "bad request", "key is required")
 			return
 		}
-		// POST is an upsert (`dexaflow variables set`), so merge against any existing
-		// variable: a masked value for an existing sensitive key then preserves the
-		// stored value, exactly as on PATCH. A genuinely new key (not found) is a
-		// create, where a masked value has nothing to preserve → empty (fail closed).
-		stored, gerr := store.GetVariable(c.Request.Context(), tenantOf(c), body.Key)
-		isCreate := errors.Is(gerr, ErrNotFound)
-		if gerr != nil && !isCreate {
-			handleRepoError(c, gerr)
-			return
-		}
-		patch := buildVariablePatch(body.Key, body.Value, body.Description, stored, isCreate)
-		if err := store.SetVariablePatch(c.Request.Context(), tenantOf(c), patch); err != nil {
+		if err := upsertVariable(c, store, audit, body.Key, body.Value, body.Description); err != nil {
 			handleRepoError(c, err)
 			return
 		}
-		action := "variable.update"
-		if isCreate {
-			action = "variable.create"
-		}
-		recordResourceAudit(c, audit, action, "variable", body.Key,
-			map[string]string{"fields": setFields(map[string]bool{"value": body.Value != nil, "description": body.Description != nil})})
 		dto, err := effectiveVariableDTO(c, store, body.Key)
 		if err != nil {
 			handleRepoError(c, err)
@@ -184,12 +168,36 @@ func createVariableHandler(store VariableStore, audit ResourceAuditWriter) gin.H
 	}
 }
 
+// upsertVariable sets a variable, creating it when it does not exist, and
+// records the write. POST is an upsert (`dexaflow variables set`), so it merges
+// against any existing variable: a masked value for an existing sensitive key
+// then preserves the stored value, exactly as on PATCH. A genuinely new key
+// (not found) is a create, where a masked value has nothing to preserve, so it
+// becomes empty (fail closed).
+func upsertVariable(c *gin.Context, store VariableStore, audit ResourceAuditWriter, key string, value, desc *string) error {
+	stored, gerr := store.GetVariable(c.Request.Context(), tenantOf(c), key)
+	isCreate := errors.Is(gerr, ErrNotFound)
+	if gerr != nil && !isCreate {
+		return gerr
+	}
+	patch := buildVariablePatch(key, value, desc, stored, isCreate)
+	if err := store.SetVariablePatch(c.Request.Context(), tenantOf(c), patch); err != nil {
+		return err
+	}
+	action := "variable.update"
+	if isCreate {
+		action = "variable.create"
+	}
+	recordResourceAudit(c, audit, action, "variable", key,
+		map[string]string{"fields": setFields(map[string]bool{"value": value != nil, "description": desc != nil})})
+	return nil
+}
+
 // updateVariableHandler implements PATCH /api/v2/variables/{variable_key}.
 func updateVariableHandler(store VariableStore, audit ResourceAuditWriter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key := c.Param("variable_key")
-		stored, gerr := store.GetVariable(c.Request.Context(), tenantOf(c), key)
-		if gerr != nil {
+		if _, gerr := store.GetVariable(c.Request.Context(), tenantOf(c), key); gerr != nil {
 			handleRepoError(c, gerr)
 			return
 		}
@@ -201,23 +209,10 @@ func updateVariableHandler(store VariableStore, audit ResourceAuditWriter) gin.H
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
-		// A field outside update_mask keeps its stored value, as in Airflow:
-		// the edit form sends every field and names the changed ones.
-		if m := updateMask(c); len(m) > 0 {
-			if !m.allows("value") {
-				body.Value = nil
-			}
-			if !m.allows("description") {
-				body.Description = nil
-			}
-		}
-		patch := buildVariablePatch(key, body.Value, body.Description, stored, false)
-		if err := store.SetVariablePatch(c.Request.Context(), tenantOf(c), patch); err != nil {
+		if err := patchVariable(c, store, audit, key, body.Value, body.Description, updateMask(c)); err != nil {
 			handleRepoError(c, err)
 			return
 		}
-		recordResourceAudit(c, audit, "variable.update", "variable", key,
-			map[string]string{"fields": setFields(map[string]bool{"value": body.Value != nil, "description": body.Description != nil})})
 		dto, err := effectiveVariableDTO(c, store, key)
 		if err != nil {
 			handleRepoError(c, err)
@@ -225,6 +220,86 @@ func updateVariableHandler(store VariableStore, audit ResourceAuditWriter) gin.H
 		}
 		c.JSON(http.StatusOK, dto)
 	}
+}
+
+// patchVariable updates an existing variable and records the write. A field
+// outside the update mask keeps its stored value, as in Airflow: the edit form
+// sends every field and names the changed ones.
+func patchVariable(c *gin.Context, store VariableStore, audit ResourceAuditWriter, key string, value, desc *string, m fieldMask) error {
+	stored, gerr := store.GetVariable(c.Request.Context(), tenantOf(c), key)
+	if gerr != nil {
+		return gerr
+	}
+	if !m.allows("value") {
+		value = nil
+	}
+	if !m.allows("description") {
+		desc = nil
+	}
+	patch := buildVariablePatch(key, value, desc, stored, false)
+	if err := store.SetVariablePatch(c.Request.Context(), tenantOf(c), patch); err != nil {
+		return err
+	}
+	recordResourceAudit(c, audit, "variable.update", "variable", key,
+		map[string]string{"fields": setFields(map[string]bool{"value": value != nil, "description": desc != nil})})
+	return nil
+}
+
+// variableBulkResource serves PATCH /api/v2/variables (#2909): the Variables
+// page's Import dialog creates through it and its bulk delete deletes.
+func variableBulkResource(store VariableStore, audit ResourceAuditWriter) bulkResource {
+	return bulkResource{
+		noun: "variables", keyField: "key", idName: "keys",
+		exists: func(c *gin.Context, key string) (bool, error) {
+			_, err := store.GetVariable(c.Request.Context(), tenantOf(c), key)
+			if errors.Is(err, ErrNotFound) {
+				return false, nil
+			}
+			return err == nil, err
+		},
+		create: func(c *gin.Context, raw json.RawMessage) error {
+			key, value, desc, err := decodeBulkVariable(raw)
+			if err != nil {
+				return err
+			}
+			return upsertVariable(c, store, audit, key, value, desc)
+		},
+		update: func(c *gin.Context, raw json.RawMessage, m fieldMask) error {
+			key, value, desc, err := decodeBulkVariable(raw)
+			if err != nil {
+				return err
+			}
+			return patchVariable(c, store, audit, key, value, desc, m)
+		},
+		delete: func(c *gin.Context, key string) error {
+			if err := store.DeleteVariable(c.Request.Context(), tenantOf(c), key); err != nil {
+				return err
+			}
+			recordResourceAudit(c, audit, "variable.delete", "variable", key, nil)
+			return nil
+		},
+	}
+}
+
+// decodeBulkVariable reads a bulk VariableBody. As on Airflow, a value that is
+// not a string (an imported JSON object or number) is stored as its JSON text.
+func decodeBulkVariable(raw json.RawMessage) (key string, value, desc *string, err error) {
+	var body struct {
+		Key         string          `json:"key"`
+		Value       json.RawMessage `json:"value"`
+		Description *string         `json:"description"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return "", nil, nil, bulkEntityError(err.Error())
+	}
+	if len(body.Value) > 0 && string(body.Value) != "null" {
+		var s string
+		if json.Unmarshal(body.Value, &s) != nil {
+			s = string(body.Value)
+		}
+		value = &s
+	}
+	return body.Key, value, body.Description, nil
 }
 
 // effectiveVariableDTO re-reads the variable after a write so the response
@@ -256,6 +331,7 @@ func deleteVariableHandler(store VariableStore, audit ResourceAuditWriter) gin.H
 func registerUIVariables(r gin.IRouter, store VariableStore, audit ResourceAuditWriter) {
 	if store == nil {
 		r.GET("/api/v2/variables", apiEmptyCollection("variables"))
+		r.PATCH("/api/v2/variables", notAvailable(featureBulkVariables))
 		return
 	}
 	r.GET("/api/v2/variables", RequirePermission("read", "variable"), listVariablesHandler(store))
@@ -263,4 +339,5 @@ func registerUIVariables(r gin.IRouter, store VariableStore, audit ResourceAudit
 	r.POST("/api/v2/variables", RequirePermission("write", "variable"), createVariableHandler(store, audit))
 	r.PATCH("/api/v2/variables/:variable_key", RequirePermission("write", "variable"), updateVariableHandler(store, audit))
 	r.DELETE("/api/v2/variables/:variable_key", RequirePermission("write", "variable"), deleteVariableHandler(store, audit))
+	r.PATCH("/api/v2/variables", RequirePermission("write", "variable"), bulkHandler(variableBulkResource(store, audit)))
 }
