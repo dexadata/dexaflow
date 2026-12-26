@@ -181,3 +181,40 @@ func TestTaskSpecCarriesTheBranchFieldsIntegration(t *testing.T) {
 		t.Fatalf("plain task spec = %+v, %v", spec, err)
 	}
 }
+
+// TaskSpec carries a stream task's spec as JSON (ADR 0126 item 3), and
+// nothing for any other task.
+func TestTaskSpecCarriesTheStreamIntegration(t *testing.T) {
+	repo, sched, exec, ctx := openExec(t)
+	dagID := fmt.Sprintf("stream_spec_%d", time.Now().UnixNano())
+	stream := &domain.StreamSpec{Name: "orders", Role: domain.StreamRoleData,
+		Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+		Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}
+	tasks := []domain.TaskSpec{
+		{TaskID: "orders.data", Type: domain.TaskTypeStream, Connections: []string{"pg", "lake"}, Stream: stream},
+		{TaskID: "after", Type: domain.TaskTypePython, Entrypoint: "dag:after", DependsOn: []string{"orders.data"}},
+	}
+	registerSpec(t, repo, ctx, dagID, tasks)
+	if _, err := repo.CreateDagRun(ctx, "default", dagID, domain.DagRun{
+		RunID: "r1", State: domain.DagRunStateRunning, RunType: "manual", LogicalDate: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runUUID := resolveRunUUID(t, sched, ctx, dagID)
+	id := auth.AgentIdentity{TenantID: defaultTenantID(), DagID: dagID, RunID: runUUID, TaskID: "orders.data", TryNumber: 1}
+	spec, err := exec.TaskSpec(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got domain.StreamSpec
+	if err := json.Unmarshal([]byte(spec.StreamJSON), &got); err != nil {
+		t.Fatalf("stream JSON %q: %v", spec.StreamJSON, err)
+	}
+	if spec.Operator != "stream" || !reflect.DeepEqual(&got, stream) {
+		t.Fatalf("spec operator %q stream %+v, want stream %+v", spec.Operator, got, stream)
+	}
+	id.TaskID = "after"
+	if spec, err = exec.TaskSpec(ctx, id); err != nil || spec.StreamJSON != "" {
+		t.Fatalf("plain task spec stream = %q, %v", spec.StreamJSON, err)
+	}
+}
