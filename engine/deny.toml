@@ -10,7 +10,12 @@ all-features = true
 # in `ignore` with the reason and the issue that tracks it.
 unmaintained = "all"
 yanked = "deny"
-ignore = []
+ignore = [
+    # arrow-array requires chrono and has no feature to drop it; Arrow tracks
+    # the replacement in apache/arrow-rs#9183. Lift this when Arrow moves off
+    # chrono.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, required by arrow-array (apache/arrow-rs#9183)" },
+]
 
 [licenses]
 # Licenses compatible with shipping inside an Apache-2.0 project. A crate
@@ -26,6 +31,11 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
+# CC0-1.0 is a public domain dedication. tiny-keccak runs only at build time,
+# inside the const-random proc macro of ahash, which arrow-array enables.
+exceptions = [
+    { crate = "tiny-keccak", allow = ["CC0-1.0"] },
+]
 # The list is the policy, not a mirror of what is used today.
 unused-allowed-license = "allow"
 

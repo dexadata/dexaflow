@@ -7,6 +7,11 @@ The Rust workspace of Dexa Engine, the native runtime of Dexaflow for
 It is experimental and nothing in Dexaflow calls it yet. The binary,
 `dexaflow-engine`, reports its version and refuses every other invocation.
 
+| Crate | What it is |
+|---|---|
+| `crates/dexaflow-engine` | The binary the agent starts. |
+| `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
+
 ## Working here
 
 The toolchain is pinned in `rust-toolchain.toml`; `rustup` installs it on the
@@ -22,6 +27,15 @@ cargo deny check
 
 These are the checks of `.github/workflows/engine.yaml`, which runs them only
 when a pull request touches this directory.
+
+The conformance kit of a connector runs against a real server. For the
+Postgres source, point `DEXAFLOW_ENGINE_TEST_PG` at a server where the user
+may create schemas and roles (a superuser of a throwaway instance); without
+it those tests skip locally and fail under CI:
+
+```sh
+export DEXAFLOW_ENGINE_TEST_PG="host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres"
+```
 
 ## Rules
 
