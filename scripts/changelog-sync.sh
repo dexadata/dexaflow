@@ -329,8 +329,10 @@ sync_pr() {
 		cs_log "origin/main already carries the changelog of v$ver; no pull request needed"
 		_cs_cleanup; return "$rc"
 	fi
+	local -a sync_paths=(CHANGELOG.md "$FRAGMENT_SUBDIR")
+	[ -f "$wt/$RELEASES_DATA_PATH" ] && sync_paths+=("$RELEASES_DATA_PATH")
 	if ! { git -C "$wt" checkout -q -B "$branch" &&
-		git -C "$wt" add -A CHANGELOG.md "$FRAGMENT_SUBDIR" $([ -f "$wt/$RELEASES_DATA_PATH" ] && echo "$RELEASES_DATA_PATH") &&
+		git -C "$wt" add -A "${sync_paths[@]}" &&
 		git -C "$wt" commit -q --signoff -m "changelog: sync v$ver to main"; }; then
 		cs_log "could not commit the sync"; _cs_cleanup; return 2
 	fi
