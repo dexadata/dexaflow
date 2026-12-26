@@ -222,6 +222,12 @@ func (t *PostgresTailer) fragments(line string) ([]string, error) {
 	return out, nil
 }
 
+// ProbeKeepsLastAnswer tells the log stream's gate that a failed probe here
+// must not count as a subscriber: every publish is a NOTIFY that takes the
+// commit lock, and the probe fails when the database is under strain
+// (#3010).
+func (t *PostgresTailer) ProbeKeepsLastAnswer() bool { return true }
+
 // HasSubscribers reports whether any replica follows the attempt: a
 // follower row of its channel that has not expired.
 func (t *PostgresTailer) HasSubscribers(ctx context.Context, ref Ref) (bool, error) {

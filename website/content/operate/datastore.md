@@ -56,6 +56,11 @@ Add Redis when one of these is measured, not expected:
 The live tail publishes only while someone follows a task
 (`logs.tail.publish: on_demand`); `always` is refused on the Postgres
 profile, because every notification takes a commit lock across the database.
+For the same reason, when the check for followers fails or takes longer than
+250 ms, a log stream on the Postgres profile keeps its last answer
+instead of publishing every line: a stream that was serving a follower goes
+on, and one nobody followed stays quiet. On Redis a failed check still
+publishes every line.
 
 ## Sizing XCom in Postgres
 
