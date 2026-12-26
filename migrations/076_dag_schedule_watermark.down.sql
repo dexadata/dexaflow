@@ -1,6 +1,6 @@
--- 075_dag_schedule_watermark.down.sql
+-- 076_dag_schedule_watermark.down.sql
 -- rollback: lossless
--- Drops the schedule watermark. A binary before 075 never reads it: a DAG
+-- Drops the schedule watermark. A binary before 076 never reads it: a DAG
 -- whose history was cleared starts its schedule over at the next tick, as
 -- it always did there.
 BEGIN;
