@@ -35,8 +35,7 @@ streams:
     sink:
       connection: lake
       path: customers/
-    mode: merge
-    key: [id]
+    mode: append
     cursor_column: updated_at
 tasks:
   orders.data:

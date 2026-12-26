@@ -22,13 +22,14 @@ const (
 
 // sinkClasses is the class of each sink format per load mode. A new sink
 // adds its row here; CheckSink refuses what its class cannot guarantee.
-// Parquet on object storage publishes one manifest with a create only
-// precondition, so it is idempotent in every mode (ADR 0127, consequences).
+// Parquet on object storage publishes whole files through one create only
+// log entry, so it is idempotent in replace and append (ADR 0127,
+// consequences). It has no merge by key, so a merge stream to Parquet is
+// refused until a sink implements merge.
 var sinkClasses = map[domain.StreamFormat]map[domain.StreamMode]sinkClass{
 	domain.StreamFormatParquet: {
 		domain.StreamModeReplace: idempotent,
 		domain.StreamModeAppend:  idempotent,
-		domain.StreamModeMerge:   idempotent,
 	},
 }
 

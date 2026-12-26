@@ -48,7 +48,7 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.connection` | yes | Managed connection the stream loads into. |
 | `sink.path` | yes | Location inside the sink, such as a prefix of a bucket. |
 | `sink.format` | no | `parquet`, the default and only format for now. |
-| `mode` | no | `replace` (default), `append` or `merge`. |
+| `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the previous run committed. Only with `append` or `merge`. |
 | `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). Only with `cursor_column`. |
@@ -58,8 +58,10 @@ Both connections are declared for the stream's tasks by the compiler, so
 you do not need to list them under `connections:`. The sink decides what a
 mode can promise: a sink that can only deliver at least once refuses
 `merge` and `cursor_column` at compile. Parquet, the first sink, publishes
-each load in one conditional write, so every mode is exactly once for a
-reader that follows its manifest.
+each load in one conditional write, so `replace` and `append` are exactly
+once for a reader that follows its log. It has no merge by key yet, so a
+`merge` stream to Parquet is refused at compile with
+`there is no sink for format "parquet" in mode "merge"`.
 
 Clearing a stream's plan task starts a new load. What that load does is the
 mode's rule: `replace` swaps the previous load's data, `merge` is
