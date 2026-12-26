@@ -41,6 +41,9 @@ pub struct Db {
     pub concurrent_aborts: u32,
     /// Loads still to fail with a transient error.
     pub load_failures: u32,
+    /// Publishes still to run and commit, and then lose their reply in
+    /// transit.
+    pub lost_publish_replies: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -296,6 +299,10 @@ impl Warehouse for FileWarehouse {
                 p.cursor_to.as_ref().map(|c| c.0.clone()),
             ));
             db.jobs.insert(job_id.into(), Job::Published(true));
+            if db.lost_publish_replies > 0 {
+                db.lost_publish_replies -= 1;
+                return Err(Error::store("connection reset"));
+            }
             Ok(PublishOutcome::Applied)
         })
     }

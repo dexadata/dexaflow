@@ -370,32 +370,76 @@ async fn too_many_lost_transactions_fail_the_attempt_for_a_retry() {
     assert_eq!(f.warehouse.ids(&target()), [1]);
 }
 
-/// A failed job's id cannot be reused: the same attempt fails again, the
-/// next attempt's load has an id of its own.
+/// A failed job's id cannot be reused: a transient load failure is followed
+/// by a load under a new id in the same attempt; past the limit, the attempt
+/// fails and the next try loads under ids of its own.
 #[tokio::test]
-async fn a_failed_load_fails_its_attempt_and_the_next_try_loads_again() {
+async fn failed_loads_run_again_under_new_job_ids() {
     let f = Fixture::new();
     f.warehouse.with(|db| db.load_failures = 1);
     let g = generation("r1");
     let m = stage(&f.sink(1), &g, &[1, 2]).await;
     let p = plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2"));
-    for _ in 0..2 {
-        let err = run_commit_task(
-            &f.sink(1),
-            p.clone(),
-            std::slice::from_ref(&m),
-            &AssumeLive,
-            &NoObserver,
-        )
-        .await
-        .err()
-        .unwrap();
-        assert!(err.is_retryable(), "{err}");
-    }
+    run_commit_task(
+        &f.sink(1),
+        p,
+        std::slice::from_ref(&m),
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(f.warehouse.ids(&target()), [1, 2]);
+
+    let f = Fixture::new();
+    f.warehouse
+        .with(|db| db.load_failures = dexaflow_sink_bigquery::MAX_PUBLISH_RUNS);
+    let m = stage(&f.sink(1), &g, &[1, 2]).await;
+    let p = plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2"));
+    let err = run_commit_task(
+        &f.sink(1),
+        p.clone(),
+        std::slice::from_ref(&m),
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(err.is_retryable(), "{err}");
     run_commit_task(&f.sink(2), p, &[m], &AssumeLive, &NoObserver)
         .await
         .unwrap();
     assert_eq!(f.warehouse.ids(&target()), [1, 2]);
+}
+
+/// A publish whose reply was lost is asked for again by its job id, so the
+/// finished transaction answers and no second one starts.
+#[tokio::test]
+async fn a_publish_whose_reply_was_lost_is_asked_again_not_rerun() {
+    let f = Fixture::new();
+    f.warehouse.with(|db| db.lost_publish_replies = 1);
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1]).await;
+    let r = run_commit_task(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.outcome, CommitOutcome::Applied);
+    let publishes = f
+        .warehouse
+        .read()
+        .jobs
+        .keys()
+        .filter(|j| j.starts_with("dexaflow_publish_"))
+        .count();
+    assert_eq!(publishes, 1);
 }
 
 #[tokio::test]
