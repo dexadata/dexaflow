@@ -57,9 +57,10 @@ jobs:
       - name: Install kind + kubectl
         run: |
           set -euo pipefail
-          curl -fsSLo /tmp/kind https://kind.sigs.k8s.io/dl/v0.24.0/kind-linux-amd64
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/kind https://kind.sigs.k8s.io/dl/v0.24.0/kind-linux-amd64
           sudo install -m0755 /tmp/kind /usr/local/bin/kind
-          curl -fsSLo /tmp/kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          kv="$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 https://dl.k8s.io/release/stable.txt)"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/kubectl "https://dl.k8s.io/release/$kv/bin/linux/amd64/kubectl"
           sudo install -m0755 /tmp/kubectl /usr/local/bin/kubectl
           kind version && kubectl version --client
 

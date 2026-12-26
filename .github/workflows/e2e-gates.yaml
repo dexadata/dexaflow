@@ -253,7 +253,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci-install-k3d-kubectl.sh
-          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
       - name: Apply migrations
         run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
       - name: Build binaries
@@ -423,8 +423,8 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/ci-install-k3d-kubectl.sh
-          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-          command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq postgresql-client; }
+          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+          command -v psql >/dev/null || { sudo apt-get -o Acquire::Retries=5 update -q && sudo apt-get -o Acquire::Retries=5 install -yq postgresql-client; }
       - name: Apply migrations
         run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
       - name: Build binaries

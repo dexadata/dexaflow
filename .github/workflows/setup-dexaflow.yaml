@@ -53,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          tag="$(bash scripts/ci-retry.sh gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
           [ -n "$tag" ] || { echo "::error::no published release"; exit 1; }
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 

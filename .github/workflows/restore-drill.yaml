@@ -58,7 +58,7 @@ jobs:
           cache: true
 
       - name: Install golang-migrate
-        run: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+        run: bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
 
       - name: Match the Postgres client to the server
         run: scripts/pg-client-for-server.sh mirror.gcr.io/library/postgres:18 18
