@@ -53,7 +53,7 @@ func overMarkTargetOf(id auth.AgentIdentity, tenant pgtype.UUID) (overMarkTarget
 // FailTaskInstanceOverInfraMark, which only a warm-bound attempt admits. It
 // reports whether the row changed and, when it did, the mark it overrode.
 // Any other state changes nothing.
-func (s *ExecutionStore) applyOverInfraMark(ctx context.Context, t overMarkTarget, state domain.TaskState, exitCode int, errMsg string, branch []byte) (mark string, applied bool, err error) {
+func (s *ExecutionStore) applyOverInfraMark(ctx context.Context, t overMarkTarget, state domain.TaskState, exitCode int, errMsg string, branch []byte, final bool) (mark string, applied bool, err error) {
 	wait := scheduler.InfraConfirmMaxWait.Seconds()
 	switch {
 	case state == domain.TaskStateSuccess && branch != nil:
@@ -77,7 +77,7 @@ func (s *ExecutionStore) applyOverInfraMark(ctx context.Context, t overMarkTarge
 		}
 		mark, err = s.q.FailTaskInstanceOverInfraMark(ctx, queries.FailTaskInstanceOverInfraMarkParams{
 			ExitCode: &code, ErrorMessage: msg, ID: t.id, TryNumber: t.try, AttemptEpoch: t.epoch,
-			ConfirmMaxWaitSeconds: wait, TenantID: t.tenant,
+			ConfirmMaxWaitSeconds: wait, TenantID: t.tenant, Final: final,
 		})
 	default:
 		return "", false, nil
@@ -155,7 +155,7 @@ func (s *ExecutionStore) writeWarmOutcome(ctx context.Context, o agentrpc.WarmOu
 		TenantID: o.TenantID, TaskInstanceID: uuidToString(row.ID), RunID: o.Attempt.RunID, TaskID: o.Attempt.TaskID,
 		TryNumber: o.Attempt.TryNumber, AttemptEpoch: o.Attempt.AttemptEpoch, HasAttemptEpoch: true,
 	}
-	err := s.reportState(ctx, id, o.State, o.ExitCode, o.ErrorMessage, branch, true)
+	err := s.reportState(ctx, id, o.State, o.ExitCode, o.ErrorMessage, branch, reportFlags{held: true, final: o.Final})
 	if errors.Is(err, agentrpc.ErrStaleReport) {
 		return dropWarmOutcome(ctx, o, "the attempt moved on before the write")
 	}

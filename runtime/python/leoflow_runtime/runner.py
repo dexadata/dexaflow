@@ -276,6 +276,7 @@ def run(entrypoint: str) -> None:
     except Exception as exc:  # noqa: BLE001 — surface user errors to the log
         if _is_skip_exc(exc):
             _signal_skip(exc, fn_name)  # writes the file + SystemExit when wired
+        _signal_final_failure(exc, fn_name)
         _lifecycle(f"user function {fn_name} raised {type(exc).__name__}: {exc}")
         # Stdout is line-buffered or `-u` unbuffered; flush stderr too so the
         # ordering in the log panel matches the wall-clock order.
@@ -338,6 +339,7 @@ def _run_branch_operator(module_name: str) -> None:
     except Exception as exc:  # noqa: BLE001 (surface user errors to the log)
         if _is_skip_exc(exc):
             _signal_skip(exc, class_name)
+        _signal_final_failure(exc, class_name)
         _lifecycle(f"{class_name}.choose_branch raised {type(exc).__name__}: {exc}")
         sys.stdout.flush()
         sys.stderr.flush()
@@ -556,6 +558,17 @@ SKIP_PATH_ENV = "LEOFLOW_SKIP_PATH"
 SKIP_EXIT_CODE = 99
 # The skip reason is shown on the task instance; keep it short.
 _SKIP_REASON_LIMIT = 1000
+
+# A task that raises AirflowFailException, or a sensor that raises
+# AirflowSensorTimeout, fails without spending its retries, as on Airflow. The
+# runtime writes the exception's class name to FINAL_FAILURE_PATH_ENV and lets
+# the exception fail the process as usual; the agent reads the file and reports
+# the failure as final. The exit code is unchanged, so the FILE is the signal.
+FINAL_FAILURE_PATH_ENV = "LEOFLOW_FINAL_FAILURE_PATH"
+_FINAL_FAILURE_EXCEPTIONS = frozenset({"AirflowFailException", "AirflowSensorTimeout"})
+# Set once this attempt's failure is final, so the on_failure_callback treats
+# the attempt as the last one.
+_final_failure = False
 
 
 UPSTREAM_TASK_IDS_ENV = "LEOFLOW_UPSTREAM_TASK_IDS"
@@ -1104,11 +1117,14 @@ def _maybe_fire_on_failure_callback(context, on_failure_callback, module_name: s
 
 def _attempt_numbers() -> tuple[int, int]:
     """Return (try_number, max_tries) from the env. A missing or invalid
-    max_tries defaults to try_number, so the attempt is treated as the last."""
+    max_tries defaults to try_number, so the attempt is treated as the last,
+    and so does a final failure (AirflowFailException, AirflowSensorTimeout)."""
     try:
         try_number = int(os.environ.get("LEOFLOW_TRY_NUMBER", "1"))
     except ValueError:
         try_number = 1
+    if _final_failure:
+        return try_number, try_number
     try:
         max_tries = int(os.environ.get("LEOFLOW_MAX_TRIES", str(try_number)))
     except ValueError:
@@ -1398,6 +1414,7 @@ def run_operator(operator_class: str, args: dict) -> None:
                 f"{class_name} asked to defer (deferrable=True), which Dexaflow does not "
                 f"support yet (ADR 0040 Phase C — no triggerer). Pass deferrable=False — "
                 f"the operator runs synchronously in the pod (poke-style).") from exc
+        _signal_final_failure(exc, class_name)
         # A genuine failure (not a reschedule/deferral): run the on_failure_callback
         # on the terminal attempt before re-raising, so the task's failed state is
         # unchanged (#424 inc 4b). The callback comes from the task in dag.py
@@ -1667,6 +1684,31 @@ def _signal_skip(exc: BaseException, name: str) -> None:
     sys.stdout.flush()
     sys.stderr.flush()
     raise SystemExit(SKIP_EXIT_CODE)
+
+
+def _is_final_failure_exc(exc: BaseException) -> bool:
+    """True if exc is Airflow's AirflowFailException or AirflowSensorTimeout, or
+    a subclass (matched by name across the MRO, so the runtime needn't import
+    Airflow). Airflow fails these without a retry: the task asked to fail for
+    good, or a sensor ran out of its timeout."""
+    return any(base.__name__ in _FINAL_FAILURE_EXCEPTIONS for base in type(exc).__mro__)
+
+
+def _signal_final_failure(exc: BaseException, name: str) -> None:
+    """Mark this attempt's failure final when exc asks for it: if the agent wired
+    FINAL_FAILURE_PATH_ENV, write the exception's class name there, so the agent
+    reports the failure without a retry, and treat the attempt as the last for
+    the on_failure_callback. Returns either way: the caller re-raises, and the
+    task fails with its traceback as before. Unwired (an older agent), nothing
+    changes and the task keeps its retries."""
+    global _final_failure
+    path = os.environ.get(FINAL_FAILURE_PATH_ENV)
+    if not path or not _is_final_failure_exc(exc):
+        return
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(type(exc).__name__)
+    _final_failure = True
+    _lifecycle(f"{name} raised {type(exc).__name__}: failing without a retry")
 
 
 def _is_deferral_exc(exc: BaseException) -> bool:

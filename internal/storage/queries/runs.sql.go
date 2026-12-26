@@ -1172,6 +1172,36 @@ func (q *Queries) FailStoppedTenantTaskInstances(ctx context.Context, tenantID p
 	return result.RowsAffected(), nil
 }
 
+const failTaskInstanceFinalIfActive = `-- name: FailTaskInstanceFinalIfActive :exec
+UPDATE task_instances
+SET state = 'failed', ended_at = now(), error_message = $1,
+    max_tries = LEAST(max_tries, try_number)
+WHERE id = $2 AND try_number = $3
+  AND attempt_epoch = $4
+  AND state IN ('scheduled', 'queued', 'running')
+`
+
+type FailTaskInstanceFinalIfActiveParams struct {
+	ErrorMessage *string     `json:"error_message"`
+	ID           pgtype.UUID `json:"id"`
+	TryNumber    int32       `json:"try_number"`
+	AttemptEpoch int32       `json:"attempt_epoch"`
+}
+
+// FailTaskInstanceIfActive for a recovered final failure: the task's code
+// raised AirflowFailException or a sensor's AirflowSensorTimeout, so the retry
+// budget is spent in the same write, as on Airflow, and the planner does not
+// move the task to up_for_retry. A clear restores it. Guarded the same way.
+func (q *Queries) FailTaskInstanceFinalIfActive(ctx context.Context, arg FailTaskInstanceFinalIfActiveParams) error {
+	_, err := q.db.Exec(ctx, failTaskInstanceFinalIfActive,
+		arg.ErrorMessage,
+		arg.ID,
+		arg.TryNumber,
+		arg.AttemptEpoch,
+	)
+	return err
+}
+
 const failTaskInstanceIfActive = `-- name: FailTaskInstanceIfActive :exec
 UPDATE task_instances
 SET state = 'failed', ended_at = now(), error_message = $1
@@ -1302,17 +1332,19 @@ const failTaskInstanceOverInfraMark = `-- name: FailTaskInstanceOverInfraMark :o
 UPDATE task_instances ti
 SET ended_at = now(), exit_code = $1,
     error_message = $2,
-    last_failure_kind = NULL, infra_confirmed_at = NULL
+    last_failure_kind = NULL, infra_confirmed_at = NULL,
+    -- A held final failure spends the retry budget, as its report would have.
+    max_tries = CASE WHEN $3::boolean THEN LEAST(ti.max_tries, ti.try_number) ELSE ti.max_tries END
 FROM dag_runs dr,
-     (SELECT p.id, p.error_message FROM task_instances p WHERE p.id = $3) prev
-WHERE ti.id = $3 AND prev.id = ti.id
-  AND ti.try_number = $4
-  AND ti.attempt_epoch = $5
+     (SELECT p.id, p.error_message FROM task_instances p WHERE p.id = $4) prev
+WHERE ti.id = $4 AND prev.id = ti.id
+  AND ti.try_number = $5
+  AND ti.attempt_epoch = $6
   AND ti.state = 'failed' AND ti.last_failure_kind = 'infra'
   AND ti.infra_confirmed_at IS NULL
   AND ti.warm_worker_id IS NOT NULL
-  AND ti.ended_at > now() - make_interval(secs => $6::float8)
-  AND ti.tenant_id = $7
+  AND ti.ended_at > now() - make_interval(secs => $7::float8)
+  AND ti.tenant_id = $8
   AND dr.id = ti.dag_run_id AND dr.state = 'running'
 RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark
 `
@@ -1320,6 +1352,7 @@ RETURNING split_part(COALESCE(prev.error_message, ''), ':', 1)::text AS mark
 type FailTaskInstanceOverInfraMarkParams struct {
 	ExitCode              *int32      `json:"exit_code"`
 	ErrorMessage          *string     `json:"error_message"`
+	Final                 bool        `json:"final"`
 	ID                    pgtype.UUID `json:"id"`
 	TryNumber             int32       `json:"try_number"`
 	AttemptEpoch          int32       `json:"attempt_epoch"`
@@ -1341,6 +1374,7 @@ func (q *Queries) FailTaskInstanceOverInfraMark(ctx context.Context, arg FailTas
 	row := q.db.QueryRow(ctx, failTaskInstanceOverInfraMark,
 		arg.ExitCode,
 		arg.ErrorMessage,
+		arg.Final,
 		arg.ID,
 		arg.TryNumber,
 		arg.AttemptEpoch,
@@ -4626,6 +4660,11 @@ SET state = $3::task_state,
     -- becomes true in the same guarded write. Every other report leaves the
     -- column NULL, which it already is on an active row.
     branch_decision = CASE WHEN $3::task_state = 'success' THEN $6::jsonb END,
+    -- A final failure (AirflowFailException, a sensor's AirflowSensorTimeout)
+    -- spends the retry budget in the same write, as on Airflow, so the planner
+    -- does not move the task to up_for_retry. A clear restores it.
+    max_tries = CASE WHEN $3::task_state = 'failed' AND $7::boolean
+        THEN LEAST(ti.max_tries, ti.try_number) ELSE ti.max_tries END,
     started_at = CASE WHEN $3::task_state = 'running' AND ti.started_at IS NULL THEN now() ELSE ti.started_at END,
     ended_at = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped', 'upstream_failed') THEN now() ELSE ti.ended_at END,
     duration_seconds = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped') AND ti.started_at IS NOT NULL
@@ -4633,9 +4672,9 @@ SET state = $3::task_state,
 FROM task_instances AS prev
 WHERE prev.id = ti.id
   AND ti.dag_run_id = $1 AND ti.task_id = $2
-  AND ti.tenant_id = $7
-  AND ti.try_number = $8
-  AND ti.attempt_epoch = COALESCE($9::int, 0)
+  AND ti.tenant_id = $8
+  AND ti.try_number = $9
+  AND ti.attempt_epoch = COALESCE($10::int, 0)
   AND ti.state IN ('none', 'scheduled', 'queued', 'running')
 RETURNING
     ($3::task_state = 'running' AND prev.started_at IS NULL AND prev.queued_at IS NOT NULL)::boolean AS first_start,
@@ -4651,6 +4690,7 @@ type ReportTaskResultParams struct {
 	ExitCode       *int32      `json:"exit_code"`
 	ErrorMessage   *string     `json:"error_message"`
 	BranchDecision []byte      `json:"branch_decision"`
+	Final          bool        `json:"final"`
 	TenantID       pgtype.UUID `json:"tenant_id"`
 	TryNumber      int32       `json:"try_number"`
 	AttemptEpoch   *int32      `json:"attempt_epoch"`
@@ -4717,6 +4757,7 @@ func (q *Queries) ReportTaskResult(ctx context.Context, arg ReportTaskResultPara
 		arg.ExitCode,
 		arg.ErrorMessage,
 		arg.BranchDecision,
+		arg.Final,
 		arg.TenantID,
 		arg.TryNumber,
 		arg.AttemptEpoch,

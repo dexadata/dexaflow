@@ -33,7 +33,8 @@ func (r *Runner) report(ctx context.Context, state agentv1.TaskState, exitCode i
 // end-user visible (see taskoutcome.Record.Reason). msg carries the raw
 // description instead; the two are never assumed to be the same string.
 func (r *Runner) reportClassified(ctx context.Context, state agentv1.TaskState, exitCode int32, msg, reason string) error {
-	r.recordOutcome(state, exitCode, reason)
+	final := state == agentv1.TaskState_TASK_STATE_FAILED && r.finalFailure
+	r.recordOutcome(state, exitCode, reason, final)
 	if r.BeforeReport != nil {
 		r.BeforeReport(state)
 	}
@@ -42,6 +43,7 @@ func (r *Runner) reportClassified(ctx context.Context, state agentv1.TaskState, 
 		ExitCode:     exitCode,
 		ErrorMessage: msg,
 		OccurredAt:   timestamppb.Now(),
+		Final:        final,
 	})
 }
 
@@ -54,16 +56,22 @@ func (r *Runner) reportClassified(ctx context.Context, state agentv1.TaskState, 
 // the exit code, never instead of it: the reason names the cause the control plane
 // cannot derive from a dead pod, the exit code stays the raw signal. An empty
 // reason produces today's bytes exactly.
-func (r *Runner) recordOutcome(state agentv1.TaskState, exitCode int32, reason string) {
+//
+// final marks a FAILED record whose task asked to fail without a retry, so
+// the reconciler settles it the same way when the report does not land.
+func (r *Runner) recordOutcome(state agentv1.TaskState, exitCode int32, reason string, final bool) {
 	switch state {
 	case agentv1.TaskState_TASK_STATE_SUCCESS:
 		r.writeOutcome(taskoutcome.Succeeded())
 	case agentv1.TaskState_TASK_STATE_FAILED:
+		rec := taskoutcome.FailedWith(exitCode)
 		if reason != "" {
-			r.writeOutcome(taskoutcome.FailedBecauseWith(exitCode, reason))
-			return
+			rec = taskoutcome.FailedBecauseWith(exitCode, reason)
 		}
-		r.writeOutcome(taskoutcome.FailedWith(exitCode))
+		if final {
+			rec = rec.AsFinal()
+		}
+		r.writeOutcome(rec)
 	default:
 		// Non-terminal states (RUNNING, and the reschedule handled separately in
 		// reportReschedule) carry no durable outcome.
@@ -200,6 +208,7 @@ func (r *Runner) keepUnlanded(req *agentv1.ReportStateRequest) {
 	}
 	r.unlanded = &agentv1.PendingOutcome{
 		State: state, ExitCode: req.GetExitCode(), ErrorMessage: reason, Branch: req.GetBranch(),
+		Final: req.GetFinal(),
 	}
 }
 

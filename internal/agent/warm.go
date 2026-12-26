@@ -1137,7 +1137,9 @@ func (w *WarmRunner) attemptRunner(sink LogSink) *Runner {
 		PushesPath:     filepath.Join(w.ScratchDir, "xcom_pushes.json"),
 		ReschedulePath: filepath.Join(w.ScratchDir, "reschedule.txt"),
 		SkipPath:       filepath.Join(w.ScratchDir, "skip.txt"),
-		BranchPath:     filepath.Join(w.ScratchDir, "branch.json"),
+		// AirflowFailException / AirflowSensorTimeout mark, cleared per attempt.
+		FinalFailurePath: filepath.Join(w.ScratchDir, "final_failure.txt"),
+		BranchPath:       filepath.Join(w.ScratchDir, "branch.json"),
 		// A failing on_failure_callback, cleared before each attempt (#2565).
 		CallbackErrorPath: filepath.Join(w.ScratchDir, "callback_error.txt"),
 		// Large XCom inputs, wiped with the scratch like the rest (#2455).

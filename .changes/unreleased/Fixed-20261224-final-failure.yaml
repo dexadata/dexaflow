@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**A sensor that times out, or a task that raises `AirflowFailException`, fails at once** (#2926): both were retried like any other failure, so a sensor with `timeout=3600` and eight retries kept its run going for about a day before it alerted. As in Airflow, `AirflowFailException` and `AirflowSensorTimeout` (in `poke` and `reschedule` mode) now fail the task on that attempt, whatever its `retries`, run its `on_failure_callback` and fail the run. A clear gives the retries back, and every other error, `execution_timeout` included, still spends them. Needs the agent and runtime of this release in the DAG''s image.'
+time: 2026-12-24T23:30:00.000000+00:00

@@ -167,6 +167,15 @@ type BranchReporter interface {
 	ReportBranchSuccess(ctx context.Context, id auth.AgentIdentity, decision domain.BranchDecision) error
 }
 
+// FinalFailureReporter records a FAILED report whose task asked to fail
+// without a retry (AirflowFailException, or a sensor's AirflowSensorTimeout),
+// in the same attempt-guarded write as Store.ReportState, spending the retry
+// budget as on Airflow. A stale report returns ErrStaleReport. A store that is
+// not one records the failure as an ordinary one, which keeps its retries.
+type FinalFailureReporter interface {
+	ReportFinalFailure(ctx context.Context, id auth.AgentIdentity, exitCode int, errMsg string) error
+}
+
 // Store is the server's view of persistent task state.
 type Store interface {
 	// TaskSpec returns the execution spec for the identified task instance.
