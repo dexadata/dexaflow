@@ -4,8 +4,8 @@
 #
 # Selection in Kubernetes is a SUBSET relation: a Service sends traffic to every
 # pod whose labels contain all of the selector's key/value pairs. Extra labels on
-# the pod do not exclude it. `leoflow.roleSelectorLabels` for the default "all"
-# role is exactly `leoflow.selectorLabels` (ADR 0049 keeps it that way so the
+# the pod do not exclude it. `dexaflow.roleSelectorLabels` for the default "all"
+# role is exactly `dexaflow.selectorLabels` (ADR 0049 keeps it that way so the
 # Deployment's immutable selector survives an upgrade from a pre-split install),
 # so the migrate Job's pod template carrying that same set made the pod an
 # endpoint of the control-plane Service. A Job pod has no readinessProbe, so it

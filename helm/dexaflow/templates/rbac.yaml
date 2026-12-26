@@ -14,10 +14,10 @@ every DAG using ADR 0022's staging volume 403'd.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "leoflow.fullname" . }}-executor
-  namespace: {{ include "leoflow.taskNamespace" . }}
+  name: {{ include "dexaflow.fullname" . }}-executor
+  namespace: {{ include "dexaflow.taskNamespace" . }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 rules:
   # patch: a reap stops a started task pod in place by lowering its
   # activeDeadlineSeconds to 1, so the pod object and its outcome record survive
@@ -72,14 +72,14 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "leoflow.fullname" . }}-executor
-  namespace: {{ include "leoflow.taskNamespace" . }}
+  name: {{ include "dexaflow.fullname" . }}-executor
+  namespace: {{ include "dexaflow.taskNamespace" . }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "leoflow.fullname" . }}-executor
+  name: {{ include "dexaflow.fullname" . }}-executor
 {{- /*
 ADR 0049: in split mode ONLY the scheduler SA is granted the executor Role — the
 scheduler is what creates task pods. The api SA is deliberately left unbound so a
@@ -89,7 +89,7 @@ rendered output stays byte-identical to the pre-0049 chart.)
 */}}
 subjects:
   - kind: ServiceAccount
-    name: {{ include "leoflow.roleServiceAccountName" (dict "ctx" . "role" (ternary "scheduler" "all" .Values.split.enabled)) }}
+    name: {{ include "dexaflow.roleServiceAccountName" (dict "ctx" . "role" (ternary "scheduler" "all" .Values.split.enabled)) }}
     namespace: {{ .Release.Namespace }}
 {{- if eq .Values.auth.agentTokenTransport "exchange" }}
 ---
@@ -122,9 +122,9 @@ One rule, one verb: the exchange makes exactly one apiserver call.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "leoflow.tokenReviewName" . }}
+  name: {{ include "dexaflow.tokenReviewName" . }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["authentication.k8s.io"]
     resources: ["tokenreviews"]
@@ -133,13 +133,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "leoflow.tokenReviewName" . }}
+  name: {{ include "dexaflow.tokenReviewName" . }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "leoflow.tokenReviewName" . }}
+  name: {{ include "dexaflow.tokenReviewName" . }}
 {{- /*
 ADR 0049: the agent gRPC endpoint — and with it the token exchange — runs in the
 scheduler process, so in split mode the grant follows the scheduler SA and the
@@ -147,7 +147,7 @@ restricted api SA stays unbound, exactly as for the executor Role above.
 */}}
 subjects:
   - kind: ServiceAccount
-    name: {{ include "leoflow.roleServiceAccountName" (dict "ctx" . "role" (ternary "scheduler" "all" .Values.split.enabled)) }}
+    name: {{ include "dexaflow.roleServiceAccountName" (dict "ctx" . "role" (ternary "scheduler" "all" .Values.split.enabled)) }}
     namespace: {{ .Release.Namespace }}
 {{- end }}
 {{- end -}}

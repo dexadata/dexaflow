@@ -23,10 +23,10 @@ file and runs promtool against helm/dexaflow/tests/promtool/.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
-  name: {{ include "leoflow.fullname" . }}
+  name: {{ include "dexaflow.fullname" . }}
   namespace: {{ $rule.namespace | default .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
     {{- with $rule.additionalLabels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

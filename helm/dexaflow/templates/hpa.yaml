@@ -11,17 +11,17 @@ autoscaled. Non-split targets the single "all" Deployment, unchanged. */ -}}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: {{ include "leoflow.roleName" (dict "ctx" . "role" $role) }}
+  name: {{ include "dexaflow.roleName" (dict "ctx" . "role" $role) }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: {{ include "leoflow.roleName" (dict "ctx" . "role" $role) }}
-  minReplicas: {{ include "leoflow.autoscalingBound" (dict "ctx" . "which" "min") }}
-  maxReplicas: {{ include "leoflow.autoscalingBound" (dict "ctx" . "which" "max") }}
+    name: {{ include "dexaflow.roleName" (dict "ctx" . "role" $role) }}
+  minReplicas: {{ include "dexaflow.autoscalingBound" (dict "ctx" . "which" "min") }}
+  maxReplicas: {{ include "dexaflow.autoscalingBound" (dict "ctx" . "which" "max") }}
   metrics:
     {{- with .Values.autoscaling.targetCPUUtilizationPercentage }}
     - type: Resource
