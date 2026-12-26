@@ -837,6 +837,14 @@ async fn a_user_without_lock_or_measure_privileges_still_reads() {
     );
     let plan = windowed.plan(&r).await.unwrap();
     assert_eq!(plan.view, ViewKind::BoundedWindow, "{plan:?}");
+    {
+        // A window may fan out: the core contract sees the same counts.
+        use dexaflow_source_mysql::SourcePlan as _;
+        assert!(plan.max_data_tasks > 1, "{plan:?}");
+        assert_eq!(plan.max_data_tasks(), plan.max_data_tasks);
+        assert!(plan.connections > 1, "{plan:?}");
+        assert_eq!(plan.connections(), plan.connections);
+    }
     let session = windowed.open(&plan).await.unwrap();
     assert!(session.readers() > 1, "{plan:?}");
     assert!(session.note().is_none(), "{:?}", session.note());
