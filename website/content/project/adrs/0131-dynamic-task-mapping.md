@@ -82,7 +82,12 @@ one bad upstream returning a million items would stall every run behind it.
    server records the value's length and kind (list, dict or neither) in a
    `task_map` row in the same write, the role Airflow's `TaskMap` table
    plays. The tick reads those rows with the run's task instances. A
-   literal's length is in `dag.json`. A source that wrote no value, or a
+   literal's length is in `dag.json`. For an inline value the server counts
+   the top level elements with a streaming tokenizer, within the XCom size
+   budget, and never decodes the whole value. A value that travels through
+   the files path (#2455) never reaches the server as a value: there the
+   agent reports kind and length with the push, and the server trusts that
+   report only for that run, and only after the cap of item 6. A source that wrote no value, or a
    value that is neither a list nor a dict, fails the mapped task without
    retry, with a note naming the upstream and the kind it wrote. Airflow
    fails the upstream at push time instead; Dexaflow fails the consumer,
@@ -95,7 +100,12 @@ one bad upstream returning a million items would stall every run behind it.
    10,000. A product above it fails the mapped task without retry, with the
    length and the setting in the note; the product is computed with an
    early stop, so it never overflows. The compiler refuses a literal
-   product above the default. Instances count one by one toward
+   product above the default. A second setting,
+   `scheduler.max_mapped_instances_per_run` (default 10,000), bounds the sum
+   of instances across every mapped task of one run: without it 50 mapped
+   tasks at 1024 would insert 51,200 rows into one run, and the tenant
+   limits count active task instances, not rows. An expansion that would
+   pass it fails the same way, with both numbers in the note. Instances count one by one toward
    `max_active_tasks`, `max_active_tis_per_dag`, the pools (ADR 0053, ADR
    0066) and the tenant limits, and `max_active_tis_per_dagrun`, which the
    compiler already carries, starts to bind.
@@ -112,9 +122,11 @@ one bad upstream returning a million items would stall every run behind it.
 8. **The output of a mapped task.** Each instance writes its own
    `return_value`, keyed by its `map_index`; the XCom store gains the
    column (an expand and contract migration, ADR 0090). A downstream that
-   takes a mapped task's output receives one JSON array of every
-   instance's value in `map_index` order, `null` for an instance that wrote
-   none, which is what Airflow's lazy sequence yields when iterated. The
+   takes a mapped task's output receives one JSON array of the values the
+   instances wrote, in `map_index` order. An instance that wrote none
+   (skipped, failed under a permissive trigger rule, or `removed`) is left
+   out, not given as `null`, because that is what Airflow's lazy sequence
+   yields when iterated. The
    existing XCom budgets apply to the assembled array, and above them the
    files path of #2455 takes over.
 
@@ -128,11 +140,19 @@ one bad upstream returning a million items would stall every run behind it.
 
 10. **Retries, clear and marks.** Each instance retries alone, with its own
     `try_number`, and infra re-placement (ADR 0051) is per instance.
-    Clearing a mapped task as a whole removes its instances and its
-    `task_map` reads and restores the placeholder, so the next expansion
-    reads the upstream's new length. Clearing one `map_index` clears that
-    instance only. Clearing an upstream that feeds a mapping clears its
-    downstream tasks, as today, which re-expands them.
+    Clearing never deletes instance rows, because each row carries its try
+    history and the logs, XComs and usage events of its index: a deleted
+    and recreated index 3 would start again at try 1 and collide with them.
+    Clearing a mapped task as a whole clears each instance like any task
+    (same row, next try). When the mapped task is cleared with the upstream
+    that feeds it, the next expansion reconciles against the new length:
+    it adds the missing indexes when the length grew and marks the surplus
+    `removed` (Airflow's state) when it shrank, and `removed` instances
+    count for nothing in trigger rules or in the downstream array. Clearing
+    one `map_index` clears that instance only. An instance still running
+    when it is cleared is stopped as any cleared task is (ADR 0123), and the
+    attempt epoch fence (ADR 0051) refuses its late reports, so it cannot
+    overwrite the next try.
 
 11. **API and UI.** The Airflow 3.2 endpoints for mapped task instances
     (`listMapped`, the `{map_index}` paths, the `map_index` query
@@ -173,7 +193,11 @@ one bad upstream returning a million items would stall every run behind it.
   tick, with an aggregate counted once per task.
 - The XCom store and the agent contract gain `map_index`. Both are
   additive; a value written before the change reads as `map_index = -1`.
-- A new table (`task_map`) and a new setting (`scheduler.max_map_length`).
+- A new table (`task_map`) and two settings (`scheduler.max_map_length`,
+  `scheduler.max_mapped_instances_per_run`).
+- Failing the consumer of an unmappable value, not its upstream, differs
+  from Airflow; the Airflow compatibility page says so when the feature
+  ships.
 - Mapped instances multiply rows. The cap bounds one expansion; the
   existing run retention bounds the rest.
 - Until the later steps land, users of `expand_kwargs`, classic operator
@@ -187,6 +211,9 @@ one bad upstream returning a million items would stall every run behind it.
 - **One pod loops over every item.** Cheap, but an item cannot retry or be
   cleared alone, the UI shows one log, and the Airflow contract (`map_index`,
   per instance state) breaks.
+- **Delete and recreate the instances on clear.** Simpler reconcile, but
+  it loses the try history and reuses `(task_id, map_index)` keys that logs,
+  XComs and usage events already point at.
 - **Materialize every instance at run creation.** The length is unknown
   then for any mapping over an upstream's output.
 - **Count items by reading the XCom value in the tick.** Puts a JSON decode

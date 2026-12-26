@@ -78,8 +78,17 @@ transaction when the writing task is a source of a mapping in its DAG
 version (the spec marks it), with `kind` `list`, `dict` or `other` read from
 the first byte of the JSON value and `length` counted by a streaming
 tokenizer that does not build the value. Clear deletes the rows of the
-cleared tasks. The tick's snapshot query reads the rows of its runs' mapped
+cleared sources, so a cleared source is read again when it writes its
+new value. The tick's snapshot query reads the rows of its runs' mapped
 sources only.
+
+The length is never found by decoding the value. For an inline value the
+server reads the first token for the kind and counts top level elements
+(or object members) with a streaming tokenizer, depth tracked with one
+counter, within the XCom size budget: O(bytes) time, O(1) memory. For a
+value on the files path (#2455) the agent reports `kind` and `length` with
+the push; the server stores them for that run only and the cap applies
+before any row is inserted.
 
 ### Planner
 
@@ -96,7 +105,10 @@ The graph keeps one node per task. In `planRun`:
    rule as now. When the decision is `scheduled`, the planner emits a
    `PlannedExpansion{TaskID, Length}` or, when `PlanExpansion` fails, a
    transition of the placeholder to `failed` with the note and no retry.
-   Length zero emits the placeholder's move to `skipped`.
+   Length zero emits the placeholder's move to `skipped`. Before emitting
+   an expansion the planner adds its length to the run's instance count
+   (the rows already expanded plus those planned this tick) and fails the
+   task when the sum would pass `scheduler.max_mapped_instances_per_run`.
 2. An expanded task's effective state for its downstream tasks is not one
    state but a count per state: a fixed size array indexed by
    `domain.TaskState`, filled once per task per tick in O(instances). The
@@ -115,14 +127,29 @@ placeholder to `map_index = 0, state = scheduled` where it is still
 `generate_series`, in one transaction. Zero rows updated means another
 writer won, and the insert is skipped.
 
+### Clear and re-expansion
+
+Clearing never deletes an instance row (ADR 0131 item 10). A cleared
+instance goes to `none` with its next try, as any cleared task does. A
+mapped task whose source was cleared with it is re-expanded once the
+source's new `task_map` row exists: the planner compares the new length
+L with the current instance count C. For L > C it inserts indexes C to
+L-1; for L < C it moves indexes L to C-1 to `removed`; the indexes below
+min(L, C) are planned as usual. `removed` is terminal, is skipped by the
+trigger rule counts and by the downstream array, and is undone only by a
+later re-expansion that grows past it (the row goes back to `none` with
+its next try). A running instance that is cleared gets the stop of ADR
+0123, and its late reports are refused by the attempt epoch fence.
+
 ### Agent contract
 
 `proto/agent.proto` `TaskSpec` gains `map_index` (default `-1`) and
 `map_lengths` (per mapped argument, its source length, in `expand` order).
 `FetchXComRequest` gains `item` (default `-1`, the whole value) and
 `map_index` (the upstream instance, `-1` for an unmapped one). For a
-mapped downstream input the server assembles the array of every instance's
-value. A literal item travels in `call_args`, sliced by the server.
+mapped downstream input the server assembles the array of the values the
+instances wrote, in `map_index` order, leaving out an instance that wrote
+none, as Airflow's lazy sequence does. A literal item travels in `call_args`, sliced by the server.
 
 ### API and UI
 
@@ -138,6 +165,7 @@ task instance response.
 - `experimental.task_mapping` (server): register a DAG version with a
   mapped task. Off by default.
 - `scheduler.max_map_length`: default 1024, at most 10,000.
+- `scheduler.max_mapped_instances_per_run`: default 10,000.
 
 ## Compatibility and safety
 
@@ -161,8 +189,9 @@ tick benchmarks prove it at each step. An older server refuses a
   aggregate trigger rules, per instance retries and caps, the tick
   benchmark with a 1,000 instance task.
 - Storage (integration): the guarded expansion under two writers, the
-  `task_map` write in the XCom transaction, clear restoring the
-  placeholder.
+  `task_map` write in the XCom transaction, the streaming length count
+  against a full decode on random JSON, clear keeping every instance row
+  and its tries, re-expansion growing and shrinking (`removed`).
 - End to end on Lite: a DAG mapping over an upstream's list and reducing
   the outputs.
 
@@ -177,12 +206,14 @@ tick benchmarks prove it at each step. An older server refuses a
 4. Agent and runtime contract: `map_index`, item reads, the assembled
    downstream array, `ti.map_index`.
 5. API and UI endpoints, clear and mark of one index, the Lite end to end
-   test, docs pages.
+   test, docs pages (including the Airflow compatibility note that the
+   consumer of an unmappable value fails, not its upstream).
 6. Classic operator mapping and `expand_kwargs`.
 
 ## Open questions
 
-- Whether a stream's plan task (ADR 0126) should be the first user of
-  mapping, before Python DAGs, once step 4 lands.
+- Streams are not the first user: Python `expand()` comes first, for the
+  1.0 focus on Airflow compatibility, and streams keep their static fan out
+  until the amendment that ADR 0131 item 12 names.
 - Whether `task_map` rows of a finished run are kept for the UI or dropped
   with the run's XComs by retention.
