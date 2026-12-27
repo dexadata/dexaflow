@@ -28,7 +28,7 @@ const (
 	// MinRemotePollIntervalSeconds is the shortest wait between two pokes.
 	// Each poke starts a pod, so the floor bounds the pod creates a remote
 	// task can ask for: 1,000 tasks at a 5 s wait would need 200 creates a
-	// second, four times the dispatch client's QPS (ADR 0130 item 8).
+	// second, four times the dispatch client's QPS (ADR 0130 item 13).
 	MinRemotePollIntervalSeconds = 30
 	// MaxRemotePollIntervalSeconds is the longest wait between two pokes,
 	// one day.
@@ -40,7 +40,7 @@ const (
 	// interval (ADR 0130 item 1).
 	DefaultRemotePollBackoff = 10
 	// DefaultRemoteAttachSeconds is how long the first pod follows the job
-	// in process before it detaches (ADR 0130 item 2): most warehouse
+	// in process before it detaches (ADR 0130 item 4): most warehouse
 	// statements end within two minutes and then cost one pod, no
 	// reschedule.
 	DefaultRemoteAttachSeconds = 120
@@ -48,7 +48,7 @@ const (
 	// held pod costs more than the pokes it saves.
 	MaxRemoteAttachSeconds = 60 * 60
 	// DefaultRemoteTimeoutSeconds is the job's limit when the task sets
-	// none, one day (ADR 0130 item 5): an unset timeout never means
+	// none, one day (ADR 0130 item 1): an unset timeout never means
 	// forever.
 	DefaultRemoteTimeoutSeconds = 24 * 60 * 60
 	// MaxRemoteTimeoutSeconds is the longest timeout, thirty days: the task
@@ -57,15 +57,19 @@ const (
 	MaxRemoteTimeoutSeconds = 30 * 24 * 60 * 60
 )
 
-// The poke schedule of ADR 0130 item 3.
+// The poke schedule of ADR 0130 item 5.
 const (
 	// RemotePokeJitter is the largest share a poke's wait is shortened
 	// by, so tasks submitted together spread out instead of poking in a
 	// herd.
 	RemotePokeJitter = 0.2
-	// RemotePokeBucket is the boundary a poke time is moved down to, so the
-	// pokes of many tasks fall due in the same scheduler tick.
-	RemotePokeBucket = 5 * time.Second
+	// RemotePokeBucket is the boundary a poke time is moved down to: the
+	// scheduler's 1 s tick. A wider bucket gathers more pokes in one tick,
+	// which pays only once one statement redispatches them all (ADR 0130
+	// item 7); with one statement per task instance, 5 s buckets put 10,000
+	// tasks at a fixed minute in one tick of five and tripled the tick p95
+	// (item 13).
+	RemotePokeBucket = time.Second
 )
 
 // RemoteSpec is a remote task's dag.json `remote` property (ADR 0130 item
@@ -99,7 +103,7 @@ type RemoteSpec struct {
 	AttachSeconds *int `json:"attach_seconds,omitempty"`
 	// HoldPoolSlot keeps the task's pool slot while it waits with no pod,
 	// so a pool bounds the jobs running in the external system and not only
-	// the pods (ADR 0130 item 6).
+	// the pods (ADR 0130 item 11).
 	HoldPoolSlot bool `json:"hold_pool_slot,omitempty"`
 }
 
@@ -168,7 +172,7 @@ func (r RemoteSpec) EffectiveTimeoutSeconds() int {
 
 // AttachedPollWait is the wait between two polls while the first pod is
 // attached, elapsed after the submit: 5 s for the first 30 s, when short
-// statements end, then 10 s (ADR 0130 item 2). A poll in process costs one
+// statements end, then 10 s (ADR 0130 item 4). A poll in process costs one
 // request to the external system and no write to the control plane.
 func AttachedPollWait(elapsed time.Duration) time.Duration {
 	if elapsed < 30*time.Second {
@@ -181,7 +185,7 @@ func AttachedPollWait(elapsed time.Duration) time.Duration {
 // draw u in [0, 1): the wait of PollWaitSeconds(n) shortened by up to
 // RemotePokeJitter, then moved down to a RemotePokeBucket boundary. Both
 // steps only shorten the wait, so the wait stays the maximum staleness of
-// the job's status (ADR 0130 item 8). u outside [0, 1) is clamped. Pure,
+// the job's status (ADR 0130 item 5). u outside [0, 1) is clamped. Pure,
 // so the caller owns the random source and the clock.
 func (r RemoteSpec) NextPokeAt(now time.Time, n int, u float64) time.Time {
 	u = min(max(u, 0), 1)
@@ -197,7 +201,7 @@ func meanPokeWaitSeconds(maxInterval int) float64 {
 }
 
 // RemotePokeWarnRate is the sustained poke rate, in pod creates a second,
-// above which register warns about a DAG's remote tasks (ADR 0130 item 8).
+// above which register warns about a DAG's remote tasks (ADR 0130 item 13).
 // Every poke not taken by a warm worker is a pod create and a delete, and
 // the cluster profile's dispatch client allows 50 requests a second for the
 // whole installation, so one DAG past a tenth of it crowds out every other
@@ -244,16 +248,16 @@ func (d *DAGSpec) RemotePokeWarning() string {
 		return ""
 	}
 	return fmt.Sprintf("the remote tasks of this DAG can start %.1f poke pods a second once their waits reach max_poll_interval_seconds "+
-		"(one per task per wait, across max_active_runs runs), more than %.0f: each poke is a pod create and a delete, which share the "+
+		"(one per task per mean jittered wait, across max_active_runs runs), more than %.0f: each poke is a pod create and a delete, which share the "+
 		"dispatch client's request rate with every other task; raise max_poll_interval_seconds or lower max_active_runs "+
-		"(ADR 0130 item 8)", rate, RemotePokeWarnRate)
+		"(ADR 0130 item 13)", rate, RemotePokeWarnRate)
 }
 
-// CancelsOnStop reports whether a stop cancels the job (ADR 0130 item 6).
+// CancelsOnStop reports whether a stop cancels the job (ADR 0130 item 10).
 func (r RemoteSpec) CancelsOnStop() bool { return r.CancelOnStop == nil || *r.CancelOnStop }
 
 // RemoteJSON is the remote spec the agent hands the engine for task t (ADR
-// 0130 item 7), one JSON object; nil for a task that is not a remote task.
+// 0130 item 12), one JSON object; nil for a task that is not a remote task.
 func (t TaskSpec) RemoteJSON() ([]byte, error) {
 	if t.Remote == nil {
 		return nil, nil
