@@ -59,7 +59,7 @@ def _http_spec(http) -> dict:
 
 
 def _remote_spec(connection, sql, http, job, poll_interval, max_poll_interval, timeout,
-                 cancel_on_stop) -> dict:
+                 cancel_on_stop, attach, hold_pool_slot) -> dict:
     if not isinstance(connection, str) or not connection:
         raise ValueError("remote(): connection must name a managed connection")
     actions = zip(_ACTIONS, (sql, http, job), strict=True)
@@ -79,7 +79,8 @@ def _remote_spec(connection, sql, http, job, poll_interval, max_poll_interval, t
         spec["job"] = job
     for key, name, value in (("poll_interval_seconds", "poll_interval", poll_interval),
                              ("max_poll_interval_seconds", "max_poll_interval", max_poll_interval),
-                             ("timeout_seconds", "timeout", timeout)):
+                             ("timeout_seconds", "timeout", timeout),
+                             ("attach_seconds", "attach", attach)):
         seconds = _seconds(name, value)
         if seconds is not None:
             spec[key] = seconds
@@ -87,6 +88,10 @@ def _remote_spec(connection, sql, http, job, poll_interval, max_poll_interval, t
         if not isinstance(cancel_on_stop, bool):
             raise TypeError("remote(): cancel_on_stop must be a bool")
         spec["cancel_on_stop"] = cancel_on_stop
+    if not isinstance(hold_pool_slot, bool):
+        raise TypeError("remote(): hold_pool_slot must be a bool")
+    if hold_pool_slot:
+        spec["hold_pool_slot"] = True
     return spec
 
 
@@ -107,14 +112,18 @@ class _Remote(BaseOperator):
 def remote(task_id: str, *, connection: str = "", sql: str | None = None,
            http: dict | None = None, job: dict | None = None, poll_interval=None,
            max_poll_interval=None, timeout=None, cancel_on_stop: bool | None = None,
-           **kwargs) -> _Remote:
+           attach=None, hold_pool_slot: bool = False, **kwargs) -> _Remote:
     """Place a remote task: exactly one of ``sql`` (a statement), ``http`` (a dict
     with ``endpoint``, a path under the connection's host, and optional
     ``method``, ``headers`` and ``body``) or ``job`` (the connector's
     parameters). ``poll_interval`` and ``max_poll_interval`` (seconds or a
     timedelta) set the wait between pokes, which doubles up to the max;
-    ``timeout`` bounds the job's run from its first submit. Experimental: the
-    compiler and the server refuse it unless the engine is enabled."""
+    ``timeout`` bounds the job's run from its first submit (one day when
+    unset). ``attach`` (seconds or a timedelta) is how long the first pod
+    follows the job before it detaches, two minutes when unset and 0 to detach
+    at once; ``hold_pool_slot`` keeps the pool slot while the task waits.
+    Experimental: the compiler and the server refuse it unless the engine is
+    enabled."""
     spec = _remote_spec(connection, sql, http, job, poll_interval, max_poll_interval, timeout,
-                        cancel_on_stop)
+                        cancel_on_stop, attach, hold_pool_slot)
     return _Remote(task_id, remote_spec=spec, **kwargs)

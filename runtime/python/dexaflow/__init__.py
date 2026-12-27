@@ -68,10 +68,11 @@ class _Remote(BaseOperator):
 def remote(task_id: str, *, connection: str = "", sql: str | None = None,
            http: dict | None = None, job: dict | None = None, poll_interval=None,
            max_poll_interval=None, timeout=None, cancel_on_stop: bool | None = None,
-           **kwargs) -> _Remote:
+           attach=None, hold_pool_slot: bool = False, **kwargs) -> _Remote:
     """Place a remote task: exactly one of ``sql``, ``http`` or ``job`` submitted
     to the system of ``connection`` and followed from short pokes (ADR 0130). The
     compiler checks the arguments; at run time they are accepted unchanged so a
     ``dag.py`` that compiled also imports in the task pod."""
     del connection, sql, http, job, poll_interval, max_poll_interval, timeout, cancel_on_stop
+    del attach, hold_pool_slot
     return _Remote(task_id=task_id, **kwargs)
