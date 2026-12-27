@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  On the Postgres datastore, a failing or slow check for live log followers no longer makes every log stream publish each line as a database notification, which loaded the database when it was already under strain, and no longer holds the task's log stream while it waits for a connection. The check now gives up after 250 ms and keeps its last answer.
+time: 2026-12-26T21:50:00.000000+00:00
