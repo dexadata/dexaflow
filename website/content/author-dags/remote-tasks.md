@@ -12,14 +12,19 @@ description: Submit a warehouse statement, an HTTP request or an external job fr
 > compatibility promises of a release. Set `DEXAFLOW_EXPERIMENTAL_ENGINE=1`
 > where you run `dexaflow`; the server needs `experimental.engine` on to
 > accept them. Today the compiler and the server accept and check remote
-> tasks; no remote connector ships yet, so the engine cannot run one.
+> tasks; no remote connector ships yet, so the engine cannot run one. The
+> scheduler side of ADR 0130 (the cancel of a stopped waiting task, the
+> poke budget and the held pool slot) lands after 1.0, and until it does a
+> remote task stays attached for its whole wait.
 
 A remote task hands work to another system and waits for it: a statement
 in a warehouse, a request to an HTTP API that runs the work later, or a
-job on a platform such as Databricks. It submits the work, then follows it
-from short pokes. Between two pokes the task waits in `up_for_reschedule`
-with no pod, so a one hour query costs a few seconds of pod time instead
-of a pod for the hour.
+job on a platform such as Databricks. It submits the work and follows it
+from the same pod for a short attach window, so a job that ends in a
+minute or two costs one pod. A job still running when the window closes
+is followed from short pokes: between two pokes the task waits in
+`up_for_reschedule` with no pod, so a one hour query costs a few seconds
+of pod time instead of a pod for the hour.
 
 ## Write one
 
@@ -59,10 +64,12 @@ And these settings:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `poll_interval` | 60 s | The wait after the first poll, 30 s to one day. |
-| `max_poll_interval` | ten times the interval, at most a day | The wait doubles after each poll up to this cap. Set it to the interval for a fixed wait. |
-| `timeout` | none | How long the job may run from its first submit; the task then cancels it and fails. |
-| `cancel_on_stop` | `True` | Whether a stop during a poke cancels the job. |
+| `attach` | 2 min | How long the first pod follows the job before it detaches, up to an hour. `0` detaches right after the submit, for jobs known to be long. |
+| `poll_interval` | 60 s | The wait after the first detached poll, 30 s to one day. |
+| `max_poll_interval` | ten times the interval, at most a day | The wait doubles after each poll up to this cap. Set it to the interval for a fixed wait. The cap is the most the status can be out of date. |
+| `timeout` | one day | How long the job may run from its first submit, at most 30 days; the task then cancels it and fails. |
+| `cancel_on_stop` | `True` | Whether a stop or a timeout cancels the job. |
+| `hold_pool_slot` | `False` | Keep the task's pool slot while it waits with no pod, so a pool limits the jobs running in the external system and not only the pods. |
 
 Durations are whole seconds or a `timedelta`. The scheduling arguments of
 any task (`retries`, `retry_delay`, `pool`, `trigger_rule`, ...) work as
@@ -94,19 +101,32 @@ usual.
   first cancels the earlier job when the system can find it by its tag,
   then submits a new one. If that search fails, the try fails instead of
   submitting a second job.
-- **A stop while the task waits does not cancel the job yet.** There is no
-  pod to receive it, and the note of the stop says the external job keeps
-  running. Clear the task, or cancel the job in the system.
+- **A stop cancels the job, with or without a pod.** A stop during a poke
+  or the attach window cancels the job at once. A stop while the task
+  waits with no pod records the cancellation, and a short cancel pod
+  carries it out under the task's own connection; if the cancel keeps
+  failing for an hour, the task instance shows the system's message. A
+  pod deleted by Kubernetes (a preemption, a drain) never cancels: the
+  retry reattaches instead.
+- **Pokes are spread out.** Each wait is shortened by up to 20% at random
+  and rounded down to a whole second, so the tasks of one run do not
+  poke all at once, and a poke never comes later than the wait.
 - **Many waiting tasks.** Each poke is a short pod, so waiting tasks cost
   pod creates, not the scheduler: pod creates a second = waiting tasks /
-  wait. The default backoff keeps a long job at one poke every ten
-  minutes, so 10,000 waiting tasks start about 17 pods a second, while a
-  fixed one minute wait for the same tasks would need 167, more than the
-  dispatch client's 50 requests a second under the cluster profile.
-  Register warns when a DAG's remote tasks, across `max_active_runs` runs
-  (16 when unset), could start more than 5 poke pods a second. A DAG with
-  many remote tasks should keep the default cap and run them on a warm
-  pool.
+  mean wait (about 0.9 of the cap). The default backoff keeps a long job
+  at one poke every ten minutes, so 10,000 waiting tasks start about 19
+  pods a second, while a fixed one minute wait for the same tasks would
+  need about 190, more than the dispatch client's 50 requests a second
+  under the cluster profile. Once the scheduler side lands, it holds pokes
+  to a budget, 5 a
+  second per tenant and 20 for the installation by default
+  (`engine.remote.poke_rate_per_tenant`, `engine.remote.poke_rate`): past
+  it the waits stretch instead of crowding out other tasks. Register warns
+  when a DAG's remote tasks, across `max_active_runs` runs (16 when
+  unset), could start more than 5 poke pods a second. A DAG with many
+  remote tasks should keep the default cap and run them on a warm pool.
+- **A wait has an end.** With no `timeout` a job may run one day; the
+  longest is 30 days, how long the task state store keeps the handle.
 - **Results stay small.** The task returns the job id, its status, a link
   and the system's statistics as its XCom value, never the rows a query
   returns.

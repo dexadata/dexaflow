@@ -13,7 +13,7 @@ import (
 
 // A dexaflow.yaml override that narrows a remote task's connections keeps
 // the remote's own connection: the engine needs it to submit (ADR 0130 item
-// 7), as a dbt task keeps its profile's.
+// 12), as a dbt task keeps its profile's.
 func TestApplyTaskOverrideKeepsRemoteConnection(t *testing.T) {
 	task := &domain.TaskSpec{
 		TaskID: "load", Type: domain.TaskTypeRemote, Connections: []string{"warehouse"},
@@ -51,7 +51,7 @@ func writeRemoteDAG(t *testing.T) string {
 }
 
 // The compiler refuses an engine task unless DEXAFLOW_EXPERIMENTAL_ENGINE is
-// set (ADR 0130 item 10), naming the task and the variable, and accepts it
+// set (ADR 0130 item 15), naming the task and the variable, and accepts it
 // once it is.
 func TestCompileGatesRemoteTasksOnTheEngineSwitch(t *testing.T) {
 	path := writeRemoteDAG(t)

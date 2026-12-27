@@ -1284,7 +1284,7 @@ func narrowConnections(task *domain.TaskSpec, connections []string) {
 	if conn := dbtProfileConn(task.Entrypoint); conn != "" && !containsString(task.Connections, conn) {
 		task.Connections = append(task.Connections, conn)
 	}
-	// A remote task submits through its own connection (ADR 0130 item 7),
+	// A remote task submits through its own connection (ADR 0130 item 12),
 	// a dependency of the same kind: re-add it too.
 	if task.Remote != nil && !containsString(task.Connections, task.Remote.ConnID) {
 		task.Connections = append(task.Connections, task.Remote.ConnID)

@@ -31,7 +31,7 @@ func experimentalEngineOn() bool {
 
 // checkEngineTasksCompile refuses a compiled DAG with an engine task (a
 // stream or a remote task) unless the engine switch is on (ADR 0130 item
-// 10), so the author learns it at compile and not at deploy.
+// 15), so the author learns it at compile and not at deploy.
 func checkEngineTasksCompile(spec *domain.DAGSpec) error {
 	if experimentalEngineOn() {
 		return nil
