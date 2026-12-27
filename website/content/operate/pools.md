@@ -112,6 +112,8 @@ amount of compute with `executor.unit.cpu` and `executor.unit.memory` (Helm
   `dexaflow_unit_misfit_total{stage}` instead; use it to find such DAGs before
   you switch to `refuse`.
 - No task may be larger than `executor.unit.max_size` (64 by default).
+- A task in a [connection pool](#the-read-limit-of-a-connection) is sized as
+  1 unit whatever its `pool_slots`, because there a slot is a connection.
 
 A pool then reads as compute: a pool of 16 slots at 250m and 512Mi holds at
 most 4 CPU and 8Gi of task pods. The unit is a cluster feature; the
@@ -188,6 +190,14 @@ one connection, in any DAG of the tenant, shares that pool: a pool of 4 slots
 allows four connections to the source at once, so two data tasks of size 2 run
 together and a third waits, however many streams they belong to. The commit
 task writes only to the sink and takes no slot there.
+
+A slot of a connection pool counts connections, not compute. With
+`executor.unit` set, a task in such a pool runs in one unit whatever its size,
+may use a warm worker, and is outside `executor.unit.max_size`; when it
+declares `resources` they must fit in one unit
+([ADR 0066 amendment](/project/adrs/0066-weighted-pool-slots-and-resource-unit/#amendment-2026-12-27-a-slot-of-a-connection-pool-is-not-compute)).
+Its size still counts against the tenant's `max_task_pool_slots`, so a data
+task of the default size needs that limit to be at least 2.
 
 Keep connection ids free of `/`: the pool of such a connection is created and
 enforced, but the `/api/v2/pools/{name}` path cannot address it, so it cannot

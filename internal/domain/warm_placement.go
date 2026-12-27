@@ -166,8 +166,8 @@ func (p WarmPolicy) sizeReason(t TaskSpec) string {
 		switch {
 		case p.Unit.WarmEligible(t):
 			return ""
-		case t.EffectivePoolSlots() != 1:
-			return "size " + strconv.Itoa(t.EffectivePoolSlots()) + " is above the warm pod's 1 unit"
+		case t.ComputeSize() != 1:
+			return "size " + strconv.Itoa(t.ComputeSize()) + " is above the warm pod's 1 unit"
 		}
 		return "resources set (a warm pod is 1 unit)"
 	}

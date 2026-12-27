@@ -116,3 +116,34 @@ func TestSchemaIsTheOneValidateApplies(t *testing.T) {
 		t.Fatal("Schema returned the embedded bytes, not a copy")
 	}
 }
+
+// A stream's data task opens 2 source connections by default (ADR 0128 item
+// 4). The server assigns them before it checks max_task_pool_slots, so
+// CheckLimits does too and answers what the server answers.
+func TestCheckLimitsCountsAStreamReadersConnections(t *testing.T) {
+	stream := func(role, dep string) map[string]any {
+		task := map[string]any{"task_id": "orders." + role, "task_group": "orders", "type": "stream",
+			"connections": []string{"pg", "lake"}, "stream": map[string]any{"name": "orders", "role": role}}
+		if dep != "" {
+			task["depends_on"] = []string{dep}
+		}
+		return task
+	}
+	spec := dag("", 0, func(spec map[string]any) {
+		spec["task_groups"] = []any{map[string]any{"group_id": "orders"}}
+		spec["streams"] = map[string]any{"orders": map[string]any{
+			"source": map[string]any{"conn_id": "pg", "table": "orders"},
+			"sink":   map[string]any{"conn_id": "lake", "path": "raw/orders"}}}
+		spec["tasks"] = []any{stream("plan", ""), stream("data", "orders.plan"), stream("commit", "orders.data")}
+	})
+	if err := Validate(spec); err != nil {
+		t.Fatalf("stream DAG: %v", err)
+	}
+	err := CheckLimits(spec, Limits{MaxTaskPoolSlots: 1})
+	if !errors.Is(err, ErrLimitExceeded) || !strings.Contains(err.Error(), `task "orders.data" opens 2 connections`) {
+		t.Fatalf("max_task_pool_slots 1: %v, want the data task's 2 connections refused", err)
+	}
+	if err := CheckLimits(spec, Limits{MaxTaskPoolSlots: 2}); err != nil {
+		t.Fatalf("max_task_pool_slots 2: %v", err)
+	}
+}

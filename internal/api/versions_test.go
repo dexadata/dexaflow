@@ -1052,3 +1052,52 @@ func streamTasks(name string, conns []string) []domain.TaskSpec {
 		task(domain.StreamRoleCommit, name+".data"),
 	}
 }
+
+// Under executor.unit a stream reader's slots are connections, not compute
+// (ADR 0066 amendment for ADR 0128 item 4): with max_size 1 a stream DAG whose
+// data task takes 2 connections still registers, because its pool is assigned
+// before the unit check and its pod is one unit.
+func TestRegisterVersionSizesStreamReadersAsOneUnit(t *testing.T) {
+	unit, err := domain.ParseResourceUnit(domain.ResourceUnitConfig{CPU: "250m", Memory: "512Mi", MaxSize: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1",
+		TaskGroups: []domain.TaskGroupSpec{{GroupID: "orders"}},
+		Streams: map[string]domain.StreamSpec{"orders": {
+			Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+			Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}},
+		Tasks: streamTasks("orders", []string{"pg", "lake"})}
+	b, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &fakeVersionRepo{created: true}
+	srv := newTestServer(Dependencies{
+		Observability: ObservabilityDeps{Logger: discardLogger()},
+		Server:        ServerDeps{CORSOrigins: []string{"*"}},
+		Auth: AuthDeps{
+			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+			RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+		},
+		Execution: ExecutionDeps{EngineTasks: true, ResourceUnit: unit},
+		Stores:    StoreDeps{Versions: repo},
+	})
+	rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", string(b))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	for _, task := range repo.registered[0].Tasks {
+		if task.Stream.Role == domain.StreamRoleData && (task.PoolSlots != 2 || task.ComputeSize() != 1 || !unit.WarmEligible(task)) {
+			t.Errorf("data task: pool_slots %d, compute size %d, warm %v; want 2, 1, true",
+				task.PoolSlots, task.ComputeSize(), unit.WarmEligible(task))
+		}
+	}
+
+	spec.Tasks[1].Resources = &domain.Resources{Limits: &domain.ResourceQuantity{CPU: "500m"}}
+	b, _ = json.Marshal(spec)
+	rec = authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", string(b))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "lower its resources to one unit") {
+		t.Errorf("reader declaring 2 units = %d %s, want 400 asking to lower its resources", rec.Code, rec.Body.String())
+	}
+}

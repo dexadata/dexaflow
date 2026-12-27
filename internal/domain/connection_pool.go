@@ -99,3 +99,16 @@ func (d *DAGSpec) validateReaderPool(t TaskSpec) error {
 	return fmt.Errorf("stream task %q reads its source through pool %q; a %s task draws on the pool of its source connection, %q (ADR 0128): remove its pool",
 		t.TaskID, t.Pool, t.Stream.Role, want)
 }
+
+// ComputeSize is the task's size in executor units (ADR 0066 §3): its
+// EffectivePoolSlots, except in a pool named for a connection, where a slot is
+// a source connection and not compute (ADR 0128 item 4). Such a task is size 1
+// whatever its pool_slots: it gets one unit, must fit in one unit, is outside
+// executor.unit.max_size and may use a warm worker. Its pool_slots still weigh
+// the pool and the tenant's max_task_pool_slots.
+func (t TaskSpec) ComputeSize() int {
+	if IsConnectionPool(t.Pool) {
+		return 1
+	}
+	return t.EffectivePoolSlots()
+}

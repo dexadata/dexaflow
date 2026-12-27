@@ -157,11 +157,18 @@ func CheckTaskPoolSlots(spec DAGSpec, maxSlots int) error {
 		return nil
 	}
 	for _, t := range spec.Tasks {
-		if slots := t.EffectivePoolSlots(); slots > maxSlots {
+		slots := t.EffectivePoolSlots()
+		if slots <= maxSlots {
+			continue
+		}
+		if IsConnectionPool(t.Pool) {
 			return Safef(ErrLimitExceeded,
-				"dag %q cannot be registered: task %q is size %d (pool_slots), above the tenant limit max_task_pool_slots of %d",
+				"dag %q cannot be registered: task %q opens %d connections (pool_slots), above the tenant limit max_task_pool_slots of %d",
 				spec.DagID, t.TaskID, slots, maxSlots)
 		}
+		return Safef(ErrLimitExceeded,
+			"dag %q cannot be registered: task %q is size %d (pool_slots), above the tenant limit max_task_pool_slots of %d",
+			spec.DagID, t.TaskID, slots, maxSlots)
 	}
 	return nil
 }
