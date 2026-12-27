@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 // remoteDAG is a DAG with one remote task that declares its connection.
@@ -47,6 +48,8 @@ func TestRemoteIsAccepted(t *testing.T) {
 		"longest interval":              func(r *RemoteSpec) { r.PollIntervalSeconds = intPtr(MaxRemotePollIntervalSeconds) },
 		"timeout":                       func(r *RemoteSpec) { r.TimeoutSeconds = intPtr(3600) },
 		"no cancel on stop":             func(r *RemoteSpec) { r.CancelOnStop = &no },
+		"hold the pool slot":            func(r *RemoteSpec) { r.HoldPoolSlot = true },
+		"attach":                        func(r *RemoteSpec) { r.AttachSeconds = intPtr(300) },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -133,9 +136,13 @@ func TestRemoteIsRefused(t *testing.T) {
 		"max too long": {func(d *DAGSpec) { d.Tasks[0].Remote.MaxPollIntervalSeconds = intPtr(MaxRemotePollIntervalSeconds + 1) },
 			"max_poll_interval_seconds must be between poll_interval_seconds (60) and 86400"},
 		"zero timeout": {func(d *DAGSpec) { d.Tasks[0].Remote.TimeoutSeconds = intPtr(0) },
-			"timeout_seconds must be between 1 and ten years"},
-		"timeout too long": {func(d *DAGSpec) { d.Tasks[0].Remote.TimeoutSeconds = intPtr(MaxTimeWaitSeconds + 1) },
-			"timeout_seconds must be between 1 and ten years"},
+			"timeout_seconds must be between 1 and 2592000"},
+		"timeout past the store retention": {func(d *DAGSpec) { d.Tasks[0].Remote.TimeoutSeconds = intPtr(MaxRemoteTimeoutSeconds + 1) },
+			"timeout_seconds must be between 1 and 2592000"},
+		"negative attach": {func(d *DAGSpec) { d.Tasks[0].Remote.AttachSeconds = intPtr(-1) },
+			"attach_seconds must be between 0 and 3600"},
+		"attach too long": {func(d *DAGSpec) { d.Tasks[0].Remote.AttachSeconds = intPtr(MaxRemoteAttachSeconds + 1) },
+			"attach_seconds must be between 0 and 3600"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -160,11 +167,13 @@ func setHTTP(d *DAGSpec, h *RemoteHTTP) {
 // limit pass.
 func TestRemoteBoundsAreInclusive(t *testing.T) {
 	cases := map[string]*RemoteSpec{
-		"sql":        {ConnID: "warehouse", SQL: strings.Repeat("x", MaxRemoteSQLBytes)},
-		"body":       {ConnID: "warehouse", HTTP: &RemoteHTTP{Method: "POST", Endpoint: "/", Body: strings.Repeat("x", MaxRemotePayloadBytes)}},
-		"job":        {ConnID: "warehouse", Job: json.RawMessage(`{"a":"` + strings.Repeat("x", MaxRemotePayloadBytes-8) + `"}`)},
-		"ten years":  {ConnID: "warehouse", SQL: "select 1", TimeoutSeconds: intPtr(MaxTimeWaitSeconds)},
-		"one second": {ConnID: "warehouse", SQL: "select 1", TimeoutSeconds: intPtr(1)},
+		"sql":            {ConnID: "warehouse", SQL: strings.Repeat("x", MaxRemoteSQLBytes)},
+		"body":           {ConnID: "warehouse", HTTP: &RemoteHTTP{Method: "POST", Endpoint: "/", Body: strings.Repeat("x", MaxRemotePayloadBytes)}},
+		"job":            {ConnID: "warehouse", Job: json.RawMessage(`{"a":"` + strings.Repeat("x", MaxRemotePayloadBytes-8) + `"}`)},
+		"thirty days":    {ConnID: "warehouse", SQL: "select 1", TimeoutSeconds: intPtr(MaxRemoteTimeoutSeconds)},
+		"attach at once": {ConnID: "warehouse", SQL: "select 1", AttachSeconds: intPtr(0)},
+		"longest attach": {ConnID: "warehouse", SQL: "select 1", AttachSeconds: intPtr(MaxRemoteAttachSeconds)},
+		"one second":     {ConnID: "warehouse", SQL: "select 1", TimeoutSeconds: intPtr(1)},
 	}
 	for name, r := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -384,11 +393,14 @@ func TestRemotePokeRate(t *testing.T) {
 		"remote task without its spec": {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypeRemote}}}, 0, false},
 		"zero cap, not validated": {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypeRemote,
 			Remote: &RemoteSpec{ConnID: "w", SQL: "s", MaxPollIntervalSeconds: intPtr(0)}}}}, 0, false},
-		"defaults, 16 runs assumed":     {withTasks(100, 0, sqlRemote), 100 * 16 / 600.0, false},
-		"defaults, one run":             {withTasks(1000, 1, sqlRemote), 1000 / 600.0, false},
-		"fixed minute, one run":         {withTasks(300, 1, fixed(60)), 5, false},
-		"fixed minute, just past":       {withTasks(301, 1, fixed(60)), 301 / 60.0, true},
-		"defaults, many tasks and runs": {withTasks(200, 16, sqlRemote), 200 * 16 / 600.0, true},
+		// The jitter and the 5 s buckets of ADR 0130 item 3 make the mean
+		// wait 0.9 of the cap less half a bucket: 537.5 s at the default
+		// cap, 51.5 s at a fixed minute.
+		"defaults, 16 runs assumed":     {withTasks(100, 0, sqlRemote), 100 * 16 / 537.5, false},
+		"defaults, one run":             {withTasks(1000, 1, sqlRemote), 1000 / 537.5, false},
+		"fixed minute, one run":         {withTasks(257, 1, fixed(60)), 257 / 51.5, false},
+		"fixed minute, just past":       {withTasks(258, 1, fixed(60)), 258 / 51.5, true},
+		"defaults, many tasks and runs": {withTasks(200, 16, sqlRemote), 200 * 16 / 537.5, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -403,5 +415,79 @@ func TestRemotePokeRate(t *testing.T) {
 				t.Fatalf("warning %q does not name the setting to change", w)
 			}
 		})
+	}
+}
+
+// The defaults of ADR 0130 items 2 and 5: the first pod stays attached two
+// minutes, and a job may run a day.
+func TestRemoteAttachAndTimeoutDefaults(t *testing.T) {
+	var r RemoteSpec
+	if got := r.EffectiveAttachSeconds(); got != 120 {
+		t.Errorf("EffectiveAttachSeconds() = %d, want 120", got)
+	}
+	if got := r.EffectiveTimeoutSeconds(); got != 86400 {
+		t.Errorf("EffectiveTimeoutSeconds() = %d, want 86400", got)
+	}
+	r.AttachSeconds, r.TimeoutSeconds = intPtr(0), intPtr(600)
+	if got := r.EffectiveAttachSeconds(); got != 0 {
+		t.Errorf("EffectiveAttachSeconds() with 0 = %d, want 0 (detach at once)", got)
+	}
+	if got := r.EffectiveTimeoutSeconds(); got != 600 {
+		t.Errorf("EffectiveTimeoutSeconds() = %d, want 600", got)
+	}
+}
+
+// While attached the pod polls every 5 s for the first 30 s, then every
+// 10 s (ADR 0130 item 2).
+func TestRemoteAttachedPollWait(t *testing.T) {
+	for elapsed, want := range map[time.Duration]time.Duration{
+		0: 5 * time.Second, 29 * time.Second: 5 * time.Second, 30 * time.Second: 10 * time.Second,
+		90 * time.Second: 10 * time.Second,
+	} {
+		if got := AttachedPollWait(elapsed); got != want {
+			t.Errorf("AttachedPollWait(%s) = %s, want %s", elapsed, got, want)
+		}
+	}
+}
+
+// The next poke is the backed off wait shortened by up to 20% and moved
+// down to a 5 s boundary, so it is never later than the wait (the wait is
+// the maximum staleness, ADR 0130 item 8) and pokes of many tasks fall in
+// shared buckets (item 3).
+func TestRemoteNextPokeAt(t *testing.T) {
+	now := time.Date(2026, 12, 27, 10, 0, 2, 500_000_000, time.UTC)
+	r := RemoteSpec{PollIntervalSeconds: intPtr(60), MaxPollIntervalSeconds: intPtr(600)}
+	cases := []struct {
+		n    int
+		u    float64
+		want time.Time
+	}{
+		{0, 0, time.Date(2026, 12, 27, 10, 1, 0, 0, time.UTC)},      // 10:01:02.5 down to 10:01:00
+		{0, 0.999, time.Date(2026, 12, 27, 10, 0, 50, 0, time.UTC)}, // 48.06 s: 10:00:50.56 down to 10:00:50
+		{0, 0.5, time.Date(2026, 12, 27, 10, 0, 55, 0, time.UTC)},   // 54 s: 10:00:56.5 down to 10:00:55
+		{4, 0, time.Date(2026, 12, 27, 10, 10, 0, 0, time.UTC)},     // the cap, 600 s
+		{4, 0.5, time.Date(2026, 12, 27, 10, 9, 0, 0, time.UTC)},    // 540 s
+		{1, 0.25, time.Date(2026, 12, 27, 10, 1, 55, 0, time.UTC)},  // 120 x 0.95 = 114 s: 10:01:56.5 down to 10:01:55
+	}
+	for _, tc := range cases {
+		got := r.NextPokeAt(now, tc.n, tc.u)
+		want := tc.want
+		if !got.Equal(want) {
+			t.Errorf("NextPokeAt(n=%d, u=%v) = %s, want %s", tc.n, tc.u, got.Format(time.RFC3339Nano), want.Format(time.RFC3339Nano))
+		}
+		if got.Sub(now) > time.Duration(r.PollWaitSeconds(tc.n))*time.Second {
+			t.Errorf("NextPokeAt(n=%d) is %s after now, later than the wait", tc.n, got.Sub(now))
+		}
+		if got.UnixNano()%int64(RemotePokeBucket) != 0 {
+			t.Errorf("NextPokeAt(n=%d) = %s is not on a %s boundary", tc.n, got, RemotePokeBucket)
+		}
+	}
+	// u outside [0, 1) is clamped, so a bad random source cannot push the
+	// poke past the wait or before 80% of it.
+	if got := r.NextPokeAt(now, 0, 7); !got.Equal(time.Date(2026, 12, 27, 10, 0, 50, 0, time.UTC)) {
+		t.Errorf("NextPokeAt(u=7) = %s, want the 80%% floor bucket", got)
+	}
+	if got := r.NextPokeAt(now, 0, -3); !got.Equal(time.Date(2026, 12, 27, 10, 1, 0, 0, time.UTC)) {
+		t.Errorf("NextPokeAt(u=-3) = %s, want the full wait", got)
 	}
 }
