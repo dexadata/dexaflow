@@ -128,3 +128,19 @@ func TestCheckTaskPoolSlotsNamesConnections(t *testing.T) {
 		t.Errorf("compute task message changed: %v", err)
 	}
 }
+
+// A Python task that names a connection pool by hand to share a source's limit
+// is sized by the same rule: its pool_slots there are connections, so they buy
+// it no compute. It runs in one unit and its resources must fit in one.
+func TestResourceUnitSizesAPythonTaskInAConnectionPoolAsOneUnit(t *testing.T) {
+	u := mustUnit(t)
+	py := TaskSpec{TaskID: "extract", Type: TaskTypePython, Entrypoint: "dag:extract", Pool: ConnectionPoolName("pg_main"), PoolSlots: 3}
+	if got := u.Apply(py); got.Limits.CPU != "250m" || got.Limits.Memory != "512Mi" {
+		t.Errorf("Apply limits = %+v, want 1 unit whatever its 3 slots", got.Limits)
+	}
+	py.Resources = &Resources{Limits: &ResourceQuantity{CPU: "750m"}}
+	r := refusedBy(u, py)
+	if r == nil || !strings.Contains(r.Error(), "lower its resources to one unit") || strings.Contains(r.Error(), "size:") {
+		t.Errorf("python task declaring 3 units in a connection pool: refused %v, want the lower resources message", r)
+	}
+}

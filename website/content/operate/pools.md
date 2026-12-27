@@ -205,7 +205,10 @@ be read or resized through the API or the Pools screen.
 
 Any other task may name the pool too. A Python task that queries the same
 database with `pool="connection:pg_main"` then shares the source's limit with
-the streams, which keeps a hand written extract from piling onto them.
+the streams, which keeps a hand written extract from piling onto them. Its
+`pool_slots` there are connections too: with `executor.unit` set it runs in one
+unit whatever its size, so a task that needs more compute stays in a compute
+pool.
 
 The server sets the pool when the version is registered; a stream task that
 names another pool is refused. A register that reads a connection with no such

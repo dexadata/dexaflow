@@ -206,7 +206,9 @@ size of 1 whatever its `pool_slots`:
   refusal names them as connections.
 
 The rule follows the pool name and not the task kind, so a Python task that
-names a connection pool to share a source's limit is sized the same way.
+names a connection pool to share a source's limit is sized the same way:
+its `pool_slots` there are connections and buy it no compute, so a task that
+needs more than one unit stays in a compute pool.
 
 **Why.** Section 3's guarantee holds: every task of such a pool takes at least
 one slot and at most one unit, so the pool's compute stays within
