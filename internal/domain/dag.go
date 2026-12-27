@@ -261,6 +261,9 @@ type TaskSpec struct {
 	// and its part of the commit protocol (ADR 0126, ADR 0127); set only on
 	// that type.
 	Stream *TaskStream `json:"stream,omitempty"`
+	// Remote is what a remote task submits to an external system and how it
+	// follows it (ADR 0130); set only on that type.
+	Remote *RemoteSpec `json:"remote,omitempty"`
 	// TaskGroup is the GroupID of the innermost task group the task was
 	// declared in (#2338), empty outside any group. Display only.
 	TaskGroup string `json:"task_group,omitempty"`
@@ -474,10 +477,13 @@ func (d *DAGSpec) Validate() error {
 	if _, err := ScheduleLocation(d.ScheduleTZ); err != nil {
 		return fmt.Errorf("invalid schedule_timezone: %w", err)
 	}
-	// Streams are checked before the schema so a refusal names the stream or
-	// the task and the field in the words of dexaflow.yaml, not a JSON
-	// pointer.
+	// Streams and remote tasks are checked before the schema so a refusal
+	// names the stream or the task and the field in the words of
+	// dexaflow.yaml and dag.py, not a JSON pointer.
 	if err := d.validateStreams(); err != nil {
+		return err
+	}
+	if err := d.validateRemotes(); err != nil {
 		return err
 	}
 	s, err := schemas()

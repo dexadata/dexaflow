@@ -133,8 +133,9 @@ type StreamSink struct {
 	Format StreamFormat `json:"format,omitempty"`
 }
 
-// IsEngineTask reports whether the engine runtime runs t (ADR 0126 item 1).
-func (t TaskSpec) IsEngineTask() bool { return t.Type == TaskTypeStream }
+// IsEngineTask reports whether the engine runtime runs t (ADR 0126 item 1):
+// a stream or a remote task.
+func (t TaskSpec) IsEngineTask() bool { return t.Type == TaskTypeStream || t.Type == TaskTypeRemote }
 
 // HasEngineTasks reports whether any task of d runs on the engine runtime.
 func (d *DAGSpec) HasEngineTasks() bool {
@@ -217,7 +218,7 @@ func (d *DAGSpec) validateStreams() error {
 // validateStreamTask checks one task's stream property against the DAG's
 // streams.
 func (d *DAGSpec) validateStreamTask(t TaskSpec) error {
-	if !t.IsEngineTask() {
+	if t.Type != TaskTypeStream {
 		if t.Stream != nil {
 			return fmt.Errorf("task %q has stream but type %q; only a stream task carries a stream", t.TaskID, t.Type)
 		}
