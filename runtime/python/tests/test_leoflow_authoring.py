@@ -152,7 +152,8 @@ def test_remote_imports_and_wires_at_runtime(package):
         pull = PythonOperator(task_id="extract", python_callable=extract)
         load = remote("load_sales", connection="warehouse", sql="select 1",
                       poll_interval=timedelta(seconds=30), max_poll_interval=600,
-                      timeout=timedelta(hours=1), cancel_on_stop=False, retries=2)
+                      timeout=timedelta(hours=1), cancel_on_stop=False,
+                      attach=timedelta(minutes=2), hold_pool_slot=True, retries=2)
         pull >> load
 
     assert load.task_id == "load_sales"

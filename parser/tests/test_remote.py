@@ -90,6 +90,26 @@ def test_remote_job(monkeypatch, tmp_path):
     }
 
 
+def test_remote_attach_and_pool_slot(monkeypatch, tmp_path):
+    # attach takes seconds or a timedelta; 0 detaches at once and is kept.
+    spec = _compile(monkeypatch, tmp_path, """
+        from datetime import timedelta
+        from dexaflow import remote
+        from airflow.sdk import DAG
+        with DAG("g"):
+            remote("long", connection="warehouse", sql="select 1",
+                   attach=timedelta(minutes=5), hold_pool_slot=True, pool="warehouse")
+            remote("short", connection="warehouse", sql="select 2", attach=0)
+    """)
+    assert _task(spec, "long")["remote"] == {
+        "conn_id": "warehouse", "sql": "select 1", "attach_seconds": 300, "hold_pool_slot": True,
+    }
+    assert _task(spec, "long")["pool"] == "warehouse"
+    assert _task(spec, "short")["remote"] == {
+        "conn_id": "warehouse", "sql": "select 2", "attach_seconds": 0,
+    }
+
+
 def test_remote_inside_a_task_group(monkeypatch, tmp_path):
     spec = _compile(monkeypatch, tmp_path, """
         from dexaflow import remote
@@ -126,6 +146,8 @@ def test_remote_through_the_old_package_name(monkeypatch, tmp_path):
     ('remote("q", connection="w", sql="s", poll_interval=1.5)', "whole number of seconds"),
     ('remote("q", connection="w", sql="s", timeout=True)', "whole number of seconds"),
     ('remote("q", connection="w", sql="s", cancel_on_stop="no")', "cancel_on_stop must be a bool"),
+    ('remote("q", connection="w", sql="s", attach="1m")', "whole number of seconds"),
+    ('remote("q", connection="w", sql="s", hold_pool_slot=1)', "hold_pool_slot must be a bool"),
 ])
 def test_remote_refuses_a_malformed_call(monkeypatch, tmp_path, call, message):
     with pytest.raises((TypeError, ValueError), match=message):
