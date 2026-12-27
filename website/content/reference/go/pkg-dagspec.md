@@ -40,7 +40,7 @@ func CheckLimits(dagJSON []byte, l Limits) error
 CheckLimits validates dagJSON as Validate does, then checks it against the tenant limits l. A limit the DAG goes past wraps ErrLimitExceeded, with the same message the server answers.
 
 <a name="MinScheduleInterval"></a>
-## func [MinScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L66>)
+## func [MinScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L69>)
 
 ```go
 func MinScheduleInterval(schedule string) (gap time.Duration, ok bool)
@@ -49,7 +49,7 @@ func MinScheduleInterval(schedule string) (gap time.Duration, ok bool)
 MinScheduleInterval returns the shortest gap a schedule leaves between two runs, the figure min\_schedule\_interval\_seconds is compared with. ok is false when the schedule never fires on a cron \(empty, @once, @continuous, a date that does not exist\) or does not parse.
 
 <a name="Schema"></a>
-## func [Schema](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L72>)
+## func [Schema](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L75>)
 
 ```go
 func Schema() []byte

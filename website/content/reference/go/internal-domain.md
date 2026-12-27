@@ -209,6 +209,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskInstanceFilter](<#TaskInstanceFilter>)
 - [type TaskSpec](<#TaskSpec>)
   - [func \(t TaskSpec\) AirflowClass\(\) \(module, class string\)](<#TaskSpec.AirflowClass>)
+  - [func \(t TaskSpec\) ComputeSize\(\) int](<#TaskSpec.ComputeSize>)
   - [func \(t TaskSpec\) EffectivePoolSlots\(\) int](<#TaskSpec.EffectivePoolSlots>)
   - [func \(t TaskSpec\) IsEngineTask\(\) bool](<#TaskSpec.IsEngineTask>)
   - [func \(t TaskSpec\) OperatorName\(\) string](<#TaskSpec.OperatorName>)
@@ -710,7 +711,7 @@ func CheckRunArgument(field, w string) error
 CheckRunArgument refuses a RUN argument no shell quoting survives: a line break ends the RUN instruction itself, and everything after it becomes a new Dockerfile line. Everything else is quoted by the renderer, deliberately, because PEP 508 markers legitimately carry \`;\`, \`\<\` and double quotes \(\#1064\).
 
 <a name="CheckScheduleInterval"></a>
-## func [CheckScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenant_limits.go#L173>)
+## func [CheckScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenant_limits.go#L180>)
 
 ```go
 func CheckScheduleInterval(spec DAGSpec, minSeconds int) error
@@ -2937,7 +2938,7 @@ func ParseResourceUnit(c ResourceUnitConfig) (*ResourceUnit, error)
 ParseResourceUnit parses the configured unit. CPU and memory both empty means no unit \(nil, nil\), whatever enforce and max\_size say. Otherwise both must be valid, positive Kubernetes quantities: a unit with only one dimension would leave the other unbounded, which is the opposite of what a unit is for.
 
 <a name="ResourceUnit.Apply"></a>
-### func \(\*ResourceUnit\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L108>)
+### func \(\*ResourceUnit\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L109>)
 
 ```go
 func (u *ResourceUnit) Apply(t TaskSpec) *Resources
@@ -2945,7 +2946,7 @@ func (u *ResourceUnit) Apply(t TaskSpec) *Resources
 
 Apply returns the resources a task's pod gets. With no unit it returns the task's resources unchanged \(nil when it declares none\). With a unit:
 
-- A task that declares no cpu or memory gets requests = limits = pool\_slots x unit \(Guaranteed QoS\), as ADR 0066 §3 says.
+- A task that declares no cpu or memory gets requests = limits = pool\_slots x unit \(Guaranteed QoS\), as ADR 0066 §3 says. In a pool named for a connection the size is 1 \(TaskSpec.ComputeSize\).
 - A value the task declares is never changed: the engine does not clamp or rewrite an author's resources.
 - A missing request follows the declared limit of the same dimension, the value Kubernetes itself would give it, else pool\_slots x unit.
 - A missing limit is pool\_slots x unit, or the declared request when that is larger, which only a misfit tolerated under enforce: warn can be. That task then runs with its own resources, as warn promises.
@@ -2953,7 +2954,7 @@ Apply returns the resources a task's pod gets. With no unit it returns the task'
 So every task ends up with a cpu and memory limit, and requests are never above limits, which the API server would reject. The task is not modified.
 
 <a name="ResourceUnit.Check"></a>
-### func \(\*ResourceUnit\) [Check](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L204>)
+### func \(\*ResourceUnit\) [Check](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L216>)
 
 ```go
 func (u *ResourceUnit) Check(t TaskSpec) (warned, refused error)
@@ -2962,7 +2963,7 @@ func (u *ResourceUnit) Check(t TaskSpec) (warned, refused error)
 Check decides a task against the unit. refused is a misfit that must stop it \(registration fails, dispatch refuses\). warned is a misfit tolerated under enforce: warn, which the caller logs and counts and then lets through. A task over max\_size is always refused: pool\_slots is new with the unit, so no task that ran before can trip it. Nil unit: both nil.
 
 <a name="ResourceUnit.CheckSpec"></a>
-### func \(\*ResourceUnit\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L220>)
+### func \(\*ResourceUnit\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L232>)
 
 ```go
 func (u *ResourceUnit) CheckSpec(d *DAGSpec) (warned []error, refused error)
@@ -2971,16 +2972,16 @@ func (u *ResourceUnit) CheckSpec(d *DAGSpec) (warned []error, refused error)
 CheckSpec runs Check on every task of the DAG: refused is the first refusal, warned every tolerated misfit. Nil unit: both nil.
 
 <a name="ResourceUnit.WarmEligible"></a>
-### func \(\*ResourceUnit\) [WarmEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L253>)
+### func \(\*ResourceUnit\) [WarmEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L266>)
 
 ```go
 func (u *ResourceUnit) WarmEligible(t TaskSpec) bool
 ```
 
-WarmEligible reports whether a task may be placed on a warm pod. A warm pod is one unit, so with a unit set only a size\-1 task that declares no resources fits on it; any other task takes a dedicated pod. Without a unit every task is eligible, as before.
+WarmEligible reports whether a task may be placed on a warm pod. A warm pod is one unit, so with a unit set only a size\-1 task that declares no resources fits on it; any other task takes a dedicated pod. Without a unit every task is eligible, as before. The size is TaskSpec.ComputeSize, so a task whose slots are connections may use a warm pod.
 
 <a name="ResourceUnit.WarmResources"></a>
-### func \(\*ResourceUnit\) [WarmResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L238>)
+### func \(\*ResourceUnit\) [WarmResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L250>)
 
 ```go
 func (u *ResourceUnit) WarmResources() *Resources
@@ -3612,6 +3613,15 @@ AirflowClass is the Airflow operator or sensor a task stands for, as the module 
 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
 
+<a name="TaskSpec.ComputeSize"></a>
+### func \(TaskSpec\) [ComputeSize](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L109>)
+
+```go
+func (t TaskSpec) ComputeSize() int
+```
+
+ComputeSize is the task's size in executor units \(ADR 0066 §3\): its EffectivePoolSlots, except in a pool named for a connection, where a slot is a source connection and not compute \(ADR 0128 item 4\). Such a task is size 1 whatever its pool\_slots: it gets one unit, must fit in one unit, is outside executor.unit.max\_size and may use a warm worker. Its pool\_slots still weigh the pool and the tenant's max\_task\_pool\_slots.
+
 <a name="TaskSpec.EffectivePoolSlots"></a>
 ### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L435>)
 
@@ -4185,22 +4195,23 @@ const (
 ```
 
 <a name="UnitMisfitError"></a>
-## type [UnitMisfitError](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L156-L163>)
+## type [UnitMisfitError](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L158-L166>)
 
-UnitMisfitError is a task that does not fit the unit: it declares more than pool\_slots x unit, or its pool\_slots is above executor.unit.max\_size.
+UnitMisfitError is a task that does not fit the unit: it declares more than pool\_slots x unit, or its pool\_slots is above executor.unit.max\_size. A task in a pool named for a connection is size 1 and names that pool in Pool.
 
 ```go
 type UnitMisfitError struct {
     TaskID  string
-    Size    int // the task's pool_slots
-    Need    int // the size its resources need; 0 when over max_size
-    MaxSize int // set when the task is over executor.unit.max_size
+    Pool    string // set when the task's slots are connections (ComputeSize)
+    Size    int    // the task's pool_slots
+    Need    int    // the size its resources need; 0 when over max_size
+    MaxSize int    // set when the task is over executor.unit.max_size
     // contains filtered or unexported fields
 }
 ```
 
 <a name="UnitMisfitError.Error"></a>
-### func \(\*UnitMisfitError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L165>)
+### func \(\*UnitMisfitError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L168>)
 
 ```go
 func (e *UnitMisfitError) Error() string
