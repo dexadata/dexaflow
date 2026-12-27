@@ -490,13 +490,7 @@ func (h *harness) pokeCalls(ctx context.Context, id auth.AgentIdentity) error {
 		}
 	}
 	now := time.Now()
-	next := now.Add(h.c.wait)
-	switch {
-	case h.c.jitter && h.c.bucket:
-		next = h.spec.NextPokeAt(now, 0, rand.Float64()) //nolint:gosec // jitter, not a secret
-	case h.c.jitter:
-		next = now.Add(time.Duration(float64(h.c.wait) * (1 - domain.RemotePokeJitter*rand.Float64()))) //nolint:gosec // jitter, not a secret
-	}
+	next := h.nextPoke(now)
 	h.mu.Lock()
 	h.due[id.TaskInstanceID] = next
 	if !h.first[id.TaskInstanceID] {
@@ -509,6 +503,20 @@ func (h *harness) pokeCalls(ctx context.Context, id auth.AgentIdentity) error {
 		return fmt.Errorf("reschedule: %w", rerr)
 	}
 	return nil
+}
+
+// nextPoke is when the poke after one ending at now falls due: NextPokeAt
+// with --jitter, the jittered time unrounded with --bucket=false, or
+// exactly --wait later.
+func (h *harness) nextPoke(now time.Time) time.Time {
+	switch {
+	case h.c.jitter && h.c.bucket:
+		return h.spec.NextPokeAt(now, 0, rand.Float64()) //nolint:gosec // jitter, not a secret
+	case h.c.jitter:
+		return now.Add(time.Duration(float64(h.c.wait) * (1 - domain.RemotePokeJitter*rand.Float64()))) //nolint:gosec // jitter, not a secret
+	default:
+		return now.Add(h.c.wait)
+	}
 }
 
 // handleKey is the state store key of a remote task's handle (ADR 0130
