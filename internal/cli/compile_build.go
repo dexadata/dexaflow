@@ -757,7 +757,7 @@ func expandPattern(pat string) []string {
 	return forms
 }
 
-// stripDexaflowBlock removes the block this tool appends — the header line and
+// stripDexaflowBlock removes the block this tool appends: the header line and
 // everything after it — and reports whether one was there. Our block is always
 // written last, so everything from the header on is ours.
 func stripDexaflowBlock(content []byte) (rest []byte, found bool) {

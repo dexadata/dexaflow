@@ -26,7 +26,7 @@ type DexaflowConfig struct {
 	Connectors             []string `json:"connectors,omitempty" yaml:"connectors,omitempty"`
 	// Connections and Variables are the per-DAG declared secret sets (ADR 0045,
 	// ADR 0055). Carried verbatim to the parser, which emits them into dag.json.
-	// Distinct from Connectors (pip provider packages, ADR 0038) — a different key
+	// Distinct from Connectors (pip provider packages, ADR 0038): a different key
 	// one letter away. Empty declares nothing.
 	Connections    []string `json:"connections,omitempty" yaml:"connections,omitempty"`
 	Variables      []string `json:"variables,omitempty" yaml:"variables,omitempty"`

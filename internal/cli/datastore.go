@@ -16,7 +16,7 @@ import (
 // (a foreign Postgres, another install) Lite picks the next free one.
 const defaultDevDBPort = 5432
 
-// dexaflowHome returns the per-user Dexaflow home (~/.dexaflow) — the install
+// dexaflowHome returns the per-user Dexaflow home (~/.dexaflow): the install
 // identity that scopes the datastore to this user.
 func dexaflowHome() (string, error) {
 	h, err := os.UserHomeDir()

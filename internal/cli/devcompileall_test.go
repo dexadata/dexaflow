@@ -197,7 +197,7 @@ func TestDevCompileAndRegisterAll_EmptyWorkspacePrintsHintAndReturnsNil(t *testi
 	}
 }
 
-// defaultedCfg builds a fully-defaulted DexaflowConfig with the given dag_id —
+// defaultedCfg builds a fully-defaulted DexaflowConfig with the given dag_id:
 // the shape every Project.Config is in after ResolveWorkspace runs.
 func defaultedCfg(dagID string) *domain.DexaflowConfig {
 	cfg := &domain.DexaflowConfig{DagID: dagID}

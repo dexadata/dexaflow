@@ -54,7 +54,7 @@ func runBackup(cmd *cobra.Command, output string) error {
 	}
 	dexaflowHome := stateDirIn(home)
 	if _, err := os.Stat(dexaflowHome); err != nil {
-		return fmt.Errorf("no Lite install found at %s — run `dexaflow setup` first", dexaflowHome)
+		return fmt.Errorf("no Lite install found at %s: run `dexaflow setup` first", dexaflowHome)
 	}
 	// Shared config lock for the whole backup (ADR 0065 section 3): an archive
 	// never pairs a datastore a key migration has committed with the config
