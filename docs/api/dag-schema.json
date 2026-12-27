@@ -406,8 +406,10 @@
             "job": { "type": "object", "description": "Parameters the connector defines, such as a job id." },
             "poll_interval_seconds": { "type": "integer", "minimum": 30, "maximum": 86400, "description": "The wait after the first poll. Default 60." },
             "max_poll_interval_seconds": { "type": "integer", "minimum": 30, "maximum": 86400, "description": "The cap of the wait as it doubles after each poll. Default ten times the interval, at most 86400; equal to the interval keeps the wait fixed." },
-            "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 315360000, "description": "How long the job may run from its first submit; the poke then cancels it and fails. Unset is no limit." },
-            "cancel_on_stop": { "type": "boolean", "description": "Whether a requested stop or a timeout during a poke cancels the job. Default true." }
+            "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 2592000, "description": "How long the job may run from its first submit; the poke then cancels it and fails. Default 86400 (one day); at most 30 days, the task state store retention." },
+            "cancel_on_stop": { "type": "boolean", "description": "Whether a requested stop, a timeout or a stop while the task waits cancels the job. Default true." },
+            "attach_seconds": { "type": "integer", "minimum": 0, "maximum": 3600, "description": "How long the first pod follows the job in process before it detaches. Default 120; 0 detaches right after the submit." },
+            "hold_pool_slot": { "type": "boolean", "description": "Whether the task keeps its pool slot while it waits with no pod. Default false." }
           }
         },
         "time_branch": {

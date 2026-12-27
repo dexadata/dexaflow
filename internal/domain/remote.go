@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // TaskTypeRemote is a task the engine runtime runs (ADR 0126 item 2, ADR
@@ -38,6 +39,33 @@ const (
 	// the task sets no cap, so many waiting tasks do not start a pod each
 	// interval (ADR 0130 item 1).
 	DefaultRemotePollBackoff = 10
+	// DefaultRemoteAttachSeconds is how long the first pod follows the job
+	// in process before it detaches (ADR 0130 item 2): most warehouse
+	// statements end within two minutes and then cost one pod, no
+	// reschedule.
+	DefaultRemoteAttachSeconds = 120
+	// MaxRemoteAttachSeconds bounds attach_seconds to an hour: past that a
+	// held pod costs more than the pokes it saves.
+	MaxRemoteAttachSeconds = 60 * 60
+	// DefaultRemoteTimeoutSeconds is the job's limit when the task sets
+	// none, one day (ADR 0130 item 5): an unset timeout never means
+	// forever.
+	DefaultRemoteTimeoutSeconds = 24 * 60 * 60
+	// MaxRemoteTimeoutSeconds is the longest timeout, thirty days: the task
+	// state store keeps the handle that long (ADR 0124), and a wait that
+	// outlives its handle could neither poll nor cancel the job.
+	MaxRemoteTimeoutSeconds = 30 * 24 * 60 * 60
+)
+
+// The poke schedule of ADR 0130 item 3.
+const (
+	// RemotePokeJitter is the largest share a poke's wait is shortened
+	// by, so tasks submitted together spread out instead of poking in a
+	// herd.
+	RemotePokeJitter = 0.2
+	// RemotePokeBucket is the boundary a poke time is moved down to, so the
+	// pokes of many tasks fall due in the same scheduler tick.
+	RemotePokeBucket = 5 * time.Second
 )
 
 // RemoteSpec is a remote task's dag.json `remote` property (ADR 0130 item
@@ -61,10 +89,18 @@ type RemoteSpec struct {
 	// the interval, at most a day. Equal to the interval keeps it fixed.
 	MaxPollIntervalSeconds *int `json:"max_poll_interval_seconds,omitempty"`
 	// TimeoutSeconds is how long the job may run from its first submit; nil
-	// is no limit.
+	// is DefaultRemoteTimeoutSeconds.
 	TimeoutSeconds *int `json:"timeout_seconds,omitempty"`
 	// CancelOnStop is whether a stop cancels the job; nil is true.
 	CancelOnStop *bool `json:"cancel_on_stop,omitempty"`
+	// AttachSeconds is how long the first pod follows the job in process
+	// before it detaches; nil is DefaultRemoteAttachSeconds and 0 detaches
+	// right after the submit.
+	AttachSeconds *int `json:"attach_seconds,omitempty"`
+	// HoldPoolSlot keeps the task's pool slot while it waits with no pod,
+	// so a pool bounds the jobs running in the external system and not only
+	// the pods (ADR 0130 item 6).
+	HoldPoolSlot bool `json:"hold_pool_slot,omitempty"`
 }
 
 // RemoteHTTP is the request of an http action. Endpoint is a path under
@@ -114,6 +150,52 @@ func (r RemoteSpec) PollWaitSeconds(n int) int {
 	return min(wait, maxInterval)
 }
 
+// EffectiveAttachSeconds is attach_seconds with its default filled in.
+func (r RemoteSpec) EffectiveAttachSeconds() int {
+	if r.AttachSeconds == nil {
+		return DefaultRemoteAttachSeconds
+	}
+	return *r.AttachSeconds
+}
+
+// EffectiveTimeoutSeconds is timeout_seconds with its default filled in.
+func (r RemoteSpec) EffectiveTimeoutSeconds() int {
+	if r.TimeoutSeconds == nil {
+		return DefaultRemoteTimeoutSeconds
+	}
+	return *r.TimeoutSeconds
+}
+
+// AttachedPollWait is the wait between two polls while the first pod is
+// attached, elapsed after the submit: 5 s for the first 30 s, when short
+// statements end, then 10 s (ADR 0130 item 2). A poll in process costs one
+// request to the external system and no write to the control plane.
+func AttachedPollWait(elapsed time.Duration) time.Duration {
+	if elapsed < 30*time.Second {
+		return 5 * time.Second
+	}
+	return 10 * time.Second
+}
+
+// NextPokeAt is when the poke after the n-th poll falls due, for a uniform
+// draw u in [0, 1): the wait of PollWaitSeconds(n) shortened by up to
+// RemotePokeJitter, then moved down to a RemotePokeBucket boundary. Both
+// steps only shorten the wait, so the wait stays the maximum staleness of
+// the job's status (ADR 0130 item 8). u outside [0, 1) is clamped. Pure,
+// so the caller owns the random source and the clock.
+func (r RemoteSpec) NextPokeAt(now time.Time, n int, u float64) time.Time {
+	u = min(max(u, 0), 1)
+	wait := time.Duration(float64(r.PollWaitSeconds(n)) * float64(time.Second) * (1 - RemotePokeJitter*u))
+	return now.Add(wait).Truncate(RemotePokeBucket)
+}
+
+// meanPokeWaitSeconds is the mean wait of NextPokeAt once the wait reaches
+// maxInterval: the mean jitter shortens it by half of RemotePokeJitter and
+// the bucket by half a bucket.
+func meanPokeWaitSeconds(maxInterval int) float64 {
+	return float64(maxInterval)*(1-RemotePokeJitter/2) - RemotePokeBucket.Seconds()/2
+}
+
 // RemotePokeWarnRate is the sustained poke rate, in pod creates a second,
 // above which register warns about a DAG's remote tasks (ADR 0130 item 8).
 // Every poke not taken by a warm worker is a pod create and a delete, and
@@ -127,8 +209,8 @@ const RemotePokeWarnRate = 5.0
 const remoteRunsAssumed = 16
 
 // RemotePokeRate is the pod creates a second that the DAG's remote tasks
-// ask for once their waits reach the cap: one poke per task per
-// max_poll_interval, times the runs that may be active at once
+// ask for once their waits reach the cap: one poke per task per mean
+// jittered wait (meanPokeWaitSeconds), times the runs that may be active at once
 // (max_active_runs, 16 when unset). It is the steady state of a long job;
 // the first polls of a fresh run come faster, while the wait doubles up to
 // the cap.
@@ -139,8 +221,8 @@ func (d *DAGSpec) RemotePokeRate() float64 {
 			continue
 		}
 		_, maxInterval := t.Remote.PollIntervals()
-		if maxInterval > 0 {
-			perRun += 1 / float64(maxInterval)
+		if mean := meanPokeWaitSeconds(maxInterval); mean > 0 {
+			perRun += 1 / mean
 		}
 	}
 	runs := d.MaxActiveRuns
@@ -282,8 +364,11 @@ func (r *RemoteSpec) validatePoll() error {
 			return fmt.Errorf("max_poll_interval_seconds must be between poll_interval_seconds (%d) and %d", interval, MaxRemotePollIntervalSeconds)
 		}
 	}
-	if v := r.TimeoutSeconds; v != nil && (*v < 1 || *v > MaxTimeWaitSeconds) {
-		return fmt.Errorf("timeout_seconds must be between 1 and ten years (%d)", MaxTimeWaitSeconds)
+	if v := r.TimeoutSeconds; v != nil && (*v < 1 || *v > MaxRemoteTimeoutSeconds) {
+		return fmt.Errorf("timeout_seconds must be between 1 and %d, the task state store's retention", MaxRemoteTimeoutSeconds)
+	}
+	if v := r.AttachSeconds; v != nil && (*v < 0 || *v > MaxRemoteAttachSeconds) {
+		return fmt.Errorf("attach_seconds must be between 0 and %d", MaxRemoteAttachSeconds)
 	}
 	return nil
 }
