@@ -5,7 +5,7 @@ weight: 1300
 description: "ADR 0130: the remote task kind of the engine runtime. A remote task submits a warehouse query, an HTTP request or an external job under a token written ahead to the task state store, follows it in process for a short attach window, then detaches and exits with a reschedule; each later poke is one short pod that reads the handle, asks for the status once and either reschedules, succeeds or fails. Pokes are jittered, bucketed and held to a per tenant and cluster wide budget; a stop while the task waits records a cancellation that a short cancel pod carries out; a clear also sweeps the earlier job by its tag."
 ---
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-27)
 **Date:** 2026-12-26
 **Relates:** ADR 0002 (pod per task), ADR 0016 (deferrable tasks), ADR 0048 (no user code in the control plane), ADR 0051 (attempt epoch fence), ADR 0053 (admission and placement), ADR 0066 (pools), ADR 0089 (warm pools), ADR 0103 (scheduler waits with no pod), ADR 0115 (incremental tick), ADR 0123 (SIGTERM and a grace), ADR 0124 (task state store), ADR 0126 (Dexa Engine), ADR 0129 (connector contract), #2945, #2963
 
@@ -193,7 +193,11 @@ a burst of waiting tasks slows down instead of crowding out other tasks.
    no task fails for it, and other tasks keep their share of the dispatch
    client. Attached work (item 4) and the first submit are not pokes and
    do not take tokens. The buckets live in the leader's memory: a failover
-   starts them full, which is at most one second of burst. The scheduler
+   starts them full, which is at most one second of burst. With
+   `scheduler.lease_fencing` off, two schedulers that both believe they
+   lead can briefly double the budget until one steps down; that is
+   accepted, since the budget protects the dispatch client and does not
+   decide correctness. The scheduler
    exports the pokes taken and deferred and the oldest due poke's age, per
    tenant and in total.
 
@@ -259,6 +263,22 @@ a burst of waiting tasks slows down instead of crowding out other tasks.
     message, shown on the task instance, and a metric counts it. A job
     already finished makes the cancel a no op. The cancel pod takes a
     token of item 6's budget like a poke.
+
+    A cancel always targets one job: the job id of the copied handle or,
+    for a handle copied in phase `submitting` (no job id yet), the job
+    found by its token, through the connector's idempotent resubmit lookup
+    or the `dexaflow_token` tag of item 9. Finding none ends the row as
+    done. Since the row names one job id or token, it can never cancel the
+    job that a new attempt submitted after a clear.
+
+    The cancel pod needs only the engine image and the connection: not the
+    DAG version, the task spec or the run, so a deleted run or a
+    deregistered DAG can still be cancelled. When the connection itself
+    was deleted, the row ends as abandoned at once with that reason. The
+    row stores the handle and the connection id, never connection fields
+    or secrets; the pod gets the connection's typed fields at launch, as a
+    task does (item 12). Done and abandoned rows are kept 30 days, the
+    task state store's retention, then deleted.
 
     This is a scheduler and dispatcher change, which ADR 0126 item 11
     forbids before 1.0. This ADR supersedes item 11 for remote tasks only:
