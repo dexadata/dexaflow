@@ -15,8 +15,10 @@ import (
 // may lower it.
 const DefaultMaxMapLength = 1024
 
-// MaxMapLengthCeiling is the highest value scheduler.max_map_length accepts.
-const MaxMapLengthCeiling = 10000
+// MaxMapLengthCeiling is the highest value scheduler.max_map_length accepts
+// (ADR 0131 item 6), until the tick benchmark at the per run cap has
+// measured more.
+const MaxMapLengthCeiling = 4096
 
 // ErrTaskMappingNotRunnable refuses a mapped task at validation while the
 // scheduler does not run mapped tasks yet (Spec 0001 step 1): a DAG version
