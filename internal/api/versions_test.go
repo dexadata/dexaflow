@@ -372,7 +372,7 @@ func TestRegisterVersionGatesStreamTasksOnTheExperimentalSwitch(t *testing.T) {
 
 // A DAG whose remote tasks could start more poke pods a second than
 // domain.RemotePokeWarnRate registers with a warning naming the setting to
-// change (ADR 0130 item 8); one under the rate registers without it.
+// change (ADR 0130 item 13); one under the rate registers without it.
 func TestRegisterVersionWarnsOnAHighRemotePokeRate(t *testing.T) {
 	spec := func(tasks int) string {
 		d := domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1", MaxActiveRuns: 1}
@@ -399,7 +399,7 @@ func TestRegisterVersionWarnsOnAHighRemotePokeRate(t *testing.T) {
 		Execution: ExecutionDeps{EngineTasks: true},
 		Stores:    StoreDeps{Versions: &fakeVersionRepo{created: true}},
 	})
-	for tasks, warn := range map[int]bool{300: false, 301: true} {
+	for tasks, warn := range map[int]bool{267: false, 268: true} {
 		rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", spec(tasks))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("%d tasks: register = %d %s, want 201", tasks, rec.Code, rec.Body.String())

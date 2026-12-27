@@ -221,7 +221,7 @@ func TestRemoteSchemaIsClosed(t *testing.T) {
 }
 
 // A remote task is an engine task: refused while experimental.engine is off
-// (ADR 0130 item 10).
+// (ADR 0130 item 15).
 func TestRemoteIsAnEngineTask(t *testing.T) {
 	spec := remoteDAG(sqlRemote())
 	if !spec.HasEngineTasks() {
@@ -363,7 +363,7 @@ func TestRemoteLongestCap(t *testing.T) {
 
 // The poke rate counts one poke per task per capped wait across the runs
 // that may be active at once, and register warns past RemotePokeWarnRate
-// (ADR 0130 item 8).
+// (ADR 0130 item 13).
 func TestRemotePokeRate(t *testing.T) {
 	withTasks := func(n, maxActiveRuns int, r func() *RemoteSpec) *DAGSpec {
 		d := remoteDAG(r())
@@ -393,14 +393,14 @@ func TestRemotePokeRate(t *testing.T) {
 		"remote task without its spec": {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypeRemote}}}, 0, false},
 		"zero cap, not validated": {&DAGSpec{Tasks: []TaskSpec{{TaskID: "a", Type: TaskTypeRemote,
 			Remote: &RemoteSpec{ConnID: "w", SQL: "s", MaxPollIntervalSeconds: intPtr(0)}}}}, 0, false},
-		// The jitter and the 5 s buckets of ADR 0130 item 3 make the mean
-		// wait 0.9 of the cap less half a bucket: 537.5 s at the default
-		// cap, 51.5 s at a fixed minute.
-		"defaults, 16 runs assumed":     {withTasks(100, 0, sqlRemote), 100 * 16 / 537.5, false},
-		"defaults, one run":             {withTasks(1000, 1, sqlRemote), 1000 / 537.5, false},
-		"fixed minute, one run":         {withTasks(257, 1, fixed(60)), 257 / 51.5, false},
-		"fixed minute, just past":       {withTasks(258, 1, fixed(60)), 258 / 51.5, true},
-		"defaults, many tasks and runs": {withTasks(200, 16, sqlRemote), 200 * 16 / 537.5, true},
+		// The jitter and the 1 s buckets of ADR 0130 item 5 make the mean
+		// wait 0.9 of the cap less half a bucket: 539.5 s at the default
+		// cap, 53.5 s at a fixed minute.
+		"defaults, 16 runs assumed":     {withTasks(100, 0, sqlRemote), 100 * 16 / 539.5, false},
+		"defaults, one run":             {withTasks(1000, 1, sqlRemote), 1000 / 539.5, false},
+		"fixed minute, one run":         {withTasks(267, 1, fixed(60)), 267 / 53.5, false},
+		"fixed minute, just past":       {withTasks(268, 1, fixed(60)), 268 / 53.5, true},
+		"defaults, many tasks and runs": {withTasks(200, 16, sqlRemote), 200 * 16 / 539.5, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -418,7 +418,7 @@ func TestRemotePokeRate(t *testing.T) {
 	}
 }
 
-// The defaults of ADR 0130 items 2 and 5: the first pod stays attached two
+// The defaults of ADR 0130 items 4 and 1: the first pod stays attached two
 // minutes, and a job may run a day.
 func TestRemoteAttachAndTimeoutDefaults(t *testing.T) {
 	var r RemoteSpec
@@ -438,7 +438,7 @@ func TestRemoteAttachAndTimeoutDefaults(t *testing.T) {
 }
 
 // While attached the pod polls every 5 s for the first 30 s, then every
-// 10 s (ADR 0130 item 2).
+// 10 s (ADR 0130 item 4).
 func TestRemoteAttachedPollWait(t *testing.T) {
 	for elapsed, want := range map[time.Duration]time.Duration{
 		0: 5 * time.Second, 29 * time.Second: 5 * time.Second, 30 * time.Second: 10 * time.Second,
@@ -451,8 +451,8 @@ func TestRemoteAttachedPollWait(t *testing.T) {
 }
 
 // The next poke is the backed off wait shortened by up to 20% and moved
-// down to a 5 s boundary, so it is never later than the wait (the wait is
-// the maximum staleness, ADR 0130 item 8) and pokes of many tasks fall in
+// down to a whole second, the scheduler's tick, so it is never later than the wait (the wait is
+// the maximum staleness, ADR 0130 item 5) and pokes of many tasks fall in
 // shared buckets (item 3).
 func TestRemoteNextPokeAt(t *testing.T) {
 	now := time.Date(2026, 12, 27, 10, 0, 2, 500_000_000, time.UTC)
@@ -462,12 +462,12 @@ func TestRemoteNextPokeAt(t *testing.T) {
 		u    float64
 		want time.Time
 	}{
-		{0, 0, time.Date(2026, 12, 27, 10, 1, 0, 0, time.UTC)},      // 10:01:02.5 down to 10:01:00
-		{0, 0.999, time.Date(2026, 12, 27, 10, 0, 50, 0, time.UTC)}, // 48.06 s: 10:00:50.56 down to 10:00:50
-		{0, 0.5, time.Date(2026, 12, 27, 10, 0, 55, 0, time.UTC)},   // 54 s: 10:00:56.5 down to 10:00:55
-		{4, 0, time.Date(2026, 12, 27, 10, 10, 0, 0, time.UTC)},     // the cap, 600 s
-		{4, 0.5, time.Date(2026, 12, 27, 10, 9, 0, 0, time.UTC)},    // 540 s
-		{1, 0.25, time.Date(2026, 12, 27, 10, 1, 55, 0, time.UTC)},  // 120 x 0.95 = 114 s: 10:01:56.5 down to 10:01:55
+		{0, 0, time.Date(2026, 12, 27, 10, 1, 2, 0, time.UTC)},      // 10:01:02.5 down to 10:01:02
+		{0, 0.999, time.Date(2026, 12, 27, 10, 0, 50, 0, time.UTC)}, // 48.01 s: 10:00:50.51 down to 10:00:50
+		{0, 0.5, time.Date(2026, 12, 27, 10, 0, 56, 0, time.UTC)},   // 54 s: 10:00:56.5 down to 10:00:56
+		{4, 0, time.Date(2026, 12, 27, 10, 10, 2, 0, time.UTC)},     // the cap, 600 s
+		{4, 0.5, time.Date(2026, 12, 27, 10, 9, 2, 0, time.UTC)},    // 540 s
+		{1, 0.25, time.Date(2026, 12, 27, 10, 1, 56, 0, time.UTC)},  // 120 x 0.95 = 114 s: 10:01:56.5 down to 10:01:56
 	}
 	for _, tc := range cases {
 		got := r.NextPokeAt(now, tc.n, tc.u)
@@ -487,7 +487,7 @@ func TestRemoteNextPokeAt(t *testing.T) {
 	if got := r.NextPokeAt(now, 0, 7); !got.Equal(time.Date(2026, 12, 27, 10, 0, 50, 0, time.UTC)) {
 		t.Errorf("NextPokeAt(u=7) = %s, want the 80%% floor bucket", got)
 	}
-	if got := r.NextPokeAt(now, 0, -3); !got.Equal(time.Date(2026, 12, 27, 10, 1, 0, 0, time.UTC)) {
+	if got := r.NextPokeAt(now, 0, -3); !got.Equal(time.Date(2026, 12, 27, 10, 1, 2, 0, time.UTC)) {
 		t.Errorf("NextPokeAt(u=-3) = %s, want the full wait", got)
 	}
 }
