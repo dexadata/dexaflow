@@ -1,4 +1,0 @@
-kind: Added
-body: |-
-  Metrics and alerts for the Postgres datastore: `dexaflow_xcom_sweep_failures_total`, `dexaflow_xcom_swept_rows_total` and `dexaflow_xcom_table_bytes` for the XCom sweep and the size of the XCom tables, `dexaflow_log_tail_listen_reconnects_total` and `dexaflow_log_tail_notify_queue_usage` for the live tail, with the `DexaflowXComSweepFailing` and `DexaflowLogTailNotifyQueueFilling` alerts and their runbooks. An XCom sweep that fails on one partition now goes on with the others.
-time: 2026-12-26T22:20:00.000000+00:00
