@@ -16,6 +16,16 @@
 // The tasks are seeded in steady state: every one already parked with its
 // handle in the store and its next poke spread evenly over one wait, so the
 // window measures the stationary poke rate N / wait, not a start up burst.
+// --herd instead makes every task due at the same instant, as when a run
+// submits all its remote tasks at once, and reports how long the first pokes
+// take to drain and how the jitter spreads the second ones.
+//
+// Each poke reschedules with domain.RemoteSpec.NextPokeAt (ADR 0130 item 5:
+// up to 20% shorter, moved down to a whole second) unless --jitter=false.
+// --lean drops the poke's heartbeat and its handle write, which a poke that
+// read an unchanged status does not need (item 7). --incremental reads
+// active runs through the plan_changes feed (scheduler.incremental_tick,
+// ADR 0115).
 //
 //	DATABASE_URL=... go run ./test/load/remote_waits --n 1000 --tasks-per-run 100 --wait 60s --window 90s
 package main
@@ -27,6 +37,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"os"
 	"sort"
 	"strconv"
@@ -43,6 +54,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/observability"
+	"github.com/dexadata/dexaflow/internal/planfeed"
 	"github.com/dexadata/dexaflow/internal/scheduler"
 	"github.com/dexadata/dexaflow/internal/storage"
 )
@@ -65,6 +77,11 @@ type config struct {
 	buffer      int
 	workers     int
 	parkedOnly  bool
+	herd        bool
+	jitter      bool
+	bucket      bool
+	lean        bool
+	incremental bool
 	label       string
 }
 
@@ -81,6 +98,11 @@ func parseFlags() (config, string, error) {
 	flag.IntVar(&c.buffer, "buffer", 512, "buffered dispatch slots (cluster profile: 512)")
 	flag.IntVar(&c.workers, "workers", 16, "buffered dispatch workers (cluster profile: 16)")
 	flag.BoolVar(&c.parkedOnly, "parked-only", false, "park every task far in the future: the cost of N waiting tasks with no poke at all (the poller's floor)")
+	flag.BoolVar(&c.herd, "herd", false, "make every task due at once instead of spread over one wait")
+	flag.BoolVar(&c.jitter, "jitter", true, "reschedule with NextPokeAt (20% jitter, whole second buckets); false waits exactly --wait")
+	flag.BoolVar(&c.bucket, "bucket", true, "with --jitter, move each poke down to a RemotePokeBucket boundary; false keeps the jittered time as is")
+	flag.BoolVar(&c.lean, "lean", false, "skip the poke's heartbeat and its handle write (an unchanged status)")
+	flag.BoolVar(&c.incremental, "incremental", false, "read active runs through the plan_changes feed (scheduler.incremental_tick on)")
 	flag.StringVar(&c.label, "label", "", "label printed in the result line")
 	flag.Parse()
 	if *dbURL == "" {
@@ -88,6 +110,12 @@ func parseFlags() (config, string, error) {
 	}
 	if c.tasksPerRun <= 0 || c.n%c.tasksPerRun != 0 {
 		return c, "", errors.New("--n must be a positive multiple of --tasks-per-run")
+	}
+	if c.herd && c.parkedOnly {
+		return c, "", errors.New("--herd and --parked-only exclude each other")
+	}
+	if c.wait%time.Second != 0 {
+		return c, "", errors.New("--wait must be whole seconds, as poll_interval_seconds is")
 	}
 	return c, *dbURL, nil
 }
@@ -157,8 +185,16 @@ func wire(ctx context.Context, pg *storage.Postgres, c config, logger *slog.Logg
 	sched.SetLeading(true)
 	metrics := observability.NewMetrics(prometheus.NewRegistry())
 	sched.SetRecorder(metrics)
+	if c.incremental {
+		feed := planfeed.New(storage.NewPlanFeedStore(pg), metrics)
+		feed.SetLogger(logger)
+		feed.OnFailover(sched.DatabaseFailover)
+		sched.SetIncrementalTick(scheduler.IncrementalOn, planfeed.NewSource(feed, schedStore))
+	}
 
-	h := &harness{exec: execStore, c: c, due: map[string]time.Time{}, sem: make(chan struct{}, c.pods)}
+	secs := int(c.wait / time.Second)
+	h := &harness{exec: execStore, c: c, due: map[string]time.Time{}, sem: make(chan struct{}, c.pods),
+		spec: domain.RemoteSpec{PollIntervalSeconds: &secs, MaxPollIntervalSeconds: &secs}, first: map[string]bool{}}
 	if err := h.loadDue(ctx, pg); err != nil {
 		return nil, nil, nil, err
 	}
@@ -181,6 +217,7 @@ func wire(ctx context.Context, pg *storage.Postgres, c config, logger *slog.Logg
 
 // window is what one measurement window saw.
 type window struct {
+	start          time.Time
 	elapsed        time.Duration
 	steps          []time.Duration
 	db             counters
@@ -202,7 +239,7 @@ func measure(ctx context.Context, pg *storage.Postgres, sched *scheduler.Schedul
 	}
 	pgBefore, selfBefore := postgresCPU(), selfCPU()
 	start := time.Now()
-	var w window
+	w := window{start: start}
 	ticker := time.NewTicker(c.tick)
 	defer ticker.Stop()
 	deadline := start.Add(c.window)
@@ -239,6 +276,13 @@ func (w window) result(c config, h *harness, sz sizes) result {
 		Runs:            c.n / c.tasksPerRun,
 		WaitSeconds:     c.wait.Seconds(),
 		ParkedOnly:      c.parkedOnly,
+		Herd:            c.herd,
+		Jitter:          c.jitter,
+		Bucket:          c.jitter && c.bucket,
+		Lean:            c.lean,
+		Incremental:     c.incremental,
+		HerdDrainS:      h.drainedAt(),
+		PeakPokesPer5s:  h.peakBucket(),
 		WindowSeconds:   secs,
 		ExpectedPokesS:  expectedRate(c),
 		PokesS:          float64(pokes) / secs,
@@ -277,6 +321,13 @@ type result struct {
 	Runs            int     `json:"runs"`
 	WaitSeconds     float64 `json:"wait_s"`
 	ParkedOnly      bool    `json:"parked_only"`
+	Herd            bool    `json:"herd"`
+	Jitter          bool    `json:"jitter"`
+	Bucket          bool    `json:"bucket"`
+	Lean            bool    `json:"lean"`
+	Incremental     bool    `json:"incremental"`
+	HerdDrainS      float64 `json:"herd_first_pokes_done_s"`
+	PeakPokesPer5s  int     `json:"peak_pokes_due_per_5s"`
 	WindowSeconds   float64 `json:"window_s"`
 	ExpectedPokesS  float64 `json:"expected_pokes_per_s"`
 	PokesS          float64 `json:"pokes_per_s"`
@@ -310,7 +361,15 @@ func expectedRate(c config) float64 {
 	if c.parkedOnly {
 		return 0
 	}
-	return float64(c.n) / c.wait.Seconds()
+	wait := c.wait.Seconds()
+	if c.jitter {
+		// The mean of NextPokeAt's wait: 10% shorter, less half a bucket.
+		wait *= 1 - domain.RemotePokeJitter/2
+		if c.bucket {
+			wait -= domain.RemotePokeBucket.Seconds() / 2
+		}
+	}
+	return float64(c.n) / wait
 }
 
 // harness is the fake executor and the fake pods.
@@ -321,9 +380,38 @@ type harness struct {
 	pokes  atomic.Int64
 	errors atomic.Int64
 
-	mu   sync.Mutex
-	due  map[string]time.Time // task instance id -> when its poke was due
-	lags []time.Duration
+	spec domain.RemoteSpec // a fixed wait of --wait, for NextPokeAt
+
+	mu       sync.Mutex
+	due      map[string]time.Time // task instance id -> when its poke was due
+	lags     []time.Duration
+	first    map[string]bool // task instances whose first poke in the window ended
+	drained  time.Time       // when the last of them ended
+	earliest time.Time       // the earliest seeded due time
+	buckets  map[int64]int   // rescheduled pokes per 5 s bucket of their due time
+}
+
+// drainedAt is how long after the earliest seeded due time every task had
+// made one poke (the herd's drain time), 0 when some never did.
+func (h *harness) drainedAt() float64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.first) < h.c.n || h.drained.IsZero() {
+		return 0
+	}
+	return h.drained.Sub(h.earliest).Seconds()
+}
+
+// peakBucket is the most pokes the window's reschedules made due in one
+// 5 s bucket: the herd's second wave.
+func (h *harness) peakBucket() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	peak := 0
+	for _, n := range h.buckets {
+		peak = max(peak, n)
+	}
+	return peak
 }
 
 // Execute takes the place of the pod executor: the attempt starts at once in
@@ -369,8 +457,10 @@ func (h *harness) pokeCalls(ctx context.Context, id auth.AgentIdentity) error {
 	if err := h.exec.ReportState(ctx, id, domain.TaskStateRunning, 0, ""); err != nil {
 		return fmt.Errorf("running: %w", err)
 	}
-	if err := h.exec.RecordHeartbeat(ctx, id); err != nil {
-		return fmt.Errorf("heartbeat: %w", err)
+	if !h.c.lean {
+		if err := h.exec.RecordHeartbeat(ctx, id); err != nil {
+			return fmt.Errorf("heartbeat: %w", err)
+		}
 	}
 	raw, found, err := h.exec.GetTaskState(ctx, id, handleKey)
 	if err != nil {
@@ -390,16 +480,30 @@ func (h *harness) pokeCalls(ctx context.Context, id auth.AgentIdentity) error {
 	hdl["polls"] = polls + 1
 	hdl["last_status"] = "RUNNING"
 	time.Sleep(h.c.poke)
-	val, err := json.Marshal(hdl)
-	if err != nil {
-		return fmt.Errorf("encoding the handle: %w", err)
+	if !h.c.lean {
+		val, err := json.Marshal(hdl)
+		if err != nil {
+			return fmt.Errorf("encoding the handle: %w", err)
+		}
+		if werr := h.exec.SetTaskState(ctx, id, handleKey, val, nil); werr != nil {
+			return fmt.Errorf("state write: %w", werr)
+		}
 	}
-	if werr := h.exec.SetTaskState(ctx, id, handleKey, val, nil); werr != nil {
-		return fmt.Errorf("state write: %w", werr)
+	now := time.Now()
+	next := now.Add(h.c.wait)
+	switch {
+	case h.c.jitter && h.c.bucket:
+		next = h.spec.NextPokeAt(now, 0, rand.Float64()) //nolint:gosec // jitter, not a secret
+	case h.c.jitter:
+		next = now.Add(time.Duration(float64(h.c.wait) * (1 - domain.RemotePokeJitter*rand.Float64()))) //nolint:gosec // jitter, not a secret
 	}
-	next := time.Now().Add(h.c.wait)
 	h.mu.Lock()
 	h.due[id.TaskInstanceID] = next
+	if !h.first[id.TaskInstanceID] {
+		h.first[id.TaskInstanceID] = true
+		h.drained = now
+	}
+	h.buckets[next.Truncate(5*time.Second).Unix()]++
 	h.mu.Unlock()
 	if rerr := h.exec.Reschedule(ctx, id, next); rerr != nil {
 		return fmt.Errorf("reschedule: %w", rerr)
@@ -424,6 +528,9 @@ func (h *harness) loadDue(ctx context.Context, pg *storage.Postgres) error {
 			return err
 		}
 		h.due[id] = at
+		if h.earliest.IsZero() || at.Before(h.earliest) {
+			h.earliest = at
+		}
 	}
 	return rows.Err()
 }
@@ -443,6 +550,9 @@ func (h *harness) drain(timeout time.Duration) {
 func (h *harness) reset() {
 	h.mu.Lock()
 	h.lags = nil
+	h.first = map[string]bool{}
+	h.drained = time.Time{}
+	h.buckets = map[int64]int{}
 	h.mu.Unlock()
 	h.pokes.Store(0)
 	h.errors.Store(0)
@@ -499,8 +609,12 @@ func seed(ctx context.Context, pg *storage.Postgres, prefix string, c config) er
 	}
 	spread := c.wait.Seconds()
 	offset := 0.0
-	if c.parkedOnly {
+	switch {
+	case c.parkedOnly:
 		offset = 86400
+	case c.herd:
+		// Every task due at one instant, after the vacuum and the warm-up.
+		spread, offset = 0, 20
 	}
 	// Steady state: the task instance looks as it does after its first poke,
 	// with the pod fields a real attempt fills, and its handle stored.

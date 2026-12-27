@@ -24,7 +24,7 @@ cluster and no executor, so they run on a laptop with just Postgres up.
 | 10 | Noisy tenant: one tenant's 5,000 task fan-out must not move another tenant's schedule delay | [`noisy_tenant/`](noisy_tenant/) | ✅ implemented |
 
 | 11 | Service level objectives over a soak or a failure injection run, from `/metrics` scrapes | [`slo_check/`](slo_check/) | ✅ implemented |
-| 12 | Waiting remote tasks: what N tasks parked in up_for_reschedule and woken for short pokes cost the scheduler and Postgres (ADR 0130 item 8) | [`remote_waits/`](remote_waits/) | ✅ implemented |
+| 12 | Waiting remote tasks: what N tasks parked in up_for_reschedule and woken for short pokes cost the scheduler and Postgres (ADR 0130 item 13) | [`remote_waits/`](remote_waits/) | ✅ implemented |
 
 Experiments 1, 4, 6, 7, 8, 9, 10, 11 and 12 are built. The others are documented extension points.
 Experiments 4 and 7 drive a running control plane instead of the packages:
@@ -447,3 +447,18 @@ tick's p50 and p95, the poke delay from due to dispatch, control plane and
 Postgres CPU, transactions, rows written and WAL per second and per poke,
 and the table sizes. Use a database of its own: every active run in it is
 read each tick.
+
+Each poke reschedules with `domain.RemoteSpec.NextPokeAt`, as the engine
+will (ADR 0130 item 5: up to 20% shorter, moved down to a whole second);
+`--jitter=false` waits exactly `--wait`, and `--bucket=false` keeps the jittered time unrounded. `--herd` makes every task due at
+one instant, as when runs submit all their remote tasks together, and adds
+the time until every task made one poke and the most second pokes due in
+one 5 s bucket. `--lean` drops the heartbeat and the handle write of a
+poke that read an unchanged status (item 7). `--incremental` reads active
+runs through the `plan_changes` feed, as `scheduler.incremental_tick: on`
+does (ADR 0115).
+
+```sh
+DATABASE_URL=... go run ./test/load/remote_waits --n 1000 --tasks-per-run 100 --wait 60s --window 150s --herd
+DATABASE_URL=... go run ./test/load/remote_waits --n 10000 --tasks-per-run 100 --wait 600s --window 120s --incremental --lean
+```
