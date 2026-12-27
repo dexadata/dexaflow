@@ -79,6 +79,8 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_http_requests_total` | counter | `method`, `path`, `status` | HTTP requests. |
 | `dexaflow_kubernetes_api_calls_total` | counter | `operation`, `result` | Kubernetes API calls. |
 | `dexaflow_lineage_events_total` | counter | `result` | OpenLineage events by result (sent, failed, dropped) when lineage.enabled is on (ADR 0059). dropped means the send queue was full: the endpoint is down or slower than the event rate. |
+| `dexaflow_log_tail_listen_reconnects_total` | counter | _(none)_ | Times the listening connection of the Postgres live tail failed and was opened again. Followers on this process miss the lines sent while it was down. |
+| `dexaflow_log_tail_notify_queue_usage` | gauge | _(none)_ | pg_notification_queue_usage(): the share (0 to 1) of the Postgres NOTIFY queue in use, as seen by the live tail. At 1 every live tail publish fails. |
 | `dexaflow_log_tail_replay_bytes` | gauge | _(none)_ | Bytes of task-log lines the on_demand live-tail gates hold for a follower who may subscribe, across all log streams. Bounded by logs.tail.replay_budget_bytes when set. |
 | `dexaflow_log_tail_replay_evictions_total` | counter | _(none)_ | Live-tail replay rings dropped to keep the total under logs.tail.replay_budget_bytes, the longest silent stream first. A follower of a dropped stream reads the dropped lines from the stored log. |
 | `dexaflow_pod_pending_duration_seconds` | histogram | _(none)_ | Pod pending duration. |
@@ -130,4 +132,7 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_xcom_push_total` | counter | `dag_id` | XCom pushes. |
 | `dexaflow_xcom_rejected_total` | counter | `reason` | Rejected XCom writes by reason. |
 | `dexaflow_xcom_size_bytes` | histogram | `dag_id` | XCom payload size in bytes. |
+| `dexaflow_xcom_sweep_failures_total` | counter | _(none)_ | Cycles of the Postgres XCom sweep (every 10 minutes on each server process) that failed for at least one table. Values past their TTL stay in the database until a cycle succeeds. |
+| `dexaflow_xcom_swept_rows_total` | counter | _(none)_ | Expired XCom values the Postgres XCom sweep removed. |
+| `dexaflow_xcom_table_bytes` | gauge | `table` | Bytes on disk of the Postgres XCom tables, indexes and TOAST included: xcom_values (all partitions) and xcom_store (values of earlier releases). Sampled after each XCom sweep. |
 <!-- END GENERATED metricsref -->

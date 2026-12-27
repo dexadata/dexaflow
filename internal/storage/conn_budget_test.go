@@ -47,7 +47,7 @@ func TestExplainConnBudgetNamesTheSetting(t *testing.T) {
 		"database.max_open_conns",
 		"database.maxOpenConns",
 		"max_open_conns=20",
-		"+ 3",
+		"+ 4",
 		"replica",
 		"max_connections",
 		"postgres unreachable after 30s",

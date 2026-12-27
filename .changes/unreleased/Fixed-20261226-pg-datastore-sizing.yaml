@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  The connection count named when Postgres refuses a connection for lack of slots, and the one the chart's install notes print on the Postgres datastore, now include the live tail's listening connection. Datastore profiles gains a sizing section for the Postgres profile: XCom on the main pool, API request limits shared per replica, and sign-in counters written on the primary.
+time: 2026-12-26T22:40:00.000000+00:00

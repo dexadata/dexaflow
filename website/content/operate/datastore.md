@@ -5,9 +5,8 @@ weight: 32
 description: "The two datastore profiles of a Cluster install, Postgres alone or Postgres with Redis: what each keeps where, how to choose, how to size XCom in Postgres, and how to move an install off Redis."
 ---
 
-A Cluster install keeps four kinds of short-lived data next to its metadata:
-XCom values, the live log tail, the sign-in rate limits and the dashboard
-cache. The `datastore` setting (Helm `datastore`) picks where they live
+A Cluster install keeps short-lived data next to its metadata: XCom values,
+the live log tail, the sign-in and API rate limits and the dashboard cache. The `datastore` setting (Helm `datastore`) picks where they live
 ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/)):
 
 | | `postgres` | `redis` |
@@ -15,7 +14,8 @@ cache. The `datastore` setting (Helm `datastore`) picks where they live
 | **XCom values** | Postgres, written in the same transaction as their index row | Redis, one key per value; the index row in Postgres |
 | **Live log tail** | Postgres `LISTEN/NOTIFY`, one listening connection per replica | Redis streams, one per followed attempt |
 | **Sign-in rate limits** | an `UNLOGGED` Postgres table shared by every replica | Redis counters |
-| **Dashboard cache** | each replica's memory | Redis, shared by every replica |
+| **API request limits** (`server.rate_limit`, off by default) | each replica enforces `1/server.rate_limit.replicas` of each budget | one budget shared by every replica |
+| **Dashboard and grid cache** | each replica's memory | Redis, shared by every replica |
 | **Services to run** | Postgres | Postgres and Redis ([Redis requirements](/operate/redis/)) |
 
 Unset, `datastore` means `redis` when `redis.*` is configured and `postgres`
@@ -73,6 +73,39 @@ The XCom table is partitioned by expiry day, so expired values are dropped a
 partition at a time instead of row by row, and deleting a run deletes its
 values. The WAL and backups carry the same bytes as the table: size the
 database disk and the backup retention for them.
+
+`dexaflow_xcom_table_bytes` reports the size of the XCom tables after each
+sweep, and `dexaflow_xcom_sweep_failures_total` counts the sweep cycles that
+failed; the chart's [DexaflowXComSweepFailing](/operate/runbooks/xcom-sweep-failing/)
+alert fires after three failed cycles in a row. The live tail reports its
+reconnects in `dexaflow_log_tail_listen_reconnects_total` and the Postgres
+NOTIFY queue in `dexaflow_log_tail_notify_queue_usage`
+([DexaflowLogTailNotifyQueueFilling](/operate/runbooks/log-tail-notify-queue/)).
+
+## Sizing the database for the Postgres profile
+
+What moves from Redis to Postgres also moves onto its connections and its
+primary:
+
+- **XCom goes through the main pool** (`database.max_open_conns`), next to
+  the API and the UI; the agent pool (`database.agent_max_conns`) does not
+  carry it. A push holds one connection for one short transaction, a read for
+  one query. When XCom is busy, size the main pool for the XCom calls at the
+  same time on top of the API's, and watch
+  [DexaflowDatabasePoolCanceledAcquires](/operate/runbooks/database-pool-canceled-acquires/).
+- **Each server process holds one more connection**, the listening connection
+  of the live tail. The connection estimate in the chart's install notes
+  counts it, and so does the error the server logs when Postgres has no free
+  slots.
+- **API request limits** are a share per replica: set
+  `server.rate_limit.replicas` (Helm: `extraEnv`
+  `DEXAFLOW_SERVER_RATE_LIMIT_REPLICAS`) to the API replica count, or to the
+  HPA's usual count. The chart does not set it for you.
+- **Each counted sign-in is a write** on the primary (an upsert on the
+  `UNLOGGED` `rate_limit_counters` table, so no WAL). A flood of failed
+  sign-ins lands on the database the scheduler uses, where it landed on
+  Redis before; keep the sign-in routes behind the ingress's own rate limit
+  if they are exposed to the internet.
 
 ## Moving an install off Redis
 
