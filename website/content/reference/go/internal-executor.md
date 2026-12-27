@@ -1953,7 +1953,7 @@ func (e *SubprocessExecutor) AttemptProcessAlive(_ context.Context, runID, taskI
 AttemptProcessAlive reports whether the agent spawned for the \(run, task, try\) attempt is alive, by the PID this executor recorded when it spawned it, or, when that agent is gone, whether any process of the task group the agent recorded is still running \(an agent killed outright leaves its task behind, \#916\). No record of either means nothing is known for the attempt: \(false, nil\). A record that cannot be read, or a PID whose liveness cannot be probed, is an error so the caller defers, and so is a record directory another user could have tampered with \(see checkPIDDir\). A recorded PID that the OS reuses for an unrelated process reads alive; that only defers a reap, it never authorizes one.
 
 <a name="SubprocessExecutor.Execute"></a>
-### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L381>)
+### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L415>)
 
 ```go
 func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposition, error)
@@ -1964,7 +1964,7 @@ Execute launches the agent subprocess and returns once it has started, like the 
 A subprocess dispatch failure is always Rejected: a Lite executor talks to no apiserver, so its errors are never cluster backpressure — this preserves today's "every Lite error is permanent" behavior across the typed seam \(ADR 0051 Phase 4\). Success is Dispatched \(the agent reports its terminal state over gRPC\).
 
 <a name="SubprocessExecutor.GCStagingDirs"></a>
-### func \(\*SubprocessExecutor\) [GCStagingDirs](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L315>)
+### func \(\*SubprocessExecutor\) [GCStagingDirs](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L349>)
 
 ```go
 func (e *SubprocessExecutor) GCStagingDirs(ctx context.Context, ttl time.Duration) error
