@@ -674,6 +674,9 @@ func (c *ServerConfig) validateNonNegative() error {
 	if c.Server.MaxPageLimit < 0 {
 		return fmt.Errorf("server.max_page_limit must not be negative (got %d); 0 leaves list pages uncapped", c.Server.MaxPageLimit)
 	}
+	if c.Scheduler.Pools.ConnectionSlots < 0 {
+		return fmt.Errorf("scheduler.pools.connection_slots must not be negative (got %d); 0 creates no connection pool", c.Scheduler.Pools.ConnectionSlots)
+	}
 	if c.Scheduler.PoolStarvationThreshold < 0 {
 		return fmt.Errorf("scheduler.pool_starvation_threshold must not be negative (got %s); 0 disables it", c.Scheduler.PoolStarvationThreshold)
 	}

@@ -112,6 +112,8 @@ amount of compute with `executor.unit.cpu` and `executor.unit.memory` (Helm
   `dexaflow_unit_misfit_total{stage}` instead; use it to find such DAGs before
   you switch to `refuse`.
 - No task may be larger than `executor.unit.max_size` (64 by default).
+- A task in a [connection pool](#the-read-limit-of-a-connection) is sized as
+  1 unit whatever its `pool_slots`, because there a slot is a connection.
 
 A pool then reads as compute: a pool of 16 slots at 250m and 512Mi holds at
 most 4 CPU and 8Gi of task pods. The unit is a cluster feature; the
@@ -171,6 +173,60 @@ Two tasks of size 4 running in a pool of 8 show 8 occupied slots and 0 open.
 behind it. Within one run,
 `GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances?pool=warehouse`
 lists that run's tasks in one pool.
+
+## The read limit of a connection
+
+A `stream` task of the experimental engine runtime reads a source the
+project usually does not own, a production database for example, so its
+reads are limited per connection
+([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). The
+plan and data tasks of a stream draw on the pool named `connection:<conn_id>`
+of their source connection, and a slot of that pool is one connection: a task
+takes as many slots as the connections it may open. A data task opens 2 unless
+its size says otherwise (a snapshot holder plus one reader; set it with
+`tasks.<task_id>.size` in `dexaflow.yaml`), the plan task opens 1, and the
+engine is told the task's size as its connection limit. Every stream that reads
+one connection, in any DAG of the tenant, shares that pool: a pool of 4 slots
+allows four connections to the source at once, so two data tasks of size 2 run
+together and a third waits, however many streams they belong to. The commit
+task writes only to the sink and takes no slot there.
+
+A slot of a connection pool counts connections, not compute. With
+`executor.unit` set, a task in such a pool runs in one unit whatever its size,
+may use a warm worker, and is outside `executor.unit.max_size`; when it
+declares `resources` they must fit in one unit
+([ADR 0066 amendment](/project/adrs/0066-weighted-pool-slots-and-resource-unit/#amendment-2026-12-27-a-slot-of-a-connection-pool-is-not-compute)).
+Its size still counts against the tenant's `max_task_pool_slots`, so a data
+task of the default size needs that limit to be at least 2.
+
+Keep connection ids free of `/`: the pool of such a connection is created and
+enforced, but the `/api/v2/pools/{name}` path cannot address it, so it cannot
+be read or resized through the API or the Pools screen.
+
+Any other task may name the pool too. A Python task that queries the same
+database with `pool="connection:pg_main"` then shares the source's limit with
+the streams, which keeps a hand written extract from piling onto them. Its
+`pool_slots` there are connections too: with `executor.unit` set it runs in one
+unit whatever its size, so a task that needs more compute stays in a compute
+pool.
+
+The server sets the pool when the version is registered; a stream task that
+names another pool is refused. A register that reads a connection with no such
+pool creates it with `scheduler.pools.connection_slots` slots (4 by default)
+and says so in its answer. It never changes a pool that exists, so set a
+source's limit by resizing its pool:
+
+```bash
+curl -X PATCH "$DEXAFLOW_URL/api/v2/pools/connection:pg_main" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"slots": 2, "description": "production replica"}'
+```
+
+A connection pool the tenant has not defined (it was deleted, or
+`connection_slots` is `0`, or the pools are read-only) is never unlimited: its
+tasks are admitted against the tenant's `default_pool`, as an undefined pool
+is under `server.pools_read_only`. With `server.pools_read_only` the register
+creates no pool; the platform defines the connection pools it wants.
 
 ## Pools a platform sizes
 

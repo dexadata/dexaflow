@@ -45,6 +45,10 @@ type fakeVersionRepo struct {
 	current    *domain.DAGSpec
 	stamped    []domain.DAGSpec
 	registered []domain.DAGSpec
+	// connSlots is the ConnectionPoolSlots of each register, and
+	// createdPools what the fake answers it created.
+	connSlots    []int
+	createdPools []string
 }
 
 func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg domain.DagRegistration) (domain.DagRegistered, error) {
@@ -56,6 +60,7 @@ func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg 
 	f.promoted = append(f.promoted, reg.PromotedFrom)
 	f.builds = append(f.builds, reg.BuildInfo)
 	f.requireDigest = append(f.requireDigest, reg.RequireDigest)
+	f.connSlots = append(f.connSlots, reg.ConnectionPoolSlots)
 	if f.err != nil {
 		return domain.DagRegistered{}, f.err
 	}
@@ -70,7 +75,7 @@ func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg 
 	if reg.IsPaused != nil {
 		paused = *reg.IsPaused
 	}
-	return domain.DagRegistered{Created: f.created, DagCreated: f.dagCreated, IsPaused: paused}, nil
+	return domain.DagRegistered{Created: f.created, DagCreated: f.dagCreated, IsPaused: paused, CreatedPools: f.createdPools}, nil
 }
 
 func (f *fakeVersionRepo) SetCurrentDagVersionAs(_ context.Context, tenant string, req domain.DagSetCurrent) (domain.CurrentVersionChange, error) {
@@ -367,6 +372,67 @@ func TestRegisterVersionGatesStreamTasksOnTheExperimentalSwitch(t *testing.T) {
 	}
 	if rec := authGet(server(true), http.MethodPost, "/api/v2/dags/etl/versions", string(b)); rec.Code != http.StatusCreated {
 		t.Errorf("register with the switch on = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+}
+
+// A stream's readers draw on the pool named for their source connection
+// (ADR 0128 item 4): the register puts the plan and data tasks in it before
+// hashing, hands the repository scheduler.pools.connection_slots to create
+// the pool with, and says which pool it created. A reader naming another
+// pool is refused.
+func TestRegisterVersionPutsStreamReadersInTheConnectionPool(t *testing.T) {
+	spec := domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1",
+		TaskGroups: []domain.TaskGroupSpec{{GroupID: "orders"}},
+		Streams: map[string]domain.StreamSpec{"orders": {
+			Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+			Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}},
+		Tasks: streamTasks("orders", []string{"pg", "lake"})}
+	b, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := func(repo *fakeVersionRepo) *gin.Engine {
+		return newTestServer(Dependencies{
+			Observability: ObservabilityDeps{Logger: discardLogger()},
+			Server:        ServerDeps{CORSOrigins: []string{"*"}},
+			Auth: AuthDeps{
+				Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+				RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+			},
+			Execution: ExecutionDeps{EngineTasks: true, ConnectionPoolSlots: 4},
+			Stores:    StoreDeps{Versions: repo},
+		})
+	}
+	repo := &fakeVersionRepo{created: true, createdPools: []string{"connection:pg"}}
+	rec := authGet(server(repo), http.MethodPost, "/api/v2/dags/etl/versions", string(b))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	got := repo.registered[0]
+	for _, task := range got.Tasks {
+		want := "connection:pg"
+		if task.Stream.Role == domain.StreamRoleCommit {
+			want = ""
+		}
+		if task.Pool != want {
+			t.Errorf("task %s pool = %q, want %q", task.TaskID, task.Pool, want)
+		}
+	}
+	if hash, _ := got.CanonicalHash(); repo.seen[0] != hash {
+		t.Errorf("registered hash %s is not the hash of the spec with its pools (%s)", repo.seen[0], hash)
+	}
+	if repo.connSlots[0] != 4 {
+		t.Errorf("ConnectionPoolSlots = %d, want 4", repo.connSlots[0])
+	}
+	if !strings.Contains(rec.Body.String(), `created pool connection:pg with 4 slots`) {
+		t.Errorf("body %s does not report the created pool", rec.Body.String())
+	}
+
+	spec.Tasks[1].Pool = "default_pool"
+	b, _ = json.Marshal(spec)
+	rec = authGet(server(&fakeVersionRepo{created: true}), http.MethodPost, "/api/v2/dags/etl/versions", string(b))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "connection:pg") {
+		t.Errorf("reader in default_pool = %d %s, want 400 naming connection:pg", rec.Code, rec.Body.String())
 	}
 }
 
@@ -984,5 +1050,54 @@ func streamTasks(name string, conns []string) []domain.TaskSpec {
 		task(domain.StreamRolePlan),
 		task(domain.StreamRoleData, name+".plan"),
 		task(domain.StreamRoleCommit, name+".data"),
+	}
+}
+
+// Under executor.unit a stream reader's slots are connections, not compute
+// (ADR 0066 amendment for ADR 0128 item 4): with max_size 1 a stream DAG whose
+// data task takes 2 connections still registers, because its pool is assigned
+// before the unit check and its pod is one unit.
+func TestRegisterVersionSizesStreamReadersAsOneUnit(t *testing.T) {
+	unit, err := domain.ParseResourceUnit(domain.ResourceUnitConfig{CPU: "250m", Memory: "512Mi", MaxSize: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: "img:v1",
+		TaskGroups: []domain.TaskGroupSpec{{GroupID: "orders"}},
+		Streams: map[string]domain.StreamSpec{"orders": {
+			Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+			Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}},
+		Tasks: streamTasks("orders", []string{"pg", "lake"})}
+	b, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &fakeVersionRepo{created: true}
+	srv := newTestServer(Dependencies{
+		Observability: ObservabilityDeps{Logger: discardLogger()},
+		Server:        ServerDeps{CORSOrigins: []string{"*"}},
+		Auth: AuthDeps{
+			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+			RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+		},
+		Execution: ExecutionDeps{EngineTasks: true, ResourceUnit: unit},
+		Stores:    StoreDeps{Versions: repo},
+	})
+	rec := authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", string(b))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	for _, task := range repo.registered[0].Tasks {
+		if task.Stream.Role == domain.StreamRoleData && (task.PoolSlots != 2 || task.ComputeSize() != 1 || !unit.WarmEligible(task)) {
+			t.Errorf("data task: pool_slots %d, compute size %d, warm %v; want 2, 1, true",
+				task.PoolSlots, task.ComputeSize(), unit.WarmEligible(task))
+		}
+	}
+
+	spec.Tasks[1].Resources = &domain.Resources{Limits: &domain.ResourceQuantity{CPU: "500m"}}
+	b, _ = json.Marshal(spec)
+	rec = authGet(srv, http.MethodPost, "/api/v2/dags/etl/versions", string(b))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "lower its resources to one unit") {
+		t.Errorf("reader declaring 2 units = %d %s, want 400 asking to lower its resources", rec.Code, rec.Body.String())
 	}
 }

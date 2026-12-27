@@ -25,7 +25,9 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [func CheckSourceModeSize\(dagID, source string\) error](<#CheckSourceModeSize>)
 - [func CheckTaskPoolSlots\(spec DAGSpec, maxSlots int\) error](<#CheckTaskPoolSlots>)
 - [func ClientMessageOr\(err error, fallback string\) string](<#ClientMessageOr>)
+- [func ConnectionPoolName\(connID string\) string](<#ConnectionPoolName>)
 - [func DAGSchemaJSON\(\) \[\]byte](<#DAGSchemaJSON>)
+- [func IsConnectionPool\(pool string\) bool](<#IsConnectionPool>)
 - [func IsCronlessSchedule\(expr string\) bool](<#IsCronlessSchedule>)
 - [func IsDigestPinned\(image string\) bool](<#IsDigestPinned>)
 - [func IsOnceSchedule\(expr string\) bool](<#IsOnceSchedule>)
@@ -78,11 +80,13 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type CurrentVersionChange](<#CurrentVersionChange>)
 - [type DAG](<#DAG>)
 - [type DAGSpec](<#DAGSpec>)
+  - [func \(d \*DAGSpec\) AssignConnectionPools\(\)](<#DAGSpec.AssignConnectionPools>)
   - [func \(d \*DAGSpec\) CallbackStartWithin\(\) time.Duration](<#DAGSpec.CallbackStartWithin>)
   - [func \(d \*DAGSpec\) CallbackTask\(\) TaskSpec](<#DAGSpec.CallbackTask>)
   - [func \(d \*DAGSpec\) CallbackTimeoutSeconds\(\) int](<#DAGSpec.CallbackTimeoutSeconds>)
   - [func \(d \*DAGSpec\) CanonicalHash\(\) \(string, error\)](<#DAGSpec.CanonicalHash>)
   - [func \(d \*DAGSpec\) ClearServerStamps\(\)](<#DAGSpec.ClearServerStamps>)
+  - [func \(d \*DAGSpec\) ConnectionPools\(\) \[\]string](<#DAGSpec.ConnectionPools>)
   - [func \(d \*DAGSpec\) DeclaresCallback\(kind string\) bool](<#DAGSpec.DeclaresCallback>)
   - [func \(d \*DAGSpec\) HasEngineTasks\(\) bool](<#DAGSpec.HasEngineTasks>)
   - [func \(d DAGSpec\) RunParams\(task TaskSpec, conf json.RawMessage\) \(json.RawMessage, error\)](<#DAGSpec.RunParams>)
@@ -205,6 +209,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskInstanceFilter](<#TaskInstanceFilter>)
 - [type TaskSpec](<#TaskSpec>)
   - [func \(t TaskSpec\) AirflowClass\(\) \(module, class string\)](<#TaskSpec.AirflowClass>)
+  - [func \(t TaskSpec\) ComputeSize\(\) int](<#TaskSpec.ComputeSize>)
   - [func \(t TaskSpec\) EffectivePoolSlots\(\) int](<#TaskSpec.EffectivePoolSlots>)
   - [func \(t TaskSpec\) IsEngineTask\(\) bool](<#TaskSpec.IsEngineTask>)
   - [func \(t TaskSpec\) OperatorName\(\) string](<#TaskSpec.OperatorName>)
@@ -383,6 +388,12 @@ const (
 )
 ```
 
+<a name="ConnectionPoolPrefix"></a>ConnectionPoolPrefix starts the name of the pool that limits the reads of one connection \(ADR 0128 item 4\). The name is the prefix followed by the whole connection id, so two connections never share a pool, and a pool an operator names without the prefix is never taken for one.
+
+```go
+const ConnectionPoolPrefix = "connection:"
+```
+
 <a name="DagCallbackTaskID"></a>DagCallbackTaskID is the task id of the callback attempt: the task instance that runs a DAG's on\_failure\_callback or on\_success\_callback once its run settles \(ADR 0113\). It is reserved, so no task of a DAG may use it.
 
 ```go
@@ -417,6 +428,12 @@ const DefaultMarkerRecursionDepth = 10
 
 ```go
 const DefaultPoolName = "default_pool"
+```
+
+<a name="DefaultStreamDataConnections"></a>DefaultStreamDataConnections is how many connections a data task that sets no pool\_slots opens to its source, and so the slots it takes in the connection's pool: a snapshot holder plus one reader. The plan task opens one. The engine is handed the task's pool\_slots as its connection limit.
+
+```go
+const DefaultStreamDataConnections = 2
 ```
 
 <a name="DefaultTenant"></a>DefaultTenant is the tenant the first migration creates, the only one a single\-tenant install has.
@@ -694,7 +711,7 @@ func CheckRunArgument(field, w string) error
 CheckRunArgument refuses a RUN argument no shell quoting survives: a line break ends the RUN instruction itself, and everything after it becomes a new Dockerfile line. Everything else is quoted by the renderer, deliberately, because PEP 508 markers legitimately carry \`;\`, \`\<\` and double quotes \(\#1064\).
 
 <a name="CheckScheduleInterval"></a>
-## func [CheckScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenant_limits.go#L173>)
+## func [CheckScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/tenant_limits.go#L180>)
 
 ```go
 func CheckScheduleInterval(spec DAGSpec, minSeconds int) error
@@ -738,6 +755,15 @@ func ClientMessageOr(err error, fallback string) string
 
 ClientMessageOr returns the phrase Dexaflow composed for err, or fallback when err carries no such phrase. It is the deny\-by\-default rule every client boundary applies: the HTTP API \(safeDetail\) and the agent gRPC service \(safeMessage\) both read it from here, so the rule has one copy \(\#1078\). Only a SafeError, an error someone deliberately wrote as client\-facing, contributes text; everything else, including every fmt.Errorf wrap of a driver error, is replaced, so a newly introduced storage error cannot leak by omission.
 
+<a name="ConnectionPoolName"></a>
+## func [ConnectionPoolName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L24>)
+
+```go
+func ConnectionPoolName(connID string) string
+```
+
+ConnectionPoolName is the pool that limits the concurrent reads of the connection connID: every stream task that reads it draws on this pool, and a data task takes as many slots as the connections it opens.
+
 <a name="DAGSchemaJSON"></a>
 ## func [DAGSchemaJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/schema.go#L105>)
 
@@ -746,6 +772,15 @@ func DAGSchemaJSON() []byte
 ```
 
 DAGSchemaJSON returns a copy of the embedded dag.json JSON Schema that DAGSpec.Validate applies \(pkg/dagspec serves it, \#1877\).
+
+<a name="IsConnectionPool"></a>
+## func [IsConnectionPool](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L29>)
+
+```go
+func IsConnectionPool(pool string) bool
+```
+
+IsConnectionPool reports whether pool is the pool of a connection. The scheduler never lets such a pool run unlimited when the tenant has not defined it.
 
 <a name="IsCronlessSchedule"></a>
 ## func [IsCronlessSchedule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/schedule.go#L19>)
@@ -1197,7 +1232,7 @@ type CIOIDCIssuer struct {
 ```
 
 <a name="CalendarBucket"></a>
-## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L279-L283>)
+## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L287-L291>)
 
 CalendarBucket counts a DAG's runs in one state over one day or hour of their logical date, for the calendar tab \(\#1929\).
 
@@ -1210,7 +1245,7 @@ type CalendarBucket struct {
 ```
 
 <a name="CalendarRange"></a>
-## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L287-L289>)
+## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L295-L297>)
 
 CalendarRange bounds the logical dates a calendar reads; a nil bound is open.
 
@@ -1541,6 +1576,15 @@ type DAGSpec struct {
 }
 ```
 
+<a name="DAGSpec.AssignConnectionPools"></a>
+### func \(\*DAGSpec\) [AssignConnectionPools](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L61>)
+
+```go
+func (d *DAGSpec) AssignConnectionPools()
+```
+
+AssignConnectionPools puts every stream task that reads a source and names no pool in its source connection's pool, and sizes it in connections \(ADR 0128 item 4\): a data task that sets no pool\_slots takes DefaultStreamDataConnections, the plan task keeps its default of one. The register calls it before hashing, so a version's spec names the pool and the slots each reader draws on; the compiler may call it too and gets the same spec. A task that names a pool or a size keeps it, and Validate refuses a pool that is not the connection's. It runs in O\(tasks\).
+
 <a name="DAGSpec.CallbackStartWithin"></a>
 ### func \(\*DAGSpec\) [CallbackStartWithin](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L114>)
 
@@ -1585,6 +1629,15 @@ func (d *DAGSpec) ClearServerStamps()
 ```
 
 ClearServerStamps drops what only the server may set on a spec, so a client cannot send it.
+
+<a name="DAGSpec.ConnectionPools"></a>
+### func \(\*DAGSpec\) [ConnectionPools](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L80>)
+
+```go
+func (d *DAGSpec) ConnectionPools() []string
+```
+
+ConnectionPools lists, once each and sorted, the connection pools d's stream tasks read through, nil when none does. The register creates the ones the tenant lacks.
 
 <a name="DAGSpec.DeclaresCallback"></a>
 ### func \(\*DAGSpec\) [DeclaresCallback](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag_callbacks.go#L108>)
@@ -1721,7 +1774,7 @@ type DagFilter struct {
 ```
 
 <a name="DagPromotion"></a>
-## type [DagPromotion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L183-L186>)
+## type [DagPromotion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L188-L191>)
 
 DagPromotion names where a promoted version came from: the source target's name as the promoting CLI knows it, and the source control plane's URL \(empty when not sent\).
 
@@ -1733,7 +1786,7 @@ type DagPromotion struct {
 ```
 
 <a name="DagRegistered"></a>
-## type [DagRegistered](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L193-L200>)
+## type [DagRegistered](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L198-L208>)
 
 DagRegistered is the outcome of a register: whether a new version was created \(false when the content was already registered\), whether the register created the DAG itself \(its first version\), and the DAG's is\_paused afterwards. For a dry run each field is what the register would have done.
 
@@ -1745,11 +1798,14 @@ type DagRegistered struct {
     // SpecHash is the hash the version is stored under: the request's, or
     // the hash after SecretGate marked the spec.
     SpecHash string
+    // CreatedPools are the connection pools the register created, sorted
+    // (DagRegistration.ConnectionPoolSlots).
+    CreatedPools []string
 }
 ```
 
 <a name="DagRegistration"></a>
-## type [DagRegistration](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L165-L178>)
+## type [DagRegistration](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L165-L183>)
 
 DagRegistration is one register of a compiled DAG version: the spec, its canonical hash, the registering user \(empty when none\) and an optional is\_paused for the DAG. IsPaused nil keeps Airflow's rule: a DAG the register creates starts paused per its is\_paused\_upon\_creation or the server's dags\_are\_paused\_at\_creation, and an existing DAG keeps its state. IsPaused set is the DAG's state after the register, created or not. DryRun runs every check and step of the register and then undoes it, so the outcome says what the register would do and nothing is written, audit included. PromotedFrom, when set, names the control plane the version was promoted from \(\`dexaflow promote\`\), recorded in the register's audit entry. BuildInfo, when set, is where the version was built, stored with the version the register creates and recorded in its audit entry; a register that creates no version \(the content is already registered\) changes no build info. RequireDigest is the deploy.require\_digest the register was admitted under \(\#1703\); while it is warn or enforce, the audit entry records it and whether the image is pinned by digest.
 
@@ -1767,11 +1823,16 @@ type DagRegistration struct {
     // under the DAG's row lock (SecretUseGate.Stamp), and may mark it
     // declared-only, which changes its hash. Nil admits every version.
     SecretGate func(current *DAGSpec, next *DAGSpec) error
+    // ConnectionPoolSlots, when positive, makes a register that creates a
+    // version create the pool of every connection its stream tasks read
+    // (DAGSpec.ConnectionPools, ADR 0128 item 4) that the tenant lacks, with
+    // this many slots. Zero creates none.
+    ConnectionPoolSlots int
 }
 ```
 
 <a name="DagRun"></a>
-## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L203-L225>)
+## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L211-L233>)
 
 DagRun is an execution of a DAG, identified by dag\_id \+ run\_id.
 
@@ -2877,7 +2938,7 @@ func ParseResourceUnit(c ResourceUnitConfig) (*ResourceUnit, error)
 ParseResourceUnit parses the configured unit. CPU and memory both empty means no unit \(nil, nil\), whatever enforce and max\_size say. Otherwise both must be valid, positive Kubernetes quantities: a unit with only one dimension would leave the other unbounded, which is the opposite of what a unit is for.
 
 <a name="ResourceUnit.Apply"></a>
-### func \(\*ResourceUnit\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L108>)
+### func \(\*ResourceUnit\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L109>)
 
 ```go
 func (u *ResourceUnit) Apply(t TaskSpec) *Resources
@@ -2885,7 +2946,7 @@ func (u *ResourceUnit) Apply(t TaskSpec) *Resources
 
 Apply returns the resources a task's pod gets. With no unit it returns the task's resources unchanged \(nil when it declares none\). With a unit:
 
-- A task that declares no cpu or memory gets requests = limits = pool\_slots x unit \(Guaranteed QoS\), as ADR 0066 §3 says.
+- A task that declares no cpu or memory gets requests = limits = pool\_slots x unit \(Guaranteed QoS\), as ADR 0066 §3 says. In a pool named for a connection the size is 1 \(TaskSpec.ComputeSize\).
 - A value the task declares is never changed: the engine does not clamp or rewrite an author's resources.
 - A missing request follows the declared limit of the same dimension, the value Kubernetes itself would give it, else pool\_slots x unit.
 - A missing limit is pool\_slots x unit, or the declared request when that is larger, which only a misfit tolerated under enforce: warn can be. That task then runs with its own resources, as warn promises.
@@ -2893,7 +2954,7 @@ Apply returns the resources a task's pod gets. With no unit it returns the task'
 So every task ends up with a cpu and memory limit, and requests are never above limits, which the API server would reject. The task is not modified.
 
 <a name="ResourceUnit.Check"></a>
-### func \(\*ResourceUnit\) [Check](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L204>)
+### func \(\*ResourceUnit\) [Check](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L216>)
 
 ```go
 func (u *ResourceUnit) Check(t TaskSpec) (warned, refused error)
@@ -2902,7 +2963,7 @@ func (u *ResourceUnit) Check(t TaskSpec) (warned, refused error)
 Check decides a task against the unit. refused is a misfit that must stop it \(registration fails, dispatch refuses\). warned is a misfit tolerated under enforce: warn, which the caller logs and counts and then lets through. A task over max\_size is always refused: pool\_slots is new with the unit, so no task that ran before can trip it. Nil unit: both nil.
 
 <a name="ResourceUnit.CheckSpec"></a>
-### func \(\*ResourceUnit\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L220>)
+### func \(\*ResourceUnit\) [CheckSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L232>)
 
 ```go
 func (u *ResourceUnit) CheckSpec(d *DAGSpec) (warned []error, refused error)
@@ -2911,16 +2972,16 @@ func (u *ResourceUnit) CheckSpec(d *DAGSpec) (warned []error, refused error)
 CheckSpec runs Check on every task of the DAG: refused is the first refusal, warned every tolerated misfit. Nil unit: both nil.
 
 <a name="ResourceUnit.WarmEligible"></a>
-### func \(\*ResourceUnit\) [WarmEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L253>)
+### func \(\*ResourceUnit\) [WarmEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L266>)
 
 ```go
 func (u *ResourceUnit) WarmEligible(t TaskSpec) bool
 ```
 
-WarmEligible reports whether a task may be placed on a warm pod. A warm pod is one unit, so with a unit set only a size\-1 task that declares no resources fits on it; any other task takes a dedicated pod. Without a unit every task is eligible, as before.
+WarmEligible reports whether a task may be placed on a warm pod. A warm pod is one unit, so with a unit set only a size\-1 task that declares no resources fits on it; any other task takes a dedicated pod. Without a unit every task is eligible, as before. The size is TaskSpec.ComputeSize, so a task whose slots are connections may use a warm pod.
 
 <a name="ResourceUnit.WarmResources"></a>
-### func \(\*ResourceUnit\) [WarmResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L238>)
+### func \(\*ResourceUnit\) [WarmResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L250>)
 
 ```go
 func (u *ResourceUnit) WarmResources() *Resources
@@ -2962,7 +3023,7 @@ type Resources struct {
 ```
 
 <a name="RunTaskInstance"></a>
-## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L271-L275>)
+## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L279-L283>)
 
 RunTaskInstance is a task instance listed across a DAG's runs \(\#1929\), with what its run adds: the run's logical date and the label of the version the run is pinned to.
 
@@ -3349,7 +3410,7 @@ type TaskGroupSpec struct {
 ```
 
 <a name="TaskInstance"></a>
-## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L228-L266>)
+## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L236-L274>)
 
 TaskInstance is an execution of a task within a DagRun.
 
@@ -3551,6 +3612,15 @@ func (t TaskSpec) AirflowClass() (module, class string)
 AirflowClass is the Airflow operator or sensor a task stands for, as the module that defines it and the short class name, the pair Airflow serves as a task's class\_ref and whose class it shows as the task's operator.
 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
+
+<a name="TaskSpec.ComputeSize"></a>
+### func \(TaskSpec\) [ComputeSize](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/connection_pool.go#L109>)
+
+```go
+func (t TaskSpec) ComputeSize() int
+```
+
+ComputeSize is the task's size in executor units \(ADR 0066 §3\): its EffectivePoolSlots, except in a pool named for a connection, where a slot is a source connection and not compute \(ADR 0128 item 4\). Such a task is size 1 whatever its pool\_slots: it gets one unit, must fit in one unit, is outside executor.unit.max\_size and may use a warm worker. Its pool\_slots still weigh the pool and the tenant's max\_task\_pool\_slots.
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
 ### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L435>)
@@ -4125,22 +4195,23 @@ const (
 ```
 
 <a name="UnitMisfitError"></a>
-## type [UnitMisfitError](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L156-L163>)
+## type [UnitMisfitError](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L158-L166>)
 
-UnitMisfitError is a task that does not fit the unit: it declares more than pool\_slots x unit, or its pool\_slots is above executor.unit.max\_size.
+UnitMisfitError is a task that does not fit the unit: it declares more than pool\_slots x unit, or its pool\_slots is above executor.unit.max\_size. A task in a pool named for a connection is size 1 and names that pool in Pool.
 
 ```go
 type UnitMisfitError struct {
     TaskID  string
-    Size    int // the task's pool_slots
-    Need    int // the size its resources need; 0 when over max_size
-    MaxSize int // set when the task is over executor.unit.max_size
+    Pool    string // set when the task's slots are connections (ComputeSize)
+    Size    int    // the task's pool_slots
+    Need    int    // the size its resources need; 0 when over max_size
+    MaxSize int    // set when the task is over executor.unit.max_size
     // contains filtered or unexported fields
 }
 ```
 
 <a name="UnitMisfitError.Error"></a>
-### func \(\*UnitMisfitError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L165>)
+### func \(\*UnitMisfitError\) [Error](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L168>)
 
 ```go
 func (e *UnitMisfitError) Error() string

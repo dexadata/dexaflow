@@ -227,10 +227,13 @@ func poolKeyFor(run RunState, t domain.TaskSpec) string {
 // effectivePoolKey is the budget key a task's pool is charged to: its declared
 // pool, or default_pool when it declares none. With confine set, a pool the
 // tenant has not defined (absent from budgets) is charged to default_pool too,
-// so naming an unknown pool is not a way around the default budget.
+// so naming an unknown pool is not a way around the default budget. The pool
+// of a connection (ADR 0128 item 4) is always confined: it is the read limit
+// of a source the tenant does not own, so an undefined one never runs
+// unlimited.
 func effectivePoolKey(tenantID, pool string, budgets map[string]int, confine bool) string {
 	key := PoolKey(tenantID, resolvePool(pool))
-	if confine {
+	if confine || domain.IsConnectionPool(pool) {
 		if _, defined := budgets[key]; !defined {
 			return PoolKey(tenantID, defaultPoolName)
 		}

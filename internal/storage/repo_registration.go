@@ -166,7 +166,7 @@ func (r *Repository) RegisterDagVersionAs(ctx context.Context, tenant string, re
 		spec: spec, specHash: reg.SpecHash, specJSON: specJSON,
 		paused: paused, pausedOverride: reg.IsPaused != nil, actor: actorUUID(reg.ActorUserID),
 		promotedFrom: reg.PromotedFrom, buildInfo: reg.BuildInfo, requireDigest: reg.RequireDigest,
-		secretGate: reg.SecretGate,
+		secretGate: reg.SecretGate, connectionPoolSlots: reg.ConnectionPoolSlots,
 	})
 	if err != nil {
 		return domain.DagRegistered{}, err
@@ -262,11 +262,55 @@ func registerDagVersionTx(ctx context.Context, qtx *queries.Queries, tid pgtype.
 	if err := qtx.SetCurrentDagVersion(ctx, queries.SetCurrentDagVersionParams{ID: dag.ID, CurrentVersionID: version.ID, TenantID: tid}); err != nil {
 		return registerOutcome{}, fmt.Errorf("setting current version: %w", err)
 	}
-	if err := writeDagAudit(ctx, qtx, tid, actor, "dag.version.register", spec.DagID, reg.auditFields()); err != nil {
-		return registerOutcome{}, err
+	created, perr := createPoolsAndAudit(ctx, qtx, tid, actor, reg)
+	if perr != nil {
+		return registerOutcome{}, perr
 	}
-	out.Created, out.wrote = true, true
+	out.Created, out.wrote, out.CreatedPools = true, true, created
 	return out, nil
+}
+
+// createPoolsAndAudit ends the register of a new version: it creates the
+// connection pools the version reads that the tenant lacks, and writes the
+// register's audit entry, which names the pools it created.
+func createPoolsAndAudit(ctx context.Context, qtx *queries.Queries, tid, actor pgtype.UUID, reg registration) ([]string, error) {
+	created, err := createConnectionPools(ctx, qtx, tid, reg.spec, reg.connectionPoolSlots)
+	if err != nil {
+		return nil, err
+	}
+	fields := reg.auditFields()
+	if len(created) > 0 {
+		fields["created_pools"] = created
+	}
+	if err := writeDagAudit(ctx, qtx, tid, actor, "dag.version.register", reg.spec.DagID, fields); err != nil {
+		return nil, err
+	}
+	return created, nil
+}
+
+// createConnectionPools creates, with slots slots, the pool of every
+// connection spec's stream tasks read that the tenant has no pool for (ADR
+// 0128 item 4), and returns the ones it created, sorted. An existing pool is
+// left as it is. slots of zero or less creates none. It runs one insert per
+// distinct source connection, at most the number of streams.
+func createConnectionPools(ctx context.Context, qtx *queries.Queries, tid pgtype.UUID, spec domain.DAGSpec, slots int) ([]string, error) {
+	if slots <= 0 {
+		return nil, nil
+	}
+	var created []string
+	for _, pool := range spec.ConnectionPools() {
+		desc := fmt.Sprintf("Read limit of connection %s, created by the register of DAG %s", strings.TrimPrefix(pool, domain.ConnectionPoolPrefix), spec.DagID)
+		rows, err := qtx.InsertPoolIfAbsent(ctx, queries.InsertPoolIfAbsentParams{
+			TenantID: tid, Name: pool, Slots: toInt32(slots), Description: &desc,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("creating connection pool %s: %w", pool, err)
+		}
+		if rows > 0 {
+			created = append(created, pool)
+		}
+	}
+	return created, nil
 }
 
 // setPausedByRegister sets is_paused of an existing DAG for a register that
@@ -297,6 +341,8 @@ type registration struct {
 	buildInfo      *domain.BuildInfo
 	requireDigest  domain.DigestRequirement
 	secretGate     func(current *domain.DAGSpec, next *domain.DAGSpec) error
+	// connectionPoolSlots is DagRegistration.ConnectionPoolSlots.
+	connectionPoolSlots int
 }
 
 // applySecretGate runs the register's secret-use gate against the DAG's

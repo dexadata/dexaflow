@@ -175,6 +175,11 @@ type DagRegistration struct {
 	// under the DAG's row lock (SecretUseGate.Stamp), and may mark it
 	// declared-only, which changes its hash. Nil admits every version.
 	SecretGate func(current *DAGSpec, next *DAGSpec) error
+	// ConnectionPoolSlots, when positive, makes a register that creates a
+	// version create the pool of every connection its stream tasks read
+	// (DAGSpec.ConnectionPools, ADR 0128 item 4) that the tenant lacks, with
+	// this many slots. Zero creates none.
+	ConnectionPoolSlots int
 }
 
 // DagPromotion names where a promoted version came from: the source target's
@@ -197,6 +202,9 @@ type DagRegistered struct {
 	// SpecHash is the hash the version is stored under: the request's, or
 	// the hash after SecretGate marked the spec.
 	SpecHash string
+	// CreatedPools are the connection pools the register created, sorted
+	// (DagRegistration.ConnectionPoolSlots).
+	CreatedPools []string
 }
 
 // DagRun is an execution of a DAG, identified by dag_id + run_id.

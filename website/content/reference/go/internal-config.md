@@ -404,7 +404,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L784>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L787>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -1029,7 +1029,7 @@ type DeploySection struct {
 ```
 
 <a name="DispatchSection"></a>
-## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L440-L459>)
+## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L446-L465>)
 
 DispatchSection sizes the BufferedDispatcher \(\#127\). BufferSize=0 keeps the scheduler tick synchronous with the inner dispatcher, the right shape for Lite \(subprocess fork is microseconds\). BufferSize\>0 enables the worker pool, the right shape for Pro \(Kubernetes API calls add real latency\). The defaults are set per\-edition by configsetup so the user does not have to think about this; an operator can still tune the knobs.
 
@@ -1310,7 +1310,7 @@ func (e ExecutorSection) PendingTimeout() time.Duration
 PendingTimeout is PendingTimeoutSeconds as a duration; zero when unset.
 
 <a name="ExecutorSection.PodGC"></a>
-### func \(ExecutorSection\) [PodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L676>)
+### func \(ExecutorSection\) [PodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L682>)
 
 ```go
 func (e ExecutorSection) PodGC() (share float64, workers int)
@@ -1899,7 +1899,7 @@ type PlatformDefaultsSection struct {
 ```
 
 <a name="PoolsSection"></a>
-## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L426-L432>)
+## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L426-L438>)
 
 PoolsSection is scheduler.pools \(\#2173\).
 
@@ -1910,6 +1910,12 @@ type PoolsSection struct {
     // cluster edition, off otherwise, as before the key existed. Read it
     // through ServerConfig.PoolsEnabled.
     Enabled *bool `mapstructure:"enabled"`
+    // ConnectionSlots is the slots of the pool the register creates for a
+    // connection a stream task reads (ADR 0128 item 4), when the tenant has
+    // no pool of that name yet. An existing pool is never changed, so an
+    // operator sizes a source's limit by editing its pool. 0 creates none:
+    // the readers of an undefined connection pool then share default_pool.
+    ConnectionSlots int `mapstructure:"connection_slots"`
 }
 ```
 
@@ -2076,7 +2082,7 @@ func (r RequestRateSection) Budget() reqlimit.Budget
 Budget is the bucket as the limiter takes it.
 
 <a name="RetentionSection"></a>
-## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L466-L498>)
+## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L472-L504>)
 
 RetentionSection configures the leader\-only retention janitor, which deletes metadata rows past a per\-class age. Runs and the audit log are kept by default \(0 days\); the usage events keep 30 days, and they exist only once an operator turns their recording on. The pacing knobs keep each statement small and each cycle bounded.
 
@@ -2117,7 +2123,7 @@ type RetentionSection struct {
 ```
 
 <a name="RetentionSection.Active"></a>
-### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L518>)
+### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L524>)
 
 ```go
 func (r RetentionSection) Active(usageRecording bool) bool
@@ -2126,7 +2132,7 @@ func (r RetentionSection) Active(usageRecording bool) bool
 Active reports whether the janitor has work: a run or audit class, or the usage events window while recording is on. With recording off the table only holds what an earlier recording left, pruned whenever the janitor runs for another class.
 
 <a name="RetentionSection.Enabled"></a>
-### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L510>)
+### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L516>)
 
 ```go
 func (r RetentionSection) Enabled() bool
@@ -2135,7 +2141,7 @@ func (r RetentionSection) Enabled() bool
 Enabled reports whether the runs or the audit log class is configured.
 
 <a name="RetentionSection.Validate"></a>
-### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L523>)
+### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L529>)
 
 ```go
 func (r RetentionSection) Validate() error
@@ -2144,7 +2150,7 @@ func (r RetentionSection) Validate() error
 Validate is ValidateWith for an install that does not record usage events.
 
 <a name="RetentionSection.ValidateWith"></a>
-### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L530>)
+### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L536>)
 
 ```go
 func (r RetentionSection) ValidateWith(usageRecording bool) error
@@ -2208,7 +2214,7 @@ type SchedulerSection struct {
 ```
 
 <a name="SchedulerSection.IncrementalTickMode"></a>
-### func \(SchedulerSection\) [IncrementalTickMode](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L699>)
+### func \(SchedulerSection\) [IncrementalTickMode](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L705>)
 
 ```go
 func (s SchedulerSection) IncrementalTickMode() string
@@ -2409,7 +2415,7 @@ func (c *ServerConfig) SharedTail() bool
 SharedTail reports whether the live tail crosses processes, through Redis or Postgres, which makes on\_demand the default publish mode.
 
 <a name="ServerConfig.Validate"></a>
-### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L696>)
+### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L699>)
 
 ```go
 func (c *ServerConfig) Validate() error

@@ -94,7 +94,8 @@ func (u *ResourceUnit) times(n int) (cpu, memory string) {
 // task's resources unchanged (nil when it declares none). With a unit:
 //
 //   - A task that declares no cpu or memory gets requests = limits =
-//     pool_slots x unit (Guaranteed QoS), as ADR 0066 §3 says.
+//     pool_slots x unit (Guaranteed QoS), as ADR 0066 §3 says. In a pool
+//     named for a connection the size is 1 (TaskSpec.ComputeSize).
 //   - A value the task declares is never changed: the engine does not clamp or
 //     rewrite an author's resources.
 //   - A missing request follows the declared limit of the same dimension, the
@@ -109,7 +110,7 @@ func (u *ResourceUnit) Apply(t TaskSpec) *Resources {
 	if u == nil {
 		return t.Resources
 	}
-	cpu, memory := u.times(t.EffectivePoolSlots())
+	cpu, memory := u.times(t.ComputeSize())
 	out := Resources{Requests: &ResourceQuantity{}, Limits: &ResourceQuantity{}}
 	if t.Resources != nil {
 		out.Claims = t.Resources.Claims
@@ -152,12 +153,14 @@ func larger(a, b string) string {
 }
 
 // UnitMisfitError is a task that does not fit the unit: it declares more than
-// pool_slots x unit, or its pool_slots is above executor.unit.max_size.
+// pool_slots x unit, or its pool_slots is above executor.unit.max_size. A task
+// in a pool named for a connection is size 1 and names that pool in Pool.
 type UnitMisfitError struct {
 	TaskID  string
-	Size    int // the task's pool_slots
-	Need    int // the size its resources need; 0 when over max_size
-	MaxSize int // set when the task is over executor.unit.max_size
+	Pool    string // set when the task's slots are connections (ComputeSize)
+	Size    int    // the task's pool_slots
+	Need    int    // the size its resources need; 0 when over max_size
+	MaxSize int    // set when the task is over executor.unit.max_size
 	unitCPU string
 	unitMem string
 }
@@ -167,6 +170,11 @@ func (e *UnitMisfitError) Error() string {
 		return fmt.Sprintf("task %q is size %d, above this install's largest size %d (executor.unit.max_size)",
 			e.TaskID, e.Size, e.MaxSize)
 	}
+	if e.Pool != "" {
+		return fmt.Sprintf("task %q runs in pool %q, where its slots count source connections, not compute: it runs in one unit "+
+			"(%s CPU, %s memory), and the resources it declares need %d units; lower its resources to one unit",
+			e.TaskID, e.Pool, e.unitCPU, e.unitMem, e.Need)
+	}
 	return fmt.Sprintf("task %q declares resources larger than its size: it is size %d, and one unit is %s CPU and %s memory, "+
 		"so it needs size: %d (set it in dexaflow.yaml tasks.%s.size, or pool_slots in dag.py)",
 		e.TaskID, e.Size, e.unitCPU, e.unitMem, e.Need, e.TaskID)
@@ -175,7 +183,7 @@ func (e *UnitMisfitError) Error() string {
 // misfit returns the task's misfit, or nil when it fits. Values that do not
 // parse are left to DAGSpec.Validate.
 func (u *ResourceUnit) misfit(t TaskSpec) *UnitMisfitError {
-	slots := t.EffectivePoolSlots()
+	slots := t.ComputeSize()
 	if slots > u.maxSize {
 		return &UnitMisfitError{TaskID: t.TaskID, Size: slots, MaxSize: u.maxSize}
 	}
@@ -193,7 +201,11 @@ func (u *ResourceUnit) misfit(t TaskSpec) *UnitMisfitError {
 		return nil
 	}
 	cpu, memory := u.times(1)
-	return &UnitMisfitError{TaskID: t.TaskID, Size: slots, Need: need, unitCPU: cpu, unitMem: memory}
+	m := &UnitMisfitError{TaskID: t.TaskID, Size: slots, Need: need, unitCPU: cpu, unitMem: memory}
+	if IsConnectionPool(t.Pool) {
+		m.Pool = t.Pool
+	}
+	return m
 }
 
 // Check decides a task against the unit. refused is a misfit that must stop
@@ -249,9 +261,10 @@ func (u *ResourceUnit) WarmResources() *Resources {
 // WarmEligible reports whether a task may be placed on a warm pod. A warm pod
 // is one unit, so with a unit set only a size-1 task that declares no
 // resources fits on it; any other task takes a dedicated pod. Without a unit
-// every task is eligible, as before.
+// every task is eligible, as before. The size is TaskSpec.ComputeSize, so a
+// task whose slots are connections may use a warm pod.
 func (u *ResourceUnit) WarmEligible(t TaskSpec) bool {
-	return u == nil || (t.EffectivePoolSlots() == 1 && t.Resources == nil)
+	return u == nil || (t.ComputeSize() == 1 && t.Resources == nil)
 }
 
 // unitsFor is how many units a quantity takes, rounded up; 0 for an empty,

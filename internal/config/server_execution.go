@@ -429,6 +429,12 @@ type PoolsSection struct {
 	// cluster edition, off otherwise, as before the key existed. Read it
 	// through ServerConfig.PoolsEnabled.
 	Enabled *bool `mapstructure:"enabled"`
+	// ConnectionSlots is the slots of the pool the register creates for a
+	// connection a stream task reads (ADR 0128 item 4), when the tenant has
+	// no pool of that name yet. An existing pool is never changed, so an
+	// operator sizes a source's limit by editing its pool. 0 creates none:
+	// the readers of an undefined connection pool then share default_pool.
+	ConnectionSlots int `mapstructure:"connection_slots"`
 }
 
 // DispatchSection sizes the BufferedDispatcher (#127). BufferSize=0 keeps the

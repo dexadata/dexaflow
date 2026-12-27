@@ -56,6 +56,9 @@ func CheckLimits(dagJSON []byte, l Limits) error {
 	if err := domain.CheckScheduleInterval(*spec, l.MinScheduleIntervalSeconds); err != nil {
 		return err
 	}
+	// The server puts a stream's readers in their connection pool, with their
+	// connections as pool_slots, before it checks the limit (ADR 0128 item 4).
+	spec.AssignConnectionPools()
 	return domain.CheckTaskPoolSlots(*spec, l.MaxTaskPoolSlots)
 }
 

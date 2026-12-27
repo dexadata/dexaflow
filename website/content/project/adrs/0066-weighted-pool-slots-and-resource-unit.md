@@ -7,6 +7,7 @@ description: "ADR 0066: a task takes pool_slots slots of its pool (Airflow seman
 
 **Status:** Accepted
 **Date:** 2026-10-06 (proposed and accepted the same day by the project owner)
+**Amended:** 2026-12-27, a slot of a connection pool is not compute (see the amendment at the end).
 **Relates:** ADR 0053 (admission and placement; this ADR changes what the Stage 3 pool gate counts), ADR 0023 (dexaflow.yaml config binding; adds one per-task and one DAG-default knob), ADR 0063 (operator executor policy, proposed; its resource ceiling composes with the unit below), ADR 0058 (warm worker pools; section 3 says which tasks may use them), ADR 0062 (ships in v0.5.2 under the exception recorded in its section 6.2), ADR 0011 (strict TDD).
 **Guide:** [Pools](/operate/pools/)
 
@@ -173,3 +174,56 @@ fit is refused when it is pushed instead of waiting forever.
 - Delivered in independent PRs, each with its tests first: (1) `pool_slots` in
   the spec, parser, YAML and the weighted gate; (2) the unit at dispatch and
   registration; (3) the starvation reservation; (4) `max_task_pool_slots`.
+
+## Amendment (2026-12-27): a slot of a connection pool is not compute
+
+**Amends:** section 3 for one kind of pool. Everything else stands.
+**Relates:** ADR 0128 item 4 (the read limit of a connection), ADR 0126 (the
+engine runtime and its `stream` task kind).
+
+ADR 0128 item 4 limits the reads of a source with a pool named
+`connection:<conn_id>`, where a slot is one source connection: a stream's data
+task takes 2 (a snapshot holder plus a reader) and its plan task 1. Read
+against section 3 as written, a data task would then get `2 x unit` and lose
+its warm worker, although the connections it opens and the compute it needs
+are different quantities, and a misfit would tell its author to raise its
+size, which raises its connections.
+
+**Decision.** A task whose pool is named `connection:<conn_id>` has a compute
+size of 1 whatever its `pool_slots`:
+
+- With no `resources` it gets `requests = limits = 1 x unit`.
+- With `resources` it must fit in one unit, under `enforce` as before. The
+  misfit names the pool and tells the author to lower the resources, never to
+  raise `size` or `pool_slots`.
+- It is outside `executor.unit.max_size`, which bounds compute in pools that
+  may be unlimited. A connection pool never is: an undefined one is charged
+  to the tenant's default pool.
+- It may use a warm worker under the usual rules (no `resources`, same
+  version and placement fields).
+- Its `pool_slots` still weigh the pool gate, the starvation reservation of
+  section 4 and the tenant's `max_task_pool_slots` of section 5, whose
+  refusal names them as connections.
+
+The rule follows the pool name and not the task kind, so a Python task that
+names a connection pool to share a source's limit is sized the same way:
+its `pool_slots` there are connections and buy it no compute, so a task that
+needs more than one unit stays in a compute pool.
+
+**Why.** Section 3's guarantee holds: every task of such a pool takes at least
+one slot and at most one unit, so the pool's compute stays within
+`slots x unit`. A reader does not escape a compute bound: one unit per task,
+and as many tasks as the connection pool admits. It matches Airflow, where
+`pool_slots` is only a pool quantity, and how a database owner reasons about
+a source: in connections.
+
+**Rejected.** Keeping connections equal to units (it charges compute nobody
+uses and takes readers off warm workers); exempting connection pool tasks
+from the unit check (their compute would be unbounded); a separate compute
+size for readers now (deferred until a reader needs more than one unit; it
+needs its own bound, and must not reuse `pool_slots`, which the engine reads
+as its connection limit).
+
+**Fallback.** When the connection pool is undefined its tasks are admitted
+against the default pool, where their slots are compute units: a data task is
+then charged 2 slots for a 1 unit pod. That is conservative and kept.
