@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-  On the Postgres datastore, clearing a task while it pushed an XCom key it had pushed before could leave the clear and the push both waiting on each other until the request was cancelled. A push now waits on the clear instead, and the clear finishes.
-time: 2026-12-26T21:00:00.000000+00:00
