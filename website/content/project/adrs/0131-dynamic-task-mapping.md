@@ -98,7 +98,13 @@ one bad upstream returning a million items would stall every run behind it.
      the transaction that records the XCom's index row, after the value is
      in Redis, so a row never names a value that was not written. A value
      that later expires or is evicted is caught at item read time (item 7),
-     not at expansion.
+     not at expansion. If the server dies after the value reached Redis and
+     before that transaction, the push was never acknowledged: the agent
+     retries an unacknowledged push, and a push that still fails fails the
+     upstream with an undelivered output, because the agent reports success
+     only after the push was accepted. So an upstream in `success` with no
+     `task_map` row cannot exist; the orphan value in Redis expires with its
+     key.
    - A source that wrote no value, or a value of kind `other`, fails the
      mapped task without retry, with a note naming the upstream and the
      kind. Airflow fails the upstream at push time instead; Dexaflow fails
@@ -172,7 +178,10 @@ one bad upstream returning a million items would stall every run behind it.
     -1, state = none)`, or the expansion's recorded instance count and
     source generation unchanged. A new unique index on `(dag_run_id,
     task_id, map_index)` makes a duplicate insert fail instead of adding a
-    row. A write that matches nothing did nothing, and the next tick plans
+    row. Today's unique key also holds `try_number`, so an old database
+    could hold more than one row per instance: the migration checks for
+    duplicates first, refuses with the offending rows when there are any,
+    and builds the index concurrently (ADR 0090). A write that matches nothing did nothing, and the next tick plans
     from the new state.
 
 11. **Retries, clear and marks.** Each instance retries alone, with its own
@@ -198,7 +207,10 @@ one bad upstream returning a million items would stall every run behind it.
     runs and rows that changed; the server refuses to turn the task mapping
     switch on otherwise. The tick's read keeps terminal instances out, and
     carries per mapped task counts per state instead, which item 9 needs
-    and nothing else does.
+    and nothing else does. The local edition (Lite) is one process, so
+    fencing there is trivial: turning the switch on in the local edition
+    turns the incremental tick and lease fencing on with it, and the end to
+    end test of item 18 runs that way.
 
 13. **API and UI.** The Airflow 3.2 endpoints for mapped task instances
     (`listMapped`, the `{map_index}` paths, the `map_index` query
@@ -265,7 +277,10 @@ one bad upstream returning a million items would stall every run behind it.
   `scheduler.mapped_task_concurrency`).
 - Task mapping needs the incremental tick and lease fencing, both off by
   default today, so turning it on is an operator decision with its own
-  docs.
+  docs. Because `expand()` is part of Airflow compatibility for 1.0, this
+  ties mapping on a cluster to the incremental tick leaving its default of
+  off. No issue tracks that flip yet (2026-12-27); step 2 of Spec 0001
+  opens it.
 - Failing the consumer of an unmappable value, not its upstream, differs
   from Airflow; the Airflow compatibility page says so when the feature
   ships.

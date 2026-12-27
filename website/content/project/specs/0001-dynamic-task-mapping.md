@@ -100,8 +100,12 @@ in Postgres, which are not one transaction. The write order is: value to
 Redis, then one Postgres transaction with the XCom index row and the
 `task_map` row. A crash between the two leaves a value with no row, which
 reads as "no value" (the mapped task fails cleanly, item 5), never a row
-with no value. A value that expires or is evicted later is caught by the
-item read.
+with no value. The push is acknowledged only after the Postgres
+transaction, the agent retries an unacknowledged push, and the agent
+reports success only after an accepted push (an undelivered output fails
+the upstream), so an upstream in `success` with no `task_map` row cannot
+exist. A value that expires or is evicted later is caught by the item
+read.
 
 The tick's snapshot query reads the `task_map` rows of its runs' mapped
 sources only, without `offsets`.
@@ -151,7 +155,10 @@ The graph keeps one node per task. In `planRun`:
 
 `scheduler.lease_fencing` is off by default, so every write is idempotent
 on its own (ADR 0131 item 10). A new unique index on `(dag_run_id,
-task_id, map_index)` backs them. Each is one statement in one
+task_id, map_index)` backs them. Its migration first selects duplicates
+of that triple (possible today, since the current unique key includes
+`try_number`), refuses with them listed when there are any, and builds
+the index with `CREATE UNIQUE INDEX CONCURRENTLY` (ADR 0090). Each is one statement in one
 transaction:
 
 | Write | Compare and set on | Effect |
@@ -231,7 +238,8 @@ instance response.
 - `experimental.task_mapping` (server): register a DAG version with a
   mapped task. Off by default. The server refuses to start with it on
   unless `scheduler.incremental_tick` is `on` and `scheduler.lease_fencing`
-  is `true` (ADR 0131 item 12).
+  is `true` (ADR 0131 item 12). The local edition turns both on with the
+  switch, since it is one process.
 - `scheduler.max_map_length`: default 1024, at most 4,096 until the
   benchmark below has measured more.
 - `scheduler.max_mapped_instances_per_run`: default 10,000.
@@ -284,7 +292,8 @@ exist. The other migrations are additive.
 
 1. ADR, spec, compiled form behind the compile switch, validation that
    still refuses at register, the pure expansion and index functions.
-2. `task_map` migration with generation and offsets, the streaming count,
+2. An issue for the incremental tick default flip, `task_map` migration
+   with generation and offsets, the streaming count,
    its write on both datastores, the XCom `map_index` column, the unique
    index, the server switch with its tick and fencing requirement, and the
    three settings.
