@@ -42,9 +42,9 @@ func ExpirySlot(t time.Time) int16 {
 // PostgresBackend is the XCom Backend of the Postgres datastore: Lite, and a
 // Cluster install without Redis (ADR 0026, ADR 0117). Values live in the
 // xcom_values table, partitioned by expiry day and carrying their tenant
-// (migration 071). Until the contract step of 071 every push also writes
-// xcom_store, which the previous release reads, and reads take the newest
-// copy of the two. The RedisBackend serves installs that configure Redis
+// (migration 071). Since the contract step of 071 (#3011) a push no longer
+// writes xcom_store; reads still take the newest copy of the two tables, for
+// the values earlier releases pushed there. The RedisBackend serves installs that configure Redis
 // (ADR 0006).
 type PostgresBackend struct {
 	db  pgxQuerier
@@ -113,18 +113,13 @@ func (b *PostgresBackend) PushIndexed(ctx context.Context, key string, entry Ent
 		tenant, key, ExpirySlot(expires), entry.Value, entry.ContentType, entry.SizeBytes, entry.CreatedAt, expires); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
 	}
-	// Expand step of migration 071 (ADR 0090): the previous release reads
-	// xcom_store only, so the value is written there too, and a helm
-	// rollback finds every value a run in flight pushed. The contract step
-	// that drops xcom_store ends this write.
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO xcom_store (xcom_key, value, content_type, size_bytes, created_at, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
-		 ON CONFLICT (xcom_key) DO UPDATE SET
-		   value = EXCLUDED.value, content_type = EXCLUDED.content_type,
-		   size_bytes = EXCLUDED.size_bytes, created_at = EXCLUDED.created_at,
-		   expires_at = EXCLUDED.expires_at`,
-		key, entry.Value, entry.ContentType, entry.SizeBytes, entry.CreatedAt, expires); err != nil {
+	// Contract step of migration 071 (#3011): the value is no longer written
+	// to xcom_store, which only 0.6.2 and earlier read alone. A copy an
+	// earlier release left there for this key is removed, so the newest
+	// value is the only one; reads still take the newest copy of the two
+	// tables, for the values earlier releases pushed during a rolling
+	// upgrade, until their TTL ends.
+	if _, err := tx.Exec(ctx, `DELETE FROM xcom_store WHERE xcom_key = $1`, key); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

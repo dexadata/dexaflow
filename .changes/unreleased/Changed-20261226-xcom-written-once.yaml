@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+  On the Postgres datastore an XCom value is written once, to the partitioned XCom table, instead of also to the older table that only 0.6.2 and earlier read, halving the XCom bytes in the database, its WAL and its backups. Values earlier releases pushed are still read until they expire. Rolling back straight to 0.6.2 or earlier loses the values 0.6.4 pushed.
+time: 2026-12-26T22:00:00.000000+00:00

@@ -225,10 +225,10 @@ func TestPostgresBackendPushIndexedIsAtomicIntegration(t *testing.T) {
 }
 
 // A key pushed again on another expiry day replaces its value instead of
-// leaving two copies in two slots; every push also writes xcom_store, which
-// the previous release reads (expand step of migration 071); and a newer
-// copy that the previous release wrote to xcom_store during a rolling
-// upgrade wins over an older one in xcom_values.
+// leaving two copies in two slots; a push removes the copy an earlier
+// release left in xcom_store and writes none there (contract step of
+// migration 071, #3011); and a newer copy that an earlier release writes to
+// xcom_store during a rolling upgrade wins over an older one in xcom_values.
 func TestPostgresBackendRepushAndLegacyStoreIntegration(t *testing.T) {
 	b, pool := openPGBackend(t)
 	ctx := context.Background()
@@ -252,20 +252,19 @@ func TestPostgresBackendRepushAndLegacyStoreIntegration(t *testing.T) {
 	if err := b.Push(ctx, key, Entry{Value: []byte("day3"), CreatedAt: time.Now()}, 49*time.Hour); err != nil {
 		t.Fatalf("Push: %v", err)
 	}
-	var copies int
-	var legacy string
-	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM xcom_values WHERE xcom_key = $1), (SELECT convert_from(value, 'UTF8') FROM xcom_store WHERE xcom_key = $1)`, key).Scan(&copies, &legacy); err != nil {
+	var copies, legacy int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM xcom_values WHERE xcom_key = $1), (SELECT count(*) FROM xcom_store WHERE xcom_key = $1)`, key).Scan(&copies, &legacy); err != nil {
 		t.Fatalf("counting copies: %v", err)
 	}
-	if copies != 1 || legacy != "day3" {
-		t.Errorf("after two pushes: %d copies in xcom_values and %q in xcom_store, want 1 and day3", copies, legacy)
+	if copies != 1 || legacy != 0 {
+		t.Errorf("after two pushes: %d copies in xcom_values and %d in xcom_store, want 1 and 0", copies, legacy)
 	}
 	if got, err := b.Fetch(ctx, key); err != nil || string(got.Value) != "day3" {
 		t.Errorf("Fetch = %q, %v; want day3", got.Value, err)
 	}
 
-	// The previous release, during a rolling upgrade, pushes the key again.
-	if _, err := pool.Exec(ctx, `UPDATE xcom_store SET value = 'from the old pod', created_at = now() + interval '1 second' WHERE xcom_key = $1`, key); err != nil {
+	// An earlier release, during a rolling upgrade, pushes the key again.
+	if _, err := pool.Exec(ctx, `INSERT INTO xcom_store (xcom_key, value, content_type, size_bytes, created_at, expires_at) VALUES ($1, 'from the old pod', 'text/plain', 16, now() + interval '1 second', now() + interval '1 hour')`, key); err != nil {
 		t.Fatalf("writing as the previous release: %v", err)
 	}
 	if got, err := b.Fetch(ctx, key); err != nil || string(got.Value) != "from the old pod" {
