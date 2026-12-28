@@ -213,8 +213,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "Nie udało się przetworzyć żądania prztworzenia Daga. Mogą istnieć oczekujące żądania przetworznia Dagów.",
-        "title": "Nie udało się ponownie przetworzyć Daga"
+        "description": "Dexaflow nie ma pliku Daga do ponownego parsowania. Dag zmienia się po wdrożeniu nowej wersji (dexaflow deploy); dexaflow local przeładowuje Daga przy każdym zapisaniu jego plików.",
+        "title": "Nie ma czego ponownie parsować"
       },
       "success": {
         "description": "Dag zostanie wkrótce ponownie przetworzony.",

@@ -199,8 +199,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "Die Anfrage zum Parsen des Dag ist fehlgeschlagen. Eventuell gibt es schon bestehende Anfragen.",
-        "title": "Neues Parsen des Dag fehlgeschlagen"
+        "description": "Dexaflow hat keine Dag-Datei zum erneuten Parsen. Ein Dag ändert sich, wenn eine neue Version bereitgestellt wird (dexaflow deploy); dexaflow local lädt einen Dag bei jedem Speichern seiner Dateien neu.",
+        "title": "Nichts neu zu parsen"
       },
       "success": {
         "description": "Das Dag sollte gleich neu geparst sein.",

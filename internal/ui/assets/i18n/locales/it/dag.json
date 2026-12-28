@@ -128,8 +128,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "La richiesta di parsing del Dag è fallita. Potrebbero esserci richieste di parsing in sospeso da processare.",
-        "title": "Parsing del Dag fallito"
+        "description": "Dexaflow non ha un file di Dag da rianalizzare. Un Dag cambia quando viene distribuita una nuova versione (dexaflow deploy); dexaflow local ricarica un Dag ogni volta che i suoi file vengono salvati.",
+        "title": "Niente da rianalizzare"
       },
       "success": {
         "description": "Il Dag dovrebbe essere riparsat presto.",

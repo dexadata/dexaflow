@@ -199,8 +199,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "Dag 解析请求失败。可能还有待处理的解析请求。",
-        "title": "Dag 重新解析失败"
+        "description": "Dexaflow 没有可重新解析的 Dag 文件。部署新版本时 Dag 才会变化（dexaflow deploy）；dexaflow local 会在每次保存文件时重新加载 Dag。",
+        "title": "无需重新解析"
       },
       "success": {
         "description": "Dag 即将重新解析。",

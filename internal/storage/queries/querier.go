@@ -176,6 +176,10 @@ type Querier interface {
 	CountRunningTaskInstancesOfRun(ctx context.Context, arg CountRunningTaskInstancesOfRunParams) (int64, error)
 	CountTaskInstanceStatesInWindow(ctx context.Context, arg CountTaskInstanceStatesInWindowParams) ([]CountTaskInstanceStatesInWindowRow, error)
 	CountTaskInstancesFiltered(ctx context.Context, arg CountTaskInstancesFilteredParams) (int64, error)
+	// The map indexes of one task a run still holds, so a delete removes the
+	// task's XCom only with its last task instance (the XCom index has no map
+	// index).
+	CountTaskInstancesOfTask(ctx context.Context, arg CountTaskInstancesOfTaskParams) (int64, error)
 	CountTenantDagRunsFiltered(ctx context.Context, arg CountTenantDagRunsFilteredParams) (int64, error)
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
@@ -313,6 +317,10 @@ type Querier interface {
 	DeletePool(ctx context.Context, arg DeletePoolParams) (int64, error)
 	DeleteSystemAuditLog(ctx context.Context, arg DeleteSystemAuditLogParams) (int64, error)
 	DeleteTaskInstanceHistoryOfRuns(ctx context.Context, arg DeleteTaskInstanceHistoryOfRunsParams) (int64, error)
+	// Deletes one task instance (one map index) of a run and returns the state it
+	// had. Its history, state store and usage rows go with it by cascade. The DAG
+	// callback attempt is no task instance of the DAG's and is never deleted here.
+	DeleteTaskInstanceOfRun(ctx context.Context, arg DeleteTaskInstanceOfRunParams) (TaskState, error)
 	// Deletes the task instances of whole runs only, never part of a run's: a run
 	// left with some of its task instances could be cleared between two batches,
 	// and the clear re-opens it resetting only the instances it finds, so the
@@ -1122,6 +1130,10 @@ type Querier interface {
 	// XCom indexed meanwhile waits on the run instead of escaping the key list
 	// (#2360).
 	LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error)
+	// Locks the run a task instance delete removes a task instance from, in the
+	// order a run delete takes it (run, then children), and reads its state: a
+	// task instance is deleted only from a finished run (#2909).
+	LockDagRunStateForTaskDelete(ctx context.Context, arg LockDagRunStateForTaskDeleteParams) (LockDagRunStateForTaskDeleteRow, error)
 	// Locks every run of a DAG that a history clear or a deregister removes, in
 	// the order retention and the run delete take them (runs, then their
 	// children), so the three never deadlock and an XCom indexed meanwhile waits

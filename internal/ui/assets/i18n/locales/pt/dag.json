@@ -163,8 +163,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "Falha ao processar o Dag. Pode haver solicitações de processamento pendentes ainda não processadas.",
-        "title": "Falha ao Reprocessar o Dag"
+        "description": "O Dexaflow não tem um arquivo de Dag para reanalisar. Um Dag muda quando uma nova versão é implantada (dexaflow deploy); o dexaflow local recarrega o Dag sempre que os arquivos dele são salvos.",
+        "title": "Nada para reanalisar"
       },
       "success": {
         "description": "O Dag deve ser reprocessado em breve.",

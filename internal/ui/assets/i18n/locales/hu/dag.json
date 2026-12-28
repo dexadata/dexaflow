@@ -202,8 +202,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "A Dag feldolgozási kérelem meghiúsult. Lehetnek még feldolgozásra váró kérelmek.",
-        "title": "Dag újrafeldolgozása sikertelen"
+        "description": "A Dexaflow-ban nincs újraelemezhető Dag-fájl. Egy Dag akkor változik, ha új verziót telepítenek (dexaflow deploy); a dexaflow local minden mentéskor újratölti a Dag-ot.",
+        "title": "Nincs mit újraelemezni"
       },
       "success": {
         "description": "A Dag hamarosan újra feldolgozásra kerül.",

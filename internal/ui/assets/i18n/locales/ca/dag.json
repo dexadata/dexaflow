@@ -199,8 +199,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "La sol·licitud d'anàlisi del Dag ha fallat. Podria haver-hi sol·licituds d'anàlisi pendents que encara s'han de processar.",
-        "title": "El Dag no s'ha pogut tornar a analitzar"
+        "description": "Dexaflow no té cap fitxer de Dag per tornar a analitzar. Un Dag canvia quan es desplega una versió nova (dexaflow deploy); dexaflow local recarrega un Dag cada cop que se'n desen els fitxers.",
+        "title": "No hi ha res per tornar a analitzar"
       },
       "success": {
         "description": "El Dag s'ha de tornar a analitzar aviat.",

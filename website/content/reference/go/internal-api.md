@@ -101,6 +101,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ServiceAccountReader](<#ServiceAccountReader>)
 - [type ServiceTenantStore](<#ServiceTenantStore>)
 - [type StoreDeps](<#StoreDeps>)
+- [type TaskInstanceDeleter](<#TaskInstanceDeleter>)
 - [type TaskInstanceRepository](<#TaskInstanceRepository>)
 - [type TaskPodSettings](<#TaskPodSettings>)
 - [type TaskStateStore](<#TaskStateStore>)
@@ -1526,6 +1527,17 @@ type StoreDeps struct {
     // DagCallbacks reads the tries of a run's callback attempt (ADR 0113).
     // Nil leaves the run's callbacks route unregistered.
     DagCallbacks DagCallbackReader
+}
+```
+
+<a name="TaskInstanceDeleter"></a>
+## type [TaskInstanceDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ti_delete.go#L14-L16>)
+
+TaskInstanceDeleter deletes one task instance of a finished run \(\#2909\). The storage repository implements it; a store without it leaves the route answering 501.
+
+```go
+type TaskInstanceDeleter interface {
+    DeleteTaskInstance(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex int) error
 }
 ```
 

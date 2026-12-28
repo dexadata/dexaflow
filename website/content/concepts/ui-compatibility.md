@@ -473,6 +473,26 @@ Known gaps the 3.3 UI exposes, none of them a crash:
   through the same path as the single-entity routes, so masked secrets and the
   audit log behave the same. They are not one transaction: an entity that
   fails is reported in `errors` and the others still apply.
+- The bulk actions of the runs and task instances lists apply as on Airflow
+  (select rows, then "Clear Dag Runs", "Mark ... as" or "Delete"):
+  `POST /api/v2/dags/{dag_id}/clearDagRuns` (dry run preview included), the
+  bulk `PATCH /api/v2/dags/{dag_id}/dagRuns` and the bulk
+  `PATCH .../dagRuns/{dag_run_id}/taskInstances`, under the `~` path too.
+  Each run or task instance goes through its own route, so it is checked and
+  audited as the single action is; they are not one transaction, so an item
+  that fails is reported in `errors` and the others still apply. A bulk clear
+  looks up every run first and clears none when one is missing.
+- Deleting a task instance (`DELETE .../taskInstances/{task_id}`) works on a
+  finished run only, and not on a task instance still queued or running: it
+  answers `409` otherwise. Airflow deletes the row whatever the run is doing
+  and lets its scheduler create the task instance again; Dexaflow would never
+  schedule the deleted task, nor the tasks downstream of it. Clearing the
+  whole run afterwards brings the task back with a fresh task instance.
+- Reparse Dag (`PUT /api/v2/parseDagFile/{file_token}`) answers `409`: there
+  is no DAG file on the server to parse again. A DAG changes when a new
+  version is registered with `dexaflow deploy` or `dexaflow push`, and
+  `dexaflow local` registers a DAG again each time its files are saved. The
+  UI's error toast says so.
 - Operator names follow the class a task was compiled to, so two shapes read
   differently from Airflow (#2847): a TaskFlow task shows `PythonOperator`
   (`BranchPythonOperator`, `ShortCircuitOperator` for `@task.branch` and
@@ -483,11 +503,6 @@ Known gaps the 3.3 UI exposes, none of them a crash:
 - The calls below are not served yet. Each one answers `501` with the detail
   "... is not available in Dexaflow yet", which the UI shows as an error toast,
   and a list read answers its empty collection, so no view breaks on them:
-  - The bulk actions of the runs table (select runs, then "Clear Dag Runs",
-    "Mark Dag Runs as..." or "Delete Dag Runs"):
-    `POST /api/v2/dags/{dag_id}/clearDagRuns` (dry run preview included) and
-    the bulk `PATCH /api/v2/dags/{dag_id}/dagRuns`. Clear, mark or delete the
-    runs one at a time from each run.
   - Marking a whole task group:
     `PATCH .../dagRuns/{dag_run_id}/taskGroupInstances/{group_id}` and its
     `/dry_run`. Mark the task instances one at a time.
@@ -500,14 +515,8 @@ Known gaps the 3.3 UI exposes, none of them a crash:
     ([ADR 0124](/project/adrs/0124-task-state-store/)).
   - Partitioned runs: `GET /ui/partitioned_dag_runs` answers an empty list and
     `GET /ui/pending_partitioned_dag_run/{dag_id}` answers `501`.
-  - Bulk actions on task instances (`PATCH .../dagRuns/{dag_run_id}/taskInstances`)
-    and deleting a task instance (`DELETE .../taskInstances/{task_id}`). Clear
-    or mark the task instances one at a time.
   - Creating, updating and deleting XCom entries under
     `.../taskInstances/{task_id}/xcomEntries`. Reading them works.
-  - Reparsing a DAG file (`PUT /api/v2/parseDagFile/{file_token}`). Dexaflow
-    registers DAGs with `dexaflow deploy` or `dexaflow push`, not by parsing a
-    DAGs folder.
   - Asset events: `GET .../dagRuns/{dag_run_id}/upstreamAssetEvents` and the
     queued event reads (`/api/v2/assets/{asset_id}/queuedEvents`,
     `/api/v2/dags/{dag_id}/assets/queuedEvents` and

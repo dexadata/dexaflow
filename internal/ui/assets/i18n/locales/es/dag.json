@@ -210,8 +210,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "El Dag no pudo ser reparado. Puede haber solicitudes de reparsing pendientes por procesar.",
-        "title": "El Dag no pudo ser reparado"
+        "description": "Dexaflow no tiene un archivo de Dag que volver a analizar. Un Dag cambia cuando se despliega una nueva versión (dexaflow deploy); dexaflow local recarga un Dag cada vez que se guardan sus archivos.",
+        "title": "Nada que volver a analizar"
       },
       "success": {
         "description": "El Dag debería reparsearse pronto.",
