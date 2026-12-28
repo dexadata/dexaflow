@@ -91,7 +91,7 @@ func runPostgresUpgrade(cmd *cobra.Command, yes bool) error {
 	ctx := cmdContext(cmd)
 	out := cmd.OutOrStdout()
 	confirm := func(what string) bool {
-		devPrintf(out, "This moves %s from PostgreSQL 16 to 18. The 16 data is kept.\n", what)
+		termf(out, "This moves %s from PostgreSQL 16 to 18. The 16 data is kept.\n", what)
 		return yes || confirmDestructive(cmd)
 	}
 	upgraded := false
@@ -106,7 +106,7 @@ func runPostgresUpgrade(cmd *cobra.Command, yes bool) error {
 	}
 	upgraded = upgraded || did
 	if !upgraded {
-		devPrintln(out, "Nothing to upgrade: this install has no PostgreSQL 16 datastore.")
+		termln(out, "Nothing to upgrade: this install has no PostgreSQL 16 datastore.")
 	}
 	return nil
 }
@@ -270,11 +270,11 @@ func runTool(ctx context.Context, stdin io.Reader, stdout io.Writer, name string
 func upgradeManagedPostgres(ctx context.Context, cmd *cobra.Command, root string, confirm func(string) bool) (bool, error) {
 	out := cmd.OutOrStdout()
 	if fileExists(filepath.Join(root, pgUpgradeJournal)) {
-		devPrintln(out, "▸ finishing the interrupted switch of the managed Postgres to 18 …")
+		termln(out, "▸ finishing the interrupted switch of the managed Postgres to 18 …")
 		if err := finishManagedSwap(root); err != nil {
 			return true, err
 		}
-		devPrintln(out, "✓ the managed Postgres runs PostgreSQL 18")
+		termln(out, "✓ the managed Postgres runs PostgreSQL 18")
 		return true, nil
 	}
 	dataDir := filepath.Join(root, "pgdata")
@@ -311,7 +311,7 @@ func upgradeManagedPostgres(ctx context.Context, cmd *cobra.Command, root string
 	if swapErr := finishManagedSwap(root); swapErr != nil {
 		return true, swapErr
 	}
-	devPrintf(out, "✓ the managed Postgres runs PostgreSQL 18. The 16 data is in %s; remove it once Lite runs well.\n",
+	termf(out, "✓ the managed Postgres runs PostgreSQL 18. The 16 data is in %s; remove it once Lite runs well.\n",
 		filepath.Join(root, pgUpgradeBackup))
 	return true, nil
 }
@@ -351,7 +351,7 @@ func dumpManaged16(ctx context.Context, cmd *cobra.Command, root, stage string) 
 	if before, err = snapshotDatabase(ctx, conn); err != nil {
 		return before, false, err
 	}
-	devPrintln(out, "▸ dumping the Lite database with PostgreSQL 16 …")
+	termln(out, "▸ dumping the Lite database with PostgreSQL 16 …")
 	dump := filepath.Join(stage, pgUpgradeDump)
 	if err := runTool(ctx, nil, io.Discard, filepath.Join(binDir, "pg_dump"),
 		"--format=custom", "--dbname="+dsns.database, "--file="+dump); err != nil {
@@ -373,7 +373,7 @@ func buildManaged18(ctx context.Context, cmd *cobra.Command, root, stage string,
 		Home: stage, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Libc: libc, Glibc: glibc,
 		PostgresMajor: setup.PostgresMajor18,
 		Stat:          os.Stat,
-		Logf:          func(format string, a ...any) { devPrintf(out, "  "+format+"\n", a...) },
+		Logf:          func(format string, a ...any) { termf(out, "  "+format+"\n", a...) },
 	})
 	if err != nil {
 		return fmt.Errorf("installing PostgreSQL 18: %w", err)
@@ -382,7 +382,7 @@ func buildManaged18(ctx context.Context, cmd *cobra.Command, root, stage string,
 	if sockErr := checkSocketPathLen(dataDir); sockErr != nil {
 		return sockErr
 	}
-	devPrintln(out, "▸ restoring it into a new PostgreSQL 18 cluster …")
+	termln(out, "▸ restoring it into a new PostgreSQL 18 cluster …")
 	if initErr := initManagedCluster(ctx, binDir, dataDir, cmd.ErrOrStderr()); initErr != nil {
 		return initErr
 	}
@@ -408,7 +408,7 @@ func buildManaged18(ctx context.Context, cmd *cobra.Command, root, stage string,
 	if verifyErr := verifyRestore(ctx, dsns.database, before); verifyErr != nil {
 		return verifyErr
 	}
-	devPrintf(out, "  verified: schema version %d, %d tables with the same row counts\n", before.version, len(before.rows))
+	termf(out, "  verified: schema version %d, %d tables with the same row counts\n", before.version, len(before.rows))
 	// The data dir moves to ~/.dexaflow/pgdata, so its socket goes there too.
 	// A later line in postgresql.conf wins over the one initdb time wrote.
 	return appendManagedPGConf(dataDir, filepath.Join(root, "pgdata"))
@@ -530,7 +530,7 @@ func upgradeDockerPostgres(ctx context.Context, cmd *cobra.Command, root string,
 	if err := os.Remove(marker); err != nil {
 		return true, fmt.Errorf("recording the finished upgrade: %w", err)
 	}
-	devPrintf(cmd.OutOrStdout(), "✓ the Docker Postgres runs PostgreSQL 18. The 16 data is in volume %s_%s; remove it with `docker volume rm %s_%s` once Lite runs well.\n",
+	termf(cmd.OutOrStdout(), "✓ the Docker Postgres runs PostgreSQL 18. The 16 data is in volume %s_%s; remove it with `docker volume rm %s_%s` once Lite runs well.\n",
 		project, dockerPG16Volume, project, dockerPG16Volume)
 	return true, nil
 }
@@ -558,7 +558,7 @@ func runDockerUpgrade(ctx context.Context, cmd *cobra.Command, cf, project, devD
 	out := cmd.OutOrStdout()
 	compose := newDockerCompose(ctx, cf)
 	if partial18 {
-		devPrintln(out, "▸ removing the PostgreSQL 18 volume an interrupted upgrade left …")
+		termln(out, "▸ removing the PostgreSQL 18 volume an interrupted upgrade left …")
 		if err := compose(nil, io.Discard, "rm", "--stop", "--force", dockerPGService); err != nil {
 			return err
 		}
@@ -580,7 +580,7 @@ func runDockerUpgrade(ctx context.Context, cmd *cobra.Command, cf, project, devD
 	if err := compose(nil, io.Discard, "stop", dockerPG16Service); err != nil {
 		return err
 	}
-	devPrintln(out, "▸ restoring it into PostgreSQL 18 on a new volume …")
+	termln(out, "▸ restoring it into PostgreSQL 18 on a new volume …")
 	if err := devComposeUp(ctx, cmd, devOptions{composeFile: cf}, dockerPGService); err != nil {
 		return err
 	}
@@ -607,7 +607,7 @@ func restoreDocker18(ctx context.Context, compose dockerCompose, dsns dsnSet, du
 	if err := verifyRestore(ctx, dsns.database, before); err != nil {
 		return err
 	}
-	devPrintf(out, "  verified: schema version %d, %d tables with the same row counts\n", before.version, len(before.rows))
+	termf(out, "  verified: schema version %d, %d tables with the same row counts\n", before.version, len(before.rows))
 	return nil
 }
 
@@ -626,7 +626,7 @@ func dumpDocker16(ctx context.Context, compose dockerCompose, dsn, path string, 
 	if before, err = snapshotDatabase(ctx, conn); err != nil {
 		return before, false, err
 	}
-	devPrintln(out, "▸ dumping the Lite database with PostgreSQL 16 …")
+	termln(out, "▸ dumping the Lite database with PostgreSQL 16 …")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // our own dump under ~/.dexaflow/dev
 	if err != nil {
 		return before, false, fmt.Errorf("creating the dump: %w", err)

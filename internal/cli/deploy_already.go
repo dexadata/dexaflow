@@ -207,8 +207,7 @@ func getControlPlaneJSON(ctx context.Context, warn io.Writer, u, token, label st
 func getControlPlaneJSONFound(ctx context.Context, warn io.Writer, u, token, label string, out any) (found, ok bool, err error) {
 	note := func(reason string) {
 		slog.DebugContext(ctx, "pre-deploy check skipped", "url", u, "reason", reason)
-		//nolint:errcheck // advisory: the deploy proceeds either way
-		fmt.Fprintf(warn, "note: could not check whether %s is already deployed (%s); deploying\n", label, reason)
+		termf(warn, "note: could not check whether %s is already deployed (%s); deploying\n", label, reason)
 	}
 	status, body, err := getOnce(ctx, u, token)
 	if err == nil && status >= http.StatusInternalServerError {

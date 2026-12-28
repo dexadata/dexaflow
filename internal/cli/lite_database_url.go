@@ -91,6 +91,6 @@ func noteForeignDatabaseURL(w io.Writer, what string) {
 		return
 	}
 	if ferr := foreignDatabaseURL(os.Getenv, target); ferr != nil {
-		devPrintf(w, "note: %v; %s\n", ferr, what)
+		termf(w, "note: %v; %s\n", ferr, what)
 	}
 }

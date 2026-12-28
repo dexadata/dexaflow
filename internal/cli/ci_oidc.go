@@ -91,8 +91,7 @@ func chooseCIAuth(cmd *cobra.Command, system, cliVersion, mode string) (*ciOIDC,
 	if strict {
 		return nil, fmt.Errorf("--auth oidc: %s", why)
 	}
-	//nolint:errcheck // advisory
-	fmt.Fprintf(cmd.ErrOrStderr(), "note: %s; the pipeline signs in with a deploy token\n", why)
+	termf(cmd.ErrOrStderr(), "note: %s; the pipeline signs in with a deploy token\n", why)
 	return nil, nil //nolint:nilnil // the token path is a normal outcome
 }
 
@@ -118,8 +117,7 @@ func offeredCIIssuer(ctx context.Context, warn io.Writer, serverURL, token, prov
 			printable(is.Name), printable(is.Audience), serverURL)
 	}
 	if len(found) > 1 {
-		//nolint:errcheck // advisory
-		fmt.Fprintf(warn, "note: %s offers %d CI OIDC issuers for %s; the pipeline uses the first, %s\n", serverURL, len(found), provider, is.Name)
+		termf(warn, "note: %s offers %d CI OIDC issuers for %s; the pipeline uses the first, %s\n", serverURL, len(found), provider, is.Name)
 	}
 	return &ciOIDC{Server: serverURL, Name: is.Name, Audience: is.Audience}, ""
 }
