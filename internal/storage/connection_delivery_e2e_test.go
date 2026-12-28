@@ -279,14 +279,15 @@ func mapKeys(m map[string]string) []string {
 
 // TestSQLiteConnectionURIShapeIntegration is the sqlite counterpart to the
 // SQL-family chain-of-custody test. sqlite has no host, no port, no login,
-// and no password — the **schema field carries the file path** and the
-// URI is `sqlite:///<absolute path>`. None of the percent-escape edge
-// cases apply, but the path round-trip and the no-host/no-user invariants
-// are real and broken by plausible refactors.
+// and no password: the **schema field carries the file path**, and an
+// absolute path is delivered as `sqlite:////<absolute path>` (the URI's own
+// `/`, then the path's), so the Task SDK's from_uri reads back the absolute
+// path and `urlparse(uri).path` is a path sqlite3 opens.
 //
-// A regression that would surface only here: the URI builder accidentally
-// emits `sqlite://<path>` (two slashes — wrong), drops the path, or
-// percent-escapes the path's `/` separators.
+// A regression that would surface only here: the URI builder emits
+// `sqlite://<path>` (two slashes), drops the path, percent-escapes the path's
+// `/` separators, or collapses the leading slash so a task reads a relative
+// file.
 func TestSQLiteConnectionURIShapeIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
 	key := make([]byte, 32)
@@ -338,15 +339,22 @@ func TestSQLiteConnectionURIShapeIntegration(t *testing.T) {
 	if parsed.User != nil {
 		t.Errorf("user = %v, want nil (sqlite has no login/password)", parsed.User)
 	}
-	if parsed.Path != dbPath {
-		t.Errorf("path round-trip failed: got %q, want %q", parsed.Path, dbPath)
+	// The sqlite guide's user code does `urlparse(uri).path`, then
+	// sqlite3.connect(path): the path keeps its `/` unescaped.
+	if parsed.Path != "/"+dbPath {
+		t.Errorf("urlparse path = %q, want %q", parsed.Path, "/"+dbPath)
 	}
-	// The DAG's user code does `urlparse(uri).path` to extract the file
-	// path, then sqlite3.connect(path). Mirror that here so the contract
-	// the cookbook documents is exactly what the test asserts.
-	wantStringForm := "sqlite://" + dbPath
-	if uri != wantStringForm {
-		t.Errorf("uri = %q, want %q (the canonical 3-slash form)", uri, wantStringForm)
+	if want := "sqlite:///" + dbPath; uri != want {
+		t.Errorf("uri = %q, want %q", uri, want)
+	}
+	// A hook reads conn.schema through from_uri: the absolute path, not a
+	// relative one.
+	f, ferr := connuri.Parse(connID, uri)
+	if ferr != nil {
+		t.Fatal(ferr)
+	}
+	if f.Schema != dbPath {
+		t.Errorf("from_uri schema = %q, want %q", f.Schema, dbPath)
 	}
 }
 

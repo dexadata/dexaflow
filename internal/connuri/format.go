@@ -78,23 +78,19 @@ func Format(c Fields) string {
 }
 
 // schemaPath is the URI path for a schema: `/` and the schema encoded like
-// pyQuote, except that `/` stays as written and a schema that already starts
-// with `/` gets no second one. Airflow encodes the slash
-// (`sqlite:///%2Ftmp%2Fdb`); Dexaflow has always delivered `sqlite:///tmp/db`,
-// and its sqlite and duckdb guidance reads the file path with
-// urlparse(uri).path, which does not decode. No Airflow hook reads a file path
-// from the schema (SqliteHook reads the host), and from_uri reads this form as
-// it always did: the path without its leading slash.
+// pyQuote, except that `/` stays as written. Airflow encodes the slash
+// (`sqlite:///%2Ftmp%2Fdb`); Dexaflow delivers `sqlite:////tmp/db`, because
+// its sqlite and duckdb guidance reads the file path with
+// urlparse(uri).path, which does not decode. from_uri drops only the URI's
+// own leading `/`, so it reads `/tmp/db` back, the schema that was stored.
+// No Airflow hook reads a file path from the schema (SqliteHook reads the
+// host).
 func schemaPath(s string) string {
 	parts := strings.Split(s, "/")
 	for i, p := range parts {
 		parts[i] = pyQuote(p)
 	}
-	path := strings.Join(parts, "/")
-	if strings.HasPrefix(s, "/") {
-		return path
-	}
-	return "/" + path
+	return "/" + strings.Join(parts, "/")
 }
 
 // pyQuote is Python's urllib.parse.quote(s, safe=""): every byte outside
