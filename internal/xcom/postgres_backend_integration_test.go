@@ -198,25 +198,23 @@ func TestPostgresBackendPushIndexedIsAtomicIntegration(t *testing.T) {
 		t.Errorf("Fetch after a failed index write = %v, want ErrNotFound (an orphan value)", ferr)
 	}
 
-	recorded := false
+	// record runs in the push's transaction: the value row it commits
+	// carries the same transaction id.
+	var recordTx int64
 	if err := b.PushIndexed(ctx, key, entry, time.Hour, func(ctx context.Context, tx pgx.Tx) error {
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM xcom_values WHERE xcom_key = $1`, key).Scan(&n); err != nil {
-			return err
-		}
-		recorded = n == 1
-		return nil
+		return tx.QueryRow(ctx, `SELECT txid_current() % 4294967296`).Scan(&recordTx)
 	}); err != nil {
 		t.Fatalf("PushIndexed: %v", err)
-	}
-	if !recorded {
-		t.Error("record did not see the value inside the transaction")
 	}
 	var gotTenant string
 	var slot int16
 	var expires time.Time
-	if err := pool.QueryRow(ctx, `SELECT tenant_id::text, expiry_slot, expires_at FROM xcom_values WHERE xcom_key = $1`, key).Scan(&gotTenant, &slot, &expires); err != nil {
+	var valueTx int64
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text, expiry_slot, expires_at, xmin::text::bigint FROM xcom_values WHERE xcom_key = $1`, key).Scan(&gotTenant, &slot, &expires, &valueTx); err != nil {
 		t.Fatalf("reading the row: %v", err)
+	}
+	if valueTx != recordTx {
+		t.Errorf("the value was written by transaction %d, record ran in %d; want one transaction", valueTx, recordTx)
 	}
 	if gotTenant != tenant {
 		t.Errorf("tenant_id = %s, want %s", gotTenant, tenant)
@@ -227,10 +225,10 @@ func TestPostgresBackendPushIndexedIsAtomicIntegration(t *testing.T) {
 }
 
 // A key pushed again on another expiry day replaces its value instead of
-// leaving two copies in two slots; every push also writes xcom_store, which
-// the previous release reads (expand step of migration 071); and a newer
-// copy that the previous release wrote to xcom_store during a rolling
-// upgrade wins over an older one in xcom_values.
+// leaving two copies in two slots; a push removes the copy an earlier
+// release left in xcom_store and writes none there (contract step of
+// migration 071, #3011); and a newer copy that an earlier release writes to
+// xcom_store during a rolling upgrade wins over an older one in xcom_values.
 func TestPostgresBackendRepushAndLegacyStoreIntegration(t *testing.T) {
 	b, pool := openPGBackend(t)
 	ctx := context.Background()
@@ -254,20 +252,19 @@ func TestPostgresBackendRepushAndLegacyStoreIntegration(t *testing.T) {
 	if err := b.Push(ctx, key, Entry{Value: []byte("day3"), CreatedAt: time.Now()}, 49*time.Hour); err != nil {
 		t.Fatalf("Push: %v", err)
 	}
-	var copies int
-	var legacy string
-	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM xcom_values WHERE xcom_key = $1), (SELECT convert_from(value, 'UTF8') FROM xcom_store WHERE xcom_key = $1)`, key).Scan(&copies, &legacy); err != nil {
+	var copies, legacy int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM xcom_values WHERE xcom_key = $1), (SELECT count(*) FROM xcom_store WHERE xcom_key = $1)`, key).Scan(&copies, &legacy); err != nil {
 		t.Fatalf("counting copies: %v", err)
 	}
-	if copies != 1 || legacy != "day3" {
-		t.Errorf("after two pushes: %d copies in xcom_values and %q in xcom_store, want 1 and day3", copies, legacy)
+	if copies != 1 || legacy != 0 {
+		t.Errorf("after two pushes: %d copies in xcom_values and %d in xcom_store, want 1 and 0", copies, legacy)
 	}
 	if got, err := b.Fetch(ctx, key); err != nil || string(got.Value) != "day3" {
 		t.Errorf("Fetch = %q, %v; want day3", got.Value, err)
 	}
 
-	// The previous release, during a rolling upgrade, pushes the key again.
-	if _, err := pool.Exec(ctx, `UPDATE xcom_store SET value = 'from the old pod', created_at = now() + interval '1 second' WHERE xcom_key = $1`, key); err != nil {
+	// An earlier release, during a rolling upgrade, pushes the key again.
+	if _, err := pool.Exec(ctx, `INSERT INTO xcom_store (xcom_key, value, content_type, size_bytes, created_at, expires_at) VALUES ($1, 'from the old pod', 'text/plain', 16, now() + interval '1 second', now() + interval '1 hour')`, key); err != nil {
 		t.Fatalf("writing as the previous release: %v", err)
 	}
 	if got, err := b.Fetch(ctx, key); err != nil || string(got.Value) != "from the old pod" {
@@ -379,5 +376,55 @@ func TestPostgresBackendSweepTruncatesExpiredSlotsIntegration(t *testing.T) {
 	}
 	if left != 0 {
 		t.Errorf("the expired row next to a live one was not deleted")
+	}
+}
+
+// A slot the sweep cannot read does not stop it: the later slots and
+// xcom_store are still swept, and the error comes back (#3012).
+func TestPostgresBackendSweepGoesOnPastAFailedSlotIntegration(t *testing.T) {
+	_, pool := openPGBackend(t)
+	ctx := context.Background()
+	// A pool whose statements give up on a lock after 200 ms, so the slot
+	// held below fails fast instead of waiting.
+	cfg := pool.Config().Copy()
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "200ms"
+	short, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(short.Close)
+	b := NewPostgresBackend(short)
+
+	legacy := testPrefix(t, pool) + ":d:r:t:legacy"
+	if _, err := pool.Exec(ctx, `INSERT INTO xcom_store (xcom_key, value, size_bytes, expires_at) VALUES ($1, 'x', 1, now() - interval '1 minute')`, legacy); err != nil {
+		t.Fatalf("seeding xcom_store: %v", err)
+	}
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }() //nolint:errcheck // releases the lock
+	if _, err := hold.Exec(ctx, `LOCK TABLE xcom_values_s03 IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := b.DeleteExpired(ctx); err == nil || !strings.Contains(err.Error(), "xcom_values_s03") {
+		t.Fatalf("DeleteExpired with slot 3 locked = %v, want an error naming xcom_values_s03", err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM xcom_store WHERE xcom_key = $1`, legacy).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Errorf("xcom_store still holds the expired value after a sweep that failed on slot 3")
+	}
+	_ = hold.Rollback(ctx) //nolint:errcheck // releases the lock
+
+	values, store, err := b.TableBytes(ctx)
+	if err != nil {
+		t.Fatalf("TableBytes: %v", err)
+	}
+	if values <= 0 || store <= 0 {
+		t.Errorf("TableBytes = %d, %d; want both above 0 (the tables and their indexes exist)", values, store)
 	}
 }

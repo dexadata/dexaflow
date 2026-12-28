@@ -513,3 +513,72 @@ func TestWriteLineEncodesOnce(t *testing.T) {
 		t.Errorf("published %q, want the encoded event", published[0])
 	}
 }
+
+// keepLastPublisher is a probingPublisher whose failed probe keeps the
+// gate's last answer, as the Postgres tail asks (#3010).
+type keepLastPublisher struct{ probingPublisher }
+
+func (*keepLastPublisher) ProbeKeepsLastAnswer() bool { return true }
+
+// TestTailGateKeepsLastAnswerWithoutSubscriber: on the Postgres tail a failed
+// probe must not turn a stream nobody follows into one NOTIFY per line, and
+// what it held is dropped as after a probe that found nobody, so a failing
+// probe is not asked again on every line.
+func TestTailGateKeepsLastAnswerWithoutSubscriber(t *testing.T) {
+	pub, clock := &keepLastPublisher{}, newFakeClock()
+	g := gateFor(pub, clock)
+	g.publish(context.Background(), "A") // probe: nobody
+	pub.probeErr = errors.New("pool timeout")
+	for i := 0; i < 3*tailReplayMaxLines; i++ {
+		clock.advance(tailProbeInterval / 4)
+		g.publish(context.Background(), fmt.Sprintf("line %d", i))
+	}
+	if len(pub.published) != 0 {
+		t.Fatalf("published %d lines while the probe failed with nobody following, want 0", len(pub.published))
+	}
+	if want := 3*tailReplayMaxLines/4 + 1; pub.probes > want+1 {
+		t.Errorf("probed %d times, want about one per interval (%d)", pub.probes, want)
+	}
+}
+
+// TestTailGateKeepsLastAnswerWithSubscriber: a stream that was publishing to
+// a follower keeps publishing while the probe fails.
+func TestTailGateKeepsLastAnswerWithSubscriber(t *testing.T) {
+	pub, clock := &keepLastPublisher{probingPublisher{watching: true}}, newFakeClock()
+	g := gateFor(pub, clock)
+	g.publish(context.Background(), "A")
+	pub.probeErr = errors.New("pool timeout")
+	clock.advance(tailProbeInterval)
+	g.publish(context.Background(), "B")
+	if got := strings.Join(pub.published, ","); got != "A,B" {
+		t.Fatalf("published %q, want A,B", got)
+	}
+}
+
+// blockingProbe is a probe that waits until its context ends.
+type blockingProbe struct{ probingPublisher }
+
+func (b *blockingProbe) HasSubscribers(ctx context.Context, _ logs.Ref) (bool, error) {
+	b.probes++
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+// TestTailGateBoundsTheProbe: the probe runs inside the stream's receive
+// loop, so a probe waiting on a busy pool must give up within
+// tailProbeTimeout instead of holding the log stream (#3010).
+func TestTailGateBoundsTheProbe(t *testing.T) {
+	prev := tailProbeTimeout
+	tailProbeTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { tailProbeTimeout = prev })
+	pub := &blockingProbe{}
+	g := newTailGate(pub, logs.Ref{TaskID: "t"}, time.Now, true, nil)
+	start := time.Now()
+	g.publish(context.Background(), "A")
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("publish waited %s on a blocked probe, want about %s", took, tailProbeTimeout)
+	}
+	if pub.probes != 1 {
+		t.Fatalf("probed %d times, want 1", pub.probes)
+	}
+}
