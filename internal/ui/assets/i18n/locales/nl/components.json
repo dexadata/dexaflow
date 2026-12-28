@@ -14,7 +14,7 @@
     "permissionDenied": "Dry Run mislukt: Gebruiker heeft geen toestemming om backfills te maken.",
     "reprocessBehavior": "Reprocess gedrag",
     "run": "Run Backfill",
-    "scheduleNotBackfillable": "Het schema van deze Dag ondersteunt geen backfills",
+    "scheduleNotBackfillable": "Dexaflow voert nog geen backfills uit: start een run voor elke eerdere datum of zet catchup=True op de Dag",
     "schedulerPriorityHint": "Backfill Dag runs worden geordend na niet-backfill Dag runs in elke scheduler cyclus. Backfill runs kunnen langer in de wachtrij blijven als er andere niet-backfill runs aanwezig zijn.",
     "selectDescription": "Draai deze Dag voor een geselecteerd datumbereik",
     "selectLabel": "Backfill",

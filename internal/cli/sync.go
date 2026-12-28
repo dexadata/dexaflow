@@ -141,7 +141,7 @@ func runSync(cmd *cobra.Command, dir string, o syncOptions, prompts func(*cobra.
 	rep.tally()
 	if o.output == outputText && !rep.DryRun && rep.changes() > 0 {
 		// After the lines of the deploys.
-		devPrintf(stdout, "\n")
+		termf(stdout, "\n")
 	}
 	if werr := writeSyncReport(stdout, rep, o.output); werr != nil {
 		return &exitCodeError{code: syncExitError, err: werr}
@@ -264,8 +264,7 @@ func planSync(cmd *cobra.Command, rep *syncReport, token string, ws *WorkspaceSp
 	case err != nil && o.prune:
 		rep.Error = err.Error()
 	case err != nil:
-		//nolint:errcheck // advisory: without --prune the list only names the absent DAGs
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not list the DAGs of %s (%v); the DAGs the workspace does not hold are not reported\n", rep.Server, err)
+		termf(cmd.ErrOrStderr(), "warning: could not list the DAGs of %s (%v); the DAGs the workspace does not hold are not reported\n", rep.Server, err)
 	default:
 		rep.Dags = append(rep.Dags, absent...)
 	}

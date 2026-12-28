@@ -671,3 +671,10 @@ var (
 	_ api.MarkerRunFinder = (*storage.Repository)(nil)
 	_ api.MarkerRunFinder = (*storage.ReadRouted)(nil)
 )
+
+// The Delete Task Instance action is served only by a task store that
+// deletes (#2909); both API task stores must.
+var (
+	_ api.TaskInstanceDeleter = (*storage.Repository)(nil)
+	_ api.TaskInstanceDeleter = (*storage.ReadRouted)(nil)
+)

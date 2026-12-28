@@ -97,7 +97,7 @@ func warnDeprecatedPython(w io.Writer, cfg *domain.DexaflowConfig) {
 	// Deliberately unchecked: a warning that can abort the compile is not a
 	// warning. A closed pipe (`dexaflow compile | head`) must not turn a correct
 	// dag.json into a non-zero exit.
-	_, _ = io.WriteString(w, b.String()) //nolint:errcheck // advisory output; a write failure must not fail the compile
+	termText(w, b.String())
 }
 
 // writeWrapped folds text to deprecationWrapCols and appends it to b.
@@ -140,13 +140,13 @@ func remindDeprecatedPythonAfterBuild(w io.Writer, cfg *domain.DexaflowConfig) {
 		writeWrapped(&b, fmt.Sprintf(
 			"warning: built on the retired Python %s line, selected by %s; %s:py%s is no longer published and gets no security updates. See the warning above this build for the fix.",
 			d.Version, hit.field, publishedBaseRepo, d.Version), false)
-		_, _ = io.WriteString(w, b.String()) //nolint:errcheck // advisory output; a write failure must not fail the compile
+		termText(w, b.String())
 		return
 	}
 	writeWrapped(&b, fmt.Sprintf(
 		"warning: built on the deprecated Python %s line, selected by %s; %s:py%s stops being published after %s — see the warning above this build for the fix.",
 		d.Version, hit.field, publishedBaseRepo, d.Version, d.RemoveAfter), false)
-	_, _ = io.WriteString(w, b.String()) //nolint:errcheck // advisory output; a write failure must not fail the compile
+	termText(w, b.String())
 }
 
 // deprecationHeadline names the deprecated line AND the field that selected it.

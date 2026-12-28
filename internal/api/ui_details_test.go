@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/dexadata/dexaflow/internal/domain"
@@ -109,7 +110,8 @@ func paramsFixtureSpec() domain.DAGSpec {
 }
 
 func TestParamsToAirflowDict(t *testing.T) {
-	raw := paramsToAirflowDict(paramsFixtureSpec().Params)
+	spec := paramsFixtureSpec()
+	raw := paramsToAirflowDict(&spec)
 	var got map[string]airflowParam
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("mapper output is not valid JSON: %v (%s)", err, raw)
@@ -147,11 +149,23 @@ func TestParamsToAirflowDict(t *testing.T) {
 	}
 }
 
+// The trigger form lists params in the order of the object it reads, and
+// Airflow keeps the order the DAG declares them in (#2915).
+func TestParamsToAirflowDictKeepsTheDeclaredOrder(t *testing.T) {
+	spec := paramsFixtureSpec()
+	spec.ParamOrder = []string{"token", "limit", "region"}
+	raw := string(paramsToAirflowDict(&spec))
+	iToken, iLimit, iRegion := strings.Index(raw, `"token"`), strings.Index(raw, `"limit"`), strings.Index(raw, `"region"`)
+	if iToken < 0 || iToken >= iLimit || iLimit >= iRegion {
+		t.Errorf("params not in declared order token, limit, region: %s", raw)
+	}
+}
+
 func TestParamsToAirflowDictEmpty(t *testing.T) {
-	if got := string(paramsToAirflowDict(nil)); got != "{}" {
+	if got := string(paramsToAirflowDict(&domain.DAGSpec{})); got != "{}" {
 		t.Errorf("nil params -> %s, want {}", got)
 	}
-	if got := string(paramsToAirflowDict(map[string]domain.ParamSpec{})); got != "{}" {
+	if got := string(paramsToAirflowDict(&domain.DAGSpec{Params: map[string]domain.ParamSpec{}})); got != "{}" {
 		t.Errorf("empty params -> %s, want {}", got)
 	}
 }

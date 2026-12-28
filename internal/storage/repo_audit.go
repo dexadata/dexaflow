@@ -285,21 +285,29 @@ func (r *Repository) RecordTokenExchange(ctx context.Context, tenantID, outcome 
 // ListAuditLogs returns a page of audit-log entries for the tenant, newest
 // first, optionally filtered to a single DAG (dagID == "" means no filter).
 func (r *Repository) ListAuditLogs(ctx context.Context, tenant, dagID string, limit, offset int) ([]domain.AuditLogEntry, int, error) {
+	return r.ListAuditLogsFiltered(ctx, tenant, domain.AuditLogFilter{DagID: dagID}, limit, offset)
+}
+
+// ListAuditLogsFiltered is ListAuditLogs with every filter of Airflow's
+// event log list.
+func (r *Repository) ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error) {
 	tid, err := r.tenantID(ctx, tenant)
 	if err != nil {
 		return nil, 0, err
 	}
-	var dagFilter *string
-	if dagID != "" {
-		dagFilter = &dagID
-	}
+	p := auditFilterParams(f)
+	p.TenantID = tid
 	rows, err := r.q.ListAuditLogs(ctx, queries.ListAuditLogsParams{
-		TenantID: tid, Limit: toInt32(limit), Offset: toInt32(offset), DagID: dagFilter,
+		TenantID: tid, Limit: toInt32(limit), Offset: toInt32(offset),
+		DagID: p.DagID, RunID: p.RunID, TaskID: p.TaskID, TryNumber: p.TryNumber, MapIndex: p.MapIndex, Owner: p.Owner,
+		Events: p.Events, IncludedEvents: p.IncludedEvents, ExcludedEvents: p.ExcludedEvents, Before: p.Before, After: p.After,
+		DagIDPattern: p.DagIDPattern, RunIDPattern: p.RunIDPattern, TaskIDPattern: p.TaskIDPattern, OwnerPattern: p.OwnerPattern,
+		EventPatterns: p.EventPatterns, DagIDPrefix: p.DagIDPrefix, RunIDPrefix: p.RunIDPrefix, TaskIDPrefix: p.TaskIDPrefix, OwnerPrefix: p.OwnerPrefix,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("listing audit logs: %w", err)
 	}
-	total, err := r.q.CountAuditLogs(ctx, queries.CountAuditLogsParams{TenantID: tid, DagID: dagFilter})
+	total, err := r.q.CountAuditLogs(ctx, p)
 	if err != nil {
 		return nil, 0, fmt.Errorf("counting audit logs: %w", err)
 	}
@@ -308,6 +316,35 @@ func (r *Repository) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 		out = append(out, mapAuditLogEntry(row))
 	}
 	return out, int(total), nil
+}
+
+// auditFilterParams turns a filter into the query's filter arguments, as the
+// count's params (the list queries take the same fields). The event lists are
+// never nil: the queries read an empty array as no filter, and NULL as none
+// matching.
+func auditFilterParams(f domain.AuditLogFilter) queries.CountAuditLogsParams {
+	nonNil := func(v []string) []string {
+		if v == nil {
+			return []string{}
+		}
+		return v
+	}
+	intText := func(n *int) *string {
+		if n == nil {
+			return nil
+		}
+		s := strconv.Itoa(*n)
+		return &s
+	}
+	return queries.CountAuditLogsParams{
+		DagID: strPtr(f.DagID), RunID: strPtr(f.RunID), TaskID: strPtr(f.TaskID),
+		TryNumber: intText(f.TryNumber), MapIndex: intText(f.MapIndex), Owner: strPtr(f.Owner),
+		Events: nonNil(f.Events), IncludedEvents: nonNil(f.IncludedEvents), ExcludedEvents: nonNil(f.ExcludedEvents),
+		Before: ptrTimestamptz(f.Before), After: ptrTimestamptz(f.After),
+		DagIDPattern: strPtr(f.DagIDPattern), RunIDPattern: strPtr(f.RunIDPattern), TaskIDPattern: strPtr(f.TaskIDPattern),
+		OwnerPattern: strPtr(f.OwnerPattern), EventPatterns: nonNil(f.EventPatterns),
+		DagIDPrefix: strPtr(f.DagIDPrefix), RunIDPrefix: strPtr(f.RunIDPrefix), TaskIDPrefix: strPtr(f.TaskIDPrefix), OwnerPrefix: strPtr(f.OwnerPrefix),
+	}
 }
 
 func mapAuditLogEntry(row queries.ListAuditLogsRow) domain.AuditLogEntry {
@@ -328,6 +365,12 @@ func mapAuditLogEntry(row queries.ListAuditLogsRow) domain.AuditLogEntry {
 // carries one, else a COUNT. It is the keyset form of
 // ListAuditLogs; the cursor key is the entry id.
 func (r *Repository) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error) {
+	return r.ListAuditLogsFilteredAfter(ctx, tenant, domain.AuditLogFilter{DagID: dagID}, after, limit)
+}
+
+// ListAuditLogsFilteredAfter is ListAuditLogsAfter with every filter of
+// Airflow's event log list.
+func (r *Repository) ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error) {
 	afterID, err := strconv.ParseInt(after.Key, 10, 64)
 	if err != nil {
 		return nil, 0, domain.Safef(domain.ErrValidation, "invalid audit log cursor")
@@ -336,20 +379,21 @@ func (r *Repository) ListAuditLogsAfter(ctx context.Context, tenant, dagID strin
 	if err != nil {
 		return nil, 0, err
 	}
-	var dagFilter *string
-	if dagID != "" {
-		dagFilter = &dagID
-	}
+	p := auditFilterParams(f)
+	p.TenantID = tid
 	rows, err := r.q.ListAuditLogsAfter(ctx, queries.ListAuditLogsAfterParams{
-		TenantID: tid, DagID: dagFilter, AfterOccurredAt: pgtype.Timestamptz{Time: after.At, Valid: true},
-		AfterID: afterID, RowLimit: toInt32(limit),
+		TenantID: tid, AfterOccurredAt: pgtype.Timestamptz{Time: after.At, Valid: true}, AfterID: afterID, RowLimit: toInt32(limit),
+		DagID: p.DagID, RunID: p.RunID, TaskID: p.TaskID, TryNumber: p.TryNumber, MapIndex: p.MapIndex, Owner: p.Owner,
+		Events: p.Events, IncludedEvents: p.IncludedEvents, ExcludedEvents: p.ExcludedEvents, Before: p.Before, After: p.After,
+		DagIDPattern: p.DagIDPattern, RunIDPattern: p.RunIDPattern, TaskIDPattern: p.TaskIDPattern, OwnerPattern: p.OwnerPattern,
+		EventPatterns: p.EventPatterns, DagIDPrefix: p.DagIDPrefix, RunIDPrefix: p.RunIDPrefix, TaskIDPrefix: p.TaskIDPrefix, OwnerPrefix: p.OwnerPrefix,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("listing audit logs: %w", err)
 	}
 	total := int64(after.Total)
 	if total <= 0 {
-		total, err = r.q.CountAuditLogs(ctx, queries.CountAuditLogsParams{TenantID: tid, DagID: dagFilter})
+		total, err = r.q.CountAuditLogs(ctx, p)
 		if err != nil {
 			return nil, 0, fmt.Errorf("counting audit logs: %w", err)
 		}

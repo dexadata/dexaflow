@@ -526,8 +526,7 @@ func ciTarget(cmd *cobra.Command) (string, error) {
 		return "", err
 	}
 	if t.Scope != scopeWorkspace {
-		//nolint:errcheck // advisory
-		fmt.Fprintf(cmd.ErrOrStderr(), "note: target %s is in your config file, not in %s, so the pipeline reads DEXAFLOW_SERVER_URL instead\n", t.Name, workspaceFileName)
+		termf(cmd.ErrOrStderr(), "note: target %s is in your config file, not in %s, so the pipeline reads DEXAFLOW_SERVER_URL instead\n", t.Name, workspaceFileName)
 		return "", nil
 	}
 	return t.Name, nil
@@ -568,8 +567,7 @@ func (p *ciPlan) addRegistries(w io.Writer, hosts map[string]bool) {
 	regions := map[string]bool{}
 	for _, h := range names {
 		if !ciHostRe.MatchString(h) {
-			//nolint:errcheck // advisory
-			fmt.Fprintf(w, "note: the registry host %q is not written into the pipeline; add its login by hand\n", h)
+			termf(w, "note: the registry host %q is not written into the pipeline; add its login by hand\n", h)
 			continue
 		}
 		google := h == "gcr.io" || strings.HasSuffix(h, ".gcr.io") || strings.HasSuffix(h, "-docker.pkg.dev")
@@ -669,8 +667,7 @@ func writeCIFiles(w io.Writer, top string, files []ciFile, plan *ciPlan, force b
 		if err := os.Chmod(p, f.mode); err != nil { //nolint:gosec // the script must be executable, the pipeline readable
 			return fmt.Errorf("setting the mode of %s: %w", p, err)
 		}
-		//nolint:errcheck // informational
-		fmt.Fprintf(w, "wrote %s\n", f.path)
+		termf(w, "wrote %s\n", f.path)
 	}
 	return printCINext(w, plan)
 }

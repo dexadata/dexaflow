@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"io"
 
 	"github.com/dexadata/dexaflow/internal/build"
@@ -37,6 +36,6 @@ func warnAuthMethod(w io.Writer, cfg *domain.DexaflowConfig) {
 		return
 	}
 	if _, note, err := build.ParseAuthMethod(cfg.Registry.AuthMethod); err == nil && note != "" {
-		_, _ = fmt.Fprintf(w, "warning: %s\n", note) //nolint:errcheck // advisory
+		termf(w, "warning: %s\n", note)
 	}
 }

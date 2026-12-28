@@ -163,7 +163,7 @@ func promote(cmd *cobra.Command, dagID string, o promoteOptions, rep *promoteRep
 	rep.From = promoteSide{Target: from.target.Name, Server: from.target.Server}
 	rep.To = promoteSide{Target: to.target.Name, Server: to.target.Server}
 	out := cmd.OutOrStdout()
-	devPrintf(out, "from:       %s (%s)\nto:         %s (%s)\n", from.target.Name, from.target.Server, to.target.Name, to.target.Server)
+	termf(out, "from:       %s (%s)\nto:         %s (%s)\n", from.target.Name, from.target.Server, to.target.Name, to.target.Server)
 	ctx := cmdContext(cmd)
 	src, err := p.readSource(ctx)
 	if err != nil {
@@ -189,11 +189,11 @@ func (p *promoteRun) apply(ctx context.Context, src sourceVersion, dest destImag
 	}
 	p.rep.To.Image = dest.ref
 	out := p.cmd.OutOrStdout()
-	devPrintf(out, "version:    %s (#%d), image %s\n", src.version.label, src.version.number, src.version.image)
+	termf(out, "version:    %s (#%d), image %s\n", src.version.label, src.version.number, src.version.image)
 	if dest.copy {
-		devPrintf(out, "image:      copy to %s (the destination pulls from %s, from %s)\n", dest.ref, dest.registry, dest.source)
+		termf(out, "image:      copy to %s (the destination pulls from %s, from %s)\n", dest.ref, dest.registry, dest.source)
 	} else {
-		devPrintf(out, "image:      the same reference (%s)\n", dest.why)
+		termf(out, "image:      the same reference (%s)\n", dest.why)
 	}
 	if !p.o.dryRun && shouldConfirm(p.to.target.Server, p.o.yes, cmdInteractive(p.cmd)) &&
 		!confirmDeploy(p.cmd.InOrStdin(), out, fmt.Sprintf("%s %s from %s", p.dagID, src.version.label, p.from.target.Name), p.to.target.Server) {
@@ -207,9 +207,9 @@ func (p *promoteRun) apply(ctx context.Context, src sourceVersion, dest destImag
 	if p.o.dryRun {
 		p.rep.Status = promotePlanned
 		if dest.copy {
-			devPrintf(out, "would copy %s to %s\n", src.version.image, dest.ref)
+			termf(out, "would copy %s to %s\n", src.version.image, dest.ref)
 		}
-		devPrintf(out, "would register %s %s on %s; nothing was copied or registered (--dry-run)\n", p.dagID, src.version.label, p.to.target.Name)
+		termf(out, "would register %s %s on %s; nothing was copied or registered (--dry-run)\n", p.dagID, src.version.label, p.to.target.Name)
 		return nil
 	}
 	if err := p.copyIfNeeded(ctx, src, dest); err != nil {
@@ -226,7 +226,7 @@ func (p *promoteRun) copyIfNeeded(ctx context.Context, src sourceVersion, dest d
 		return nil
 	}
 	if p.rep.DryRun != nil && !p.rep.DryRun.Created {
-		devPrintf(p.cmd.OutOrStdout(), "image:      not copied: %s already holds this version\n", p.to.target.Name)
+		termf(p.cmd.OutOrStdout(), "image:      not copied: %s already holds this version\n", p.to.target.Name)
 		return nil
 	}
 	if err := copyImage(ctx, p.cmd.OutOrStdout(), src.version.image, dest, src.version.label); err != nil {
@@ -438,7 +438,7 @@ func (p *promoteRun) destinationRegistry(ctx context.Context) (registry, source 
 	}
 	d, found, err := fetchClusterDefaults(ctx, p.to.target.Server, p.to.token)
 	if err != nil {
-		devPrintf(p.cmd.ErrOrStderr(), "note: could not read the deploy defaults of %s (%v); the image is registered as it is\n", p.to.target.Server, err)
+		termf(p.cmd.ErrOrStderr(), "note: could not read the deploy defaults of %s (%v); the image is registered as it is\n", p.to.target.Server, err)
 		return "", ""
 	}
 	if found && trim(d.Registry) != "" {
@@ -460,7 +460,7 @@ func copyImage(ctx context.Context, out io.Writer, image string, dest destImage,
 	if err != nil {
 		return fmt.Errorf("copying the image to %s: %w\n%s", dest.registry, err, copyLoginHint(image, dest.repo))
 	}
-	devPrintf(out, "copied %s to %s\n", image, got)
+	termf(out, "copied %s to %s\n", image, got)
 	return nil
 }
 
@@ -498,7 +498,7 @@ func (p *promoteRun) dryRunRegister(ctx context.Context, post versionPost, label
 		switch status {
 		case http.StatusNotFound, http.StatusMethodNotAllowed:
 			// A server from before the dry run route: the register checks.
-			devPrintf(p.cmd.ErrOrStderr(), "note: %s offers no dry run of the register (an older server); its checks run when it registers\n", p.to.target.Server)
+			termf(p.cmd.ErrOrStderr(), "note: %s offers no dry run of the register (an older server); its checks run when it registers\n", p.to.target.Server)
 			return nil
 		case http.StatusUnauthorized, http.StatusForbidden:
 			return fmt.Errorf("%s refused the token: %w\n  Sign in (%s --target %s) or pass --to-token", p.to.target.Name, apiStatusError(status, body), loginCommandPath, p.to.target.Name)
@@ -513,10 +513,10 @@ func (p *promoteRun) dryRunRegister(ctx context.Context, post versionPost, label
 		return fmt.Errorf("decoding the dry run answer of %s: %w", p.to.target.Name, jerr)
 	}
 	for _, w := range answer.Warnings {
-		devPrintf(p.cmd.ErrOrStderr(), "warning: %s: %s\n", p.to.target.Name, w)
+		termf(p.cmd.ErrOrStderr(), "warning: %s: %s\n", p.to.target.Name, w)
 	}
 	p.rep.DryRun = &dryRunReply{Created: answer.Created, DagCreated: answer.DagCreated, IsPaused: answer.IsPaused, Warnings: answer.Warnings}
-	devPrintf(p.cmd.OutOrStdout(), "preflight:  %s would register %s %s as %s\n", p.to.target.Name, p.dagID, label, dryRunOutcome(answer))
+	termf(p.cmd.OutOrStdout(), "preflight:  %s would register %s %s as %s\n", p.to.target.Name, p.dagID, label, dryRunOutcome(answer))
 	return nil
 }
 
@@ -546,12 +546,12 @@ func (p *promoteRun) register(ctx context.Context, post versionPost, label strin
 	out := p.cmd.OutOrStdout()
 	if status == http.StatusOK {
 		p.rep.Status = promoteUnchanged
-		devPrintf(out, "%s %s was already registered on %s with this content; nothing new was registered, and it may not be the current version there (see `dexaflow dags versions %s --target %s`)\n",
+		termf(out, "%s %s was already registered on %s with this content; nothing new was registered, and it may not be the current version there (see `dexaflow dags versions %s --target %s`)\n",
 			p.dagID, label, p.to.target.Name, p.dagID, p.to.target.Name)
 		return nil
 	}
 	p.rep.Status = promoteRegistered
-	devPrintf(out, "Promoted %s %s from %s to %s\n  image %s\n", p.dagID, label, p.from.target.Name, p.to.target.Name, post.promotedImage())
+	termf(out, "Promoted %s %s from %s to %s\n  image %s\n", p.dagID, label, p.from.target.Name, p.to.target.Name, post.promotedImage())
 	res := deployResult{DagID: p.dagID, DagCreated: p.rep.DagCreated}
 	return printNextStep(ctx, out, p.to.target.Server, p.to.token, &res, false)
 }

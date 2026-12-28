@@ -78,7 +78,7 @@ carries the kind of secret and the task, not its value.
 
 The **Audit Log** screen, in the Browse menu, lists the entries of your tenant,
 newest first. A DAG's own **Audit Log** tab lists the entries recorded on that
-DAG. Reading the audit log needs the `read:audit_log` permission, which only
+DAG, and the **Audit Log** tabs of a run and a task instance the entries of that run or task instance. Reading the audit log needs the `read:audit_log` permission, which only
 the `admin` role has, so the screen, the tab and the endpoint are for tenant
 admins; other roles do not see the menu entry.
 
@@ -91,12 +91,52 @@ curl -s "$DEXAFLOW_URL/api/v2/eventLogs?dag_id=nightly&limit=100" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-- `dag_id` keeps the entries of one DAG.
+- `dag_id` keeps the entries of one DAG; `run_id`, `task_id`, `try_number`
+  and `map_index` the entries of one run or task instance (the run and task
+  instance **Audit Log** tabs send them; an entry with no `map_index` is the
+  unmapped `-1`). `owner` keeps one user's entries.
+- `event` keeps one event; `included_events` and `excluded_events` keep or
+  drop a list of them (repeat the parameter or separate with commas).
+- `before` and `after` bound `when` (RFC 3339, both exclusive).
+- `dag_id_pattern`, `run_id_pattern`, `task_id_pattern`, `owner_pattern` and
+  `event_pattern` match a case-insensitive substring; the `*_prefix_pattern`
+  forms match the start, case-sensitive, as in Airflow.
 - `limit` is 50 by default and at most 1000, or `server.max_page_limit` when
   that is lower.
 - `offset` pages through the list. For a long history, follow the cursor of
   the response instead: each page past the first then costs the same as the
   first, whatever its depth.
+
+### Airflow event names
+
+Dexaflow keeps its own event names, listed above: each one names the action
+whatever started it (the UI, the API or the CLI), where Airflow names the API
+call. A filter that names an Airflow event also matches the Dexaflow events
+of the same action, so a filter brought from Airflow finds the same entries:
+
+| Airflow event | Dexaflow events |
+|---|---|
+| `patch_dag`, `patch_dags` | `dag.pause`, `dag.unpause` |
+| `delete_dag` | `dag.delete`, `dag.history.clear` |
+| `trigger_dag_run` | `dagrun.manual.trigger` |
+| `patch_dag_run` | `dagrun.mark.success`, `dagrun.mark.failed`, `dagrun.mark.queued` |
+| `delete_dag_run` | `dagrun.delete` |
+| `bulk_dag_runs` | the `dagrun.mark.*` events and `dagrun.delete` |
+| `clear_dag_run`, `clear_dag_runs`, `post_clear_task_instances` | `taskinstance.clear` |
+| `patch_task_instance` | `taskinstance.mark.success`, `taskinstance.mark.failed`, `taskinstance.mark.skipped` |
+| `post_connection`, `patch_connection`, `delete_connection` | `connection.create`, `connection.update`, `connection.delete` (`bulk_connections` all three) |
+| `post_variable`, `patch_variable`, `delete_variable` | `variable.create`, `variable.update`, `variable.delete` (`bulk_variables` all three) |
+| `post_pool`, `patch_pool`, `delete_pool` | `pool.create`, `pool.update`, `pool.delete` (`bulk_pools` all three) |
+
+This holds for `event`, `included_events`, `excluded_events` and
+`event_pattern` (`event_pattern=trigger` finds `dagrun.manual.trigger`
+by the alias as well). The entries themselves always carry the Dexaflow name.
+
+Two differences remain. Airflow writes an entry for every write request,
+also one that changes nothing; Dexaflow writes one when the action changes
+something, so unpausing a DAG that is not paused leaves no entry. And Airflow
+records a task instance's `running` and end state events; Dexaflow does not
+(see [What is not recorded](#what-is-not-recorded)).
 
 Each tenant reads only its own entries. A sign-in event whose tenant cannot be
 resolved, such as one that names a tenant that does not exist, is recorded in

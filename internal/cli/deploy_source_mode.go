@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -141,12 +140,11 @@ func (s sourceModeChoice) checkFlags(cmd *cobra.Command, scan sourceModeScan, no
 	warn := cmd.ErrOrStderr()
 	for _, f := range []string{"registry", platformFlag, "rebuild", "builder"} {
 		if cmd.Flags().Changed(f) {
-			//nolint:errcheck // a note that cannot be delivered must not fail the deploy
-			fmt.Fprintf(warn, "note: --%s changes nothing in source mode (source_mode_image from %s): nothing is built or pushed\n", f, s.source)
+			termf(warn, "note: --%s changes nothing in source mode (source_mode_image from %s): nothing is built or pushed\n", f, s.source)
 		}
 	}
 	if w := scan.warning(scan.source); w != "" {
-		io.WriteString(warn, w) //nolint:errcheck,gosec // a warning that cannot be delivered must not fail the deploy
+		termText(warn, w)
 	}
 	return nil
 }

@@ -545,7 +545,7 @@ func TestMarkTaskInstanceState(t *testing.T) {
 	}
 	// dry_run must NOT apply (the recorded state stays from the prior call).
 	tasks.setState = ""
-	rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract/dry_run", `{"new_state":"failed"}`)
+	rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract/dry_run", `{"new_state":"success"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("dry_run = %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -555,6 +555,8 @@ func TestMarkTaskInstanceState(t *testing.T) {
 	// Both answers are a TaskInstanceCollectionResponse, as Airflow declares for
 	// the PATCH and its dry_run: the Mark-as dialog of the 3.3 UI reads
 	// task_instances.length from the preview and crashed on a bare instance.
+	// The preview lists each affected instance in its CURRENT state (failed
+	// here), as Airflow 3.3 does: the dialog already names the target state.
 	assertMarkCollection(t, rec.Body.Bytes(), "failed")
 	rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract", `{"new_state":"success"}`)
 	if rec.Code != http.StatusOK {

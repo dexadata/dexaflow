@@ -47,7 +47,7 @@ func runUninstall(cmd *cobra.Command, yes, purge bool) error {
 	}
 	root := stateDirIn(home)
 	if _, serr := os.Stat(root); errors.Is(serr, os.ErrNotExist) {
-		devPrintf(out, "Nothing to remove: %s does not exist.\n", root)
+		termf(out, "Nothing to remove: %s does not exist.\n", root)
 		return nil
 	}
 
@@ -66,32 +66,32 @@ func runUninstall(cmd *cobra.Command, yes, purge bool) error {
 	}
 
 	binDir := installBinDir()
-	devPrintf(out, "This will remove the Dexaflow installation:\n  %s  (config, managed Python, Monaco, sources)\n", root)
+	termf(out, "This will remove the Dexaflow installation:\n  %s  (config, managed Python, Monaco, sources)\n", root)
 	if binDir != "" {
-		devPrintf(out, "  the dexaflow binaries (and their leoflow links) in %s\n", binDir)
+		termf(out, "  the dexaflow binaries (and their leoflow links) in %s\n", binDir)
 	}
 	if purge {
 		if workspace != "" {
-			devPrintf(out, "  %s  (your DAG workspace)\n", workspace)
+			termf(out, "  %s  (your DAG workspace)\n", workspace)
 		}
-		devPrintln(out, "  your datastore: the managed Postgres data (~/.dexaflow/pgdata) AND this install's Docker volume")
+		termln(out, "  your datastore: the managed Postgres data (~/.dexaflow/pgdata) AND this install's Docker volume")
 	} else {
-		devPrintln(out, "  (keeping your datastore — the managed pgdata and the Docker volume — and your DAG workspace; pass --purge to remove them)")
+		termln(out, "  (keeping your datastore (the managed pgdata and the Docker volume) and your DAG workspace; pass --purge to remove them)")
 	}
 
 	warnIfStrandingKey(out, root, purge)
 
 	if !yes && !confirmDestructive(cmd) {
-		devPrintln(out, "aborted.")
+		termln(out, "aborted.")
 		return nil
 	}
 
 	if rerr := removeDexaflowHome(cmd, root, purge); rerr != nil {
 		return rerr
 	}
-	devPrintf(out, "✓ removed the Dexaflow install at %s\n", root)
+	termf(out, "✓ removed the Dexaflow install at %s\n", root)
 	if !purge {
-		devPrintln(out, "  (kept your datastore for a future reinstall — `dexaflow uninstall --purge` removes it)")
+		termln(out, "  (kept your datastore for a future reinstall; `dexaflow uninstall --purge` removes it)")
 	}
 	// Remove the binaries too — install.sh places them on a PATH dir (e.g.
 	// /usr/local/bin), NOT under ~/.dexaflow, so removing the home alone left a
@@ -99,12 +99,12 @@ func runUninstall(cmd *cobra.Command, yes, purge bool) error {
 	removeBinariesIn(out, installBinDir())
 	if purge && workspace != "" {
 		if rerr := os.RemoveAll(workspace); rerr != nil {
-			devPrintf(out, "  ! could not remove workspace %s: %v\n", workspace, rerr)
+			termf(out, "  ! could not remove workspace %s: %v\n", workspace, rerr)
 		} else {
-			devPrintf(out, "✓ removed workspace %s\n", workspace)
+			termf(out, "✓ removed workspace %s\n", workspace)
 		}
 	}
-	devPrintln(out, "Done. If install.sh added a dexaflow (or, before the rename, leoflow) PATH line to your shell profile, remove it.")
+	termln(out, "Done. If install.sh added a dexaflow (or, before the rename, leoflow) PATH line to your shell profile, remove it.")
 	return nil
 }
 
@@ -116,11 +116,11 @@ func warnIfStrandingKey(out io.Writer, root string, purge bool) {
 	if !strandsDatastoreKey(configFileSecrets(filepath.Join(root, "config.yaml")).secretKey != "", !purge) {
 		return
 	}
-	devPrintln(out, "")
-	devPrintln(out, "  WARNING: your datastore is kept, but the key that decrypts its connection")
-	devPrintln(out, "           secrets is in the config being removed. A reinstall generates a NEW")
-	devPrintln(out, "           key, and the stored passwords will not be readable.")
-	devPrintf(out, "           Copy `secret_key` out of %s first if you want them back.\n",
+	termln(out, "")
+	termln(out, "  WARNING: your datastore is kept, but the key that decrypts its connection")
+	termln(out, "           secrets is in the config being removed. A reinstall generates a NEW")
+	termln(out, "           key, and the stored passwords will not be readable.")
+	termf(out, "           Copy `secret_key` out of %s first if you want them back.\n",
 		filepath.Join(root, "config.yaml"))
 }
 
@@ -153,9 +153,9 @@ func removeBinariesIn(out io.Writer, dir string) {
 			continue
 		}
 		if err := os.Remove(p); err != nil {
-			devPrintf(out, "  ! could not remove %s: %v (remove it manually, e.g. `sudo rm %s`)\n", p, err, p)
+			termf(out, "  ! could not remove %s: %v (remove it manually, e.g. `sudo rm %s`)\n", p, err, p)
 		} else {
-			devPrintf(out, "✓ removed %s\n", p)
+			termf(out, "✓ removed %s\n", p)
 		}
 	}
 }
@@ -164,7 +164,7 @@ func removeBinariesIn(out io.Writer, dir string) {
 // on a non-interactive stdin) aborts, so a destructive action is never taken by
 // accident. Shared by every command that cannot be undone.
 func confirmDestructive(cmd *cobra.Command) bool {
-	devPrintf(cmd.OutOrStdout(), "Type 'yes' to confirm (or re-run with --yes): ")
+	termf(cmd.OutOrStdout(), "Type 'yes' to confirm (or re-run with --yes): ")
 	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if err != nil && line == "" {
 		return false
@@ -255,7 +255,7 @@ func composeDownVolumes(cmd *cobra.Command, composeFile string) {
 	c.Stdout, c.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 	if err := c.Run(); err != nil {
 		// Best-effort: a missing/already-down stack is fine; the files are removed next.
-		devPrintf(cmd.OutOrStdout(), "  ! docker compose down (datastores may already be gone): %v\n", err)
+		termf(cmd.OutOrStdout(), "  ! docker compose down (datastores may already be gone): %v\n", err)
 	}
 }
 

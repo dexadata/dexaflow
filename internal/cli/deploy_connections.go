@@ -58,7 +58,7 @@ func surfaceConnections(out io.Writer, dagJSONPath string) {
 	if len(ids) == 0 {
 		return
 	}
-	devPrintf(out, "  note: this DAG expects connection(s): %s\n", strings.Join(ids, ", "))
-	devPrintf(out, "        create them on the control plane (UI or API) before the run; "+
+	termf(out, "  note: this DAG expects connection(s): %s\n", strings.Join(ids, ", "))
+	termf(out, "        create them on the control plane (UI or API) before the run; "+
 		"they are not part of the image (ADR 0041).\n")
 }

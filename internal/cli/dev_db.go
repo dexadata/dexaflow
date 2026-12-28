@@ -60,7 +60,7 @@ func bringUpDependencies(ctx context.Context, cmd *cobra.Command, o *devOptions)
 		return noop, err
 	}
 	o.composeFile = cf
-	devPrintf(cmd.OutOrStdout(), "▸ Postgres (Docker) on localhost:%d  [project %s]\n", port, devProjectName())
+	termf(cmd.OutOrStdout(), "▸ Postgres (Docker) on localhost:%d  [project %s]\n", port, devProjectName())
 	if _, err := bringUpDockerPostgres(ctx, cmd, *o); err != nil {
 		return noop, err
 	}
@@ -77,7 +77,7 @@ func pinExplicitDatastore(cmd *cobra.Command, explicit bool, mode string) {
 		return
 	}
 	if err := writeDatastorePin(liteDevDir(), mode); err != nil {
-		devPrintf(cmd.ErrOrStderr(), "! %v; a plain `dexaflow lite` may pick another Postgres\n", err)
+		termf(cmd.ErrOrStderr(), "! %v; a plain `dexaflow lite` may pick another Postgres\n", err)
 	}
 }
 
@@ -102,7 +102,7 @@ func resolveComposeFile(out io.Writer, flagValue string) (string, error) {
 	if mkErr := os.MkdirAll(dir, 0o750); mkErr != nil {
 		return "", fmt.Errorf("creating %s: %w", dir, mkErr)
 	}
-	return ensureManagedComposeIn(dir, func(format string, args ...any) { devPrintf(out, format+"\n", args...) })
+	return ensureManagedComposeIn(dir, func(format string, args ...any) { termf(out, format+"\n", args...) })
 }
 
 // devComposeUp starts the named local datastore services via docker compose. Lite
@@ -116,7 +116,7 @@ func devComposeUp(ctx context.Context, cmd *cobra.Command, o devOptions, service
 	if err := requireComposePlugin(ctx); err != nil {
 		return err
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ starting dependencies (docker compose) …")
+	termln(cmd.OutOrStdout(), "▸ starting dependencies (docker compose) …")
 	var captured bytes.Buffer
 	args := append([]string{"compose", "-f", o.composeFile, "up", "-d", "--wait"}, services...)
 	up := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // operator-supplied compose file on the dev CLI
@@ -158,7 +158,7 @@ func composeUpError(err error, output string) error {
 // The user is told to upgrade the binary, or to run `dexaflow uninstall --purge`
 // to start over.
 func devMigrate(cmd *cobra.Command) error {
-	devPrintln(cmd.OutOrStdout(), "▸ migrating "+devDBName+" (embedded) …")
+	termln(cmd.OutOrStdout(), "▸ migrating "+devDBName+" (embedded) …")
 	src, err := iofs.New(migrations.Files, ".")
 	if err != nil {
 		return fmt.Errorf("loading embedded migrations: %w", err)
@@ -235,7 +235,7 @@ func ensureDevDatabase(ctx context.Context, cmd *cobra.Command) error {
 	if exists {
 		return nil
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ creating isolated dev database "+devDBName+" …")
+	termln(cmd.OutOrStdout(), "▸ creating isolated dev database "+devDBName+" …")
 	//nolint:gosec // G201: the database name is a fixed constant, sanitized as an identifier.
 	if _, eerr := conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{devDBName}.Sanitize()); eerr != nil {
 		return fmt.Errorf("creating database %s: %w", devDBName, eerr)
@@ -309,7 +309,7 @@ func countRegisteredDags(ctx context.Context) int {
 // registered DAGs, runs and history with it.
 func provisionDevDatabase(ctx context.Context, cmd *cobra.Command, out io.Writer, fresh bool) error {
 	if fresh {
-		devPrintln(out, "▸ --fresh: dropping the local dev database (registered DAGs, runs and history go with it)")
+		termln(out, "▸ --fresh: dropping the local dev database (registered DAGs, runs and history go with it)")
 		if err := dropDevDatabase(ctx, cmd); err != nil {
 			return err
 		}

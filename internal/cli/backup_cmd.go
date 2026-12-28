@@ -85,24 +85,24 @@ func runBackup(cmd *cobra.Command, output string) error {
 	}
 
 	noteForeignDatabaseURL(out, "the backup holds Lite's own database, not that one")
-	devPrintf(out, "▸ snapshotting datastore via pg_dump …\n")
+	termf(out, "▸ snapshotting datastore via pg_dump …\n")
 	dumpPath := filepath.Join(os.TempDir(), fmt.Sprintf("leoflow-backup-dump-%d.sql", os.Getpid()))
 	defer func() { _ = os.Remove(dumpPath) }() //nolint:errcheck // temp file cleanup; the dump path is ours
 	if derr := runPgDump(cmd, dexaflowHome, dumpPath); derr != nil {
 		return derr
 	}
 
-	devPrintf(out, "▸ bundling archive %s …\n", output)
+	termf(out, "▸ bundling archive %s …\n", output)
 	if err := writeBackupArchive(output, dexaflowHome, cfg.Workspace, dumpPath, manifestBytes); err != nil {
 		return fmt.Errorf("writing archive: %w", err)
 	}
 	stat, serr := os.Stat(output)
 	if serr != nil {
-		devPrintf(out, "✓ backup written: %s\n", output)
+		termf(out, "✓ backup written: %s\n", output)
 	} else {
-		devPrintf(out, "✓ backup written: %s (%d bytes)\n", output, stat.Size())
+		termf(out, "✓ backup written: %s (%d bytes)\n", output, stat.Size())
 	}
-	devPrintln(out, "  manifest: "+strings.ReplaceAll(string(manifestBytes), "\n", "\n  "))
+	termln(out, "  manifest: "+strings.ReplaceAll(string(manifestBytes), "\n", "\n  "))
 	return nil
 }
 

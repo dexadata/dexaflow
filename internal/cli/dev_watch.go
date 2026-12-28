@@ -51,7 +51,7 @@ func mtimesChanged(prev, cur map[string]time.Time) bool {
 // up without restart.
 func devWatchLoop(ctx context.Context, cmd *cobra.Command, ws *WorkspaceSpec, reload func() error, deleteDag func(dagID string) error, bootReconcile func() map[string]struct{}) error {
 	if rerr := reload(); rerr != nil {
-		devPrintf(cmd.ErrOrStderr(), "✗ %v\n", rerr)
+		termf(cmd.ErrOrStderr(), "✗ %v\n", rerr)
 	}
 	snap := projectMtimes(workspaceWatchPaths(ws))
 	// lastSeenDagIDs holds the set of DAG IDs the watcher registered in the
@@ -67,7 +67,7 @@ func devWatchLoop(ctx context.Context, cmd *cobra.Command, ws *WorkspaceSpec, re
 	if bootReconcile != nil {
 		lastSeenDagIDs = bootReconcile()
 	}
-	devPrintf(cmd.OutOrStdout(), "👀 watching %s; edit and save to reload (Ctrl-C to stop)\n", ws.Path)
+	termf(cmd.OutOrStdout(), "👀 watching %s; edit and save to reload (Ctrl-C to stop)\n", ws.Path)
 	// Re-resolve the workspace each tick so newly-added or removed projects
 	// are detected. Discovery errors (e.g. a fresh duplicate-dag_id
 	// collision) surface here so the user sees them immediately.
@@ -75,7 +75,7 @@ func devWatchLoop(ctx context.Context, cmd *cobra.Command, ws *WorkspaceSpec, re
 	scan := func() (map[string]time.Time, bool) {
 		resolved, derr := ResolveWorkspace(ws.Path)
 		if derr != nil {
-			devPrintf(cmd.ErrOrStderr(), "✗ workspace discovery: %v\n", derr)
+			termf(cmd.ErrOrStderr(), "✗ workspace discovery: %v\n", derr)
 			return nil, false
 		}
 		curWs = resolved
@@ -88,11 +88,11 @@ func devWatchLoop(ctx context.Context, cmd *cobra.Command, ws *WorkspaceSpec, re
 		// user sees what the watcher did.
 		if deleteDag != nil {
 			logf := func(format string, args ...any) {
-				devPrintf(cmd.OutOrStdout(), format+"\n", args...)
+				termf(cmd.OutOrStdout(), format+"\n", args...)
 			}
 			lastSeenDagIDs = removeMissingDags(lastSeenDagIDs, projectDagIDs(curWs), deleteDag, logf)
 		}
-		devPrintf(cmd.OutOrStdout(), "[%s] change detected → reloading …\n", time.Now().Format("15:04:05"))
+		termf(cmd.OutOrStdout(), "[%s] change detected → reloading …\n", time.Now().Format("15:04:05"))
 		// Time the reload: a broken DAG's reload should still finish in
 		// ~1s. Anything multi-second is a red flag (parser hang, lock
 		// contention with the running control plane, slow registration
@@ -100,13 +100,13 @@ func devWatchLoop(ctx context.Context, cmd *cobra.Command, ws *WorkspaceSpec, re
 		// notice the UI freezing on save (#217 diagnostic).
 		reloadStart := time.Now()
 		rerr := reload()
-		devPrintf(cmd.OutOrStdout(), "[%s] reload finished in %s\n", time.Now().Format("15:04:05"), time.Since(reloadStart).Truncate(time.Millisecond))
+		termf(cmd.OutOrStdout(), "[%s] reload finished in %s\n", time.Now().Format("15:04:05"), time.Since(reloadStart).Truncate(time.Millisecond))
 		if rerr != nil {
-			devPrintf(cmd.ErrOrStderr(), "✗ %v\n", rerr)
+			termf(cmd.ErrOrStderr(), "✗ %v\n", rerr)
 		}
 	}
 	saveWatcher{interval: devPollInterval, scan: scan, onSave: onSave}.run(ctx, snap)
-	devPrintln(cmd.OutOrStdout(), "\nstopping dev environment …")
+	termln(cmd.OutOrStdout(), "\nstopping dev environment …")
 	return nil
 }
 
@@ -177,7 +177,7 @@ func devCompileAndRegister(ctx context.Context, cmd *cobra.Command, dir string, 
 		return fmt.Errorf("control plane returned %d registering %q: %s", status, spec.DagID, body)
 	}
 	uploadDbtManifests(ctx, cmd.ErrOrStderr(), uiURL, token, spec.DagID, opts.output, []byte(body))
-	devPrintf(cmd.OutOrStdout(), "✓ registered %q\n", spec.DagID)
+	termf(cmd.OutOrStdout(), "✓ registered %q\n", spec.DagID)
 	return nil
 }
 
@@ -198,7 +198,7 @@ func devCompileAndRegisterAll(ctx context.Context, cmd *cobra.Command, ws *Works
 		if ws != nil {
 			path = ws.Path
 		}
-		devPrintf(cmd.OutOrStdout(), "▸ no DAGs in workspace %s; drop a `dag.py` into a subdirectory and save\n", path)
+		termf(cmd.OutOrStdout(), "▸ no DAGs in workspace %s; drop a `dag.py` into a subdirectory and save\n", path)
 		return nil
 	}
 	// The per-project step is cliDeps.compileAndRegister
@@ -212,10 +212,10 @@ func devCompileAndRegisterAll(ctx context.Context, cmd *cobra.Command, ws *Works
 		if cfgSource == "" {
 			cfgSource = "auto-defaults: " + filepath.Base(p.Path)
 		}
-		devPrintf(cmd.OutOrStdout(), "▸ compiling %q (config: %s)\n", p.DagID, cfgSource)
+		termf(cmd.OutOrStdout(), "▸ compiling %q (config: %s)\n", p.DagID, cfgSource)
 		dagPyPath := filepath.Join(p.Path, p.Config.DagSource)
 		if err := compile(ctx, cmd, p.Path, baseOpts, token, afterCompile, uiURL); err != nil {
-			devPrintf(cmd.ErrOrStderr(), "✗ %s: %v\n", p.DagID, err)
+			termf(cmd.ErrOrStderr(), "✗ %s: %v\n", p.DagID, err)
 			_ = reportImportError(ctx, uiURL, token, dagPyPath, err.Error()) //nolint:errcheck // best-effort UI hint; user already sees the terminal error
 			lastErr = err
 			continue

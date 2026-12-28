@@ -199,8 +199,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "Dag parsing request failed. There could be pending parsing requests yet to be processed.",
-        "title": "Dag Failed to Reparse"
+        "description": "Dexaflow has no Dag file to reparse. A Dag changes when a new version is deployed (dexaflow deploy); dexaflow local reloads a Dag each time its files are saved.",
+        "title": "Nothing to reparse"
       },
       "success": {
         "description": "Dag should reparse soon.",
@@ -251,5 +251,8 @@
       "never": "Never"
     },
     "title": "Task State Store"
+  },
+  "dagDetails": {
+    "bundleVersion": "Bundle Version"
   }
 }

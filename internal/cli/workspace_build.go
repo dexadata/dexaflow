@@ -102,8 +102,7 @@ func resolveProjectLabels(cmd *cobra.Command, projects []Project, dagVersion, sh
 			}
 		}
 		if msg := tagStrategyFallback(p.Config.Registry.TagStrategy, rev); msg != "" {
-			//nolint:errcheck // a warning that cannot be delivered must not fail the build
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s: %s\n", p.DagID, msg)
+			termf(cmd.ErrOrStderr(), "warning: %s: %s\n", p.DagID, msg)
 		}
 		labels[p.Path] = projectLabel{version: version, rev: rev}
 	}
@@ -175,12 +174,10 @@ func newBuildCommand() *cobra.Command {
 			targets, skipped := buildTargets(spec, func(p Project) projectLabel { return labels[p.Path] })
 			out := cmd.OutOrStdout()
 			for _, s := range skipped {
-				//nolint:errcheck // a warning that cannot be delivered must not fail the build
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: not building %s\n", s)
+				termf(cmd.ErrOrStderr(), "warning: not building %s\n", s)
 			}
 			if len(targets) == 0 {
-				//nolint:errcheck // informational
-				fmt.Fprintf(out, "no buildable project found under %s\n", ws)
+				termf(out, "no buildable project found under %s\n", ws)
 				return nil
 			}
 			opts := func(t buildTarget) compileOptions {
@@ -215,8 +212,7 @@ func newBuildCommand() *cobra.Command {
 				return nil
 			}
 			for i, t := range targets {
-				//nolint:errcheck // informational
-				fmt.Fprintf(out, "▸ %s → %s\n", t.dagID, t.image)
+				termf(out, "▸ %s → %s\n", t.dagID, t.image)
 				if rerr := runCompile(cmd, t.dir, opts(t)); rerr != nil {
 					// Named, and stopped: a partial workspace where some images
 					// are new and some are stale is worse than a clear failure,
@@ -224,8 +220,7 @@ func newBuildCommand() *cobra.Command {
 					// images DID get built, so the operator does not have to
 					// scroll back through the builder output to find out.
 					if i > 0 {
-						//nolint:errcheck // informational
-						fmt.Fprintf(out, "built before the failure: %s\n", strings.Join(builtIDs(targets[:i]), ", "))
+						termf(out, "built before the failure: %s\n", strings.Join(builtIDs(targets[:i]), ", "))
 					}
 					return fmt.Errorf("building %s: %w", t.dagID, rerr)
 				}
@@ -265,22 +260,18 @@ func preflightTargets(cmd *cobra.Command, targets []buildTarget, opts func(build
 // "built N" alone reads as "the workspace is built".
 func printBuildSummary(out io.Writer, built int, skipped []string) {
 	if len(skipped) > 0 {
-		//nolint:errcheck // informational
-		fmt.Fprintf(out, "built %d image(s), skipped %d: %s\n", built, len(skipped), strings.Join(skipped, "; "))
+		termf(out, "built %d image(s), skipped %d: %s\n", built, len(skipped), strings.Join(skipped, "; "))
 		return
 	}
-	//nolint:errcheck // informational
-	fmt.Fprintf(out, "built %d image(s)\n", built)
+	termf(out, "built %d image(s)\n", built)
 }
 
 // printBuildPlan is --dry-run's output: each dag id with its image.
 func printBuildPlan(out io.Writer, targets []buildTarget) {
 	for _, t := range targets {
-		//nolint:errcheck // informational
-		fmt.Fprintf(out, "%s → %s\n", t.dagID, t.image)
+		termf(out, "%s → %s\n", t.dagID, t.image)
 	}
-	//nolint:errcheck // informational
-	fmt.Fprintln(out, "dry run: nothing built")
+	termln(out, "dry run: nothing built")
 }
 
 // builtIDs lists the dag ids of targets already built, for the failure summary.

@@ -180,8 +180,7 @@ func warnUntrustedWorkspace(path string) {
 	if _, seen := warnedUntrusted.LoadOrStore(path, true); seen {
 		return
 	}
-	//nolint:errcheck // a warning that cannot be delivered must not fail the command.
-	fmt.Fprintf(os.Stderr, "warning: ignoring %s: it belongs to another user, and a workspace file chooses where tokens and images go.\n"+
+	termf(os.Stderr, "warning: ignoring %s: it belongs to another user, and a workspace file chooses where tokens and images go.\n"+
 		"  To use it, take ownership of it (chown), or trust its folder with DEXAFLOW_TRUSTED_WORKSPACES=%s\n"+
 		"  or trusted_workspaces: [%s] in ~/.dexaflow/config.yaml.\n", path, filepath.Dir(path), filepath.Dir(path))
 }

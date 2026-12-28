@@ -60,8 +60,8 @@ type setupManifest struct {
 // promptLine asks for a value with a default; an empty answer keeps the default.
 // The label is highlighted and the default dimmed when color is enabled.
 func promptLine(in *bufio.Reader, out io.Writer, p palette, label, def string) string {
-	_, _ = fmt.Fprintf(out, "  %s%s%s [%s%s%s]: ", p.cyan, label, p.reset, p.dim, def, p.reset) //nolint:errcheck // best-effort prompt
-	line, _ := in.ReadString('\n')                                                              //nolint:errcheck // empty -> default
+	termf(out, "  %s%s%s [%s%s%s]: ", p.cyan, label, p.reset, p.dim, def, p.reset)
+	line, _ := in.ReadString('\n') //nolint:errcheck // empty -> default
 	if line = strings.TrimSpace(line); line != "" {
 		return line
 	}
@@ -77,21 +77,21 @@ func gatherLiteConfig(interactive bool, in *bufio.Reader, out io.Writer, def lit
 		return def
 	}
 	p := newPalette(colorEnabled(out))
-	_, _ = fmt.Fprintf(out, "\n%sDexaflow Lite setup%s: press Enter to accept each [default].\n", p.bold, p.reset) //nolint:errcheck // best-effort
+	termf(out, "\n%sDexaflow Lite setup%s: press Enter to accept each [default].\n", p.bold, p.reset)
 	s := def
 	s.Workspace = promptLine(in, out, p, "Where should your DAGs live (workspace)", def.Workspace)
 	// Run mode, in plain language — not the internal "subprocess|k8s" jargon a
 	// first-timer can't answer. The named choices map to the executor below.
-	_, _ = fmt.Fprintf(out, "\n  %sHow should tasks run?%s\n", p.bold, p.reset)                                                                                                           //nolint:errcheck // best-effort
-	_, _ = fmt.Fprintf(out, "    %s1)%s local    — %srecommended for everyday use%s: each task runs as a process here; simple, no Docker\n", p.cyan, p.reset, p.green, p.reset)           //nolint:errcheck // best-effort
-	_, _ = fmt.Fprintf(out, "    %s2)%s cluster  — for a development environment that mirrors Production: real pod-per-task on a mini-Kubernetes (k3d); needs Docker\n", p.cyan, p.reset) //nolint:errcheck // best-effort
+	termf(out, "\n  %sHow should tasks run?%s\n", p.bold, p.reset)
+	termf(out, "    %s1)%s local:    %srecommended for everyday use%s: each task runs as a process here; simple, no Docker\n", p.cyan, p.reset, p.green, p.reset)
+	termf(out, "    %s2)%s cluster:  for a development environment that mirrors Production: real pod-per-task on a mini-Kubernetes (k3d); needs Docker\n", p.cyan, p.reset)
 	for {
 		choice := strings.ToLower(promptLine(in, out, p, "Run mode (1 or 2)", executorChoiceLabel(def.Executor)))
 		if executor, ok := executorFromChoice(choice); ok {
 			s.Executor = executor
 			break
 		}
-		_, _ = fmt.Fprintln(out, "  please type 1 (local) or 2 (cluster)") //nolint:errcheck // best-effort
+		termln(out, "  please type 1 (local) or 2 (cluster)")
 	}
 	if port, err := strconv.Atoi(promptLine(in, out, p, "UI port", strconv.Itoa(def.Port))); err == nil && port > 0 {
 		s.Port = port
@@ -201,9 +201,9 @@ func runSetup(cmd *cobra.Command, workspaceFlag string, dryRun bool) error {
 
 	pal := newPalette(colorEnabled(out))
 	if pal.cyan != "" { // only on a real terminal — keep CI/pipe output clean
-		_, _ = fmt.Fprintf(out, "%s%s%s\n", pal.cyan, setupWordmark, pal.reset) //nolint:errcheck // best-effort terminal output
+		termf(out, "%s%s%s\n", pal.cyan, setupWordmark, pal.reset)
 	}
-	_, _ = fmt.Fprintf(out, "dexaflow setup\n\n  platform   %s/%s%s\n", r.OS, r.Arch, libcSuffix(r.Libc)) //nolint:errcheck // best-effort terminal output
+	termf(out, "dexaflow setup\n\n  platform   %s/%s%s\n", r.OS, r.Arch, libcSuffix(r.Libc))
 
 	// Prompt only on first setup. On a re-run the config already exists and is not
 	// rewritten, so re-asking would silently discard the answers — instead keep the
@@ -215,14 +215,14 @@ func runSetup(cmd *cobra.Command, workspaceFlag string, dryRun bool) error {
 		lc = gatherLiteConfig(interactive, bufio.NewReader(os.Stdin), out, def)
 	} else {
 		lc = loadManifestSettings(dexaflowHome, def)
-		_, _ = fmt.Fprintln(out, "\n  already configured (~/.dexaflow/config.yaml) — keeping your settings.\n  change the admin with `dexaflow lite reset-password`.") //nolint:errcheck // best-effort terminal output
+		termln(out, "\n  already configured (~/.dexaflow/config.yaml); keeping your settings.\n  change the admin with `dexaflow lite reset-password`.")
 	}
 
-	_, _ = fmt.Fprintf(out, "\n  workspace  %s\n  executor   %s\n  port       %d\n  admin      %s\n", lc.Workspace, lc.Executor, lc.Port, lc.AdminEmail) //nolint:errcheck // best-effort terminal output
+	termf(out, "\n  workspace  %s\n  executor   %s\n  port       %d\n  admin      %s\n", lc.Workspace, lc.Executor, lc.Port, lc.AdminEmail)
 	printSetupPythonPlan(out, r, setup.ManagedPythonInstalled(dexaflowHome))
 
 	if dryRun {
-		_, _ = fmt.Fprintln(out, "\n  (dry run: nothing downloaded or written)") //nolint:errcheck // best-effort terminal output
+		termln(out, "\n  (dry run: nothing downloaded or written)")
 		return nil
 	}
 
@@ -232,7 +232,7 @@ func runSetup(cmd *cobra.Command, workspaceFlag string, dryRun bool) error {
 	}
 
 	if r.UnderMnt {
-		_, _ = fmt.Fprintln(out, "\n  WARNING: under /mnt (WSL): keep DAG projects in the WSL native FS (~/...) for hot-reload.") //nolint:errcheck // best-effort terminal output
+		termln(out, "\n  WARNING: under /mnt (WSL): keep DAG projects in the WSL native FS (~/...) for hot-reload.")
 	}
 	printSetupSummary(out, lc, generated)
 	return nil
@@ -245,16 +245,16 @@ func runSetup(cmd *cobra.Command, workspaceFlag string, dryRun bool) error {
 func printSetupPythonPlan(out io.Writer, r setup.Report, managedInstalled bool) {
 	switch {
 	case managedInstalled:
-		_, _ = fmt.Fprintln(out, "  python     using the managed CPython under ~/.dexaflow/python") //nolint:errcheck // best-effort terminal output
+		termln(out, "  python     using the managed CPython under ~/.dexaflow/python")
 	case r.SetupPython.Path != "":
-		_, _ = fmt.Fprintf(out, "  python     using system %s (Python 3.%d) for the parser\n", r.SetupPython.Path, r.SetupPython.Minor) //nolint:errcheck // best-effort terminal output
+		termf(out, "  python     using system %s (Python 3.%d) for the parser\n", r.SetupPython.Path, r.SetupPython.Minor)
 		if r.Python311Path == "" {
-			_, _ = fmt.Fprintln(out, "             no host Python 3.11: a DAG declaring python_version 3.11 (the default) downloads\n             a managed CPython 3.11 under ~/.dexaflow/python when its venv is first built (needs network)") //nolint:errcheck // best-effort terminal output
+			termln(out, "             no host Python 3.11: a DAG declaring python_version 3.11 (the default) downloads\n             a managed CPython 3.11 under ~/.dexaflow/python when its venv is first built (needs network)")
 		}
 	case r.PythonAvailable:
-		_, _ = fmt.Fprintf(out, "  python     %s is not a Python 3.11 to 3.13 setup can use;\n             will download a managed CPython 3.11 under ~/.dexaflow/python (needs network)\n", r.PythonPath) //nolint:errcheck // best-effort terminal output
+		termf(out, "  python     %s is not a Python 3.11 to 3.13 setup can use;\n             will download a managed CPython 3.11 under ~/.dexaflow/python (needs network)\n", r.PythonPath)
 	default:
-		_, _ = fmt.Fprintln(out, "  python     no python3.11/3.12/3.13 on PATH; will install a relocatable CPython 3.11 under ~/.dexaflow/python (needs network)") //nolint:errcheck // best-effort terminal output
+		termln(out, "  python     no python3.11/3.12/3.13 on PATH; will install a relocatable CPython 3.11 under ~/.dexaflow/python (needs network)")
 	}
 }
 
@@ -270,7 +270,7 @@ func provisionLite(cmd *cobra.Command, out io.Writer, dexaflowHome string, r set
 		Home: dexaflowHome, GOOS: r.OS, GOARCH: r.Arch, Libc: r.Libc,
 		LookPath: exec.LookPath, Stat: os.Stat,
 		Logf: func(format string, a ...any) {
-			_, _ = fmt.Fprintf(out, "  "+format+"\n", a...) //nolint:errcheck // best-effort terminal output
+			termf(out, "  "+format+"\n", a...)
 		},
 	})
 	if pyErr != nil {
@@ -281,15 +281,15 @@ func provisionLite(cmd *cobra.Command, out io.Writer, dexaflowHome string, r set
 	if exErr := setup.ExtractFS(dexaflow.PythonSources(), pysrcDir); exErr != nil {
 		return "", fmt.Errorf("extracting embedded Python sources: %w", exErr)
 	}
-	_, _ = fmt.Fprintf(out, "  sources    extracted parser + runtime to %s\n", pysrcDir) //nolint:errcheck // best-effort terminal output
+	termf(out, "  sources    extracted parser + runtime to %s\n", pysrcDir)
 
 	// Fetch the Monaco editor bundle for the Lite web editor (ADR 0025).
 	// Best-effort: an offline install still succeeds; the editor page shows a
 	// `dexaflow setup` hint until the bundle is present.
 	if _, mErr := setup.EnsureMonaco(cmd.Context(), nil, dexaflowHome, func(format string, a ...any) {
-		_, _ = fmt.Fprintf(out, "  "+format+"\n", a...) //nolint:errcheck // best-effort terminal output
+		termf(out, "  "+format+"\n", a...)
 	}); mErr != nil {
-		_, _ = fmt.Fprintf(out, "  WARNING: editor assets not fetched (%v) — the web editor will be unavailable until you re-run setup with network.\n", mErr) //nolint:errcheck // best-effort terminal output
+		termf(out, "  WARNING: editor assets not fetched (%v); the web editor will be unavailable until you re-run setup with network.\n", mErr)
 	}
 
 	// The parser is pure Python with vendored deps (ADR 0024) — no venv, no Airflow.
@@ -388,22 +388,22 @@ func printSetupSummary(out io.Writer, lc liteSettings, generatedPassword string)
 		// dividers, an uppercased title, and a bold + colored password value make it
 		// unmissable. Stays readable on a non-TTY (palette empties to plain text).
 		const sep = "═══════════════════════════════════════════════════════════════"
-		_, _ = fmt.Fprintf(out, "\n  %s%s%s\n", p.bold, sep, p.reset)                                               //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintf(out, "    %sDEXAFLOW LITE ADMIN — SAVE NOW (shown only once)%s\n", p.bold, p.reset)      //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintf(out, "  %s%s%s\n\n", p.bold, sep, p.reset)                                               //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintf(out, "    user:      %s\n", lc.AdminEmail)                                               //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintf(out, "    password:  %s%s%s%s%s\n", p.bold, p.cyan, generatedPassword, p.reset, p.reset) //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintf(out, "    open:      %shttp://localhost:%d%s\n\n", p.cyan, lc.Port, p.reset)             //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintln(out, "    Forgot it? Run: dexaflow lite reset-password")                                //nolint:errcheck // best-effort terminal output
-		_, _ = fmt.Fprintf(out, "  %s%s%s\n", p.bold, sep, p.reset)                                                 //nolint:errcheck // best-effort terminal output
+		termf(out, "\n  %s%s%s\n", p.bold, sep, p.reset)
+		termf(out, "    %sDEXAFLOW LITE ADMIN: SAVE NOW (shown only once)%s\n", p.bold, p.reset)
+		termf(out, "  %s%s%s\n\n", p.bold, sep, p.reset)
+		termf(out, "    user:      %s\n", lc.AdminEmail)
+		termf(out, "    password:  %s%s%s%s%s\n", p.bold, p.cyan, generatedPassword, p.reset, p.reset)
+		termf(out, "    open:      %shttp://localhost:%d%s\n\n", p.cyan, lc.Port, p.reset)
+		termln(out, "    Forgot it? Run: dexaflow lite reset-password")
+		termf(out, "  %s%s%s\n", p.bold, sep, p.reset)
 	} else {
-		_, _ = fmt.Fprintln(out, "\n  admin already configured (~/.dexaflow/config.yaml); reset with `dexaflow lite reset-password`.") //nolint:errcheck // best-effort terminal output
+		termln(out, "\n  admin already configured (~/.dexaflow/config.yaml); reset with `dexaflow lite reset-password`.")
 	}
-	_, _ = fmt.Fprintln(out, "\n  SECURITY: Lite uses a short, human-friendly password and is meant for local/")     //nolint:errcheck // best-effort terminal output
-	_, _ = fmt.Fprintln(out, "  trusted use only. Run it on an internal network or VPN — never expose it publicly.") //nolint:errcheck // best-effort terminal output
+	termln(out, "\n  SECURITY: Lite uses a short, human-friendly password and is meant for local/")
+	termln(out, "  trusted use only. Run it on an internal network or VPN, never expose it publicly.")
 	// AAA close: tell the dev exactly what to do next, with what it does.
-	_, _ = fmt.Fprintf(out, "\n  %s✓ You're all set!%s\n", p.green, p.reset) //nolint:errcheck // best-effort terminal output
-	devPrintf(out, "\n      Start Dexaflow Lite:        %sdexaflow lite%s\n"+
+	termf(out, "\n  %s✓ You're all set!%s\n", p.green, p.reset)
+	termf(out, "\n      Start Dexaflow Lite:        %sdexaflow lite%s\n"+
 		"        (opens the UI, scaffolds a starter DAG in %s if empty, and hot-reloads on save)\n"+
 		"      Reach it from your network: %sdexaflow lite --host 0.0.0.0%s\n",
 		p.cyan, p.reset, lc.Workspace, p.cyan, p.reset)

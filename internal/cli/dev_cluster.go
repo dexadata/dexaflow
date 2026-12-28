@@ -205,7 +205,7 @@ func ensureBaseImage(ctx context.Context, cmd *cobra.Command) error {
 			"or set `lite_executor: subprocess` in ~/.dexaflow/config.yaml.\n" +
 			"  (Cluster mode works when you run `dexaflow lite` from a Dexaflow source checkout.)")
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ building task base image "+devBaseImage+" (first run) …")
+	termln(cmd.OutOrStdout(), "▸ building task base image "+devBaseImage+" (first run) …")
 	if err := depsFrom(ctx).devRun(ctx, cmd, "docker", baseImageBuildArgs()...); err != nil {
 		return fmt.Errorf("building base image (run from the dexaflow source tree): %w", err)
 	}
@@ -218,7 +218,7 @@ func ensureDevCluster(ctx context.Context, cmd *cobra.Command) error {
 	if strings.Contains(string(out), devClusterName) {
 		return nil
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ creating dedicated dev cluster "+devClusterName+" (first run) …")
+	termln(cmd.OutOrStdout(), "▸ creating dedicated dev cluster "+devClusterName+" (first run) …")
 	if err := depsFrom(ctx).devRun(ctx, cmd, "k3d", k3dCreateArgs(devClusterName)...); err != nil {
 		return fmt.Errorf("creating k3d cluster %s (is k3d installed?): %w", devClusterName, err)
 	}
@@ -250,7 +250,7 @@ func ensureDevNamespace(ctx context.Context, _ *cobra.Command, kubeconfig string
 // k3dImport imports a locally-built image into the dev cluster so task pods can
 // use it without a registry.
 func k3dImport(ctx context.Context, cmd *cobra.Command, image string) error {
-	devPrintln(cmd.OutOrStdout(), "▸ importing "+image+" into "+devClusterName+" …")
+	termln(cmd.OutOrStdout(), "▸ importing "+image+" into "+devClusterName+" …")
 	if err := depsFrom(ctx).devRun(ctx, cmd, "k3d", k3dImportArgs(devClusterName, image)...); err != nil {
 		return fmt.Errorf("importing %s into %s: %w", image, devClusterName, err)
 	}
@@ -282,7 +282,7 @@ func ensureProjectDockerfile(cmd *cobra.Command, dir string, cfg *domain.Dexaflo
 	if gerr != nil {
 		return gerr
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ generating a default Dockerfile (none found) …")
+	termln(cmd.OutOrStdout(), "▸ generating a default Dockerfile (none found) …")
 	if werr := os.WriteFile(df, []byte(content), 0o600); werr != nil {
 		return fmt.Errorf("writing Dockerfile: %w", werr)
 	}

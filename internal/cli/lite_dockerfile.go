@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bufio"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -67,7 +66,6 @@ func liteDockerfileLeft(dir, name string, chosen bool) bool {
 // noteLiteDockerfile says the build left out the Dockerfile Lite wrote into
 // the project at dir.
 func noteLiteDockerfile(w io.Writer, dir string) {
-	//nolint:errcheck // a note that cannot be delivered must not fail the build
-	fmt.Fprintf(w, "note: ignoring %s: dexaflow lite wrote it for its local cluster (FROM %s...), an image no cluster has, so the build uses the generated Dockerfile. "+
+	termf(w, "note: ignoring %s: dexaflow lite wrote it for its local cluster (FROM %s...), an image no cluster has, so the build uses the generated Dockerfile. "+
 		"Delete the file, or set build.dockerfile in dexaflow.yaml to build from it.\n", filepath.Join(dir, "Dockerfile"), liteBaseRepo)
 }
