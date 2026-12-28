@@ -796,6 +796,9 @@ JSON
   _eq "$(promote_verdict '[{"name":"Gate release","conclusion":"success"},{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":"failure"}]')" "NOT failure" "a failed promote is not PUBLISHED"
   _eq "$(promote_verdict '[{"name":"Gate release","conclusion":"failure"},{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":"skipped"}]')" "NOT skipped" "a promote skipped behind a red gate is not PUBLISHED"
   _eq "$(promote_verdict '[{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":null}]')" "NOT pending" "a promote still running is not PUBLISHED"
+  _eq "$(promote_verdict '[{"name":"Promote the rc images to the GA","conclusion":"skipped"},{"name":"Gate release","conclusion":"success"},{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":"success"}]')" "PROMOTED" "a GA whose rc image promotion was skipped is PUBLISHED when the promote job succeeded"
+  _eq "$(promote_verdict '[{"name":"Promote the rc images to the GA","conclusion":"success"},{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":"failure"}]')" "NOT failure" "a green rc image promotion does not hide a failed promote job"
+  _eq "$(promote_verdict '[{"name":"Promote the rc images to the GA","conclusion":"success"}]')" "LEGACY" "the rc image promotion alone is not the promote job"
   _eq "$(promote_verdict '[{"name":"Gate release","conclusion":"success"}]')" "LEGACY" "a run from before ADR 0071 has no promote job"
   _eq "$(promote_verdict 'not json')" "NOT unreadable" "an unreadable job list never reads as PUBLISHED"
 
