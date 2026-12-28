@@ -930,6 +930,11 @@ run_verdict() { # <runs-json>
 #   NOT <c>    the promote job exists and did not succeed (skipped, failure,
 #              cancelled, or not finished): nothing public moved
 #
+# The job is the one named "Promote (...)". The GA-only job "Promote the rc
+# images to the GA" also starts with "Promote" and is skipped when the image
+# plan builds instead of promoting, so a prefix of "Promote" alone read that
+# skip as an unpublished GA and left the docs root unpromoted (v0.6.4).
+#
 # A green run implies a successful promote today, since a skipped job leaves
 # the run green only when its `if` is false, and promote's `if` is false only
 # when the gate failed, which turns the run red. This reads the job anyway: the
@@ -937,7 +942,7 @@ run_verdict() { # <runs-json>
 # and one job's own conclusion is a fact rather than an inference (#1684).
 promote_verdict() { # <jobs-json>
   local c
-  c=$(printf '%s' "$1" | jq -r '[.[]? | select((.name // "") | startswith("Promote"))] |
+  c=$(printf '%s' "$1" | jq -r '[.[]? | select((.name // "") | startswith("Promote ("))] |
         if length == 0 then "LEGACY" else (.[0].conclusion // "pending") end' 2>/dev/null) || { echo "NOT unreadable"; return; }
   case "$c" in
     LEGACY)  echo LEGACY ;;
