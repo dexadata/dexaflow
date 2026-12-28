@@ -42,9 +42,9 @@ func ExpirySlot(t time.Time) int16 {
 // PostgresBackend is the XCom Backend of the Postgres datastore: Lite, and a
 // Cluster install without Redis (ADR 0026, ADR 0117). Values live in the
 // xcom_values table, partitioned by expiry day and carrying their tenant
-// (migration 071). Until the contract step of 071 every push also writes
-// xcom_store, which the previous release reads, and reads take the newest
-// copy of the two. The RedisBackend serves installs that configure Redis
+// (migration 071). Since the contract step of 071 (#3011) a push no longer
+// writes xcom_store; reads still take the newest copy of the two tables, for
+// the values earlier releases pushed there. The RedisBackend serves installs that configure Redis
 // (ADR 0006).
 type PostgresBackend struct {
 	db  pgxQuerier
@@ -83,6 +83,21 @@ func (b *PostgresBackend) PushIndexed(ctx context.Context, key string, entry Ent
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, xcomPushLockClass, key); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
 	}
+	// The index row is written before the value. A clear and a run or DAG
+	// delete remove the index rows first, in their own transaction, and the
+	// values after, on another connection while that transaction is still
+	// open. Writing the value first would take the two locks in the
+	// opposite order: a push of a key whose index row a clear just deleted
+	// would wait on the clear, while the clear's delete of the value waited
+	// on the push. Postgres cannot see that cycle, since the clear's
+	// transaction waits on the server, not on a lock, so it would hold until
+	// a context ended. In this order the push waits on the clear and the
+	// clear finishes.
+	if record != nil {
+		if err := record(ctx, tx); err != nil {
+			return fmt.Errorf("indexing xcom: %w", err)
+		}
+	}
 	// A key pushed again (a retried task) replaces its value: drop the copy
 	// another expiry day put in another slot.
 	if _, err := tx.Exec(ctx, `DELETE FROM xcom_values WHERE xcom_key = $1 AND expiry_slot <> $2`, key, ExpirySlot(expires)); err != nil {
@@ -98,24 +113,14 @@ func (b *PostgresBackend) PushIndexed(ctx context.Context, key string, entry Ent
 		tenant, key, ExpirySlot(expires), entry.Value, entry.ContentType, entry.SizeBytes, entry.CreatedAt, expires); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
 	}
-	// Expand step of migration 071 (ADR 0090): the previous release reads
-	// xcom_store only, so the value is written there too, and a helm
-	// rollback finds every value a run in flight pushed. The contract step
-	// that drops xcom_store ends this write.
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO xcom_store (xcom_key, value, content_type, size_bytes, created_at, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
-		 ON CONFLICT (xcom_key) DO UPDATE SET
-		   value = EXCLUDED.value, content_type = EXCLUDED.content_type,
-		   size_bytes = EXCLUDED.size_bytes, created_at = EXCLUDED.created_at,
-		   expires_at = EXCLUDED.expires_at`,
-		key, entry.Value, entry.ContentType, entry.SizeBytes, entry.CreatedAt, expires); err != nil {
+	// Contract step of migration 071 (#3011): the value is no longer written
+	// to xcom_store, which only 0.6.2 and earlier read alone. A copy an
+	// earlier release left there for this key is removed, so the newest
+	// value is the only one; reads still take the newest copy of the two
+	// tables, for the values earlier releases pushed during a rolling
+	// upgrade, until their TTL ends.
+	if _, err := tx.Exec(ctx, `DELETE FROM xcom_store WHERE xcom_key = $1`, key); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
-	}
-	if record != nil {
-		if err := record(ctx, tx); err != nil {
-			return fmt.Errorf("indexing xcom: %w", err)
-		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("writing xcom to postgres: %w", err)
@@ -253,22 +258,47 @@ func (b *PostgresBackend) List(ctx context.Context, pattern string) ([]string, e
 // removed. It is the periodic sweep that replaces Redis's native key expiry.
 // A slot of xcom_values whose rows have all expired is truncated, which
 // leaves nothing to vacuum; a slot that still holds a live value, or whose
-// lock is busy, has its expired rows deleted. xcom_store, still written
-// until the contract step, is drained with DELETE.
+// lock is busy, has its expired rows deleted. xcom_store, which earlier
+// releases wrote, is drained with DELETE.
+//
+// A slot that fails does not stop the sweep: the next slots and xcom_store
+// are still swept, and the errors are returned joined, with the rows the
+// others removed (#3012). Stopping at the first error would starve every
+// later slot, in the same order on every cycle.
 func (b *PostgresBackend) DeleteExpired(ctx context.Context) (int64, error) {
 	var total int64
+	var errs []error
 	for slot := 0; slot < ExpirySlots; slot++ {
 		n, err := b.sweepSlot(ctx, fmt.Sprintf("xcom_values_s%02d", slot))
 		if err != nil {
-			return total, err
+			errs = append(errs, err)
+			if ctx.Err() != nil {
+				// Shutting down: the other slots would fail the same way.
+				return total, errors.Join(errs...)
+			}
+			continue
 		}
 		total += n
 	}
 	tag, err := b.db.Exec(ctx, `DELETE FROM xcom_store WHERE expires_at <= now()`)
 	if err != nil {
-		return total, fmt.Errorf("sweeping expired xcom: %w", err)
+		errs = append(errs, fmt.Errorf("sweeping expired xcom: %w", err))
+	} else {
+		total += tag.RowsAffected()
 	}
-	return total + tag.RowsAffected(), nil
+	return total, errors.Join(errs...)
+}
+
+// TableBytes returns the bytes on disk, indexes and TOAST included, of
+// xcom_values (all its partitions) and of xcom_store, for the XCom volume
+// gauge (#3012).
+func (b *PostgresBackend) TableBytes(ctx context.Context) (values, legacy int64, err error) {
+	if err := b.db.QueryRow(ctx,
+		`SELECT (SELECT coalesce(sum(pg_total_relation_size(inhrelid)), 0)::bigint FROM pg_inherits WHERE inhparent = 'xcom_values'::regclass),
+		        pg_total_relation_size('xcom_store')::bigint`).Scan(&values, &legacy); err != nil {
+		return 0, 0, fmt.Errorf("measuring the xcom tables: %w", err)
+	}
+	return values, legacy, nil
 }
 
 // sweepSlot empties one partition of its expired rows: TRUNCATE when none of
