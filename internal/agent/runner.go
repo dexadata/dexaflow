@@ -37,7 +37,8 @@ const rescheduleExitCode = 75
 // AirflowSkipException (#2347): with the reason in SkipPath, the agent reports
 // the attempt skipped. It mirrors SKIP_EXIT_CODE in the runtime; 99 is the
 // code Airflow's BashOperator skips on by default. As with reschedule, the
-// file is the signal, so a task that exits 99 on its own still fails.
+// file is the signal, so a task that exits 99 on its own still fails, unless
+// it runs a BashOperator command, whose own skip_on_exit_code decides (#2996).
 const skipExitCode = 99
 
 // LogSink receives log lines produced by the user task. Sends are best-effort.
@@ -177,6 +178,11 @@ type Runner struct {
 	// branchTask marks an attempt of a branch or short-circuit task, from its
 	// spec; its success carries the decision the runtime wrote.
 	branchTask bool
+	// bash is the attempt's BashOperator state (#2996), nil for a task that
+	// does not run a BashOperator command. noXComPush is the task's
+	// do_xcom_push=False: its return value is not stored.
+	bash       *bashAttempt
+	noXComPush bool
 	// reportLanded is set once the control plane has answered a ReportState for
 	// this attempt (applied, or acknowledged as stale). A warm worker reads it to
 	// settle an acked attempt that ended before any report reached the control
@@ -239,6 +245,7 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) runOneAttempt(ctx context.Context) error {
 	r.attemptEpoch = 0
 	r.branchTask = false
+	r.bash, r.noXComPush = nil, false
 	r.holdable, r.unlanded = false, nil
 	r.finalFailure = false
 	r.startPhase, r.outputPhase = retryPhase{}, retryPhase{budget: outputRetryBudget}
@@ -254,6 +261,7 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 	slog.Info("agent startup", "phase", "task spec fetched")
 	r.attemptEpoch = spec.GetAttemptEpoch()
 	r.branchTask = spec.GetBranch() != nil
+	r.noXComPush = spec.GetNoXcomPush()
 	argv, err := commandFor(spec)
 	if err != nil {
 		return err
@@ -280,6 +288,10 @@ func (r *Runner) runOneAttempt(ctx context.Context) error {
 			return r.startFailed(err)
 		}
 		return r.failWithReason(ctx, 1, err.Error(), classifyEnvFailure(err))
+	}
+	argv, env, r.bash, err = r.planBash(spec, argv, env)
+	if err != nil {
+		return r.failWithReason(ctx, 1, err.Error(), "")
 	}
 	slog.Info("agent startup", "phase", "environment built")
 	return r.execute(ctx, argv, env, time.Duration(spec.GetExecutionTimeoutSeconds())*time.Second)
@@ -314,8 +326,7 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	if err := r.report(ctx, agentv1.TaskState_TASK_STATE_RUNNING, 0, ""); err != nil {
 		return r.startFailed(err)
 	}
-	stdout := &logWriter{sink: r.Sink, stream: "stdout", level: agentv1.LogLevel_LOG_LEVEL_INFO}
-	stderr := &logWriter{sink: r.Sink, stream: "stderr", level: agentv1.LogLevel_LOG_LEVEL_ERROR}
+	cmd, stdout, stderr := r.commandWriters()
 
 	runCtx, cancel := context.WithCancel(ctx)
 	// Join the heartbeat goroutine before this attempt returns. Its last
@@ -354,10 +365,11 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	emitTaskBoot(r.Sink, argv, env)
 	// The task state store (ADR 0124): the bridge lives for the attempt.
 	stateBridge := startTaskStateBridge(runCtx, r.Client)
-	exitCode, runErr := r.Cmd.Run(timeoutCtx, argv, append(env, stateBridge.env()...), stdout, stderr)
+	exitCode, runErr := cmd.Run(timeoutCtx, argv, append(env, stateBridge.env()...), stdout, stderr)
 	stateBridge.close()
 	stdout.flush()
 	stderr.flush()
+	exitCode, bashOut := r.afterBash(timeoutCtx, exitCode, runErr, stdout, stderr)
 	emitTaskEnded(r.Sink, exitCode, runErr, time.Since(start))
 	if cerr := r.Sink.Close(); cerr != nil {
 		slog.Warn("closing log stream", "error", cerr)
@@ -373,7 +385,7 @@ func (r *Runner) execute(ctx context.Context, argv, env []string, timeout time.D
 	// skip only when both line up, before the generic non-zero-exit path;
 	// otherwise fall through and fail normally.
 	if runErr == nil {
-		if signaled, err := r.reportSignaledExit(ctx, exitCode); signaled {
+		if signaled, err := r.reportOwnExit(ctx, exitCode, bashOut); signaled {
 			return err
 		}
 	}
@@ -497,6 +509,10 @@ func (r *Runner) fail(ctx context.Context, exitCode int, cause error, reason str
 
 func (r *Runner) pushReturnValue(ctx context.Context) error {
 	if r.ReturnPath == "" {
+		return nil
+	}
+	if r.noXComPush {
+		// do_xcom_push=False (#2996): the task ran, its return value is not stored.
 		return nil
 	}
 	value, ok, err := ReadReturnValue(r.ReturnPath)

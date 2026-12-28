@@ -109,6 +109,9 @@ func (r execRunner) InDir(dir string) CommandRunner {
 	return r
 }
 
+// Dir is the working directory set by InDir, "" for the agent's own.
+func (r execRunner) Dir() string { return r.dir }
+
 // NewExecRunner returns a CommandRunner that executes tasks as child processes.
 func NewExecRunner() CommandRunner { return execRunner{waitDelay: execWaitDelay} }
 

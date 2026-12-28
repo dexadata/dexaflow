@@ -76,3 +76,26 @@ def test_the_tables_do_not_overlap():
         for table in tables:
             assert not seen & table, f"listed twice: {sorted(seen & table)}"
             seen |= table
+
+
+_LIST_BASH_ARGUMENTS = """
+import inspect, json
+from airflow.providers.standard.operators.bash import BashOperator
+print(json.dumps(sorted(n for n, p in inspect.signature(BashOperator.__init__).parameters.items()
+                        if n != "self" and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL))))
+"""
+
+
+def test_every_bash_operator_argument_is_classified():
+    # BashOperator's own arguments (#2996): each one is carried in the task's
+    # bash entry or refused there, never accepted and dropped.
+    probe = subprocess.run([sys.executable, "-I", "-c", _LIST_BASH_ARGUMENTS],
+                           capture_output=True, text=True, check=False)
+    if probe.returncode != 0:
+        if "No module named 'airflow" in probe.stderr:
+            pytest.skip("the standard provider is not installed")
+        raise AssertionError(probe.stderr)
+    missing = sorted(set(json.loads(probe.stdout)) - compiler._BASH_OPERATOR_ARGS)
+    assert not missing, (
+        f"BashOperator arguments the compiler does not carry: {missing}. Capture each "
+        "one in _bash_spec, or refuse it there, and list it in _BASH_OPERATOR_ARGS.")
