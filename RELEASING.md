@@ -400,9 +400,20 @@ on a GA) before the gate.
 
 GHCR can create a package private on its first push, and every check in
 `release.yaml` runs logged in. After the first release that publishes a new
-image (`dexaflow-cli` from `v0.5.4-rc.1` on), make its package public before
-the GA: the package's settings on GitHub, "Change visibility", Public. The
-GA's `verify-server-signature` fails while `dexaflow-cli` is not public.
+image (`dexaflow-cli` from `v0.5.4-rc.1` on, `dexaflow-engine` from
+`v0.6.4-rc.1` on), make its package public before the GA: the package's
+settings on GitHub, "Change visibility", Public. GitHub has no API for this
+step, so it stays a click.
+
+`scripts/release-check-public.sh --packages <tag>` reads every package a
+release publishes (the list is `PACKAGES` in the script; its self-test fails
+when `website/content/reference/published-images.md` names an image the list
+lacks) the way an anonymous client does. `verify-server-signature` runs it on
+every tag: a private package is a warning on an rc and fails a GA.
+`release-from-mac.sh` runs it at the end of the cut and prints the settings
+page of each package that is still private. A new image goes into `PACKAGES`
+and onto the published images page in the pull request that first publishes
+it.
 
 After an rc, as a follow-up and not a gate, check that the action resolves
 its version from its ref: dispatch a workflow that uses
