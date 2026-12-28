@@ -157,6 +157,10 @@ func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, con
 			AgentTLSCAConfigMap: cfg.Executor.AgentTLSCAConfigMap,
 			ServiceAccount:      cfg.Executor.TaskServiceAccount,
 			PodSecurity:         defaults.PodSecurity,
+			// The external secrets backend (ADR 0060), as the dispatcher gives a
+			// dedicated task pod (SetSecretsBackend).
+			SecretsBackend:       cfg.Secrets.Backend,
+			SecretsBackendKwargs: secretsKwargsJSON(cfg.Secrets),
 			// With executor.unit a warm pod is one unit, and the dispatcher only
 			// places size-1 tasks without resources on it (ADR 0066 §3). Without
 			// one it carries the default task limits, if any.
