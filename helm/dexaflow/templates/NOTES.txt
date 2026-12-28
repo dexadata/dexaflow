@@ -164,7 +164,7 @@ NOTE, so a default single-replica install stays quiet. Notes, not a fail: the
 chart cannot see the server's real max_connections. */ -}}
 {{- $connPods := include "dexaflow.logMounterCeiling" . | int }}
 {{- $connJob := ternary 1 0 (.Values.migrations.enabled | default false) }}
-{{- $connExtra := ternary 4 3 (eq (include "leoflow.datastore" .) "postgres") }}
+{{- $connExtra := ternary 4 3 (eq (include "dexaflow.datastore" .) "postgres") }}
 {{- $connBoot := add (mul $connPods (add (int .Values.database.maxIdleConns) $connExtra)) $connJob }}
 {{- $connSched := int (.Values.database.schedulerMaxConns | default 0) }}
 {{- $connAgent := int (.Values.database.agentMaxConns | default 0) }}
