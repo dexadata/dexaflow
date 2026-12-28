@@ -40,6 +40,7 @@ Package agentrpc implements the control\-plane side of the agent gRPC protocol: 
 - [type LogSink](<#LogSink>)
 - [type LogSubscriberProbe](<#LogSubscriberProbe>)
 - [type PodTaskResolver](<#PodTaskResolver>)
+- [type ProbeKeepsLastAnswer](<#ProbeKeepsLastAnswer>)
 - [type ReclaimEvent](<#ReclaimEvent>)
 - [type ReclaimReason](<#ReclaimReason>)
 - [type ReviewedPod](<#ReviewedPod>)
@@ -509,6 +510,17 @@ ResolveAgent is the branch point the exchange uses \(ADR 0058 D1\): a pod carryi
 type PodTaskResolver interface {
     ResolveTaskInstance(ctx context.Context, pod ReviewedPod) (auth.AgentIdentity, error)
     ResolveAgent(ctx context.Context, pod ReviewedPod) (auth.AgentIdentity, error)
+}
+```
+
+<a name="ProbeKeepsLastAnswer"></a>
+## type [ProbeKeepsLastAnswer](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/tail_gate.go#L30-L32>)
+
+ProbeKeepsLastAnswer is implemented by a LogSubscriberProbe whose failure must not turn into publishing every line: logs.PostgresTailer, where each publish is a NOTIFY that takes the database's commit lock and the probe fails exactly when the database is under strain \(\#3010\). For such a probe a failed probe keeps the gate's last answer instead of counting as a subscriber: a stream that was publishing to a follower keeps publishing, and one that was not drops what it holds, as after a probe that found nobody.
+
+```go
+type ProbeKeepsLastAnswer interface {
+    ProbeKeepsLastAnswer() bool
 }
 ```
 

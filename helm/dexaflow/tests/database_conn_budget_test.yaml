@@ -114,6 +114,23 @@ tests:
       - notMatchRegexRaw:
           pattern: "Postgres connections"
 
+  # On the Postgres datastore each pod also holds the live tail's listening
+  # connection (#3013): 4 x (5 + 4) + 1 = 37 at boot.
+  - it: NOTES count the live tail connection on the Postgres datastore
+    template: NOTES.txt
+    set:
+      redis.url: ""
+      replicaCount: 4
+      database.maxIdleConns: 5
+      logs.persistence.enabled: false
+      logs.sink.provider: s3
+      logs.sink.bucket: b
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: the control plane opens 37 Postgres connections at boot"
+      - matchRegexRaw:
+          pattern: "4 pod\\(s\\) x \\(database.maxIdleConns=5 \\+ 4\\) \\+ 1 migration Job"
+
   # The HPA ceiling, not the floor, is what the server has to absorb:
   # 6 x (2 + 3) + 1 = 31 at boot.
   - it: NOTES count autoscaling.maxReplicas, not replicaCount

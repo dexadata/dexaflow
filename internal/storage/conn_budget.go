@@ -18,10 +18,13 @@ import (
 // explanation names both budgets.
 const sqlstateTooManyConnections = "53300"
 
-// perPodExtraConns is what every control-plane process opens on top of the
-// main pool: healthPoolConns for the readiness checks, plus one for the
-// scheduler's leader lock session (NewLeaderPool).
-const perPodExtraConns = healthPoolConns + 1
+// perPodExtraConns is what a control-plane process opens on top of the main
+// pool: healthPoolConns for the readiness checks, one for the scheduler's
+// leader lock session (NewLeaderPool), and one for the listening connection
+// of the live tail on the Postgres datastore (NewListenPool, #3013). The last
+// one is counted on the Redis datastore too, which opens none: the number
+// only explains a connection failure, and one too many errs on its side.
+const perPodExtraConns = healthPoolConns + 2
 
 // explainConnBudget turns a too_many_connections failure into an error that
 // names the setting behind it (#1088).
@@ -41,7 +44,7 @@ func explainConnBudget(err error, maxConns int32) error {
 	return fmt.Errorf("%w: "+
 		"Postgres has no free connection slots (SQLSTATE 53300). Each control-plane replica "+
 		"opens up to database.max_open_conns=%d connections (Helm database.maxOpenConns, "+
-		"env DEXAFLOW_DATABASE_MAX_OPEN_CONNS) + %d (health checks and the scheduler leader lock), "+
+		"env DEXAFLOW_DATABASE_MAX_OPEN_CONNS) + %d (health checks, the scheduler leader lock and, on the Postgres datastore, the live tail listener), "+
 		"plus database.scheduler_max_conns and database.agent_max_conns when they are set, "+
 		"and the total across every replica, rolling-update surge pod and the migration Job "+
 		"must fit the server's max_connections minus its reserved slots, and any CONNECTION LIMIT "+
