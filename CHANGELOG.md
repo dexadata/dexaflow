@@ -6,6 +6,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-28
+
 ### Upgrade
 
 - **A rollback below 0.6.4 needs one start with `DEXAFLOW_SECRET_CIPHERTEXT_FORMAT=v1` first** (#2808): 0.6.4 rewrites stored secrets in the `v2` format, which 0.6.3 cannot read. Setting `v1` and starting every replica once rewrites them back; then roll the binary back. Rollback: binary swap, after that start. See [Upgrading to 0.6.4: secrets are bound to their row](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-064-secrets-are-bound-to-their-row).
