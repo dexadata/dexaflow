@@ -3,7 +3,8 @@
   "dagActions": {
     "delete": {
       "button": "Dag előzmények törlése",
-      "warning": "Ez törli a Dag futásait, feladatait és XCom-jait, a Dag regisztrálva marad. Az ütemezése elölről kezdődik: az utolsó futás újra lefut, catchup esetén a teljes előzmény. A Dag eltávolításához töröld a forrásából, és futtasd: dexaflow dags delete --deregister."
+      "warning": "Ez törli a Dag futásait, feladatait és XCom-jait, a Dag regisztrálva marad. Az ütemezése elölről kezdődik: az utolsó futás újra lefut, catchup esetén a teljes előzmény. A Dag eltávolításához töröld a forrásából, és futtasd: dexaflow dags delete --deregister.",
+      "resource": "{{dagName}} futási előzményei"
     }
   },
   "favoriteDag": "Kedvenc Dag",

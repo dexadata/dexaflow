@@ -184,6 +184,7 @@ type Querier interface {
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountTenantTaskInstancesAcrossRuns(ctx context.Context, arg CountTenantTaskInstancesAcrossRunsParams) (int64, error)
+	CountTenantXComEntries(ctx context.Context, arg CountTenantXComEntriesParams) (int64, error)
 	// How many of the user's roles make it an administrator, the way the
 	// authorizer decides it (pkg/authn): a role named admin, a permission with the
 	// admin action, or a write on users (which can create users and grant any
@@ -1057,6 +1058,11 @@ type Querier interface {
 	// dashboard's task counts (GET /api/v2/dags/~/dagRuns/~/taskInstances): the
 	// filters of the per-DAG list plus a DAG id pattern.
 	ListTenantTaskInstancesAcrossRuns(ctx context.Context, arg ListTenantTaskInstancesAcrossRunsParams) ([]ListTenantTaskInstancesAcrossRunsRow, error)
+	// The live XCom entries of the tenant's active DAGs (keys and metadata, no
+	// values) for the XComs page (GET /api/v2/dags/~/dagRuns/~/taskInstances/~/xcomEntries):
+	// each of dag, run and task is either a name or NULL for every one, with
+	// Airflow's key and pattern filters, in Airflow's default order.
+	ListTenantXComEntries(ctx context.Context, arg ListTenantXComEntriesParams) ([]ListTenantXComEntriesRow, error)
 	// The events after the cursor in serving order, (xid, id), among those whose
 	// writing transaction is below the snapshot's xmin: every transaction that
 	// wrote them has finished, and every row written later sorts after them. The

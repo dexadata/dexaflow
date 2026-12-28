@@ -14,7 +14,7 @@
     "permissionDenied": "Η Δοκιμαστική Εκτέλεση Απέτυχε: Ο χρήστης δεν έχει δικαίωμα δημιουργίας backfills.",
     "reprocessBehavior": "Συμπεριφορά Επανεπεξεργασίας",
     "run": "Εκτέλεση Backfill",
-    "scheduleNotBackfillable": "Ο προγραμματισμός αυτού του Dag δεν υποστηρίζει backfills",
+    "scheduleNotBackfillable": "Το Dexaflow δεν εκτελεί ακόμη backfills: ξεκινήστε μια εκτέλεση για κάθε παλαιότερη ημερομηνία ή ορίστε catchup=True στο Dag",
     "schedulerPriorityHint": "Οι backfill εκτελέσεις Dag κατατάσσονται μετά από τις non-backfill εκτελέσεις Dag σε κάθε κύκλο του προγραμματιστή. Οι backfill εκτελέσεις ενδέχεται να παραμείνουν σε ουρά περισσότερο, εάν υπάρχουν άλλες non-backfill εκτελέσεις.",
     "selectDescription": "Εκτελέστε αυτό το Dag για ένα εύρος ημερομηνιών",
     "selectLabel": "Backfill",

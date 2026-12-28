@@ -110,6 +110,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type TaskSummaryReader](<#TaskSummaryReader>)
 - [type TenantDagRunLister](<#TenantDagRunLister>)
 - [type TenantTaskInstanceLister](<#TenantTaskInstanceLister>)
+- [type TenantXComLister](<#TenantXComLister>)
 - [type TokenRenewer](<#TokenRenewer>)
 - [type TokenStore](<#TokenStore>)
 - [type TrustedIssuer](<#TrustedIssuer>)
@@ -1659,6 +1660,17 @@ type TenantTaskInstanceLister interface {
 }
 ```
 
+<a name="TenantXComLister"></a>
+## type [TenantXComLister](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L124-L126>)
+
+TenantXComLister lists the XCom entries of a tenant across DAGs, runs and tasks, for the XComs page \(\#2915\). The storage XCom reader implements it.
+
+```go
+type TenantXComLister interface {
+    ListTenantXComEntries(ctx context.Context, tenant string, filter domain.XComListFilter) ([]domain.XComListEntry, int, error)
+}
+```
+
 <a name="TokenRenewer"></a>
 ## type [TokenRenewer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/auth_handler.go#L23-L25>)
 
@@ -1945,7 +1957,7 @@ type WorkspaceFS interface {
 ```
 
 <a name="XComReader"></a>
-## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L17-L20>)
+## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L18-L21>)
 
 XComReader reads stored XCom values and lists a task instance's XCom keys for the read API.
 
