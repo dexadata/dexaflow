@@ -450,8 +450,9 @@ database:
 | Agent handlers (only when set) | `database.agentMaxConns` (chart default `0`, off) | every pod that runs the scheduler |
 | Health checks (`/readyz`, the UI database widget) | `2` | every pod |
 | Scheduler leader lock | `1` | every pod that runs the scheduler (`all` and `scheduler` roles) |
+| Live tail listener | `1` | every pod on the Postgres datastore (no Redis) |
 
-So one pod can hold up to `maxOpenConns + 3` connections (plus
+So one pod can hold up to `maxOpenConns + 3` connections, `+ 4` on the Postgres datastore where the live tail holds a listening connection (plus
 `schedulerMaxConns` and `agentMaxConns` on a pod that runs the scheduler, when they are set, and 8 for the scheduler pool when lease fencing is on without `schedulerMaxConns`), and the cluster-wide
 ceiling is that number times the most pods that can be up at once: the HPA's
 `maxReplicas` (or `replicaCount`, or `split.api.replicaCount + 1` in split
@@ -477,7 +478,7 @@ fewer. When the pools reach the limit, new
 connections fail with `FATAL: sorry, too many clients already`: requests
 return 5xx and `/readyz` can fail across every replica at once.
 
-Keep `pods * (maxOpenConns + 3)`, counting the surge pods, below the server's
+Keep `pods * (maxOpenConns + 3)` (`+ 4` on the Postgres datastore), counting the surge pods, below the server's
 `max_connections` minus whatever else connects to it (backups, migrations,
 dashboards). In order of preference:
 

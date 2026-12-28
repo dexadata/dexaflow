@@ -1623,6 +1623,13 @@ jobs:
           REPO_IMAGE: ${{ github.repository_owner }}/dexaflow-cli
           TAG: ${{ github.ref_name }}
         run: bash scripts/release-check-public.sh "$REPO_IMAGE" "$TAG"
+      # The same for every package a release publishes, the engine and the
+      # charts included: visibility belongs to the package, not the tag.
+      - name: Every release package is public (warns on an rc, fails a GA)
+        env:
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/release-check-public.sh --packages "$TAG" "$OWNER"
 
   # ── Release gate: if any of the smoke jobs OR the migrate-image build
   # failed, retract the release to a draft so a pinned `curl | sh` stops

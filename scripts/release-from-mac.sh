@@ -257,6 +257,10 @@ main() {
 		bash scripts/cut-release.sh "$TAG" --resume --yes || die "the resumed cut stopped (above). Run this same command again"
 	fi
 	say "7/7 footers"; strip_footers
+	# A package GHCR creates on its first push can start private; GitHub has
+	# no API to change that, so this names each settings page to click.
+	say "package visibility"
+	bash scripts/release-check-public.sh --packages "$TAG" || say "make the packages above public before the GA (RELEASING.md, \"A new image\")"
 	cd /
 	git -C "$REPO" worktree remove --force "$WT" || true
 	rm -rf "$GOLANGCI_LINT_CACHE"

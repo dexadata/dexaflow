@@ -2229,6 +2229,24 @@ would copy, such as local modules and SQL files
   the database, but their tasks no longer get their files and fail on
   import. Deploy those DAGs again with a build first.
 
+## Upgrading to 0.6.4: XCom is written once on Postgres
+
+Nothing to change on upgrade. Since 0.6.3 every XCom value on the Postgres
+datastore (Lite, and a Cluster install without Redis) was written twice: to
+`xcom_values` and to the older `xcom_store`, so a rollback to 0.6.2 still found
+it. 0.6.4 writes it to `xcom_values` only and removes the copy an earlier
+release left in `xcom_store` for the same key
+([#3011](https://github.com/dexadata/dexaflow/issues/3011)). Reads still look
+in both tables, and the sweep still empties `xcom_store` as its values
+expire, so a value pushed by 0.6.3 or earlier, during the rollout or before
+it, is found until its TTL ends. The table is dropped in a later release.
+
+**Rolling back.** Rolling back to 0.6.3 loses nothing: 0.6.3 reads both
+tables. Rolling back straight to 0.6.2 or earlier, skipping 0.6.3, loses the
+XCom values 0.6.4 pushed, since those releases read `xcom_store` only: a task
+whose upstream ran on 0.6.4 fails its XCom read until that upstream is cleared
+and runs again.
+
 ## Upgrading to 0.6.5: files that still said Leoflow
 
 A few files and names that users see were still written under the old name.
