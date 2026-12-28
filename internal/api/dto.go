@@ -264,8 +264,9 @@ func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
 		ExecutorConfig:   "{}",
 		RenderedMapIndex: renderedMapIndex(ti.MapIndex),
 		// Airflow returns rendered_fields as an object; the task Details tab calls
-		// Object.keys on it, so it must never be null/absent. We do not render
-		// templates yet (#25), so emit an empty object.
+		// Object.keys on it, so it must never be null/absent. The single task
+		// instance endpoint fills it from the run's spec (renderedFieldsFor);
+		// the listings carry an empty object.
 		RenderedFields: json.RawMessage("{}"),
 		Note:           strPtrOrNil(ti.Note),
 		ScheduledWhen:  ti.ScheduledAt,

@@ -1,7 +1,7 @@
 package api
 
 import (
-	"strings"
+	"reflect"
 	"testing"
 	"time"
 
@@ -64,18 +64,60 @@ func TestToTaskInstanceDTO(t *testing.T) {
 	}
 }
 
+// TestRenderedFieldsFor: rendered_fields carries the operator's template
+// fields under Airflow's names (#2894): bash_command, env and cwd for a bash
+// task, templates_dict, op_args and op_kwargs for a python task, the captured
+// constructor arguments of a provider operator. Spec keys (entrypoint,
+// depends_on, retries, ...) are not fields of any operator and stay out.
 func TestRenderedFieldsFor(t *testing.T) {
+	retries := 2
 	spec := domain.DAGSpec{Tasks: []domain.TaskSpec{
 		{TaskID: "transform", Type: domain.TaskTypePython, Entrypoint: "dag:transform",
-			XComInput: map[string][]string{"data": {"extract"}}},
+			XComInput: map[string][]string{"data": {"extract"}},
+			CallArgs:  map[string]any{"limit": float64(5), "templates_dict": map[string]any{"day": "{{ ds }}"}},
+			DependsOn: []string{"extract"}},
+		{TaskID: "plain", Type: domain.TaskTypePython, Entrypoint: "dag:plain"},
+		{TaskID: "say", Type: domain.TaskTypeBash, Entrypoint: "echo {{ ds }}",
+			Env: map[string]string{"GREETING": "hi"}, Retries: &retries},
+		{TaskID: "load", Type: domain.TaskTypeAirflowOperator,
+			OperatorClass: "airflow.providers.google.cloud.operators.bigquery.BigQueryInsertJobOperator",
+			OperatorArgs:  map[string]any{"configuration": map[string]any{"query": "select 1"}, "location": "US"}},
+		{TaskID: "wait", Type: domain.TaskTypeExternalWait},
 	}}
-	got := string(renderedFieldsFor(spec, "transform"))
-	if !strings.Contains(got, `"entrypoint":"dag:transform"`) || !strings.Contains(got, `"xcom_input"`) {
-		t.Errorf("rendered_fields = %s, want entrypoint + xcom_input", got)
+	cases := map[string]string{
+		"transform": `{"op_args":[],"op_kwargs":{"limit":5},"templates_dict":{"day":"{{ ds }}"}}`,
+		"plain":     `{"op_args":[],"op_kwargs":{},"templates_dict":null}`,
+		"say":       `{"bash_command":"echo {{ ds }}","cwd":null,"env":{"GREETING":"hi"}}`,
+		"load":      `{"configuration":{"query":"select 1"},"location":"US"}`,
+		"wait":      `{}`,
+		"nope":      `{}`,
 	}
-	// Unknown task yields an empty object (never null).
-	if s := string(renderedFieldsFor(spec, "nope")); s != "{}" {
-		t.Errorf("unknown task rendered_fields = %s, want {}", s)
+	for task, want := range cases {
+		if got := string(renderedFieldsFor(spec, task)); got != want {
+			t.Errorf("rendered_fields of %s = %s, want %s", task, got, want)
+		}
+	}
+}
+
+// TestTemplateFieldsNameTheRenderedFields: /tasks lists, as template_fields,
+// the fields rendered_fields carries for a bash or python task, in Airflow's
+// order (#2894). A provider operator's class is not imported by the server,
+// so its list stays empty rather than guessed.
+func TestTemplateFieldsNameTheRenderedFields(t *testing.T) {
+	cases := []struct {
+		task domain.TaskSpec
+		want []string
+	}{
+		{domain.TaskSpec{Type: domain.TaskTypeBash}, []string{"bash_command", "env", "cwd"}},
+		{domain.TaskSpec{Type: domain.TaskTypePython}, []string{"templates_dict", "op_args", "op_kwargs"}},
+		{domain.TaskSpec{Type: domain.TaskTypeAirflowOperator, OperatorClass: "x.Y"}, []string{}},
+		{domain.TaskSpec{Type: domain.TaskTypeExternalWait}, []string{}},
+	}
+	for _, c := range cases {
+		got := toTaskResponse(domain.DAGSpec{}, c.task).TemplateFields
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("template_fields of a %s task = %v, want %v", c.task.Type, got, c.want)
+		}
 	}
 }
 
