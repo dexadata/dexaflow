@@ -184,6 +184,11 @@ this section is the whole lifecycle.
 6. **`X.Y.0`, and every patch cut from `main`, fold on `main`.** Steps 3 and
    4 happen on `main` itself, so there is nothing to sync. This is the cut that would publish an unsynced
    patch's fragments a second time, which is why it checks first (below).
+7. **An old series moves out of the file.** The sections of the 0.1 to 0.4
+   series live in `docs/changelog/X.Y.md`, one file per series, linked from
+   the top of `CHANGELOG.md` (#2986). They are released history: nothing
+   folds into them, and `changelog-sync.sh --check-all` skips a minor that
+   has such a file instead of asking its sections back into `CHANGELOG.md`.
 
 ```
  main             release-X.Y
