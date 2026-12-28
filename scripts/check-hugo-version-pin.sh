@@ -121,6 +121,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -136,17 +138,7 @@ self_test() {
 		_toml "$1" 0.110.0
 	}
 
-	_case() { # <name> <want-rc> <want-substr> <mutator...>
-		local name="$1" want="$2" substr="$3" rc=0 out d
-		shift 3
-		d="$tmp/case"; rm -rf "$d"; _mkroot "$d"; "$@" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want" ]; then
-			printf '  FAIL %s — exit %s, wanted %s\n    %s\n' "$name" "$rc" "$want" "$out"; fail=1; return
-		fi
-		case "$out" in *"$substr"*) printf '  ok   %s\n' "$name" ;;
-		*) printf '  FAIL %s — output lacks %q\n    %s\n' "$name" "$substr" "$out"; fail=1 ;; esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	_drift() { _wf "$1" website-deploy.yml 0.140.0; }
@@ -170,8 +162,7 @@ self_test() {
 	_without_yaml() { :; }
 	PYTHONPATH="$tmp/noyaml" _case "a missing PyYAML fails and says so" 1 "FAIL: PyYAML unavailable" _without_yaml
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; fi
-	echo "self-test: FAIL"; return 1
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

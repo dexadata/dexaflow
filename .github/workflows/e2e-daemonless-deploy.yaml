@@ -63,19 +63,9 @@ jobs:
       - uses: ./.github/actions/docker-hub-mirror
         with:
           python-versions: "3.11 3.13"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: ./.github/actions/k3d-e2e
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - name: Install k3d + kubectl + migrate
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        run: make build
+          python-version: none
       - name: Self-test the assertions
         run: bash test/e2e/daemonless-deploy-e2e.sh --self-test
       - name: Deploy examples/taskflow_sales with no container daemon and run it

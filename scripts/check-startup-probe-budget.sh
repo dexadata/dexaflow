@@ -131,6 +131,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' RETURN
 
@@ -143,12 +145,7 @@ self_test() {
 	_case() { # <name> <want-exit> <want-substr> <pg> <informer> <period> <threshold> [discovery] [name-check]
 		local name=$1 want=$2 substr=$3
 		_write "$4" "$5" "$6" "$7" "${8:-15}" "${9:-5}"
-		local out rc
-		out=$(check "$tmp/postgres.go" "$tmp/main.go" "$tmp/values.yaml" 2>&1) && rc=0 || rc=$?
-		if [ "$rc" -ne "$want" ]; then
-			echo "self-test FAIL: $name: exit $rc, wanted $want"; echo "  $out"; fail=1; return
-		fi
-		case "$out" in *"$substr"*) ;; *) echo "self-test FAIL: $name: output lacks \"$substr\""; echo "  $out"; fail=1 ;; esac
+		st_expect "$name" "$want" "$substr" check "$tmp/postgres.go" "$tmp/main.go" "$tmp/values.yaml"
 	}
 
 	_case "today's values pass"                       0 "startup probe budget: 180s" 30 10 5 36
