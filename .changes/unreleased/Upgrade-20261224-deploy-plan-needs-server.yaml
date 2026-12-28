@@ -1,3 +1,0 @@
-kind: Upgrade
-body: '**`dexaflow deploy --plan` now contacts the server** (#2824): it checks that the server answers and the token may deploy, and exits 1 when a DAG would be refused. A CI job that ran `--plan` without the server or a deploy token, for example on pull requests from forks, now fails: give it the same server and token as the deploy, or drop the step. `--skip-build --rebuild` is now an error instead of being accepted, and `--force` keeps reusing an image the registry holds for the content label instead of rebuilding (pass `--rebuild` to build again). `dexaflow rollback` prints a `server:` line first on stdout, like `deploy`; scripts that read its output should use `--output json`.'
-time: 2026-12-24T12:00:00.000000+00:00

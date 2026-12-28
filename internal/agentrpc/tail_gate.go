@@ -20,6 +20,23 @@ type LogSubscriberProbe interface {
 	HasSubscribers(ctx context.Context, ref logs.Ref) (bool, error)
 }
 
+// ProbeKeepsLastAnswer is implemented by a LogSubscriberProbe whose failure
+// must not turn into publishing every line: logs.PostgresTailer, where each
+// publish is a NOTIFY that takes the database's commit lock and the probe
+// fails exactly when the database is under strain (#3010). For such a probe a
+// failed probe keeps the gate's last answer instead of counting as a
+// subscriber: a stream that was publishing to a follower keeps publishing, and
+// one that was not drops what it holds, as after a probe that found nobody.
+type ProbeKeepsLastAnswer interface {
+	ProbeKeepsLastAnswer() bool
+}
+
+// tailProbeTimeout bounds one probe. The probe runs inside the stream's
+// receive loop, so a probe waiting on a busy pool would hold the agent's log
+// stream (#3010). A probe that times out has failed. var (not const) so tests
+// can shorten it.
+var tailProbeTimeout = 250 * time.Millisecond
+
 // tailProbeInterval bounds how often one log stream asks whether its attempt is
 // tailed: one probe per interval while lines flow, instead of one PUBLISH per
 // line, plus one whenever the lines held since the last probe reach half of
@@ -78,6 +95,9 @@ type tailGate struct {
 	probedAt  time.Time
 	listening bool
 	warned    bool
+	// keepLast is set when the probe is a ProbeKeepsLastAnswer that asks
+	// for it: a failed probe keeps listening as it was.
+	keepLast bool
 
 	mu   sync.Mutex
 	held replayRing
@@ -94,6 +114,9 @@ func newTailGate(pub LogPublisher, ref logs.Ref, now func() time.Time, onDemand 
 	g := &tailGate{pub: pub, ref: ref, now: now}
 	if probe, ok := pub.(LogSubscriberProbe); ok && onDemand {
 		g.probe = probe
+		if k, ok := probe.(ProbeKeepsLastAnswer); ok {
+			g.keepLast = k.ProbeKeepsLastAnswer()
+		}
 		if budget != nil {
 			g.budget = budget
 			budget.join(g)
@@ -155,14 +178,11 @@ func (g *tailGate) probeDue(line string) bool {
 // held when someone arrived, forget it when nobody is there.
 func (g *tailGate) refresh(ctx context.Context) {
 	g.probedAt = g.now()
-	listening, err := g.probe.HasSubscribers(ctx, g.ref)
+	pctx, cancel := context.WithTimeout(ctx, tailProbeTimeout)
+	listening, err := g.probe.HasSubscribers(pctx, g.ref)
+	cancel()
 	if err != nil {
-		// Fail open: a broken probe must not cost a watcher its lines.
-		if !g.warned {
-			slog.Warn("probing log tail subscribers failed; publishing every line", "task", g.ref.TaskID, "error", err)
-			g.warned = true
-		}
-		listening = true
+		listening = g.onProbeError(err)
 	}
 	if !listening {
 		g.evict()
@@ -174,6 +194,25 @@ func (g *tailGate) refresh(ctx context.Context) {
 	for _, held := range g.take() {
 		g.send(ctx, logs.MarkReplay(held))
 	}
+}
+
+// onProbeError decides what a failed probe means. By default it fails open,
+// so a broken probe never costs a watcher its lines. A probe that keeps its
+// last answer (the Postgres tail) keeps the gate's current state instead, so
+// a database under strain is not handed one NOTIFY per line for every stream.
+func (g *tailGate) onProbeError(err error) bool {
+	if g.keepLast {
+		if !g.warned {
+			slog.Warn("probing log tail subscribers failed; keeping the last answer", "task", g.ref.TaskID, "listening", g.listening, "error", err)
+			g.warned = true
+		}
+		return g.listening
+	}
+	if !g.warned {
+		slog.Warn("probing log tail subscribers failed; publishing every line", "task", g.ref.TaskID, "error", err)
+		g.warned = true
+	}
+	return true
 }
 
 // hold keeps a line for a possible replay (see replayRing), then holds the

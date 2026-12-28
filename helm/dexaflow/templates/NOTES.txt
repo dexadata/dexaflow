@@ -149,8 +149,10 @@ lists), and re-allow the internal services your DAGs call with
 taskNetworkPolicy.extraEgress. See the task pod hardening page.
 {{- end }}
 {{- /* Postgres connection budget (#1088). At boot pgxpool opens only its floor,
-database.maxIdleConns, per pod, plus 3 (2 health checks, 1 scheduler leader lock);
-under load each pod grows toward database.maxOpenConns + 3, plus
+database.maxIdleConns, per pod, plus 3 (2 health checks, 1 scheduler leader lock),
+and 4 on the Postgres datastore, where the live tail holds a listening
+connection (#3013); under load each pod grows toward database.maxOpenConns plus
+the same 3 or 4, plus
 database.schedulerMaxConns and database.agentMaxConns on a pod that runs the
 scheduler (counted on every pod here, an upper bound). Nothing scales either
 by the replica count. The pod ceiling is the same one the logs PVC guard uses
@@ -162,18 +164,20 @@ NOTE, so a default single-replica install stays quiet. Notes, not a fail: the
 chart cannot see the server's real max_connections. */ -}}
 {{- $connPods := include "leoflow.logMounterCeiling" . | int }}
 {{- $connJob := ternary 1 0 (.Values.migrations.enabled | default false) }}
-{{- $connBoot := add (mul $connPods (add (int .Values.database.maxIdleConns) 3)) $connJob }}
+{{- $connExtra := ternary 4 3 (eq (include "leoflow.datastore" .) "postgres") }}
+{{- $connBoot := add (mul $connPods (add (int .Values.database.maxIdleConns) $connExtra)) $connJob }}
 {{- $connSched := int (.Values.database.schedulerMaxConns | default 0) }}
 {{- $connAgent := int (.Values.database.agentMaxConns | default 0) }}
-{{- $connPeak := add (mul $connPods (add (int .Values.database.maxOpenConns) $connSched $connAgent 3)) $connJob }}
+{{- $connPeak := add (mul $connPods (add (int .Values.database.maxOpenConns) $connSched $connAgent $connExtra)) $connJob }}
 {{- $connSchedText := ternary (printf " + database.schedulerMaxConns=%d" $connSched) "" (gt $connSched 0) }}
 {{- $connSchedText = print $connSchedText (ternary (printf " + database.agentMaxConns=%d" $connAgent) "" (gt $connAgent 0)) }}
 {{- $connJobText := ternary " + 1 migration Job" "" (eq (int $connJob) 1) }}
 {{- if gt (int $connBoot) 20 }}
 
 WARNING: the control plane opens {{ $connBoot }} Postgres connections at boot:
-  {{ $connPods }} pod(s) x (database.maxIdleConns={{ .Values.database.maxIdleConns }} + 3){{ $connJobText }}
-(the 3 are each pod's health checks and scheduler leader lock). The smallest
+  {{ $connPods }} pod(s) x (database.maxIdleConns={{ .Values.database.maxIdleConns }} + {{ $connExtra }}){{ $connJobText }}
+(the {{ $connExtra }} are each pod's health checks and scheduler leader lock{{ if eq (int $connExtra) 4 }}, and the
+live tail's listening connection{{ end }}). The smallest
 managed tiers cap max_connections near 25 and reserve some of those; there the
 pods fail to boot with SQLSTATE 53300. Lower database.maxIdleConns, run fewer
 replicas, or use a larger server. See #1088.
@@ -181,7 +185,7 @@ replicas, or use a larger server. See #1088.
 {{- if and (gt (int $connPeak) 20) (or (gt (int $connBoot) 20) (gt $connPods 1)) }}
 
 NOTE: under load the control plane can grow to {{ $connPeak }} Postgres connections:
-  {{ $connPods }} pod(s) x (database.maxOpenConns={{ .Values.database.maxOpenConns }}{{ $connSchedText }} + 3){{ $connJobText }}
+  {{ $connPods }} pod(s) x (database.maxOpenConns={{ .Values.database.maxOpenConns }}{{ $connSchedText }} + {{ $connExtra }}){{ $connJobText }}
 Size the server's max_connections (minus its reserved slots) for that, or lower
 database.maxOpenConns. See #1088.
 {{- end }}
