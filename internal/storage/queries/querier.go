@@ -176,10 +176,15 @@ type Querier interface {
 	CountRunningTaskInstancesOfRun(ctx context.Context, arg CountRunningTaskInstancesOfRunParams) (int64, error)
 	CountTaskInstanceStatesInWindow(ctx context.Context, arg CountTaskInstanceStatesInWindowParams) ([]CountTaskInstanceStatesInWindowRow, error)
 	CountTaskInstancesFiltered(ctx context.Context, arg CountTaskInstancesFilteredParams) (int64, error)
+	// The map indexes of one task a run still holds, so a delete removes the
+	// task's XCom only with its last task instance (the XCom index has no map
+	// index).
+	CountTaskInstancesOfTask(ctx context.Context, arg CountTaskInstancesOfTaskParams) (int64, error)
 	CountTenantDagRunsFiltered(ctx context.Context, arg CountTenantDagRunsFilteredParams) (int64, error)
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountTenantTaskInstancesAcrossRuns(ctx context.Context, arg CountTenantTaskInstancesAcrossRunsParams) (int64, error)
+	CountTenantXComEntries(ctx context.Context, arg CountTenantXComEntriesParams) (int64, error)
 	// How many of the user's roles make it an administrator, the way the
 	// authorizer decides it (pkg/authn): a role named admin, a permission with the
 	// admin action, or a write on users (which can create users and grant any
@@ -313,6 +318,10 @@ type Querier interface {
 	DeletePool(ctx context.Context, arg DeletePoolParams) (int64, error)
 	DeleteSystemAuditLog(ctx context.Context, arg DeleteSystemAuditLogParams) (int64, error)
 	DeleteTaskInstanceHistoryOfRuns(ctx context.Context, arg DeleteTaskInstanceHistoryOfRunsParams) (int64, error)
+	// Deletes one task instance (one map index) of a run and returns the state it
+	// had. Its history, state store and usage rows go with it by cascade. The DAG
+	// callback attempt is no task instance of the DAG's and is never deleted here.
+	DeleteTaskInstanceOfRun(ctx context.Context, arg DeleteTaskInstanceOfRunParams) (TaskState, error)
 	// Deletes the task instances of whole runs only, never part of a run's: a run
 	// left with some of its task instances could be cleared between two batches,
 	// and the clear re-opens it resetting only the instances it finds, so the
@@ -747,6 +756,10 @@ type Querier interface {
 	// reaper. The LIMIT bounds a single tick's reap work even after a large
 	// outage; the rest are picked up on the next tick.
 	ListAgentLostCandidates(ctx context.Context) ([]ListAgentLostCandidatesRow, error)
+	// The tenant's entries newest first, with the filters of Airflow's
+	// GET /api/v2/eventLogs: run, task, try and map index come from the entry's
+	// metadata; events is the event and its Airflow aliases, already expanded;
+	// event_patterns are ILIKE patterns (the event pattern and its aliases).
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]ListAuditLogsRow, error)
 	// Keyset form of ListAuditLogs: the entries strictly before the cursor
 	// (occurred_at, id) in the same order, so a deep page costs the same as the
@@ -1045,6 +1058,11 @@ type Querier interface {
 	// dashboard's task counts (GET /api/v2/dags/~/dagRuns/~/taskInstances): the
 	// filters of the per-DAG list plus a DAG id pattern.
 	ListTenantTaskInstancesAcrossRuns(ctx context.Context, arg ListTenantTaskInstancesAcrossRunsParams) ([]ListTenantTaskInstancesAcrossRunsRow, error)
+	// The live XCom entries of the tenant's active DAGs (keys and metadata, no
+	// values) for the XComs page (GET /api/v2/dags/~/dagRuns/~/taskInstances/~/xcomEntries):
+	// each of dag, run and task is either a name or NULL for every one, with
+	// Airflow's key and pattern filters, in Airflow's default order.
+	ListTenantXComEntries(ctx context.Context, arg ListTenantXComEntriesParams) ([]ListTenantXComEntriesRow, error)
 	// The events after the cursor in serving order, (xid, id), among those whose
 	// writing transaction is below the snapshot's xmin: every transaction that
 	// wrote them has finished, and every row written later sorts after them. The
@@ -1122,6 +1140,10 @@ type Querier interface {
 	// XCom indexed meanwhile waits on the run instead of escaping the key list
 	// (#2360).
 	LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error)
+	// Locks the run a task instance delete removes a task instance from, in the
+	// order a run delete takes it (run, then children), and reads its state: a
+	// task instance is deleted only from a finished run (#2909).
+	LockDagRunStateForTaskDelete(ctx context.Context, arg LockDagRunStateForTaskDeleteParams) (LockDagRunStateForTaskDeleteRow, error)
 	// Locks every run of a DAG that a history clear or a deregister removes, in
 	// the order retention and the run delete take them (runs, then their
 	// children), so the three never deadlock and an XCom indexed meanwhile waits

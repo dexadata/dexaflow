@@ -55,25 +55,22 @@ func taskStateStoreAction(action string) bool {
 // calls Dexaflow does not serve. The task state store reads and its PATCH
 // share the taskInstances/{task_id} catch-alls, so their handlers answer them
 // (taskInstanceActionHandler, patchTaskInstanceHandler).
-func registerAirflow33Unserved(r gin.IRouter) {
-	// Runs table bulk actions: "Clear Dag Runs" (with its dry run preview),
-	// and "Mark Dag Runs as..." and "Delete Dag Runs" (bulk PATCH).
-	r.POST("/api/v2/dags/:dag_id/clearDagRuns", notAvailable(featureBulkRuns))
-	r.PATCH("/api/v2/dags/:dag_id/dagRuns", notAvailable(featureBulkRuns))
+func registerAirflow33Unserved(r *gin.Engine, deps Dependencies) {
+	registerBulkActions(r, deps)
 	r.POST("/api/v2/dags/:dag_id/clearPartitions", notAvailable(featurePartitions))
 	r.PATCH("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskGroupInstances/:group_id", notAvailable(featureTaskGroups))
 	r.PATCH("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskGroupInstances/:group_id/dry_run", notAvailable(featureTaskGroups))
-
-	// Task instances bulk actions and single-task instance deletion.
-	r.PATCH("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances", notAvailable(featureBulkTaskInstances))
-	r.DELETE("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id", notAvailable(featureDeleteTaskInstance))
 
 	// XCom entries mutations under a task instance.
 	r.POST("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/xcomEntries", notAvailable(featureCreateXCom))
 	r.DELETE("/api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/xcomEntries/:key", notAvailable(featureDeleteXCom))
 
-	// Reparse DAG file.
-	r.PUT("/api/v2/parseDagFile/:file_token", notAvailable(featureReparseDAG))
+	// Reparse DAG file: answered, not served (reparseDagFileHandler).
+	if deps.Stores.Dags != nil {
+		r.PUT("/api/v2/parseDagFile/:file_token", RequirePermission("write", "dag"), reparseDagFileHandler(deps.Stores.Dags))
+	} else {
+		r.PUT("/api/v2/parseDagFile/:file_token", notAvailable(featureReparseDAG))
+	}
 
 	// Asset events and queues.
 	// Airflow answers this with AssetEventCollectionResponse; the UI reads asset_events.

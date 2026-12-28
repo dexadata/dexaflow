@@ -25,7 +25,8 @@
     "validation": {
       "datesRequired": "จำเป็นต้องระบุวันเริ่มต้นและวันสิ้นสุดทั้งสองวัน",
       "startBeforeEnd": "วันเริ่มต้นต้องน้อยกว่าหรือเท่ากับวันสิ้นสุด"
-    }
+    },
+    "scheduleNotBackfillable": "Dexaflow ยังไม่รัน backfill: ให้สั่งรันสำหรับแต่ละวันที่ผ่านมา หรือกำหนด catchup=True ใน Dag"
   },
   "banner": {
     "backfillInProgress": "Backfill กำลังทำงานอยู่",

@@ -510,6 +510,11 @@ func (r *Repository) clearInTx(ctx context.Context, q *queries.Queries, dag quer
 	if err := r.deleteClearedXComAndState(ctx, q, run, cleared); err != nil {
 		return nil, err
 	}
+	if !moves && opts.ResetDagRun {
+		if err := restoreDeletedTaskInstances(ctx, q, run, budget); err != nil {
+			return nil, err
+		}
+	}
 	if opts.ResetDagRun {
 		if err := reopenClearedRun(ctx, q, dag, run, moves); err != nil {
 			return nil, err

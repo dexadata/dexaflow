@@ -3,7 +3,8 @@
   "dagActions": {
     "delete": {
       "button": "Esborrar l'historial del Dag",
-      "warning": "Això elimina les execucions, les tasques i els XCom del Dag i el manté registrat. La seva planificació torna a començar: l'última execució es repeteix, o amb catchup tot l'historial. Per eliminar el Dag, treu-lo de la seva font i executa dexaflow dags delete --deregister."
+      "warning": "Això elimina les execucions, les tasques i els XCom del Dag i el manté registrat. La seva planificació torna a començar: l'última execució es repeteix, o amb catchup tot l'historial. Per eliminar el Dag, treu-lo de la seva font i executa dexaflow dags delete --deregister.",
+      "resource": "l'historial d'execucions de {{dagName}}"
     }
   },
   "favoriteDag": "Dag favorit",

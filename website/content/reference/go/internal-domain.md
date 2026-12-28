@@ -45,6 +45,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type AlertRule](<#AlertRule>)
 - [type AlertsConfig](<#AlertsConfig>)
 - [type AuditLogEntry](<#AuditLogEntry>)
+- [type AuditLogFilter](<#AuditLogFilter>)
 - [type BashSpec](<#BashSpec>)
   - [func \(b \*BashSpec\) Skips\(code int\) bool](<#BashSpec.Skips>)
 - [type BranchDecision](<#BranchDecision>)
@@ -88,6 +89,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d \*DAGSpec\) CanonicalHash\(\) \(string, error\)](<#DAGSpec.CanonicalHash>)
   - [func \(d \*DAGSpec\) ClearServerStamps\(\)](<#DAGSpec.ClearServerStamps>)
   - [func \(d \*DAGSpec\) DeclaresCallback\(kind string\) bool](<#DAGSpec.DeclaresCallback>)
+  - [func \(d \*DAGSpec\) ParamNames\(\) \[\]string](<#DAGSpec.ParamNames>)
   - [func \(d DAGSpec\) RunParams\(task TaskSpec, conf json.RawMessage\) \(json.RawMessage, error\)](<#DAGSpec.RunParams>)
   - [func \(d \*DAGSpec\) SecretReach\(kind, policy string\) SecretReach](<#DAGSpec.SecretReach>)
   - [func \(d \*DAGSpec\) TaskGroupLeaves\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupLeaves>)
@@ -250,6 +252,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(w \*WarmPoolDefaults\) EffectiveMinIdle\(dagMinIdle int\) int](<#WarmPoolDefaults.EffectiveMinIdle>)
 - [type WarmVersion](<#WarmVersion>)
 - [type XComEntryMeta](<#XComEntryMeta>)
+- [type XComListEntry](<#XComListEntry>)
+- [type XComListFilter](<#XComListFilter>)
 
 
 ## Constants
@@ -765,7 +769,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L452>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L457>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -947,6 +951,32 @@ type AuditLogEntry struct {
     ResourceID   string
     Owner        string
     Extra        string
+}
+```
+
+<a name="AuditLogFilter"></a>
+## type [AuditLogFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/audit.go#L25-L42>)
+
+AuditLogFilter selects audit entries the way Airflow's GET /api/v2/eventLogs does. Empty strings and nil pointers filter nothing. Run, task, try and map index are read from the entry's metadata \(an entry without map\_index is the unmapped \-1\). Events, IncludedEvents and ExcludedEvents hold event names already expanded with their Airflow aliases; EventPatterns are case\-insensitive LIKE patterns, any of which matches. The \*Pattern fields are case\-insensitive substrings, the \*Prefix ones case\-sensitive prefixes, as in Airflow.
+
+```go
+type AuditLogFilter struct {
+    DagID, RunID, TaskID string
+    TryNumber, MapIndex  *int
+    Owner                string
+    Events               []string
+    IncludedEvents       []string
+    ExcludedEvents       []string
+    Before, After        *time.Time
+    DagIDPattern         string
+    RunIDPattern         string
+    TaskIDPattern        string
+    OwnerPattern         string
+    EventPatterns        []string
+    DagIDPrefix          string
+    RunIDPrefix          string
+    TaskIDPrefix         string
+    OwnerPrefix          string
 }
 ```
 
@@ -1497,7 +1527,7 @@ type DAG struct {
 ```
 
 <a name="DAGSpec"></a>
-## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L187>)
+## type [DAGSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L89-L192>)
 
 DAGSpec is the canonical serialized representation of a DAG consumed by the control plane. It mirrors docs/api/dag\-schema.json.
 
@@ -1574,6 +1604,11 @@ type DAGSpec struct {
     // param-free DAG is unchanged. Part of the immutable spec (CanonicalHash), so
     // changing a default or schema produces a new DAG version.
     Params map[string]ParamSpec `json:"params,omitempty"`
+    // ParamOrder is the order the DAG declares its Params in, which a JSON
+    // object loses once decoded into Params: the trigger form lists params in
+    // it, as Airflow does. The compiler sets it for two or more params; absent
+    // (an older compiler) means name order. Read it through ParamNames.
+    ParamOrder []string `json:"param_order,omitempty"`
     // TaskGroups are the DAG's Airflow task groups (#2338), parents before
     // their children. A group only names and nests tasks for the UI: its
     // edges were expanded into the tasks' DependsOn at compile time, so the
@@ -1657,6 +1692,15 @@ func (d *DAGSpec) DeclaresCallback(kind string) bool
 
 DeclaresCallback reports whether the DAG declares the DAG\-level callback kind \(DagCallbackOnFailure or DagCallbackOnSuccess\).
 
+<a name="DAGSpec.ParamNames"></a>
+### func \(\*DAGSpec\) [ParamNames](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/param_order.go#L9>)
+
+```go
+func (d *DAGSpec) ParamNames() []string
+```
+
+ParamNames returns the names of the DAG's Params in their declared order: ParamOrder first \(skipping a name Params does not have, or one listed twice\), then any param ParamOrder leaves out, by name. Without ParamOrder it is name order, as before the compiler recorded the order.
+
 <a name="DAGSpec.RunParams"></a>
 ### func \(DAGSpec\) [RunParams](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run_params.go#L18>)
 
@@ -1696,7 +1740,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L474>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L479>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -2081,7 +2125,7 @@ type DbtManifestInfo struct {
 ```
 
 <a name="DefaultArgs"></a>
-## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L229-L233>)
+## type [DefaultArgs](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L234-L238>)
 
 DefaultArgs holds retry and timeout defaults applied to every task in a DAG.
 
@@ -2292,7 +2336,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L404-L441>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L409-L446>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2784,7 +2828,7 @@ type PageCursor struct {
 ```
 
 <a name="ParamSpec"></a>
-## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L211-L217>)
+## type [ParamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L216-L222>)
 
 ParamSpec is one author\-declared DAG\-run parameter: a default value and the JSON Schema its trigger\-time conf value is validated against. Both are carried as raw JSON so an arbitrary default and an arbitrary schema round\-trip verbatim. Schema is \{\} \(or absent\) when the author declared a bare default with no constraints, in which case any conf value for that key is accepted.
 
@@ -2910,7 +2954,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L391-L399>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L396-L404>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -3013,7 +3057,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L377-L387>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L382-L392>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3150,7 +3194,7 @@ func (g SecretUseGate) Stamp(current *DAGSpec, next *DAGSpec) error
 Stamp admits next as a new version of a DAG whose current version is current \(nil for a new DAG\). Under permissive, a version that would receive the whole vault of a kind its current version does not is marked declared\-only for that kind instead of refused, so a deploy\-only principal can still push a DAG that uses no secrets. A version that declares a name its current version does not reach is refused with ErrSecretUseDenied.
 
 <a name="SourcePackage"></a>
-## type [SourcePackage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L199-L204>)
+## type [SourcePackage](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L204-L209>)
 
 SourcePackage is a source\-mode version's project files \(ADR 0125\): Data is the base64 \(standard encoding\) of a gzip compressed tar, and SHA256 the hex SHA\-256 of the decoded bytes. Entry is the DAG source's path in the package, a .py file at its root whose content is the spec's Source. The executor ships Data in a pod annotation, so MaxSourceModeBytes caps its encoded length.
 
@@ -3164,7 +3208,7 @@ type SourcePackage struct {
 ```
 
 <a name="StagingConfig"></a>
-## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L222-L226>)
+## type [StagingConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L227-L231>)
 
 StagingConfig is the opt\-in per\-DAG\-run shared staging volume \(ADR 0022\). Size is a Kubernetes quantity \(e.g. "5Gi"\); StorageClass empty uses the cluster default RWX class.
 
@@ -3258,7 +3302,7 @@ type TaskConfig struct {
 ```
 
 <a name="TaskGroupSpec"></a>
-## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L239-L253>)
+## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L244-L258>)
 
 TaskGroupSpec is one Airflow task group \(\#2338\). GroupID is the full dotted id \(an inner group's id carries its parents' prefix\), Parent the enclosing group's GroupID or empty at the top level; the UI fields are carried as the author wrote them.
 
@@ -3351,7 +3395,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L256-L374>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L261-L379>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3489,7 +3533,7 @@ AirflowClass is the Airflow operator or sensor a task stands for, as the module 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L458>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L463>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3516,7 +3560,7 @@ func (t TaskSpec) PushesReturnValue() bool
 PushesReturnValue reports whether the task's return value becomes its return\_value XCom: Airflow's do\_xcom\_push, true unless the task set it false.
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L468>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L473>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -4308,6 +4352,36 @@ type XComEntryMeta struct {
     Key       string
     Timestamp time.Time
     MapIndex  int
+}
+```
+
+<a name="XComListEntry"></a>
+## type [XComListEntry](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/xcom.go#L30-L34>)
+
+XComListEntry is one XCom entry of the cross\-DAG list: its metadata and where it was pushed, never its value.
+
+```go
+type XComListEntry struct {
+    XComEntryMeta
+    DagID, RunID, TaskID string
+    LogicalDate          *time.Time
+}
+```
+
+<a name="XComListFilter"></a>
+## type [XComListFilter](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/xcom.go#L18-L26>)
+
+XComListFilter selects the XCom entries of a tenant across DAGs, runs and tasks \(the XComs page, where "\~" stands for every dag, run or task\): an empty DagID, RunID or TaskID means every one, Key is an exact key, and the patterns are Airflow's case\-insensitive substring searches.
+
+```go
+type XComListFilter struct {
+    DagID, RunID, TaskID string
+    Key                  string
+    KeyPattern           string
+    DagIDPattern         string
+    RunIDPattern         string
+    TaskIDPattern        string
+    Limit, Offset        int
 }
 ```
 

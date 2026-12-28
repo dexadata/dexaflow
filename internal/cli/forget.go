@@ -79,24 +79,24 @@ func runForget(cmd *cobra.Command, ids []string, all, dryRun bool) error {
 	}
 
 	if len(ids) == 0 {
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "no DAGs to deregister") //nolint:errcheck // terminal output
+		termln(cmd.OutOrStdout(), "no DAGs to deregister")
 		return nil
 	}
 
 	out := cmd.OutOrStdout()
 	for _, id := range ids {
 		if dryRun {
-			_, _ = fmt.Fprintf(out, "  would forget %q\n", id) //nolint:errcheck // terminal output
+			termf(out, "  would forget %q\n", id)
 			continue
 		}
 		if derr := repo.DeleteDag(ctx, "default", id); derr != nil {
 			if errors.Is(derr, domain.ErrNotFound) {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  no DAG %q in registry\n", id) //nolint:errcheck // terminal output
+				termf(cmd.ErrOrStderr(), "  no DAG %q in registry\n", id)
 				continue
 			}
 			return fmt.Errorf("deregistering %q: %w", id, derr)
 		}
-		_, _ = fmt.Fprintf(out, "  ✗ forgot %q (and all its versions, runs, task instances, XCom)\n", id) //nolint:errcheck // terminal output
+		termf(out, "  ✗ forgot %q (and all its versions, runs, task instances, XCom)\n", id)
 	}
 	return nil
 }

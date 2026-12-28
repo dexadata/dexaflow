@@ -220,13 +220,20 @@ func listDagRunsByCursor(c *gin.Context, repo DagRunRepository, versions DagVers
 }
 
 // listAuditLogsByCursor serves one cursor page of the event log.
-func listAuditLogsByCursor(c *gin.Context, reader AuditLogReader, raw string, limit int) {
+func listAuditLogsByCursor(c *gin.Context, reader AuditLogReader, raw string, limit int, filter domain.AuditLogFilter) {
 	pr, ok := reader.(AuditLogPageReader)
 	cur, ok := readCursor(c, raw, ok)
 	if !ok {
 		return
 	}
-	entries, total, err := pr.ListAuditLogsAfter(c.Request.Context(), tenantOf(c), c.Query("dag_id"), cur, limit+1)
+	var entries []domain.AuditLogEntry
+	var total int
+	var err error
+	if fr, isFiltered := reader.(FilteredAuditLogPageReader); isFiltered {
+		entries, total, err = fr.ListAuditLogsFilteredAfter(c.Request.Context(), tenantOf(c), filter, cur, limit+1)
+	} else {
+		entries, total, err = pr.ListAuditLogsAfter(c.Request.Context(), tenantOf(c), filter.DagID, cur, limit+1)
+	}
 	if err != nil {
 		handleRepoError(c, err)
 		return

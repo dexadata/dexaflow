@@ -81,12 +81,19 @@ func xtWriteBodies(f *routeWalkFixture) map[string]string {
 		"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/*action": `{"new_state":"failed"}`,
 		"POST /api/v2/dags/:dag_id/clearTaskInstances": fmt.Sprintf(
 			`{"dry_run":false,"task_ids":["t1"],"dag_run_id":%q,"only_failed":false}`, f.runID),
-		"POST /api/v2/dags/:dag_id/dagRuns/:dag_run_id/clear":    `{"dry_run":false}`,
-		"POST /api/v2/dags/:dag_id/versions":                     spec,
-		"POST /api/v2/dags/:dag_id/versions/dry_run":             spec,
-		"PUT /api/v2/dags/:dag_id/currentVersion":                `{"version_number":1}`,
-		"PUT /api/v2/dags/:dag_id/versions/:version/dbtManifest": `{"nodes":{}}`,
-		"PATCH /api/v2/variables/:variable_key":                  fmt.Sprintf(`{"key":%q,"value":"changed-by-a"}`, f.variable),
+		"POST /api/v2/dags/:dag_id/dagRuns/:dag_run_id/clear": `{"dry_run":false}`,
+		// The bulk run and task instance actions (#2909): every item names
+		// B's run, which A's tenant does not have.
+		"POST /api/v2/dags/:dag_id/clearDagRuns": fmt.Sprintf(`{"dry_run":false,"dag_runs":[{"dag_run_id":%q}]}`, f.runID),
+		"PATCH /api/v2/dags/:dag_id/dagRuns": fmt.Sprintf(
+			`{"actions":[{"action":"update","entities":[{"dag_run_id":%q,"state":"failed"}]},{"action":"delete","entities":[%q]}]}`,
+			f.runID, f.runID),
+		"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances": `{"actions":[{"action":"update","entities":[{"task_id":"t1","new_state":"failed"}]},{"action":"delete","entities":["t1"]}]}`,
+		"POST /api/v2/dags/:dag_id/versions":                           spec,
+		"POST /api/v2/dags/:dag_id/versions/dry_run":                   spec,
+		"PUT /api/v2/dags/:dag_id/currentVersion":                      `{"version_number":1}`,
+		"PUT /api/v2/dags/:dag_id/versions/:version/dbtManifest":       `{"nodes":{}}`,
+		"PATCH /api/v2/variables/:variable_key":                        fmt.Sprintf(`{"key":%q,"value":"changed-by-a"}`, f.variable),
 		"PATCH /api/v2/connections/:connection_id": fmt.Sprintf(
 			`{"connection_id":%q,"conn_type":"http","host":"changed-by-a"}`, f.connection),
 		"PATCH /api/v2/pools/:pool_name": fmt.Sprintf(`{"name":%q,"slots":99,"description":"changed-by-a"}`, f.pool),
@@ -120,13 +127,15 @@ var ownTenantWrites = map[string]bool{
 	"POST /api/v2/connections":                   true,
 	// A bulk call reports each entity in a 200: it touches only A's own
 	// objects under B's names, which the final check proves.
-	"PATCH /api/v2/variables":     true,
-	"PATCH /api/v2/connections":   true,
-	"POST /api/v2/pools":          true,
-	"POST /api/v2/users":          true,
-	"POST /api/v2/apiTokens":      true,
-	"PUT /api/v2/importErrors":    true,
-	"DELETE /api/v2/importErrors": true,
+	"PATCH /api/v2/dags/:dag_id/dagRuns":                           true,
+	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances": true,
+	"PATCH /api/v2/variables":                                      true,
+	"PATCH /api/v2/connections":                                    true,
+	"POST /api/v2/pools":                                           true,
+	"POST /api/v2/users":                                           true,
+	"POST /api/v2/apiTokens":                                       true,
+	"PUT /api/v2/importErrors":                                     true,
+	"DELETE /api/v2/importErrors":                                  true,
 	// Favorites are rows of A's own tenant keyed by a DAG id string, so A's
 	// favorite of B's id changes nothing of B and shows A nothing of B.
 	"POST /api/v2/dags/:dag_id/favorite":   true,

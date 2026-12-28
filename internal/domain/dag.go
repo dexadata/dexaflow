@@ -158,6 +158,11 @@ type DAGSpec struct {
 	// param-free DAG is unchanged. Part of the immutable spec (CanonicalHash), so
 	// changing a default or schema produces a new DAG version.
 	Params map[string]ParamSpec `json:"params,omitempty"`
+	// ParamOrder is the order the DAG declares its Params in, which a JSON
+	// object loses once decoded into Params: the trigger form lists params in
+	// it, as Airflow does. The compiler sets it for two or more params; absent
+	// (an older compiler) means name order. Read it through ParamNames.
+	ParamOrder []string `json:"param_order,omitempty"`
 	// TaskGroups are the DAG's Airflow task groups (#2338), parents before
 	// their children. A group only names and nests tasks for the UI: its
 	// edges were expanded into the tasks' DependsOn at compile time, so the

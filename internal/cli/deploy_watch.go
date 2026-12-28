@@ -181,7 +181,7 @@ func runDeployWatch(cmd *cobra.Command, args []string, o deployOptions) error {
 	o.watching = newWatchState()
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 	if derr := deploySelection(cmd, dir, all, o); derr != nil && ctx.Err() == nil {
-		devPrintf(errOut, "deploy failed: %v\n", derr)
+		termf(errOut, "deploy failed: %v\n", derr)
 	}
 	// --paused and --active are for the first deploy: a redeploy never
 	// changes is_paused.
@@ -190,11 +190,11 @@ func runDeployWatch(cmd *cobra.Command, args []string, o deployOptions) error {
 	w.o = o
 	snap, _ := w.scan()
 	if ctx.Err() == nil {
-		devPrintf(out, "watching %s: save a file to redeploy what changed (Ctrl-C to stop)\n", w.root())
+		termf(out, "watching %s: save a file to redeploy what changed (Ctrl-C to stop)\n", w.root())
 		d := depsFrom(ctx)
 		saveWatcher{interval: d.watchInterval, settle: d.watchSettle, scan: w.scan, onSave: w.redeploy}.run(ctx, snap)
 	}
-	devPrintln(out, "\nstopped watching")
+	termln(out, "\nstopped watching")
 	return nil
 }
 
@@ -268,7 +268,7 @@ func (w *deployWatch) currentProjects() []watchedProject {
 	if err != nil {
 		if msg := err.Error(); msg != w.discoveryErr {
 			w.discoveryErr = msg
-			devPrintf(w.cmd.ErrOrStderr(), "workspace discovery: %v\n", err)
+			termf(w.cmd.ErrOrStderr(), "workspace discovery: %v\n", err)
 		}
 		return w.projects
 	}
@@ -330,7 +330,7 @@ func (w *deployWatch) redeploy(before, after map[string]time.Time) {
 			continue
 		}
 		if err := runDeploy(w.cmd, p.dir, w.o); err != nil && ctx.Err() == nil {
-			devPrintf(w.cmd.ErrOrStderr(), "deploy of %s failed: %v\n", p.name, err)
+			termf(w.cmd.ErrOrStderr(), "deploy of %s failed: %v\n", p.name, err)
 		}
 	}
 }

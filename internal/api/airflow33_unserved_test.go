@@ -28,12 +28,6 @@ const unservedDetail = "not available in Dexaflow yet"
 // Every call below appears in the embedded 3.3.2 bundle (internal/ui/assets),
 // with the body the UI sends where it sends one.
 var airflow33UnservedCalls = []struct{ method, path, body string }{
-	// Runs table, bulk "Clear Dag Runs": the dialog previews with a dry run
-	// against dag_id "~", then confirms.
-	{http.MethodPost, "/api/v2/dags/~/clearDagRuns", `{"dag_runs":[{"dag_id":"etl","dag_run_id":"r1"}],"dry_run":true,"only_failed":false}`},
-	{http.MethodPost, "/api/v2/dags/etl/clearDagRuns", `{"dag_runs":[{"dag_id":"etl","dag_run_id":"r1"}],"dry_run":false}`},
-	// Runs table, bulk "Mark Dag Runs as..." and "Delete Dag Runs".
-	{http.MethodPatch, "/api/v2/dags/~/dagRuns", `{"actions":[{"action":"delete","entities":[{"dag_id":"etl","dag_run_id":"r1"}]}]}`},
 	{http.MethodPost, "/api/v2/dags/etl/clearPartitions", `{"dry_run":true}`},
 	// Mark a task group as success or failed, preview and confirm.
 	{http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskGroupInstances/grp/dry_run", `{"new_state":"success"}`},
@@ -52,10 +46,8 @@ var airflow33UnservedCalls = []struct{ method, path, body string }{
 	// A pending partitioned run has no empty form: there is none to show.
 	{http.MethodGet, "/ui/pending_partitioned_dag_run/etl?partition_key=p1", ""},
 	// Issue #1926: actions of the embedded UI.
-	// Task Instances bulk PATCH:
-	{http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances", `{"actions":[{"action":"clear","entities":[{"dag_id":"etl","dag_run_id":"r1","task_id":"extract"}]}]}`},
-	{http.MethodPatch, "/api/v2/dags/~/dagRuns/~/taskInstances", `{"actions":[{"action":"clear","entities":[{"dag_id":"etl","dag_run_id":"r1","task_id":"extract"}]}]}`},
-	// Task Instance DELETE:
+	// Task Instance DELETE, served only by a task store that deletes (the
+	// bulk actions of runs and task instances are served since #2909):
 	{http.MethodDelete, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract", ""},
 	// Variables bulk PATCH:
 	{http.MethodPatch, "/api/v2/variables", `{"actions":[{"action":"delete","entities":["k1"]}]}`},

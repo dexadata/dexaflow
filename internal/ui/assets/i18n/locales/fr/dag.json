@@ -200,8 +200,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "La demande d'analyse du Dag a échoué. Il se peut qu'il y ait encore des demandes en attente.",
-        "title": "Échec de l'analyse du Dag"
+        "description": "Dexaflow n'a pas de fichier de Dag à réanalyser. Un Dag change quand une nouvelle version est déployée (dexaflow deploy) ; dexaflow local recharge un Dag à chaque enregistrement de ses fichiers.",
+        "title": "Rien à réanalyser"
       },
       "success": {
         "description": "Le Dag devrait être analysé sous peu.",
@@ -253,5 +253,8 @@
       "never": "Jamais"
     },
     "title": "Stockage d'état de tâche"
+  },
+  "dagDetails": {
+    "bundleVersion": "Version du bundle"
   }
 }

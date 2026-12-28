@@ -395,8 +395,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 		// Advisories reach stderr, not stdout: stdout carries the compiled
 		// artifact path that scripts read.
 		Warn: func(msg string) {
-			//nolint:errcheck // a warning that cannot be delivered must not fail the compile
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", msg)
+			termf(cmd.ErrOrStderr(), "warning: %s\n", msg)
 		},
 		DagID:       cfg.DagID,
 		DagVersion:  o.dagVersion,
@@ -510,8 +509,7 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.L
 			// was written to prevent. Named by group — a dag.py DAG can embed
 			// several, and "group `staging`" alone would not say which.
 			Warn: func(msg string) {
-				//nolint:errcheck // a warning that cannot be delivered must not fail the compile
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: dbt_group(%s): %s\n", group, msg)
+				termf(cmd.ErrOrStderr(), "warning: dbt_group(%s): %s\n", group, msg)
 			},
 			// The DAG's declared connections, so the managed one does not
 			// shadow them here either. The parser emits the top-level
@@ -795,8 +793,7 @@ func warnPinRead(w io.Writer, o compileOptions, res build.Result, err error) err
 	if err == nil || o.requirePin || !res.Pushed || !errors.Is(err, build.ErrPinRead) {
 		return err
 	}
-	//nolint:errcheck // advisory
-	fmt.Fprintf(w, "warning: %s was pushed, but dag.json keeps its tag: %v\n"+
+	termf(w, "warning: %s was pushed, but dag.json keeps its tag: %v\n"+
 		"  `dexaflow push` reads the digest again before registering; or register it pinned with "+
 		"`dexaflow push --image <repository>@sha256:<digest>`\n", res.Image, err)
 	return nil
@@ -1002,8 +999,7 @@ func resolveVersionAndImage(cmd *cobra.Command, dir string, o *compileOptions, c
 	}
 	rev := readGitRevision(ctx, dir)
 	if msg := tagStrategyFallback(cfg.Registry.TagStrategy, rev); msg != "" {
-		//nolint:errcheck // a warning that cannot be delivered must not fail the compile
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", msg)
+		termf(cmd.ErrOrStderr(), "warning: %s\n", msg)
 	}
 	return resolveBuildImage("", cfg, o.dagVersion, rev), nil
 }

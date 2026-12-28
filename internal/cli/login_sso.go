@@ -118,12 +118,12 @@ func ssoLogin(ctx context.Context, out io.Writer, serverURL string, opt ssoOptio
 // URL so a person can open it when no browser starts.
 func announceSignIn(ctx context.Context, out io.Writer, signIn string, noBrowser bool) {
 	if noBrowser {
-		devPrintf(out, "Open this URL in a browser to sign in:\n\n  %s\n\nWaiting for the sign-in...\n", signIn)
+		termf(out, "Open this URL in a browser to sign in:\n\n  %s\n\nWaiting for the sign-in...\n", signIn)
 		return
 	}
-	devPrintf(out, "Opening your browser to sign in. If it does not open, visit:\n\n  %s\n\nWaiting for the sign-in...\n", signIn)
+	termf(out, "Opening your browser to sign in. If it does not open, visit:\n\n  %s\n\nWaiting for the sign-in...\n", signIn)
 	if err := depsFrom(ctx).openBrowser(signIn); err != nil {
-		devPrintf(out, "Could not open a browser (%v); open the URL above.\n", err)
+		termf(out, "Could not open a browser (%v); open the URL above.\n", err)
 	}
 }
 

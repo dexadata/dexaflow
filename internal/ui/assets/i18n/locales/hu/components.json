@@ -14,7 +14,7 @@
     "permissionDenied": "Próbafuttatás sikertelen: a felhasználónak nincs jogosultsága backfill létrehozásához.",
     "reprocessBehavior": "Újrafeldolgozás viselkedése",
     "run": "Backfill futtatása",
-    "scheduleNotBackfillable": "A Dag ütemezése nem támogatja a backfill futtatást",
+    "scheduleNotBackfillable": "A Dexaflow még nem futtat backfillt: indítson egy futást minden korábbi dátumra, vagy állítsa be a catchup=True értéket a Dagon",
     "schedulerPriorityHint": "A backfill típusú Dag futások mindig a nem-backfill futásokat követően kerülnek sorra az ütemezési ciklusokban. Ha nem-backfill futások is vannak a sorban, akkor a backfill futások hosszabb ideig is ott maradhatnak.",
     "selectDescription": "Futtasd ezt a Dag-et egy dátumtartományra",
     "selectLabel": "Backfill",
