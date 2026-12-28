@@ -14,17 +14,78 @@ import (
 const countAuditLogs = `-- name: CountAuditLogs :one
 SELECT count(*)
 FROM audit_log a
+LEFT JOIN users u ON u.id = a.user_id
 WHERE a.tenant_id = $1
   AND ($2::text IS NULL OR a.resource_id = $2)
+  AND ($3::text IS NULL OR a.metadata->>'run_id' = $3)
+  AND ($4::text IS NULL OR a.metadata->>'task_id' = $4)
+  AND ($5::text IS NULL OR a.metadata->>'try_number' = $5)
+  AND ($6::text IS NULL OR COALESCE(a.metadata->>'map_index', '-1') = $6)
+  AND ($7::text IS NULL OR u.email = $7)
+  AND (cardinality($8::text[]) = 0 OR a.action = ANY($8::text[]))
+  AND (cardinality($9::text[]) = 0 OR a.action = ANY($9::text[]))
+  AND NOT (a.action = ANY($10::text[]))
+  AND ($11::timestamptz IS NULL OR a.occurred_at < $11)
+  AND ($12::timestamptz IS NULL OR a.occurred_at > $12)
+  AND ($13::text IS NULL OR a.resource_id ILIKE '%' || $13 || '%')
+  AND ($14::text IS NULL OR a.metadata->>'run_id' ILIKE '%' || $14 || '%')
+  AND ($15::text IS NULL OR a.metadata->>'task_id' ILIKE '%' || $15 || '%')
+  AND ($16::text IS NULL OR u.email ILIKE '%' || $16 || '%')
+  AND (cardinality($17::text[]) = 0 OR a.action ILIKE ANY($17::text[]))
+  AND ($18::text IS NULL OR a.resource_id LIKE $18 || '%')
+  AND ($19::text IS NULL OR a.metadata->>'run_id' LIKE $19 || '%')
+  AND ($20::text IS NULL OR a.metadata->>'task_id' LIKE $20 || '%')
+  AND ($21::text IS NULL OR u.email LIKE $21 || '%')
 `
 
 type CountAuditLogsParams struct {
-	TenantID pgtype.UUID `json:"tenant_id"`
-	DagID    *string     `json:"dag_id"`
+	TenantID       pgtype.UUID        `json:"tenant_id"`
+	DagID          *string            `json:"dag_id"`
+	RunID          *string            `json:"run_id"`
+	TaskID         *string            `json:"task_id"`
+	TryNumber      *string            `json:"try_number"`
+	MapIndex       *string            `json:"map_index"`
+	Owner          *string            `json:"owner"`
+	Events         []string           `json:"events"`
+	IncludedEvents []string           `json:"included_events"`
+	ExcludedEvents []string           `json:"excluded_events"`
+	Before         pgtype.Timestamptz `json:"before"`
+	After          pgtype.Timestamptz `json:"after"`
+	DagIDPattern   *string            `json:"dag_id_pattern"`
+	RunIDPattern   *string            `json:"run_id_pattern"`
+	TaskIDPattern  *string            `json:"task_id_pattern"`
+	OwnerPattern   *string            `json:"owner_pattern"`
+	EventPatterns  []string           `json:"event_patterns"`
+	DagIDPrefix    *string            `json:"dag_id_prefix"`
+	RunIDPrefix    *string            `json:"run_id_prefix"`
+	TaskIDPrefix   *string            `json:"task_id_prefix"`
+	OwnerPrefix    *string            `json:"owner_prefix"`
 }
 
 func (q *Queries) CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countAuditLogs, arg.TenantID, arg.DagID)
+	row := q.db.QueryRow(ctx, countAuditLogs,
+		arg.TenantID,
+		arg.DagID,
+		arg.RunID,
+		arg.TaskID,
+		arg.TryNumber,
+		arg.MapIndex,
+		arg.Owner,
+		arg.Events,
+		arg.IncludedEvents,
+		arg.ExcludedEvents,
+		arg.Before,
+		arg.After,
+		arg.DagIDPattern,
+		arg.RunIDPattern,
+		arg.TaskIDPattern,
+		arg.OwnerPattern,
+		arg.EventPatterns,
+		arg.DagIDPrefix,
+		arg.RunIDPrefix,
+		arg.TaskIDPrefix,
+		arg.OwnerPrefix,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -63,15 +124,53 @@ FROM audit_log a
 LEFT JOIN users u ON u.id = a.user_id
 WHERE a.tenant_id = $1
   AND ($4::text IS NULL OR a.resource_id = $4)
+  AND ($5::text IS NULL OR a.metadata->>'run_id' = $5)
+  AND ($6::text IS NULL OR a.metadata->>'task_id' = $6)
+  AND ($7::text IS NULL OR a.metadata->>'try_number' = $7)
+  AND ($8::text IS NULL OR COALESCE(a.metadata->>'map_index', '-1') = $8)
+  AND ($9::text IS NULL OR u.email = $9)
+  AND (cardinality($10::text[]) = 0 OR a.action = ANY($10::text[]))
+  AND (cardinality($11::text[]) = 0 OR a.action = ANY($11::text[]))
+  AND NOT (a.action = ANY($12::text[]))
+  AND ($13::timestamptz IS NULL OR a.occurred_at < $13)
+  AND ($14::timestamptz IS NULL OR a.occurred_at > $14)
+  AND ($15::text IS NULL OR a.resource_id ILIKE '%' || $15 || '%')
+  AND ($16::text IS NULL OR a.metadata->>'run_id' ILIKE '%' || $16 || '%')
+  AND ($17::text IS NULL OR a.metadata->>'task_id' ILIKE '%' || $17 || '%')
+  AND ($18::text IS NULL OR u.email ILIKE '%' || $18 || '%')
+  AND (cardinality($19::text[]) = 0 OR a.action ILIKE ANY($19::text[]))
+  AND ($20::text IS NULL OR a.resource_id LIKE $20 || '%')
+  AND ($21::text IS NULL OR a.metadata->>'run_id' LIKE $21 || '%')
+  AND ($22::text IS NULL OR a.metadata->>'task_id' LIKE $22 || '%')
+  AND ($23::text IS NULL OR u.email LIKE $23 || '%')
 ORDER BY a.occurred_at DESC, a.id DESC
 LIMIT $2 OFFSET $3
 `
 
 type ListAuditLogsParams struct {
-	TenantID pgtype.UUID `json:"tenant_id"`
-	Limit    int32       `json:"limit"`
-	Offset   int32       `json:"offset"`
-	DagID    *string     `json:"dag_id"`
+	TenantID       pgtype.UUID        `json:"tenant_id"`
+	Limit          int32              `json:"limit"`
+	Offset         int32              `json:"offset"`
+	DagID          *string            `json:"dag_id"`
+	RunID          *string            `json:"run_id"`
+	TaskID         *string            `json:"task_id"`
+	TryNumber      *string            `json:"try_number"`
+	MapIndex       *string            `json:"map_index"`
+	Owner          *string            `json:"owner"`
+	Events         []string           `json:"events"`
+	IncludedEvents []string           `json:"included_events"`
+	ExcludedEvents []string           `json:"excluded_events"`
+	Before         pgtype.Timestamptz `json:"before"`
+	After          pgtype.Timestamptz `json:"after"`
+	DagIDPattern   *string            `json:"dag_id_pattern"`
+	RunIDPattern   *string            `json:"run_id_pattern"`
+	TaskIDPattern  *string            `json:"task_id_pattern"`
+	OwnerPattern   *string            `json:"owner_pattern"`
+	EventPatterns  []string           `json:"event_patterns"`
+	DagIDPrefix    *string            `json:"dag_id_prefix"`
+	RunIDPrefix    *string            `json:"run_id_prefix"`
+	TaskIDPrefix   *string            `json:"task_id_prefix"`
+	OwnerPrefix    *string            `json:"owner_prefix"`
 }
 
 type ListAuditLogsRow struct {
@@ -84,12 +183,35 @@ type ListAuditLogsRow struct {
 	Owner        string             `json:"owner"`
 }
 
+// The tenant's entries newest first, with the filters of Airflow's
+// GET /api/v2/eventLogs: run, task, try and map index come from the entry's
+// metadata; events is the event and its Airflow aliases, already expanded;
+// event_patterns are ILIKE patterns (the event pattern and its aliases).
 func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]ListAuditLogsRow, error) {
 	rows, err := q.db.Query(ctx, listAuditLogs,
 		arg.TenantID,
 		arg.Limit,
 		arg.Offset,
 		arg.DagID,
+		arg.RunID,
+		arg.TaskID,
+		arg.TryNumber,
+		arg.MapIndex,
+		arg.Owner,
+		arg.Events,
+		arg.IncludedEvents,
+		arg.ExcludedEvents,
+		arg.Before,
+		arg.After,
+		arg.DagIDPattern,
+		arg.RunIDPattern,
+		arg.TaskIDPattern,
+		arg.OwnerPattern,
+		arg.EventPatterns,
+		arg.DagIDPrefix,
+		arg.RunIDPrefix,
+		arg.TaskIDPrefix,
+		arg.OwnerPrefix,
 	)
 	if err != nil {
 		return nil, err
@@ -124,14 +246,52 @@ FROM audit_log a
 LEFT JOIN users u ON u.id = a.user_id
 WHERE a.tenant_id = $1
   AND ($2::text IS NULL OR a.resource_id = $2)
-  AND (a.occurred_at, a.id) < ($3::timestamptz, $4::bigint)
+  AND ($3::text IS NULL OR a.metadata->>'run_id' = $3)
+  AND ($4::text IS NULL OR a.metadata->>'task_id' = $4)
+  AND ($5::text IS NULL OR a.metadata->>'try_number' = $5)
+  AND ($6::text IS NULL OR COALESCE(a.metadata->>'map_index', '-1') = $6)
+  AND ($7::text IS NULL OR u.email = $7)
+  AND (cardinality($8::text[]) = 0 OR a.action = ANY($8::text[]))
+  AND (cardinality($9::text[]) = 0 OR a.action = ANY($9::text[]))
+  AND NOT (a.action = ANY($10::text[]))
+  AND ($11::timestamptz IS NULL OR a.occurred_at < $11)
+  AND ($12::timestamptz IS NULL OR a.occurred_at > $12)
+  AND ($13::text IS NULL OR a.resource_id ILIKE '%' || $13 || '%')
+  AND ($14::text IS NULL OR a.metadata->>'run_id' ILIKE '%' || $14 || '%')
+  AND ($15::text IS NULL OR a.metadata->>'task_id' ILIKE '%' || $15 || '%')
+  AND ($16::text IS NULL OR u.email ILIKE '%' || $16 || '%')
+  AND (cardinality($17::text[]) = 0 OR a.action ILIKE ANY($17::text[]))
+  AND ($18::text IS NULL OR a.resource_id LIKE $18 || '%')
+  AND ($19::text IS NULL OR a.metadata->>'run_id' LIKE $19 || '%')
+  AND ($20::text IS NULL OR a.metadata->>'task_id' LIKE $20 || '%')
+  AND ($21::text IS NULL OR u.email LIKE $21 || '%')
+  AND (a.occurred_at, a.id) < ($22::timestamptz, $23::bigint)
 ORDER BY a.occurred_at DESC, a.id DESC
-LIMIT $5
+LIMIT $24
 `
 
 type ListAuditLogsAfterParams struct {
 	TenantID        pgtype.UUID        `json:"tenant_id"`
 	DagID           *string            `json:"dag_id"`
+	RunID           *string            `json:"run_id"`
+	TaskID          *string            `json:"task_id"`
+	TryNumber       *string            `json:"try_number"`
+	MapIndex        *string            `json:"map_index"`
+	Owner           *string            `json:"owner"`
+	Events          []string           `json:"events"`
+	IncludedEvents  []string           `json:"included_events"`
+	ExcludedEvents  []string           `json:"excluded_events"`
+	Before          pgtype.Timestamptz `json:"before"`
+	After           pgtype.Timestamptz `json:"after"`
+	DagIDPattern    *string            `json:"dag_id_pattern"`
+	RunIDPattern    *string            `json:"run_id_pattern"`
+	TaskIDPattern   *string            `json:"task_id_pattern"`
+	OwnerPattern    *string            `json:"owner_pattern"`
+	EventPatterns   []string           `json:"event_patterns"`
+	DagIDPrefix     *string            `json:"dag_id_prefix"`
+	RunIDPrefix     *string            `json:"run_id_prefix"`
+	TaskIDPrefix    *string            `json:"task_id_prefix"`
+	OwnerPrefix     *string            `json:"owner_prefix"`
 	AfterOccurredAt pgtype.Timestamptz `json:"after_occurred_at"`
 	AfterID         int64              `json:"after_id"`
 	RowLimit        int32              `json:"row_limit"`
@@ -154,6 +314,25 @@ func (q *Queries) ListAuditLogsAfter(ctx context.Context, arg ListAuditLogsAfter
 	rows, err := q.db.Query(ctx, listAuditLogsAfter,
 		arg.TenantID,
 		arg.DagID,
+		arg.RunID,
+		arg.TaskID,
+		arg.TryNumber,
+		arg.MapIndex,
+		arg.Owner,
+		arg.Events,
+		arg.IncludedEvents,
+		arg.ExcludedEvents,
+		arg.Before,
+		arg.After,
+		arg.DagIDPattern,
+		arg.RunIDPattern,
+		arg.TaskIDPattern,
+		arg.OwnerPattern,
+		arg.EventPatterns,
+		arg.DagIDPrefix,
+		arg.RunIDPrefix,
+		arg.TaskIDPrefix,
+		arg.OwnerPrefix,
 		arg.AfterOccurredAt,
 		arg.AfterID,
 		arg.RowLimit,
