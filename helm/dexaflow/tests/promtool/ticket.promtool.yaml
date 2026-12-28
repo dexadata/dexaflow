@@ -248,3 +248,60 @@ tests:
         description: The plan_changes feed holds more rows than the prune keeps up with.
         runbook_url: https://dexaflow.dexadata.ai/operate/runbooks/plan-feed-rows-high/
         summary: The Dexaflow plan feed keeps growing
+- name: three failed xcom sweep cycles on one pod open a ticket
+  interval: 10m
+  input_series:
+  - series: dexaflow_xcom_sweep_failures_total{namespace="data",pod="a"}
+    values: 0 1 2 3 4 5
+  - series: dexaflow_xcom_sweep_failures_total{namespace="data",pod="b"}
+    values: 0 0 0 0 0 0
+  alert_rule_test:
+  - eval_time: 10m
+    alertname: DexaflowXComSweepFailing
+    exp_alerts: []
+  - eval_time: 40m
+    alertname: DexaflowXComSweepFailing
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        pod: a
+      exp_annotations:
+        description: The XCom sweep of a failed on its last three cycles; expired XCom values stay in Postgres and the XCom tables grow.
+        runbook_url: https://dexaflow.dexadata.ai/operate/runbooks/xcom-sweep-failing/
+        summary: The Postgres XCom sweep keeps failing
+- name: one failed xcom sweep cycle stays quiet
+  interval: 10m
+  input_series:
+  - series: dexaflow_xcom_sweep_failures_total{namespace="data",pod="a"}
+    values: 0 1 1 1 1 1
+  alert_rule_test:
+  - eval_time: 40m
+    alertname: DexaflowXComSweepFailing
+    exp_alerts: []
+- name: a NOTIFY queue over half full for 10 minutes opens a ticket
+  interval: 1m
+  input_series:
+  - series: dexaflow_log_tail_notify_queue_usage{namespace="data",pod="a"}
+    values: 0.6x20
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: DexaflowLogTailNotifyQueueFilling
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: DexaflowLogTailNotifyQueueFilling
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        description: More than half of the Postgres NOTIFY queue has been in use for 10 minutes; when it is full every live tail publish fails.
+        runbook_url: https://dexaflow.dexadata.ai/operate/runbooks/log-tail-notify-queue/
+        summary: The Postgres NOTIFY queue of the live log tail is filling
+- name: a NOTIFY queue in normal use stays quiet
+  interval: 1m
+  input_series:
+  - series: dexaflow_log_tail_notify_queue_usage{namespace="data",pod="a"}
+    values: 0.01x20
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: DexaflowLogTailNotifyQueueFilling
+    exp_alerts: []

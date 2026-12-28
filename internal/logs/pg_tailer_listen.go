@@ -42,8 +42,24 @@ func (t *PostgresTailer) runRefresh(ctx context.Context) {
 			if _, err := t.db.Exec(ctx, `DELETE FROM log_tail_followers WHERE expires_at <= now()`); err != nil {
 				slog.Debug("live log tail: sweeping expired followers failed", "error", err)
 			}
+			t.sampleNotifyQueue(ctx)
 		}
 	}
+}
+
+// sampleNotifyQueue hands pg_notification_queue_usage() to the observer. A
+// full queue makes every live tail publish fail, and the queue fills when a
+// listening session somewhere stops reading.
+func (t *PostgresTailer) sampleNotifyQueue(ctx context.Context) {
+	if t.observer == nil {
+		return
+	}
+	var usage float64
+	if err := t.db.QueryRow(ctx, `SELECT pg_notification_queue_usage()`).Scan(&usage); err != nil {
+		slog.Debug("live log tail: reading the NOTIFY queue usage failed", "error", err)
+		return
+	}
+	t.observer.NotifyQueueUsage(usage)
 }
 
 // runListener holds the listening connection until ctx ends, opening it
@@ -55,6 +71,9 @@ func (t *PostgresTailer) runListener(ctx context.Context) {
 			return
 		}
 		slog.Warn("live log tail: the listening connection failed; reconnecting", "error", err)
+		if t.observer != nil {
+			t.observer.ListenReconnected()
+		}
 		select {
 		case <-ctx.Done():
 			return
