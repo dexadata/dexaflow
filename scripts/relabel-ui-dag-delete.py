@@ -8,19 +8,28 @@ strings say the DAG is deleted, so each shipped locale's
 `dagActions.delete.button` and `dagActions.delete.warning` in dags.json are
 replaced with text that says what happens and how to remove a DAG.
 
+The confirmation dialog is the UI's generic delete dialog, whose body says
+"Are you sure you want to delete <name>?" and whose button says "Delete"
+(#2915). The bundle is patched so the DAG's dialog passes the action's own
+label as the button text and "the run history of <dag>" (a new
+`dagActions.delete.resource` string in every locale) as the name.
+
 `make fetch-airflow-ui` runs this after extracting a new bundle (through
 `make rebrand-ui`), and internal/ui's TestDagDeleteSaysItClearsHistory fails
-if an upgrade dropped the label. Running it twice changes nothing.
+if an upgrade dropped the label or the patch. Running it twice changes
+nothing.
 
-Usage: scripts/relabel-ui-dag-delete.py [<locales-dir>]
+Usage: scripts/relabel-ui-dag-delete.py [<locales-dir>] [<bundle-assets-dir>]
 """
 
 import glob
 import json
 import os
+import re
 import sys
 
 DEFAULT_DIR = "internal/ui/assets/i18n/locales"
+DEFAULT_BUNDLE_DIR = "internal/ui/assets/assets"
 
 CLI = "dexaflow dags delete --deregister"
 
@@ -170,6 +179,75 @@ LABELS = {
 }
 
 
+# locale -> what the dialog deletes, put in the generic "Are you sure you
+# want to delete {{resourceName}}?" sentence of that locale.
+RESOURCES = {
+    "ar": "سجل تشغيلات {{dagName}}",
+    "ca": "l'historial d'execucions de {{dagName}}",
+    "de": "den Ausführungsverlauf von {{dagName}}",
+    "el": "το ιστορικό εκτελέσεων του {{dagName}}",
+    "en": "the run history of {{dagName}}",
+    "es": "el historial de ejecuciones de {{dagName}}",
+    "fr": "l'historique des exécutions de {{dagName}}",
+    "he": "היסטוריית ההרצות של {{dagName}}",
+    "hi": "{{dagName}} का रन इतिहास",
+    "hu": "{{dagName}} futási előzményei",
+    "it": "la cronologia delle esecuzioni di {{dagName}}",
+    "ja": "{{dagName}} の実行履歴",
+    "ko": "{{dagName}}의 실행 기록",
+    "nl": "de rungeschiedenis van {{dagName}}",
+    "pl": "historię uruchomień {{dagName}}",
+    "pt": "o histórico de execuções de {{dagName}}",
+    "ru": "историю запусков {{dagName}}",
+    "th": "ประวัติการรันของ {{dagName}}",
+    "tr": "{{dagName}} çalıştırma geçmişi",
+    "zh-CN": "{{dagName}} 的运行历史",
+    "zh-TW": "{{dagName}} 的執行歷史",
+}
+
+# The DAG delete dialog of the bundle: the generic dialog called with the
+# DAG's display name as resourceName and no deleteButtonText, right after the
+# warning string is read. The names are minified, so they are captured.
+DIALOG_CALL = re.compile(
+    r"(dagActions\.delete\.warning`\)[^;]{0,80};.{0,400}?\(0,c\.jsx\)\((?P<dialog>[\w$]+),\{)"
+    r"isDeleting:(?P<deleting>[\w$]+),onClose:(?P<close>[\w$]+),onDelete:(?P<delete>[\w$]+),"
+    r"open:(?P<open>[\w$]+),resourceName:(?P<name>[\w$]+),title:(?P<title>[\w$]+),"
+    r"warningText:(?P<warning>[\w$]+)\}\)",
+    re.S,
+)
+PATCHED = "deleteButtonText:"
+
+
+def patch_bundle(bundle_dir):
+    """Make the DAG delete dialog say what it does; returns files changed."""
+    changed = 0
+    for path in sorted(glob.glob(os.path.join(bundle_dir, "index-*.js"))):
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read()
+        m = DIALOG_CALL.search(src)
+        if m is None:
+            if "dagActions.delete.resource" in src:
+                continue  # already patched
+            sys.exit(f"FAIL: {path}: the Dag delete dialog call moved; update DIALOG_CALL")
+        # The translator of the dialog's own component reads dags.json.
+        t = re.search(r"\{t:([\w$]+)\}=rF\(`dags`\)", src[max(0, m.start() - 2500):m.start()])
+        if t is None:
+            sys.exit(f"FAIL: {path}: no dags translator before the Dag delete dialog")
+        tr = t.group(1)
+        g = m.groupdict()
+        call = (
+            f"{m.group(1)}deleteButtonText:{g['title']},isDeleting:{g['deleting']},onClose:{g['close']},"
+            f"onDelete:{g['delete']},open:{g['open']},"
+            f"resourceName:{tr}(`dagActions.delete.resource`,{{dagName:{g['name']}}}),"
+            f"title:{g['title']},warningText:{g['warning']}}})"
+        )
+        src = src[: m.start()] + call + src[m.end():]
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(src)
+        changed += 1
+    return changed
+
+
 def relabel(locales_dir):
     changed = 0
     for path in sorted(glob.glob(os.path.join(locales_dir, "*", "dags.json"))):
@@ -180,9 +258,10 @@ def relabel(locales_dir):
         if not isinstance(delete, dict):
             continue
         button, warning = LABELS.get(locale, LABELS["en"])
-        if delete.get("button") == button and delete.get("warning") == warning:
+        resource = RESOURCES.get(locale, RESOURCES["en"])
+        if delete.get("button") == button and delete.get("warning") == warning and delete.get("resource") == resource:
             continue
-        delete["button"], delete["warning"] = button, warning
+        delete["button"], delete["warning"], delete["resource"] = button, warning, resource
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         changed += 1
@@ -191,6 +270,9 @@ def relabel(locales_dir):
 
 if __name__ == "__main__":
     target = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_DIR
-    if not os.path.isdir(target):
-        sys.exit(f"FAIL: {target} is not a directory")
+    bundle = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.dirname(target.rstrip("/"))), "assets")
+    for d in (target, bundle):
+        if not os.path.isdir(d):
+            sys.exit(f"FAIL: {d} is not a directory")
     print(f"relabeled the Dag delete action in {relabel(target)} locales")
+    print(f"patched the Dag delete dialog in {patch_bundle(bundle)} bundle files")

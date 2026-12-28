@@ -160,7 +160,7 @@ func resetPassword(ctx context.Context, out io.Writer, home, userEmail string, o
 	}
 	rerr := rotateLiteConfigOnReset(home, cfg, email, hash)
 
-	_, _ = fmt.Fprintf(out, "\n  password reset for %s\n  new password: %s\n  (shown once, save it)\n", email, pw) //nolint:errcheck // best-effort terminal output
+	termf(out, "\n  password reset for %s\n  new password: %s\n  (shown once, save it)\n", email, pw)
 	reportResetSessions(ctx, out, store, rerr)
 	return nil
 }
@@ -201,15 +201,15 @@ func rotateLiteConfigOnReset(home string, cfg *config.Config, email, hash string
 // check for a running server is reported like a running server.
 func reportResetSessions(ctx context.Context, out io.Writer, store resetPasswordStore, rotateErr error) {
 	if rotateErr != nil {
-		_, _ = fmt.Fprintf(out, "  existing browser sessions were NOT signed out: %v\n", rotateErr) //nolint:errcheck // best-effort terminal output
+		termf(out, "  existing browser sessions were NOT signed out: %v\n", rotateErr)
 		return
 	}
 	running, err := store.ServerRunning(ctx)
 	if err != nil || running {
-		_, _ = fmt.Fprintln(out, "  the session secret was rotated; restart `dexaflow local` to sign out existing\n  browser sessions (a running server accepts them until it restarts)") //nolint:errcheck // best-effort terminal output
+		termln(out, "  the session secret was rotated; restart `dexaflow local` to sign out existing\n  browser sessions (a running server accepts them until it restarts)")
 		return
 	}
-	_, _ = fmt.Fprintln(out, "  existing browser sessions are signed out (the session secret was rotated)") //nolint:errcheck // best-effort terminal output
+	termln(out, "  existing browser sessions are signed out (the session secret was rotated)")
 }
 
 // invokingUserHome returns the home of the human who ran the command, resolving

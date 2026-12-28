@@ -3,7 +3,8 @@
   "dagActions": {
     "delete": {
       "button": "Effacer l'historique du Dag",
-      "warning": "Cela supprime les exécutions, les tâches et les XCom du Dag, qui reste enregistré. Sa planification repart de zéro : la dernière exécution est relancée, ou avec catchup tout son historique. Pour supprimer le Dag, retirez-le de sa source et lancez dexaflow dags delete --deregister."
+      "warning": "Cela supprime les exécutions, les tâches et les XCom du Dag, qui reste enregistré. Sa planification repart de zéro : la dernière exécution est relancée, ou avec catchup tout son historique. Pour supprimer le Dag, retirez-le de sa source et lancez dexaflow dags delete --deregister.",
+      "resource": "l'historique des exécutions de {{dagName}}"
     }
   },
   "favoriteDag": "Ajouter le Dag aux favoris",

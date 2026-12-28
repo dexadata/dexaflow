@@ -107,7 +107,7 @@ func bringUpDockerPostgres(ctx context.Context, cmd *cobra.Command, o devOptions
 		return "", err
 	}
 	if service == dockerPG16Service {
-		devPrintf(cmd.OutOrStdout(), dockerPG16Retention, devProjectName()+"_"+dockerPG16Volume)
+		termf(cmd.OutOrStdout(), dockerPG16Retention, devProjectName()+"_"+dockerPG16Volume)
 		releaseLegacyPostgres(ctx, o.composeFile, io.Discard)
 	}
 	return service, devComposeUp(ctx, cmd, o, service)

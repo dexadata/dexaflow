@@ -50,13 +50,13 @@ func autoDatastore(ctx context.Context, cmd *cobra.Command, flag, devDir string)
 		return flag
 	}
 	if readDatastorePin(devDir) == datastoreManaged {
-		devPrintln(cmd.OutOrStdout(), "▸ using the managed Postgres this install is pinned to "+
+		termln(cmd.OutOrStdout(), "▸ using the managed Postgres this install is pinned to "+
 			"(by `dexaflow local restore` or an earlier --postgres managed). Pass --postgres docker to switch.")
 		return datastoreManaged
 	}
 	host := probeDockerHost(ctx, dockerAvailable())
 	mode := resolveDatastore(datastoreAuto, host == dockerReady)
-	devPrintln(cmd.OutOrStdout(), datastoreNote(mode, host))
+	termln(cmd.OutOrStdout(), datastoreNote(mode, host))
 	return mode
 }
 
@@ -176,7 +176,7 @@ func ensureManagedPostgresBinaries(ctx context.Context, out io.Writer, root stri
 		Home: root, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Libc: libc, Glibc: glibc,
 		PostgresMajor: major,
 		Stat:          os.Stat,
-		Logf:          func(format string, a ...any) { devPrintf(out, "  "+format+"\n", a...) },
+		Logf:          func(format string, a ...any) { termf(out, "  "+format+"\n", a...) },
 	})
 	if err != nil {
 		return "", fmt.Errorf("installing managed Postgres: %w", err)
@@ -233,16 +233,16 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 	// across lite runs). Probing the socket dir — not 127.0.0.1 — means a foreign
 	// Postgres on 5432 is never mistaken for ours.
 	if exec.CommandContext(ctx, filepath.Join(binDir, "pg_isready"), "-h", dataDir, "-p", "5432").Run() == nil { //nolint:gosec // managed binary + fixed args
-		devPrintln(out, "▸ managed Postgres already running")
+		termln(out, "▸ managed Postgres already running")
 		return false, nil
 	}
 	if _, serr := os.Stat(filepath.Join(dataDir, "PG_VERSION")); os.IsNotExist(serr) {
-		devPrintln(out, "▸ initializing managed Postgres data dir …")
+		termln(out, "▸ initializing managed Postgres data dir …")
 		if ierr := initManagedCluster(ctx, binDir, dataDir, cmd.ErrOrStderr()); ierr != nil {
 			return false, ierr
 		}
 	}
-	devPrintln(out, "▸ starting managed Postgres (no Docker) …")
+	termln(out, "▸ starting managed Postgres (no Docker) …")
 	logFile := filepath.Join(root, "dev", "postgres.log")
 	if mkErr := os.MkdirAll(filepath.Dir(logFile), 0o750); mkErr != nil {
 		return false, fmt.Errorf("creating postgres log dir: %w", mkErr)
@@ -251,7 +251,7 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 		return false, rerr
 	}
 	if major, merr := setup.DataDirPostgresMajor(dataDir); merr == nil && major == setup.PostgresMajor16 {
-		devPrintln(out, "▸ the managed Postgres runs PostgreSQL 16 (data from before 0.6.1); `dexaflow local postgres upgrade` moves it to 18")
+		termln(out, "▸ the managed Postgres runs PostgreSQL 16 (data from before 0.6.1); `dexaflow local postgres upgrade` moves it to 18")
 	}
 	return true, nil
 }
@@ -331,7 +331,7 @@ func stopManagedPostgres(cmd *cobra.Command) {
 	if _, serr := os.Stat(filepath.Join(binDir, "pg_ctl")); serr != nil {
 		return
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ stopping managed Postgres …")
+	termln(cmd.OutOrStdout(), "▸ stopping managed Postgres …")
 	c := exec.CommandContext(context.Background(), filepath.Join(binDir, "pg_ctl"), "-D", dataDir, "stop", "-m", "fast") //nolint:gosec // managed binary + fixed args
 	c.Stdout, c.Stderr = io.Discard, io.Discard
 	_ = c.Run() //nolint:errcheck // best-effort stop on shutdown
@@ -423,7 +423,7 @@ func autoExecutor(cmd *cobra.Command, flag string) string {
 	}
 	present := dockerAvailable()
 	mode := resolveExecutor("auto", present && dockerResponsive(cmdContext(cmd)))
-	devPrintln(cmd.OutOrStdout(), executorNote(mode, present))
+	termln(cmd.OutOrStdout(), executorNote(mode, present))
 	return mode
 }
 

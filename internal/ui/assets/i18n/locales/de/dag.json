@@ -251,5 +251,8 @@
       "never": "Nie"
     },
     "title": "Task Status Zwischenspeicher"
+  },
+  "dagDetails": {
+    "bundleVersion": "Bündel Version"
   }
 }

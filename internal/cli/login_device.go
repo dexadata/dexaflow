@@ -90,7 +90,7 @@ func deviceLogin(ctx context.Context, out io.Writer, serverURL string, timeout t
 		timeout = life
 	}
 	warnOtherHost(out, serverURL, d.VerificationURI)
-	devPrintf(out, "To sign in, open this page in a browser on any device:\n\n  %s\n\nsign in, and enter the code:\n\n  %s\n\n"+
+	termf(out, "To sign in, open this page in a browser on any device:\n\n  %s\n\nsign in, and enter the code:\n\n  %s\n\n"+
 		"Or open %s, which fills in the code.\n"+
 		"Approve only a page that shows this same code. Waiting up to %s...\n",
 		d.VerificationURI, d.UserCode, d.VerificationURIComplete, timeout.Round(time.Second))
@@ -106,7 +106,7 @@ func warnOtherHost(out io.Writer, serverURL, page string) {
 	if serr != nil || perr != nil || strings.EqualFold(s.Hostname(), p.Hostname()) {
 		return
 	}
-	devPrintf(out, "warning: the sign-in page is on %s, not on %s, the server this login talks to; "+
+	termf(out, "warning: the sign-in page is on %s, not on %s, the server this login talks to; "+
 		"open it only if %s is this Dexaflow's public address\n", p.Hostname(), s.Hostname(), p.Hostname())
 }
 

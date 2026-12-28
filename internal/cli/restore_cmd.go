@@ -68,7 +68,7 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 	}
 	leoflowHome := stateDirIn(home)
 
-	devPrintf(out, "▸ decoding manifest from %s …\n", input)
+	termf(out, "▸ decoding manifest from %s …\n", input)
 	archive, err := readBackupArchive(input)
 	if err != nil {
 		return err
@@ -90,7 +90,7 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 		return werr
 	}
 
-	devPrintf(out, "  archive: dexaflow=%s schema=%d created=%s\n",
+	termf(out, "  archive: dexaflow=%s schema=%d created=%s\n",
 		archive.Manifest.LeoflowVersion, archive.Manifest.SchemaVersion,
 		archive.Manifest.CreatedAt.Format("2006-01-02 15:04:05 UTC"))
 
@@ -115,14 +115,14 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 	// and on a fresh install nothing has provisioned that cluster yet (#154):
 	// bring it up through the path `dexaflow lite` uses, and stop it on the way
 	// out only when this restore started it.
-	devPrintln(out, "▸ provisioning the managed Postgres …")
+	termln(out, "▸ provisioning the managed Postgres …")
 	d := cmdDeps(cmd)
 	stop, perr := d.provisionForRestore(cmd.Context(), cmd)
 	if perr != nil {
 		return fmt.Errorf("provisioning the managed Postgres to restore into: %w; nothing was restored", perr)
 	}
 	defer stop()
-	devPrintln(out, "▸ applying the datastore dump via psql …")
+	termln(out, "▸ applying the datastore dump via psql …")
 	if err := d.psqlRestore(cmd.Context(), leoflowHome, archive.Dump); err != nil {
 		return fmt.Errorf("%w; config.yaml was left as it was", err)
 	}
@@ -131,21 +131,21 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 	}
 
 	if len(archive.Workspace) > 0 {
-		devPrintf(out, "▸ restoring workspace to %s …\n", workspaceDir)
+		termf(out, "▸ restoring workspace to %s …\n", workspaceDir)
 		if err := restoreWorkspaceTree(workspaceDir, archive.Workspace); err != nil {
 			return err
 		}
-		devPrintf(out, "✓ workspace restored to %s (%d files)\n", workspaceDir, len(archive.Workspace))
+		termf(out, "✓ workspace restored to %s (%d files)\n", workspaceDir, len(archive.Workspace))
 	}
 
 	// The restored data lives in the managed Postgres: pin the install to it,
 	// so a plain `dexaflow lite` boots it on a host with Docker too (ADR 0094).
 	if err := writeDatastorePin(filepath.Join(leoflowHome, "dev"), datastoreManaged); err != nil {
-		devPrintf(out, "! %v\n", err)
-		devPrintln(out, "✓ restore complete; run `dexaflow local --postgres managed` to start.")
+		termf(out, "! %v\n", err)
+		termln(out, "✓ restore complete; run `dexaflow local --postgres managed` to start.")
 		return nil
 	}
-	devPrintln(out, "✓ restore complete; run `dexaflow local` to start.")
+	termln(out, "✓ restore complete; run `dexaflow local` to start.")
 	return nil
 }
 
@@ -184,18 +184,18 @@ func restoreConfigFiles(out io.Writer, leoflowHome string, archive archiveConten
 			if werr := atomicfile.WriteWith(pre, cur, atomicfile.Opts{OwnerFrom: cfgPath}); werr != nil {
 				return fmt.Errorf("keeping the current config.yaml before replacing it: %w", werr)
 			}
-			devPrintf(out, "✓ kept the config.yaml this restore replaces at %s (removed once every stored secret is found under the restored keys: by the next `dexaflow local` with one datastore, else by `dexaflow local migrate-key`)\n", pre)
+			termf(out, "✓ kept the config.yaml this restore replaces at %s (removed once every stored secret is found under the restored keys: by the next `dexaflow local` with one datastore, else by `dexaflow local migrate-key`)\n", pre)
 		}
 		if err := atomicfile.Write(cfgPath, archive.Config); err != nil {
 			return fmt.Errorf("restoring config.yaml: %w", err)
 		}
-		devPrintln(out, "✓ config.yaml restored")
+		termln(out, "✓ config.yaml restored")
 	}
 	if len(archive.Setup) > 0 {
 		if err := atomicfile.Write(filepath.Join(leoflowHome, "setup.json"), archive.Setup); err != nil {
 			return fmt.Errorf("restoring setup.json: %w", err)
 		}
-		devPrintln(out, "✓ setup.json restored")
+		termln(out, "✓ setup.json restored")
 	}
 	return nil
 }

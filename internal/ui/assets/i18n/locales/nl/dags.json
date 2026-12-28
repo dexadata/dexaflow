@@ -3,7 +3,8 @@
   "dagActions": {
     "delete": {
       "button": "Dag-geschiedenis wissen",
-      "warning": "Dit verwijdert de runs, taken en XComs van de Dag; de Dag blijft geregistreerd. Het schema begint opnieuw: de laatste run draait opnieuw, of met catchup de hele geschiedenis. Om de Dag te verwijderen, haal hem uit zijn bron en voer dexaflow dags delete --deregister uit."
+      "warning": "Dit verwijdert de runs, taken en XComs van de Dag; de Dag blijft geregistreerd. Het schema begint opnieuw: de laatste run draait opnieuw, of met catchup de hele geschiedenis. Om de Dag te verwijderen, haal hem uit zijn bron en voer dexaflow dags delete --deregister uit.",
+      "resource": "de rungeschiedenis van {{dagName}}"
     }
   },
   "favoriteDag": "Favoriete Dag",

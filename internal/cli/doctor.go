@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -47,7 +46,7 @@ func newDoctorCommand() *cobra.Command {
 // the command so the formatting is unit-tested.
 func renderDoctor(w io.Writer, r setup.Report) {
 	p := func(format string, a ...any) {
-		_, _ = fmt.Fprintf(w, format, a...) //nolint:errcheck // best-effort terminal report
+		termf(w, format, a...)
 	}
 
 	plat := r.OS + "/" + r.Arch

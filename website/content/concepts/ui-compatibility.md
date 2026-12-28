@@ -210,7 +210,12 @@ browser ──▶ static SPA assets (Airflow 3.3.2, unmodified)
   `POST /auth/token`**. Dexaflow therefore implements **both**:
   - `POST /auth/token` — credential login → JWT (the real login; already existed).
   - `POST /ui/auth/token` — re-mint for an authed bearer → `{access_token,
-    token_type, expires_in_seconds}`; 401 without a bearer.
+    token_type, expires_in_seconds}`; 401 without a bearer. The Generate Token
+    dialog gets a new token, the renewal of the caller's session or bearer (the
+    access token TTL, refused past `auth.jwt.max_lifetime_seconds` like any renewal),
+    never the session token itself; API and CLI tokens get the same TTL, and
+    `token_type` echoes the one asked. With authentication off (`dexaflow
+    local`) it answers `409`: no token exists, and the API needs none (#2915).
   - **OPEN — verify in browser (Phase 5.2/5.3):** open DevTools → Network and
     capture which endpoint the 3.2.1 login form actually POSTs on submit. Record
     the finding here before closing the PR. The unused path stays as a graceful
@@ -370,7 +375,27 @@ What the 3.3 UI reads that the 3.2 UI did not, and what Dexaflow serves for it:
   `PATCH .../taskInstances/{task_id}/dry_run` and reads `task_instances` from the
   answer. Both the preview and the PATCH now answer the
   `TaskInstanceCollectionResponse` Airflow declares (a bare task instance crashed
-  the dialog).
+  the dialog). The preview lists each task instance in its current state, as
+  Airflow does; the dialog names the target state itself (#2915).
+- **XComs page.** `GET /api/v2/dags/~/dagRuns/~/taskInstances/~/xcomEntries`
+  lists the live XCom entries of every DAG, with `~` for any of the DAG, the run
+  or the task, the `xcom_key`, `xcom_key_pattern`, `dag_display_name_pattern`,
+  `run_id_pattern` and `task_id_pattern` filters and `limit`/`offset`, ordered by
+  DAG, task, run and key as in Airflow. It answered an empty list before (#2915).
+- **Trigger form params.** The form lists a DAG's params in the order the DAG
+  declares them, as Airflow does: the compiler records it as `param_order` in
+  `dag.json`. A DAG compiled by an earlier CLI lists them by name, and the first
+  deploy of a DAG with two or more params from this CLI registers a new version.
+- **Clear Dag history dialog.** The DAG's trash action keeps the UI's delete
+  dialog, patched to say "Are you sure you want to delete the run history of
+  `<dag>`?" with a "Clear Dag history" button (`scripts/relabel-ui-dag-delete.py`).
+- **Backfill.** The Trigger dialog's Backfill option stays disabled, since
+  Dexaflow does not run backfills; its tooltip says so and names the ways to
+  run past dates (a run per date, or `catchup=True`), where Airflow's text
+  blamed the DAG's schedule (`scripts/relabel-ui-dag-gaps.py`).
+- **Variables "Is Encrypted".** The column reports how the value is stored,
+  as in Airflow: `false` unless `variable_encryption` is `on` (Airflow
+  encrypts with its Fernet key by default, so it shows `true`).
 - **Clear a whole run.** `POST .../dagRuns/{dag_run_id}/clear` is implemented
   (dry run lists the affected task instances, the clear resets them and re-queues
   the run). `only_new` is refused with `400`, since Dexaflow cannot yet tell which

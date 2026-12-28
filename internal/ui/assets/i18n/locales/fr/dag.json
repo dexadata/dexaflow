@@ -253,5 +253,8 @@
       "never": "Jamais"
     },
     "title": "Stockage d'état de tâche"
+  },
+  "dagDetails": {
+    "bundleVersion": "Version du bundle"
   }
 }

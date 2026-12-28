@@ -162,7 +162,7 @@ func prepareWorkspace(cmd *cobra.Command, out io.Writer, dir string) (*Workspace
 		if serr != nil {
 			return nil, serr
 		}
-		devPrintf(out, "▸ no DAGs yet — scaffolded a starter project %q in %s (edit it in the web editor)\n", dagID, starterDir)
+		termf(out, "▸ no DAGs yet: scaffolded a starter project %q in %s (edit it in the web editor)\n", dagID, starterDir)
 		ws, err = ResolveWorkspace(dir)
 		if err != nil {
 			return nil, err
@@ -298,11 +298,11 @@ func warnIfExposed(out io.Writer, host, adminHash string) {
 		return
 	}
 	if adminHash == "" {
-		devPrintf(out, "  NOTE: --host %s ignored, no admin configured, so Dexaflow Local stays on loopback "+
+		termf(out, "  NOTE: --host %s ignored: no admin configured, so Dexaflow Local stays on loopback "+
 			"(an unauthenticated control plane is never exposed). Run `dexaflow setup` to enable a login first.\n", host)
 		return
 	}
-	devPrintf(out, "  ⚠ SECURITY: binding to %s exposes Dexaflow Local on your network. Dexaflow Local uses a short "+
+	termf(out, "  ⚠ SECURITY: binding to %s exposes Dexaflow Local on your network. Dexaflow Local uses a short "+
 		"admin password — only do this on a trusted internal network or VPN, never the public internet.\n", host)
 }
 
@@ -327,27 +327,27 @@ func announceReady(out io.Writer, host string, port int, adminEmail, dir string,
 	if abs, err := filepath.Abs(dir); err == nil {
 		project = abs
 	}
-	devPrintf(out, "\n  ✓ Dexaflow Local is ready\n")
-	devPrintf(out, "      open:    %s\n", displayURL(host, port))
+	termf(out, "\n  ✓ Dexaflow Local is ready\n")
+	termf(out, "      open:    %s\n", displayURL(host, port))
 	// Without an admin the server answers loopback names only (no-auth mode),
 	// so the friendly name would be refused.
 	if adminEmail != "" && friendlyResolves() {
-		devPrintf(out, "      or:      %s\n", fmt.Sprintf("http://%s:%d", friendlyHost, port))
+		termf(out, "      or:      %s\n", fmt.Sprintf("http://%s:%d", friendlyHost, port))
 	}
-	devPrintf(out, "      login:   %s\n", login)
-	devPrintf(out, "      project: %s\n", project)
+	termf(out, "      login:   %s\n", login)
+	termf(out, "      project: %s\n", project)
 	if inherited > 0 {
 		noun := "DAGs"
 		if inherited == 1 {
 			noun = "DAG"
 		}
-		devPrintf(out, "      state:   %d %s registered by earlier sessions (they still run; --fresh starts empty)\n", inherited, noun)
+		termf(out, "      state:   %d %s registered by earlier sessions (they still run; --fresh starts empty)\n", inherited, noun)
 	}
 	if !friendlyResolves() {
-		devPrintf(out, "      tip: for %s, add '127.0.0.1 %s' to /etc/hosts (sudo).\n",
+		termf(out, "      tip: for %s, add '127.0.0.1 %s' to /etc/hosts (sudo).\n",
 			friendlyHost, friendlyHost)
 	}
-	devPrintf(out, "\n")
+	termf(out, "\n")
 }
 
 // friendlyHost is the convenience hostname Dexaflow suggests for the local UI.
@@ -408,17 +408,6 @@ func newLiteCommand() *cobra.Command {
 	return cmd
 }
 
-// devPrintf writes progress output for the dev loop, discarding the unhelpful
-// write error (output is a terminal in dev).
-func devPrintf(w io.Writer, format string, a ...any) {
-	_, _ = fmt.Fprintf(w, format, a...) //nolint:errcheck // best-effort terminal progress output
-}
-
-// devPrintln writes a progress line for the dev loop, discarding the write error.
-func devPrintln(w io.Writer, a ...any) {
-	_, _ = fmt.Fprintln(w, a...) //nolint:errcheck // best-effort terminal progress output
-}
-
 // liteBanner renders a high-visibility Lite-environment banner so a developer
 // never mistakes the local loop for production. url is the served UI address.
 func liteBanner(uiURL string) string {
@@ -449,7 +438,7 @@ func runDev(cmd *cobra.Command, dir string, o devOptions) error {
 		o.port = devDefaultPort
 	}
 	uiURL := devURL(o.port)
-	devPrintln(out, liteBanner(uiURL))
+	termln(out, liteBanner(uiURL))
 
 	// The admin login is provisioned by `dexaflow setup` (hash-only in config).
 	// With it, Lite enforces real auth; without it, fall back to no-auth + warn.
@@ -524,7 +513,7 @@ func runDev(cmd *cobra.Command, dir string, o devOptions) error {
 	// needed. Re-minted per operation (signing is cheap) so a Lite left running
 	// for hours never hits the token's expiry — hot-reload registration keeps
 	// working instead of silently 401-ing after an hour (#407).
-	logf := func(format string, args ...any) { devPrintf(cmd.OutOrStdout(), format+"\n", args...) }
+	logf := func(format string, args ...any) { termf(cmd.OutOrStdout(), format+"\n", args...) }
 	mintToken := func() string {
 		tok, err := auth.MintUserToken(resolveLiteJWTSecret(o.jwtSecret), time.Hour, auth.User{
 			ID: auth.DevTokenSubject, TenantID: "default", Email: devTokenEmail(login), Roles: []string{"admin"},
@@ -702,7 +691,7 @@ func liteDevDir() string {
 // startDevServer launches the control plane with the given environment and
 // returns once it has started.
 func startDevServer(ctx context.Context, cmd *cobra.Command, serverBin string, env []string) (*exec.Cmd, error) {
-	devPrintln(cmd.OutOrStdout(), "▸ starting control plane …")
+	termln(cmd.OutOrStdout(), "▸ starting control plane …")
 	srv := exec.CommandContext(ctx, serverBin) //nolint:gosec // serverBin is operator-resolved on the dev CLI
 	srv.Env = liteServerEnviron(os.Environ(), env)
 	srv.Stdout, srv.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()

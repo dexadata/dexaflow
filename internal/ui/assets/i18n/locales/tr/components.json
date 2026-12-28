@@ -14,7 +14,7 @@
     "permissionDenied": "Ön çalıştırma başarısız oldu: İzin reddedildi. Lütfen gerekli izinlere sahip olduğunuzdan emin olun.",
     "reprocessBehavior": "Yeniden İşleme Davranışı",
     "run": "Geriye Dönük Çalıştır",
-    "scheduleNotBackfillable": "Bu Dag'ın zamanlaması geriye dönük çalıştırmaları desteklemiyor",
+    "scheduleNotBackfillable": "Dexaflow henüz geriye dönük doldurma çalıştırmıyor: her geçmiş tarih için bir çalıştırma tetikleyin veya Dag'de catchup=True ayarlayın",
     "schedulerPriorityHint": "Geriye dönük Dag çalıştırmaları, tüm zamanlayıcı döngüsünde geriye dönük olmayan Dag çalıştırmalarından sonra sıralanır. Başka geriye dönük olmayan çalıştırmalar varsa, geriye dönük çalıştırmalar daha uzun süre kuyrukta kalabilir.",
     "selectDescription": "Bu Dag'ı bir tarih aralığı için çalıştır",
     "selectLabel": "Geriye Dönük Çalıştırma",

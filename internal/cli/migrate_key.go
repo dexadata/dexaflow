@@ -101,7 +101,7 @@ func (r *migrateKeyRun) configPath() string { return filepath.Join(r.stateDir, "
 func (r *migrateKeyRun) preImagePath() string {
 	return filepath.Join(r.stateDir, preMigrateKeyName)
 }
-func (r *migrateKeyRun) say(format string, a ...any) { devPrintf(r.out, format+"\n", a...) }
+func (r *migrateKeyRun) say(format string, a ...any) { termf(r.out, format+"\n", a...) }
 
 // run executes the command. A nil error means the install ends fully migrated,
 // including "already migrated, nothing to do"; any error means it did not, and

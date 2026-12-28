@@ -10,3 +10,25 @@ type XComEntryMeta struct {
 	Timestamp time.Time
 	MapIndex  int
 }
+
+// XComListFilter selects the XCom entries of a tenant across DAGs, runs and
+// tasks (the XComs page, where "~" stands for every dag, run or task): an
+// empty DagID, RunID or TaskID means every one, Key is an exact key, and the
+// patterns are Airflow's case-insensitive substring searches.
+type XComListFilter struct {
+	DagID, RunID, TaskID string
+	Key                  string
+	KeyPattern           string
+	DagIDPattern         string
+	RunIDPattern         string
+	TaskIDPattern        string
+	Limit, Offset        int
+}
+
+// XComListEntry is one XCom entry of the cross-DAG list: its metadata and
+// where it was pushed, never its value.
+type XComListEntry struct {
+	XComEntryMeta
+	DagID, RunID, TaskID string
+	LogicalDate          *time.Time
+}

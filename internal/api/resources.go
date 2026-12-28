@@ -1011,11 +1011,9 @@ func patchTaskInstanceHandler(repo TaskInstanceRepository, runs DagRunRepository
 			AbortProblem(c, http.StatusNotFound, "not found", "task instance not found")
 			return
 		}
-		switch {
-		case dryRun && patch.setState:
-			s := patch.state
-			dto.State = &s // preview the state the confirm would apply
-		case !dryRun && patch.setState:
+		// A dry run lists the affected instance in its current state, as
+		// Airflow 3.3 does (the Mark-as dialog names the target itself).
+		if !dryRun && patch.setState {
 			recordTaskAudit(c, audit, "taskinstance.mark."+patch.state, runID, taskID, dto.TryNumber)
 		}
 		slog.Info("PATCH /taskInstances mark-state",
@@ -1232,6 +1230,10 @@ func serveXComAction(c *gin.Context, xcoms XComReader, action string) bool {
 		return false
 	}
 	if action == "xcomEntries" {
+		if lister, ok := xcoms.(TenantXComLister); ok && anyXComWildcard(c) {
+			serveTenantXComEntries(c, lister)
+			return true
+		}
 		serveXComEntries(c, xcoms)
 		return true
 	}

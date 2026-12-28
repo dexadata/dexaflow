@@ -27,7 +27,8 @@
     "validation": {
       "datesRequired": "Devi fornire sia la Data di Inizio che la Data di Fine.",
       "startBeforeEnd": "La Data di Inizio deve essere precedente o uguale alla Data di Fine."
-    }
+    },
+    "scheduleNotBackfillable": "Dexaflow non esegue ancora i backfill: avvia un'esecuzione per ogni data passata o imposta catchup=True sul Dag"
   },
   "banner": {
     "backfillInProgress": "Backfill in corso",
