@@ -1,0 +1,8 @@
+kind: Fixed
+body: |-
+  **A late buffered dispatch failure no longer fails a task an operator cleared meanwhile.** The worker reports a failed pod create after the tick moved on; a clear in that window started a new attempt, and the report failed it as `dispatch_failed`. The report now carries the attempt epoch its dispatch claimed, and storage applies it only to that attempt.
+
+  **With `database.agentMaxConns` set, the agent handlers' XCom pushes and reads run on the agent pool.** Before, they shared the main pool with the API and the UI, so API traffic could block a task's XCom. Size the agent pool for them: `8` serves a few hundred running tasks that push XCom.
+
+  **The chart's cluster profile sets a 30 second `statement_timeout` on the main pool where the scheduler has a pool of its own** (lease fencing, on in the profile, or `database.schedulerMaxConns`). Set `database.statementTimeoutMs` to change it, `0` for none; the `legacy` profile renders none. Boot warns when a timeout is set while the scheduler shares the main pool.
+time: 2026-12-29T13:20:00.000000+00:00

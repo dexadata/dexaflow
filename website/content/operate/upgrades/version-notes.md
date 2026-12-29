@@ -1168,6 +1168,7 @@ render nothing, as in earlier charts.
 | `executor.kubeClient.maintenanceQps` / `maintenanceBurst` | `20` / `40` (a client of its own) | not rendered (shares the dispatch client) |
 | `goMemLimit.enabled` | on, at `goMemLimit.percent` of `resources.limits.memory`, when a limit is set | off |
 | `config.maxPageLimit` / `config.maxRequestBodyBytes` (0.6.5) | `1000` / `33554432` (32 MiB) | not rendered (no cap) |
+| `database.statementTimeoutMs` (0.6.5) | `30000` where the scheduler has a pool of its own (lease fencing or `database.schedulerMaxConns`) | not rendered (no timeout) |
 
 A fresh install gets `cluster`. An upgrade keeps the profile of the live
 release, read from the `dexaflow.dexadata.ai/profile` annotation on its
@@ -2323,6 +2324,46 @@ The chart also has `retention.dagRunsDays`, `retention.auditLogDays` and
 `retention.dryRun` for the retention janitor, which needed `extraEnv` before.
 They render nothing unless set, so nothing is deleted on upgrade. See
 [Data retention](/operate/data-retention/).
+
+## Upgrading to 0.6.5: API queries are bounded at 30 seconds
+
+A fresh install, and an upgrade of a release on the `cluster` profile, now set
+`statement_timeout` to 30 seconds on the main database pool, the one that
+serves the API and the UI (`database.statementTimeoutMs`,
+`database.statement_timeout_ms`). Before, one slow query, such as a list
+filter over a large table, could run as long as Postgres let it and hold a
+connection the whole time. The chart sets it only where the scheduler has a
+pool of its own, so the timeout never reaches a scheduler tick: lease
+fencing, which the profile turns on, opens one, and so does
+`database.schedulerMaxConns`. With `config.scheduler.leaseFencing: false` and
+no `schedulerMaxConns` nothing is rendered, as before. Deleting a DAG,
+clearing its history and the XCom janitor lift the timeout for their own
+transaction, as they did when it was set by hand.
+
+Without `database.agentMaxConns` the agent handlers share the main pool too,
+so a heartbeat or an XCom push that waits on Postgres for more than 30
+seconds now fails instead of waiting. Set `database.agentMaxConns`
+to keep them off it, or set `database.statementTimeoutMs` to the bound you
+want; `0` keeps no timeout. A release on the `legacy` profile renders none.
+A server that has a timeout while its scheduler shares the main pool now
+logs a warning at boot.
+
+## Upgrading to 0.6.5: task XCom moves to the agent pool
+
+Nothing changes unless `database.agentMaxConns` is set. Then the agent
+handlers' XCom pushes and reads run on that pool, next to heartbeats and
+state reports, instead of on the main pool, so API traffic that holds every
+main pool connection cannot block a task's XCom. The UI and the API still
+read XCom on the main pool. Size the agent pool for the pushes at the same
+time: `8` serves a few hundred running tasks that push XCom on the Postgres
+datastore. See [Sizing the database](/operate/datastore/#sizing-the-database-for-the-postgres-profile).
+
+## Upgrading to 0.6.5: a late dispatch failure spares a cleared task
+
+Nothing to do. With buffered dispatch, a worker reports a failed pod create
+after the tick moved on. A clear in that window starts a new attempt, and the
+late report used to fail it as `dispatch_failed`, spending its retries. The
+report now names the attempt it belongs to, so it leaves the new one alone.
 
 ## Upgrading to 0.6.5: boot names the legacy defaults
 
