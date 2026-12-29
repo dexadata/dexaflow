@@ -25,6 +25,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [func CheckTaskPoolSlots\(spec DAGSpec, maxSlots int\) error](<#CheckTaskPoolSlots>)
 - [func ClientMessageOr\(err error, fallback string\) string](<#ClientMessageOr>)
 - [func DAGSchemaJSON\(\) \[\]byte](<#DAGSchemaJSON>)
+- [func ImagePrefixMatches\(prefix, image string\) bool](<#ImagePrefixMatches>)
 - [func IsCronlessSchedule\(expr string\) bool](<#IsCronlessSchedule>)
 - [func IsDigestPinned\(image string\) bool](<#IsDigestPinned>)
 - [func IsOnceSchedule\(expr string\) bool](<#IsOnceSchedule>)
@@ -740,6 +741,15 @@ func DAGSchemaJSON() []byte
 ```
 
 DAGSchemaJSON returns a copy of the embedded dag.json JSON Schema that DAGSpec.Validate applies \(pkg/dagspec serves it, \#1877\).
+
+<a name="ImagePrefixMatches"></a>
+## func [ImagePrefixMatches](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L563>)
+
+```go
+func ImagePrefixMatches(prefix, image string) bool
+```
+
+ImagePrefixMatches reports whether image falls under the prefix of an allowlist entry ending in "\*" \(the prefix is the entry without it\). The "\*" stands for the rest of the path component it ends, plus a tag or digest, and for everything under that path when the prefix ends where the component does: "ghcr.io/acme\*" admits "ghcr.io/acme/app" and "ghcr.io/acme\-tools:1", not "ghcr.io/acme\-evil/x". A prefix that ends in "/", ":" or "@", or the lone "\*", admits everything after it, as before \(\#2827\).
 
 <a name="IsCronlessSchedule"></a>
 ## func [IsCronlessSchedule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/schedule.go#L19>)
