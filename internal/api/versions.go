@@ -194,6 +194,9 @@ type specAdmission struct {
 	policy         *domain.ExecutionPolicy
 	// secretScoping is auth.secret_scoping, which the secret-use gate reads.
 	secretScoping string
+	// engineTasks is experimental.engine: off, a version with an engine task
+	// is refused (domain.CheckEngineTasks).
+	engineTasks bool
 	// maxBody caps the body of a register and its dry run (#2818):
 	// server.max_upload_body_bytes, or DefaultRegisterBodyBytes when that is
 	// 0. Zero (a test's specAdmission) reads the body uncapped.
@@ -220,6 +223,9 @@ func (a specAdmission) secretUseGate(c *gin.Context) domain.SecretUseGate {
 // gets the same refusals and warnings, and records nothing.
 func (a specAdmission) checkWarn(spec *domain.DAGSpec, tenant, stage string, rec recording) ([]string, error) {
 	if err := spec.Validate(); err != nil {
+		return nil, err
+	}
+	if err := domain.CheckEngineTasks(a.engineTasks, spec); err != nil {
 		return nil, err
 	}
 	warnings, err := a.unit.check(spec, stage, rec)

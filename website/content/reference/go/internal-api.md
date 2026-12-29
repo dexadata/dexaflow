@@ -863,7 +863,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L413>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L417>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -872,7 +872,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L293-L356>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L293-L360>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -894,6 +894,10 @@ type ExecutionDeps struct {
     // mode is on: registering a new version that names one with a source
     // answers 400, so new deploys move to SourceModeImage.
     SourceModePrevious []string
+    // EngineTasks is experimental.engine (ADR 0126 item 10). Off, registering
+    // a version with a stream task, or making one current, answers 400 naming
+    // the setting.
+    EngineTasks bool
     // SourcePackages is execution.source_mode.packages while source mode is
     // on (ADR 0125): registering a version that carries a source package
     // answers 400 while it is off, and when the package fails its checks.
@@ -1505,7 +1509,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L360-L402>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L364-L406>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 

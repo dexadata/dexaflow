@@ -181,3 +181,50 @@ func TestTaskSpecCarriesTheBranchFieldsIntegration(t *testing.T) {
 		t.Fatalf("plain task spec = %+v, %v", spec, err)
 	}
 }
+
+// TaskSpec carries a stream task's spec as JSON (ADR 0126 item 3), its
+// stream's definition joined with its role, and nothing for any other task.
+func TestTaskSpecCarriesTheStreamIntegration(t *testing.T) {
+	repo, sched, exec, ctx := openExec(t)
+	dagID := fmt.Sprintf("stream_spec_%d", time.Now().UnixNano())
+	data := func(id string) domain.TaskSpec {
+		return domain.TaskSpec{TaskID: id, Type: domain.TaskTypeStream,
+			Stream: &domain.TaskStream{Name: "orders", Role: domain.StreamRoleData}}
+	}
+	// The register checks declared connections exist; this test reads the
+	// spec back and leaves the declaration to the domain tests.
+	dag := domain.DAGSpec{SchemaVersion: "1.0", DagID: dagID, DagVersion: "v1", Image: "img:v1",
+		Streams: map[string]domain.StreamSpec{"orders": {
+			Source: domain.StreamSource{ConnID: "pg", Table: "orders"},
+			Sink:   domain.StreamSink{ConnID: "lake", Path: "raw/orders"}}},
+		Tasks: []domain.TaskSpec{
+			data("orders.data"),
+			{TaskID: "after", Type: domain.TaskTypePython, Entrypoint: "dag:after", DependsOn: []string{"orders.data"}},
+		}}
+	hash, err := dag.CanonicalHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created, rerr := repo.RegisterDagVersion(ctx, "default", dag, hash); rerr != nil || !created {
+		t.Fatalf("register %s: created=%v err=%v", dagID, created, rerr)
+	}
+	if _, err := repo.CreateDagRun(ctx, "default", dagID, domain.DagRun{
+		RunID: "r1", State: domain.DagRunStateRunning, RunType: "manual", LogicalDate: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runUUID := resolveRunUUID(t, sched, ctx, dagID)
+	id := auth.AgentIdentity{TenantID: defaultTenantID(), DagID: dagID, RunID: runUUID, TaskID: "orders.data", TryNumber: 1}
+	spec, err := exec.TaskSpec(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"name":"orders","role":"data","source":{"conn_id":"pg","table":"orders"},"sink":{"conn_id":"lake","path":"raw/orders"}}`
+	if spec.Operator != "stream" || spec.StreamJSON != want {
+		t.Fatalf("spec operator %q stream %s, want stream %s", spec.Operator, spec.StreamJSON, want)
+	}
+	id.TaskID = "after"
+	if spec, err = exec.TaskSpec(ctx, id); err != nil || spec.StreamJSON != "" {
+		t.Fatalf("plain task spec stream = %q, %v", spec.StreamJSON, err)
+	}
+}

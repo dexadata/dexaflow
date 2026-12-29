@@ -137,6 +137,39 @@ func TestSubprocessExecuteInjectsDbtScratch(t *testing.T) {
 	}
 }
 
+// TestSubprocessExecuteRemovesTheEngineScratchWhenTheAgentIsKilled: a
+// stream task's contract files, its connection credentials among them, live
+// under DEXAFLOW_ENGINE_SCRATCH_DIR, a private dir this server removes once
+// the agent process exits, a SIGKILL included, so none stays on the host.
+func TestSubprocessExecuteRemovesTheEngineScratchWhenTheAgentIsKilled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("bash agent stub is POSIX-only")
+	}
+	dir := t.TempDir()
+	e := NewSubprocessExecutor(writeScript(t, `echo "$DEXAFLOW_ENGINE_SCRATCH_DIR" > engine.txt.tmp
+mkdir "$DEXAFLOW_ENGINE_SCRATCH_DIR/dexaflow-stream-1" && echo secret > "$DEXAFLOW_ENGINE_SCRATCH_DIR/dexaflow-stream-1/connections.json"
+mv engine.txt.tmp engine.txt
+kill -9 $$`), discardLogger())
+	e.SetWorkDir(dir)
+	if _, err := e.Execute(context.Background(), Request{TaskID: "t"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	scratch := strings.TrimSpace(string(waitForFile(t, filepath.Join(dir, "engine.txt"))))
+	if scratch == "" || !strings.Contains(filepath.Base(scratch), "dexaflow-engine-") {
+		t.Fatalf("DEXAFLOW_ENGINE_SCRATCH_DIR = %q, want a private dexaflow-engine scratch dir", scratch)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(scratch); os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s still exists after the agent was killed, want it removed", scratch)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestSubprocessExecuteSurvivesContextCancel(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("bash agent stub is POSIX-only")

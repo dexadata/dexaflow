@@ -1470,6 +1470,7 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 			sourcePackages:     deps.Execution.SourcePackages,
 			policy:             deps.Execution.ExecutionPolicy,
 			secretScoping:      deps.Execution.SecretScoping,
+			engineTasks:        deps.Execution.EngineTasks,
 			maxBody:            registerBodyLimit(deps.Server.MaxUploadBodyBytes),
 		}
 		execution := executionReporter{policy: deps.Execution.WarmPolicy, pools: deps.Execution.WarmPools, absent: deps.Execution.WarmWorkersAbsent}
