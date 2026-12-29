@@ -485,8 +485,18 @@ dependencies = [
 name = "dexaflow-engine"
 version = "0.0.0"
 dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "dexaflow-engine-commit",
+ "dexaflow-engine-core",
+ "dexaflow-sink-parquet",
+ "dexaflow-source-postgres",
+ "futures",
+ "object_store",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-postgres",
 ]
 
 [[package]]
