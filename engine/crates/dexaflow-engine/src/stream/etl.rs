@@ -35,6 +35,7 @@ use serde_json::json;
 use crate::telemetry;
 
 use super::report::{Counts, Log};
+use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
 use super::{Connection, Invocation, Mode, Role, SchemaChange, StreamSpec};
 
@@ -154,13 +155,6 @@ fn tenant(id: &str) -> String {
 }
 
 fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
-    if spec.transform.is_some() {
-        return Err(RunError::Unsupported(
-            "transform.sql has no executor in this build; filter and compute columns in a \
-             source view for now"
-                .into(),
-        ));
-    }
     if spec.cursor_column.is_some() {
         return Err(RunError::Unsupported(
             "cursor_column (an incremental stream) is not dispatched by this build yet".into(),
@@ -268,6 +262,11 @@ async fn plan(
     )
     .await
     .map_err(|e| RunError::Failed(Error::store(e)))?;
+    // A transform that cannot run fails the plan, before any data task
+    // reads a row.
+    if let Some(t) = &spec.transform {
+        Transform::plan(&t.sql, planned.schema.arrow_schema()).map_err(RunError::Contract)?;
+    }
     let estimate = planned.estimate();
     cx.span().set_attribute(KeyValue::new(
         "dexaflow.splits",
@@ -324,6 +323,12 @@ async fn data(
     let up = upstream(inv)?;
     let planned: PgPlan = serde_json::from_value(up.plan.source.clone())
         .map_err(|e| RunError::Contract(format!("the plan value does not decode: {e}")))?;
+    let transform = match &inv.stream.transform {
+        Some(t) => Some(
+            Transform::plan(&t.sql, planned.schema.arrow_schema()).map_err(RunError::Contract)?,
+        ),
+        None => None,
+    };
     let task = DataTask {
         stream,
         generation: up.plan.generation.clone(),
@@ -332,7 +337,9 @@ async fn data(
             inv.task.try_number,
             inv.task.attempt_epoch,
         )?,
-        schema: planned.schema.arrow_schema(),
+        schema: transform
+            .as_ref()
+            .map_or_else(|| planned.schema.arrow_schema(), Transform::schema),
     };
     let conn = inv.source_connection();
     let session = traced(
@@ -347,6 +354,7 @@ async fn data(
     let width = planned.connections().max(1);
     let rows = std::sync::atomic::AtomicU64::new(0);
     let bytes = std::sync::atomic::AtomicU64::new(0);
+    let kept = std::sync::atomic::AtomicU64::new(0);
     let stage = telemetry::start(cx, "sink.stage", SpanKind::Internal, Vec::new());
     let marker = {
         let session = &session;
@@ -359,6 +367,15 @@ async fn data(
                 use std::sync::atomic::Ordering::Relaxed;
                 rows.fetch_add(b.num_rows() as u64, Relaxed);
                 bytes.fetch_add(b.get_array_memory_size() as u64, Relaxed);
+            })
+            .and_then(|b| {
+                futures::future::ready(match &transform {
+                    Some(t) => t.apply(&b).map_err(Error::Invalid),
+                    None => Ok(b),
+                })
+            })
+            .inspect_ok(|b: &RecordBatch| {
+                kept.fetch_add(b.num_rows() as u64, std::sync::atomic::Ordering::Relaxed);
             });
         let r = run_data_task(sink, &task, batches, stop, &NoObserver).await;
         telemetry::end(stage, &r, Vec::new());
@@ -369,28 +386,17 @@ async fn data(
     let cost = session.close().await;
     let marker = marker?;
     let done = sink.read_marker(&marker).await?;
-    let rows = rows.into_inner();
+    let read = rows.into_inner();
+    let rows = kept.into_inner();
     let files = done.files.len() as u64;
     let written: u64 = done.files.iter().map(|f| f.bytes).sum();
-    let mut fields = vec![
-        ("rows", json!(rows)),
-        ("files", json!(files)),
-        ("bytes_written", json!(written)),
-        ("splits", json!(planned.splits().len())),
-        ("marker", json!(marker)),
-    ];
-    match &cost {
-        Ok(c) => {
-            fields.push((
-                "source_cpu_seconds",
-                json!(c.user_seconds + c.system_seconds),
-            ));
-            fields.push(("source_statements", json!(c.statements)));
-        }
-        Err(e) => fields.push(("source_cost_error", json!(e.to_string()))),
-    }
+    let fields = staged_fields(
+        [rows, read, files, written, planned.splits().len() as u64],
+        &marker,
+        &cost,
+    );
     cx.span()
-        .set_attribute(KeyValue::new("dexaflow.rows_read", count(rows)));
+        .set_attribute(KeyValue::new("dexaflow.rows_read", count(read)));
     cx.span()
         .set_attribute(KeyValue::new("dexaflow.files", count(files)));
     let _ = log.info("stream data staged", &fields);
@@ -404,7 +410,7 @@ async fn data(
             bytes: written,
         }),
         counts: Counts {
-            rows_read: rows,
+            rows_read: read,
             rows_written: rows,
             bytes_read: bytes.into_inner(),
             bytes_written: written,
@@ -473,6 +479,34 @@ async fn commit(
         }),
         counts: Counts::default(),
     })
+}
+
+/// The fields of the "stream data staged" line: rows written and read,
+/// files, bytes written and splits, the marker, and what the source spent.
+fn staged_fields<E: std::fmt::Display>(
+    [rows, read, files, written, splits]: [u64; 5],
+    marker: &str,
+    cost: &Result<dexaflow_source_postgres::SourceCost, E>,
+) -> Vec<(&'static str, serde_json::Value)> {
+    let mut fields = vec![
+        ("rows", json!(rows)),
+        ("rows_read", json!(read)),
+        ("files", json!(files)),
+        ("bytes_written", json!(written)),
+        ("splits", json!(splits)),
+        ("marker", json!(marker)),
+    ];
+    match cost {
+        Ok(c) => {
+            fields.push((
+                "source_cpu_seconds",
+                json!(c.user_seconds + c.system_seconds),
+            ));
+            fields.push(("source_statements", json!(c.statements)));
+        }
+        Err(e) => fields.push(("source_cost_error", json!(e.to_string()))),
+    }
+    fields
 }
 
 /// Starts reading split `i` in a client span, a child of `stage`, open from

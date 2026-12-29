@@ -63,6 +63,8 @@ struct Fixture {
     /// A bucket sink instead of the local directory: its connection, and
     /// the store and root the test reads the table through.
     remote: Option<(Value, Arc<dyn ObjectStore>, StorePath, String)>,
+    /// The stream's transform SQL.
+    transform: Option<String>,
 }
 
 impl Fixture {
@@ -90,6 +92,7 @@ impl Fixture {
             schema,
             conn: conn.to_owned(),
             remote: None,
+            transform: None,
         }
     }
 
@@ -117,11 +120,15 @@ impl Fixture {
     }
 
     fn stream(&self, role: &str, mode: &str) -> Value {
-        json!({
+        let mut s = json!({
             "name": "orders", "role": role, "mode": mode,
             "source": {"conn_id": "pg", "table": format!("{}.orders", self.schema)},
             "sink": {"conn_id": "lake", "path": "raw/orders"}
-        })
+        });
+        if let Some(sql) = &self.transform {
+            s["transform"] = json!({"sql": sql});
+        }
+        s
     }
 
     fn sink(&self) -> ParquetSink {
@@ -536,4 +543,50 @@ fn a_stream_publishes_once_to_a_gcs_bucket() {
         format!("gs://{bucket}/{prefix}"),
     ));
     kill_retry_rerun_on(&fx);
+}
+
+#[test]
+fn a_transform_filters_and_computes_the_rows_the_commit_publishes() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.transform = Some(
+        "SELECT id, amount * 2 AS doubled, upper(note) AS note FROM source WHERE id % 2 = 0".into(),
+    );
+    let plan = attempt(&fx, "run1", "plan", "replace").ok();
+    let mut data = attempt(&fx, "run1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    let staged = data.ok();
+    assert_eq!(staged["rows"], ROWS / 2, "{staged}");
+    let metrics = data.metrics();
+    assert_eq!(metrics["rows_read"], ROWS);
+    assert_eq!(metrics["rows_written"], ROWS / 2);
+    let mut commit = attempt(&fx, "run1", "commit", "replace");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+    let done = commit.ok();
+    assert_eq!(done["rows"], ROWS / 2, "{done}");
+    assert_eq!(fx.visible_rows(), (ROWS / 2) as u64);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let files = rt.block_on(fx.sink().visible_files()).unwrap();
+    let file = std::fs::File::open(fx.lake().join("raw/orders").join(&files[0].path)).unwrap();
+    let reader = parquet::file::reader::SerializedFileReader::new(file).unwrap();
+    let names: Vec<String> = parquet::file::reader::FileReader::metadata(&reader)
+        .file_metadata()
+        .schema_descr()
+        .columns()
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect();
+    assert_eq!(names, ["id", "doubled", "note"]);
+}
+
+#[test]
+fn a_transform_over_many_rows_fails_the_plan_as_a_contract_error() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.transform = Some("SELECT note, count(*) AS n FROM source GROUP BY note".into());
+    let (mut cmd, _, _) = attempt(&fx, "run1", "plan", "replace").command();
+    let out = cmd.output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
+    assert!(stderr.contains("row by row"), "{stderr}");
 }

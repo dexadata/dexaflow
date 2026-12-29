@@ -36,3 +36,27 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+# The SQL planner of a stream's transform runs once per task, so its crates
+# are built for size; the kernels that run per batch (arrow, the physical
+# expressions and the functions) keep opt-level 3. Saves about 7 MB.
+[profile.release.package.datafusion-common]
+opt-level = "s"
+
+[profile.release.package.datafusion-expr]
+opt-level = "s"
+
+[profile.release.package.datafusion-functions-aggregate]
+opt-level = "s"
+
+[profile.release.package.datafusion-functions-nested]
+opt-level = "s"
+
+[profile.release.package.datafusion-optimizer]
+opt-level = "s"
+
+[profile.release.package.datafusion-sql]
+opt-level = "s"
+
+[profile.release.package.sqlparser]
+opt-level = "s"

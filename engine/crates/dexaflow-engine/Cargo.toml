@@ -11,6 +11,13 @@ publish.workspace = true
 [dependencies]
 arrow-array = "60.3.0"
 arrow-schema = "60.3.0"
+arrow-select = "60.3.0"
+datafusion-common = { version = "56.1.0", default-features = false }
+datafusion-expr = { version = "56.1.0", default-features = false, features = ["sql"] }
+datafusion-functions = { version = "56.1.0", default-features = false, features = ["datetime_expressions", "math_expressions", "regex_expressions", "string_expressions", "unicode_expressions"] }
+datafusion-optimizer = { version = "56.1.0", default-features = false }
+datafusion-physical-expr = { version = "56.1.0", default-features = false }
+datafusion-sql = { version = "56.1.0", default-features = false, features = ["unicode_expressions"] }
 dexaflow-engine-commit = { path = "../commit", version = "0.0.0" }
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
@@ -25,6 +32,7 @@ serde_json = "1.0.157"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "signal", "macros", "time"] }
 
 [dev-dependencies]
+parquet = { version = "60.3.0", default-features = false, features = ["lz4", "snap", "zstd"] }
 tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime"] }
 url = "2.5.9"
 

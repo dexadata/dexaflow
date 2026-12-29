@@ -95,7 +95,11 @@ from the connection first (`keyfile_dict` or `key_path` for GCS; the login and
 password, `aws_session_token`, `region_name` and `endpoint_url` for S3), else
 from the pod's workload identity: the metadata server on GKE, the web identity
 token of EKS, the container credentials endpoint or the instance metadata.
-`src/stream/store.rs` has the details. Exit codes: 0 done, 1 failed, 3
+`src/stream/store.rs` has the details. A transform is one `SELECT` over the table `source`, planned with the
+DataFusion SQL planner and compiled into physical expressions that run on
+each batch (`src/stream/transform.rs`); only row by row queries and no
+volatile function are accepted, so the result does not depend on the splits.
+Exit codes: 0 done, 1 failed, 3
 contract error, 4 a connector or feature this build lacks.
 
 Every line on stderr is a JSON object with the attempt's keys (`tenant_id`,

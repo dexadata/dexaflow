@@ -91,6 +91,26 @@ that leads out of it is refused), must not be empty, and is limited to
 256 KiB. The same limit applies to inline `transform.sql` and to
 `source.query`.
 
+The SQL is one `SELECT` over the table `source`, which holds the rows the
+source reads, for example:
+
+```sql
+SELECT id, amount * 100 AS amount_cents, lower(email) AS email
+FROM source
+WHERE status <> 'deleted'
+```
+
+It runs row by row: projections, filters, casts, scalar functions, aliases
+and nested selects of those. A stream reads its table in splits, in any
+order and in batches of any size, so a query that needs several rows at
+once (an aggregate, `DISTINCT`, a window function, `ORDER BY`, `LIMIT`, a
+join, a union or a subquery) is refused when the plan task runs; compute it
+in a view the source reads, or in a task after the stream over the table
+it published. A volatile function such as `random()` is refused too,
+because the retry of a data task must load the same rows. The plan task
+checks the SQL against the source's columns, so a query that cannot run
+fails the run before any row is read.
+
 ## A project with only streams
 
 A project with streams and no `dag.py` is complete: its streams are the DAG,

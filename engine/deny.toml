@@ -15,6 +15,10 @@ ignore = [
     # based engine does; there is no maintained replacement upstream yet.
     # Tracked in #2973 (review when arrow drops it or a fix appears).
     { id = "RUSTSEC-2026-0543", reason = "chrono is a required dependency of arrow-array and object_store; no fixed release exists" },
+    # chrono-tz: arrow-array enables it for time zones when DataFusion (the
+    # transform kernel) asks for it; unmaintained, not vulnerable. Same
+    # tracking as chrono, #2973.
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz comes with arrow-array's time zone support that DataFusion needs; unmaintained, no known vulnerability" },
 ]
 
 [licenses]
