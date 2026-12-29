@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// errorish matches the names Go convention gives error values — err, rerr,
-// verr, perr, cerr, oerr, werr, hbErr, rl.err — a convention golangci's
+// errorish matches the names Go convention gives error values: err, rerr,
+// verr, perr, cerr, oerr, werr, hbErr, rl.err: a convention golangci's
 // error-naming rule already enforces in this repo. It is deliberately narrow:
 // it matches how errors are NAMED, not how they are used.
 var errorish = regexp.MustCompile(`(?i)^[a-z0-9_]*err(or)?$`)
@@ -23,8 +23,8 @@ var statusConstructors = map[string]bool{"Error": true, "Errorf": true, "New": t
 
 // TestNoErrorValueIsInterpolatedIntoAnAgentStatus is the source-level tripwire
 // for the reintroduction of #1068: a `status.Errorf(codes.Internal, "doing X:
-// %v", err)` anywhere in this package puts a driver error's text — SQLSTATE,
-// constraint, table, column, or a connection string — into a message returned
+// %v", err)` anywhere in this package puts a driver error's text: SQLSTATE,
+// constraint, table, column, or a connection string: into a message returned
 // to the tenant's own pod.
 //
 // It complements, and does not replace, TestAgentRPCStatusesCarryNoStorageErrorText:

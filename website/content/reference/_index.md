@@ -1,12 +1,12 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /reference.html
 # --- end AUTO redirect aliases ---
 title: Reference
 linkTitle: Reference
 weight: 60
-description: References for every Dexaflow surface — the HTTP API, CLI, Go packages, Python runtime, configuration, and MCP server.
+description: References for every Dexaflow surface, the HTTP API, CLI, Go packages, Python runtime, configuration, and MCP server.
 cascade: { type: docs }
 menu:
   main:
@@ -23,7 +23,7 @@ from the registered collectors, and a test fails while either page is stale.
   <a class="lf-card" href="/reference/api/">
     <span class="lf-card__icon"><i class="fa-solid fa-code"></i></span>
     <span class="lf-card__title">HTTP API (Scalar)</span>
-    <span class="lf-card__desc">The <code>/api/v2/</code> control-plane API — Airflow 3.2.x-compatible — as an interactive Scalar reference.</span>
+    <span class="lf-card__desc">The <code>/api/v2/</code> control-plane API (Airflow 3.2.x-compatible) as an interactive Scalar reference.</span>
     <span class="lf-card__more">Open the API reference →</span>
   </a>
   <a class="lf-card" href="/reference/cli/">
@@ -35,13 +35,13 @@ from the registered collectors, and a test fails while either page is stale.
   <a class="lf-card" href="/reference/go/">
     <span class="lf-card__icon"><i class="fa-brands fa-golang"></i></span>
     <span class="lf-card__title">Go packages (GoDocs)</span>
-    <span class="lf-card__desc">GoDocs for the control plane, scheduler, executor, agent, and storage — one page per package, each symbol linking to source.</span>
+    <span class="lf-card__desc">GoDocs for the control plane, scheduler, executor, agent, and storage: one page per package, each symbol linking to source.</span>
     <span class="lf-card__more">Go packages →</span>
   </a>
   <a class="lf-card" href="/reference/python-api/">
     <span class="lf-card__icon"><i class="fa-brands fa-python"></i></span>
     <span class="lf-card__title">Python runtime API</span>
-    <span class="lf-card__desc">The <code>leoflow_runtime</code> helpers your DAG code imports (XCom, staging paths) — plus the full generated docstring reference.</span>
+    <span class="lf-card__desc">The <code>leoflow_runtime</code> package that runs your task callable in the container and bridges its result to XCom, plus the full generated docstring reference.</span>
     <span class="lf-card__more">Python runtime →</span>
   </a>
   <a class="lf-card" href="/reference/configuration/">
@@ -59,7 +59,7 @@ from the registered collectors, and a test fails while either page is stale.
   <a class="lf-card" href="/mcp/">
     <span class="lf-card__icon"><i class="fa-solid fa-robot"></i></span>
     <span class="lf-card__title">MCP server</span>
-    <span class="lf-card__desc">The Model Context Protocol server — read-only Tools and Resources that expose Dexaflow to AI agents.</span>
+    <span class="lf-card__desc">The Model Context Protocol server: read-only Tools and Resources that expose Dexaflow to AI agents.</span>
     <span class="lf-card__more">MCP server →</span>
   </a>
 </div>

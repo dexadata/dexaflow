@@ -11,7 +11,7 @@
 # ADR 0012 makes golangci-lint the arbiter of the A+ floor and AGENTS.md makes
 # "make lint is clean" the precondition for a commit. Both sentences are only
 # true while the two run the same binary. Drift here does not break anything
-# loudly — it makes a clean local run stop predicting CI, in whichever direction
+# loudly: it makes a clean local run stop predicting CI, in whichever direction
 # the newer version added or dropped a check, and the contributor who hits it
 # has no reason to suspect the pin.
 #
@@ -20,7 +20,7 @@
 #
 # Prose is deliberately NOT scanned here, unlike check-go-toolchain-pin.sh. The
 # chaos Dockerfile records that one specific version's arm64 build had a flaky
-# installer checksum — a statement about that version, still true after a bump,
+# installer checksum: a statement about that version, still true after a bump,
 # and a gate that demanded it be rewritten would be demanding a lie.
 #
 # Usage: scripts/check-golangci-lint-pin.sh [--self-test]
@@ -50,7 +50,7 @@ def fail(msg):
 def read(rel):
 	path = os.path.join(root, rel)
 	if not os.path.exists(path):
-		fail(f"{rel} does not exist — this gate's scan target moved and it would otherwise report OK")
+		fail(f"{rel} does not exist: this gate's scan target moved and it would otherwise report OK")
 	with open(path) as fh:
 		return fh.read()
 
@@ -79,7 +79,7 @@ if not re.fullmatch(r"v\d+\.\d+\.\d+", truth):
 # ── 1. the chaos image's pin, in the Makefile ────────────────────────────────
 m = re.search(r"^CHAOS_LINT_VERSION\s*\?=\s*(\S+)\s*$", makefile, re.M)
 if not m:
-	fail("Makefile declares no `CHAOS_LINT_VERSION ?= ...` — did the chaos target get renamed?")
+	fail("Makefile declares no `CHAOS_LINT_VERSION ?= ...`: did the chaos target get renamed?")
 if m.group(1) != truth:
 	note("Makefile", "CHAOS_LINT_VERSION", m.group(1))
 
@@ -90,7 +90,7 @@ if not m:
 	fail(
 		f"{rel} declares no `ARG GOLANGCI_LINT_VERSION=...` default.\n"
 		"The Makefile always passes one, so this default only shows up on a bare `docker build`\n"
-		"— which is exactly the path nobody watches."
+		", which is exactly the path nobody watches."
 	)
 if m.group(1) != truth:
 	note(rel, "ARG GOLANGCI_LINT_VERSION default", m.group(1))
@@ -132,7 +132,7 @@ def walk(node, path, rel, found):
 
 wfdir = os.path.join(root, ".github", "workflows")
 if not os.path.isdir(wfdir):
-	fail(".github/workflows/ does not exist — this gate cannot see the CI pin")
+	fail(".github/workflows/ does not exist: this gate cannot see the CI pin")
 found = []
 for name in sorted(os.listdir(wfdir)):
 	if not name.endswith((".yaml", ".yml")):
@@ -164,6 +164,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -182,24 +184,7 @@ self_test() {
 		_ci "$d" v2.12.2 '${{ env.GOLANGCI_LINT_VERSION }}'
 	}
 
-	_case() { # <name> <want-rc> <want-substring> <mutator...>
-		local name="$1" want_rc="$2" want_msg="$3" rc=0 out d
-		shift 3
-		d="$tmp/case"
-		rm -rf "$d"
-		_mkroot "$d"
-		"$@" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	_ci_bumped_alone() { _ci "$1" v2.13.0 '${{ env.GOLANGCI_LINT_VERSION }}'; }
@@ -231,7 +216,7 @@ self_test() {
 	_case "an empty CI scan fails, not passes"      1 "no workflow declares a golangci-lint version" _no_ci_copy
 	_case "prose about an old version is fine"      0 "agrees everywhere" _prose_naming_an_old_version_is_fine
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

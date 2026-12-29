@@ -17,7 +17,7 @@ import (
 )
 
 // TestBootstrapAdminConcurrentIntegration reproduces the split-topology race
-// (ADR 0049): the api and scheduler roles — and every active-active api replica —
+// (ADR 0049): the api and scheduler roles (and every active-active api replica)
 // run bootstrapAdmin on startup, so several processes create the same admin at
 // once. Before the fix the loser of the INSERT crashed the process with a raw
 // unique-constraint 23505 ("duplicate key value violates ..."), taking down the

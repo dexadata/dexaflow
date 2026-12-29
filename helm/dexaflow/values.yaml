@@ -48,7 +48,7 @@ deployment:
 # identity. The security payoff is that a compromised or
 # SSRF'd API cannot reach the apiserver, see ADR 0048/0049.
 split:
-  # -- Render separate `api` and `scheduler` Deployments instead of one `all` Deployment. Cluster-only (Lite is single-host and never splits).
+  # -- Render separate `api` and `scheduler` Deployments instead of one `all` Deployment. Cluster-only (Dexaflow Local is single-host and never splits).
   enabled: false
   api:
     # -- API Deployment replicas (active-active; HPA-friendly). Ignored unless split.enabled.
@@ -244,7 +244,7 @@ service:
 
 # config maps to DEXAFLOW_* env. Non-secret settings live here; secrets below.
 ui:
-  # -- How often the bundled SPA re-polls DAG, run and task-instance state, in seconds. Empty uses the server's production-safe default of 30s. It is POLLING, so this multiplies request and query load by the number of open browser tabs, not by the number of users: 5s is thirty tabs' worth of traffic at 30s, and 1s is what `dexaflow lite` uses precisely because Lite is one person against a local database. Lower it when operators watch runs progress and the metadata database has room; the honest way to choose is to measure one refresh cycle against your own DAG count rather than to copy Lite (#1196). A zero or negative value is not an error and not a fast refresh: the server falls back to 30s, deliberately, so a misconfigured variable cannot drop the interval to 0 and hammer the database.
+  # -- How often the bundled SPA re-polls DAG, run and task-instance state, in seconds. Empty uses the server's production-safe default of 30s. It is POLLING, so this multiplies request and query load by the number of open browser tabs, not by the number of users: 5s is thirty tabs' worth of traffic at 30s, and 1s is what `dexaflow local` uses precisely because Dexaflow Local is one person against a local database. Lower it when operators watch runs progress and the metadata database has room; the honest way to choose is to measure one refresh cycle against your own DAG count rather than to copy Dexaflow Local (#1196). A zero or negative value is not an error and not a fast refresh: the server falls back to 30s, deliberately, so a misconfigured variable cannot drop the interval to 0 and hammer the database.
   autoRefreshIntervalSeconds: ""
   # -- Theme for the bundled UI, in the shape of Airflow's `[api] theme` (#1289): `tokens` (Chakra design tokens, for example `colors.brand` with shades 50 to 950 and `fonts.heading`/`fonts.body`/`fonts.mono`), `globalCss`, `icon` and `icon_dark_mode`. Rendered as compact JSON in `DEXAFLOW_UI_THEME`. Empty (the default) keeps the stock look. The server refuses to boot on an unknown top-level key, or an icon that is not an http(s) URL or a root-relative path.
   theme: {}
@@ -320,6 +320,10 @@ config:
     allowedCIDRs: []
   # -- Mostly for multi-tenant installs. Make the tenant-facing pool API (`/api/v2/pools`) read-only (`server.pools_read_only`). Create, resize and delete answer 403 for every role, tenant `admin` included; list and get keep working. Turn it on when one engine serves many tenants and the platform operator sizes each tenant's pools, so no tenant can raise its own slot budget. It also makes a task naming a pool its tenant has not defined draw on `default_pool` instead of running unlimited. False (the default) renders nothing and keeps pools writable under `write:pool`.
   poolsReadOnly: false
+  # -- (int) Largest `limit` a list endpoint serves (`server.max_page_limit`, Airflow's `[api] maximum_page_limit`); a larger `limit` is served as this many rows, and the response's total and links let a client page through the rest. Unset (null): 1000 under the cluster profile, no cap under legacy. 0 renders nothing and keeps the server default, no cap, where one request can ask for a whole table.
+  maxPageLimit: null
+  # -- (int) Largest JSON request body in bytes (`server.max_request_body_bytes`); a larger one answers 413 before it is read. File uploads have their own limit, `server.max_upload_body_bytes`, through `extraEnv`. Unset (null): 33554432 (32 MiB) under the cluster profile, no limit under legacy. 0 renders nothing and keeps the server default, no limit.
+  maxRequestBodyBytes: null
   # -- Start a DAG paused when it is registered for the first time (`dags_are_paused_at_creation`, Airflow's setting of the same name), so its schedule creates no run until someone unpauses it. A DAG's own `is_paused_upon_creation` wins over it. Applies only on creation: a redeploy never pauses or unpauses an existing DAG. Set `false` to register new DAGs active, as releases before 0.5.4 did. Rendered as `DEXAFLOW_DAGS_ARE_PAUSED_AT_CREATION`.
   dagsArePausedAtCreation: true
   # -- gRPC address task pods dial back to reach the control plane. Defaults to the in-cluster Service DNS on `ports.grpc` when empty. Override for cross-cluster or external task pods.
@@ -383,7 +387,7 @@ logs:
 
 # Database (Postgres). Provide an external URL, or a pre-existing secret.
 database:
-  # -- External Postgres DSN. Required for Cluster (the embedded datastore is Lite-only); the chart `fail`s the install if neither this nor `existingSecret` is set. Example: `postgres://user:pass@host:5432/dexaflow?sslmode=disable`.
+  # -- External Postgres DSN. Required for Cluster (the embedded datastore is Local-only); the chart `fail`s the install if neither this nor `existingSecret` is set. Example: `postgres://user:pass@host:5432/dexaflow?sslmode=disable`.
   url: ""
   # -- Name of a Secret with key `databaseUrl` (takes precedence over `url`), and optionally `databaseReadUrl` (see `readUrl`).
   existingSecret: ""
@@ -403,6 +407,19 @@ database:
   statementTimeoutMs: 0
   # -- Random extra lifetime, in milliseconds, added to each pooled connection so replicas started together do not all reconnect at once. 0 (default) adds none.
   connMaxLifetimeJitterMs: 0
+
+# Retention janitor (`retention.*`): deletes settled runs and old audit
+# entries on the scheduler leader, in small batches. Everything here is off by
+# default, as on the server: nothing is deleted until a window is set. See the
+# data retention page of the operator docs for a starting configuration (90
+# days of runs, 365 of audit, a dry run first).
+retention:
+  # -- (int) Delete settled runs that ended more than this many days ago, with their task instances, attempt history and XCom (`retention.dag_runs_days`). The newest run of each DAG is always kept. Null or 0 (default) renders nothing: runs are kept forever.
+  dagRunsDays: null
+  # -- (int) Delete audit log entries older than this many days (`retention.audit_log_days`). Null or 0 (default) renders nothing: the audit log is kept forever.
+  auditLogDays: null
+  # -- Count what the janitor would delete and delete nothing (`retention.dry_run`), logged and exported as `dexaflow_retention_rows_eligible`. Turn it on for the first rollout of a window. False (default) renders nothing.
+  dryRun: false
 
 # -- Where XCom, the live log tail and the sign-in rate limits live (ADR 0117): `redis` (needs `redis.*`), `postgres` (Postgres alone, no Redis needed), or empty, which means `redis` when any `redis.*` is set and `postgres` otherwise, so a new install runs without Redis and an install that already has Redis keeps it on upgrade (0.6.3). With `postgres` and `redis.*` still set, Redis only serves XCom reads of values pushed before the move: remove `redis.*` once the XCom TTL (7 days) has passed. See the datastore page of the operator docs.
 datastore: ""
@@ -673,6 +690,8 @@ execution:
     previousImages: []
     # -- Let source-mode versions run on warm workers (ADR 0095): the control plane sends the version's `dag.py` with each warm assignment, and the worker runs the attempt from it, as a dedicated source-mode pod runs from its projected `dag.py`. OFF by default: source-mode versions run on dedicated pods. Needs `warmPoolsEnabled` and a runtime `image` whose agent is from 0.5.7 or later; a warm worker on an older agent is never given a source-mode attempt, which then takes a dedicated pod, and is logged and counted in `dexaflow_scheduler_decisions_total{decision_type="warm_worker_no_source_delivery"}`. Rendered as `DEXAFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS` only when on. Ignored while `enabled` is false.
     warmPools: false
+    # -- Let a source-mode version carry a source package (ADR 0125): the DAG source with the local modules and data files beside it, which the agent of the task pod checks and extracts before the task starts, so a project of several files deploys with no build. OFF by default: the server refuses a version with a package. Turn it on only when `image` carries an agent from 0.6.4 or later; an older agent runs the task without the package's files. Advertised to `dexaflow deploy` on `GET /api/v2/deployDefaults`. Package versions always run on dedicated pods. Rendered as `DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES` only when on. Ignored while `enabled` is false.
+    packages: false
   # -- Refill warm pools on events instead of every 30s: read the warm fleet from a pod informer instead of a LIST per tick, react at once when a warm pod is deleted, fails or is claimed, and create replacements in parallel (up to 4). The periodic tick stays as a backstop. Ignored while `warmPoolsEnabled` is false.
   warmPoolEventRefill: false
   # Dispatch admission hooks (ADR 0100): an endpoint of yours sees every task attempt before it gets a credential or a pod, and admits it (optionally changing its node selector, tolerations, priority class, labels and annotations), holds it or refuses it with a reason the task shows. See the docs page "Admission hooks". Nothing below reaches the server while `webhook.url` is empty.
@@ -835,7 +854,7 @@ migrations:
 #     cluster-less `helm template` render cannot `lookup` the existing Secret, so
 #     auto-gen would rotate the CA on every sync. Use cert-manager for GitOps.
 agentTLS:
-  # -- Enable TLS on the agent ↔ control plane gRPC channel (#58). Keep this `true`: the chart marks every deployment as the cluster edition (`DEXAFLOW_UI_EDITION=pro`, the earlier name of `cluster`, which the server still accepts), and that edition refuses to boot without a gRPC cert/key: setting this to `false` yields a crash-looping control plane ("the cluster edition requires TLS on the agent gRPC channel"), not a plaintext deployment. The same edition marker also rejects `DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true`, so secrets cannot accidentally travel a plaintext channel. For a plaintext local loop use the Lite dev server, not this chart.
+  # -- Enable TLS on the agent ↔ control plane gRPC channel (#58). Keep this `true`: the chart marks every deployment as the cluster edition (`DEXAFLOW_UI_EDITION=pro`, the earlier name of `cluster`, which the server still accepts), and that edition refuses to boot without a gRPC cert/key: setting this to `false` yields a crash-looping control plane ("the cluster edition requires TLS on the agent gRPC channel"), not a plaintext deployment. The same edition marker also rejects `DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true`, so secrets cannot accidentally travel a plaintext channel. For a plaintext local loop use the Local dev server, not this chart.
   enabled: true
   # -- Auto-generate a stable self-signed CA + gRPC server cert when neither `serverCertSecret` nor `caConfigMap` is supplied (#690), so `helm install` needs no cert-manager and no pre-created Secret. The material is minted once and reused on every `helm upgrade` (via `lookup`) so the CA never rotates and running agents keep trusting it. Fine for quickstart / simple clusters. Set `false` (and supply nothing) to force the old fail-fast when no cert is provided. **Not for GitOps** (ArgoCD/Flux): a cluster-less render can't `lookup` the live Secret and would rotate the CA every sync, use BYO/cert-manager there. For production, prefer BYO below (rotation, real chain of trust).
   autoGenerate: true

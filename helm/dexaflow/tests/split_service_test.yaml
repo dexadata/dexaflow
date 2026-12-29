@@ -30,7 +30,7 @@ tests:
             port: 8080
             targetPort: http
             protocol: TCP
-      # The api serves no gRPC — that port belongs to the scheduler Service.
+      # The api serves no gRPC: that port belongs to the scheduler Service.
       - notContains:
           path: spec.ports
           content:

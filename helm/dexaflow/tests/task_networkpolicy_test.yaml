@@ -84,7 +84,7 @@ tests:
   # The always-blocked 169.254.0.0/16 in the rule above is the one containment
   # this policy's security story rests on, and this list is the only way to
   # punch through it. It punches through completely if it is allowed to name a
-  # range: egress rules are additive (k8s.io/api networking/v1 — outgoing
+  # range: egress rules are additive (k8s.io/api networking/v1, outgoing
   # traffic is allowed if it matches AT LEAST ONE egress rule), so a second
   # rule allowing 169.254.0.0/16 overrides the except-list in the first one and
   # the block is gone while the rendered manifest still shows it. values.yaml
@@ -143,8 +143,8 @@ tests:
 
   # WIRING, not just the helper: a padded entry renders TRIMMED. Nothing but the
   # validated helper produces that, so deleting the include from
-  # task-networkpolicy.yaml — the exact hole that leaves a guard defined and
-  # uncalled with every gate green — turns this red. `--set-string` and Argo CD's
+  # task-networkpolicy.yaml: the exact hole that leaves a guard defined and
+  # uncalled with every gate green: turns this red. `--set-string` and Argo CD's
   # helm.parameters both deliver the value as a string, padding included.
   - it: renders the trimmed CIDR, proving the template goes through the guard
     set:
@@ -171,7 +171,7 @@ tests:
           path: spec.egress
           count: 3
 
-  - it: refuses the whole metadata /16 — the range the policy exists to block
+  - it: refuses the whole metadata /16, the range the policy exists to block
     set:
       database.url: postgres://h/d
       redis.url: redis://h/0
@@ -295,7 +295,7 @@ tests:
 
   # A GitOps tool that sends the override unindexed delivers a STRING, not a
   # list, and `range` over it used to die with "range can't iterate over
-  # 169.254.169.254/32" — a message that names neither the value nor the fix.
+  # 169.254.169.254/32": a message that names neither the value nor the fix.
   - it: refuses a scalar override with a message that names the list syntax
     set:
       database.url: postgres://h/d
@@ -308,16 +308,16 @@ tests:
           errorMessage: "taskNetworkPolicy.allowMetadataEgress must be a list, one CIDR per entry (got \"169.254.169.254/32\", kind string). A scalar arrives when the override is sent unindexed; use list syntax instead: --set taskNetworkPolicy.allowMetadataEgress[0]=169.254.169.254/32, or --set \"taskNetworkPolicy.allowMetadataEgress={169.254.169.254/32,169.254.170.23/32}\". Every entry must name exactly ONE host, because NetworkPolicy egress rules are additive: k8s.io/api networking/v1 defines outgoing traffic as allowed if it matches at least one egress rule, so an allow rule here overrides the 169.254.0.0/16 entry in the allow-all rule's except-list and anything broader than a single host reopens the cloud-metadata range this policy exists to block. Accepted: an IPv4 address with /32 (GKE Workload Identity 169.254.169.254/32, EKS Pod Identity 169.254.170.23/32) or an IPv6 address with /128; surrounding whitespace is trimmed. To reach a wider range that is NOT the metadata range, use taskNetworkPolicy.extraEgress. See #958."
 
   # Review of #1065. The helper's justification claimed that not checking range
-  # membership left "the same containment either way" — while naming the
+  # membership left "the same containment either way", while naming the
   # counterexample in its own parenthesis. It is not the same: this renders, and
   # hands back the EKS apiserver ClusterIP that blockPrivateNetworks had just put
   # in the except list.
   #
-  # The behaviour is deliberate — a single host is the smallest grant this field
+  # The behaviour is deliberate: a single host is the smallest grant this field
   # can make, and an in-range check would refuse the legitimate IPv6 endpoint,
-  # which lives outside 169.254.0.0/16 entirely — so it is pinned here as a
+  # which lives outside 169.254.0.0/16 entirely, so it is pinned here as a
   # recorded decision rather than left as an accident.
-  - it: "issue #1065 — a single host outside the metadata range renders, including one blockPrivateNetworks removed"
+  - it: "issue #1065, a single host outside the metadata range renders, including one blockPrivateNetworks removed"
     set:
       database.url: postgres://h/d
       redis.url: redis://h/0
@@ -335,9 +335,9 @@ tests:
                   cidr: "10.96.0.1/32"
 
   # An IPv4-mapped IPv6 literal was refused in its dotted spelling and accepted
-  # in its hex one — the same address, two answers, because the IPv6 shape check
+  # in its hex one: the same address, two answers, because the IPv6 shape check
   # has no `.` in its character class. The comment claimed both were refused.
-  - it: "issue #1065 — refuses an IPv4-mapped IPv6 literal in its hex spelling"
+  - it: "issue #1065, refuses an IPv4-mapped IPv6 literal in its hex spelling"
     set:
       database.url: postgres://h/d
       redis.url: redis://h/0
@@ -349,7 +349,7 @@ tests:
       - failedTemplate:
           errorPattern: "IPv4-mapped IPv6 literal"
 
-  - it: "issue #1065 — refuses an IPv4-mapped IPv6 literal in its dotted spelling"
+  - it: "issue #1065, refuses an IPv4-mapped IPv6 literal in its dotted spelling"
     set:
       database.url: postgres://h/d
       redis.url: redis://h/0
@@ -362,10 +362,10 @@ tests:
           errorPattern: "IPv4-mapped IPv6 literal"
 
   # Sprig's atoi discards strconv's error and returns 0, so an unparseable
-  # prefix used to be refused as "selects more than one host" — the right
+  # prefix used to be refused as "selects more than one host": the right
   # outcome for the wrong reason, which is how a message stops being a
   # diagnostic.
-  - it: "issue #1065 — an unparseable prefix length is refused for the right reason"
+  - it: "issue #1065, an unparseable prefix length is refused for the right reason"
     set:
       database.url: postgres://h/d
       redis.url: redis://h/0
@@ -377,7 +377,7 @@ tests:
       - failedTemplate:
           errorPattern: "too long to be one"
 
-  - it: "issue #1065 — a leading-zero prefix says so, rather than 'not a number'"
+  - it: "issue #1065, a leading-zero prefix says so, rather than 'not a number'"
     set:
       database.url: postgres://h/d
       redis.url: redis://h/0

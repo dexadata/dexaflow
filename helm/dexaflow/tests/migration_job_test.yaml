@@ -62,10 +62,10 @@ tests:
           path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
           value: true
 
-  - it: hook ordering — Secret hook (-5) precedes Job hook (0) so secretKeyRef resolves at Job start
+  - it: hook ordering, Secret hook (-5) precedes Job hook (0) so secretKeyRef resolves at Job start
     # This is the regression that PR #167 caught: without the Secret being a
     # hook, the pre-install Job pod fails with `secret "leoflow-secrets" not
-    # found`. Unit-test the negative — the Job's hook weight MUST be > Secret's
+    # found`. Unit-test the negative: the Job's hook weight MUST be > Secret's
     # (helm-template-checks.sh asserts the Secret is at -5; here we assert the
     # Job is at 0, so the ordering Secret → Job holds.).
     set:
@@ -76,7 +76,7 @@ tests:
           path: metadata.annotations["helm.sh/hook-weight"]
           value: "0"   # Secret is at "-5"; Job at "0" → Secret runs first ✓
 
-  - it: "audit H2 — migration Job pod sets seccompProfile RuntimeDefault (restricted PSA)"
+  - it: "audit H2, migration Job pod sets seccompProfile RuntimeDefault (restricted PSA)"
     set:
       database.url: postgres://h/d
     asserts:
@@ -101,7 +101,7 @@ tests:
           path: spec.template.spec.automountServiceAccountToken
           value: true
 
-  # #1052 — the Job reads the SAME databaseUrl secret as the control plane, so a
+  # #1052: the Job reads the SAME databaseUrl secret as the control plane, so a
   # DSN carrying `sslrootcert=/etc/leoflow/db-ca/ca.crt` (the recipe values.yaml
   # documents for managed Postgres) needs the bundle mounted here too. It was
   # mounted only in the Deployment, so following the chart's own instructions
@@ -109,14 +109,14 @@ tests:
   #
   # Invisible to every cluster test in CI: with no sslrootcert lib/pq falls back
   # to the system trust store, and an in-cluster Postgres is plaintext anyway.
-  # Only a managed database with a CA outside the system roots — RDS, Cloud SQL —
+  # Only a managed database with a CA outside the system roots (RDS, Cloud SQL)
   # reaches the failing path, so this assertion is the coverage.
-  - it: "issue #1052 — mounts the managed-Postgres CA bundle into the migration Job"
+  - it: "issue #1052, mounts the managed-Postgres CA bundle into the migration Job"
     set:
       database.url: postgres://h/d
       database.caConfigMap: rds-ca-bundle
     asserts:
-      # Whole-object `contains:`, mirroring deployment_test.yaml — literally the
+      # Whole-object `contains:`, mirroring deployment_test.yaml, literally the
       # same content blocks, because the parity between the two templates IS the
       # fix and this makes it a textual parity between the two tests.
       #
@@ -148,13 +148,13 @@ tests:
             name: db-ca
             mountPath: /etc/leoflow/db-ca
             readOnly: true
-      # The mount has to be on the migrate container specifically — index 0 is
+      # The mount has to be on the migrate container specifically: index 0 is
       # only the migrate container while it is the only one.
       - equal:
           path: spec.template.spec.containers[0].name
           value: migrate
 
-  - it: "issue #1052 — mounts nothing when no CA ConfigMap is configured"
+  - it: "issue #1052, mounts nothing when no CA ConfigMap is configured"
     set:
       database.url: postgres://h/d
     asserts:
@@ -166,13 +166,13 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].volumeMounts[?(@.name == 'db-ca')]
 
-  # #1053 — requests, not just limits. Without requests the pod is BestEffort: a
+  # #1053: requests, not just limits. Without requests the pod is BestEffort: a
   # namespace ResourceQuota on requests.cpu/requests.memory rejects it at
   # admission, and because this is a pre-install hook that fails `helm install`
   # outright. BestEffort is also evicted first under node pressure, and an
   # eviction mid-`up` leaves schema_migrations dirty on a cluster whose control
   # plane has not started yet.
-  - it: "issue #1053 — the migration Job requests CPU and memory (not BestEffort)"
+  - it: "issue #1053, the migration Job requests CPU and memory (not BestEffort)"
     set:
       database.url: postgres://h/d
     asserts:
@@ -183,7 +183,7 @@ tests:
           path: spec.template.spec.containers[0].resources.requests.memory
           value: 128Mi
       # The limits are pinned, not merely asserted to exist. `exists:` cannot
-      # see a limit BELOW its request, which the apiserver rejects outright —
+      # see a limit BELOW its request, which the apiserver rejects outright:
       # the same wedge, reached by a typo. The 2:1 ratio is also load-bearing:
       # a namespace LimitRange with maxLimitRequestRatio rejects anything wider.
       - equal:
@@ -193,7 +193,7 @@ tests:
           path: spec.template.spec.containers[0].resources.limits.memory
           value: 256Mi
 
-  - it: "issue #1053 — the operator can raise the migration Job's resources"
+  - it: "issue #1053, the operator can raise the migration Job's resources"
     set:
       database.url: postgres://h/d
       migrations.resources.requests.cpu: 250m
@@ -206,20 +206,20 @@ tests:
           path: spec.template.spec.containers[0].resources.requests.memory
           value: 512Mi
 
-  # #1055 — the migrate hook pod must not be selectable by the control-plane
-  # Service. `leoflow.roleSelectorLabels` for the default "all" role is EXACTLY
-  # `leoflow.selectorLabels`, and a Service selector matches every pod whose
+  # #1055: the migrate hook pod must not be selectable by the control-plane
+  # Service. `dexaflow.roleSelectorLabels` for the default "all" role is EXACTLY
+  # `dexaflow.selectorLabels`, and a Service selector matches every pod whose
   # labels are a SUPERSET of it. This pod template carried that same set, so on
-  # `helm upgrade` — the one path where the Service already exists while the
-  # pre-upgrade hook runs — the migrate pod joined the Service's EndpointSlice
+  # `helm upgrade`: the one path where the Service already exists while the
+  # pre-upgrade hook runs: the migrate pod joined the Service's EndpointSlice
   # and the PodDisruptionBudget's healthy count. A Job pod has no readinessProbe,
   # so it is Ready the instant its container starts. The disruption-accounting
   # half is a measured loss; the traffic half is only latent today, for a reason
-  # that has nothing to do with this chart's intent — see leoflow.migrateName.
+  # that has nothing to do with this chart's intent (see dexaflow.migrateName).
   #
   # Adding a component label alongside the shared set does NOT fix it: a superset
   # still matches. The pod has to differ on a key the selector CARRIES, so the
-  # Job runs under its own application name — it is its own image
+  # Job runs under its own application name: it is its own image
   # (leoflow-migrate), not a replica of the control plane.
   #
   # The map is pinned WHOLE. Asserting that one label is present would stay green
@@ -227,7 +227,7 @@ tests:
   # regression. The cross-document property in every deployment mode is asserted
   # in tests/migrate_pod_selection_test.yaml and enforced against the real
   # rendered maps by scripts/check-migrate-pod-selection.sh.
-  - it: "issue #1055 — the migrate pod carries its own app name, not the control plane's selector labels"
+  - it: "issue #1055, the migrate pod carries its own app name, not the control plane's selector labels"
     set:
       database.url: postgres://h/d
     asserts:
@@ -239,11 +239,11 @@ tests:
             app.kubernetes.io/component: migrate
 
   # The suffix is applied to the chart NAME, so a nameOverride carries through and
-  # the value still fits the 63-char label limit (leoflow.suffixRole truncates the
+  # the value still fits the 63-char label limit (dexaflow.suffixRole truncates the
   # base to 53 first). Without that truncation a long nameOverride would produce a
-  # label value the apiserver rejects — and this is a pre-install hook, so that is
+  # label value the apiserver rejects, and this is a pre-install hook, so that is
   # a failed `helm install`, not a degraded one.
-  - it: "issue #1055 — the migrate pod's app name follows nameOverride and stays within 63 chars"
+  - it: "issue #1055, the migrate pod's app name follows nameOverride and stays within 63 chars"
     set:
       database.url: postgres://h/d
       nameOverride: aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffggg
@@ -254,8 +254,8 @@ tests:
 
   # #1056: the Job is the FIRST workload the chart runs and was the only one
   # ignoring the pod-placement values every other workload honours. On a cluster
-  # with a tainted or dedicated pool — the operator set `tolerations` precisely
-  # so Dexaflow lands there — the pre-install hook is unschedulable: the pod sits
+  # with a tainted or dedicated pool: the operator set `tolerations` precisely
+  # so Dexaflow lands there: the pre-install hook is unschedulable: the pod sits
   # Pending, Helm waits out the hook timeout, and the install fails with a
   # message that says nothing about scheduling.
   - it: inherits nodeSelector, tolerations and affinity from the top-level values
@@ -291,7 +291,7 @@ tests:
           value: topology.kubernetes.io/zone
 
   # Absent values must render nothing at all: an empty `nodeSelector: {}` in the
-  # pod spec is not harmless noise — it is a diff against every existing
+  # pod spec is not harmless noise: it is a diff against every existing
   # release, and on some admission stacks an empty affinity block is rejected.
   - it: renders no placement keys when none are set
     set:

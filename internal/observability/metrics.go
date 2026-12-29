@@ -83,7 +83,7 @@ type Metrics struct {
 	// ("unknown" when the token named none) and outcome (ADR 0092).
 	CIOIDCExchanges *prometheus.CounterVec
 
-	// Redis observability — port of the #311 step-down pattern for Redis (Pro
+	// Redis observability: port of the #311 step-down pattern for Redis (Pro
 	// only; Lite uses Postgres + in-process tailer per ADR 0026, so these
 	// gauges stay at 0). Operators alert on the per-reason rate, not on log
 	// content: a sudden rate spike on RedisCommandFailures{reason="timeout"}
@@ -97,6 +97,15 @@ type Metrics struct {
 	RedisPoolIdle        prometheus.Gauge
 	RedisPoolTotalConns  prometheus.Gauge
 	RedisPoolTimeouts    prometheus.Counter
+	// Postgres datastore observability (ADR 0117, #3012): the XCom sweep that
+	// replaces Redis's key expiry, the XCom volume, and the LISTEN/NOTIFY
+	// live tail. They stay at 0 on the Redis datastore.
+	XComSweepFailures       prometheus.Counter
+	XComSweptRows           prometheus.Counter
+	XComTableBytes          *prometheus.GaugeVec
+	LogTailListenReconnects prometheus.Counter
+	LogTailNotifyQueueUsage prometheus.Gauge
+
 	// RedisEvictionPolicySafe is 1 when Redis runs maxmemory-policy noeviction (#2354).
 	RedisEvictionPolicySafe prometheus.Gauge
 	// RedisUsedMemory is the server's used_memory, in bytes.
@@ -370,6 +379,26 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help: "Rotated TLS certificate or key files that failed to load, by listener (api, agent_grpc). " +
 				"The listener keeps serving the last good certificate; alert on any increase (#637).",
 		}, []string{"listener"}),
+		XComSweepFailures: f.NewCounter(prometheus.CounterOpts{
+			Name: "dexaflow_xcom_sweep_failures_total",
+			Help: "Cycles of the Postgres XCom sweep (every 10 minutes on each server process) that failed for at least one table. Values past their TTL stay in the database until a cycle succeeds.",
+		}),
+		XComSweptRows: f.NewCounter(prometheus.CounterOpts{
+			Name: "dexaflow_xcom_swept_rows_total",
+			Help: "Expired XCom values the Postgres XCom sweep removed.",
+		}),
+		XComTableBytes: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "dexaflow_xcom_table_bytes",
+			Help: "Bytes on disk of the Postgres XCom tables, indexes and TOAST included: xcom_values (all partitions) and xcom_store (values of earlier releases). Sampled after each XCom sweep.",
+		}, []string{"table"}),
+		LogTailListenReconnects: f.NewCounter(prometheus.CounterOpts{
+			Name: "dexaflow_log_tail_listen_reconnects_total",
+			Help: "Times the listening connection of the Postgres live tail failed and was opened again. Followers on this process miss the lines sent while it was down.",
+		}),
+		LogTailNotifyQueueUsage: f.NewGauge(prometheus.GaugeOpts{
+			Name: "dexaflow_log_tail_notify_queue_usage",
+			Help: "pg_notification_queue_usage(): the share (0 to 1) of the Postgres NOTIFY queue in use, as seen by the live tail. At 1 every live tail publish fails.",
+		}),
 		RedisEvictionPolicySafe: f.NewGauge(prometheus.GaugeOpts{
 			Name: "dexaflow_redis_eviction_policy_safe",
 			Help: "1 when Redis runs maxmemory-policy noeviction, 0 when it may delete keys under memory pressure. XCom values carry a TTL, " +
@@ -596,6 +625,31 @@ func (m *Metrics) RecordRetentionEligible(table string, n int64) {
 	m.RetentionRowsEligible.WithLabelValues(table).Set(float64(n))
 }
 
+// RecordXComSweep counts one cycle of the Postgres XCom sweep: the rows it
+// removed and whether it failed (#3012).
+func (m *Metrics) RecordXComSweep(rows int64, failed bool) {
+	if rows > 0 {
+		m.XComSweptRows.Add(float64(rows))
+	}
+	if failed {
+		m.XComSweepFailures.Inc()
+	}
+}
+
+// SetXComTableBytes records the size of the Postgres XCom tables.
+func (m *Metrics) SetXComTableBytes(values, legacy int64) {
+	m.XComTableBytes.WithLabelValues("xcom_values").Set(float64(values))
+	m.XComTableBytes.WithLabelValues("xcom_store").Set(float64(legacy))
+}
+
+// ListenReconnected counts one reconnect of the Postgres live tail's
+// listening connection (logs.PostgresTailObserver).
+func (m *Metrics) ListenReconnected() { m.LogTailListenReconnects.Inc() }
+
+// NotifyQueueUsage records pg_notification_queue_usage()
+// (logs.PostgresTailObserver).
+func (m *Metrics) NotifyQueueUsage(usage float64) { m.LogTailNotifyQueueUsage.Set(usage) }
+
 // ObserveRetentionCycle observes the duration of one retention cycle.
 func (m *Metrics) ObserveRetentionCycle(d time.Duration) {
 	m.RetentionCycleDuration.Observe(d.Seconds())
@@ -603,7 +657,7 @@ func (m *Metrics) ObserveRetentionCycle(d time.Duration) {
 
 // RecordRedisCommandFailure increments the per-reason command failure counter
 // (#312 sibling, paralleling #311's step-down reason). Caller is the go-redis
-// hook's ProcessHook — it classifies the error before incrementing so the
+// hook's ProcessHook: it classifies the error before incrementing so the
 // label cardinality stays bounded.
 func (m *Metrics) RecordRedisCommandFailure(reason string) {
 	m.RedisCommandFailures.WithLabelValues(reason).Inc()
@@ -611,7 +665,7 @@ func (m *Metrics) RecordRedisCommandFailure(reason string) {
 
 // RecordRedisDialFailure increments the per-reason dial failure counter.
 // Separated from command failures because a dial failure means we never even
-// reached the Redis instance — the cause is upstream (DNS, TLS, network),
+// reached the Redis instance: the cause is upstream (DNS, TLS, network),
 // not Redis itself.
 func (m *Metrics) RecordRedisDialFailure(reason string) {
 	m.RedisDialFailures.WithLabelValues(reason).Inc()
@@ -632,7 +686,7 @@ func (m *Metrics) UpdateRedisPoolStats(active, idle, total uint32) {
 
 // RecordRedisPoolTimeout increments the pool-checkout timeout counter. The
 // go-redis hook fires this when a caller waited PoolTimeout for an idle
-// connection — the leading indicator that the pool is too small for the
+// connection: the leading indicator that the pool is too small for the
 // command rate.
 func (m *Metrics) RecordRedisPoolTimeout() { m.RedisPoolTimeouts.Inc() }
 
@@ -821,7 +875,7 @@ func (m *Metrics) RecordDispatchQueueDepth(depth int) {
 
 // RecordDispatchAtCapacity counts one rejection because the buffered dispatch
 // queue was full. Each rejection means the scheduler will retry on the next
-// tick — a rising rate signals the pool needs more workers or a deeper queue.
+// tick: a rising rate signals the pool needs more workers or a deeper queue.
 func (m *Metrics) RecordDispatchAtCapacity() { m.DispatchAtCapacity.Inc() }
 
 // RecordDispatchLatencySeconds observes one end-to-end dispatch latency, from
@@ -849,7 +903,7 @@ func (m *Metrics) RecordInfraOverride(mark string) {
 }
 
 // RecordDispatchInnerError counts one error returned by the inner dispatcher
-// inside a worker — typically a Kubernetes API failure or pod-create rejection.
+// inside a worker: typically a Kubernetes API failure or pod-create rejection.
 func (m *Metrics) RecordDispatchInnerError() { m.DispatchInnerErrors.Inc() }
 
 // RecordUnitMisfit counts one task let through under executor.unit.enforce=warn

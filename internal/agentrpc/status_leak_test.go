@@ -330,7 +330,7 @@ func streamLogsErr(ctx context.Context, c agentv1.AgentServiceClient) error {
 
 // TestAgentRPCStatusesCarryNoStorageErrorText drives every agent RPC with a
 // realistic driver error on every collaborator seam behind it and asserts the
-// status a real client receives carries none of that error's text — while the
+// status a real client receives carries none of that error's text, while the
 // control-plane log still carries all of it under `cause`, and the message
 // still names the operation that failed so the task's own log stays usable.
 func TestAgentRPCStatusesCarryNoStorageErrorText(t *testing.T) {
@@ -583,8 +583,8 @@ func TestAgentRPCKeepsTheAttemptIdentityOnTheCauseLine(t *testing.T) {
 // opt-in that lets exactly those phrases through.
 //
 // This asserts the FORMATTING layer honors the opt-in. That storage actually
-// PRODUCES one is pinned separately, at the layer that produces it — see
-// internal/storage/agent_safe_error_integration_test.go — because this test is
+// PRODUCES one is pinned separately, at the layer that produces it: see
+// internal/storage/agent_safe_error_integration_test.go, because this test is
 // satisfied by a fake and would stay green with every Safef reverted.
 func TestAgentRPCPassesThroughDeliberatelyClientFacingMessages(t *testing.T) {
 	f := newLeakFakes()

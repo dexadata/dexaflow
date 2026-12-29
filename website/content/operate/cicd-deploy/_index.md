@@ -72,7 +72,7 @@ reuse of an image already built.
 {{% /alert %}}
 
 {{% alert title="The guardrails are your CI gate" color="success" %}}
-The same checks that warn you locally in `dexaflow lite` fail the CI build, so a
+The same checks that warn you locally in `dexaflow local` fail the CI build, so a
 bad `dag_id`/`task_id` binding or an unsupported operator never reaches prod.
 {{% /alert %}}
 
@@ -175,7 +175,7 @@ that was paused. Times are in UTC: the scheduler does not yet apply a DAG's
 
 With no server set anywhere (no `--server`, `--target`, `DEXAFLOW_SERVER_URL`
 or `server_url`), `deploy` stops before building instead of going to
-`http://localhost:8080`; a machine set up for Lite keeps the local default.
+`http://localhost:8080`; a machine set up for Dexaflow Local keeps the local default.
 
 #### Checks before the build (preflight)
 
@@ -284,7 +284,7 @@ checks for the target in use, refreshing a saved session as a deploy does.
 | Flag | What it does |
 |---|---|
 | `--paused` / `--active` | Leaves the DAG paused or active after this deploy, new or not, instead of the creation rule above. The register sets it in its own transaction, audited as `dag.pause` or `dag.unpause`; for content that is already current, nothing is registered and the DAG is paused or unpaused with the Airflow `PATCH /api/v2/dags/{dag_id}`. Pausing is a run-state write: these flags need `write:dag` (the `deployer` role alone is refused with `403`), and a scoped token needs `dexaflow:run` as well as `dexaflow:deploy`, so a deploy-only token is refused with `403`. |
-| `--plan` | Says per DAG what a deploy would build, push and register, and why (content changed, already current, an older version, a new DAG), without running the parser, the builder or the register. Works with `--all`, and in [source mode](/operate/source-mode/#deploying-in-source-mode), where nothing is built or pushed. |
+| `--plan` | Says per DAG what a deploy would build, push and register, and why (content changed, already current, an older version, a new DAG), without running the parser, the builder or the register. It runs the read-only steps of the preflight first: the server answers and the token may deploy, and with `--skip-build` the registry holds the image. A DAG the deploy would refuse makes the plan exit with an error. Works with `--all`, and in [source mode](/operate/source-mode/#deploying-in-source-mode), where nothing is built or pushed. |
 | `--changed-since <ref>` | With `--all`, deploys only the projects whose files changed since a git ref, and lists the others as skipped. See [Deploying only what changed](/operate/cicd-deploy/workflows/#deploying-only-what-changed). |
 | `--output json` | Prints one JSON document on stdout for the pipeline to read; the human lines and the builder's output go to stderr. |
 
@@ -321,7 +321,9 @@ The JSON document has one entry per DAG:
 
 `created` says a new version was registered and `dag_created` that it was
 the DAG's first. `status` is `registered` (a new version), `unchanged` (the server already had
-this exact content), `current` (the content label is the current version, so
+this exact content as its current version; when that content is an older
+version, not the current one, the deploy fails instead and names
+`dexaflow rollback <dag_id> --to <label>`), `current` (the content label is the current version, so
 nothing was built), `reverted` (the content label was an older version, made
 current again as a revert with nothing built), `skipped` (unchanged since the `--changed-since` ref, with
 `reason`), or `failed` (one DAG of `--all`, with `error`). With
@@ -393,6 +395,16 @@ characters) and line and paragraph separators, so a server cannot drive the
 terminal or disguise a link. With `--output json`, the register's `links` and
 `checks` are fields of the DAG's entry, absent when the server sent none.
 
+#### Two pipelines deploying one DAG
+
+Two pipelines that deploy the same DAG from different commits can finish in
+either order. The register carries the version the deploy's check read as
+current (`expected_current_version`), and the server refuses it with `409`
+when another deploy made a version current in between, so the slower deploy
+never replaces the newer one. The error names the version that won; if your
+checkout is the newer one, deploy again, and the check then reads that
+version. `--force` skips the check and sends no expectation.
+
 #### How the server recognizes the CLI
 
 Every request the CLI sends to a control plane, from any command (each HTTP
@@ -457,7 +469,7 @@ The chart is installable today and in validation: see the
 [Kubernetes test setup](https://github.com/dexadata/dexaflow/blob/main/deploy/k8s/README.md)
 (the `deploy/k8s` recipe is cloud-portable: it runs unchanged on EKS / GKE / AKS),
 [Operating modes](/concepts/editions/),
-and the [Roadmap](/project/roadmap/). The product proves itself in **Lite** first.
+and the [Roadmap](/project/roadmap/). The product proves itself in **Local** first.
 
 See also: [DAG authoring](/author-dags/dag-authoring/) · [Operating modes](/concepts/editions/).
 

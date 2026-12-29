@@ -68,20 +68,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string {
 	if len(d.TaskGroups) == 0 {
 		return nil
 	}
-	parent := make(map[string]string, len(d.TaskGroups))
-	for _, g := range d.TaskGroups {
-		parent[g.GroupID] = g.Parent
-	}
-	// members[g] holds every task of g and of the groups nested in it.
-	members := make(map[string]map[string]bool, len(d.TaskGroups))
-	for _, t := range d.Tasks {
-		for g, seen := t.TaskGroup, 0; g != "" && seen <= len(d.TaskGroups); g, seen = parent[g], seen+1 {
-			if members[g] == nil {
-				members[g] = map[string]bool{}
-			}
-			members[g][t.TaskID] = true
-		}
-	}
+	members := d.taskGroupMembers()
 	roots := make(map[string][]string, len(d.TaskGroups))
 	for _, g := range d.TaskGroups {
 		in := members[g.GroupID]
@@ -104,4 +91,59 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string {
 		roots[g.GroupID] = out
 	}
 	return roots
+}
+
+// TaskGroupLeaves maps each task group of the DAG to its leaf tasks, as
+// Airflow's TaskGroup.leaves: the tasks in the group or in a group nested in
+// it that no task of the group depends on, in the DAG's task order. The graph
+// view joins a group's downstream edges on them. Nil when the DAG declares no
+// group.
+func (d *DAGSpec) TaskGroupLeaves() map[string][]string {
+	if len(d.TaskGroups) == 0 {
+		return nil
+	}
+	members := d.taskGroupMembers()
+	leaves := make(map[string][]string, len(d.TaskGroups))
+	for _, g := range d.TaskGroups {
+		in := members[g.GroupID]
+		upstreamInGroup := map[string]bool{}
+		for _, t := range d.Tasks {
+			if !in[t.TaskID] {
+				continue
+			}
+			for _, dep := range t.DependsOn {
+				if in[dep] {
+					upstreamInGroup[dep] = true
+				}
+			}
+		}
+		out := []string{}
+		for _, t := range d.Tasks {
+			if in[t.TaskID] && !upstreamInGroup[t.TaskID] {
+				out = append(out, t.TaskID)
+			}
+		}
+		leaves[g.GroupID] = out
+	}
+	return leaves
+}
+
+// taskGroupMembers maps each group id to every task of the group and of the
+// groups nested in it. The walk up the parent chain is bounded by the group
+// count, so a parent cycle (which validation refuses) cannot loop.
+func (d *DAGSpec) taskGroupMembers() map[string]map[string]bool {
+	parent := make(map[string]string, len(d.TaskGroups))
+	for _, g := range d.TaskGroups {
+		parent[g.GroupID] = g.Parent
+	}
+	members := make(map[string]map[string]bool, len(d.TaskGroups))
+	for _, t := range d.Tasks {
+		for g, seen := t.TaskGroup, 0; g != "" && seen <= len(d.TaskGroups); g, seen = parent[g], seen+1 {
+			if members[g] == nil {
+				members[g] = map[string]bool{}
+			}
+			members[g][t.TaskID] = true
+		}
+	}
+	return members
 }

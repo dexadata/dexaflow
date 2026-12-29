@@ -11,7 +11,7 @@ import (
 )
 
 // TestProjectNameStableAndDistinct: the project name is a pure function of the
-// install path — identical on every call (so a reinstall at the same HOME
+// install path: identical on every call (so a reinstall at the same HOME
 // reconnects to the same volume) and distinct per path (so two users never share
 // or clobber a datastore).
 func TestProjectNameStableAndDistinct(t *testing.T) {
@@ -40,7 +40,7 @@ func TestProjectNameStableAndDistinct(t *testing.T) {
 
 // TestResolveDevDBPortPersistsAndReuses: the first call picks a port and persists
 // it; later calls reuse the persisted port even if pick would choose another (the
-// running container holds it) — so separate processes agree.
+// running container holds it), so separate processes agree.
 func TestResolveDevDBPortPersistsAndReuses(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -66,14 +66,14 @@ func TestDevDBPortDefault(t *testing.T) {
 	}
 }
 
-// TestLeoflowHomeUnderUserHome anchors leoflowHome() to $HOME/.leoflow. A
+// TestDexaflowHomeUnderUserHome anchors dexaflowHome() to $HOME/.leoflow. A
 // regression would break the docker compose project name (datastore
 // reconnection) and the uninstall target on every machine.
-func TestLeoflowHomeUnderUserHome(t *testing.T) {
+func TestDexaflowHomeUnderUserHome(t *testing.T) {
 	t.Parallel()
-	got, err := leoflowHome()
+	got, err := dexaflowHome()
 	if err != nil {
-		t.Fatalf("leoflowHome: %v", err)
+		t.Fatalf("dexaflowHome: %v", err)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -81,12 +81,12 @@ func TestLeoflowHomeUnderUserHome(t *testing.T) {
 	}
 	want := filepath.Join(home, ".dexaflow")
 	if got != want {
-		t.Errorf("leoflowHome() = %q, want %q", got, want)
+		t.Errorf("dexaflowHome() = %q, want %q", got, want)
 	}
 }
 
 // TestDevProjectNameStableAndShaped asserts devProjectName() returns the
-// `leoflow-<12hex>` shape projectName() produces for the leoflowHome() output.
+// `leoflow-<12hex>` shape projectName() produces for the dexaflowHome() output.
 // The string is the docker-compose project name; drift here would orphan the
 // Postgres volume of every existing install.
 func TestDevProjectNameStableAndShaped(t *testing.T) {

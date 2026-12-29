@@ -169,6 +169,27 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].env[?(@.name == "DEXAFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS")]
 
+  - it: renders the packages variable when on with the mode on
+    template: deployment.yaml
+    set:
+      execution.sourceMode.enabled: true
+      execution.sourceMode.image: ghcr.io/dexadata/dexaflow-runtime:0.5.3@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      execution.sourceMode.packages: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES
+            value: "true"
+
+  - it: renders no packages variable by default or while the mode is off
+    template: deployment.yaml
+    set:
+      execution.sourceMode.packages: true
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name == "DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES")]
+
   # An upgrade that moves the runtime image lists the old one, so versions
   # registered on it keep their dag.py.
   - it: renders the previous runtime images joined by commas

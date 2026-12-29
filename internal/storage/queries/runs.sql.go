@@ -3108,7 +3108,7 @@ func (q *Queries) ListRunningTasks(ctx context.Context, arg ListRunningTasksPara
 const listScheduledDags = `-- name: ListScheduledDags :many
 SELECT d.tenant_id, d.dag_id, d.schedule, d.schedule_timezone, d.catchup, d.start_date, d.max_active_runs,
   d.next_run_at, d.schedule_epoch, d.schedule_tracked_since,
-  (SELECT max(dr.logical_date) FROM dag_runs dr WHERE dr.dag_id = d.id) AS last_logical
+  GREATEST((SELECT max(dr.logical_date) FROM dag_runs dr WHERE dr.dag_id = d.id), d.last_scheduled_logical) AS last_logical
 FROM dags d
 JOIN tenants t ON t.id = d.tenant_id
 WHERE d.is_active = true AND d.is_paused = false
@@ -3132,7 +3132,8 @@ type ListScheduledDagsRow struct {
 }
 
 // Returns each cron-scheduled DAG with the bits the scheduler needs to decide
-// both "is there a slot due?" (schedule + last_logical), "how many slots
+// both "is there a slot due?" (schedule + last_logical, the newest run or,
+// when later, where a history clear left the schedule, #2872), "how many slots
 // should I backfill on this tick?" (catchup + start_date, see #129), and
 // "may this DAG take another active run?" (max_active_runs, see #200). The
 // owning tenant is returned because a dag_id is unique only within its tenant
@@ -3914,7 +3915,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Lite (ADR 0052 amendment, part 2).
+    -- once on Local (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     error_message = 'agent_lost: no heartbeat within the threshold — see #128'
 WHERE id = $2
@@ -4018,7 +4019,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Lite (ADR 0052 amendment, part 2).
+    -- once on Local (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     error_message = 'dispatch_lost: scheduler crashed before dispatch landed; will be retried by the run reaper'
 WHERE id = $2
@@ -4115,7 +4116,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Lite (ADR 0052 amendment, part 2).
+    -- once on Local (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     -- error_message overrides the default reason; the warm-worker-lost reaper
     -- passes one naming an OOM kill (#1218). It keeps the pod_lost: prefix the

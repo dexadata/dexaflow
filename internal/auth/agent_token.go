@@ -14,7 +14,7 @@ import (
 const audienceAgent = "leoflow-agent"
 
 // ScopeWarmWorker marks an agent token that authorizes ONLY the warm-worker
-// control channel — Register + AwaitAssignment — and NOTHING that resolves
+// control channel (Register + AwaitAssignment) and NOTHING that resolves
 // secrets or a task (ADR 0058 D2). It is the value of AgentIdentity.Scope for a
 // warm worker's bootstrap credential; the empty scope is the default task
 // credential, which resolves secrets exactly as before. The control plane gates
@@ -22,7 +22,7 @@ const audienceAgent = "leoflow-agent"
 const ScopeWarmWorker = "warm-worker"
 
 // AgentIdentity is the identity a verified agent token represents. By default
-// (Scope == "") it is a single task instance — the task-scoped credential that
+// (Scope == "") it is a single task instance: the task-scoped credential that
 // resolves secrets. When Scope == ScopeWarmWorker it is instead a warm worker's
 // bootstrap credential, which names its dag_version pool (DagVersionID) and its
 // worker id (WorkerID, the token Subject) and carries NO task claims.
@@ -65,7 +65,7 @@ type agentClaims struct {
 	TryNumber int    `json:"try_number"`
 	// Scope and DagVersionID describe a warm-worker credential (ADR 0058 D2). Both
 	// are omitempty so a task credential's payload is byte-identical to before these
-	// fields existed — an existing task token still verifies unchanged, and a freshly
+	// fields existed: an existing task token still verifies unchanged, and a freshly
 	// minted task token carries neither claim.
 	Scope        string `json:"scope,omitempty"`
 	DagVersionID string `json:"dag_version_id,omitempty"`
@@ -87,7 +87,7 @@ type agentClaims struct {
 // IssueAgentToken mints a signed token that identifies a single task instance,
 // valid for the given TTL. The control plane passes it to the worker pod.
 //
-// The token's origin (oiat) is set to the mint time — this is a fresh dispatch.
+// The token's origin (oiat) is set to the mint time: this is a fresh dispatch.
 // Renewal (RenewAgentToken) preserves that origin instead of resetting it.
 func (a *JWTAuthenticator) IssueAgentToken(id AgentIdentity, ttl time.Duration) (string, error) {
 	return a.mintAgentToken(id, ttl, a.clock())
@@ -113,7 +113,7 @@ func (a *JWTAuthenticator) mintAgentToken(id AgentIdentity, ttl time.Duration, o
 	now := a.clock()
 	// The Subject is the worker id for a warm-worker credential and the task
 	// instance id for a task credential. A warm-worker identity carries no task
-	// claims (RunID/TaskID/TryNumber empty), so those fields serialize empty —
+	// claims (RunID/TaskID/TryNumber empty), so those fields serialize empty:
 	// the worker credential names only its pool (dag_version_id) and its scope.
 	subject := id.TaskInstanceID
 	if id.Scope == ScopeWarmWorker {
@@ -157,7 +157,7 @@ func (a *JWTAuthenticator) mintAgentToken(id AgentIdentity, ttl time.Duration, o
 // has been alive longer than maxLifetime since first dispatch, renewal is
 // refused (ok=false, empty token) so a runaway attempt's credential lapses
 // instead of being kept alive forever. A non-positive maxLifetime disables the
-// ceiling. exp is always now+ttl — never accumulated onto the previous exp.
+// ceiling. exp is always now+ttl: never accumulated onto the previous exp.
 //
 // An invalid incoming token (bad signature, wrong audience, expired) returns an
 // error and is never re-minted.

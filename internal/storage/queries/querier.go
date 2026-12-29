@@ -85,7 +85,14 @@ type Querier interface {
 	// when a new attempt of the same task reuses the run it created before.
 	ClaimTriggeredDagRun(ctx context.Context, arg ClaimTriggeredDagRunParams) error
 	// The DAG's stored next due time goes with its runs (#2175), and the slots of
-	// the deleted runs are never recorded as missed (#2631).
+	// the deleted runs are never recorded as missed (#2631). With keep_schedule
+	// the schedule keeps its place (#2872): last_scheduled_logical becomes the
+	// newest deleted scheduled run, never later than now, or stays where an
+	// earlier clear left it; without it the schedule starts over. Manual and
+	// backfill runs do not count: a manual run dated in the future would hold
+	// the schedule until that date. The subquery reads the runs as they were
+	// before the DELETE, as every part of one statement does. LEAST ignores a
+	// NULL, so the HAVING keeps a DAG with no scheduled run from taking now().
 	ClearDagRuns(ctx context.Context, arg ClearDagRunsParams) (int64, error)
 	// Deletes every key for the live attempt the credential names.
 	ClearTaskStateIfLive(ctx context.Context, arg ClearTaskStateIfLiveParams) (int64, error)
@@ -169,10 +176,15 @@ type Querier interface {
 	CountRunningTaskInstancesOfRun(ctx context.Context, arg CountRunningTaskInstancesOfRunParams) (int64, error)
 	CountTaskInstanceStatesInWindow(ctx context.Context, arg CountTaskInstanceStatesInWindowParams) ([]CountTaskInstanceStatesInWindowRow, error)
 	CountTaskInstancesFiltered(ctx context.Context, arg CountTaskInstancesFilteredParams) (int64, error)
+	// The map indexes of one task a run still holds, so a delete removes the
+	// task's XCom only with its last task instance (the XCom index has no map
+	// index).
+	CountTaskInstancesOfTask(ctx context.Context, arg CountTaskInstancesOfTaskParams) (int64, error)
 	CountTenantDagRunsFiltered(ctx context.Context, arg CountTenantDagRunsFilteredParams) (int64, error)
 	CountTenantDagTags(ctx context.Context, arg CountTenantDagTagsParams) (int64, error)
 	CountTenantDags(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountTenantTaskInstancesAcrossRuns(ctx context.Context, arg CountTenantTaskInstancesAcrossRunsParams) (int64, error)
+	CountTenantXComEntries(ctx context.Context, arg CountTenantXComEntriesParams) (int64, error)
 	// How many of the user's roles make it an administrator, the way the
 	// authorizer decides it (pkg/authn): a role named admin, a permission with the
 	// admin action, or a write on users (which can create users and grant any
@@ -306,6 +318,10 @@ type Querier interface {
 	DeletePool(ctx context.Context, arg DeletePoolParams) (int64, error)
 	DeleteSystemAuditLog(ctx context.Context, arg DeleteSystemAuditLogParams) (int64, error)
 	DeleteTaskInstanceHistoryOfRuns(ctx context.Context, arg DeleteTaskInstanceHistoryOfRunsParams) (int64, error)
+	// Deletes one task instance (one map index) of a run and returns the state it
+	// had. Its history, state store and usage rows go with it by cascade. The DAG
+	// callback attempt is no task instance of the DAG's and is never deleted here.
+	DeleteTaskInstanceOfRun(ctx context.Context, arg DeleteTaskInstanceOfRunParams) (TaskState, error)
 	// Deletes the task instances of whole runs only, never part of a run's: a run
 	// left with some of its task instances could be cleared between two batches,
 	// and the clear re-opens it resetting only the instances it finds, so the
@@ -533,6 +549,8 @@ type Querier interface {
 	// A version by id, only when its DAG belongs to the given tenant (#508).
 	// dag_versions has no tenant_id of its own; the tenant is its DAG's.
 	GetDagVersionInTenant(ctx context.Context, arg GetDagVersionInTenantParams) (DagVersion, error)
+	// The label of a version of a dag of the given tenant, by its id.
+	GetDagVersionLabel(ctx context.Context, arg GetDagVersionLabelParams) (string, error)
 	// Unscoped, like GetDagVersionByID: the spec cache's batch fill for a warm
 	// pool reconcile tick, which reads the versions of its own targets (#1707).
 	GetDagVersionsByIDs(ctx context.Context, ids []pgtype.UUID) ([]DagVersion, error)
@@ -738,6 +756,10 @@ type Querier interface {
 	// reaper. The LIMIT bounds a single tick's reap work even after a large
 	// outage; the rest are picked up on the next tick.
 	ListAgentLostCandidates(ctx context.Context) ([]ListAgentLostCandidatesRow, error)
+	// The tenant's entries newest first, with the filters of Airflow's
+	// GET /api/v2/eventLogs: run, task, try and map index come from the entry's
+	// metadata; events is the event and its Airflow aliases, already expanded;
+	// event_patterns are ILIKE patterns (the event pattern and its aliases).
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]ListAuditLogsRow, error)
 	// Keyset form of ListAuditLogs: the entries strictly before the cursor
 	// (occurred_at, id) in the same order, so a deep page costs the same as the
@@ -940,7 +962,8 @@ type Querier interface {
 	// sweep's reap work.
 	ListRunningTasks(ctx context.Context, arg ListRunningTasksParams) ([]ListRunningTasksRow, error)
 	// Returns each cron-scheduled DAG with the bits the scheduler needs to decide
-	// both "is there a slot due?" (schedule + last_logical), "how many slots
+	// both "is there a slot due?" (schedule + last_logical, the newest run or,
+	// when later, where a history clear left the schedule, #2872), "how many slots
 	// should I backfill on this tick?" (catchup + start_date, see #129), and
 	// "may this DAG take another active run?" (max_active_runs, see #200). The
 	// owning tenant is returned because a dag_id is unique only within its tenant
@@ -1035,6 +1058,11 @@ type Querier interface {
 	// dashboard's task counts (GET /api/v2/dags/~/dagRuns/~/taskInstances): the
 	// filters of the per-DAG list plus a DAG id pattern.
 	ListTenantTaskInstancesAcrossRuns(ctx context.Context, arg ListTenantTaskInstancesAcrossRunsParams) ([]ListTenantTaskInstancesAcrossRunsRow, error)
+	// The live XCom entries of the tenant's active DAGs (keys and metadata, no
+	// values) for the XComs page (GET /api/v2/dags/~/dagRuns/~/taskInstances/~/xcomEntries):
+	// each of dag, run and task is either a name or NULL for every one, with
+	// Airflow's key and pattern filters, in Airflow's default order.
+	ListTenantXComEntries(ctx context.Context, arg ListTenantXComEntriesParams) ([]ListTenantXComEntriesRow, error)
 	// The events after the cursor in serving order, (xid, id), among those whose
 	// writing transaction is below the snapshot's xmin: every transaction that
 	// wrote them has finished, and every row written later sorts after them. The
@@ -1112,6 +1140,10 @@ type Querier interface {
 	// XCom indexed meanwhile waits on the run instead of escaping the key list
 	// (#2360).
 	LockDagRunForDelete(ctx context.Context, arg LockDagRunForDeleteParams) (pgtype.UUID, error)
+	// Locks the run a task instance delete removes a task instance from, in the
+	// order a run delete takes it (run, then children), and reads its state: a
+	// task instance is deleted only from a finished run (#2909).
+	LockDagRunStateForTaskDelete(ctx context.Context, arg LockDagRunStateForTaskDeleteParams) (LockDagRunStateForTaskDeleteRow, error)
 	// Locks every run of a DAG that a history clear or a deregister removes, in
 	// the order retention and the run delete take them (runs, then their
 	// children), so the three never deadlock and an XCom indexed meanwhile waits
@@ -1843,6 +1875,12 @@ type Querier interface {
 	// the previous release archived carries epoch 0, so its try reads as epoch 0
 	// alone. Epoch 0 is always read as well, since every pre-upgrade log has it.
 	TryAttemptEpochBounds(ctx context.Context, arg TryAttemptEpochBoundsParams) (TryAttemptEpochBoundsRow, error)
+	// Serializes the registers that would create a DAG in a tenant with
+	// max_dags, until their transactions end, so each one counts the DAGs the
+	// one before it committed (#2830). It does not wait: the caller retries for
+	// a bounded time, so a burst of first registers cannot each hold a pool
+	// connection without limit.
+	TryLockTenantDagCreation(ctx context.Context, tenantID pgtype.UUID) (bool, error)
 	// Rewrite one row's ciphertext in place during a key rotation. It touches only
 	// the two encrypted columns, so a re-encryption can never alter a connection's
 	// identity, host, or any field a user set.

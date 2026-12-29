@@ -140,7 +140,7 @@ func warmTerminalPods(dagVersionID string, names ...string) []WarmPodInfo {
 	return out
 }
 
-// reconcileWarm runs a tick with NO busy workers (every live pod is idle) — the
+// reconcileWarm runs a tick with NO busy workers (every live pod is idle): the
 // classic case the pre-N1d-b tests exercise.
 func reconcileWarm(t *testing.T, targets *fakeWarmTargets, pods *fakeWarmPods) {
 	t.Helper()
@@ -237,7 +237,7 @@ func TestWarmPoolReconcileTargetZeroCreatesNothing(t *testing.T) {
 // TERMINAL pods (crashed/drained workers) for a target of 2 must NOT read as
 // satisfied. The reconciler must CREATE 2 replacements (terminal pods do not
 // count toward the target) AND reap the 2 terminal pods (they can never serve
-// again). Before the fix this created 0 and deleted 0 — the pool silently died.
+// again). Before the fix this created 0 and deleted 0: the pool silently died.
 func TestWarmPoolReconcileReplacesTerminalPods(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "dv1", Image: "img", EffectiveMinIdle: 2}}}
 	pods := &fakeWarmPods{existing: warmTerminalPods("dv1", "dead1", "dead2")}
@@ -381,7 +381,7 @@ func deletedSet(pods *fakeWarmPods) map[string]bool {
 // idle). Model A2 keeps 2 IDLE workers ready, so busy workers must NOT satisfy the
 // idle target: the reconciler CREATES 2 (restoring the idle buffer) and deletes 0.
 // The pre-N1d-b logic counted total workers against the target (3 > 2) and deleted
-// a busy worker — the M1/M2 bug this fix closes.
+// a busy worker: the M1/M2 bug this fix closes.
 func TestWarmPoolReconcileCreatesIdleBufferUnderLoad(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "dv1", Image: "img", EffectiveMinIdle: 2, MaxPoolSize: 8}}}
 	pods := &fakeWarmPods{existing: warmPods("dv1", "b1", "b2", "b3")}
@@ -411,7 +411,7 @@ func TestWarmPoolReconcileRespectsMaxPoolSize(t *testing.T) {
 }
 
 // TestWarmPoolReconcileIdleSteadyState: EffectiveMinIdle=2 with exactly 2 idle + 3
-// busy workers is at steady state — the idle buffer is satisfied and no idle is in
+// busy workers is at steady state: the idle buffer is satisfied and no idle is in
 // excess, so nothing is created or deleted.
 func TestWarmPoolReconcileIdleSteadyState(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "dv1", EffectiveMinIdle: 2, MaxPoolSize: 8}}}
@@ -442,7 +442,7 @@ func TestWarmPoolReconcileDeletesExcessIdleOnly(t *testing.T) {
 
 // TestWarmPoolReconcileNeverDeletesBusy is the M1 case: a scale-down where every
 // candidate is BUSY. EffectiveMinIdle=0 (drain-like) with 3 busy workers and 0
-// idle — there is nothing idle to delete, so the reconciler deletes 0. A busy
+// idle: there is nothing idle to delete, so the reconciler deletes 0. A busy
 // worker's in-flight attempt is never killed; it is reaped on a later tick once it
 // goes idle.
 func TestWarmPoolReconcileNeverDeletesBusy(t *testing.T) {
@@ -460,7 +460,7 @@ func TestWarmPoolReconcileNeverDeletesBusy(t *testing.T) {
 // TestWarmPoolReconcileDrainLeavesBusy is the drain case: an inactive version
 // (target 0, MaxPoolSize 0) holding 2 idle + 1 busy + 1 terminal. The reconciler
 // drains the 2 idle and reaps the 1 terminal, but LEAVES the busy worker to finish
-// its attempt — deleting it would kill live work (M1). It is deleted next tick
+// its attempt: deleting it would kill live work (M1). It is deleted next tick
 // once idle.
 func TestWarmPoolReconcileDrainLeavesBusy(t *testing.T) {
 	// dv1 is active (keeps its own pod); "gone" is inactive (not in targets).
@@ -490,7 +490,7 @@ func TestWarmPoolReconcileDrainLeavesBusy(t *testing.T) {
 
 // TestWarmPoolReconcileBusyListErrorAborts is the do-no-harm case: the busy-worker
 // source erroring means the reconciler cannot tell busy from idle, so the tick
-// takes NO action — zero creates, zero deletes — rather than risk deleting a busy
+// takes NO action (zero creates, zero deletes) rather than risk deleting a busy
 // worker. Reconcile returns nil (logged + metered, not surfaced as a ticker error)
 // so it simply retries next tick on a good view.
 func TestWarmPoolReconcileBusyListErrorAborts(t *testing.T) {
@@ -507,7 +507,7 @@ func TestWarmPoolReconcileBusyListErrorAborts(t *testing.T) {
 }
 
 // TestWarmPoolReconcileNoBusySourceAborts: a nil busy source (wiring regression)
-// is do-no-harm too — no classification means no action.
+// is do-no-harm too: no classification means no action.
 func TestWarmPoolReconcileNoBusySourceAborts(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "dv1", EffectiveMinIdle: 2, MaxPoolSize: 8}}}
 	pods := &fakeWarmPods{existing: warmPods("dv1", "p1", "p2", "p3")}
@@ -560,7 +560,7 @@ func createdByVersion(pods *fakeWarmPods) map[string]int {
 
 // TestWarmPoolTenantCapFloorHonoredOverCap is the anti-starvation invariant: a
 // tenant whose promised idle floors SUM to more than the cap (3 versions ×
-// EffectiveMinIdle=5 = 15 vs cap 8) must still get EVERY floor — min_idle is
+// EffectiveMinIdle=5 = 15 vs cap 8) must still get EVERY floor: min_idle is
 // sacred, the cap never denies the operator's promised buffer. The reconciler
 // raises the effective budget to the floor sum, creates all 15, and meters
 // warm_pool_tenant_cap_below_min_idle_sum so the misconfiguration is visible.
@@ -590,7 +590,7 @@ func TestWarmPoolTenantCapFloorHonoredOverCap(t *testing.T) {
 // TestWarmPoolTenantCapHeadroomRationedFairly: two versions each with floor 2
 // (floors reserved), tenant cap 8, current live 4 (all busy, split 2/2). Both
 // versions are short of their idle floor; the 4 headroom (8−4) is rationed so BOTH
-// reach their floor — neither version is starved by the other.
+// reach their floor: neither version is starved by the other.
 func TestWarmPoolTenantCapHeadroomRationedFairly(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{
 		{DagVersionID: "dv1", TenantID: "T", EffectiveMinIdle: 2, MaxPoolSize: 8},
@@ -613,7 +613,7 @@ func TestWarmPoolTenantCapHeadroomRationedFairly(t *testing.T) {
 
 // TestWarmPoolTenantCapAtCapNoCreateBusyUntouched: a tenant AT its cap because busy
 // pods fill the budget. A second version is short of its idle floor, but the tenant
-// has no headroom, so it creates 0 — and no busy worker is deleted to make room.
+// has no headroom, so it creates 0, and no busy worker is deleted to make room.
 // The cap binds at the TENANT level, not the per-version MaxPoolSize (dv2's own
 // pool has ample room).
 func TestWarmPoolTenantCapAtCapNoCreateBusyUntouched(t *testing.T) {
@@ -635,7 +635,7 @@ func TestWarmPoolTenantCapAtCapNoCreateBusyUntouched(t *testing.T) {
 
 // TestWarmPoolTenantCapNeverDeletesBusyOnLoweredCap: the cap is lowered at runtime
 // below the tenant's current busy count. The reconciler must never delete a busy
-// worker to claw back to the cap — it deletes only IDLE excess (via the unchanged
+// worker to claw back to the cap: it deletes only IDLE excess (via the unchanged
 // per-version path) and leaves every busy worker running.
 func TestWarmPoolTenantCapNeverDeletesBusyOnLoweredCap(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{
@@ -685,7 +685,7 @@ func TestWarmPoolTenantCapMultiTenantIsolation(t *testing.T) {
 
 // TestWarmPoolTenantCapUnattributablePodNotDeleted: a pre-label pod (no tenant
 // label, "" TenantID) is never deleted to honor the cap. Here the tenant is over
-// budget (busy pods), yet the unlabeled idle pod — within its version's floor —
+// budget (busy pods), yet the unlabeled idle pod (within its version's floor)
 // survives, and warm_pool_untenanted_pod is metered.
 func TestWarmPoolTenantCapUnattributablePodNotDeleted(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{
@@ -710,7 +710,7 @@ func TestWarmPoolTenantCapUnattributablePodNotDeleted(t *testing.T) {
 
 // ---- ADR 0058 D11: per-dag-version GC-anchor ConfigMap. The reconciler ensures
 // the anchor before creating any pod (so every warm pod is cascade-GC-owned by it)
-// and — the load-bearing reliability guard — deletes the anchor ONLY for an
+// and (the load-bearing reliability guard) deletes the anchor ONLY for an
 // inactive version that has fully drained to ZERO pods, so the ownerReference
 // cascade can never kill a live (busy OR idle) attempt. ----
 
@@ -726,7 +726,7 @@ func anchorDeleted(pods *fakeWarmPods, dagVersionID string) bool {
 
 // TestWarmPoolAnchorNotDeletedWhileInactiveVersionHasPod is the FOOTGUN guard: an
 // INACTIVE version ("gone", not in targets) that still holds a BUSY warm pod must
-// keep its anchor — deleting it would cascade-delete the pod and KILL the live
+// keep its anchor: deleting it would cascade-delete the pod and KILL the live
 // attempt. The busy pod is left to finish (M1) and the anchor is NOT deleted this
 // tick. DeleteWarmAnchor must never be called while any pod still references it.
 func TestWarmPoolAnchorNotDeletedWhileInactiveVersionHasPod(t *testing.T) {
@@ -741,7 +741,7 @@ func TestWarmPoolAnchorNotDeletedWhileInactiveVersionHasPod(t *testing.T) {
 		t.Errorf("deleted %v, must LEAVE the inactive version's busy worker to finish (M1)", pods.deleted)
 	}
 	if anchorDeleted(pods, "gone") {
-		t.Errorf("DeleteWarmAnchor called for 'gone' while its busy pod still references the anchor — the cascade would kill a live attempt (FOOTGUN)")
+		t.Errorf("DeleteWarmAnchor called for 'gone' while its busy pod still references the anchor: the cascade would kill a live attempt (FOOTGUN)")
 	}
 	if len(pods.deletedAnchors) != 0 {
 		t.Errorf("deletedAnchors = %v, want none while any pod still exists", pods.deletedAnchors)
@@ -807,7 +807,7 @@ func TestWarmPoolAnchorListErrorDeletesNothing(t *testing.T) {
 }
 
 // TestWarmPoolAnchorDeletedWhenInactiveVersionFullyDrained: an INACTIVE version
-// whose pods are ALL idle is drained to zero this tick — so after the drain zero
+// whose pods are ALL idle is drained to zero this tick, so after the drain zero
 // pods reference the anchor and it IS deleted (bookkeeping so the anchor does not
 // leak). At zero pods the cascade is a no-op. The active version's anchor is never
 // touched.
@@ -832,7 +832,7 @@ func TestWarmPoolAnchorDeletedWhenInactiveVersionFullyDrained(t *testing.T) {
 }
 
 // TestWarmPoolAnchorNotDeletedOnActiveScaleDown: an ACTIVE version scaling down
-// (idle excess trimmed) must keep its anchor — anchor deletion is never used to
+// (idle excess trimmed) must keep its anchor: anchor deletion is never used to
 // scale down an active version, only as drain bookkeeping for an inactive one.
 func TestWarmPoolAnchorNotDeletedOnActiveScaleDown(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "dv1", EffectiveMinIdle: 1, MaxPoolSize: 8}}}
@@ -849,7 +849,7 @@ func TestWarmPoolAnchorNotDeletedOnActiveScaleDown(t *testing.T) {
 
 // TestWarmPoolAnchorNeverDeletedWhilePodsExist sweeps the invariant across a mixed
 // fleet: two inactive versions, one with a busy pod (must keep its anchor) and one
-// with a failed idle delete (pod still there — must keep its anchor). Neither
+// with a failed idle delete (pod still there: must keep its anchor). Neither
 // anchor may be deleted while a pod remains.
 func TestWarmPoolAnchorNeverDeletedWhilePodsExist(t *testing.T) {
 	targets := &fakeWarmTargets{targets: []WarmTarget{{DagVersionID: "active", EffectiveMinIdle: 1, MaxPoolSize: 8}}}
@@ -916,7 +916,7 @@ func TestWarmPoolEnsureAnchorErrorSkipsCreatesForVersionOnly(t *testing.T) {
 
 	byV := createdByVersion(pods)
 	if byV["bad"] != 0 {
-		t.Errorf("bad version created %d pods, want 0 (anchor ensure failed — never create an unowned warm pod)", byV["bad"])
+		t.Errorf("bad version created %d pods, want 0 (anchor ensure failed: never create an unowned warm pod)", byV["bad"])
 	}
 	if byV["good"] != 2 {
 		t.Errorf("good version created %d pods, want 2 (a sibling's anchor error must not block it)", byV["good"])

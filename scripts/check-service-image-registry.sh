@@ -5,8 +5,8 @@
 # GitHub-hosted runners share a small pool of egress IPs across every customer.
 # `public.ecr.aws` returned `toomanyrequests: Rate exceeded` on ~13% of main
 # runs, and bare Docker Hub is tighter still (100 pulls / 6h per IPv4 or IPv6
-# /64). Both failures land in `Initialize containers` — BEFORE actions/checkout
-# and before any step we write — so no retry, cache or guard inside the job can
+# /64). Both failures land in `Initialize containers`: BEFORE actions/checkout
+# and before any step we write, so no retry, cache or guard inside the job can
 # reach them, and they fire even on pull requests that change only markdown
 # (#1007).
 #
@@ -18,7 +18,7 @@
 # The tree is PARSED, not grepped. An earlier version of this file grepped for
 # `image:\s*public\.ecr\.aws` and was close to inert: it missed an env
 # indirection, a folded scalar, a job-level `container:`, an uppercase key, and
-# a `docker pull` in a run: step — five real references, exit 0 — while failing
+# a `docker pull` in a run: step (five real references, exit 0) while failing
 # on a COMMENT that mentioned the registry. Same fail-open shape
 # check-lite-prepull-matches-compose.sh already documents and fixes by parsing.
 #
@@ -88,10 +88,10 @@ bad, scanned = [], 0
 for arg in sys.argv[1:]:
     d = pathlib.Path(arg)
     if not d.is_dir():
-        sys.exit(f"not a directory: {d} — the scan target moved, refusing to report clean")
+        sys.exit(f"not a directory: {d}, the scan target moved, refusing to report clean")
     files = sorted(list(d.glob("*.yaml")) + list(d.glob("*.yml")))
     if not files:
-        sys.exit(f"no workflow files under {d} — refusing to report clean")
+        sys.exit(f"no workflow files under {d}: refusing to report clean")
     for f in files:
         scanned += 1
         doc = yaml.safe_load(f.read_text()) or {}
@@ -101,7 +101,7 @@ for arg in sys.argv[1:]:
             # An expression is only as good as what it resolves to; we cannot
             # evaluate it here, so flag it for a human rather than pass it.
             if re.search(r"\$\{\{", img):
-                bad.append((where, img, "unresolvable expression — inline the image or add it here"))
+                bad.append((where, img, "unresolvable expression: inline the image or add it here"))
             elif not img.startswith(ALLOWED_PREFIXES):
                 bad.append((where, img, "not from an allowed registry"))
 
@@ -161,7 +161,7 @@ self_test() {
 	rc=0; scan "$tmp/wf" >/dev/null 2>&1 || rc=$?
 	[ "$rc" -ne 0 ] || { echo "self-test FAIL: an empty leg hid the Docker Hub image of the other leg" >&2; return 1; }
 
-	# A missing or empty scan target must NOT report clean — that is how a gate
+	# A missing or empty scan target must NOT report clean: that is how a gate
 	# silently stops gating after a directory move.
 	rc=0; scan "$tmp/gone" >/dev/null 2>&1 || rc=$?
 	[ "$rc" -ne 0 ] || { echo "self-test FAIL: a missing directory reported clean" >&2; return 1; }

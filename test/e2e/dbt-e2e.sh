@@ -16,7 +16,7 @@
 # (`make dev-up`). Developer/CI tool, run from the repo root.
 #
 # On Docker Desktop (macOS/Windows) host.docker.internal resolves to the host; on
-# Linux/CI k3d injects host.k3d.internal into CoreDNS instead — override with
+# Linux/CI k3d injects host.k3d.internal into CoreDNS instead: override with
 # LEOFLOW_E2E_HOST_ADDR. Ports are overridable for hosts whose defaults are busy.
 set -euo pipefail
 # The fixtures this script runs against name the task namespace and the
@@ -44,7 +44,7 @@ API="http://localhost:${HTTP_PORT}"
 WORKDIR="$(mktemp -d)"
 
 # dump_pods prints the task pods, a describe tail for those not Running, and
-# their logs — the evidence for diagnosing a failed task before the cleanup trap
+# their logs: the evidence for diagnosing a failed task before the cleanup trap
 # deletes the cluster. Without it a failed run leaves only the server log, which
 # says nothing about why a pod exited.
 dump_pods() {

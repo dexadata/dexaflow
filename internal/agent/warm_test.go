@@ -64,7 +64,7 @@ func (s *fakeAssignmentStream) RecvMsg(any) error        { return nil }
 // single-shot fakeClient (reusing its Register / ReportState / secrets stubs) and
 // overrides AwaitAssignment (to hand back the scripted stream) and GetTaskSpec (to
 // return a distinct spec per attempt and record which bearer token was live when
-// the per-attempt RPC ran — proving the worker adopts each attempt_token).
+// the per-attempt RPC ran: proving the worker adopts each attempt_token).
 type warmFake struct {
 	*fakeClient
 	stream      *fakeAssignmentStream
@@ -112,7 +112,7 @@ func (c *scratchProbeCmd) Run(_ context.Context, _, _ []string, _, _ io.Writer) 
 }
 
 // TestWarmWorkerServesTwoAttempts is the warm-mode contract: register once, open
-// the assignment stream, and serve each assignment in a fresh forked child —
+// the assignment stream, and serve each assignment in a fresh forked child:
 // acking before running, reporting the outcome, scrubbing scratch, and signaling
 // SlotFree after each. The D4 scrub is proven by the marker file being absent when
 // the second attempt starts.
@@ -163,7 +163,7 @@ func TestWarmWorkerServesTwoAttempts(t *testing.T) {
 	}
 
 	// D4 isolation: attempt 1 wrote a marker into scratch; attempt 2 must NOT see
-	// it — the worker scrubbed the shared scratch between attempts.
+	// it: the worker scrubbed the shared scratch between attempts.
 	if len(cmd.sawMarker) != 2 || cmd.sawMarker[0] || cmd.sawMarker[1] {
 		t.Errorf("scratch scrub failed: sawMarker=%v, want [false false]", cmd.sawMarker)
 	}
@@ -232,10 +232,10 @@ func lastEnvValue(env []string, key string) string {
 }
 
 // tmpdirProbeCmd is a CommandRunner double that inspects the TMPDIR handed to each
-// child, records it, and — on every invocation — checks whether a sentinel written
+// child, records it, and (on every invocation) checks whether a sentinel written
 // to $TMPDIR by an earlier attempt still exists, then (re)writes it. A warm worker
 // that gives each attempt a fresh per-attempt TMPDIR (wiped between attempts) makes
-// attempt 2 see the sentinel ABSENT even though attempt 1 wrote one to its TMPDIR —
+// attempt 2 see the sentinel ABSENT even though attempt 1 wrote one to its TMPDIR:
 // the filesystem-isolation invariant the docs advertise (#728).
 type tmpdirProbeCmd struct {
 	tmpdirs []string // TMPDIR handed to each attempt
@@ -423,7 +423,7 @@ func warmSpecs(n int) []*agentv1.TaskSpec {
 }
 
 // TestWarmWorkerDrainsAtMaxAttempts is D9/D10 (ADR 0058): a warm worker serves at
-// most MaxAttempts attempts, then DRAINS — Run returns nil (the process exits and
+// most MaxAttempts attempts, then DRAINS: Run returns nil (the process exits and
 // the reconciler replaces the pod). The stream offers more work than the cap, so
 // the only reason exactly two attempts run is the cap, and the drain is graceful
 // (checked after SlotFree, never mid-attempt).
@@ -452,7 +452,7 @@ func TestWarmWorkerDrainsAtMaxAttempts(t *testing.T) {
 	if cmd.runs != 2 {
 		t.Fatalf("attempts run = %d, want exactly 2 (drained at MaxAttempts)", cmd.runs)
 	}
-	// The worker Recv'd only two assignments — it drained rather than pulling asg-3.
+	// The worker Recv'd only two assignments: it drained rather than pulling asg-3.
 	if stream.idx != 2 {
 		t.Errorf("assignments received = %d, want 2 (drain must stop awaiting new work)", stream.idx)
 	}
@@ -460,7 +460,7 @@ func TestWarmWorkerDrainsAtMaxAttempts(t *testing.T) {
 
 // TestWarmWorkerDrainsAtMaxLifetime is D9's wall-clock cap: with a 1ns lifetime the
 // after-SlotFree check trips on the very first attempt, so the worker serves one and
-// drains. Deterministic — any elapsed time since workerStart exceeds 1ns.
+// drains. Deterministic: any elapsed time since workerStart exceeds 1ns.
 func TestWarmWorkerDrainsAtMaxLifetime(t *testing.T) {
 	scratch := filepath.Join(t.TempDir(), "scratch")
 	stream := &fakeAssignmentStream{
@@ -491,7 +491,7 @@ func TestWarmWorkerDrainsAtMaxLifetime(t *testing.T) {
 }
 
 // idleStream serves one assignment, then BLOCKS in Recv until its context is
-// canceled — modeling a real gRPC stream whose Recv only returns when the stream
+// canceled: modeling a real gRPC stream whose Recv only returns when the stream
 // closes. The idle-TTL path in Run must recycle the worker BEFORE this returns; the
 // blocked Recv goroutine then unblocks on the parent cancel and closes recvExited,
 // letting the test prove no goroutine is leaked.
@@ -534,7 +534,7 @@ func (c *idleFake) AwaitAssignment(context.Context, ...grpc.CallOption) (grpc.Bi
 
 // TestWarmWorkerIdleRecycle is D6: while awaiting the next assignment, a worker that
 // sees no work within IdleTTL recycles itself (Run returns nil) for freshness /
-// scale-down. The recv goroutine must not leak — once the stream closes on teardown
+// scale-down. The recv goroutine must not leak: once the stream closes on teardown
 // its blocked Recv returns and the goroutine exits.
 func TestWarmWorkerIdleRecycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -580,7 +580,7 @@ func TestWarmWorkerIdleRecycle(t *testing.T) {
 }
 
 // wedgeThenOKCmd wedges its first invocation until the ctx is canceled (recording
-// the cancel cause), then succeeds on every later invocation — modeling a task with
+// the cancel cause), then succeeds on every later invocation: modeling a task with
 // no execution_timeout that hangs, followed by a well-behaved one.
 type wedgeThenOKCmd struct {
 	runs         int
@@ -599,8 +599,8 @@ func (c *wedgeThenOKCmd) Run(ctx context.Context, _, _ []string, _, _ io.Writer)
 
 // TestWarmWorkerWatchdogKillsWedgedAttempt is H3: an always-on per-attempt watchdog,
 // INDEPENDENT of the task's execution_timeout (0 here), hard-bounds a wedged attempt.
-// The first attempt hangs and is killed at the watchdog — reported FAILED, SlotFree
-// still sent — and the worker keeps serving, running the second attempt to SUCCESS.
+// The first attempt hangs and is killed at the watchdog: reported FAILED, SlotFree
+// still sent, and the worker keeps serving, running the second attempt to SUCCESS.
 func TestWarmWorkerWatchdogKillsWedgedAttempt(t *testing.T) {
 	scratch := filepath.Join(t.TempDir(), "scratch")
 	stream := &fakeAssignmentStream{
@@ -628,7 +628,7 @@ func TestWarmWorkerWatchdogKillsWedgedAttempt(t *testing.T) {
 		t.Fatalf("attempts run = %d, want 2 (worker keeps serving after the watchdog kill)", cmd.runs)
 	}
 	// The wedge was cut by the watchdog deadline, not by execution_timeout (which was
-	// 0) — proving the watchdog is an independent ceiling.
+	// 0): proving the watchdog is an independent ceiling.
 	if !errors.Is(cmd.wedgedCtxErr, context.DeadlineExceeded) {
 		t.Errorf("wedged attempt ctx err = %v, want context.DeadlineExceeded (watchdog)", cmd.wedgedCtxErr)
 	}
@@ -657,7 +657,7 @@ func TestWarmWorkerWatchdogKillsWedgedAttempt(t *testing.T) {
 	}
 }
 
-// noopCloser is an io.Closer that does nothing — the test double for a redial's
+// noopCloser is an io.Closer that does nothing: the test double for a redial's
 // connection closer.
 type noopCloser struct{}
 
@@ -667,7 +667,7 @@ func (noopCloser) Close() error { return nil }
 // AwaitAssignment is refused with FailedPrecondition on the first rejectN calls
 // (the worker landed on a follower, or the leader-gate refuses), then a working
 // stream is returned (a re-dial finally reached the leader). Register always
-// succeeds — it is a unary ack and is NOT leader-gated.
+// succeeds: it is a unary ack and is NOT leader-gated.
 type notLeaderFake struct {
 	*fakeClient
 	rejectN    int
@@ -685,8 +685,8 @@ func (c *notLeaderFake) AwaitAssignment(context.Context, ...grpc.CallOption) (gr
 
 // TestWarmWorkerReconnectsTowardLeader is the client side of the warm-pool Hole B
 // fix: a not-leader rejection (FailedPrecondition) must make the worker RECONNECT
-// toward the leader with backoff — re-dialing, re-registering, re-opening the
-// stream — rather than returning the error and letting the pod die (which forces a
+// toward the leader with backoff: re-dialing, re-registering, re-opening the
+// stream: rather than returning the error and letting the pod die (which forces a
 // reconciler pod-recreate that may re-hit a follower: churn). After the follower
 // rejections stop, the leader serves and the worker exits cleanly on stream EOF.
 func TestWarmWorkerReconnectsTowardLeader(t *testing.T) {
@@ -727,7 +727,7 @@ func TestWarmWorkerReconnectsTowardLeader(t *testing.T) {
 
 // TestWarmWorkerReconnectGivesUpAfterCap bounds the reconnect: a genuinely
 // misconfigured deployment (persistent FailedPrecondition) must eventually exit
-// non-zero — letting the reconciler replace the pod — rather than spin forever.
+// non-zero (letting the reconciler replace the pod) rather than spin forever.
 func TestWarmWorkerReconnectGivesUpAfterCap(t *testing.T) {
 	scratch := filepath.Join(t.TempDir(), "scratch")
 	client := &notLeaderFake{
@@ -770,7 +770,7 @@ func TestWarmWorkerReconnectGivesUpAfterCap(t *testing.T) {
 // by design never ends. An idle worker has nothing in flight, so that is a clean
 // recycle, not a failure: exit 0, and let the reconciler bring the pod back
 // against whichever replica survives. Treating it as an error instead produced
-// one Failed pod and one ERROR line per warm worker per control-plane restart —
+// one Failed pod and one ERROR line per warm worker per control-plane restart:
 // the same "burn the signal" failure the shutdown fix set out to remove, moved
 // from the server's warnings to the workers' exit codes.
 func TestWarmWorkerExitsCleanWhenControlPlaneGoesAwayWhileIdle(t *testing.T) {
@@ -818,8 +818,8 @@ func TestWarmWorkerSurfacesUnavailableMidAttempt(t *testing.T) {
 }
 
 // TestRunnerRunIsRegisterThenOneAttempt locks the single-shot refactor: Run must
-// still be exactly "register, then run one attempt" — one GetTaskSpec, one
-// RUNNING→SUCCESS pair — with no warm-loop behavior leaking in.
+// still be exactly "register, then run one attempt": one GetTaskSpec, one
+// RUNNING→SUCCESS pair: with no warm-loop behavior leaking in.
 func TestRunnerRunIsRegisterThenOneAttempt(t *testing.T) {
 	client := &fakeClient{spec: &agentv1.TaskSpec{Operator: "bash", Entrypoint: "true"}}
 	r := newRunner(client, &fakeCmd{}, &recordingSink{})
@@ -869,7 +869,7 @@ func (c *warmExchangeFake) AwaitAssignment(context.Context, ...grpc.CallOption) 
 
 // TestWarmWorkerExchangesBootstrapBeforeRegister: under the exchange transport the
 // warm worker swaps its projected bootstrap token for a WORKER-scoped JWT before
-// Register, and Register (and thus AwaitAssignment) then carry the worker JWT — the
+// Register, and Register (and thus AwaitAssignment) then carry the worker JWT: the
 // per-attempt token flow (AttemptTokens) is untouched.
 func TestWarmWorkerExchangesBootstrapBeforeRegister(t *testing.T) {
 	scratch := filepath.Join(t.TempDir(), "scratch")

@@ -11,10 +11,10 @@ or set migrations.enabled=false to migrate out of band.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "leoflow.fullname" . }}-migrate
+  name: {{ include "dexaflow.fullname" . }}-migrate
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "0"
@@ -51,17 +51,17 @@ spec:
   {{- end }}
   template:
     metadata:
-      # NOT leoflow.selectorLabels (#1055). A Service selector matches every pod
+      # NOT dexaflow.selectorLabels (#1055). A Service selector matches every pod
       # whose labels CONTAIN it, and for the default "all" role the control-plane
-      # Service's selector IS that set — so on `helm upgrade`, where the Service
+      # Service's selector IS that set, so on `helm upgrade`, where the Service
       # is already live when the pre-upgrade hook runs, this pod joined the
       # Service's EndpointSlice and the PodDisruptionBudget's healthy count,
       # Ready from the first instant because a Job pod has no readinessProbe. A
       # distinguishing label alone would not help: a superset still matches. What
       # that cost, and why the traffic half stayed invisible, is written out on
-      # leoflow.migrateName.
+      # dexaflow.migrateName.
       labels:
-        {{- include "leoflow.migratePodLabels" . | nindent 8 }}
+        {{- include "dexaflow.migratePodLabels" . | nindent 8 }}
     spec:
       restartPolicy: Never
       # Its own account (migration-rbac.yaml), with the token mounted: the
@@ -69,13 +69,13 @@ spec:
       # Kubernetes API (ADR 0090 decision 3). The account may get, create and
       # update that ConfigMap and nothing else, so the token is not the
       # namespace default account's credential #727 kept out of this pod.
-      serviceAccountName: {{ include "leoflow.migrateServiceAccountName" . }}
+      serviceAccountName: {{ include "dexaflow.migrateServiceAccountName" . }}
       automountServiceAccountToken: true
       securityContext:
         {{- toYaml .Values.migrations.podSecurityContext | nindent 8 }}
       # Pod placement is INHERITED from the top-level values rather than given
       # its own knobs (#1056). An operator who set `tolerations` said "Dexaflow
-      # runs on this pool", and the migration Job is Dexaflow — it was the one
+      # runs on this pool", and the migration Job is Dexaflow: it was the one
       # workload in the chart ignoring the values every other workload honours,
       # and it is the workload that runs FIRST. On a tainted or dedicated pool
       # the hook was unschedulable: the pod sat Pending, Helm waited out the hook
@@ -109,9 +109,9 @@ spec:
             # The installation id (ADR 0090 decision 3): the wrapper refuses a
             # database that is not this release's own before migrating it, and
             # records the id in the database and in this ConfigMap.
-            - "-installation-configmap={{ include "leoflow.installationConfigMapName" . }}"
+            - "-installation-configmap={{ include "dexaflow.installationConfigMapName" . }}"
             - "-installation-namespace={{ .Release.Namespace }}"
-            {{- with include "leoflow.installationID" . }}
+            {{- with include "dexaflow.installationID" . }}
             - "-installation-id={{ . }}"
             {{- end }}
             - "up"
@@ -119,14 +119,14 @@ spec:
             - name: DEXAFLOW_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.database.existingSecret | default (include "leoflow.secretName" .) }}
+                  name: {{ .Values.database.existingSecret | default (include "dexaflow.secretName" .) }}
                   key: databaseUrl
           {{- with .Values.migrations.resources }}
           # Requests, not just limits, and not omitted (#1053). Without them this
           # pod is BestEffort, which costs two things a cluster test never shows:
           # a namespace ResourceQuota on requests.cpu/requests.memory rejects it
-          # at admission — and since this is a pre-install hook, `helm install`
-          # fails outright — and BestEffort is first out under node pressure, so
+          # at admission, and since this is a pre-install hook, `helm install`
+          # fails outright, and BestEffort is first out under node pressure, so
           # an eviction mid-`up` leaves schema_migrations.dirty and backoffLimit
           # retries into "Dirty database version N. Fix and force version." on a
           # cluster whose control plane has not started yet.

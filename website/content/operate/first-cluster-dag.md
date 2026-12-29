@@ -1,20 +1,20 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /first-pro-dag.html
 # --- end AUTO redirect aliases ---
   - /operate/first-pro-dag/
 title: Deploy your first Cluster DAG
 weight: 10
-description: Take a DAG from Lite to a Kubernetes control plane, your first Cluster deployment.
+description: Take a DAG from Local to a Kubernetes control plane, your first Cluster deployment.
 ---
 
 This is the end-to-end Cluster path: take one DAG from source to a running task on a
-control plane — in **one command**. Where the 2-minute [Lite loop](/contribute/local-dev-loop/)
+control plane, in **one command**. Where the 2-minute [Local loop](/contribute/local-dev-loop/)
 hides the artifact boundary so you can iterate, Cluster makes it explicit, because that
 boundary is what `dexaflow deploy` automates for you.
 
-A DAG is an **immutable artifact** — a `dag.json` + a container image, versioned
+A DAG is an **immutable artifact**: a `dag.json` + a container image, versioned
 together ([ADR 0003](/project/adrs/0003-dag-as-image/)). `dexaflow deploy` moves it across
 every boundary in one shot:
 
@@ -50,7 +50,7 @@ when the build is done.
   the project ships its own `Dockerfile`.
 - **A container registry your cluster can pull from**: Docker Hub, GHCR,
   Amazon ECR, Google Artifact Registry, Azure ACR, or a private one. You push the
-  DAG image there; the control plane pulls it. (Lite needs none; this is a Cluster
+  DAG image there; the control plane pulls it. (Dexaflow Local needs none; this is a Cluster
   thing.)
 - **A reachable Cluster control plane.** A throwaway one comes from the
   [Helm chart](/operate/helm-chart/). To rehearse this whole page on your
@@ -336,7 +336,7 @@ registry, see [Workspaces and targets](/operate/workspaces-and-targets/).
 
 `dexaflow deploy --watch` deploys once, then keeps running and redeploys a
 project each time you save one of its files, the cluster counterpart of the
-hot reload of `dexaflow lite`. It takes the same targets as a deploy: the
+hot reload of `dexaflow local`. It takes the same targets as a deploy: the
 project in the current folder, a path, a `dag_id`, or `--all` for every DAG of
 the workspace, where a save redeploys only the project it belongs to.
 
@@ -403,6 +403,8 @@ VERSION  LABEL    CURRENT  CREATED           CREATOR ID                         
 2        5d6e7f8  *        2026-10-02 09:12  7f3c2a10-5b1e-4c3d-9a8e-2f6b1c0d4e5a  5d6e7f81a9c2  sha256:4b1d0c9e2a7f
 1        1a2b3c4           2026-10-01 17:40  7f3c2a10-5b1e-4c3d-9a8e-2f6b1c0d4e5a  1a2b3c4d5e6f  sha256:9f2c81d07a3e
 $ dexaflow rollback first_cluster_dag
+server:     https://dexaflow.example.com (server_url in ~/.dexaflow/config.yaml)
+Make first_cluster_dag version 1a2b3c4 (#1) current on https://dexaflow.example.com? [y/N] y
 first_cluster_dag: current version changed from 5d6e7f8 (#2) to 1a2b3c4 (#1).
 New runs use 1a2b3c4 (#1) from the next scheduler tick; runs already created keep their version.
 ```
@@ -430,10 +432,14 @@ dexaflow deploy . --skip-build --dag-version "$VERSION"
 The two steps have to name the **same image**, and the name comes from
 `registry.tag_strategy` in `dexaflow.yaml`. Pass the same `--dag-version` to
 both, and run both from the same commit when the strategy is `git_sha`.
-`deploy --skip-build` still pins the digest: it reads it from the registry,
+`deploy --skip-build` still pins the digest: it reads it from the registry
+once, and the dry run and the register both name that digest, so a tag moved
+in between cannot register an image the dry run did not check. It reads it
 with the same credentials as a push (the docker config, or the `gcloud`, `aws`
 or `az` session for a cloud registry), so the deploy runner needs read access
 to the registry and no container tool.
+Since it builds nothing, `--skip-build` refuses `--rebuild`, and says so when
+`--builder` or `--no-source-mode` is passed, which it does not use.
 
 {{% alert title="Prefer tag_strategy: git_sha for a split pipeline" color="info" %}}
 With the default `version` strategy the tag is the DAG version label, which
@@ -490,11 +496,11 @@ Keep the last `USER` numeric and non-root, or the task pod fails with
 `CreateContainerConfigError`
 (see [gate 4](/operate/deploy-prerequisites/#4-non-root-task-image)). A
 `FROM` on an image that only exists on your laptop, such as the
-`leoflow-base` image `dexaflow lite` builds locally, fails on any other builder.
+`leoflow-base` image `dexaflow local` builds locally, fails on any other builder.
 
 ## From here
 
-- **Coming from Lite?** [From Lite to Cluster](/operate/lite-to-cluster/) lists what
+- **Coming from Dexaflow Local?** [From Local to Cluster](/operate/local-to-cluster/) lists what
   changes between the two: the registry, the sign-in, paused new DAGs and
   where connections live.
 - **Automate it.** `dexaflow deploy --yes` is exactly what a pipeline runs on

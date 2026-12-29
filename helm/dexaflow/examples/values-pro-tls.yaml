@@ -1,4 +1,4 @@
-# values-pro-tls.yaml — a Pro install with agent-gRPC TLS via cert-manager.
+# values-pro-tls.yaml: a Pro install with agent-gRPC TLS via cert-manager.
 #
 # Use with:  helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> -n dexaflow -f values-pro-tls.yaml
 #
@@ -10,9 +10,9 @@
 #
 # The Pro edition refuses to boot without TLS on the agent channel (#281), and the
 # chart refuses to install when agentTLS.enabled but the cert Secret / CA ConfigMap
-# are missing (#280) — so this file wires all three together.
+# are missing (#280), so this file wires all three together.
 
-# External datastores are mandatory for Pro (the embedded ones are Lite-only).
+# External datastores are mandatory for Pro (the embedded ones are Local-only).
 database:
   url: "postgres://dexaflow:CHANGEME@postgres:5432/dexaflow?sslmode=require"
 redis:

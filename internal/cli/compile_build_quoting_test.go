@@ -12,9 +12,9 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-func renderFor(t *testing.T, mutate func(*domain.LeoflowConfig)) string {
+func renderFor(t *testing.T, mutate func(*domain.DexaflowConfig)) string {
 	t.Helper()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	mutate(cfg)
 	cfg.ApplyDefaults()
 	out, err := generatedDockerfile(cfg, "dag.py")
@@ -48,7 +48,7 @@ func runLineWith(t *testing.T, dockerfile, needle string) string {
 // this failed silently in exactly the case someone was relying on it.
 func TestVersionFloorSurvivesIntoTheRunLine(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.Dependencies = []string{"setuptools>=80.9.0", "msgpack>=1.2.1"}
 	})
 	line := runLineWith(t, df, "pip install")
@@ -64,7 +64,7 @@ func TestVersionFloorSurvivesIntoTheRunLine(t *testing.T) {
 	}
 }
 
-// TestEnvironmentMarkersSurvive. `;` is NOT a metacharacter to reject here — it
+// TestEnvironmentMarkersSurvive. `;` is NOT a metacharacter to reject here: it
 // is PEP 508's environment-marker separator, and `requests; python_version <
 // "3.9"` is a legal specifier whose marker also contains `<` and double
 // quotes. Refusing it (the obvious "block shell metacharacters" reflex) would
@@ -73,7 +73,7 @@ func TestVersionFloorSurvivesIntoTheRunLine(t *testing.T) {
 func TestEnvironmentMarkersSurvive(t *testing.T) {
 	t.Parallel()
 	const spec = `requests; python_version < "3.99"`
-	df := renderFor(t, func(c *domain.LeoflowConfig) { c.Dependencies = []string{spec} })
+	df := renderFor(t, func(c *domain.DexaflowConfig) { c.Dependencies = []string{spec} })
 	line := runLineWith(t, df, "pip install")
 	if !strings.Contains(line, "'"+spec+"'") {
 		t.Errorf("a PEP 508 environment marker did not survive quoting:\n%s", line)
@@ -81,10 +81,10 @@ func TestEnvironmentMarkersSurvive(t *testing.T) {
 }
 
 // TestNothingEscapesTheQuotes. A value carrying its own single quote must not
-// be able to close ours and start a new word — the classic quoting escape.
+// be able to close ours and start a new word: the classic quoting escape.
 func TestNothingEscapesTheQuotes(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.Dependencies = []string{`ev'il`}
 	})
 	line := runLineWith(t, df, "pip install")
@@ -95,10 +95,10 @@ func TestNothingEscapesTheQuotes(t *testing.T) {
 
 // TestSystemPackagesAreQuotedToo. The apt line uses the identical raw join.
 // An apt name rarely carries a metacharacter, so the practical bug is smaller
-// — but the line has the same shape and the field is equally unconstrained.
+// but the line has the same shape and the field is equally unconstrained.
 func TestSystemPackagesAreQuotedToo(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.SystemPackages = []string{"curl", "libpq-dev"}
 	})
 	line := runLineWith(t, df, "apt-get install")
@@ -115,7 +115,7 @@ func TestSystemPackagesAreQuotedToo(t *testing.T) {
 
 // TestNewlineInASpecIsRefused. Quoting makes every other character harmless,
 // but a newline ends the RUN instruction itself whatever the quoting, so the
-// only safe answer is to refuse it — and to say which entry, since a stray
+// only safe answer is to refuse it, and to say which entry, since a stray
 // newline in YAML is invisible.
 func TestNewlineInASpecIsRefused(t *testing.T) {
 	t.Parallel()
@@ -124,7 +124,7 @@ func TestNewlineInASpecIsRefused(t *testing.T) {
 		{"carriage return", "requests\rmore"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &domain.LeoflowConfig{DagID: "d"}
+			cfg := &domain.DexaflowConfig{DagID: "d"}
 			cfg.Dependencies = []string{tc.bad}
 			cfg.ApplyDefaults()
 			_, err := generatedDockerfile(cfg, "dag.py")
@@ -140,12 +140,12 @@ func TestNewlineInASpecIsRefused(t *testing.T) {
 
 // runLineUnderSh executes the RUN line's command body under a real /bin/sh
 // with `pip` and `apt-get` replaced by a recorder, and returns the arguments
-// each actually received — one per line.
+// each actually received: one per line.
 //
 // This is the tier the render assertions above cannot reach. They check that
 // the spec appears quoted; they cannot check that it is quoted the way SH
-// reads, and the difference is where the plausible wrong fixes live. `%q` — the
-// reflex fix — emits `"setuptools>=80.9.0"`, which satisfies a "contains the
+// reads, and the difference is where the plausible wrong fixes live. `%q`: the
+// reflex fix: emits `"setuptools>=80.9.0"`, which satisfies a "contains the
 // spec, in quotes" assertion and is still wrong: inside double quotes the
 // shell keeps expanding, so a spec containing `$HOME` becomes a path. Only a
 // shell can tell the two apart, and running one needs no Docker, no network
@@ -179,7 +179,7 @@ func runLineUnderSh(t *testing.T, dockerfile, tool string) []string {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		t.Errorf("the shell created %q — an operator escaped the quoting and became a redirection", e.Name())
+		t.Errorf("the shell created %q: an operator escaped the quoting and became a redirection", e.Name())
 	}
 
 	recorded, err := os.ReadFile(out)
@@ -207,7 +207,7 @@ func TestShellReceivesTheSpecsIntact(t *testing.T) {
 		"pkg$(id)",       // nor this spelling
 		"pkg&&touch bad", // must not chain a command
 	}
-	df := renderFor(t, func(c *domain.LeoflowConfig) { c.Dependencies = specs })
+	df := renderFor(t, func(c *domain.DexaflowConfig) { c.Dependencies = specs })
 	got := runLineUnderSh(t, df, "pip")
 
 	// pip is called as `pip install --no-cache-dir -- <specs...>`. Sliced after
@@ -225,7 +225,7 @@ func TestShellReceivesTheSpecsIntact(t *testing.T) {
 	}
 	args := got[sep+1:]
 	if len(args) != len(specs) {
-		t.Fatalf("pip received %d arguments, want %d — the shell split or ate something:\n%q", len(args), len(specs), got)
+		t.Fatalf("pip received %d arguments, want %d: the shell split or ate something:\n%q", len(args), len(specs), got)
 	}
 	for i, want := range specs {
 		if args[i] != want {
@@ -240,7 +240,7 @@ func TestShellReceivesTheSpecsIntact(t *testing.T) {
 // layer.
 func TestAptLineStillWorksAsAShellCommand(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.SystemPackages = []string{"curl", "libpq-dev"}
 	})
 	got := runLineUnderSh(t, df, "apt-get")
@@ -254,7 +254,7 @@ func TestAptLineStillWorksAsAShellCommand(t *testing.T) {
 	// visible: if quoting had swallowed the chaining, rm would never be called.
 	//
 	// Asserted on the DIRECTORY, not on the literal `/var/lib/apt/lists/*`. The
-	// glob is unquoted on purpose — it is meant to be shell — so whether it
+	// glob is unquoted on purpose (it is meant to be shell) so whether it
 	// expands depends on the machine: on a runner with apt installed it becomes
 	// eighty real paths, on a Mac without /var/lib/apt/lists it stays literal.
 	// The first version of this assertion looked for the literal and passed
@@ -269,7 +269,7 @@ func TestAptLineStillWorksAsAShellCommand(t *testing.T) {
 // element"; it does not guarantee "a package". A leading dash is still an
 // OPTION to the tool being run, and both tools take dangerous ones:
 //
-//   - `dependencies: ["--dry-run", "six"]` built green with six absent —
+//   - `dependencies: ["--dry-run", "six"]` built green with six absent,
 //     confirmed on a real build. That is the identical silent-failure shape as
 //     the bug this whole change exists to fix.
 //   - `system_packages: ["-o", "DPkg::Pre-Invoke::=<cmd>", "hello"]` runs <cmd>
@@ -280,10 +280,10 @@ func TestOptionInjectionIsStoppedByTheSeparator(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, tool string
-		mutate     func(*domain.LeoflowConfig)
+		mutate     func(*domain.DexaflowConfig)
 	}{
-		{"pip", "pip", func(c *domain.LeoflowConfig) { c.Dependencies = []string{"--dry-run", "six"} }},
-		{"apt-get", "apt-get", func(c *domain.LeoflowConfig) { c.SystemPackages = []string{"-o", "DPkg::Pre-Invoke::=id", "hello"} }},
+		{"pip", "pip", func(c *domain.DexaflowConfig) { c.Dependencies = []string{"--dry-run", "six"} }},
+		{"apt-get", "apt-get", func(c *domain.DexaflowConfig) { c.SystemPackages = []string{"-o", "DPkg::Pre-Invoke::=id", "hello"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			df := renderFor(t, tc.mutate)
@@ -304,11 +304,11 @@ func TestOptionInjectionIsStoppedByTheSeparator(t *testing.T) {
 
 // TestNewlineIsRefusedInSystemPackagesToo. The newline guard is the one thing
 // quoting cannot substitute for, and there was no test that it applied to
-// system_packages — so restricting it to `dependencies` was a wrong fix the
+// system_packages, so restricting it to `dependencies` was a wrong fix the
 // suite accepted.
 func TestNewlineIsRefusedInSystemPackagesToo(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.SystemPackages = []string{"curl\nRUN echo surprise"}
 	cfg.ApplyDefaults()
 	_, err := generatedDockerfile(cfg, "dag.py")
@@ -322,11 +322,11 @@ func TestNewlineIsRefusedInSystemPackagesToo(t *testing.T) {
 
 // TestAptChainSurvivesQuotingWithTheOriginalBug guards the guard: the apt case
 // above asserts the `&&` chain still runs, and that assertion passes with the
-// ORIGINAL raw join in place — it is a "did I break the shell parts" check, not
+// ORIGINAL raw join in place: it is a "did I break the shell parts" check, not
 // a regression test for the quoting. This one is the regression test.
 func TestAptPackagesAreQuotedNotJoinedRaw(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.SystemPackages = []string{"pkg;touch bad"}
 	})
 	got := runLineUnderSh(t, df, "apt-get")

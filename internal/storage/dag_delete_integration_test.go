@@ -20,7 +20,8 @@ var dagRemovals = []struct {
 	do   func(ctx context.Context, repo *storage.Repository, dagID string) error
 }{
 	{"clear history", func(ctx context.Context, repo *storage.Repository, dagID string) error {
-		return repo.ClearDagHistory(ctx, "default", dagID)
+		_, err := repo.ClearDagHistory(ctx, "default", dagID, nil)
+		return err
 	}},
 	{"deregister", func(ctx context.Context, repo *storage.Repository, dagID string) error {
 		return repo.DeleteDag(ctx, "default", dagID)

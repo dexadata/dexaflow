@@ -1,11 +1,11 @@
 //go:build integration
 
-// Package storage_test — the write-side guard on the agent's heartbeat.
+// Package storage_test: the write-side guard on the agent's heartbeat.
 //
 // RecordTaskHeartbeat stamps last_heartbeat_at only while the (dag_run_id,
 // task_id, try_number) tuple is still active (queued/running). #474 makes the
 // zero-rows outcome observable: when the heartbeating attempt no longer matches
-// the live row — a reaper settled it terminal, or a retry moved past it —
+// the live row (a reaper settled it terminal, or a retry moved past it)
 // RecordHeartbeat returns ErrStaleReport so the agent RPC can answer
 // should_terminate and stop a reaped-but-alive pod. A live, matching attempt
 // stamps a row and gets no error, so a live execution is never told to stop.
@@ -25,7 +25,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-// TestRecordHeartbeatLiveAttemptStampsNoError: the ordinary path — a running,
+// TestRecordHeartbeatLiveAttemptStampsNoError: the ordinary path, a running,
 // matching attempt heartbeats, stamps its row, and gets no error (the invariant
 // that a live execution is never told to terminate).
 func TestRecordHeartbeatLiveAttemptStampsNoError(t *testing.T) {
@@ -40,7 +40,7 @@ func TestRecordHeartbeatLiveAttemptStampsNoError(t *testing.T) {
 }
 
 // TestRecordHeartbeatTerminalRowSignalsStale: once a reaper settles the row
-// terminal, a heartbeat from the abandoned-but-alive agent no longer applies —
+// terminal, a heartbeat from the abandoned-but-alive agent no longer applies:
 // RecordHeartbeat returns ErrStaleReport so the RPC answers should_terminate.
 func TestRecordHeartbeatTerminalRowSignalsStale(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
@@ -86,13 +86,13 @@ func TestRecordHeartbeatStaleTryNumberSignalsStale(t *testing.T) {
 		}
 	}
 
-	// Attempt 1's straggler heartbeats — it is behind, so it is told to stop.
+	// Attempt 1's straggler heartbeats: it is behind, so it is told to stop.
 	stale := auth.AgentIdentity{TenantID: defaultTenantID(), DagID: dagID, RunID: runUUID, TaskID: "load", TryNumber: 1}
 	if err := exec.RecordHeartbeat(ctx, stale); !errors.Is(err, agentrpc.ErrStaleReport) {
 		t.Fatalf("RecordHeartbeat (stale attempt) = %v, want ErrStaleReport", err)
 	}
 
-	// Attempt 2 (the live one) heartbeats and applies cleanly — never terminated.
+	// Attempt 2 (the live one) heartbeats and applies cleanly: never terminated.
 	live := auth.AgentIdentity{TenantID: defaultTenantID(), DagID: dagID, RunID: runUUID, TaskID: "load", TryNumber: 2}
 	if err := exec.RecordHeartbeat(ctx, live); err != nil {
 		t.Fatalf("RecordHeartbeat (live attempt 2) = %v, want nil", err)

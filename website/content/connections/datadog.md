@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/datadog.html
 # --- end AUTO redirect aliases ---
@@ -28,7 +28,7 @@ connectors:
 datadog:?__extra__=<json>
 ```
 
-There is **no host and no password** — every field (API host, API key, app
+There is **no host and no password**: every field (API host, API key, app
 key, source type) lives in `Extra` under `__extra__`. This is the
 extra-only shape.
 
@@ -38,7 +38,7 @@ extra-only shape.
 |---|---|---|
 | Conn Id | yes | e.g. `datadog_default`. Exported as `AIRFLOW_CONN_DATADOG_DEFAULT`. |
 | Conn Type | yes | `datadog`. |
-| Extra | yes | JSON with `api_host`, `api_key`, `app_key`, `source_type_name` — see below. |
+| Extra | yes | JSON with `api_host`, `api_key`, `app_key`, `source_type_name`: see below. |
 
 `Extra` example:
 
@@ -95,6 +95,6 @@ connections:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestDatadogConnectionURIShapeIntegration` — chain-of-custody delivery test.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestDatadogConnectionURIShapeIntegration`: chain-of-custody delivery test.

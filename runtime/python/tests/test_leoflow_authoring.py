@@ -1,14 +1,14 @@
 """The authoring names a ``dag.py`` imports must resolve inside the TASK image (#17).
 
 A ``dag.py`` is not a compile-time-only artifact. ``runner.py`` re-imports the
-module for every ``python`` task — ``importlib.import_module(module_name)`` at
-runner.py:135 — so every top-level import in the user's DAG runs again inside
+module for every ``python`` task: ``importlib.import_module(module_name)`` at
+runner.py:135, so every top-level import in the user's DAG runs again inside
 the task pod, and again inside the Lite per-DAG venv.
 
 ``leoflow`` was reachable only from ``parser/leoflow_parser/_shim``, which the
 compiler puts on ``sys.path`` for the duration of a parse and nowhere else. So
-the hybrid shape we document — ``from leoflow import dbt_group`` over a
-``dag.py`` with Python tasks around the group (ADR 0043) — compiled green and
+the hybrid shape we document: ``from leoflow import dbt_group`` over a
+``dag.py`` with Python tasks around the group (ADR 0043): compiled green and
 then died with ``ModuleNotFoundError: No module named 'leoflow'`` on the first
 line of the DAG, in Lite and in Pro alike.
 
@@ -16,7 +16,7 @@ Nothing caught it because the only mixed-mode e2e wires BashOperators around the
 group, and a bash task never imports ``dag.py``.
 
 These tests run against the REAL task SDK at the version the base image pins, in
-a job that installs nothing else — the environment a task pod actually has. An
+a job that installs nothing else: the environment a task pod actually has. An
 importorskip here would be worse than no test: it would go green in exactly the
 CI where the dependency is absent, which is the CI we have.
 """
@@ -55,7 +55,7 @@ def test_documented_hybrid_example_imports_and_wires():
     """The example at website/content/author-dags/dbt.md, verbatim in shape.
 
     `pull >> models` dispatches to the REAL operator's __rshift__, so the group
-    placeholder has to be something the SDK accepts as a task — not a bare stub
+    placeholder has to be something the SDK accepts as a task: not a bare stub
     with its own __rshift__, which is why this derives from the real BaseOperator.
     """
     from leoflow import dbt_group
@@ -91,7 +91,7 @@ def test_runtime_package_exports_match_the_parser_shim():
     """Drift guard. Two modules named `leoflow` now exist: the parse-time shim
     (dependency-free by ADR 0024, deriving from the parser's own airflow shim)
     and this runtime one (deriving from the real SDK). A name added to one and
-    not the other parses green and then fails in the pod — the #17 shape again.
+    not the other parses green and then fails in the pod: the #17 shape again.
 
     Compared by AST so the guard needs neither the parser nor its shim importable.
     """

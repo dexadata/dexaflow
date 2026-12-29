@@ -25,13 +25,13 @@ var placeholderRe = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
 
 // validateAlertTemplates rejects a placeholder Render will not substitute.
 //
-// An unknown placeholder is not a rendering error — Render leaves it alone — so
+// An unknown placeholder is not a rendering error (Render leaves it alone) so
 // it survives compile and reaches the operator verbatim. "etl failed on
 // {{taskk}}" is a silent misconfiguration that only shows itself in the alert
 // that was supposed to explain an outage, which is the worst moment to find it.
 //
 // The check runs at compile, while the author is still looking at the file.
-func (c *LeoflowConfig) validateAlertTemplates() error {
+func (c *DexaflowConfig) validateAlertTemplates() error {
 	if c.Alerts == nil {
 		return nil
 	}

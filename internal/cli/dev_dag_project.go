@@ -36,9 +36,9 @@ const liteProjectViews = domain.LiteProjectLink + ".d"
 
 // linkDagProject points the DAG's project view at what a build of the
 // project at projectPath, configured by cfg, would ship beside dag.py.
-func linkDagProject(home, dagID, projectPath string, cfg *domain.LeoflowConfig) error {
+func linkDagProject(home, dagID, projectPath string, cfg *domain.DexaflowConfig) error {
 	if cfg == nil {
-		cfg = &domain.LeoflowConfig{DagSource: "dag.py"}
+		cfg = &domain.DexaflowConfig{DagSource: "dag.py"}
 	}
 	abs, err := filepath.Abs(projectPath)
 	if err != nil {
@@ -65,7 +65,7 @@ func linkDagProject(home, dagID, projectPath string, cfg *domain.LeoflowConfig) 
 // all of it (a dbt group at "." makes the generated Dockerfile COPY .), or
 // what a project Dockerfile the build honors (projectDockerfile) copies,
 // which Lite does not read.
-func shipsWholeProject(dir string, cfg *domain.LeoflowConfig) bool {
+func shipsWholeProject(dir string, cfg *domain.DexaflowConfig) bool {
 	return liteDockerfileName(dir, cfg, "") != "" || slices.Contains(dbtGroupProjectDirs(cfg), ".")
 }
 
@@ -75,7 +75,7 @@ func shipsWholeProject(dir string, cfg *domain.LeoflowConfig) bool {
 // already carries it. A pattern entry arrives expanded to the paths it
 // matches (expandIncludePatterns, #2845), as the generated Dockerfile copies
 // them.
-func liteShippedPaths(cfg *domain.LeoflowConfig) ([]string, error) {
+func liteShippedPaths(cfg *domain.DexaflowConfig) ([]string, error) {
 	groups := dbtGroupProjectDirs(cfg)
 	copied := map[string]bool{filepath.Base(cfg.DagSource): true}
 	for _, g := range groups {

@@ -13,7 +13,7 @@ Build the container image of every DAG project in a workspace.
 
 Compiles and builds each project found under the workspace, using the image reference that project's own `registry:` block derives.
 
-A project that declares no registry cannot be built and is reported by name rather than skipped quietly — a build that covers less than the workspace, silently, leaves you believing images exist.
+A project that declares no registry cannot be built and is reported by name rather than skipped quietly: a build that covers less than the workspace, silently, leaves you believing images exist.
 
 ```
 dexaflow build [workspace] [flags]

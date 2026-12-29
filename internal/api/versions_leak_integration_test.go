@@ -67,7 +67,7 @@ func TestRegisterVersionUnmappedSQLSTATEIsOpaqueIntegration(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("NUL in description = %d, want 500 (%s)", rec.Code, rec.Body.String())
 	}
-	// Scan what the server composed, not the dag id it echoes back — see
+	// Scan what the server composed, not the dag id it echoes back: see
 	// leakScanTarget.
 	body := leakScanTarget(rec.Body.String(), dagID)
 	for _, leak := range append(pgLeaks, "22021", "ERROR:", "encoding") {

@@ -49,12 +49,12 @@ func TestSetupEnabledOTelDoesNotBlock(t *testing.T) {
 // TestSetupOTelDisabledInstallsNoopProvider pins the fix for #319: when
 // OTelEnabled=false the global tracer provider MUST be the no-op
 // implementation. Without explicitly installing it, the global stays at
-// whatever state the process happens to be in — e.g. a stray OTEL_EXPORTER_*
+// whatever state the process happens to be in: e.g. a stray OTEL_EXPORTER_*
 // env var auto-instantiating a real exporter, or test pollution from an
 // earlier Setup(enabled=true) call. The downstream effect is that
 // `otel.Tracer("leoflow")` in handler middleware (internal/api/observe.go)
 // returns a real, recording tracer that tries to flush spans to
-// localhost:4317 — the spam #319 reports.
+// localhost:4317, the spam #319 reports.
 func TestSetupOTelDisabledInstallsNoopProvider(t *testing.T) {
 	t.Cleanup(resetGlobalTracerProvider)
 	// Pollute the global with a real-ish provider first, simulating the
@@ -83,7 +83,7 @@ func TestSetupOTelDisabledInstallsNoopProvider(t *testing.T) {
 // fix: an `enabled=true` with no endpoint must NOT silently fall back to the
 // otlptracegrpc default (`localhost:4317`), which is the exact behavior #319
 // reports as a connection-refused log storm. The operator must configure the
-// endpoint explicitly — empty endpoint with enabled=true is a misconfig and
+// endpoint explicitly: empty endpoint with enabled=true is a misconfig and
 // should fail loud at boot, not silently spam.
 func TestSetupOTelEnabledWithEmptyEndpointRefuses(t *testing.T) {
 	t.Cleanup(resetGlobalTracerProvider)

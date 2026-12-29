@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/discord.html
 # --- end AUTO redirect aliases ---
@@ -80,7 +80,7 @@ connections:
 ## Security notes
 
 - **The webhook URL is the secret**: anyone with it can post to the
-  channel. Keep the endpoint in `Extra` and the token in Password —
+  channel. Keep the endpoint in `Extra` and the token in Password:
   both are encrypted at rest.
 - **Rotate on leak**: delete and recreate the webhook in Discord channel
   settings, then update the Connection.
@@ -88,6 +88,6 @@ connections:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestDiscordConnectionURIShapeIntegration` — chain-of-custody delivery test.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestDiscordConnectionURIShapeIntegration`: chain-of-custody delivery test.

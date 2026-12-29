@@ -33,7 +33,7 @@ func buildWithConfiguredDockerfile(t *testing.T, dir, dockerfile string) (string
 	cmd := &cobra.Command{}
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
-	cfg := &domain.LeoflowConfig{DagID: "d", Build: &domain.BuildConfig{Dockerfile: dockerfile}}
+	cfg := &domain.DexaflowConfig{DagID: "d", Build: &domain.BuildConfig{Dockerfile: dockerfile}}
 	cfg.ApplyDefaults()
 	err := buildAndPush(cmd, dir, compileOptions{build: true, builder: builder, dockerfile: "Dockerfile"}, cfg, "img:t")
 	seen, rerr := os.ReadFile(record) //nolint:gosec // a path this test created
@@ -193,7 +193,7 @@ func TestTheDockerfileFlagIsNotConfinedToTheProject(t *testing.T) {
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	o := compileOptions{build: true, builder: builder, dockerfile: rel}
 	if err := buildAndPush(cmd, dir, o, cfg, "img:t"); err != nil {

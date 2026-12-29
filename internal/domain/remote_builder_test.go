@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-func remoteBuilderCfg(cb *CloudBuildConfig) *LeoflowConfig {
-	c := &LeoflowConfig{SchemaVersion: "1.0", DagID: "sales", Build: &BuildConfig{RemoteBuilder: &RemoteBuilderConfig{CloudBuild: cb}}}
+func remoteBuilderCfg(cb *CloudBuildConfig) *DexaflowConfig {
+	c := &DexaflowConfig{SchemaVersion: "1.0", DagID: "sales", Build: &BuildConfig{RemoteBuilder: &RemoteBuilderConfig{CloudBuild: cb}}}
 	c.ApplyDefaults()
 	return c
 }

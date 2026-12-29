@@ -1,7 +1,7 @@
 name: Pro netpol + RWX (real-cluster verify)
 
-# #526 Layer-1: the two Pro-split claims that k3d/kindnet CANNOT test — real
-# NetworkPolicy ENFORCEMENT and a ReadWriteMany shared-logs PVC — validated on a
+# #526 Layer-1: the two Pro-split claims that k3d/kindnet CANNOT test, real
+# NetworkPolicy ENFORCEMENT and a ReadWriteMany shared-logs PVC: validated on a
 # kind cluster with a real CNI (Calico) and an NFS RWX StorageClass. Heavy
 # (~15 min), so it runs only when the chart or this test/job changes, plus on
 # demand. It is NOT part of the fast per-PR suite.

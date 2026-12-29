@@ -32,7 +32,7 @@ func TestVersionCommandPrintsInfo(t *testing.T) {
 }
 
 // TestVersionFlagMatchesSubcommand pins #598: `leoflow --version` (flag) must
-// work and print exactly what `dexaflow version` (subcommand) prints — the
+// work and print exactly what `dexaflow version` (subcommand) prints: the
 // companion binaries accept the --version flag, so the root CLI must too.
 func TestVersionFlagMatchesSubcommand(t *testing.T) {
 	flagOut, _, err := run(t, "--version")
@@ -79,7 +79,7 @@ func TestInitCreatesValidProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg domain.LeoflowConfig
+	var cfg domain.DexaflowConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestValidateRejectsBadConfig(t *testing.T) {
 //
 // The check is best-effort: it requires a Python interpreter (managed or
 // system). When neither is available it surfaces a clear warning rather than
-// silently skipping — covered by TestValidateGracefulWithoutPython.
+// silently skipping: covered by TestValidateGracefulWithoutPython.
 func TestValidateRejectsBrokenDagPython(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not on PATH; the strict check needs an interpreter")
@@ -145,7 +145,7 @@ func TestValidateRejectsBrokenDagPython(t *testing.T) {
 // Python interpreter is reachable (managed not yet installed via
 // `dexaflow setup`, system python3 not on PATH), validate must still succeed
 // on a well-formed scaffold and surface a warning telling the user how to
-// enable the strict check — never silently passing without explanation.
+// enable the strict check: never silently passing without explanation.
 func TestValidateGracefulWithoutPython(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
 	if _, _, err := run(t, "init", dir); err != nil {
@@ -173,7 +173,7 @@ func TestValidateGracefulWithoutPython(t *testing.T) {
 // flag override and confirm it picks up the new config and succeeds.
 //
 // This is the file-state version of TestCompileFailThenRecoverIsClean
-// below — that one swaps the --parser-cmd flag between runs, which proves
+// below: that one swaps the --parser-cmd flag between runs, which proves
 // flag overrides recover cleanly but does NOT prove that the config-file
 // read path picks up a fresh value after a previous failed invocation.
 func TestCompileRecoversAfterConfigUpdate(t *testing.T) {
@@ -200,7 +200,7 @@ func TestCompileRecoversAfterConfigUpdate(t *testing.T) {
 		t.Fatal("compile should fail when config's parser_cmd is broken")
 	}
 	if _, err := os.Stat(out); err == nil {
-		t.Fatalf("compile fail left a stale %s — recovery via config update would be poisoned", out)
+		t.Fatalf("compile fail left a stale %s: recovery via config update would be poisoned", out)
 	}
 
 	// Simulate `dexaflow setup` having just landed: overwrite the config with
@@ -237,7 +237,7 @@ func TestCompileRecoversAfterConfigUpdate(t *testing.T) {
 // during the BYO-Python deploy-docs review: a CI user who runs
 // `dexaflow compile` before `dexaflow setup` (or before a working parser_cmd
 // is in scope) sees a clean failure, and a subsequent run with the parser
-// correctly wired succeeds — no partial dag.json, no stale state from the
+// correctly wired succeeds: no partial dag.json, no stale state from the
 // failed attempt that would poison the recovery.
 //
 // The contract here is "fail early, leave nothing behind". We do not test
@@ -251,7 +251,7 @@ func TestCompileFailThenRecoverIsClean(t *testing.T) {
 	}
 	out := filepath.Join(dir, "dag.json")
 
-	// Step 1 — broken parser command. compile must fail.
+	// Step 1: broken parser command. compile must fail.
 	brokenParser := filepath.Join(t.TempDir(), "broken-parser.sh")
 	brokenScript := "#!/usr/bin/env bash\necho 'No module named leoflow_parser' >&2\nexit 1\n"
 	writeExecutable(t, brokenParser, brokenScript)
@@ -259,10 +259,10 @@ func TestCompileFailThenRecoverIsClean(t *testing.T) {
 		t.Fatal("compile with a broken parser-cmd should fail, but it succeeded")
 	}
 	if _, err := os.Stat(out); err == nil {
-		t.Fatalf("compile fail must NOT have written %s — found stale output that would mask the next run", out)
+		t.Fatalf("compile fail must NOT have written %s: found stale output that would mask the next run", out)
 	}
 
-	// Step 2 — supply a working parser_cmd (the recovery the user would do by
+	// Step 2: supply a working parser_cmd (the recovery the user would do by
 	// running `dexaflow setup` in real life). compile must succeed cleanly.
 	goodParser := filepath.Join(t.TempDir(), "good-parser.sh")
 	goodScript := "#!/usr/bin/env bash\n" +

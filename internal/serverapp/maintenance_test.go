@@ -16,9 +16,9 @@ func discardLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard,
 
 // TestMaintenanceCycleReconcilesBeforeReaping: one maintenance cycle runs the
 // reconciler's sweep and THEN the reapers, in that order, every time. The
-// ordering is the structural fix for the drill race — a reaper that judged a
+// ordering is the structural fix for the drill race: a reaper that judged a
 // task pod "gone" before the reconciler had recovered the pod's durable outcome
-// — and it holds by construction rather than by two independent timers lining
+// and it holds by construction rather than by two independent timers lining
 // up.
 func TestMaintenanceCycleReconcilesBeforeReaping(t *testing.T) {
 	var order []string
@@ -40,7 +40,7 @@ func TestMaintenanceCycleReconcilesBeforeReaping(t *testing.T) {
 }
 
 // TestMaintenanceCycleReapsWhenReconcileFails: a reconcile error (the apiserver
-// LIST failed) is logged, not fatal to the cycle — the reapers still run. They
+// LIST failed) is logged, not fatal to the cycle: the reapers still run. They
 // are independent backstops with their own fail-closed liveness reads, and the
 // reaper's settling gate, not this loop, decides whether a leader that has never
 // completed a sweep may act.
@@ -56,8 +56,8 @@ func TestMaintenanceCycleReapsWhenReconcileFails(t *testing.T) {
 }
 
 // TestMaintenanceLoopHonorsLeaderGate: the maintenance cycle runs on the
-// leader-gated ticker, so a follower tick neither reconciles nor reaps —
-// reaping writes state and must stay single-writer across the fleet — and a
+// leader-gated ticker, so a follower tick neither reconciles nor reaps:
+// reaping writes state and must stay single-writer across the fleet, and a
 // leader tick does both. Same stable-gate construction as the gated-ticker
 // tests: two sends on an unbuffered channel prove the first tick was fully
 // processed.
@@ -116,7 +116,7 @@ func TestMaintenanceLoopHonorsLeaderGate(t *testing.T) {
 // and an unbounded reap (one live LIST per running task instance, lock-blocked
 // UPDATEs) would starve the very reconcile it depends on. Each phase gets a
 // fresh budget: a reconcile that spends all of its own must still leave the
-// reap running with a LIVE context — the reaper's destructive gate reads
+// reap running with a LIVE context: the reaper's destructive gate reads
 // ctx.Err() and a canceled context would silently disable reaping.
 func TestMaintenanceCycleBoundsEachPhase(t *testing.T) {
 	const budget = 50 * time.Millisecond

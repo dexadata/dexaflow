@@ -77,7 +77,7 @@ const sessionKeeperHTML = `<script>` +
 // injected into the served shell in the Lite edition so the local environment is
 // never mistaken for production. The slate gray (with white text) reads well on
 // both the light and dark UI themes; pointer-events:none keeps it click-through.
-const liteBannerHTML = `<div id="leoflow-lite-banner">LITE</div>` +
+const liteBannerHTML = `<div id="leoflow-lite-banner">LOCAL</div>` +
 	`<style>#leoflow-lite-banner{position:fixed;top:0;left:50%;transform:translateX(-50%);` +
 	`z-index:2147483647;background:rgba(100,116,139,.92);color:#fff;` +
 	`font:600 11px/1.7 system-ui,-apple-system,sans-serif;padding:1px 16px;` +
@@ -102,7 +102,7 @@ const proBannerHTML = `<div id="leoflow-pro-banner">CLUSTER</div>` +
 // editor at /ide in a new tab, so the SPA is untouched.
 //
 // It matches the UI's native button identity (sampled from the app's active nav
-// button): the same accent color, Inter font, weight, and radius — so it reads
+// button): the same accent color, Inter font, weight, and radius, so it reads
 // as part of the app rather than a foreign control, and looks right on both the
 // light and dark themes (a solid accent fill with white text works on either).
 // The icon is an inline "code" (< >) SVG drawn with currentColor, so it renders
@@ -179,7 +179,7 @@ func (s *Server) SetLiteBanner(on bool) { s.liteBanner = on }
 // shell. It is enabled by the cluster edition (Helm install); Lite and Demo
 // never set it.
 // The two edition pills are mutually exclusive in practice, but the server does
-// not enforce that — it trusts the edition resolved upstream.
+// not enforce that: it trusts the edition resolved upstream.
 func (s *Server) SetProBanner(on bool) { s.proBanner = on }
 
 // SetEditorButton toggles injection of the "IDE" button that opens the Lite web
@@ -500,7 +500,7 @@ func (s *Server) Index(w http.ResponseWriter, basePath string) {
 	}
 	body = strings.ReplaceAll(body, "<title>Airflow</title>", "<title>"+title+"</title>")
 	body = s.brand(body)
-	// Always inject the clipboard polyfill — no-op on https / localhost, the
+	// Always inject the clipboard polyfill: no-op on https / localhost, the
 	// only place it matters is plain http://<lan-ip>:port (#242).
 	body = injectBeforeBodyEnd(body, clipboardFallbackHTML)
 	// Always inject the session keeper to periodically renew session cookies (#1127).

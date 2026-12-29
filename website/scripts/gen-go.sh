@@ -13,7 +13,7 @@
 #     renders the front-matter title as the page <h1>).
 #
 # All other links gomarkdoc emits are absolute GitHub blob URLs (source links)
-# and in-page anchors — nothing to rewrite.
+# and in-page anchors: nothing to rewrite.
 #
 # Idempotent: reruns overwrite the generated *.md and never touch _index.md.
 # The generated tree IS committed (so a preview needs no generator run); CI

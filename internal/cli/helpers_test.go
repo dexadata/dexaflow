@@ -9,7 +9,7 @@ import (
 )
 
 // TestLoadProjectConfigAppliesDefaults verifies that loading a minimal
-// dexaflow.yaml fills in every schema default via LeoflowConfig.ApplyDefaults().
+// dexaflow.yaml fills in every schema default via DexaflowConfig.ApplyDefaults().
 // This is what lets a yaml that only declares `dag_id` still produce a working
 // build (python 3.11, dag.py source, default exclude paths, etc.) and is the
 // foundation for the multi-DAG workspace contract (a subdir without a yaml
@@ -50,7 +50,7 @@ func TestLoadProjectConfigAppliesDefaults(t *testing.T) {
 
 // TestDagSourcePathUsesAppliedDefault asserts that dagSourcePath relies on the
 // centralized default (DagSource set to "dag.py" by ApplyDefaults) instead of
-// its own inline fallback — keeping defaults in one place per
+// its own inline fallback: keeping defaults in one place per
 // [[python-minimal-go-max]] / configuration-defaults-table doc.
 func TestDagSourcePathUsesAppliedDefault(t *testing.T) {
 	t.Parallel()

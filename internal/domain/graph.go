@@ -21,7 +21,7 @@ var (
 // All three defects share one symptom and it is the worst one available: the run
 // starts, no task in the affected region ever becomes ready, and the run sits in
 // `running` indefinitely with nothing on screen explaining why. There is no error
-// to read, because from the scheduler's side nothing went wrong — it is waiting
+// to read, because from the scheduler's side nothing went wrong: it is waiting
 // on a predecessor, correctly, forever.
 //
 // A duplicate task_id is in the same family for a different reason: the graph
@@ -65,7 +65,7 @@ func (d *DAGSpec) validateGraph() error {
 // re-encounter.
 //
 // Iteration follows the declared task order rather than map order, so the same
-// DAG always reports the same cycle — an error message that changes between
+// DAG always reports the same cycle: an error message that changes between
 // identical runs is one nobody trusts.
 func findTaskCycle(order []string, deps map[string][]string) []string {
 	const (

@@ -749,13 +749,13 @@
         "port": null,
         "extra": null
       },
-      "dexaflow_uri": "sqlite:///tmp/x.db",
+      "dexaflow_uri": "sqlite:////tmp/x.db",
       "dexaflow_parsed": {
         "conn_type": "sqlite",
         "host": "",
         "login": null,
         "password": null,
-        "schema": "tmp/x.db",
+        "schema": "/tmp/x.db",
         "port": null,
         "extra": null
       }
@@ -815,13 +815,13 @@
         "port": null,
         "extra": null
       },
-      "dexaflow_uri": "duckdb:///tmp/wh.duckdb",
+      "dexaflow_uri": "duckdb:////tmp/wh.duckdb",
       "dexaflow_parsed": {
         "conn_type": "duckdb",
         "host": "",
         "login": null,
         "password": null,
-        "schema": "tmp/wh.duckdb",
+        "schema": "/tmp/wh.duckdb",
         "port": null,
         "extra": null
       }

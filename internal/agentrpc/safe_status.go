@@ -46,7 +46,7 @@ func safeMessage(err error, fallback string) string {
 // redacted phrase either way: only the code carries the classification.
 //
 // op is a constant written at the call site, never derived from an error, so
-// the agent's own log — the one an operator reads in the task's output — still
+// the agent's own log (the one an operator reads in the task's output) still
 // says WHICH step failed. Over-redaction is a real regression: a task that
 // fails with no usable reason costs the person debugging the DAG more than the
 // disclosure costs the tenant.
@@ -65,8 +65,8 @@ func internalStatus(op string, cause error, attrs ...any) error {
 
 // peerStatus is internalStatus for a failure the PEER caused rather than the
 // control plane: a stream that broke because the pod went away. The redaction
-// is identical — a transport error is not a database error today, but a status
-// built from any error value is the shape this package no longer allows — while
+// is identical: a transport error is not a database error today, but a status
+// built from any error value is the shape this package no longer allows, while
 // the log stays at warn, so an ordinary pod kill does not manufacture an error
 // line for an operator to chase.
 func peerStatus(op string, cause error, attrs ...any) error {
@@ -83,7 +83,7 @@ func redactedStatus(code codes.Code, op string, cause error) error {
 // causeArgs puts the real error first on the log line, ahead of the caller's
 // own fields, under the same cause key the HTTP request log uses (#961).
 func causeArgs(cause error, attrs []any) []any {
-	// Every call site today is inside an `if err != nil`, so this cannot fire —
+	// Every call site today is inside an `if err != nil`, so this cannot fire:
 	// but this helper is documented as the single sanctioned way to build one of
 	// these statuses, and a future site outside that guard would panic into the
 	// recovery interceptor rather than log.

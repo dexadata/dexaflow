@@ -26,11 +26,11 @@ func TestClampExit(t *testing.T) {
 // execution_timeout path actually reports, because nothing else does: the fakes
 // invent their own. exec.CommandContext's cancel kills the child, ProcessState
 // reports -1 for a signal death, execRunner passes that -1 through, and the clamp
-// turns it into 255. So an operator greps for 255 on a timed-out attempt — not
+// turns it into 255. So an operator greps for 255 on a timed-out attempt: not
 // the 137 that a SIGKILL delivered from outside the process would produce.
 func TestClampExitOfSignalDeathIsProduction255(t *testing.T) {
 	if got := clampExit(-1); got != 255 {
-		t.Errorf("clampExit(-1) = %d, want 255 — the timeout path's real exit code", got)
+		t.Errorf("clampExit(-1) = %d, want 255: the timeout path's real exit code", got)
 	}
 }
 
@@ -133,7 +133,7 @@ func TestLogWriterSurvivesSinkErrors(t *testing.T) {
 // The agent runs inside the task's own pod, so its environment IS the task's
 // environment unless something removes the difference. LEOFLOW_AGENT_TOKEN is a
 // bearer credential that authorizes GetVariables and GetConnections for the whole
-// tenant, and identify() checks only its signature — so any task that can read it
+// tenant, and identify() checks only its signature, so any task that can read it
 // can fetch every decrypted connection URI, for the token's full lifetime, whether
 // or not the task is still running.
 //
@@ -196,7 +196,7 @@ func TestMergeEnvKeepsInjectedRuntimeVariables(t *testing.T) {
 // variable added later is stripped by default rather than leaked by default.
 func TestMergeEnvStripsServerSecretsInheritedInLite(t *testing.T) {
 	got := mergeEnv([]string{
-		"LEOFLOW_SECRET_KEY=0123456789abcdef0123456789abcdef", // gitleaks:allow — fixture; the point is the KEY NAME, and any realistic value trips generic-api-key
+		"LEOFLOW_SECRET_KEY=0123456789abcdef0123456789abcdef", // gitleaks:allow, fixture; the point is the KEY NAME, and any realistic value trips generic-api-key
 		"LEOFLOW_AUTH_JWT_SECRET=hmac-signing-secret",
 		"LEOFLOW_DATABASE_URL=postgres://leoflow:hunter2@db/leoflow",
 		"LEOFLOW_REDIS_URL=redis://cache:6379/0",
@@ -263,6 +263,59 @@ func TestRunContextEnvStampsTheDagVersion(t *testing.T) {
 	}
 	if env := runContextEnv(&agentv1.TaskSpec{DagId: "d"}, 0); slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "LEOFLOW_DAG_VERSION=") }) {
 		t.Errorf("an empty version was stamped: %v", env)
+	}
+}
+
+// Every task process gets Airflow's AIRFLOW_CTX_* context variables, as the
+// Task SDK's task runner exports them before execute (#2905): code and bash
+// commands that read them find the run's identity, whatever the task type.
+func TestRunContextEnvExportsAirflowContextVariables(t *testing.T) {
+	env := runContextEnv(&agentv1.TaskSpec{
+		DagId: "etl", TaskId: "load", RunId: "01a29930-7036-75d4-9ab3-7a44d02d0557",
+		AirflowRunId: "scheduled__2026-12-24T00:00:00+00:00", TryNumber: 2,
+		LogicalDate: "2026-12-24T00:00:00Z", Owner: "data-team",
+	}, 0)
+	for _, want := range []string{
+		"AIRFLOW_CTX_DAG_ID=etl",
+		"AIRFLOW_CTX_TASK_ID=load",
+		"AIRFLOW_CTX_DAG_RUN_ID=scheduled__2026-12-24T00:00:00+00:00",
+		"AIRFLOW_CTX_TRY_NUMBER=2",
+		// Python's datetime.isoformat(), as Airflow writes it.
+		"AIRFLOW_CTX_LOGICAL_DATE=2026-12-24T00:00:00+00:00",
+		"AIRFLOW_CTX_DAG_OWNER=data-team",
+	} {
+		if !slices.Contains(env, want) {
+			t.Errorf("env lacks %s: %v", want, env)
+		}
+	}
+}
+
+// A DAG with no owner reads Airflow's default owner, and a run with no
+// logical date has no AIRFLOW_CTX_LOGICAL_DATE, as on Airflow.
+func TestRunContextEnvAirflowContextDefaults(t *testing.T) {
+	env := runContextEnv(&agentv1.TaskSpec{DagId: "etl", TaskId: "load", RunId: "r", TryNumber: 1}, 0)
+	if !slices.Contains(env, "AIRFLOW_CTX_DAG_OWNER=airflow") {
+		t.Errorf("env = %v, want the default owner airflow", env)
+	}
+	if !slices.Contains(env, "AIRFLOW_CTX_DAG_RUN_ID=r") {
+		t.Errorf("env = %v, want the internal run id from an older control plane", env)
+	}
+	if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "AIRFLOW_CTX_LOGICAL_DATE=") }) {
+		t.Errorf("a run with no logical date stamped one: %v", env)
+	}
+}
+
+func TestAirflowISOFormat(t *testing.T) {
+	for in, want := range map[string]string{
+		"2026-12-24T00:00:00Z":           "2026-12-24T00:00:00+00:00",
+		"2026-12-24T05:06:07.5Z":         "2026-12-24T05:06:07.500000+00:00",
+		"2026-12-24T05:06:07.123456789Z": "2026-12-24T05:06:07.123456+00:00",
+		"2026-12-24T02:00:00-03:00":      "2026-12-24T05:00:00+00:00",
+		"not a date":                     "",
+	} {
+		if got := airflowISOFormat(in); got != want {
+			t.Errorf("airflowISOFormat(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

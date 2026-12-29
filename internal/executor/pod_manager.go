@@ -7,7 +7,7 @@ import "context"
 // actually live before declaring its dispatch lost (#474, #461).
 //
 // Before #474 the reapers only wrote DB state, so a reaped TI's pod kept
-// running to completion — breaking at-most-once execution. The reapers now
+// running to completion: breaking at-most-once execution. The reapers now
 // call these AFTER the durable DB transition so the pod is actually stopped.
 //
 // It is nil in Lite/subprocess, where tasks are host processes with no pods.
@@ -28,7 +28,7 @@ type PodManager interface {
 	// teardown exists to stop a running container, a terminal pod has none, and
 	// its termination message is the outcome record the reconciler settles the
 	// attempt from (ADR 0052). That is why a reaper may call this unconditionally
-	// after its mark without reading presence first — the guard is at the delete
+	// after its mark without reading presence first: the guard is at the delete
 	// site, so it holds for every reaper including the ones (agent-lost,
 	// orphan-run) that read no presence at all.
 	//
@@ -77,7 +77,7 @@ func recordPreserved(record func(string), decision string, td Teardown) {
 // The distinction is load-bearing, not cosmetic. A bare bool collapsed the last
 // two states, and the pod-lost reaper read that collapse as authorization to
 // reap: for a task pod that had already finished it marked the task instance
-// pod_lost and then DELETED the pod — destroying the termination-log evidence
+// pod_lost and then DELETED the pod: destroying the termination-log evidence
 // the reconciler recovers the task's durable outcome from. A finished task then
 // reads as failed, and its run with it. Presence must be three-valued so a
 // reaper can defer on "present but finished" while still reaping on a genuine
@@ -87,7 +87,7 @@ type PodPresence int
 const (
 	// PodPresenceLive means a pod for the attempt exists and is Pending or
 	// Running: work may still be happening, so every reaper must defer. It is
-	// deliberately the zero value — an unset or error-path presence then
+	// deliberately the zero value: an unset or error-path presence then
 	// authorizes nothing destructive.
 	PodPresenceLive PodPresence = iota
 	// PodPresenceTerminal means a pod for the attempt exists but none of them is
@@ -95,8 +95,8 @@ const (
 	// pod object, so settling it belongs to the reconciler and no reaper may
 	// delete it. Phase Unknown counts here as well: the pod object is still
 	// there and it is not an absence. Note the backstop for a pod stuck in
-	// Unknown is NOT the reconciler — classifyPod groups Unknown with
-	// Pending/Running, so the reconciler neither settles nor collects it — but
+	// Unknown is NOT the reconciler: classifyPod groups Unknown with
+	// Pending/Running, so the reconciler neither settles nor collects it, but
 	// the agent-lost reaper (heartbeats stop when a node goes unreachable) and
 	// the orphan-run reaper. The phase has not been set by kubelet since 2015
 	// and is deprecated upstream, so the practical exposure is nil; classifying
@@ -104,10 +104,10 @@ const (
 	// WIDER than terminalForTeardown, which the pod teardown uses: presence asks
 	// "is this an absence?" (Unknown is not), teardown asks "is there a container
 	// to stop, and will anything else collect this?" (for Unknown, possibly yes
-	// and no) — so Unknown defers a reap here and is still deleted there (#928).
+	// and no), so Unknown defers a reap here and is still deleted there (#928).
 	PodPresenceTerminal
 	// PodPresenceAbsent means the apiserver holds no pod for the attempt at all
-	// — the attempt's pod is genuinely gone (deleted, evicted, lost with its
+	// the attempt's pod is genuinely gone (deleted, evicted, lost with its
 	// node) and there is nothing left to settle from. This is the only presence
 	// that authorizes a pod-lost reap.
 	PodPresenceAbsent
@@ -127,8 +127,8 @@ func (p PodPresence) String() string {
 	}
 }
 
-// PodPresenceCache is an optional read-through cache of pod presence — backed by
-// a shared informer (PR-10) — that the pod-lost and dispatch-lost reapers consult
+// PodPresenceCache is an optional read-through cache of pod presence: backed by
+// a shared informer (PR-10): that the pod-lost and dispatch-lost reapers consult
 // ONLY to DEFER a reap, never to authorize one. Its trust is asymmetric (#461):
 //
 //   - CachedPodActive == true  => a pod is present and Pending/Running; the reaper

@@ -23,7 +23,7 @@ func sanitizeDagIDForFs(id string) string {
 	return domain.LiteDagDirName(id)
 }
 
-// dagVenvDir returns the per-DAG venv directory under the Lite dev home —
+// dagVenvDir returns the per-DAG venv directory under the Lite dev home:
 // ~/.dexaflow/dev/venvs/<sanitized-dag-id>. The "venvs" suffix (plural) is
 // deliberate so it never collides with the legacy single-venv layout at
 // ~/.dexaflow/dev/venv (#346).
@@ -117,7 +117,7 @@ func installerCmd(inst installer, py string, packages []string) (cmd string, arg
 // and installs the task runtime + Airflow SDK + the project's declared
 // dependencies into it (skipping the install when the runtime is already
 // present AND its source checksum has not drifted, and skipping deps when the
-// dep marker matches). Returns the venv's Python path — what the subprocess
+// dep marker matches). Returns the venv's Python path: what the subprocess
 // executor exports as LEOFLOW_PYTHON for tasks of that DAG.
 //
 // The freshness gates mirror the single-venv ensureDevVenv (deps signature +
@@ -136,7 +136,7 @@ func ensureDagVenv(ctx context.Context, cmd *cobra.Command, home, dagID, runtime
 	if stale || statErr != nil {
 		// Resolve the base interpreter BEFORE discarding anything. A declared
 		// minor the host does not have aborts the command, and the reload path
-		// keeps serving whatever was last registered — so the venv that boot was
+		// keeps serving whatever was last registered, so the venv that boot was
 		// built on has to survive the failure. Discarding first left the author
 		// who typed a version they do not have with no venv at all, and a full
 		// dependency reinstall even after reverting the edit.
@@ -145,12 +145,12 @@ func ensureDagVenv(ctx context.Context, cmd *cobra.Command, home, dagID, runtime
 			return "", berr
 		}
 		if stale {
-			devPrintf(cmd.OutOrStdout(), "▸ %q declares python_version %s but its venv was built on 3.%d — rebuilding it (this reinstalls the runtime and every declared dependency)\n", dagID, pythonVersion, staleMinor)
+			termf(cmd.OutOrStdout(), "▸ %q declares python_version %s but its venv was built on 3.%d; rebuilding it (this reinstalls the runtime and every declared dependency)\n", dagID, pythonVersion, staleMinor)
 			if rerr := os.RemoveAll(dir); rerr != nil {
 				return "", fmt.Errorf("removing the %q venv built on Python 3.%d: %w", dagID, staleMinor, rerr)
 			}
 		}
-		devPrintf(cmd.OutOrStdout(), "▸ creating isolated dev venv for %q …\n", dagID)
+		termf(cmd.OutOrStdout(), "▸ creating isolated dev venv for %q …\n", dagID)
 		mk := exec.CommandContext(ctx, base, "-m", "venv", dir) //nolint:gosec // base is the managed CPython or a resolved python3 >= 3.11
 		mk.Stdout, mk.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 		if e := mk.Run(); e != nil {
@@ -171,12 +171,12 @@ func ensureDagVenv(ctx context.Context, cmd *cobra.Command, home, dagID, runtime
 	}
 
 	// Project deps: (re)install when the project's `dependencies:` change.
-	// Skipped entirely when the project declares none — most quick-demo DAGs
+	// Skipped entirely when the project declares none: most quick-demo DAGs
 	// only need runtime + SDK and pay no install cost after the first boot.
 	if len(deps) > 0 && !dagVenvDepsUpToDate(home, dagID, deps) {
-		devPrintf(cmd.OutOrStdout(), "▸ installing %d dep(s) into the %q venv (using %s) …\n", len(deps), dagID, inst)
+		termf(cmd.OutOrStdout(), "▸ installing %d dep(s) into the %q venv (using %s) …\n", len(deps), dagID, inst)
 		runCmd, runArgs := installerCmd(inst, py, deps)
-		install := exec.CommandContext(ctx, runCmd, runArgs...) //nolint:gosec // runCmd is the venv's py or "uv" — both vetted
+		install := exec.CommandContext(ctx, runCmd, runArgs...) //nolint:gosec // runCmd is the venv's py or "uv", both vetted
 		install.Stdout, install.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 		if e := install.Run(); e != nil {
 			return "", fmt.Errorf("installing deps into venv %q: %w", dagID, e)
@@ -221,7 +221,7 @@ func dagVenvDepsUpToDate(home, dagID string, deps []string) bool {
 // an unreadable pyvenv.cfg would otherwise mean a full reinstall on every boot,
 // which is a worse failure than the skew this guards against.
 //
-// Deciding is separated from discarding on purpose — the caller resolves the
+// Deciding is separated from discarding on purpose: the caller resolves the
 // interpreter for the declared minor first, so a version the host does not have
 // leaves the existing venv intact instead of destroying it on the way to an
 // error.
@@ -242,7 +242,7 @@ func dagVenvMinorMismatch(dir, pythonVersion string) (stale bool, builtOn int, e
 
 // ensureDagVenvRuntime installs the task runtime + Airflow SDK into a per-DAG
 // venv when either (a) the runtime is not importable (fresh venv) or (b) the
-// installed runtime's checksum drifts from the bundled pysrc — the
+// installed runtime's checksum drifts from the bundled pysrc: the
 // binary-upgrade case (#239). An empty checksum makes the import gate the sole
 // signal.
 //
@@ -263,9 +263,9 @@ func ensureDagVenvRuntime(ctx context.Context, cmd *cobra.Command, home, dagID, 
 	if !need {
 		return nil
 	}
-	devPrintf(cmd.OutOrStdout(), "▸ installing task runtime + Airflow SDK into the %q venv (using %s) …\n", dagID, inst)
+	termf(cmd.OutOrStdout(), "▸ installing task runtime + Airflow SDK into the %q venv (using %s) …\n", dagID, inst)
 	runCmd, runArgs := installerCmd(inst, py, []string{runtimeSrc, taskSDKVersion})
-	install := exec.CommandContext(ctx, runCmd, runArgs...) //nolint:gosec // runCmd is the venv's py or "uv" — both vetted
+	install := exec.CommandContext(ctx, runCmd, runArgs...) //nolint:gosec // runCmd is the venv's py or "uv", both vetted
 	install.Stdout, install.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 	if e := install.Run(); e != nil {
 		return fmt.Errorf("installing runtime into venv %q: %w", dagID, e)
@@ -273,9 +273,9 @@ func ensureDagVenvRuntime(ctx context.Context, cmd *cobra.Command, home, dagID, 
 	if want != "" {
 		if e := os.WriteFile(dagVenvRuntimeMarkerPath(home, dagID), []byte(want+"\n"), 0o600); e != nil {
 			// Best-effort marker write: a failure means the next startup
-			// reinstalls (slow, not broken) — better than leaving a stale
+			// reinstalls (slow, not broken): better than leaving a stale
 			// marker that masks the upgrade.
-			devPrintf(cmd.OutOrStdout(), "  (warning) recording runtime checksum for %q: %v\n", dagID, e)
+			termf(cmd.OutOrStdout(), "  (warning) recording runtime checksum for %q: %v\n", dagID, e)
 		}
 	}
 	return nil

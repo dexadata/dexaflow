@@ -9,7 +9,7 @@ import (
 
 // TestConnectionsToSeed covers the decision half of #1103: WHICH declared
 // connections Lite takes from the environment. The write itself is the API's
-// existing path; what is new — and what needs pinning — is the judgment about
+// existing path; what is new (and what needs pinning) is the judgment about
 // when taking a secret from ambient environment is acceptable.
 func TestConnectionsToSeed(t *testing.T) {
 	t.Parallel()
@@ -36,7 +36,7 @@ func TestConnectionsToSeed(t *testing.T) {
 	})
 
 	t.Run("never overwrites a connection the vault already has", func(t *testing.T) {
-		// A stale export must not shadow a value somebody set deliberately —
+		// A stale export must not shadow a value somebody set deliberately:
 		// and silently replacing a stored secret from ambient environment is
 		// the exact shape this feature must not have.
 		got, _ := connectionsToSeed([]string{"my_db"}, map[string]bool{"my_db": true},
@@ -69,8 +69,8 @@ func TestConnectionsToSeed(t *testing.T) {
 	})
 
 	t.Run("an unusable URI is reported, not stored", func(t *testing.T) {
-		// Storing garbage would replace "the connection is missing" — which
-		// registration reports clearly — with a connection that exists and
+		// Storing garbage would replace "the connection is missing", which
+		// registration reports clearly: with a connection that exists and
 		// fails inside the task.
 		got, skipped := connectionsToSeed([]string{"broken"}, nil,
 			env("AIRFLOW_CONN_BROKEN", "h:5432/db"))

@@ -34,7 +34,7 @@ tests:
       autoscaling.maxReplicas: 9
       autoscaling.targetCPUUtilizationPercentage: 80
       # maxReplicas>1 needs an RWX logs PVC, else the #282 guard (rightly) fails
-      # the whole render — set it so this test exercises the HPA, not that guard.
+      # the whole render: set it so this test exercises the HPA, not that guard.
       logs.persistence.accessMode: ReadWriteMany
     asserts:
       - hasDocuments:
@@ -111,7 +111,7 @@ tests:
       - contains:
           path: spec.policyTypes
           content: Egress
-      # DNS egress always allowed — the template's default that protects users
+      # DNS egress always allowed: the template's default that protects users
       # from silently breaking service discovery on first enable.
       - contains:
           path: spec.egress
@@ -194,7 +194,7 @@ tests:
       - notExists:
           path: spec.podSelector.matchExpressions
         template: networkpolicy.yaml
-      # And its egress is the empty rule, i.e. allow-all — enabling the
+      # And its egress is the empty rule, i.e. allow-all: enabling the
       # control-plane policy restricts INGRESS only until networkPolicy.egress
       # is populated. The values comment says so; the guide claimed otherwise.
       - equal:
@@ -228,7 +228,7 @@ tests:
   # EKS Pod Identity serve keyless credentials, and enforcement is CNI-dependent
   # (kindnet enforces nothing; the AWS VPC CNI needs its network-policy agent
   # enabled). An off-by-default security control is only honest if it is visible,
-  # and the install is the moment the operator can act on it — NOTES.txt already
+  # and the install is the moment the operator can act on it: NOTES.txt already
   # carries warnings of exactly this shape for other silent defaults.
   - it: NOTES warn that task pods are uncontained while taskNetworkPolicy is off
     template: NOTES.txt
@@ -251,7 +251,7 @@ tests:
           pattern: "blockPrivateNetworks"
       - matchRegexRaw:
           pattern: "allowMetadataEgress"
-      # And it must not let the control-plane value stand in for it — the exact
+      # And it must not let the control-plane value stand in for it: the exact
       # substitution the installation guide made (#804).
       - matchRegexRaw:
           pattern: "networkPolicy.enabled does NOT cover task pods"
@@ -300,12 +300,12 @@ tests:
       - notMatchRegexRaw:
           pattern: "WARNING: taskNetworkPolicy.enabled=false"
 
-  # #947 — autoscaling.minReplicas and maxReplicas are independent values with
+  # #947: autoscaling.minReplicas and maxReplicas are independent values with
   # independent defaults (2 and 6), so overriding only one inverts them. The
   # apiserver rejects a HorizontalPodAutoscaler whose maximum is under its
-  # minimum, so the render looked clean and the install failed — the exact class
+  # minimum, so the render looked clean and the install failed: the exact class
   # the chart refuses everywhere else.
-  - it: "issue #947 — refuses an autoscaling maximum below the minimum"
+  - it: "issue #947, refuses an autoscaling maximum below the minimum"
     template: hpa.yaml
     set:
       database.url: postgres://h/d
@@ -316,12 +316,12 @@ tests:
       autoscaling.maxReplicas: 1
     asserts:
       - failedTemplate:
-          errorMessage: "autoscaling.maxReplicas=1 is below autoscaling.minReplicas=2, and the apiserver rejects a HorizontalPodAutoscaler whose maximum is under its minimum. The two are independent values with independent defaults (min 2, max 6), so setting only one inverts them — this is what `--set autoscaling.maxReplicas=1` alone produces. Set both, or raise the maximum to at least 2. See #947."
+          errorMessage: "autoscaling.maxReplicas=1 is below autoscaling.minReplicas=2, and the apiserver rejects a HorizontalPodAutoscaler whose maximum is under its minimum. The two are independent values with independent defaults (min 2, max 6), so setting only one inverts them: this is what `--set autoscaling.maxReplicas=1` alone produces. Set both, or raise the maximum to at least 2. See #947."
 
   # Argo CD's helm.parameters and `helm --set-string` deliver every override as
   # a string, which is why the other guards in this chart accept the string
   # spellings. The refusal has to hold there too.
-  - it: "issue #947 — refuses a string-typed maximum below the minimum"
+  - it: "issue #947, refuses a string-typed maximum below the minimum"
     template: hpa.yaml
     set:
       database.url: postgres://h/d
@@ -332,9 +332,9 @@ tests:
       autoscaling.maxReplicas: "1"
     asserts:
       - failedTemplate:
-          errorMessage: "autoscaling.maxReplicas=1 is below autoscaling.minReplicas=2, and the apiserver rejects a HorizontalPodAutoscaler whose maximum is under its minimum. The two are independent values with independent defaults (min 2, max 6), so setting only one inverts them — this is what `--set autoscaling.maxReplicas=1` alone produces. Set both, or raise the maximum to at least 2. See #947."
+          errorMessage: "autoscaling.maxReplicas=1 is below autoscaling.minReplicas=2, and the apiserver rejects a HorizontalPodAutoscaler whose maximum is under its minimum. The two are independent values with independent defaults (min 2, max 6), so setting only one inverts them: this is what `--set autoscaling.maxReplicas=1` alone produces. Set both, or raise the maximum to at least 2. See #947."
 
-  - it: "issue #947 — refuses a minimum below 1 (HPAScaleToZero is not assumed)"
+  - it: "issue #947, refuses a minimum below 1 (HPAScaleToZero is not assumed)"
     template: hpa.yaml
     set:
       database.url: postgres://h/d
@@ -347,7 +347,7 @@ tests:
       - failedTemplate:
           errorMessage: "autoscaling.minReplicas=0, and a HorizontalPodAutoscaler minimum below 1 is rejected unless the HPAScaleToZero feature gate is on, which this chart does not assume. Set it to 1 or more. See #947."
 
-  - it: "issue #947 — a consistent pair still renders"
+  - it: "issue #947, a consistent pair still renders"
     template: hpa.yaml
     set:
       database.url: postgres://h/d
@@ -365,12 +365,12 @@ tests:
           path: spec.maxReplicas
           value: 5
 
-  # #1067 — an Ingress-typed policy denies what it does not match, so leaving
+  # #1067: an Ingress-typed policy denies what it does not match, so leaving
   # the metrics port out of every rule made it reachable from nowhere while the
   # value's own documentation claimed the opposite. networkPolicy.enabled +
   # metrics.serviceMonitor.enabled + the default was a Prometheus target that never
   # answered and failed nothing at install.
-  # #1067 — the old default was an EMPTY list, which rendered no rule at all,
+  # #1067: the old default was an EMPTY list, which rendered no rule at all,
   # and an Ingress-typed policy denies what it does not match. So the metrics
   # port was reachable from nowhere while the value's own comment said it was
   # "reachable from wherever ingressFrom allows". networkPolicy.enabled plus
@@ -379,7 +379,7 @@ tests:
   #
   # The default is now a real value rather than a magic empty, because a magic
   # empty whose meaning lives only in a comment is exactly how this happened.
-  - it: "issue #1067 — the metrics port has an ingress rule by default"
+  - it: "issue #1067, the metrics port has an ingress rule by default"
     template: networkpolicy.yaml
     set:
       database.url: postgres://h/d
@@ -397,10 +397,10 @@ tests:
 
   # The case the first attempt at this fix MISSED, and the reason the mechanism
   # changed. Folding the metrics port into the API's rule made the scrape work
-  # only while ingressFrom was empty — so the careful operator, who enabled the
+  # only while ingressFrom was empty, so the careful operator, who enabled the
   # policy AND narrowed the API sources, was still broken while the changelog
   # claimed otherwise. A separate rule is independent of ingressFrom.
-  - it: "issue #1067 — the scrape still works when ingressFrom is narrowed"
+  - it: "issue #1067, the scrape still works when ingressFrom is narrowed"
     template: networkpolicy.yaml
     set:
       database.url: postgres://h/d
@@ -421,7 +421,7 @@ tests:
       - exists:
           path: spec.ingress[0].from
 
-  - it: "issue #1067 — narrowing metricsFrom restricts the scrape source"
+  - it: "issue #1067, narrowing metricsFrom restricts the scrape source"
     template: networkpolicy.yaml
     set:
       database.url: postgres://h/d
@@ -446,7 +446,7 @@ tests:
             protocol: TCP
 
   # Explicitly emptying it is the way to close the port, and it stays possible.
-  - it: "issue #1067 — an explicitly empty metricsFrom closes the port"
+  - it: "issue #1067, an explicitly empty metricsFrom closes the port"
     template: networkpolicy.yaml
     set:
       database.url: postgres://h/d

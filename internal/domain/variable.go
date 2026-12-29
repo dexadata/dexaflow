@@ -1,8 +1,8 @@
 package domain
 
 // Variable is a tenant-scoped key/value setting consumed by DAGs and managed
-// from the Admin UI. Value is stored as-is (plaintext for the MVP); the API
-// masks values of secret-ish keys.
+// from the Admin UI. Value is the plaintext; storage seals it with the server's
+// secret key at rest (#507), and the API masks values of secret-ish keys.
 type Variable struct {
 	Key         string
 	Value       string
@@ -22,7 +22,7 @@ type Variable struct {
 // clears, and a value sets. Value is subtly different because the `value` column
 // is NOT NULL: the caller resolves an omitted or masked ("***" for a sensitive
 // key) value to the stored value BEFORE building the patch, so Value is expected
-// non-nil here — a non-nil "" still clears. Key is always written.
+// non-nil here: a non-nil "" still clears. Key is always written.
 type VariablePatch struct {
 	Key         string
 	Value       *string

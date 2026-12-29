@@ -25,7 +25,7 @@ tests:
           value: leoflow-scheduler
         documentIndex: 1
 
-  - it: binds the executor Role ONLY to the scheduler SA — the api SA stays unbound (restricted)
+  - it: binds the executor Role ONLY to the scheduler SA, the api SA stays unbound (restricted)
     template: rbac.yaml
     documentIndex: 1
     asserts:

@@ -38,11 +38,11 @@ type pythonVersionSchema struct {
 	// The key is spelled by the JSON Schema document, not by us: `x-` is the
 	// conventional prefix for a vendor extension keyword, and a validator must be
 	// free to ignore it.
-	Deprecations map[string]PythonDeprecation `json:"x-leoflow-python-deprecations"` //nolint:tagliatelle // JSON Schema vendor-extension keyword; the name is fixed by the schema document
+	Deprecations map[string]PythonDeprecation `json:"x-dexaflow-python-deprecations"` //nolint:tagliatelle // JSON Schema vendor-extension keyword; the name is fixed by the schema document
 	// Retired lines are no longer in the enum and no longer published. The
 	// record stays so the CLI can explain the refusal instead of printing a
 	// bare "value must be one of".
-	Retired map[string]PythonDeprecation `json:"x-leoflow-python-retired"` //nolint:tagliatelle // JSON Schema vendor-extension keyword; the name is fixed by the schema document
+	Retired map[string]PythonDeprecation `json:"x-dexaflow-python-retired"` //nolint:tagliatelle // JSON Schema vendor-extension keyword; the name is fixed by the schema document
 }
 
 // pythonSupport is parsed once. A malformed schema is a build-time defect, not a
@@ -56,7 +56,7 @@ func loadPythonSupport() (pythonVersionSchema, error) {
 			PythonVersion pythonVersionSchema `json:"python_version"`
 		} `json:"properties"`
 	}
-	if err := json.Unmarshal(leoflowSchemaJSON, &doc); err != nil {
+	if err := json.Unmarshal(dexaflowSchemaJSON, &doc); err != nil {
 		return pythonVersionSchema{}, fmt.Errorf("parsing dexaflow.yaml schema: %w", err)
 	}
 	p := doc.Properties.PythonVersion
@@ -73,13 +73,13 @@ func loadPythonSupport() (pythonVersionSchema, error) {
 	}
 	if _, deprecated := p.Deprecations[p.Default]; deprecated {
 		return pythonVersionSchema{}, fmt.Errorf(
-			"dexaflow.yaml schema: python_version default %q is deprecated — "+
+			"dexaflow.yaml schema: python_version default %q is deprecated, "+
 				"move the default to a supported line before deprecating it", p.Default)
 	}
 	for v, d := range p.Deprecations {
 		if !slices.Contains(p.Enum, v) {
 			return pythonVersionSchema{}, fmt.Errorf(
-				"dexaflow.yaml schema deprecates python_version %q, which is not in the enum %v — "+
+				"dexaflow.yaml schema deprecates python_version %q, which is not in the enum %v: "+
 					"a deprecation note for a version nobody can select is a note nobody will read", v, p.Enum)
 		}
 		if _, err := time.Parse(time.DateOnly, d.RemoveAfter); err != nil {

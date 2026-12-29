@@ -20,7 +20,7 @@ func podLostLogRef(c PodLostCandidate) logs.Ref {
 
 // IsPodLostCandidate reports whether a running TI has been running long enough
 // to warrant a pod-liveness check. A zero RunningSince is treated as alive (too
-// poorly observed to reap — the "do no harm" rule of ADR 0031), and a future
+// poorly observed to reap: the "do no harm" rule of ADR 0031), and a future
 // RunningSince (clock skew) is treated as alive. This gate is purely about
 // elapsed time; the actual lost-vs-alive decision is the pod-liveness check.
 func IsPodLostCandidate(c PodLostCandidate, grace time.Duration, now time.Time) bool {
@@ -51,7 +51,7 @@ type PodLostReapStore interface {
 	MarkTaskPodLost(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
 }
 
-// podLostReaper fails `running` TIs whose pod has vanished — the gap between the
+// podLostReaper fails `running` TIs whose pod has vanished: the gap between the
 // agent-lost reaper (which skips a TI that never heartbeated, the ADR 0031
 // zero-guard) and the reconciler (which only sees pods that still exist), so a
 // pod killed before its first heartbeat used to sit `running` until the 5-minute
@@ -60,16 +60,16 @@ type PodLostReapStore interface {
 // isolated, metered.
 //
 // It is Kubernetes-ONLY. With no PodManager (Lite/subprocess) there is no pod to
-// lose and a subprocess task legitimately has none, so the reaper is a no-op —
+// lose and a subprocess task legitimately has none, so the reaper is a no-op:
 // it must never reap live subprocess work on a "no pod" signal.
 //
 // Warm-pool attempts are out of this reaper's scope: a warm attempt has no
 // per-task pod, so it never appears live here; the warm-worker-lost reaper
 // recovers those from the warm pod's own liveness. That signal is one a
-// control-plane restart cannot manufacture — ListWarmPods is a live apiserver
+// control-plane restart cannot manufacture: ListWarmPods is a live apiserver
 // LIST (not an informer-backed cache that could be cold or stale after a
 // restart), and a LIST error aborts its tick with zero marks, so a fresh leader
-// either sees the real warm fleet or marks nothing — yet the reaper is held by
+// either sees the real warm fleet or marks nothing, yet the reaper is held by
 // the same leader-settling gate as every other one: the delay is harmless and
 // one uniform gate is the point.
 type podLostReaper struct {
@@ -82,7 +82,7 @@ type podLostReaper struct {
 	pods PodManager
 	// cache is an optional informer-backed presence cache (PR-10) consulted ONLY
 	// to DEFER a reap: a cached Pending/Running pod skips the live LIST. A cache
-	// miss is never authoritative — the reaper falls through to the live
+	// miss is never authoritative: the reaper falls through to the live
 	// TaskPodPresence read below, so cache lag can only delay a reap, never cause a
 	// false-positive one (#461). Nil keeps every candidate on the live path.
 	cache PodPresenceCache
@@ -102,7 +102,7 @@ func newPodLostReaper(store PodLostReapStore, logger *slog.Logger, grace time.Du
 
 // run lists every running TI, checks pod presence for the ones past the grace
 // period, and fails as pod_lost only those whose attempt has no pod at all. A
-// pod that is present — live or finished — is somebody else's to resolve.
+// pod that is present (live or finished) is somebody else's to resolve.
 // Per-TI failures are isolated; a panic anywhere is recovered so the scheduler
 // tick stays alive.
 func (r *podLostReaper) run(ctx context.Context) error {
@@ -127,7 +127,7 @@ func (r *podLostReaper) run(ctx context.Context) error {
 	// That gate is a timing argument, so it cannot be the only defense: it holds
 	// on facts about the leader, and its liveness valve deliberately opens after
 	// 2 × grace when those facts never arrive. The reap authorization below is
-	// therefore narrowed to a state no timing can fake — no pod object for the
+	// therefore narrowed to a state no timing can fake: no pod object for the
 	// attempt at all. A finished pod is still a present pod, and stays the
 	// reconciler's, valve open or shut.
 	// One page per sweep, after the cursor the last sweep left: a full page of
@@ -143,7 +143,7 @@ func (r *podLostReaper) run(ctx context.Context) error {
 		}
 		// Cache fast-path (PR-10), safe direction only: a cached Pending/Running
 		// pod defers the reap without an apiserver read. A cache MISS is NOT
-		// trusted — fall through to the live read below, preserving the #461 fix.
+		// trusted: fall through to the live read below, preserving the #461 fix.
 		if r.cache != nil && r.cache.CachedPodActive(c.Attempt()) {
 			r.record("pod_lost_cache_active")
 			continue
@@ -203,7 +203,7 @@ func (r *podLostReaper) reapOne(ctx context.Context, c PodLostCandidate) {
 	}
 	if !applied {
 		// A late terminal report transitioned the TI between our list and our
-		// write (WHERE state='running' matched 0 rows) — it settled on its own,
+		// write (WHERE state='running' matched 0 rows): it settled on its own,
 		// so do not log a false reap or run the teardown.
 		r.record("pod_lost_noop")
 		return

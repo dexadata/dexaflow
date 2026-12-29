@@ -2,7 +2,7 @@
 
 // Package storage_test holds the Lima dogfood regression suite: each test
 // reproduces a bug a user actually hit running `dexaflow lite` end-to-end and
-// asserts the contract the fix must satisfy. They are reality-anchored — the
+// asserts the contract the fix must satisfy. They are reality-anchored: the
 // kind of failure a unit test on a fake store would NEVER catch because the
 // bug lives at the SQL layer or in the composition of multiple steps.
 //
@@ -33,7 +33,7 @@ import (
 // re-queues the cleared TI, TransitionTaskState's "queued_at = CASE WHEN
 // queued_at IS NULL THEN now() ELSE queued_at END" guard preserves the
 // STALE timestamp. The reaper then sees a "queued for 13 minutes" TI and
-// re-marks it dispatch_lost — every tick, forever.
+// re-marks it dispatch_lost: every tick, forever.
 //
 // Contract this test pins:
 //
@@ -73,7 +73,7 @@ func TestLimaBug1_ClearResetsQueuedAtIntegration(t *testing.T) {
 
 	// Step 1: dispatch-lost reaper fires (TI is queued + past threshold).
 	// MarkTaskDispatchLost is idempotent at the SQL layer (WHERE state='queued')
-	// so a second call before any clear is a no-op — that's not the bug.
+	// so a second call before any clear is a no-op: that's not the bug.
 	tiID := taskInstanceID(t, sched, ctx, runUUID, "hello")
 	if _, err := sched.MarkTaskDispatchLost(ctx, tiID, 1, 0); err != nil {
 		t.Fatalf("MarkTaskDispatchLost: %v", err)
@@ -95,7 +95,7 @@ func TestLimaBug1_ClearResetsQueuedAtIntegration(t *testing.T) {
 	}
 
 	// Contract A: clear MUST reset queued_at so the next transition stamps
-	// fresh. Today's SQL leaves it at the original value — this assertion
+	// fresh. Today's SQL leaves it at the original value: this assertion
 	// fails on main, proving the bug.
 	if got := queuedAtOf(t, sched, ctx, runUUID, "hello"); !got.IsZero() {
 		t.Fatalf("Bug 1: after Clear, queued_at = %v (want zero/NULL); "+
@@ -115,18 +115,18 @@ func TestLimaBug1_ClearResetsQueuedAtIntegration(t *testing.T) {
 	}
 	if !newQueuedAt.After(originalQueuedAt) {
 		t.Fatalf("Bug 1: after clear+re-queue, queued_at = %v is NOT after "+
-			"the original %v — TransitionTaskState's `queued_at IS NULL` guard "+
+			"the original %v: TransitionTaskState's `queued_at IS NULL` guard "+
 			"preserved the stale timestamp, which causes the reaper loop",
 			newQueuedAt, originalQueuedAt)
 	}
 
 	// Contract B: with a fresh queued_at, the reaper must NOT immediately
 	// re-mark the TI. (The threshold check IsDispatchLost(now - queued_at)
-	// is in Go — we exercise it here with a generous threshold so the
+	// is in Go: we exercise it here with a generous threshold so the
 	// freshly-re-queued TI is well under it.)
 	cand := executor.StaleQueuedCandidate{QueuedAt: newQueuedAt}
 	if executor.IsDispatchLost(cand, 60*time.Second, time.Now()) {
-		t.Fatalf("Bug 1: freshly re-queued TI was flagged dispatch_lost — " +
+		t.Fatalf("Bug 1: freshly re-queued TI was flagged dispatch_lost, " +
 			"the reaper sees the stale timestamp from before the clear")
 	}
 }
@@ -171,7 +171,7 @@ func TestLimaBug3_TaskTriesIncludesArchivedAttemptsIntegration(t *testing.T) {
 	}
 
 	// Walk the failed→clear cycle 3 times so we end up with 4 attempts
-	// (try_number 1, 2, 3, 4 — the first ran initially, then 3 clears).
+	// (try_number 1, 2, 3, 4: the first ran initially, then 3 clears).
 	const clearCycles = 3
 	for i := 0; i < clearCycles; i++ {
 		// Fail the current attempt so Clear has something to reset.
@@ -249,7 +249,7 @@ func taskInstanceID(t *testing.T, sched *storage.SchedulerStore, ctx context.Con
 // episode" contract at the SQL layer: a delivered episode is never claimed again
 // (no duplicate page on a re-tick), and a Clear (ResetDagRunToVersion) reopens the
 // episode so a genuine re-failure pages again. A unit test on a fake store can't
-// prove either — both live in the UPDATE's WHERE clause.
+// prove either: both live in the UPDATE's WHERE clause.
 //
 // The contract survived the claim/deliver split unchanged; only what "alerted"
 // means moved. It used to be stamped BEFORE the send, so a failed send counted as
@@ -285,9 +285,9 @@ func TestOnFailureAlertDedupResetsOnClearIntegration(t *testing.T) {
 	}
 	// The immediate re-tick (same failed episode, no clear) must not page again.
 	// The backoff is set negative so an elapsed backoff cannot be what refuses the
-	// claim — delivery has to be the reason, which is the contract under test.
+	// claim: delivery has to be the reason, which is the contract under test.
 	if got, err := sched.ClaimAlertAttempt(ctx, runUUID, 5, -time.Minute); err != nil || got != 0 {
-		t.Fatalf("re-tick claim = (%d, %v), want (0, nil) — no duplicate page", got, err)
+		t.Fatalf("re-tick claim = (%d, %v), want (0, nil): no duplicate page", got, err)
 	}
 
 	// A Clear (resetDagRun=true) opens a new failure episode by NULLing alerted_at.
@@ -304,6 +304,6 @@ func TestOnFailureAlertDedupResetsOnClearIntegration(t *testing.T) {
 		t.Fatalf("post-clear claim: %v", err)
 	}
 	if got != 1 {
-		t.Fatalf("post-clear claim = %d, want 1 — a clear must reopen the episode with a fresh budget (#431)", got)
+		t.Fatalf("post-clear claim = %d, want 1: a clear must reopen the episode with a fresh budget (#431)", got)
 	}
 }

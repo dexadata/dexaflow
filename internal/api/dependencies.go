@@ -82,7 +82,8 @@ type ServerDeps struct {
 	// MaxRequestBodyBytes (server.max_request_body_bytes) and
 	// MaxUploadBodyBytes (server.max_upload_body_bytes) cap request bodies,
 	// the second on the routes that take a DAG's code or spec (BodyLimit).
-	// Non-positive (the default) leaves those routes unlimited.
+	// Non-positive (the default) leaves those routes unlimited, except the
+	// register and its dry run, which read at most DefaultRegisterBodyBytes.
 	MaxRequestBodyBytes int64
 	MaxUploadBodyBytes  int64
 	// Pools registers the named-pool CRUD as real endpoints (ADR 0053). The
@@ -310,6 +311,10 @@ type ExecutionDeps struct {
 	// a version with a stream task, or making one current, answers 400 naming
 	// the setting.
 	EngineTasks bool
+	// SourcePackages is execution.source_mode.packages while source mode is
+	// on (ADR 0125): registering a version that carries a source package
+	// answers 400 while it is off, and when the package fails its checks.
+	SourcePackages bool
 	// SecretScoping is the server's auth.secret_scoping, after the install
 	// default was resolved. Registering a version, or making one current,
 	// by a principal without use:variable or use:connection may not widen

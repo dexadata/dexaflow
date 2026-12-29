@@ -12,8 +12,8 @@ import (
 )
 
 // TestAwaitAssignmentEndsOnShutdown pins the warm-pool half of the eviction bug
-// class. An idle warm worker holds its assignment stream open indefinitely — that
-// is the whole point of the transport — so without a shutdown signal the bounded
+// class. An idle warm worker holds its assignment stream open indefinitely: that
+// is the whole point of the transport, so without a shutdown signal the bounded
 // graceful stop waits its full budget on every single shutdown: the forced path
 // becomes the normal path and the "graceful stop exceeded its bound" warning
 // fires every time, which destroys its value as a signal. The handler must end
@@ -22,7 +22,7 @@ import (
 //
 // What the worker does with it: its assignment-RECEIVE branch treats Unavailable
 // as a clean end and the process exits 0, so the reconciler recreates the pod
-// against whichever replica survives. It does NOT reconnect in place — only a
+// against whichever replica survives. It does NOT reconnect in place: only a
 // not-leader FailedPrecondition does that, and this code is deliberately not
 // that one, because a replica on its way out must not pull a worker's bounded
 // reconnect budget back to itself.
@@ -62,7 +62,7 @@ func TestAwaitAssignmentEndsOnShutdown(t *testing.T) {
 // TestAwaitAssignmentDeliversAssignmentWithShutdownWired: wiring the shutdown
 // signal must not change what a warm worker does while the control plane is
 // alive. With the signal wired but not fired, registration, assignment delivery
-// and the clean EOF end are exactly as before — the reconnect behavior only
+// and the clean EOF end are exactly as before: the reconnect behavior only
 // changes at shutdown.
 func TestAwaitAssignmentDeliversAssignmentWithShutdownWired(t *testing.T) {
 	srv, a, reg := newWarmServer(t, nil)

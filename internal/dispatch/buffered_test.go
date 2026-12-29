@@ -75,7 +75,7 @@ func (r *recordingSink) snapshot() []failedDispatch {
 }
 
 // TestBuffered_Passthrough_BufferSizeZero pins the Lite contract: BufferSize=0
-// means no goroutines, no channel — the call goes straight to the inner
+// means no goroutines, no channel: the call goes straight to the inner
 // dispatcher and the result (including errors) bubbles up unchanged. This is
 // the zero-overhead path Lite relies on.
 func TestBuffered_Passthrough_BufferSizeZero(t *testing.T) {
@@ -92,7 +92,7 @@ func TestBuffered_Passthrough_BufferSizeZero(t *testing.T) {
 }
 
 // TestBuffered_Passthrough_PropagatesInnerError: in Lite mode an inner error
-// surfaces directly — same shape as the original sync dispatcher contract.
+// surfaces directly: same shape as the original sync dispatcher contract.
 func TestBuffered_Passthrough_PropagatesInnerError(t *testing.T) {
 	innerErr := errors.New("kube down")
 	inner := &recordingInner{err: innerErr}
@@ -132,7 +132,7 @@ func TestBuffered_Async_AcceptsAndDrains(t *testing.T) {
 // scheduled so a later tick re-tries, without charging a dispatch attempt
 // (review item S2). This is what bounds tick latency under load.
 func TestBuffered_Async_BackpressureWhenChannelFull(t *testing.T) {
-	// One slow worker, channel-of-one — the second Dispatch must fail fast
+	// One slow worker, channel-of-one: the second Dispatch must fail fast
 	// because the first is blocking the only worker and the channel is full.
 	inner := &recordingInner{delay: 200 * time.Millisecond}
 	d := dispatch.NewBuffered(inner, &recordingSink{}, discardLogger(), nil, dispatch.BufferConfig{BufferSize: 1, Workers: 1})
@@ -160,7 +160,7 @@ func TestBuffered_Async_BackpressureWhenChannelFull(t *testing.T) {
 
 // TestBuffered_Async_WorkerFailureMarksTIFailed: when the inner dispatcher
 // errors, the worker calls back via the sink so the scheduler observes the
-// failure (and the TI is failed with reason 'dispatch_failed: ...' — the
+// failure (and the TI is failed with reason 'dispatch_failed: ...', the
 // retry budget governs retry, matching Airflow's KubernetesExecutor).
 // Without this callback the TI would sit `queued` forever (no reaper catches
 // a queued TI; ADR 0031 #128 only targets `running`).
@@ -186,9 +186,9 @@ func TestBuffered_Async_WorkerFailureMarksTIFailed(t *testing.T) {
 
 // TestBuffered_Async_FailureReportToSinkSurvivesSinkError covers the
 // reportFailure error path (the comment on it spells the contract out: "A sink
-// error is logged but cannot itself be propagated — the worker has already
-// done all it can"). The combination — inner dispatch fails AND the failure
-// report itself fails — is a realistic outage shape (the K8s API hiccups on
+// error is logged but cannot itself be propagated: the worker has already
+// done all it can"). The combination: inner dispatch fails AND the failure
+// report itself fails: is a realistic outage shape (the K8s API hiccups on
 // the dispatch, then the metadata DB is briefly unreachable when marking the
 // TI failed). The worker must keep draining instead of getting stuck or
 // crashing. Without this test the path was only exercised at 50%.
@@ -202,7 +202,7 @@ func TestBuffered_Async_FailureReportToSinkSurvivesSinkError(t *testing.T) {
 
 	// Two tasks: both will fail to dispatch, both will fail to report. The
 	// second task only drains if the worker stayed alive after the first
-	// double-failure — that is the regression this guards against.
+	// double-failure: that is the regression this guards against.
 	for _, taskID := range []string{"first", "second"} {
 		if _, err := d.Dispatch(context.Background(), "r1", "etl", "", domain.TaskSpec{TaskID: taskID}); err != nil {
 			t.Fatalf("Dispatch(%s): %v", taskID, err)
@@ -223,7 +223,7 @@ func TestBuffered_Async_FailureReportToSinkSurvivesSinkError(t *testing.T) {
 
 // TestBuffered_Async_FailureSilentlyDroppedWithoutSink: if there is no sink at
 // all (NewBuffered called with nil), an inner dispatch error must NOT crash
-// the worker; the failure is simply lost — the scheduler's reaper picks the TI
+// the worker; the failure is simply lost: the scheduler's reaper picks the TI
 // up later. This pins the nil-sink early-return half of reportFailure.
 func TestBuffered_Async_FailureSilentlyDroppedWithoutSink(t *testing.T) {
 	innerErr := errors.New("kube apiserver timeout")
@@ -235,7 +235,7 @@ func TestBuffered_Async_FailureSilentlyDroppedWithoutSink(t *testing.T) {
 		t.Fatalf("Dispatch: %v", err)
 	}
 	// The inner dispatcher records every call (success or error), so we use
-	// that as the drain signal — sink is nil so we cannot observe via it.
+	// that as the drain signal: sink is nil so we cannot observe via it.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && len(inner.seen()) == 0 {
 		time.Sleep(5 * time.Millisecond)
@@ -354,7 +354,7 @@ func TestBuffered_ConcurrentDispatchAndClose_NoPanic(t *testing.T) {
 
 // TestBuffered_Close_DrainsAllBufferedRequests (Level A, #133): a Close with
 // requests still sitting in the buffer must process every one (via the inner /
-// sink) before returning — never drop them, which is what left TIs stuck
+// sink) before returning: never drop them, which is what left TIs stuck
 // `queued`. One slow worker guarantees the buffer is non-empty at Close time.
 func TestBuffered_Close_DrainsAllBufferedRequests(t *testing.T) {
 	inner := &recordingInner{delay: 15 * time.Millisecond}
@@ -367,12 +367,12 @@ func TestBuffered_Close_DrainsAllBufferedRequests(t *testing.T) {
 		}
 	}
 	// Close must BLOCK until the single slow worker has drained every buffered
-	// request (~8 x 15ms), then return — nothing dropped.
+	// request (~8 x 15ms), then return: nothing dropped.
 	if err := d.Close(); err != nil {
 		t.Fatalf("Close err = %v", err)
 	}
 	if got := inner.callCount.Load(); got != n {
-		t.Fatalf("after Close the inner saw %d of %d requests — Close dropped buffered work (would strand TIs `queued`, #133)", got, n)
+		t.Fatalf("after Close the inner saw %d of %d requests: Close dropped buffered work (would strand TIs `queued`, #133)", got, n)
 	}
 }
 
@@ -414,7 +414,7 @@ func TestBuffered_Close_ReturnsWhenWorkerHangs(t *testing.T) {
 			t.Fatal("Close returned nil; want an error naming the abandoned dispatches")
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("Close did not return within 3s while a worker was hung — shutdown would block until SIGKILL")
+		t.Fatal("Close did not return within 3s while a worker was hung: shutdown would block until SIGKILL")
 	}
 }
 

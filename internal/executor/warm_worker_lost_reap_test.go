@@ -69,7 +69,7 @@ func newWarmReaper(store WarmWorkerLostReapStore, lister WarmPodLister) *warmWor
 
 // TestWarmWorkerLostReaper_OnlyDeadWorkersReaped: an attempt bound to a worker
 // NOT in the live set is failed as pod_lost; an attempt bound to a live worker
-// is left alone. This is the failover contract — a warm pod dies mid-attempt and
+// is left alone. This is the failover contract: a warm pod dies mid-attempt and
 // its in-flight work is recovered, while healthy workers keep serving.
 func TestWarmWorkerLostReaper_OnlyDeadWorkersReaped(t *testing.T) {
 	store := &fakeWarmBoundStore{bound: []WarmBoundTI{
@@ -95,8 +95,8 @@ func TestWarmWorkerLostReaper_OnlyDeadWorkersReaped(t *testing.T) {
 }
 
 // TestWarmWorkerLostReaper_FanOut: a single dead worker serving THREE attempts
-// gets all three marked in one tick. This is the whole point of warm pools — one
-// pod serves many attempts — so a worker's death must fan out to every attempt
+// gets all three marked in one tick. This is the whole point of warm pools: one
+// pod serves many attempts, so a worker's death must fan out to every attempt
 // it held, not just one.
 func TestWarmWorkerLostReaper_FanOut(t *testing.T) {
 	store := &fakeWarmBoundStore{bound: []WarmBoundTI{
@@ -115,7 +115,7 @@ func TestWarmWorkerLostReaper_FanOut(t *testing.T) {
 }
 
 // TestWarmWorkerLostReaper_TerminalWorkerIsDead: a bound attempt whose worker
-// exists in the fleet BUT is terminal (Succeeded/Failed — can never serve again)
+// exists in the fleet BUT is terminal (Succeeded/Failed: can never serve again)
 // is reaped, exactly as if the pod were gone. A terminal warm pod is not live.
 func TestWarmWorkerLostReaper_TerminalWorkerIsDead(t *testing.T) {
 	store := &fakeWarmBoundStore{bound: []WarmBoundTI{
@@ -134,7 +134,7 @@ func TestWarmWorkerLostReaper_TerminalWorkerIsDead(t *testing.T) {
 }
 
 // TestWarmWorkerLostReaper_NilListerNoOp: with no lister (warm pools off / not
-// wired) the reaper never touches the store — inert.
+// wired) the reaper never touches the store: inert.
 func TestWarmWorkerLostReaper_NilListerNoOp(t *testing.T) {
 	store := &fakeWarmBoundStore{bound: []WarmBoundTI{
 		{TaskInstanceID: "ti", DagRunID: "run-1", TaskID: "load", TryNumber: 1, WarmWorkerID: "pod-dead"},
@@ -163,7 +163,7 @@ func TestWarmWorkerLostReaper_EmptyBoundNoOp(t *testing.T) {
 }
 
 // TestWarmWorkerLostReaper_ListPodsErrorMarksNothing: if the warm-pod LIST fails,
-// the live set is empty for this tick, so "do no harm" — nothing is proven dead,
+// the live set is empty for this tick, so "do no harm": nothing is proven dead,
 // nothing is marked. (A blind mark-all on a transient apiserver blip would kill
 // every live warm attempt.)
 func TestWarmWorkerLostReaper_ListPodsErrorMarksNothing(t *testing.T) {
@@ -196,7 +196,7 @@ func TestWarmWorkerLostReaper_ListBoundErrorSurfaces(t *testing.T) {
 
 // TestWarmWorkerLostReaper_NoopMarkIsBenign: a MarkTaskPodLost returning
 // applied=false (a late terminal report settled the row between the list and the
-// write) is a benign skip — metered as a no-op, not a false reap.
+// write) is a benign skip: metered as a no-op, not a false reap.
 func TestWarmWorkerLostReaper_NoopMarkIsBenign(t *testing.T) {
 	store := &fakeWarmBoundStore{
 		bound:    []WarmBoundTI{{TaskInstanceID: "raced", DagRunID: "run-1", TaskID: "load", TryNumber: 1, WarmWorkerID: "pod-dead"}},

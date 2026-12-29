@@ -85,12 +85,12 @@ type ideInstallExamplesResp struct {
 }
 
 // registerIDE mounts the Lite web editor: the workspace filesystem API, the
-// editor page, and the Monaco assets. When fs is nil — Production, or Lite
-// without a workspace configured — nothing is registered, so the editor is
+// editor page, and the Monaco assets. When fs is nil: Production, or Lite
+// without a workspace configured: nothing is registered, so the editor is
 // unavailable (404). Reads require read:dag and mutations write:dag, since the
 // workspace holds DAG source. monacoDir is where `dexaflow setup` placed the
 // pinned Monaco bundle; when empty or absent the page shows a setup hint.
-// examples, when non-nil, backs the "Download examples" button — typically the
+// examples, when non-nil, backs the "Download examples" button: typically the
 // embedded examples.FS shipped by package leoflow.
 func registerIDE(r gin.IRouter, store WorkspaceFS, monacoDir string, examples fs.FS) {
 	if store == nil {
@@ -242,7 +242,7 @@ func ideInstallExamplesHandler(store WorkspaceFS, examples fs.FS) gin.HandlerFun
 		}
 
 		// Gather workspace top-level directories so the install can skip any
-		// example whose dir-name collides with an existing project — Lite's
+		// example whose dir-name collides with an existing project: Lite's
 		// multi-DAG discovery (internal/cli/discover) treats every top-level
 		// directory as a candidate project and refuses duplicate dag_ids on
 		// boot, so installing the collision would silently break the next
@@ -286,7 +286,7 @@ func ideInstallExamplesHandler(store WorkspaceFS, examples fs.FS) gin.HandlerFun
 			if rerr != nil {
 				return fmt.Errorf("reading embedded %q: %w", p, rerr)
 			}
-			// Skip if the file already exists on disk — Read returns nil error
+			// Skip if the file already exists on disk: Read returns nil error
 			// when the file is found.
 			if _, sterr := store.Read(rel); sterr == nil {
 				resp.Skipped = append(resp.Skipped, rel)

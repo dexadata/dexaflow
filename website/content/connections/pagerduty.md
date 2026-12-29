@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/pagerduty.html
 # --- end AUTO redirect aliases ---
@@ -38,7 +38,7 @@ and the Events-API routing key rides in `Extra` under `__extra__`.
 | Conn Id | yes | e.g. `pagerduty_default`. Exported as `AIRFLOW_CONN_PAGERDUTY_DEFAULT`. |
 | Conn Type | yes | `pagerduty`. |
 | Password | yes | The REST API token. Encrypted at rest (ADR 0019). |
-| Extra | yes | JSON: `{"routing_key":"R0UTINGKEY"}` — the Events v2 integration key. |
+| Extra | yes | JSON: `{"routing_key":"R0UTINGKEY"}`, the Events v2 integration key. |
 | Host | no | Leave blank. |
 
 ## Example DAG
@@ -88,6 +88,6 @@ connections:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestPagerdutyConnectionURIShapeIntegration` — chain-of-custody delivery test.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestPagerdutyConnectionURIShapeIntegration`: chain-of-custody delivery test.

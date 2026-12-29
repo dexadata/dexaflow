@@ -11,7 +11,7 @@ Report control-plane health; non-zero exit when unhealthy.
 
 ### Synopsis
 
-Query the monitor endpoints and print a compact status: component health (scheduler, metadatabase, DAG processor, triggerer), executor capability, and version. Exits non-zero when any component is unhealthy or the health endpoint is unreachable — usable as a post-deploy smoke test.
+Query the monitor endpoints and print a compact status: component health (scheduler, metadatabase, DAG processor, triggerer), executor capability, and version. Exits non-zero when any component is unhealthy or the health endpoint is unreachable: usable as a post-deploy smoke test.
 
 ```
 dexaflow admin health [flags]
@@ -21,7 +21,7 @@ dexaflow admin health [flags]
 
 ```
   -h, --help            help for health
-      --server string   control plane base URL (default: config server_url)
+      --server string   control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --token string    JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```
 

@@ -39,7 +39,7 @@ type compileOptions struct {
 	build      bool
 	push       bool
 	// local says the compiled DAG will run under a SUBPROCESS executor on this
-	// host — Lite — rather than in a pod. It decides whether dbt's --project-dir
+	// host (Lite) rather than in a pod. It decides whether dbt's --project-dir
 	// is baked as an absolute workspace path or as the relative path inside the
 	// image, and which dbt binary parses the manifest.
 	//
@@ -50,7 +50,7 @@ type compileOptions struct {
 	// operator's own absolute path into every dbt task of a dag.json destined
 	// for a cluster. The executor is chosen by server configuration
 	// (LEOFLOW_EXECUTOR_TYPE), not by anything in the dag.json, so compile
-	// cannot infer this — only Lite's subprocess mode knows.
+	// cannot infer this: only Lite's subprocess mode knows.
 	local bool
 	// lite marks a compile for `dexaflow lite`, which deploys to no target:
 	// the workspace defaults apply, a target's do not.
@@ -103,6 +103,10 @@ type compileOptions struct {
 	// sourceMode marks deploy's compile in source mode (#1772): image is the
 	// runtime image, which is never built.
 	sourceMode bool
+	// sourcePackage marks a source mode compile whose project travels as a
+	// source package (ADR 0125): the parser then does not warn about local
+	// imports a build would leave out, since the package carries them.
+	sourcePackage bool
 }
 
 func newCompileCommand() *cobra.Command {
@@ -166,7 +170,7 @@ func defaultOutputPath(dir, explicit string) string {
 // deploy of the same project build the same image. The deploy defaults a
 // cluster advertises apply only when the caller read them (o.cluster: deploy,
 // build --push); `compile` itself works offline and never asks a server.
-func loadCompileConfig(cmd *cobra.Command, dir string, o compileOptions) (*domain.LeoflowConfig, defaultsProvenance, error) {
+func loadCompileConfig(cmd *cobra.Command, dir string, o compileOptions) (*domain.DexaflowConfig, defaultsProvenance, error) {
 	cfg, err := resolveCompileTarget(dir, o.output)
 	if err != nil {
 		return nil, defaultsProvenance{}, err
@@ -181,7 +185,7 @@ func loadCompileConfig(cmd *cobra.Command, dir string, o compileOptions) (*domai
 // resolveCompileTarget loads the project config and confirms the artifact can
 // be written where it is going, which are the two things every compile needs
 // before it starts a parser.
-func resolveCompileTarget(dir, output string) (*domain.LeoflowConfig, error) {
+func resolveCompileTarget(dir, output string) (*domain.DexaflowConfig, error) {
 	cfg, err := loadProjectConfig(dir)
 	if err != nil {
 		return nil, err
@@ -232,15 +236,15 @@ func checkOutputWritable(output string) error {
 // construction. warnDeprecatedPython landing on only the dag.py branch would
 // leave every dbt project silently on a base image that stops being rebuilt,
 // and `dexaflow validate` open-coding the first two checks is how it spent this
-// PR's first round never warning at all — validate is the sub-second command an
+// PR's first round never warning at all: validate is the sub-second command an
 // author runs in a loop with dexaflow.yaml open, which is the exact moment the
 // warning is worth something.
-func checkProjectPreconditions(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig) error {
+func checkProjectPreconditions(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig) error {
 	if verr := validateProject(dir, cfg); verr != nil {
 		return verr
 	}
 	// Stderr, not stdout: the compile summary and any piped output stay clean.
-	// Advisory only — a write failure here must not fail an otherwise good run.
+	// Advisory only: a write failure here must not fail an otherwise good run.
 	warnDeprecatedPython(cmd.ErrOrStderr(), cfg)
 	warnIgnoredBuildFields(cmd.ErrOrStderr(), filepath.Base(projectConfigPath(dir)), cfg)
 	return nil
@@ -249,7 +253,7 @@ func checkProjectPreconditions(cmd *cobra.Command, dir string, cfg *domain.Leofl
 // validateProject is the part of checkProjectPreconditions that can refuse a
 // project, without its warnings, so `dexaflow build` can check a whole
 // workspace before building any of it (#1121).
-func validateProject(dir string, cfg *domain.LeoflowConfig) error {
+func validateProject(dir string, cfg *domain.DexaflowConfig) error {
 	if verr := cfg.Validate(); verr != nil {
 		return fmt.Errorf("invalid %s: %w", projectConfigPath(dir), verr)
 	}
@@ -259,7 +263,7 @@ func validateProject(dir string, cfg *domain.LeoflowConfig) error {
 // prepareCompile loads the project config with its defaults, records where
 // the platforms came from, and runs the project preconditions, every check
 // that must pass before the parser starts.
-func prepareCompile(cmd *cobra.Command, dir string, o *compileOptions) (*domain.LeoflowConfig, error) {
+func prepareCompile(cmd *cobra.Command, dir string, o *compileOptions) (*domain.DexaflowConfig, error) {
 	cfg, prov, err := loadCompileConfig(cmd, dir, *o)
 	if err != nil {
 		return nil, err
@@ -317,6 +321,7 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 		image:         image,
 		dagVersion:    o.dagVersion,
 		projectConfig: cfg,
+		sourcePackage: o.sourcePackage,
 	}); rerr != nil {
 		return rerr
 	}
@@ -347,7 +352,7 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 
 // checkThenBuild runs o.beforeBuild on the compiled dag.json, then builds
 // and pushes as o asks.
-func checkThenBuild(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig, image string) error {
+func checkThenBuild(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig, image string) error {
 	if o.beforeBuild != nil {
 		if err := o.beforeBuild(); err != nil {
 			return err
@@ -359,8 +364,8 @@ func checkThenBuild(cmd *cobra.Command, dir string, o compileOptions, cfg *domai
 // runDbtCompile compiles a dbt project (ADR 0042) instead of a Python DAG: it
 // acquires the manifest.json (a baked file or a fresh `dbt parse`), renders it
 // into a dag.json via the dbt package, overlays the dexaflow.yaml, validates, and
-// optionally builds/pushes the image — reusing the same tail as the parser path.
-func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig, image string) error {
+// optionally builds/pushes the image: reusing the same tail as the parser path.
+func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig, image string) error {
 	if ierr := checkImageFlags(cmd, o, image); ierr != nil {
 		return ierr
 	}
@@ -380,7 +385,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 		return perr
 	}
 	// Lite (subprocess executor): --project-dir must be absolute, because the task
-	// does not run from the project — it runs from the workspace root — and with no
+	// does not run from the project (it runs from the workspace root) and with no
 	// managed connection each task gets the zero-config duckdb profile step, unless
 	// the project ships its own profiles.yml (#575). o.local is set by `leoflow
 	// dev`'s subprocess mode and by nothing else; deriving it from !o.build is what
@@ -390,8 +395,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 		// Advisories reach stderr, not stdout: stdout carries the compiled
 		// artifact path that scripts read.
 		Warn: func(msg string) {
-			//nolint:errcheck // a warning that cannot be delivered must not fail the compile
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", msg)
+			termf(cmd.ErrOrStderr(), "warning: %s\n", msg)
 		},
 		DagID:       cfg.DagID,
 		DagVersion:  o.dagVersion,
@@ -414,6 +418,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 		ProjectDir:  dbtProjectDir(dir, cfg.Dbt.Project, local),
 		ProfilesDir: dbtProfilesDir(dir, cfg.Dbt.Project, local),
 		Local:       local && !dbtProjectHasProfiles(filepath.Join(dir, cfg.Dbt.Project)),
+		LocalDuckDB: dbt.LocalDuckDBFileFor(filepath.Join(dir, cfg.Dbt.Project)),
 		Selected:    selected,
 		State:       cfg.Dbt.State,
 		Resume:      cfg.Dbt.ResumesRetries(),
@@ -444,7 +449,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 // image build (Pro) the project is baked at the relative path inside the image, so
 // the relative value is kept. For a local/subprocess build (Lite) the task runs on
 // the host from a per-task temp workdir, so it must be the ABSOLUTE workspace project
-// path — otherwise `dbt --project-dir ./transform` fails ("does not exist").
+// path: otherwise `dbt --project-dir ./transform` fails ("does not exist").
 func dbtProjectDir(dagDir, project string, local bool) string {
 	if !local || project == "" {
 		return project
@@ -459,7 +464,7 @@ func dbtProjectDir(dagDir, project string, local bool) string {
 // (ADR 0043): each is replaced by its dbt project's rendered tasks (namespaced) and
 // the group's downstream is rewired onto the group's leaves. Runs after the parser
 // and before validation, so the final dag.json carries no dbt_group type.
-func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.LeoflowConfig, local bool) error {
+func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.DexaflowConfig, local bool) error {
 	data, err := os.ReadFile(output) //nolint:gosec // G304: operator-supplied output path.
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", output, err)
@@ -476,7 +481,7 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.L
 		}
 	}
 	if !hasGroup {
-		return nil // no placeholders to expand — leave the dag.json untouched
+		return nil // no placeholders to expand: leave the dag.json untouched
 	}
 	render := func(group string) ([]domain.TaskSpec, error) {
 		gc, ok := cfg.DbtGroups[group]
@@ -502,15 +507,14 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.L
 			// Wired here too, not only on the dbt-only path: an embedded group
 			// merges folders exactly the same way, and a warning that exists
 			// but is never delivered on half the call sites is the defect it
-			// was written to prevent. Named by group — a dag.py DAG can embed
+			// was written to prevent. Named by group: a dag.py DAG can embed
 			// several, and "group `staging`" alone would not say which.
 			Warn: func(msg string) {
-				//nolint:errcheck // a warning that cannot be delivered must not fail the compile
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: dbt_group(%s): %s\n", group, msg)
+				termf(cmd.ErrOrStderr(), "warning: dbt_group(%s): %s\n", group, msg)
 			},
 			// The DAG's declared connections, so the managed one does not
 			// shadow them here either. The parser emits the top-level
-			// `connections:` into dag.json, and spec is that file — an embedded
+			// `connections:` into dag.json, and spec is that file, an embedded
 			// group is the same rendering as a dbt-only project, so it loses
 			// them the same way.
 			DagConnections: spec.Connections,
@@ -521,11 +525,12 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.L
 			ProjectDir:     dbtProjectDir(dir, gc.Project, local),
 			ProfilesDir:    dbtProfilesDir(dir, gc.Project, local),
 			// Auto-default duckdb (L4) only when the project has no profiles.yml of its
-			// own — never override a warehouse the user configured.
-			Local:    local && !dbtProjectHasProfiles(filepath.Join(dir, gc.Project)),
-			Selected: selected,
-			State:    gc.State,
-			Resume:   gc.ResumesRetries(),
+			// own: never override a warehouse the user configured.
+			Local:       local && !dbtProjectHasProfiles(filepath.Join(dir, gc.Project)),
+			LocalDuckDB: dbt.LocalDuckDBFileFor(filepath.Join(dir, gc.Project)),
+			Selected:    selected,
+			State:       gc.State,
+			Resume:      gc.ResumesRetries(),
 		})
 	}
 	tasks, err := dbt.ExpandGroups(spec.Tasks, render)
@@ -556,7 +561,7 @@ func dbtConnectionProfile(dir string, c *domain.DbtConfig) (conn, profile string
 	return c.Connection, profile, nil
 }
 
-// dbtProfileName reads the `profile:` field from a project's dbt_project.yml — the
+// dbtProfileName reads the `profile:` field from a project's dbt_project.yml, the
 // key the generated profiles.yml must use.
 func dbtProfileName(projectDir string) (string, error) {
 	path := filepath.Join(projectDir, "dbt_project.yml")
@@ -592,7 +597,7 @@ func liteDbtBinAt(home, dagID string) string {
 // venv dbt when this host has one, else whatever is on PATH.
 //
 // Deliberately NOT a function of where the DAG will run. Tying it to that was
-// the #993 conflation one layer down — a venv dbt is that DAG's own, pinned to
+// the #993 conflation one layer down: a venv dbt is that DAG's own, pinned to
 // the adapter its dexaflow.yaml declares, while PATH's is whatever the operator
 // happens to have. When both exist the venv one is strictly the better parser,
 // whichever executor the artifact ends up on.
@@ -613,18 +618,18 @@ func dbtParseBin(dagID string) string {
 }
 
 // writeParseDuckdbProfile writes a temporary default-duckdb profiles.yml for
-// `dbt parse` when a Lite project has no connection and no profiles.yml — the
+// `dbt parse` when a Lite project has no connection and no profiles.yml: the
 // compile-time half of the zero-config local warehouse (L4). Returns the temp
 // profiles dir (the caller removes it), or "" when the project already carries a
 // profiles.yml (respected) or its profile name can't be read.
-// dbtProjectHasProfiles reports whether a dbt project ships its own profiles.yml —
+// dbtProjectHasProfiles reports whether a dbt project ships its own profiles.yml:
 // which the zero-config default duckdb (L4) must never override.
 // dbtProfilesDir returns the --profiles-dir to bake, or "" to leave dbt to
 // DBT_PROFILES_DIR. A project that ships its own profiles.yml has to be pointed
 // at explicitly: the base image aims DBT_PROFILES_DIR at an ephemeral /tmp dir
 // so dbt's writes stay off the read-only project (#852), which also means dbt
 // never looks inside the project (#994). Same absolute-vs-relative rule as
-// dbtProjectDir — the profiles live in the project directory, so it is the same
+// dbtProjectDir: the profiles live in the project directory, so it is the same
 // path.
 func dbtProfilesDir(dagDir, project string, local bool) string {
 	if !dbtProjectHasProfiles(filepath.Join(dagDir, project)) {
@@ -654,7 +659,7 @@ func writeParseDuckdbProfile(dir string, c *domain.DbtConfig) string {
 	if err != nil {
 		return ""
 	}
-	db := filepath.Join(projectDir, "leoflow_local.duckdb")
+	db := filepath.Join(projectDir, dbt.LocalDuckDBFileFor(projectDir))
 	content := fmt.Sprintf(`{%q:{"target":"dev","outputs":{"dev":{"type":"duckdb","path":%q,"threads":4}}}}`, profile, db)
 	if werr := os.WriteFile(filepath.Join(tmp, "profiles.yml"), []byte(content), 0o600); werr != nil {
 		_ = os.RemoveAll(tmp) //nolint:errcheck // best-effort cleanup of a temp dir
@@ -681,7 +686,7 @@ func writeDAGFile(path string, spec *domain.DAGSpec) error {
 // (base image + system packages + dependencies/connectors), built, and removed
 // afterward so the workspace stays clean. A push always follows a build
 // (checkImageFlags refuses --push without --build).
-func buildAndPush(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig, image string) error {
+func buildAndPush(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig, image string) error {
 	if !o.build {
 		return nil
 	}
@@ -701,7 +706,7 @@ func buildAndPush(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.
 // image would carry) run on the skip path too, where b builds nothing: the
 // image it reuses was built from the same inputs, so what they refuse or warn
 // about holds for it as well.
-func buildImage(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig, image string, b build.Builder, reason string) error {
+func buildImage(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig, image string, b build.Builder, reason string) error {
 	name, fromConfig := resolveDockerfileName(cmd, dir, o, cfg)
 	if cerr := checkDockerfileChoice(cmd.ErrOrStderr(), dir, name, fromConfig); cerr != nil {
 		return cerr
@@ -790,8 +795,7 @@ func warnPinRead(w io.Writer, o compileOptions, res build.Result, err error) err
 	if err == nil || o.requirePin || !res.Pushed || !errors.Is(err, build.ErrPinRead) {
 		return err
 	}
-	//nolint:errcheck // advisory
-	fmt.Fprintf(w, "warning: %s was pushed, but dag.json keeps its tag: %v\n"+
+	termf(w, "warning: %s was pushed, but dag.json keeps its tag: %v\n"+
 		"  `dexaflow push` reads the digest again before registering; or register it pinned with "+
 		"`dexaflow push --image <repository>@sha256:<digest>`\n", res.Image, err)
 	return nil
@@ -844,7 +848,7 @@ func compiledImageRef(image string, built build.Result) string {
 // A default Dockerfile that `dexaflow lite` wrote into the project at dir is
 // left out of any compile but Lite's own (#2822): the name is then the
 // generated Dockerfile's, which ensureDockerfile writes.
-func resolveDockerfileName(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig) (name string, fromConfig bool) {
+func resolveDockerfileName(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig) (name string, fromConfig bool) {
 	if cmd.Flags().Changed("dockerfile") {
 		return o.dockerfile, false
 	}
@@ -945,13 +949,16 @@ type parserArgs struct {
 	output     string
 	image      string
 	dagVersion string
-	// projectConfig is the parsed + defaulted LeoflowConfig the CLI loaded
+	// projectConfig is the parsed + defaulted DexaflowConfig the CLI loaded
 	// before invoking the parser. It is marshaled to JSON and handed to the
 	// parser via LEOFLOW_PROJECT_CONFIG_JSON, replacing the in-parser
 	// PyYAML read of dexaflow.yaml. The Go side stays the single source of
 	// truth for the config schema; the parser carries zero third-party
 	// Python deps (ADR 0024 + alpha cleanup).
-	projectConfig *domain.LeoflowConfig
+	projectConfig *domain.DexaflowConfig
+	// sourcePackage sets parserSourcePackageEnv: the project travels as a
+	// source package (ADR 0125), so its local imports ship.
+	sourcePackage bool
 	// stdout receives the parser's own stdout. Nil means the command's stdout,
 	// which is what compile wants; validate --parse discards it, because the
 	// parser announces a scratch file the user never asked for.
@@ -962,9 +969,13 @@ type parserArgs struct {
 	stderr io.Writer
 }
 
+// parserSourcePackageEnv tells the parser the project travels as a source
+// package (ADR 0125), which carries the local modules dag.py imports.
+const parserSourcePackageEnv = "DEXAFLOW_SOURCE_PACKAGE_COMPILE"
+
 // parserConfigEnv is the env var that carries the resolved project config
 // (JSON) from the CLI to the Python parser. The parser refuses to read a
-// YAML file directly — keeping this seam tight prevents a re-vendoring of
+// YAML file directly: keeping this seam tight prevents a re-vendoring of
 // PyYAML.
 const parserConfigEnv = "LEOFLOW_PROJECT_CONFIG_JSON"
 
@@ -974,7 +985,7 @@ const parserConfigEnv = "LEOFLOW_PROJECT_CONFIG_JSON"
 // flag when set, else the registry block's url/image_name with the tag strategy
 // applied to the project's own git revision. Callers that resolve before
 // runCompile (deploy) pass both back in, so runCompile resolves nothing twice.
-func resolveVersionAndImage(cmd *cobra.Command, dir string, o *compileOptions, cfg *domain.LeoflowConfig) (string, error) {
+func resolveVersionAndImage(cmd *cobra.Command, dir string, o *compileOptions, cfg *domain.DexaflowConfig) (string, error) {
 	ctx := cmdContext(cmd)
 	if o.dagVersion == "" {
 		label, err := contentLabel(cmd, dir, *o, cfg)
@@ -990,8 +1001,7 @@ func resolveVersionAndImage(cmd *cobra.Command, dir string, o *compileOptions, c
 	}
 	rev := readGitRevision(ctx, dir)
 	if msg := tagStrategyFallback(cfg.Registry.TagStrategy, rev); msg != "" {
-		//nolint:errcheck // a warning that cannot be delivered must not fail the compile
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", msg)
+		termf(cmd.ErrOrStderr(), "warning: %s\n", msg)
 	}
 	return resolveBuildImage("", cfg, o.dagVersion, rev), nil
 }
@@ -1001,7 +1011,7 @@ func resolveVersionAndImage(cmd *cobra.Command, dir string, o *compileOptions, c
 // name o and dexaflow.yaml pick, and the compiled output o.output, which the
 // hash leaves out. In source mode (o.sourceMode) the label hashes the runtime
 // image o.image too.
-func contentLabel(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig) (string, error) {
+func contentLabel(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig) (string, error) {
 	dockerfile, _ := resolveDockerfileName(cmd, dir, o, cfg)
 	runtimeImage := ""
 	if o.sourceMode {
@@ -1055,6 +1065,9 @@ func runParser(cmd *cobra.Command, command string, a parserArgs) error {
 		}
 		env = append(env, parserConfigEnv+"="+string(raw))
 	}
+	if a.sourcePackage {
+		env = append(env, parserSourcePackageEnv+"=1")
+	}
 	pc.Env = env
 	pc.Stdout = cmd.OutOrStdout()
 	if a.stdout != nil {
@@ -1062,7 +1075,7 @@ func runParser(cmd *cobra.Command, command string, a parserArgs) error {
 	}
 	// Stream the parser's stderr to the terminal and capture it, so a parse
 	// failure carries the real traceback (e.g. the SyntaxError + file:line) in
-	// the returned error — surfaced both in the dev terminal and the UI's import
+	// the returned error: surfaced both in the dev terminal and the UI's import
 	// error banner, not just an opaque "exit status 1".
 	var stderr bytes.Buffer
 	streamTo := cmd.ErrOrStderr()
@@ -1135,7 +1148,7 @@ func parserErrorSummary(stderr string) string {
 // emit them (ADR 0022, 0023; #424).
 // Per-task overrides are bound by task_id; an entry naming a task absent from the
 // DAG is a hard error (no silent drop). No-op when nothing is configured.
-func overlayProject(dagJSONPath string, cfg *domain.LeoflowConfig) error {
+func overlayProject(dagJSONPath string, cfg *domain.DexaflowConfig) error {
 	if !hasProjectOverlay(cfg) {
 		return nil
 	}
@@ -1182,14 +1195,14 @@ func overlayProject(dagJSONPath string, cfg *domain.LeoflowConfig) error {
 
 // hasProjectOverlay reports whether cfg declares anything overlayProject
 // writes onto dag.json.
-func hasProjectOverlay(cfg *domain.LeoflowConfig) bool {
+func hasProjectOverlay(cfg *domain.DexaflowConfig) bool {
 	return cfg.Staging != nil || cfg.Alerts != nil || cfg.MinIdleWorkers > 0 || cfg.Callbacks != nil ||
 		len(cfg.Tasks) > 0 || hasDAGDefaults(cfg.Defaults)
 }
 
 // overlayDAGFields copies the DAG-level fields of cfg the parser does not
 // emit onto spec: staging, alerts and min_idle_workers.
-func overlayDAGFields(spec *domain.DAGSpec, cfg *domain.LeoflowConfig) {
+func overlayDAGFields(spec *domain.DAGSpec, cfg *domain.DexaflowConfig) {
 	if cfg.Staging != nil {
 		spec.Staging = cfg.Staging
 	}
@@ -1292,8 +1305,8 @@ func applyTaskOverride(task *domain.TaskSpec, o *domain.TaskConfig) {
 	// matching the override semantics of the other scalar/struct fields above.
 	if len(o.Connections) > 0 {
 		task.Connections = o.Connections
-		// A dbt task's managed connection is a compiler-injected DEPENDENCY — its
-		// profile step reads AIRFLOW_CONN_<conn> — not an author preference. An
+		// A dbt task's managed connection is a compiler-injected DEPENDENCY: its
+		// profile step reads AIRFLOW_CONN_<conn>: not an author preference. An
 		// override that narrows connections must not silently drop it, or the task
 		// fails "not delivered" under enforce scoping / an external backend (#10).
 		// Re-add it if the override omitted it.

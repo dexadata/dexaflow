@@ -120,8 +120,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "การร้องขอประมวลผล Dag ล้มเหลว อาจมีคำขอการประมวลผลที่รอดำเนินการอยู่",
-        "title": "การประมวลผล Dag ล้มเหลว"
+        "description": "Dexaflow ไม่มีไฟล์ Dag ให้แยกวิเคราะห์ใหม่ Dag จะเปลี่ยนเมื่อมีการ deploy เวอร์ชันใหม่ (dexaflow deploy) และ dexaflow local จะโหลด Dag ใหม่ทุกครั้งที่บันทึกไฟล์",
+        "title": "ไม่มีอะไรให้แยกวิเคราะห์ใหม่"
       },
       "success": {
         "description": "Dag จะถูกประมวลผลใหม่ในเร็ว ๆ นี้",
@@ -150,5 +150,8 @@
   "taskGroups": {
     "collapseAll": "ย่อกลุ่มงานทั้งหมด",
     "expandAll": "ขยายกลุ่มงานทั้งหมด"
+  },
+  "dagDetails": {
+    "bundleVersion": "เวอร์ชัน Bundle"
   }
 }

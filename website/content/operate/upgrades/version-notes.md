@@ -273,6 +273,7 @@ holds, then re-run.
 | 073 (`triggered_by`) | 73 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 72; retry when `dag_runs` is quiet |
 | 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
 | 075 (`api_token_dag_ids`) | 75 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 74; retry when `api_tokens` is quiet |
+| 076 (`dag_schedule_watermark`) | 76 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 75; retry when `dags` is quiet |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -1166,6 +1167,7 @@ render nothing, as in earlier charts.
 | `executor.kubeClient.qps` / `burst` | `50` / `100` | not rendered (client-go's 5 / 10) |
 | `executor.kubeClient.maintenanceQps` / `maintenanceBurst` | `20` / `40` (a client of its own) | not rendered (shares the dispatch client) |
 | `goMemLimit.enabled` | on, at `goMemLimit.percent` of `resources.limits.memory`, when a limit is set | off |
+| `config.maxPageLimit` / `config.maxRequestBodyBytes` (0.6.5) | `1000` / `33554432` (32 MiB) | not rendered (no cap) |
 
 A fresh install gets `cluster`. An upgrade keeps the profile of the live
 release, read from the `dexaflow.dexadata.ai/profile` annotation on its
@@ -1613,7 +1615,7 @@ upgrade. Two changes in PostgreSQL 18 can matter to the database you run:
 
 New Lite installs start on PostgreSQL 18. An existing Lite install keeps its
 PostgreSQL 16 datastore until you run `dexaflow lite postgres upgrade`; see
-[moving the Lite datastore from PostgreSQL 16 to 18](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
+[moving the Lite datastore from PostgreSQL 16 to 18](/operate/upgrades/#local-moving-the-datastore-from-postgresql-16-to-18).
 
 ## Upgrading to 0.6.1: a skipped schedule slot is a failed run
 
@@ -2034,7 +2036,7 @@ Plan one anyway:
   `pg_dump` and restore, during a window with the control plane scaled to
   zero. Take a [backup](/operate/backup-restore/#cluster-helm) first.
 - **Lite**: an install from before 0.6.1 still runs 16; move it with
-  [`dexaflow lite postgres upgrade`](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
+  [`dexaflow lite postgres upgrade`](/operate/upgrades/#local-moving-the-datastore-from-postgresql-16-to-18).
 - **`make dev-up`** (contributors): `docker-compose.yml` moves its Postgres
   from 17 to 18, on a new volume; its comment says how to carry the old data
   over.
@@ -2207,3 +2209,136 @@ the sweep rewrites the stored values as `v1` and logs how many it converted. The
 roll the binary back. Lite, which runs no sweep, rewrites a value as `v1` only
 when it is saved, so save each connection and encrypted Variable again before
 rolling back.
+
+## Upgrading to 0.6.4: source mode can carry the files beside dag.py
+
+Nothing changes until you turn it on. `execution.source_mode.packages` (Helm
+`execution.sourceMode.packages`, default off) lets a source-mode version
+carry a source package: `dag.py` with the `include_paths` entries a build
+would copy, such as local modules and SQL files
+([Source mode](/operate/source-mode/#projects-of-several-files),
+[ADR 0125](/project/adrs/0125-source-mode-packages/)).
+
+- Turn it on only once `execution.source_mode.image` carries a 0.6.4 runtime
+  or later; an older agent starts the task without the package's files.
+- Exclude the new `leoflow.io/dag-source-package` pod annotation in your log
+  shipper, as you did `leoflow.io/dag-source`.
+- `GET /api/v2/deployDefaults` gains `source_mode_packages`. A `dexaflow`
+  CLI from 0.6.4 sends packages only when it is true; an older CLI keeps
+  refusing `include_paths` and local modules in source mode.
+- Rolling back below 0.6.4 with package versions registered leaves them in
+  the database, but their tasks no longer get their files and fail on
+  import. Deploy those DAGs again with a build first.
+
+## Upgrading to 0.6.4: XCom is written once on Postgres
+
+Nothing to change on upgrade. Since 0.6.3 every XCom value on the Postgres
+datastore (Lite, and a Cluster install without Redis) was written twice: to
+`xcom_values` and to the older `xcom_store`, so a rollback to 0.6.2 still found
+it. 0.6.4 writes it to `xcom_values` only and removes the copy an earlier
+release left in `xcom_store` for the same key
+([#3011](https://github.com/dexadata/dexaflow/issues/3011)). Reads still look
+in both tables, and the sweep still empties `xcom_store` as its values
+expire, so a value pushed by 0.6.3 or earlier, during the rollout or before
+it, is found until its TTL ends. The table is dropped in a later release.
+
+**Rolling back.** Rolling back to 0.6.3 loses nothing: 0.6.3 reads both
+tables. Rolling back straight to 0.6.2 or earlier, skipping 0.6.3, loses the
+XCom values 0.6.4 pushed, since those releases read `xcom_store` only: a task
+whose upstream ran on 0.6.4 fails its XCom read until that upstream is cleared
+and runs again.
+## Upgrading to 0.6.5: the Lite edition is called Local
+
+Nothing to change on upgrade. The installable edition is called **Dexaflow
+Local** and its command is `dexaflow local`
+([ADR 0132](/project/adrs/0132-the-lite-edition-is-called-local/), #2870).
+Every Lite name keeps working with no warning: `dexaflow lite` and
+`dexaflow dev` run the same command, the `lite_executor` and `lite_port` keys
+of `~/.dexaflow/config.yaml` are read (`local_executor` and `local_port` win
+when both are set, and `dexaflow setup` writes the new keys only into a fresh
+file), `ui.edition: lite` means `local`, and `DEXAFLOW_LITE_VENVS_ROOT` is
+read after `DEXAFLOW_LOCAL_VENVS_ROOT`. The UI pill reads LOCAL and the page
+title Dexaflow Local. The database, the k3d cluster and the directories under
+`~/.dexaflow` keep their names, so an existing install starts on its data as
+before. A Cluster control plane is not affected.
+
+## Upgrading to 0.6.5: files that still said Leoflow
+
+A few files and names that users see were still written under the old name.
+0.6.5 writes the Dexaflow name and keeps reading the old one, so nothing needs
+to move:
+
+- `dexaflow local backup` writes `dexaflow-backup-<time>.tar.gz` with the
+  version under `dexaflow_version` in `MANIFEST.json`. `dexaflow local restore`
+  reads archives of earlier releases, which carry `leoflow_version`.
+- The zero-config dbt warehouse of a Local project is `dexaflow_local.duckdb`. A
+  project that already has `leoflow_local.duckdb` keeps using it.
+- The Local banner offers `dexaflow.local`, or `leoflow.local` when only that
+  name resolves on the machine.
+- The authoring schema is published as `docs/api/dexaflow-yaml-schema.json`,
+  and `docs/api/leoflow-yaml-schema.json` stays as an identical copy. Both
+  schemas now carry a `$id` under `https://dexaflow.dexadata.ai/schemas/`.
+- `dexaflow local restore` of an archive whose `config.yaml` names no workspace
+  restores the projects into the workspace Dexaflow Local reads (`~/dexaflow`, or
+  `~/leoflow` when only that exists), not into `~/leoflow-projects`.
+
+The names that keep the old spelling on purpose are listed in
+[Names from before the rename](/reference/configuration/#names-from-before-the-rename).
+
+## Upgrading to 0.6.5: an absolute sqlite or duckdb path reads back whole
+
+Nothing to change on upgrade. A connection whose schema is an absolute file
+path (a sqlite or duckdb connection with `/var/lib/app/warehouse.db` in its
+Schema) is now delivered as `sqlite:////var/lib/app/warehouse.db`, with four
+slashes. With three, Airflow's `Connection.from_uri` read the schema back as
+the relative `var/lib/app/warehouse.db`, so a task that read `conn.schema`
+through a hook opened, or created, a file under its working directory. The
+value comes from the server, so the fix holds once the server runs 0.6.5.
+
+`urlparse(uri).path`, the reading of the [sqlite guide](/connections/sqlite/),
+now returns `//var/lib/app/warehouse.db`, which `sqlite3.connect` and
+`duckdb.connect` open as the same file. A bash task that strips `sqlite://`
+by hand gets the same path with a leading `//`. The dbt profile mapper and
+the dbt lineage reader already read every form. A schema without a leading
+slash is delivered as before.
+
+## Upgrading to 0.6.5: the cluster profile caps list pages and request bodies
+
+A fresh install, and an upgrade of a release on the `cluster` profile, now
+serve at most 1000 rows per list request (`config.maxPageLimit`,
+`server.max_page_limit`, Airflow's `[api] maximum_page_limit`) and answer 413
+to a JSON request body over 32 MiB (`config.maxRequestBodyBytes`,
+`server.max_request_body_bytes`). Before, one request could ask for a whole
+table and hold it in the API's memory. A larger `limit` is served as 1000
+rows; the response's `total_entries` and links page through the rest, as on
+Airflow, whose default cap is 100. The UI asks for at most 100.
+
+A script that reads a list in one request with `limit` above 1000 now gets
+the first 1000 rows: page with `offset`, or set `config.maxPageLimit` to the
+size it needs. `0` keeps the server default, no cap. A release on the `legacy`
+profile renders neither cap, as before; boot now names the legacy defaults it
+runs with (see "boot names the legacy defaults" below).
+
+The chart also has `retention.dagRunsDays`, `retention.auditLogDays` and
+`retention.dryRun` for the retention janitor, which needed `extraEnv` before.
+They render nothing unless set, so nothing is deleted on upgrade. See
+[Data retention](/operate/data-retention/).
+
+## Upgrading to 0.6.5: boot names the legacy defaults
+
+Nothing changes in behavior. A Kubernetes server now logs one warning per
+value it runs with that the chart's `cluster` profile replaces:
+`scheduler.lease_fencing` off, `scheduler.dispatch.buffer_size` 0
+(synchronous dispatch), `executor.pending_timeout_seconds` 0 and, in a
+multi-tenant install, `scheduler.alerts.block_private_destinations` off. A
+release installed before 0.5.10 keeps the `legacy` profile on every upgrade,
+so it gets these warnings until its values name `profile: cluster`, or set
+each value on its own. Read [the 0.5.10 profile notes](#upgrading-to-0510-the-install-profile)
+before switching: the switch changes dispatch, the Kubernetes client limits
+and GOMEMLIMIT together.
+
+An install whose `auth.secret_scoping` is unset and resolves to `permissive`
+(it had DAGs when it reached 0.6.2) now logs a warning instead of an info
+line: a DAG that declares no variables or connections receives every secret
+of its tenant. Declare what each DAG uses, then set `auth.secretScoping:
+enforce`.

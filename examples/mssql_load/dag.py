@@ -1,10 +1,10 @@
-"""mssql_load — compute rows and load them into an external SQL Server.
+"""mssql_load: compute rows and load them into an external SQL Server.
 
 The target DSN comes from a managed Dexaflow Connection injected as
 AIRFLOW_CONN_MSSQL_TARGET (create it in Admin → Connections); falls back to
 a local DSN for a quick demo.
 
-Note: pymssql does not accept the Airflow URI string directly — we parse it
+Note: pymssql does not accept the Airflow URI string directly, we parse it
 with urllib.parse and pass the fields as kwargs. The cookbook page at
 docs/connections/mssql.md documents this gotcha (and the alternative
 pyodbc/SQLAlchemy paths).

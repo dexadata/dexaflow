@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const leoflowTemplate = `schema_version: "1.0"
+const dexaflowTemplate = `schema_version: "1.0"
 dag_id: %s
 description: An example Dexaflow DAG.
 python_version: "3.11"
@@ -38,7 +38,7 @@ func newInitCommand() *cobra.Command {
 		Long: "Scaffold a new DAG project (dexaflow.yaml + dag.py).\n\n" +
 			"With --dbt the project embeds a dbt project as a task group: a dag.py with Python\n" +
 			"tasks around dbt_group(\"transform\"), and a duckdb dbt project under transform/\n" +
-			"that runs under `dexaflow lite` with no warehouse to set up.",
+			"that runs under `dexaflow local` with no warehouse to set up.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			scaffold := scaffoldProject
@@ -53,7 +53,7 @@ func newInitCommand() *cobra.Command {
 				"Initialized Dexaflow project %q in %s\n"+
 					"\nNext steps:\n"+
 					"  dexaflow validate %s    # quick syntax check\n"+
-					"  dexaflow lite %s        # run it locally with the embedded scheduler\n",
+					"  dexaflow local %s        # run it locally with the embedded scheduler\n",
 				dagID, args[0], args[0], args[0])
 			return err
 		},
@@ -69,7 +69,7 @@ func newInitCommand() *cobra.Command {
 func scaffoldProject(dir string) (string, error) {
 	dagID := filepath.Base(filepath.Clean(dir))
 	files := map[string]string{
-		projectConfigFile: fmt.Sprintf(leoflowTemplate, dagID),
+		projectConfigFile: fmt.Sprintf(dexaflowTemplate, dagID),
 		"dag.py":          fmt.Sprintf(dagTemplate, dagID, dagID),
 		".gitignore":      gitignoreTemplate,
 	}

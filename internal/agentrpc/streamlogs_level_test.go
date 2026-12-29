@@ -15,7 +15,7 @@ func (c *capLogWriter) Close() error                   { return nil }
 
 // TestWriteLinesRefinesLevelButKeepsStream asserts the log pipeline corrects the
 // level from the line's content (an error on stdout, an info on stderr) while
-// leaving the stream — part of the stored contract — exactly as the agent sent
+// leaving the stream (part of the stored contract) exactly as the agent sent
 // it. A line with no severity token keeps its stream-derived level.
 func TestWriteLinesRefinesLevelButKeepsStream(t *testing.T) {
 	lines := []*agentv1.LogLine{

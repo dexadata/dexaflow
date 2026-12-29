@@ -98,12 +98,12 @@ func doctorRegistry(cmd *cobra.Command, serverURL, token string) doctorLine {
 // renderProDoctor writes the Pro section, each line under its label and
 // the continuation lines of a message indented under the text.
 func renderProDoctor(w io.Writer, lines []doctorLine) {
-	_, _ = io.WriteString(w, "\n") //nolint:errcheck // best-effort terminal report
+	termText(w, "\n")
 	for _, l := range lines {
 		text := strings.ReplaceAll(l.text, "\n", "\n                ")
 		if l.fail {
 			text = "FAIL " + text
 		}
-		_, _ = fmt.Fprintf(w, "  %-13s %s\n", l.label, text) //nolint:errcheck // best-effort terminal report
+		termf(w, "  %-13s %s\n", l.label, text)
 	}
 }

@@ -165,13 +165,18 @@ func (e *KubernetesExecutor) Execute(ctx context.Context, req Request) (Disposit
 // explicitly so the contract does not rely on an implicit default.
 const terminationMessagePath = "/dev/termination-log"
 
+// pullPolicyOf is the image pull policy of a task or warm container:
+// IfNotPresent unless the DAG's build set one.
+func pullPolicyOf(declared string) corev1.PullPolicy {
+	if declared == "" {
+		return corev1.PullIfNotPresent
+	}
+	return corev1.PullPolicy(declared)
+}
+
 // BuildPod constructs the pod spec for a task instance. It is pure (modulo the
 // random name suffix) and unit-tested independently of any cluster.
 func BuildPod(req Request) *corev1.Pod {
-	pullPolicy := corev1.PullIfNotPresent
-	if req.ImagePullPolicy != "" {
-		pullPolicy = corev1.PullPolicy(req.ImagePullPolicy)
-	}
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: podName(req),
@@ -196,7 +201,7 @@ func BuildPod(req Request) *corev1.Pod {
 			RestartPolicy: corev1.RestartPolicyNever,
 			// Pod-level hardening: fsGroup for a non-root task so the kubelet makes
 			// mounted volumes group-writable by the non-root user. nil (and thus
-			// unset) when the task may run as root — see buildPodSecurityContext.
+			// unset) when the task may run as root: see buildPodSecurityContext.
 			SecurityContext: buildPodSecurityContext(req.PodSecurity),
 			NodeSelector:    req.Execution.NodeSelector,
 			Tolerations:     buildTolerations(req.Execution.Tolerations),
@@ -219,7 +224,7 @@ func BuildPod(req Request) *corev1.Pod {
 			Containers: []corev1.Container{{
 				Name:            "task",
 				Image:           req.Image,
-				ImagePullPolicy: pullPolicy,
+				ImagePullPolicy: pullPolicyOf(req.ImagePullPolicy),
 				Env:             podEnv(req),
 				Resources:       buildResources(req.Resources),
 				SecurityContext: buildSecurityContext(req.PodSecurity),
@@ -227,7 +232,7 @@ func BuildPod(req Request) *corev1.Pod {
 				// on the Kubernetes default: the agent writes its durable outcome
 				// record here before delivering the report, and the reconciler reads
 				// it from pod status to recover a success whose report was lost (ADR
-				// 0052). FallbackToLogsOnError is deliberately NOT set — it would
+				// 0052). FallbackToLogsOnError is deliberately NOT set: it would
 				// populate the message from the log tail, which is not a record.
 				TerminationMessagePolicy: corev1.TerminationMessageReadFile,
 				TerminationMessagePath:   terminationMessagePath,
@@ -253,7 +258,7 @@ func BuildPod(req Request) *corev1.Pod {
 	mountWritableTmp(pod, req.PodSecurity)
 	mountStagingVolume(pod, req)
 	mountSource(pod, req)
-	mountAgentTLSCA(pod, req)
+	mountAgentTLSCA(pod, req.AgentTLSCAConfigMap)
 	mountTaskSecret(pod, req)
 	mountAgentToken(pod, agentTokenOf(req))
 	return pod
@@ -272,7 +277,7 @@ func BuildPod(req Request) *corev1.Pod {
 // GetTaskSpec, buildEnv (XCom fan-in and secret resolution, possibly over RPCs
 // to an external backend) and the RUNNING report, whose retry has no budget of
 // its own. The image pull dominates on a cold node. With the deadline set to the
-// timeout itself the kubelet wins by that entire startup cost —
+// timeout itself the kubelet wins by that entire startup cost:
 // systematically, on every task, not as a race.
 //
 // That inversion matters because of the layering: the AGENT owns the semantic
@@ -290,7 +295,7 @@ func BuildPod(req Request) *corev1.Pod {
 // pod before failing anything and DEFERS while it is Pending or Running (see
 // stale_queued_reap.go, #461), so a pod pulling an image for twenty minutes is
 // never reaped for being slow. The threshold is where the control plane stops
-// assuming a dispatch landed and starts looking — a suspicion threshold. Below
+// assuming a dispatch landed and starts looking: a suspicion threshold. Below
 // it, nothing in this system has yet formed a view that the task is unhealthy,
 // so the kubelet should not already be spending the author's execution budget.
 // That is what makes the number the right size for the headroom, not any
@@ -298,8 +303,8 @@ func BuildPod(req Request) *corev1.Pod {
 //
 // It binds the compile-time DEFAULT (defaultDispatchLostThreshold), not
 // ReaperConfig.DispatchLostThreshold, which the reaper reads at runtime. The two
-// are the same number today because that field is not operator-tunable — nothing
-// outside tests sets it — so this is a reuse of the constant, not a live
+// are the same number today because that field is not operator-tunable: nothing
+// outside tests sets it, so this is a reuse of the constant, not a live
 // coupling to the reaper's configured value. If a knob for it ever lands, this
 // headroom will NOT follow it, and whether it should is a decision to make then:
 // a longer reaper threshold widens the window in which a slow-starting pod is
@@ -318,16 +323,16 @@ func BuildPod(req Request) *corev1.Pod {
 // timeout diagnosis is lost. The airtight variant is to anchor the AGENT's
 // clock at process start instead of at execute, which makes it strictly earlier
 // than the kubelet's for any non-negative headroom. That is not done here
-// because it would fold the whole startup — the image pull above all, plus the
-// token exchange and env build — into the author's declared budget, changing
+// because it would fold the whole startup: the image pull above all, plus the
+// token exchange and env build: into the author's declared budget, changing
 // what execution_timeout means (it covers task execution).
 const podStartupHeadroom = defaultDispatchLostThreshold
 
 // podActiveDeadline returns the task pod's ActiveDeadlineSeconds: the user's
 // declared timeout plus startup headroom and termination grace when set,
 // otherwise the attempt credential ceiling as a floor, otherwise 0 (no
-// deadline). The user's value is never shortened — a declared timeout is the
-// author's bound to make, even one above the ceiling — and it is never merely
+// deadline). The user's value is never shortened: a declared timeout is the
+// author's bound to make, even one above the ceiling, and it is never merely
 // matched either: the deadline outlasts it so the agent's own clock fires first
 // and the operator sees the timeout named (podStartupHeadroom).
 //
@@ -341,7 +346,7 @@ const podStartupHeadroom = defaultDispatchLostThreshold
 // how a succeeded task ends up marked failed), so a pod with no deadline of its
 // own would survive a total control-plane outage indefinitely, pinned Running
 // with its requests held and blocking node scale-down. Past the credential
-// ceiling the pod can do nothing useful — its bearer stops renewing and lapses —
+// ceiling the pod can do nothing useful (its bearer stops renewing and lapses)
 // so that is the natural bound; a non-positive ceiling is the operator's "no
 // ceiling" and applies no floor. When the pod hits the floor the kubelet kills
 // it and the reconciler recovers the durable outcome record the agent wrote
@@ -361,8 +366,8 @@ func podActiveDeadline(req Request) int64 {
 //
 // The clamp matters because the deadline is no longer the user's value but a
 // SUM of it with the startup headroom and the grace term. A declared timeout
-// near MaxInt32 is absurd on its face — 68 years, so a typo or a generated
-// spec — but before the sum it still produced a valid pod, one whose deadline
+// near MaxInt32 is absurd on its face: 68 years, so a typo or a generated
+// spec, but before the sum it still produced a valid pod, one whose deadline
 // nothing would ever reach; with the sum it breaches the bound and the pod is
 // rejected at CREATE, turning an absurd-but-harmless declaration into a
 // permanently Rejected dispatch. Clamping keeps the harmless outcome. The
@@ -373,8 +378,8 @@ const maxPodActiveDeadline = math.MaxInt32
 // maxDeadlineGraceTerm caps how much of a declared terminationGracePeriodSeconds
 // the pod deadline will budget (#910).
 //
-// The declaration is unvalidated — domain.Execution carries it as a bare *int64
-// with no bound anywhere — so a DAG may ask for 3600. Added verbatim that puts
+// The declaration is unvalidated: domain.Execution carries it as a bare *int64
+// with no bound anywhere, so a DAG may ask for 3600. Added verbatim that puts
 // the deadline an hour past the declared execution_timeout, and the kubelet then
 // grants that same hour of SIGTERM grace again on top of the deadline, so the
 // pod can outlive the timeout its author declared by about two hours. The
@@ -396,7 +401,7 @@ const maxDeadlineGraceTerm = 60
 // podDeadlineGraceTerm is the shutdown tail the pod deadline budgets for the
 // agent: what the DAG declared, capped at maxDeadlineGraceTerm, else the
 // Kubernetes default the kubelet applies to a pod that declares none. It is the
-// deadline's grace TERM, not the pod's grace — the pod spec carries the
+// deadline's grace TERM, not the pod's grace: the pod spec carries the
 // declaration verbatim (see BuildPod); only the arithmetic here is bounded.
 //
 // The default fallback covers a declared 0 as well as an absent declaration. A
@@ -423,7 +428,7 @@ const (
 	agentTokenMountDir   = "/var/run/leoflow"
 	agentTokenFile       = "token"
 	// DefaultAgentTokenAudience is the projected token's audience when the request
-	// does not set one — the control plane's TokenReviewer validates the projected
+	// does not set one: the control plane's TokenReviewer validates the projected
 	// token against this exact audience on exchange, so both sides share the const.
 	DefaultAgentTokenAudience = "leoflow-control-plane"
 	// minProjectedTokenExpirationSeconds floors the projected token's lifetime so a
@@ -507,9 +512,9 @@ func (t agentToken) usesExchange() bool { return t.transport == agentTransportEx
 
 // env returns the env var(s) carrying (or pointing at) the agent's bearer
 // credential, per the selected transport:
-//   - env-var (default): a plaintext LEOFLOW_AGENT_TOKEN — today's behavior.
+//   - env-var (default): a plaintext LEOFLOW_AGENT_TOKEN, today's behavior.
 //   - exchange + SecretKeyRef fallback: LEOFLOW_AGENT_TOKEN sourced from a Secret.
-//   - exchange (projected, primary): NO token env var at all — the agent reads the
+//   - exchange (projected, primary): NO token env var at all, the agent reads the
 //     projected token from LEOFLOW_AGENT_TOKEN_PATH and exchanges it. The path and
 //     transport marker are added by pathEnv.
 func (t agentToken) env() []corev1.EnvVar {
@@ -547,7 +552,7 @@ func (t agentToken) pathEnv() []corev1.EnvVar {
 }
 
 // mountAgentToken projects the ServiceAccount token the agent exchanges (ADR 0055
-// Fix #3), and — for a task pod — stamps the identity annotation the control plane
+// Fix #3), and (for a task pod) stamps the identity annotation the control plane
 // resolves the pod to on exchange. It is a no-op for the env-var default and for
 // the SecretKeyRef fallback (neither projects a token), keeping those pod specs
 // unchanged. A warm worker (identity nil) projects the token but stamps no
@@ -597,8 +602,8 @@ const taskSecretVolumeName = "leoflow-task-secret"
 
 // mountTaskSecret mounts an operator-configured Kubernetes Secret (when set)
 // read-only into the task pod at req.TaskSecretMountPath. This is how a task
-// reads a credential that lives in the cluster's secret store — e.g. a GCP
-// service-account key a connection references by key_path — so Dexaflow never
+// reads a credential that lives in the cluster's secret store: e.g. a GCP
+// service-account key a connection references by key_path, so Dexaflow never
 // stores the key itself (ADR 0035).
 func mountTaskSecret(pod *corev1.Pod, req Request) {
 	if req.TaskSecretName == "" || req.TaskSecretMountPath == "" {
@@ -629,18 +634,18 @@ const (
 	agentCAFile       = "ca.crt"
 )
 
-// mountAgentTLSCA mounts the CA ConfigMap (when configured) into the task pod so
-// the agent can verify the control plane's TLS cert. The matching env vars are
-// set in podEnv.
-func mountAgentTLSCA(pod *corev1.Pod, req Request) {
-	if req.AgentTLSCAConfigMap == "" {
+// mountAgentTLSCA mounts the CA ConfigMap (when configured) into the pod's
+// first container so the agent can verify the control plane's TLS cert. Task
+// and warm pods both call it; agentTLSCAEnv is the matching env.
+func mountAgentTLSCA(pod *corev1.Pod, configMap string) {
+	if configMap == "" {
 		return
 	}
 	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
 		Name: agentCAVolumeName,
 		VolumeSource: corev1.VolumeSource{
 			ConfigMap: &corev1.ConfigMapVolumeSource{
-				LocalObjectReference: corev1.LocalObjectReference{Name: req.AgentTLSCAConfigMap},
+				LocalObjectReference: corev1.LocalObjectReference{Name: configMap},
 			},
 		},
 	})
@@ -648,10 +653,34 @@ func mountAgentTLSCA(pod *corev1.Pod, req Request) {
 	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: agentCAVolumeName, MountPath: agentCADir, ReadOnly: true})
 }
 
+// agentTLSCAEnv tells the agent to dial with TLS and where mountAgentTLSCA put
+// the CA, when one is configured.
+func agentTLSCAEnv(configMap string) []corev1.EnvVar {
+	if configMap == "" {
+		return nil
+	}
+	return []corev1.EnvVar{
+		{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
+		{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
+	}
+}
+
+// secretsBackendEnv delivers the operator's external secrets backend (ADR
+// 0060) to the agent, when one is configured. Task and warm pods both carry it.
+func secretsBackendEnv(backend, kwargs string) []corev1.EnvVar {
+	if backend == "" {
+		return nil
+	}
+	return []corev1.EnvVar{
+		{Name: "LEOFLOW_SECRETS_BACKEND", Value: backend},
+		{Name: "LEOFLOW_SECRETS_BACKEND_KWARGS", Value: kwargs},
+	}
+}
+
 // writableTmpVolumeName / writableTmpMountPath give a read-only-rootfs pod a
 // writable scratch directory at /tmp (issue #741). Pod Security Admission's
 // `restricted` profile is happy with a read-only root filesystem, but nothing on
-// that filesystem is writable — so an ordinary task (pip cache, matplotlib
+// that filesystem is writable, so an ordinary task (pip cache, matplotlib
 // config, temp files) and, worse, the warm agent itself (os.MkdirTemp under /tmp,
 // before it can even register) have nowhere to write. The idiomatic pairing is a
 // read-only rootfs plus a writable emptyDir mounted at /tmp; emptyDir usage
@@ -705,22 +734,47 @@ const SourceMountPath = "/opt/leoflow/source"
 // sourceVolumeName is the downward API volume that projects SourceAnnotation.
 const sourceVolumeName = "leoflow-dag-source"
 
+// SourcePackageAnnotation carries a source-mode task's source package, base64
+// encoded (ADR 0125), in place of SourceAnnotation.
+const SourcePackageAnnotation = "leoflow.io/dag-source-package"
+
+// SourcePackageFile is the name the package is projected as under
+// SourceMountPath, which the agent reads (DEXAFLOW_SOURCE_PACKAGE).
+const SourcePackageFile = "source-package.b64"
+
 // mountSource ships a source-mode task's dag.py (ADR 0067 §3): the source goes
 // in a pod annotation, a downward API volume projects it read-only as dag.py,
 // and the container runs from that directory. No new object, RBAC or cleanup:
 // the file lives and dies with the pod. Outside source mode the source is
 // ignored and the pod is unchanged.
+//
+// A version with a source package (ADR 0125) ships the package instead,
+// projected as SourcePackageFile, and names it and its SHA-256 in the
+// container's environment: the agent checks the digest against that value,
+// which no later patch of the annotation can change, then extracts the
+// package and runs the task from it.
 func mountSource(pod *corev1.Pod, req Request) {
 	if !req.SourceMode {
 		return
 	}
-	pod.Annotations[SourceAnnotation] = req.Source
+	annotation, file := SourceAnnotation, "dag.py"
+	if p := req.SourcePackage; p != nil {
+		annotation, file = SourcePackageAnnotation, SourcePackageFile
+		pod.Annotations[annotation] = p.Data
+		c := &pod.Spec.Containers[0]
+		c.Env = append(c.Env,
+			corev1.EnvVar{Name: "DEXAFLOW_SOURCE_PACKAGE", Value: SourceMountPath + "/" + SourcePackageFile},
+			corev1.EnvVar{Name: "DEXAFLOW_SOURCE_PACKAGE_SHA256", Value: p.SHA256},
+		)
+	} else {
+		pod.Annotations[annotation] = req.Source
+	}
 	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
 		Name: sourceVolumeName,
 		VolumeSource: corev1.VolumeSource{DownwardAPI: &corev1.DownwardAPIVolumeSource{
 			Items: []corev1.DownwardAPIVolumeFile{{
-				Path:     "dag.py",
-				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.annotations['" + SourceAnnotation + "']"},
+				Path:     file,
+				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.annotations['" + annotation + "']"},
 			}},
 		}},
 	})
@@ -770,12 +824,26 @@ const maxStopGrace = maxDeadlineGraceTerm - stopGraceReserve
 // stopGraceReserve, within [0, maxStopGrace]. A pod that declares none gets
 // the kubelet's default grace, which the agent's own default already fits.
 func stopGraceEnv(req Request) []corev1.EnvVar {
-	g := req.Execution.TerminationGracePeriodSeconds
-	if g == nil {
+	stop, ok := stopGraceSeconds(req)
+	if !ok {
 		return nil
 	}
-	stop := min(max(*g-stopGraceReserve, 0), maxStopGrace)
-	return []corev1.EnvVar{{Name: "DEXAFLOW_TASK_STOP_GRACE_SECONDS", Value: strconv.FormatInt(stop, 10)}}
+	return []corev1.EnvVar{{Name: stopGraceEnvName, Value: strconv.FormatInt(stop, 10)}}
+}
+
+// stopGraceEnvName is the variable the agent reads its stop grace from
+// (agent.TaskStopGraceEnv, which this package does not import).
+const stopGraceEnvName = "DEXAFLOW_TASK_STOP_GRACE_SECONDS"
+
+// stopGraceSeconds is the stop grace of stopGraceEnv, and false when the DAG
+// declares no termination grace. The pod and the Lite agent both take it from
+// here.
+func stopGraceSeconds(req Request) (int64, bool) {
+	g := req.Execution.TerminationGracePeriodSeconds
+	if g == nil {
+		return 0, false
+	}
+	return min(max(*g-stopGraceReserve, 0), maxStopGrace), true
 }
 
 func podEnv(req Request) []corev1.EnvVar {
@@ -801,21 +869,11 @@ func podEnv(req Request) []corev1.EnvVar {
 	if req.StagingClaim != "" {
 		env = append(env, corev1.EnvVar{Name: "LEOFLOW_STAGING_DIR", Value: stagingMountPath})
 	}
-	if req.AgentTLSCAConfigMap != "" {
-		env = append(env,
-			corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
-			corev1.EnvVar{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
-		)
-	}
+	env = append(env, agentTLSCAEnv(req.AgentTLSCAConfigMap)...)
 	// External secrets backend (ADR 0060): operator-sourced, injected in the
 	// leoflow-owned group BEFORE author req.Env below. An author's task env cannot
 	// carry LEOFLOW_ keys (stripped at dispatch, #828), so this is never overridable.
-	if req.SecretsBackend != "" {
-		env = append(env,
-			corev1.EnvVar{Name: "LEOFLOW_SECRETS_BACKEND", Value: req.SecretsBackend},
-			corev1.EnvVar{Name: "LEOFLOW_SECRETS_BACKEND_KWARGS", Value: req.SecretsBackendKwargs},
-		)
-	}
+	env = append(env, secretsBackendEnv(req.SecretsBackend, req.SecretsBackendKwargs)...)
 	for k, v := range req.Env {
 		env = append(env, corev1.EnvVar{Name: k, Value: v})
 	}
@@ -826,8 +884,8 @@ func podEnv(req Request) []corev1.EnvVar {
 // *bool, where nil means "cluster default" and is not the same as false.
 func ptr[T any](v T) *T { return &v }
 
-// decodeStructured converts one untyped map — carried verbatim from the DAG spec
-// — into a typed Kubernetes object via a JSON round-trip (the map keys match the
+// decodeStructured converts one untyped map: carried verbatim from the DAG spec
+// into a typed Kubernetes object via a JSON round-trip (the map keys match the
 // target type's JSON field names). ok is false when the entry cannot be
 // marshaled or decoded, so callers skip it rather than failing the whole pod
 // build, matching how BuildPod treats other optional placement hints.
@@ -861,16 +919,16 @@ func decodeStructuredSlice[T any](raw []map[string]any) []T {
 	return out
 }
 
-// buildTolerations converts a task's declared tolerations — an untyped
-// []map[string]any carried verbatim from the DAG spec — into typed pod
+// buildTolerations converts a task's declared tolerations: an untyped
+// []map[string]any carried verbatim from the DAG spec: into typed pod
 // tolerations via a JSON round-trip. A malformed entry is skipped and omission
 // stays unset (nil).
 func buildTolerations(raw []map[string]any) []corev1.Toleration {
 	return decodeStructuredSlice[corev1.Toleration](raw)
 }
 
-// buildAffinity converts a task's declared affinity — an untyped map[string]any
-// carried verbatim from the DAG spec — into a typed *corev1.Affinity via a JSON
+// buildAffinity converts a task's declared affinity: an untyped map[string]any
+// carried verbatim from the DAG spec: into a typed *corev1.Affinity via a JSON
 // round-trip. Returns nil when none is declared or the entry is malformed, so the
 // field stays unset for a DAG that declares none.
 func buildAffinity(m map[string]any) *corev1.Affinity {
@@ -934,14 +992,14 @@ func logDroppedMetadata(dropped []string, identity ...any) {
 // USER 65532:65532), the de-facto "nonroot" GID from Google's distroless images
 // and the same GID the Helm chart pins for the control-plane and migration pods.
 // A non-root task carries it as the pod's fsGroup so the kubelet chowns mounted
-// volumes to this group and adds it to the container's supplementary groups —
+// volumes to this group and adds it to the container's supplementary groups:
 // without it the per-run staging PVC (ADR 0022) lands root-owned and the
 // non-root user cannot write the intermediate data it is meant to share.
 const nonRootFSGroup int64 = 65532
 
 // buildPodSecurityContext returns the pod-level security context, or nil when no
-// pod-wide setting is needed. It carries fsGroup — a pod-level knob with no
-// container-level equivalent — only for a non-root task: a task that may run as
+// pod-wide setting is needed. It carries fsGroup: a pod-level knob with no
+// container-level equivalent: only for a non-root task: a task that may run as
 // root writes its volumes as root already, so there is nothing to fix, and
 // leaving the context unset skips the kubelet's recursive volume chown and keeps
 // the spec byte-identical to before this feature.

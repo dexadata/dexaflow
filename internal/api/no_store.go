@@ -16,7 +16,7 @@ import (
 // Without this header, the browser's HTTP cache layer can serve the OLD
 // response to that re-fetch (the original GET response had no explicit
 // caching directive, so the browser falls back to heuristic caching). The
-// SPA renders stale state until the next "natural" refresh — the
+// SPA renders stale state until the next "natural" refresh: the
 // observable symptom is "marcar como falha demora uma eternidade".
 //
 // Static assets (`/ide/vs/*` for the Monaco bundle) are content-hashed

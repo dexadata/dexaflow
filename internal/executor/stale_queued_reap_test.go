@@ -9,7 +9,7 @@ import (
 
 // TestIsDispatchLost: the pure decision returns true iff the gap between the
 // candidate's queued_at and now reaches the threshold. A zero QueuedAt is
-// treated as alive — defensive: a TI without a queued_at stamp is too poorly
+// treated as alive: defensive: a TI without a queued_at stamp is too poorly
 // observed to reap. Future timestamps (clock skew) are alive.
 //
 // Mirrors IsAgentLost's "do no harm" shape (ADR 0031): the reaper requires a
@@ -102,7 +102,7 @@ func TestReapDispatchLost_ListErrorSurfaces(t *testing.T) {
 }
 
 // TestReapDispatchLost_PerTIErrorIsolated: a failure on one TI does not stall
-// the rest — same isolation pattern as the agent-lost and orphan reapers.
+// the rest: same isolation pattern as the agent-lost and orphan reapers.
 func TestReapDispatchLost_PerTIErrorIsolated(t *testing.T) {
 	now := time.Now().UTC()
 	store := &fakeStaleQueuedStore{
@@ -122,7 +122,7 @@ func TestReapDispatchLost_PerTIErrorIsolated(t *testing.T) {
 // N1d-a2, review finding H3). A warm attempt can sit in `queued` past the
 // dispatch threshold while its serving warm worker is alive and merely slow to
 // transition queued->running. A warm attempt has NO task pod, so the existing
-// TaskPodPresence gate cannot protect it — the pure time threshold would fail it,
+// TaskPodPresence gate cannot protect it: the pure time threshold would fail it,
 // and once the live worker DOES transition the attempt, the task runs twice.
 //
 // The fix: if the candidate's WarmWorkerID is in the live warm-pod set, DEFER.
@@ -142,14 +142,14 @@ func TestReapDispatchLost_H3_WarmLiveDefers(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 	if len(store.failed) != 0 {
-		t.Fatalf("a warm attempt whose worker is LIVE must be deferred, not failed — the double-run bug; got %v", store.failed)
+		t.Fatalf("a warm attempt whose worker is LIVE must be deferred, not failed: the double-run bug; got %v", store.failed)
 	}
 	if got := rec.count("dispatch_lost_warm_deferred"); got != 1 {
 		t.Errorf("dispatch_lost_warm_deferred meter = %d, want 1", got)
 	}
 }
 
-// TestReapDispatchLost_H3_WarmGoneReaped: the other side of the guard — a warm
+// TestReapDispatchLost_H3_WarmGoneReaped: the other side of the guard, a warm
 // attempt whose bound worker is NOT in the live set (the worker really died)
 // still gets reaped. The defer protects only LIVE workers; it must not turn the
 // reaper into a no-op for genuinely lost warm dispatches.
@@ -171,7 +171,7 @@ func TestReapDispatchLost_H3_WarmGoneReaped(t *testing.T) {
 }
 
 // TestReapDispatchLost_H3_DedicatedUnchanged: an attempt with empty WarmWorkerID
-// (a dedicated, non-warm task) is untouched by the warm defer — it flows through
+// (a dedicated, non-warm task) is untouched by the warm defer: it flows through
 // the existing pod-liveness path. With no pods wired it falls back to the pure
 // time threshold and is reaped, exactly as before N1d-a2. This proves warm-off /
 // dedicated behavior is byte-for-byte unchanged.

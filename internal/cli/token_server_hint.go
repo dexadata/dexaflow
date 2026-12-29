@@ -49,7 +49,7 @@ func expiredSessionHint(err error, server string, expiredAt time.Time) error {
 
 // loginCommandPath is the command the hint tells the user to run. It is a
 // constant rather than a literal in the format string so a test can resolve it
-// against the real command tree — the first version of this hint printed
+// against the real command tree: the first version of this hint printed
 // "leoflow login", which does not exist (the command is under `auth`), and the
 // test asserted that same wrong literal, so the test locked the defect in.
 const loginCommandPath = "dexaflow auth login"
@@ -58,8 +58,8 @@ const loginCommandPath = "dexaflow auth login"
 // saved in the config file for a DIFFERENT control plane than the one the
 // command is talking to.
 //
-// The config stores `server_url` and `token` together — internal/config/persist.go
-// writes both keys in the same call — so the CLI has always known which server it
+// The config stores `server_url` and `token` together: internal/config/persist.go
+// writes both keys in the same call, so the CLI has always known which server it
 // minted a token for. It used to send that token to whatever server --server
 // named, and the user saw a 401 with no way to tell an expired token from a
 // token that belongs somewhere else (#1102). The token is now withheld from any

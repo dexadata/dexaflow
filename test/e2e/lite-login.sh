@@ -7,20 +7,20 @@
 # resets the leoflow_dev database. Run from the repo root:  bash test/e2e/lite-login.sh
 set -euo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
 PORT=18099
-DB_URL="postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable"
+DB_URL="$(lite_db_url)"
 REDIS_URL="redis://localhost:6379/0"
 BASE="http://127.0.0.1:${PORT}"
 HOME_DIR="$(mktemp -d)"
 SERVER_PID=""
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; cleanup; exit 1; }
 cleanup() { [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true; chmod -R u+w "$HOME_DIR" 2>/dev/null || true; rm -rf "$HOME_DIR"; }
 trap cleanup EXIT
 
 echo "==> building binaries"
-go build -o "$HOME_DIR/leoflow" ./cmd/dexaflow
-go build -o "$HOME_DIR/leoflow-server" ./cmd/dexaflow-server
+lite_build "$HOME_DIR" dexaflow dexaflow-server
 
 # A fake python3.12 on PATH so `setup` uses it instead of downloading a CPython
 # (the parser is not exercised by this login test). Setup takes a host
@@ -33,10 +33,10 @@ chmod +x "$HOME_DIR/bin/python3.12"
 export PATH="$HOME_DIR/bin:$PATH"
 
 echo "==> resetting the leoflow_dev database (migrated, empty)"
-"$HOME_DIR/leoflow" db reset --yes >/dev/null
+"$HOME_DIR/dexaflow" db reset --yes >/dev/null
 
-echo "==> dexaflow setup (installer path) — generates the admin, prints the password once"
-SETUP_OUT="$(HOME="$HOME_DIR" "$HOME_DIR/leoflow" setup --workspace "$HOME_DIR/ws" </dev/null 2>&1)"
+echo "==> dexaflow setup (installer path): generates the admin, prints the password once"
+SETUP_OUT="$(HOME="$HOME_DIR" "$HOME_DIR/dexaflow" setup --workspace "$HOME_DIR/ws" </dev/null 2>&1)"
 PW="$(printf '%s\n' "$SETUP_OUT" | sed -n 's/^[[:space:]]*password:[[:space:]]*//p' | head -1)"
 HASH="$(sed -n 's/^admin_password_hash:[[:space:]]*"\(.*\)"/\1/p' "$HOME_DIR/.dexaflow/config.yaml")"
 [ -n "$PW" ]   || fail "setup did not print a generated password"
@@ -53,21 +53,21 @@ mkdir -p "$HOME_DIR/monaco/vs"
 printf '// fake monaco loader\n' > "$HOME_DIR/monaco/vs/loader.js"
 
 echo "==> starting the control plane with REAL auth (no dev bypass)"
-LEOFLOW_SERVER_HTTP_ADDR="127.0.0.1:${PORT}" \
-LEOFLOW_SERVER_GRPC_ADDR=":19099" \
-LEOFLOW_SERVER_METRICS_ADDR=":19098" \
-LEOFLOW_DATABASE_URL="$DB_URL" \
-LEOFLOW_REDIS_URL="$REDIS_URL" \
-LEOFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change" \
-LEOFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!" \
-LEOFLOW_BOOTSTRAP_PASSWORD_HASH="$HASH" \
-LEOFLOW_BOOTSTRAP_EMAIL="$EMAIL" \
-LEOFLOW_UI_EDITION="lite" \
-LEOFLOW_UI_WORKSPACE="$HOME_DIR/ws" \
-LEOFLOW_UI_MONACO_DIR="$HOME_DIR/monaco" \
-LEOFLOW_LOGS_DIR="$HOME_DIR/logs" \
-LEOFLOW_EXECUTOR_TYPE="subprocess" \
-  "$HOME_DIR/leoflow-server" >"$HOME_DIR/server.log" 2>&1 &
+DEXAFLOW_SERVER_HTTP_ADDR="127.0.0.1:${PORT}" \
+DEXAFLOW_SERVER_GRPC_ADDR=":19099" \
+DEXAFLOW_SERVER_METRICS_ADDR=":19098" \
+DEXAFLOW_DATABASE_URL="$DB_URL" \
+DEXAFLOW_REDIS_URL="$REDIS_URL" \
+DEXAFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change" \
+DEXAFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!" \
+DEXAFLOW_BOOTSTRAP_PASSWORD_HASH="$HASH" \
+DEXAFLOW_BOOTSTRAP_EMAIL="$EMAIL" \
+DEXAFLOW_UI_EDITION="lite" \
+DEXAFLOW_UI_WORKSPACE="$HOME_DIR/ws" \
+DEXAFLOW_UI_MONACO_DIR="$HOME_DIR/monaco" \
+DEXAFLOW_LOGS_DIR="$HOME_DIR/logs" \
+DEXAFLOW_EXECUTOR_TYPE="subprocess" \
+  "$HOME_DIR/dexaflow-server" >"$HOME_DIR/server.log" 2>&1 &
 SERVER_PID=$!
 
 echo "==> waiting for readiness"
@@ -112,7 +112,7 @@ grep -q "monaco" "$HOME_DIR/ide.html" && grep -q "/api/v2/ide/tree" "$HOME_DIR/i
   || fail "/ide page missing expected markers"
 pass "/ide editor page served"
 
-# An unauthenticated visitor must NOT be served the app shell — the gate
+# An unauthenticated visitor must NOT be served the app shell: the gate
 # redirects to the login page (no flash of the logged-in UI before bouncing).
 code="$(curl -s -o /dev/null -w '%{http_code}' "${BASE}/")"
 [ "$code" = "302" ] || fail "unauthenticated / returned $code (want 302 to login)"
@@ -158,14 +158,15 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "${BASE}/api/v2/ide/tree")"
 pass "files API requires auth"
 
 # An optional extra-checks script runs here, against the live control plane and
-# before it is stopped: LEOFLOW_E2E_EXTRA_CHECKS names it, and it gets BASE,
+# before it is stopped: DEXAFLOW_E2E_EXTRA_CHECKS (or LEOFLOW_E2E_EXTRA_CHECKS) names it, and it gets BASE,
 # TOKEN, METRICS and SERVER_LOG. e2e-gates.yaml uses it to prove the performance
 # gates it turns on took effect at runtime (test/e2e/perf-gates-on.sh). Unset,
 # which is the default, nothing here changes.
-if [ -n "${LEOFLOW_E2E_EXTRA_CHECKS:-}" ]; then
-  echo "==> running the extra checks in ${LEOFLOW_E2E_EXTRA_CHECKS}"
+EXTRA_CHECKS="$(e2e_knob EXTRA_CHECKS)"
+if [ -n "$EXTRA_CHECKS" ]; then
+  echo "==> running the extra checks in ${EXTRA_CHECKS}"
   BASE="$BASE" TOKEN="$TOKEN" METRICS="http://127.0.0.1:19098" SERVER_LOG="$HOME_DIR/server.log" \
-    bash "$LEOFLOW_E2E_EXTRA_CHECKS" || fail "the extra checks in ${LEOFLOW_E2E_EXTRA_CHECKS} failed"
+    bash "$EXTRA_CHECKS" || fail "the extra checks in ${EXTRA_CHECKS} failed"
 fi
 
 echo

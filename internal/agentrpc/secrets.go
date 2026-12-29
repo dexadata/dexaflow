@@ -15,13 +15,13 @@ import (
 
 // SecretsStore returns a tenant's Variables and Connections for delivery to a
 // task pod (ADR 0021). Connection URIs carry decrypted credentials, so this is
-// only ever served over the authenticated agent channel — never to the UI/API.
+// only ever served over the authenticated agent channel: never to the UI/API.
 //
 // The unscoped methods return the whole tenant vault (permissive / off). The
 // scoped methods return ONLY the named subset, filtered IN THE QUERY (ADR 0055
 // D1: never post-filter the decrypted whole vault in the handler); they back
 // secret_scoping: enforce, where a task receives only what it declared. An empty
-// name set returns nothing — enforce's load-bearing [] case.
+// name set returns nothing: enforce's load-bearing [] case.
 type SecretsStore interface {
 	SecretVariables(ctx context.Context, tenant string) (map[string]string, error)
 	SecretConnectionURIs(ctx context.Context, tenant string) (map[string]string, error)
@@ -43,7 +43,7 @@ const (
 )
 
 // SecretScopeAuditor records a structured audit event when a task receives the
-// full tenant secret set despite declaring only a subset of it — the visibility
+// full tenant secret set despite declaring only a subset of it: the visibility
 // half of the warn-before-enforce arc (ADR 0045 §Settled #3, ADR 0055). It
 // carries counts only, never secret names or values. It is optional and
 // best-effort: a nil auditor or a write error only skips the audit row; it never
@@ -67,12 +67,12 @@ const (
 	LivenessEnforce = "enforce"
 )
 
-// TaskLivenessChecker reports whether a task-instance attempt is still live —
+// TaskLivenessChecker reports whether a task-instance attempt is still live:
 // present and in an active (non-terminal) state for the given (run, task, try).
 // It is the read-only revocation signal the secret path consults (ADR 0055 D3):
 // a terminal, superseded, or reaped attempt is not live, so its token stops
 // resolving secrets. The predicate derives ONLY from (run, task, try) + active
-// state — never run recency — so a clear-and-rerun of an old run stays live.
+// state (never run recency) so a clear-and-rerun of an old run stays live.
 //
 // The attempt is the caller's whole identity: (run, task, try) and its attempt
 // epoch (ADR 0051 amendment), so an infra-replaced attempt that shares its
@@ -93,7 +93,7 @@ type SecretLivenessAuditor interface {
 }
 
 // SetSecrets attaches the secrets store. allowInsecure permits serving secrets
-// over a non-TLS channel — for local/dev only; production must use TLS (the
+// over a non-TLS channel: for local/dev only; production must use TLS (the
 // handlers fail closed otherwise). See ADR 0021 / issue #58.
 func (s *Server) SetSecrets(store SecretsStore, allowInsecure bool) {
 	s.secrets, s.allowInsecureSecrets = store, allowInsecure
@@ -125,7 +125,7 @@ func (s *Server) SetSecretLivenessAuditor(a SecretLivenessAuditor) { s.livenessA
 
 // SetSecretScoping sets the operator scope-by-declaration policy (ADR 0055 D9):
 // "enforce" | "permissive" | "off". An unrecognized value falls back to
-// permissive — the safe, non-denying default — so a misconfiguration never
+// permissive (the safe, non-denying default) so a misconfiguration never
 // silently denies. The policy is operator-scoped, never author-settable.
 func (s *Server) SetSecretScoping(policy string) { s.scoping = policy }
 
@@ -155,7 +155,7 @@ func (s *Server) guardSecretChannel(ctx context.Context) error {
 }
 
 // channelIsSecure reports whether the incoming gRPC call arrived over a secure
-// (TLS) transport — the peer carries AuthInfo only when the channel is
+// (TLS) transport: the peer carries AuthInfo only when the channel is
 // encrypted. It is the shared secure-transport check used by both the secret and
 // the token-exchange channel guards.
 func channelIsSecure(ctx context.Context) bool {
@@ -173,15 +173,15 @@ func channelIsSecure(ctx context.Context) bool {
 //
 // It returns a PermissionDenied error ONLY in enforce mode on a POSITIVE
 // not-live result. In observe mode a not-live result logs + audits a
-// would-have-denied and returns nil (delivery proceeds — no behavior change).
+// would-have-denied and returns nil (delivery proceeds: no behavior change).
 //
 // Transient-error rule (both modes): an inconclusive liveness read (a nil
-// checker, or a DB error) NEVER denies and NEVER warns-as-not-live — an errored
+// checker, or a DB error) NEVER denies and NEVER warns-as-not-live: an errored
 // check cannot conclude the TI is dead, and the short token TTL bounds a real
 // blip. Failing closed on a transient read would break a live pipeline.
 func (s *Server) checkLiveness(ctx context.Context, id *auth.AgentIdentity, kind string) error {
 	if s.liveness == nil {
-		return nil // gate not configured — delivery unchanged
+		return nil // gate not configured: delivery unchanged
 	}
 	live, err := s.liveness.IsTaskInstanceLive(ctx, *id)
 	if err != nil {
@@ -225,41 +225,13 @@ func (s *Server) recordLiveness(ctx context.Context, id *auth.AgentIdentity, kin
 // GetVariables returns the calling task's tenant Variables for the agent to
 // export as AIRFLOW_VAR_<KEY>.
 func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesRequest) (*agentv1.GetVariablesResponse, error) {
-	id, err := s.identify(ctx)
+	id, err := s.secretCaller(ctx, "variables")
 	if err != nil {
 		return nil, err
 	}
-	if aerr := s.requireAttemptToken(id); aerr != nil {
-		return nil, aerr
-	}
-	if gerr := s.guardSecretChannel(ctx); gerr != nil {
-		return nil, gerr
-	}
-	if lerr := s.checkLiveness(ctx, id, "variables"); lerr != nil {
-		return nil, lerr
-	}
-	declaredOnly, serr := s.deliversDeclaredOnly(ctx, id, "variables")
-	if serr != nil {
-		return nil, serr
-	}
-	if declaredOnly {
-		declared, derr := s.declaredNames(ctx, id, "variables")
-		if derr != nil {
-			return nil, derr
-		}
-		vars, verr := s.secrets.SecretVariablesScoped(ctx, id.TenantID, declared)
-		if verr != nil {
-			return nil, internalStatus("fetching variables", verr, attemptAttrs(id)...)
-		}
-		return &agentv1.GetVariablesResponse{Variables: vars}, nil
-	}
-	vars, err := s.secrets.SecretVariables(ctx, id.TenantID)
+	vars, err := s.deliverSecrets(ctx, id, "variables", s.secrets.SecretVariablesScoped, s.secrets.SecretVariables)
 	if err != nil {
-		return nil, internalStatus("fetching variables", err, attemptAttrs(id)...)
-	}
-	// permissive warns on a narrow declaration; off disables the warn entirely.
-	if s.scopingPolicy() == ScopingPermissive {
-		s.warnIfNarrowerScope(ctx, id, "variables", vars)
+		return nil, err
 	}
 	return &agentv1.GetVariablesResponse{Variables: vars}, nil
 }
@@ -267,6 +239,24 @@ func (s *Server) GetVariables(ctx context.Context, _ *agentv1.GetVariablesReques
 // GetConnections returns the calling task's tenant Connections as Airflow URIs
 // for the agent to export as AIRFLOW_CONN_<CONN_ID>.
 func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRequest) (*agentv1.GetConnectionsResponse, error) {
+	id, err := s.secretCaller(ctx, "connections")
+	if err != nil {
+		return nil, err
+	}
+	uris, err := s.deliverSecrets(ctx, id, "connections", s.secrets.SecretConnectionURIsScoped, s.secrets.SecretConnectionURIs)
+	if err != nil {
+		return nil, err
+	}
+	return &agentv1.GetConnectionsResponse{ConnectionUris: uris}, nil
+}
+
+// secretCaller runs, in order, the gates every secret RPC passes before it may
+// read the vault: the caller's identity, an attempt token (a warm worker's is
+// refused), the secret channel (TLS unless dev mode allows plaintext) and,
+// under secret_liveness_mode enforce, a live attempt. kind ("variables" or
+// "connections") names the secret kind in the liveness audit. A new secret RPC
+// calls it first, so it cannot skip a gate.
+func (s *Server) secretCaller(ctx context.Context, kind string) (*auth.AgentIdentity, error) {
 	id, err := s.identify(ctx)
 	if err != nil {
 		return nil, err
@@ -277,33 +267,44 @@ func (s *Server) GetConnections(ctx context.Context, _ *agentv1.GetConnectionsRe
 	if gerr := s.guardSecretChannel(ctx); gerr != nil {
 		return nil, gerr
 	}
-	if lerr := s.checkLiveness(ctx, id, "connections"); lerr != nil {
+	if lerr := s.checkLiveness(ctx, id, kind); lerr != nil {
 		return nil, lerr
 	}
-	declaredOnly, serr := s.deliversDeclaredOnly(ctx, id, "connections")
-	if serr != nil {
-		return nil, serr
+	return id, nil
+}
+
+// deliverSecrets reads the caller's secrets of one kind under the scoping
+// policy: only the declared names when deliversDeclaredOnly says so, otherwise
+// the whole tenant set, with the permissive narrow-scope warning. scoped and
+// all are the store's reads of that kind.
+func (s *Server) deliverSecrets(ctx context.Context, id *auth.AgentIdentity, kind string,
+	scoped func(context.Context, string, []string) (map[string]string, error),
+	all func(context.Context, string) (map[string]string, error),
+) (map[string]string, error) {
+	declaredOnly, err := s.deliversDeclaredOnly(ctx, id, kind)
+	if err != nil {
+		return nil, err
 	}
 	if declaredOnly {
-		declared, derr := s.declaredNames(ctx, id, "connections")
+		declared, derr := s.declaredNames(ctx, id, kind)
 		if derr != nil {
 			return nil, derr
 		}
-		uris, uerr := s.secrets.SecretConnectionURIsScoped(ctx, id.TenantID, declared)
-		if uerr != nil {
-			return nil, internalStatus("fetching connections", uerr, attemptAttrs(id)...)
+		out, serr := scoped(ctx, id.TenantID, declared)
+		if serr != nil {
+			return nil, internalStatus("fetching "+kind, serr, attemptAttrs(id)...)
 		}
-		return &agentv1.GetConnectionsResponse{ConnectionUris: uris}, nil
+		return out, nil
 	}
-	uris, err := s.secrets.SecretConnectionURIs(ctx, id.TenantID)
+	out, err := all(ctx, id.TenantID)
 	if err != nil {
-		return nil, internalStatus("fetching connections", err, attemptAttrs(id)...)
+		return nil, internalStatus("fetching "+kind, err, attemptAttrs(id)...)
 	}
 	// permissive warns on a narrow declaration; off disables the warn entirely.
 	if s.scopingPolicy() == ScopingPermissive {
-		s.warnIfNarrowerScope(ctx, id, "connections", uris)
+		s.warnIfNarrowerScope(ctx, id, kind, out)
 	}
-	return &agentv1.GetConnectionsResponse{ConnectionUris: uris}, nil
+	return out, nil
 }
 
 // deliversDeclaredOnly reports whether the task receives only the secrets it

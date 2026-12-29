@@ -27,10 +27,15 @@ var scopedWrites = map[string]string{
 	"DELETE /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store":      auth.ScopeRun,
 	"DELETE /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id/state-store/*key": auth.ScopeRun,
 	"POST /api/v2/dags/:dag_id/dagRuns/:dag_run_id/clear":                                     auth.ScopeRun,
-	"POST /api/v2/dags/:dag_id/versions":                                                      auth.ScopeDeploy,
-	"POST /api/v2/dags/:dag_id/versions/dry_run":                                              auth.ScopeDeploy,
-	"PUT /api/v2/dags/:dag_id/currentVersion":                                                 auth.ScopeDeploy,
-	"PUT /api/v2/dags/:dag_id/versions/:version/dbtManifest":                                  auth.ScopeDeploy,
+	// The bulk actions of the runs and task instances lists (#2909): each
+	// item is then checked again on its own route.
+	"PATCH /api/v2/dags/:dag_id/dagRuns":                           auth.ScopeRun,
+	"POST /api/v2/dags/:dag_id/clearDagRuns":                       auth.ScopeRun,
+	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances": auth.ScopeRun,
+	"POST /api/v2/dags/:dag_id/versions":                           auth.ScopeDeploy,
+	"POST /api/v2/dags/:dag_id/versions/dry_run":                   auth.ScopeDeploy,
+	"PUT /api/v2/dags/:dag_id/currentVersion":                      auth.ScopeDeploy,
+	"PUT /api/v2/dags/:dag_id/versions/:version/dbtManifest":       auth.ScopeDeploy,
 }
 
 // deployReads are the GET routes dexaflow:deploy opens besides dexaflow:read:

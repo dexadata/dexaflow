@@ -16,9 +16,9 @@ import (
 // (a foreign Postgres, another install) Lite picks the next free one.
 const defaultDevDBPort = 5432
 
-// leoflowHome returns the per-user Dexaflow home (~/.dexaflow) — the install
+// dexaflowHome returns the per-user Dexaflow home (~/.dexaflow): the install
 // identity that scopes the datastore to this user.
-func leoflowHome() (string, error) {
+func dexaflowHome() (string, error) {
 	h, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("resolving home dir: %w", err)
@@ -28,19 +28,19 @@ func leoflowHome() (string, error) {
 
 // projectName derives a stable, per-install docker compose project name from the
 // Dexaflow home path: leoflow-<12 hex>. It is DERIVED (a pure function of the
-// path), never stored — so it is recomputed identically on every run and after a
+// path), never stored, so it is recomputed identically on every run and after a
 // reinstall at the same HOME, which is what lets `dexaflow lite` reconnect to the
 // same Docker volume (the datastore's identity) instead of orphaning it. Two
 // users (different HOME) get different names, so their datastores never share or
 // clobber, and `uninstall` targets exactly this install's container and volume.
-func projectName(leoflowRoot string) string {
-	sum := sha256.Sum256([]byte(leoflowRoot))
+func projectName(dexaflowRoot string) string {
+	sum := sha256.Sum256([]byte(dexaflowRoot))
 	return "leoflow-" + hex.EncodeToString(sum[:])[:12]
 }
 
 // devProjectName is projectName for the current user's Dexaflow home.
 func devProjectName() string {
-	root, err := leoflowHome()
+	root, err := dexaflowHome()
 	if err != nil {
 		return "leoflow"
 	}
@@ -48,9 +48,9 @@ func devProjectName() string {
 }
 
 // composeEnv returns the environment for `docker compose` (up and down) so it runs
-// under this install's per-user project name — isolating its container and volume
+// under this install's per-user project name: isolating its container and volume
 // from other users/installs, and letting uninstall target exactly this install's
-// datastore — and publishes Postgres on the resolved host port (the compose
+// datastore, and publishes Postgres on the resolved host port (the compose
 // interpolates LEOFLOW_DB_PORT).
 func composeEnv() []string {
 	return append(os.Environ(),
@@ -83,10 +83,10 @@ func firstFreePort(start int) int {
 
 // resolveDevDBPort returns the host port for this install's Docker Postgres,
 // persisting it under devDir so every entry point (the lite runner,
-// reset-password, db reset — separate processes) agrees on it. A persisted port
+// reset-password, db reset: separate processes) agrees on it. A persisted port
 // is reused unconditionally (our own container holds it; it is not "free"); only
 // on first run is a free port picked via pick. The port is just the host mapping
-// — the datastore's identity is the project/volume (see projectName) — so a
+// the datastore's identity is the project/volume (see projectName), so a
 // reinstall that re-picks a port still reconnects to the same volume.
 func resolveDevDBPort(devDir string, pick func() int) (int, error) {
 	pf := filepath.Join(devDir, "db-port")

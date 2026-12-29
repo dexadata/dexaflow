@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/slack.html
 # --- end AUTO redirect aliases ---
@@ -29,7 +29,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `slack_default`. |
+| Conn Id | - | e.g. `slack_default`. |
 | Password | password | The **bot token** (`xoxb-…`). Encrypted at rest (ADR 0019). |
 | Base URL / Timeout | extra | Optional API tuning. |
 
@@ -86,15 +86,15 @@ connectors:
 1. Create a Slack app with a bot token (`chat:write` scope), invite the bot to the
    channel.
 2. **Admin → Connections → +**, type `slack`, paste the token in Password.
-3. `dexaflow lite path/to/this/dag` → trigger `slack_alert` → check the channel.
+3. `dexaflow local path/to/this/dag` → trigger `slack_alert` → check the channel.
 
 ## Security notes
 
-- The bot token is a secret — it is encrypted at rest and never echoed back by the
+- The bot token is a secret: it is encrypted at rest and never echoed back by the
   form. Scope it to the minimum (`chat:write`).
-- **Never `print()` the URI** — it carries the token.
+- **Never `print()` the URI**: it carries the token.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

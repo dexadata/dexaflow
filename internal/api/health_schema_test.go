@@ -14,7 +14,7 @@ import (
 )
 
 // fakeSchemaHealthCheck implements HealthChecker plus the optional SchemaChecker,
-// standing in for *storage.Postgres — the one dependency that carries a schema.
+// standing in for *storage.Postgres: the one dependency that carries a schema.
 // schemaErr is whatever the storage-layer check would return (an absent
 // schema_migrations, a version behind the binary, a dirty migration).
 type fakeSchemaHealthCheck struct {
@@ -69,10 +69,10 @@ func TestReadinessHandlerAssertsSchemaInvariant(t *testing.T) {
 		// The exact shape of the boot-time failure (#1023): a healthy connection to
 		// a database where migrations never ran.
 		pg := &fakeSchemaHealthCheck{schemaErr: errors.New(
-			"database schema is not current: schema_migrations is absent — migrations have not run; schema v26 is required")}
+			"database schema is not current: schema_migrations is absent, migrations have not run; schema v26 is required")}
 		rec := readyz(t, map[string]HealthChecker{"postgres": pg})
 		if rec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("status = %d, want 503 — an empty database must never report ready", rec.Code)
+			t.Fatalf("status = %d, want 503: an empty database must never report ready", rec.Code)
 		}
 		if !strings.Contains(rec.Body.String(), "postgres") {
 			t.Errorf("body must name the unready dependency, got %q", rec.Body.String())
@@ -84,13 +84,13 @@ func TestReadinessHandlerAssertsSchemaInvariant(t *testing.T) {
 			"database schema is not current: schema is at v23 but this binary requires v26")}
 		rec := readyz(t, map[string]HealthChecker{"postgres": pg})
 		if rec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("status = %d, want 503 — a database behind the binary must not report ready", rec.Code)
+			t.Fatalf("status = %d, want 503: a database behind the binary must not report ready", rec.Code)
 		}
 	})
 
 	t.Run("the body leaks no connection detail", func(t *testing.T) {
-		// /readyz is unauthenticated (probes carry no token), so the raw error —
-		// which reaches here from a DSN-aware layer — must not go in the response
+		// /readyz is unauthenticated (probes carry no token), so the raw error:
+		// which reaches here from a DSN-aware layer: must not go in the response
 		// (audit H2). It is logged server-side instead.
 		pg := &fakeSchemaHealthCheck{schemaErr: errors.New(
 			"reading database schema version: dial postgres://leoflow:hunter2@pg.internal.svc:5432/leoflow: connection refused")}
@@ -147,8 +147,8 @@ func TestReadinessHandlerAssertsSchemaInvariant(t *testing.T) {
 // detail string makes. The schema check reaches the handler through one return
 // value, but it answers two different questions: "the schema is wrong" and "I
 // could not read the schema". Treating every non-nil return as a schema verdict
-// reports `postgres schema not current` for a database that is merely slow —
-// the 2s bound alone produces it under pool exhaustion or a stalled connection —
+// reports `postgres schema not current` for a database that is merely slow:
+// the 2s bound alone produces it under pool exhaustion or a stalled connection:
 // and sends whoever is on call into migration-land for a connectivity problem.
 //
 // Both stay 503 (a probe that cannot read the schema must not report ready) and
@@ -177,7 +177,7 @@ func TestReadinessDistinguishesSchemaFromUnavailable(t *testing.T) {
 		// check that fails is not necessarily the one that consumed it, so a
 		// timeout has to be reported AS a timeout, naming the dependency that
 		// spent the budget. The property this case exists for is unchanged and
-		// still asserted — a slow database must not be reported as a migration
+		// still asserted: a slow database must not be reported as a migration
 		// problem, and the answer must still name postgres.
 		rec := readyz(t, fmt.Errorf("reading database schema version: %w", context.DeadlineExceeded))
 		if rec.Code != http.StatusServiceUnavailable {

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/powerbi.html
 # --- end AUTO redirect aliases ---
@@ -27,7 +27,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `powerbi_default`. |
+| Conn Id | - | e.g. `powerbi_default`. |
 | Login | login | The application (client) id. |
 | Password | password | The **client secret**. Encrypted at rest (ADR 0019). |
 | Extra | extra | e.g. `{"tenant_id": "00000000-1111-2222-3333-444444444444"}`. |
@@ -38,7 +38,7 @@ The client secret (reserved characters) + tenant id Extra round-trip is pinned b
 ## Example DAG (copy-paste)
 
 Docs-only recipe (needs a real Azure AD app + Power BI workspace). The hook is
-imported **inside** the task — a top-level provider import fails the compile (see
+imported **inside** the task: a top-level provider import fails the compile (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)).
 
 ```python
@@ -78,15 +78,15 @@ connectors:
 
 1. **Admin → Connections → +**, type `powerbi`. Set the client id in Login, the client
    secret in Password, and the tenant id in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `powerbi_refresh`.
+2. `dexaflow local path/to/this/dag` → trigger `powerbi_refresh`.
 
 ## Security notes
 
 - **Scope the app registration** to the minimum Power BI API permissions and rotate the
   client secret regularly; it is encrypted at rest and never echoed back.
-- **Never `print()` the URI** — it carries the client secret.
+- **Never `print()` the URI**: it carries the client secret.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

@@ -30,7 +30,7 @@ type DagRepository interface {
 	// change is audited for.
 	SetPausedBy(ctx context.Context, tenant, actorUserID, dagID string, paused bool) (domain.DAG, error)
 	DeleteDag(ctx context.Context, tenant, dagID string) error
-	ClearDagHistory(ctx context.Context, tenant, dagID string) error
+	ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) (kept bool, err error)
 	ListDagsFiltered(ctx context.Context, tenant, runState string, paused *bool, limit, offset int) ([]domain.DAG, int, error)
 	ListDagsWithFilter(ctx context.Context, tenant string, filter domain.DagFilter) ([]domain.DAG, int, error)
 	ListDagTags(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (tags []string, total int, err error)
@@ -54,7 +54,7 @@ type TaskInstanceRepository interface {
 	ListTaskInstances(ctx context.Context, tenant, dagID, runID string, limit, offset int) ([]domain.TaskInstance, int, error)
 	ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) ([]domain.TaskInstance, int, error)
 	// ListTaskInstanceAttempts returns every attempt for (run, task), oldest
-	// first — the current row UNIONed with the archived history. The UI's
+	// first: the current row UNIONed with the archived history. The UI's
 	// /tries endpoint needs all attempts to render its navigable tabs.
 	ListTaskInstanceAttempts(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskInstance, error)
 	ClearTaskInstances(ctx context.Context, tenant, dagID, runID string, taskIDs []string, onlyFailed bool, opts domain.ClearOptions) (int, error)
@@ -182,7 +182,7 @@ func tenantOf(c *gin.Context) string {
 }
 
 // statusClientClosedRequest (499, nginx convention) marks a request the client
-// aborted before the server finished — not a server fault.
+// aborted before the server finished: not a server fault.
 const statusClientClosedRequest = 499
 
 // handleRepoError maps a repository failure to a status and a client-safe
@@ -196,7 +196,7 @@ func handleRepoError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrConflict):
 		AbortProblemCause(c, http.StatusConflict, "conflict", safeDetail(err, detailConflict), err)
 	// A canceled/timed-out context means the client went away (the UI routinely
-	// supersedes in-flight grid requests). That is NOT a server error — mapping it
+	// supersedes in-flight grid requests). That is NOT a server error: mapping it
 	// to 500 produced spurious ti_summaries 500s under rapid refresh. Report 499 so
 	// it logs as a client-side 4xx, not a server fault. The detail is fixed rather
 	// than composed: pgconn reports a connect timeout as a ConnectError whose text
@@ -213,7 +213,7 @@ func handleRepoError(c *gin.Context, err error) {
 		(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
 		AbortProblemCause(c, statusClientClosedRequest, "client closed request", detailClientClosed, err)
 	// A business-rule input failure (unknown role, undeclared variable/connection)
-	// is the client's to fix, not a server fault, so the whole class maps to 400 —
+	// is the client's to fix, not a server fault, so the whole class maps to 400:
 	// otherwise it reads as a server error and points users at the logs instead of
 	// their request. The rule that rejected it is stated only when the storage
 	// layer composed the phrase itself with domain.Safef.
@@ -703,7 +703,7 @@ func (p pinnedVersions) name(dto *dagRunDTO, r domain.DagRun) {
 // applyDeclaredParams merges the DAG version's declared param defaults under the
 // supplied conf (conf wins per key), validates each declared value against its
 // JSON Schema, and returns the merged conf to persist. It returns ok=false with
-// no change when the DAG declares no params (or the spec cannot be read) — the
+// no change when the DAG declares no params (or the spec cannot be read): the
 // trigger then proceeds with the raw conf, identical to a param-free DAG. On a
 // schema violation it aborts the request with 400 and returns ok=false. Conf
 // keys with no declared param are carried through unchanged (Airflow's
@@ -714,13 +714,13 @@ func applyDeclaredParams(c *gin.Context, specs DagSpecReader, dagID string, conf
 	}
 	spec, err := specs.GetCurrentSpec(c.Request.Context(), tenantOf(c), dagID)
 	if errors.Is(err, ErrNotFound) {
-		// No registered version yet — nothing to validate against; the create
+		// No registered version yet: nothing to validate against; the create
 		// path handles the missing DAG. Not a validation-skipping error.
 		return nil, false
 	}
 	if err != nil {
 		// A real spec-read failure must NOT silently skip param validation on a
-		// DAG that may declare typed params — fail loud instead of fail open.
+		// DAG that may declare typed params: fail loud instead of fail open.
 		// The read goes to storage, so the error is redacted like any other
 		// (#961) and the cause is logged.
 		AbortProblemCause(c, http.StatusInternalServerError, "internal error", detailInternal, err)
@@ -843,7 +843,7 @@ func createDagRunHandler(repo DagRunRepository, specs DagSpecReader, audit Audit
 		// Merge the DAG version's declared param defaults under the supplied conf
 		// (conf wins per key), validate each declared value against its schema, and
 		// persist the merged result so defaults are materialized into the run. A DAG
-		// that declares no params (or no Specs reader wired) leaves conf untouched —
+		// that declares no params (or no Specs reader wired) leaves conf untouched:
 		// behavior identical to the pre-params conf pipeline.
 		if merged, ok := applyDeclaredParams(c, specs, c.Param("dag_id"), conf); ok {
 			body.Conf = merged
@@ -1011,11 +1011,9 @@ func patchTaskInstanceHandler(repo TaskInstanceRepository, runs DagRunRepository
 			AbortProblem(c, http.StatusNotFound, "not found", "task instance not found")
 			return
 		}
-		switch {
-		case dryRun && patch.setState:
-			s := patch.state
-			dto.State = &s // preview the state the confirm would apply
-		case !dryRun && patch.setState:
+		// A dry run lists the affected instance in its current state, as
+		// Airflow 3.3 does (the Mark-as dialog names the target itself).
+		if !dryRun && patch.setState {
 			recordTaskAudit(c, audit, "taskinstance.mark."+patch.state, runID, taskID, dto.TryNumber)
 		}
 		slog.Info("PATCH /taskInstances mark-state",
@@ -1232,6 +1230,10 @@ func serveXComAction(c *gin.Context, xcoms XComReader, action string) bool {
 		return false
 	}
 	if action == "xcomEntries" {
+		if lister, ok := xcoms.(TenantXComLister); ok && anyXComWildcard(c) {
+			serveTenantXComEntries(c, lister)
+			return true
+		}
 		serveXComEntries(c, xcoms)
 		return true
 	}
@@ -1257,17 +1259,32 @@ func serveSingleTaskInstance(c *gin.Context, tasks TaskInstanceRepository, runs 
 		}
 		dto := toTaskInstanceDTO(ti)
 		enrichTaskInstance(c, &dto, runs, versions)
-		// Populate rendered_fields from the task spec so the Rendered Templates
-		// tab shows the operator's fields rather than empty.
-		if specs != nil {
-			if spec, serr := specs.GetCurrentSpec(c.Request.Context(), tenantOf(c), c.Param("dag_id")); serr == nil {
-				dto.RenderedFields = renderedFieldsFor(spec, ti.TaskID)
-			}
+		// Populate rendered_fields from the spec of the version the run ran, so
+		// the Rendered Templates tab shows the fields this attempt used.
+		if spec, ok := taskInstanceSpec(c, specs, dto.DagVersion); ok {
+			dto.RenderedFields = renderedFieldsFor(spec, ti.TaskID)
 		}
 		c.JSON(http.StatusOK, dto)
 		return
 	}
 	AbortProblem(c, http.StatusNotFound, "not found", "task instance not found")
+}
+
+// taskInstanceSpec is the spec of the DAG version a task instance's run was
+// created with (#2894). It falls back to the DAG's current spec when the run's
+// version is unknown or the store cannot read old versions.
+func taskInstanceSpec(c *gin.Context, specs DagSpecReader, dv *dagVersionDTO) (domain.DAGSpec, bool) {
+	if specs == nil {
+		return domain.DAGSpec{}, false
+	}
+	ctx, tenant, dagID := c.Request.Context(), tenantOf(c), c.Param("dag_id")
+	if sources, ok := specs.(DagSourceReader); ok && dv != nil && dv.VersionNumber > 0 {
+		if _, spec, err := sources.GetDagVersionSpec(ctx, tenant, dagID, dv.VersionNumber); err == nil {
+			return spec, true
+		}
+	}
+	spec, err := specs.GetCurrentSpec(ctx, tenant, dagID)
+	return spec, err == nil
 }
 
 // enrichTaskInstance fills the run-derived fields (logical_date, run_after) and
@@ -1385,10 +1402,11 @@ func serveTaskTries(c *gin.Context, tasks TaskInstanceRepository, runs DagRunRep
 	c.JSON(http.StatusOK, taskInstanceCollectionDTO{TaskInstances: matches, TotalEntries: len(matches)})
 }
 
-// stubHandler reports a feature that arrives in a later phase.
-func stubHandler(feature string) gin.HandlerFunc {
+// notConfigured answers a route whose store this server was built without:
+// the feature exists in Dexaflow, this server just has nothing behind it.
+func notConfigured(feature string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		AbortProblem(c, http.StatusNotImplemented, "not implemented", feature+" arrives in Phase 4")
+		AbortProblem(c, http.StatusNotImplemented, "not implemented", feature+" is not configured on this server")
 	}
 }
 
@@ -1449,9 +1467,11 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 			digest:             digestGate{deps.Execution.RequireDigest, deps.Execution.UnpinnedImages, deps.Observability.Logger},
 			sourceModeImage:    deps.Execution.SourceModeImage,
 			sourceModePrevious: deps.Execution.SourceModePrevious,
+			sourcePackages:     deps.Execution.SourcePackages,
 			policy:             deps.Execution.ExecutionPolicy,
 			secretScoping:      deps.Execution.SecretScoping,
 			engineTasks:        deps.Execution.EngineTasks,
+			maxBody:            registerBodyLimit(deps.Server.MaxUploadBodyBytes),
 		}
 		execution := executionReporter{policy: deps.Execution.WarmPolicy, pools: deps.Execution.WarmPools, absent: deps.Execution.WarmWorkersAbsent}
 		r.POST("/api/v2/dags/:dag_id/versions", RequireDeployPermission(deps.Issuers.DeployViaIssuer), registerVersionHandler(deps.Stores.Versions, admission, execution))
@@ -1466,6 +1486,6 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 	if deps.Stores.Xcoms != nil {
 		r.GET("/api/v2/xcoms/:dag_id/:dag_run_id/:task_id/:key", RequirePermission("read", "xcom"), xcomHandler(deps.Stores.Xcoms))
 	} else {
-		r.GET("/api/v2/xcoms/:dag_id/:dag_run_id/:task_id/:key", RequirePermission("read", "xcom"), stubHandler("XCom retrieval"))
+		r.GET("/api/v2/xcoms/:dag_id/:dag_run_id/:task_id/:key", RequirePermission("read", "xcom"), notConfigured("XCom retrieval"))
 	}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cut a Dexaflow release — one repo-owned entrypoint for the whole flow so the
+# Cut a Dexaflow release: one repo-owned entrypoint for the whole flow so the
 # steps are not re-invented (and re-broken) by hand each time (#879).
 #
 # It: preflights, prepares the chart/CHANGELOG bump on a release branch, opens the
@@ -50,7 +50,7 @@
 # shipped fragment a second time.
 #
 # Release-auth: the tag+push (the irreversible publish) NEVER happens without an
-# explicit confirmation — the interactive prompt, or `--yes` passed deliberately.
+# explicit confirmation: the interactive prompt, or `--yes` passed deliberately.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -80,8 +80,8 @@ die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 # flake_verdict <log-text> -> prints "flake" | "real" | "unknown"
 #
 # "unknown" is a distinct answer on purpose. A job that dies in `Initialize
-# containers` — the service-container pull, this repo's most frequent failure
-# (#1007) — has no step log, so `gh run view --log-failed` returns EMPTY. The
+# containers`: the service-container pull, this repo's most frequent failure
+# (#1007): has no step log, so `gh run view --log-failed` returns EMPTY. The
 # caller used to grep that empty string, get no match, and conclude "not a
 # flake", which disabled the rerun loop for the one failure it most needed to
 # handle (#978). No evidence is not evidence of absence: for a cut, unknown
@@ -284,8 +284,8 @@ self_test() {
   _flake 'rpc error: code = DeadlineExceeded desc = context deadline exceeded'
   _flake 'Get "https://proxy.golang.org/github.com/@v/list": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
   _flake 'http2: server sent GOAWAY: stream ID 15; INTERNAL_ERROR'
-  # [ours] scripts/lite-redeploy.sh — the lite cold-start timing flake.
-  _flake '::error::/readyz never responded after 60s — boot log tail:'
+  # [ours] scripts/lite-redeploy.sh: the lite cold-start timing flake.
+  _flake '::error::/readyz never responded after 60s, boot log tail:'
   # urllib phrasing: the index or a build backend answering 5xx mid-resolve.
   _flake 'ERROR: HTTP Error 504: Gateway Time-out'
   # k3d v5.7.4: cmd/cluster/clusterCreate.go and pkg/client/cluster.go.
@@ -303,7 +303,7 @@ self_test() {
   # first-party defect; the network cause always arrives on its own line and is
   # matched above, so matching the symptom only adds the false positive.
   _real 'error: metadata-generation-failed'
-  # [observed] main, 2026-09-07 — a real test defect that must reach a human.
+  # [observed] main, 2026-09-07: a real test defect that must reach a human.
   _real '--- FAIL: TestRegisterVersionDuplicateReturns409 (0.08s)'
   _real 'versions_conflict_integration_test.go:63: 409 body leaks raw pg internals ("23505")'
   _real 'Error: Process completed with exit code 1.'
@@ -321,7 +321,7 @@ self_test() {
 
   # Every alternative must earn its place by matching one of the lines above. A
   # pattern that matches nothing is not harmless: it is a transient class we
-  # believe is covered and is not. This is what catches a bad escape — FLAKE_RE
+  # believe is covered and is not. This is what catches a bad escape: FLAKE_RE
   # is single-quoted, so a doubled backslash reaches grep as a literal
   # backslash and `curl: \\(22\\)` can never match the `curl: (22)` it was
   # written for. No alternative is exempt: #956 removed the six that had no
@@ -341,7 +341,7 @@ self_test() {
   # Fixtures are shaped like `gh run list --json databaseId,status,conclusion`,
   # NOT like the REST API: gh's Run.Conclusion is a Go string, so a run with no
   # conclusion yet carries "" and never null. Modelling the API instead is how
-  # the empty-conclusion case shipped returning GREEN — every fixture used
+  # the empty-conclusion case shipped returning GREEN: every fixture used
   # null, and null never reaches the conclusion logic because those runs are
   # status-driven.
   _eq "$(run_verdict '[]')" "NONE" "no runs for the sha yet"
@@ -353,7 +353,7 @@ self_test() {
   # A conclusion that is not a string is not a pass. These lock the exit-status
   # guards on the two jq calls below the blank check: without them, jq errors on
   # `join` and on `any`, both results read as "nothing bad", and the payload
-  # falls through to GREEN. Unreachable from gh, which marshals a Go string —
+  # falls through to GREEN. Unreachable from gh, which marshals a Go string:
   # but it is the same shape as the "" bug, and the guards had no test.
   _eq "$(run_verdict '[{"status":"completed","conclusion":["success"]}]')" "PENDING" "an array conclusion is not a pass"
   _eq "$(run_verdict '[{"status":"completed","conclusion":{}}]')" "PENDING" "an object conclusion is not a pass"
@@ -457,7 +457,7 @@ self_test() {
   # menu back to naming a version the reader cannot identify.
   _eq "$(printf '%s' "$out" | jq -r '.versions[] | select(.id=="latest") | .label')" "v2.0.0 (latest)" "the dropdown label names the release it points at"
 
-  # The outgoing GA may have no archive leg yet — three of them do not, because
+  # The outgoing GA may have no archive leg yet: three of them do not, because
   # no cut has ever run this. One must be created rather than silently skipped.
   _versions '{"root_url":"https://example.invalid/","versions":[{"id":"latest","ref":"v1.0.0","subpath":"","label":"latest","archived":false},{"id":"dev","ref":"","subpath":"dev","label":"dev","archived":false}]}'
   out="$(_promote v2.0.0)"
@@ -467,7 +467,7 @@ self_test() {
 
   # ...and after `latest` specifically, not after whatever happens to be first.
   # The insertion used to be .[0:1] + [new] + .[1:], which is the same thing only
-  # while latest sits at index 0 — and nothing enforces that; the function only
+  # while latest sits at index 0, and nothing enforces that; the function only
   # checks there is exactly one. With dev first, the archive leg landed BEFORE
   # latest, and array order is the version dropdown's order
   # (render-version-config.py emits one [[params.versions]] per entry, in order).
@@ -502,7 +502,7 @@ self_test() {
   # promote_docs_version must RETURN on a bad input, never die. It runs after
   # `git push origin <tag>`, so an `exit` there takes the whole script with it
   # and skips the provenance line, the entire release watch and the #862
-  # un-draft — leaving a pushed tag, a possibly-draft release nobody is
+  # un-draft: leaving a pushed tag, a possibly-draft release nobody is
   # watching, and no scripted way forward: re-invoking dies on "tag already
   # exists", and so does --resume. That is the state this PR exists to remove.
   #
@@ -514,16 +514,16 @@ self_test() {
   _fixture_docs "$vt" && cp "$vt/versions.json" "$vt/website/scripts/ci/versions.json"
   # >&3: the trap runs in the redirection context of the command that exited,
   # and that command carries >/dev/null 2>&1 to keep its warn out of the
-  # transcript — so a plain echo here lands in /dev/null and the abort is silent
+  # transcript, so a plain echo here lands in /dev/null and the abort is silent
   # again, which is the one thing the trap exists to prevent. Measured: zero
   # lines without the fd, the FAIL line with it.
   exec 3>&2
-  trap 'echo "  FAIL promote_docs_version exited (die) instead of returning — everything below here did not run" >&3' EXIT
+  trap 'echo "  FAIL promote_docs_version exited (die) instead of returning: everything below here did not run" >&3' EXIT
   ROOT="$vt"; promote_docs_version v2.0.0 >/dev/null 2>&1 && pdrc=0 || pdrc=$?
   trap - EXIT
   reached=1; ROOT="$oroot"
   _eq "$pdrc" "1" "promote_docs_version returns 1 on a versions.json with two \`latest\` legs"
-  _eq "$reached" "1" "and its caller keeps running — a die here strands a pushed tag"
+  _eq "$reached" "1" "and its caller keeps running: a die here strands a pushed tag"
 
   rm -f "$vt/website/scripts/ci/versions.json"
   ROOT="$vt"; promote_docs_version v2.0.0 >/dev/null 2>&1 && pdrc=0 || pdrc=$?
@@ -584,7 +584,7 @@ self_test() {
   # depth 1 the shallow root has no parents, so it is not TREESAME to anything
   # and gets listed even though it never touched Chart.yaml: intro lands on the
   # tip, the "main advanced" warn never fires, and the exact bug the walk above
-  # exists to kill is back and silent. Deeper is worse, not better — a wrong sha
+  # exists to kill is back and silent. Deeper is worse, not better: a wrong sha
   # delivered with a confident exclusion list. This is CI's own clone shape:
   # actions/checkout defaults to fetch-depth 1 and the script-selftests job does
   # not override it, and --resume is advertised for automation.
@@ -601,8 +601,8 @@ self_test() {
   rm -rf "$sh" "$rt"
 
   # The release-prep PR must carry skip-changelog. Without it the changelog
-  # guard fails the prepare PR itself — on an rc it deliberately leaves
-  # [Unreleased] alone — and wait_sha_green correctly refuses to call that a
+  # guard fails the prepare PR itself: on an rc it deliberately leaves
+  # [Unreleased] alone, and wait_sha_green correctly refuses to call that a
   # flake, so the cut dies one step past the gates. Asserted against a stub
   # because the real call opens a pull request.
   local stubdir argv
@@ -629,13 +629,13 @@ self_test() {
   _eq "$(printf '%s\n' "$argv" | grep -A1 -x -- '--base' | tail -n1)" "release-9.9" "a patch prepare PR targets its release branch"
   rm -rf "$stubdir"
 
-  # promote_docs_pr had no coverage at all — every case above targets
+  # promote_docs_pr had no coverage at all: every case above targets
   # promote_docs_version. That is how a seven-call-site
   # function shipped with one call site missing its argument and the whole gate
   # green: the one that lost it strands the operator on docs/promote-<tag>, and
   # nothing anywhere said so. Two invariants are locked, on BOTH the no-op and
   # the happy path: the function returns you to the ref you were on with a clean
-  # tree, AND it did the work — because asserting only the restore passes when
+  # tree, AND it did the work, because asserting only the restore passes when
   # promote_docs_pr does nothing at all. Measured: make `git checkout -b` fail so
   # the function returns at its first line, and a restore-only assertion still
   # reports "operator-branch||0". So the gh stub records its argv and the origin
@@ -678,7 +678,7 @@ self_test() {
   }
   mkdir -p "$pp/stub"
   # The stub records its argv: without that, the cases below pass when
-  # promote_docs_pr does NOTHING. Measured — make `git checkout -b` fail and the
+  # promote_docs_pr does NOTHING. Measured: make `git checkout -b` fail and the
   # function returns at its first line, yet both cases still report
   # "operator-branch||0". The restore invariant is real but it is not the whole
   # claim the comments make, so assert the work too.
@@ -697,7 +697,7 @@ self_test() {
     "the no-op path pushes nothing"
 
   # The happy path: the file changes, the PR is opened and merged through the
-  # stub, and gh's own branch switch never happens — so the restore is the only
+  # stub, and gh's own branch switch never happens, so the restore is the only
   # thing bringing HEAD back.
   _pp_fixture v1.0.0 || { echo "  FAIL promote_docs_pr: could not build the happy-path fixture"; fail=1; }
   # main moved on origin after this checkout last fetched: the promotion must
@@ -796,6 +796,9 @@ JSON
   _eq "$(promote_verdict '[{"name":"Gate release","conclusion":"success"},{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":"failure"}]')" "NOT failure" "a failed promote is not PUBLISHED"
   _eq "$(promote_verdict '[{"name":"Gate release","conclusion":"failure"},{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":"skipped"}]')" "NOT skipped" "a promote skipped behind a red gate is not PUBLISHED"
   _eq "$(promote_verdict '[{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":null}]')" "NOT pending" "a promote still running is not PUBLISHED"
+  _eq "$(promote_verdict '[{"name":"Promote the rc images to the GA","conclusion":"skipped"},{"name":"Gate release","conclusion":"success"},{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":"success"}]')" "PROMOTED" "a GA whose rc image promotion was skipped is PUBLISHED when the promote job succeeded"
+  _eq "$(promote_verdict '[{"name":"Promote the rc images to the GA","conclusion":"success"},{"name":"Promote (verify images, chart, py3.N, Latest)","conclusion":"failure"}]')" "NOT failure" "a green rc image promotion does not hide a failed promote job"
+  _eq "$(promote_verdict '[{"name":"Promote the rc images to the GA","conclusion":"success"}]')" "LEGACY" "the rc image promotion alone is not the promote job"
   _eq "$(promote_verdict '[{"name":"Gate release","conclusion":"success"}]')" "LEGACY" "a run from before ADR 0071 has no promote job"
   _eq "$(promote_verdict 'not json')" "NOT unreadable" "an unreadable job list never reads as PUBLISHED"
 
@@ -810,6 +813,14 @@ JSON
   _eq "$(runs_started '[{"status":"completed","conclusion":"success"}]')" "yes" "a finished run has started"
   _eq "$(runs_started '[]')" "no" "no runs yet is not started"
   _eq "$(runs_started 'garbage')" "no" "an unreadable payload is not started"
+  # release_runs: the engine image workflow is not part of the cut (ADR 0126).
+  _eq "$(release_runs '[{"workflowName":"Release","status":"completed","conclusion":"success"},{"workflowName":"Release engine image","status":"completed","conclusion":"failure"}]' | jq -c '[.[].workflowName]')" '["Release"]' "the engine image run is left out of the tag's runs"
+  _eq "$(release_verdict "$(release_runs '[{"workflowName":"Release","createdAt":"2026-12-26T00:00:00Z","status":"completed","conclusion":"success"},{"workflowName":"Release engine image","createdAt":"2026-12-26T00:00:01Z","status":"completed","conclusion":"failure"}]')")" "GREEN" "a red engine image run does not make the release red"
+  _eq "$(release_verdict "$(release_runs '[{"workflowName":"Release","createdAt":"2026-12-26T00:00:00Z","status":"completed","conclusion":"success"},{"workflowName":"Release engine image","createdAt":"2026-12-26T00:00:01Z","status":"in_progress","conclusion":""}]')")" "GREEN" "a running engine image run does not keep the watch waiting"
+  _eq "$(runs_started "$(release_runs '[{"workflowName":"Release","status":"queued"},{"workflowName":"Release engine image","status":"in_progress"}]')")" "no" "an engine image run with a runner does not start the release clock"
+  _eq "$(release_runs '[{"status":"completed","conclusion":"failure"}]' | jq -c 'length')" "1" "a run without a workflow name is kept and judged"
+  _eq "$(release_runs 'garbage')" "garbage" "an unreadable payload is passed through for run_verdict to judge"
+  _eq "$(sed -n 's/^name: //p' "$ROOT/.github/workflows/release-engine.yaml")" "$ENGINE_IMAGE_WORKFLOW" "ENGINE_IMAGE_WORKFLOW is the name of release-engine.yaml"
 
   # The prepare commit carries its author's DCO sign-off: the "DCO" check runs
   # on the prepare PR like on any other, and the cut waits for it green.
@@ -856,7 +867,7 @@ JSON
 # run_verdict <runs-json>: classify a sha's runs. Pure (jq only, no network)
 # so --self-test can table it. Echoes exactly one of:
 #
-#   NONE                    no runs for this sha yet — keep waiting
+#   NONE                    no runs for this sha yet: keep waiting
 #   PENDING                 at least one run has not completed
 #   GREEN                   every run completed in {success, skipped, neutral}
 #   FAILED                  at least one `failure`, and nothing worse
@@ -864,10 +875,10 @@ JSON
 #                           nor a plain failure
 #
 # BLOCKED is the whole point. A cancelled run has status "completed" and a
-# conclusion that is not "failure", so it is neither pending nor failed — and
+# conclusion that is not "failure", so it is neither pending nor failed, and
 # the old form here returned GREEN for it. On the merge commit that is the last
 # gate before `git tag`, so the cut would tag a sha whose CI never finished and
-# the "main red — NOT tagging" guard would never fire. timed_out,
+# the "main red: NOT tagging" guard would never fire. timed_out,
 # startup_failure, stale and action_required have the same shape.
 #
 # BLOCKED outranks FAILED, and the reason is the rerun loop rather than
@@ -876,11 +887,11 @@ JSON
 # instead was survive. One transient failure plus one cancelled run meant
 # FLAKE_RE matched the failure, the rerun ground it to success, and the next
 # iteration found an empty `failed` list with the cancelled run still sitting
-# there — so the loop laundered the sha and echoed GREEN. Ranking BLOCKED above
+# there, so the loop laundered the sha and echoed GREEN. Ranking BLOCKED above
 # FAILED is what stops that. It also would not converge if we tried: `gh run
 # rerun --failed` has nothing to act on when a run's jobs concluded cancelled.
 #
-# PENDING outranks both — a sha still in flight is not judged at all.
+# PENDING outranks both: a sha still in flight is not judged at all.
 run_verdict() { # <runs-json>
   local j="$1" n pend blank bad anyfail
   n=$(printf '%s' "$j" | jq 'length' 2>/dev/null); [[ "$n" =~ ^[0-9]+$ ]] || n=0
@@ -890,7 +901,7 @@ run_verdict() { # <runs-json>
   # An unpopulated conclusion is a read-window artifact, not a verdict, so it
   # counts as PENDING: the loop re-polls, and the deadline still fails it
   # closed. It must be caught HERE and not by the `bad` line below, because
-  # gh's Run.Conclusion is a Go string — an absent conclusion marshals to ""
+  # gh's Run.Conclusion is a Go string: an absent conclusion marshals to ""
   # and never to null, so jq's `//` never fires on it, and `[""] | join(",")`
   # is "" so a non-empty test on the result cannot see it either. That is the
   # shape that returned GREEN for a completed run with no conclusion.
@@ -919,6 +930,11 @@ run_verdict() { # <runs-json>
 #   NOT <c>    the promote job exists and did not succeed (skipped, failure,
 #              cancelled, or not finished): nothing public moved
 #
+# The job is the one named "Promote (...)". The GA-only job "Promote the rc
+# images to the GA" also starts with "Promote" and is skipped when the image
+# plan builds instead of promoting, so a prefix of "Promote" alone read that
+# skip as an unpublished GA and left the docs root unpromoted (v0.6.4).
+#
 # A green run implies a successful promote today, since a skipped job leaves
 # the run green only when its `if` is false, and promote's `if` is false only
 # when the gate failed, which turns the run red. This reads the job anyway: the
@@ -926,7 +942,7 @@ run_verdict() { # <runs-json>
 # and one job's own conclusion is a fact rather than an inference (#1684).
 promote_verdict() { # <jobs-json>
   local c
-  c=$(printf '%s' "$1" | jq -r '[.[]? | select((.name // "") | startswith("Promote"))] |
+  c=$(printf '%s' "$1" | jq -r '[.[]? | select((.name // "") | startswith("Promote ("))] |
         if length == 0 then "LEGACY" else (.[0].conclusion // "pending") end' 2>/dev/null) || { echo "NOT unreadable"; return; }
   case "$c" in
     LEGACY)  echo LEGACY ;;
@@ -961,6 +977,23 @@ runs_started() { # <runs-json>
         (any(.[]; (.status // "queued") as $s | ["queued","waiting","pending","requested"] | index($s) | not) | if . then "yes" else "no" end)
       else "no" end' 2>/dev/null) || r=no
   echo "${r:-no}"
+}
+
+# ENGINE_IMAGE_WORKFLOW: the `name:` of .github/workflows/release-engine.yaml,
+# which publishes the Dexa Engine image on the same tag. The engine is
+# experimental and must never delay a release (ADR 0126), so the cut does not
+# watch that run: a red or slow engine image never drafts a release or keeps
+# the watch waiting. The self-test checks the name against the workflow file.
+ENGINE_IMAGE_WORKFLOW="Release engine image"
+
+# release_runs <runs-json>: the tag's runs the cut judges, every run but the
+# engine image's. A payload that is not a list is passed through unchanged, so
+# run_verdict still reads it as unreadable. Pure, for --self-test.
+release_runs() { # <runs-json>
+  local r
+  r=$(printf '%s' "$1" | jq -c --arg skip "$ENGINE_IMAGE_WORKFLOW" \
+        'if type == "array" then [.[] | select((.workflowName // "") != $skip)] else . end' 2>/dev/null) || r="$1"
+  printf '%s' "${r:-$1}"
 }
 
 # latest_runs <runs-json>: keeps the newest run of each workflow. A pull
@@ -1032,7 +1065,7 @@ wait_sha_green() {
   local deadline="${CUT_WAIT_DEADLINE:-5400}" # 90 min; a stuck-queued run must not hang the cut forever
   while :; do
     if [ $((SECONDS - start)) -gt "$deadline" ]; then
-      warn "timed out after ${deadline}s waiting on CI for ${sha:0:8} — inspect: gh run list --commit $sha"
+      warn "timed out after ${deadline}s waiting on CI for ${sha:0:8}, inspect: gh run list --commit $sha"
       echo RED; return 2
     fi
     # --commit filters SERVER-side. The old form listed the 40 most recent runs
@@ -1052,10 +1085,10 @@ wait_sha_green() {
       NONE)     sleep 25; continue ;;
       PENDING)  sleep 45; continue ;;
       GREEN)    echo GREEN; return 0 ;;
-      BLOCKED*) warn "CI for ${sha:0:8} has a run that did not finish (${verdict#BLOCKED }) — a run that was cancelled or timed out says nothing about the code, so it is not rerun-eligible; inspect: gh run list --commit $sha"
+      BLOCKED*) warn "CI for ${sha:0:8} has a run that did not finish (${verdict#BLOCKED }), a run that was cancelled or timed out says nothing about the code, so it is not rerun-eligible; inspect: gh run list --commit $sha"
                 echo RED; return 1 ;;
       FAILED)   ;; # falls through to the flake path below
-      *)        warn "run_verdict returned an unhandled verdict '$verdict' — failing closed"
+      *)        warn "run_verdict returned an unhandled verdict '$verdict': failing closed"
                 echo RED; return 1 ;;
     esac
     failed=$(echo "$j" | jq -r '.[] | select(.conclusion=="failure") | .databaseId')
@@ -1085,11 +1118,11 @@ resume_target() { # <chart-version> <tag> [base]
   # it is not TREESAME to anything and is listed even though it never touched
   # Chart.yaml: intro lands on the tip, the "main advanced" warn never fires,
   # and the plateau bug this function exists to kill comes back silent. Deeper
-  # is worse — a wrong sha with a confident exclusion list. Refuse instead:
+  # is worse: a wrong sha with a confident exclusion list. Refuse instead:
   # actions/checkout defaults to fetch-depth 1, and --resume is advertised for
   # automation, so this is the clone shape CI would hand us.
   [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = false ] ||
-    die "--resume: this is a shallow clone — rev-list is truncated here, so the walk would tag the wrong commit (at depth 1, silently the tip). Run: git fetch --unshallow"
+    die "--resume: this is a shallow clone, rev-list is truncated here, so the walk would tag the wrong commit (at depth 1, silently the tip). Run: git fetch --unshallow"
   tip="$(git rev-parse "origin/$base" 2>/dev/null)" || die "--resume: cannot resolve origin/$base"
   on_tip="$(git show "${tip}:helm/dexaflow/Chart.yaml" 2>/dev/null | awk '/^version:/{print $2; exit}')"
   [ -n "$on_tip" ] || die "--resume: no Chart.yaml version at ${tip:0:8}"
@@ -1100,7 +1133,7 @@ resume_target() { # <chart-version> <tag> [base]
   # merge until the next cut, so anything merged in between passes the check.
   # Measured on this repo: three commits carried 0.4.5-rc.2, and the tip was two
   # unrelated PRs ahead of the prepare commit the tag belongs on. Walk back to
-  # the commit that INTRODUCED cv — the same sha the non-resume path produces.
+  # the commit that INTRODUCED cv: the same sha the non-resume path produces.
   for c in $(git rev-list "origin/$base" -- helm/dexaflow/Chart.yaml); do
     v="$(git show "${c}:helm/dexaflow/Chart.yaml" | awk '/^version:/{print $2; exit}')"
     [ "$v" = "$cv" ] || break
@@ -1118,7 +1151,7 @@ resume_target() { # <chart-version> <tag> [base]
 #
 # This cannot ride in the prepare commit. versions.json lives under website/,
 # which is in website-deploy.yml's push path filter, so the prepare merge would
-# trigger a deploy whose `latest` leg checks out `ref: <tag>` — a tag the cut
+# trigger a deploy whose `latest` leg checks out `ref: <tag>`, a tag the cut
 # has not created yet, because it tags only after main is green on that very
 # commit. The deploy fails, wait_sha_green sees red, and the cut dies at the
 # merge-commit gate with no scripted way out: --resume cannot help either,
@@ -1151,11 +1184,11 @@ promote_docs_pr() { # <tag>
   fi
   if [ -z "$ans" ]; then log "docs: root already serves $tag or a newer GA"; return 0; fi
   pr="${ans%% *}"; sha="${ans#* }"
-  log "docs promotion PR #$pr — waiting for CI"
+  log "docs promotion PR #$pr: waiting for CI"
   # Its own budget: wait_sha_green restarts the clock per call, so the default
   # 5400s would pin the operator's terminal for 90 minutes on a docs PR after
   # the release is already out. ci.yaml has no path filter, so this one-file PR
-  # still drags the full suite — 30 minutes is generous for it. An operator who
+  # still drags the full suite: 30 minutes is generous for it. An operator who
   # exports CUT_WAIT_DEADLINE overrides this default and gets their own value,
   # whether it is larger or smaller.
   if [ "$(CUT_WAIT_DEADLINE="${CUT_DOCS_WAIT_DEADLINE:-${CUT_WAIT_DEADLINE:-1800}}" wait_sha_green "$sha")" = GREEN ]; then
@@ -1198,7 +1231,7 @@ base_has_pending_changes() { # <base>
   return "$rc"
 }
 
-# date_the_changelog <chart_version>: GA only — move [Unreleased] to a dated
+# date_the_changelog <chart_version>: GA only, move [Unreleased] to a dated
 # section and open a fresh [Unreleased]. rc keeps [Unreleased] untouched.
 date_the_changelog() {
   local cv="$1" today; today="$(date -u +%F)"
@@ -1266,7 +1299,7 @@ run_gates() { # <tag> <base>
     elif [[ "$out" == *"gate skipped"* ]]; then
       # A gate that has no question to ask at cut time must not be reported as
       # a PASS: 6/6 PASS for 5 gates that ran is false confidence.
-      log "gate SKIP $(basename "$s") — not applicable at cut time"
+      log "gate SKIP $(basename "$s"): not applicable at cut time"
     else
       log "gate PASS $(basename "$s")"
     fi
@@ -1296,7 +1329,7 @@ confirm_tag() { # <tag>
   local ans
   printf '\033[1;33mTag and publish %s? This is irreversible. Type the tag to confirm: \033[0m' "$1"
   read -r ans
-  [ "$ans" = "$1" ] || die "confirmation did not match (got '$ans') — aborting before tag"
+  [ "$ans" = "$1" ] || die "confirmation did not match (got '$ans'): aborting before tag"
 }
 
 # ---- main flow -------------------------------------------------------------
@@ -1363,13 +1396,13 @@ main() {
     die "GNU sed is required on PATH; on macOS: brew install gnu-sed and prepend /opt/homebrew/opt/gnu-sed/libexec/gnubin to PATH"
   date -d @0 +%s >/dev/null 2>&1 ||
     die "GNU date is required on PATH; on macOS: brew install coreutils and prepend /opt/homebrew/opt/coreutils/libexec/gnubin to PATH"
-  python3 -c 'import yaml' 2>/dev/null || die "missing python module: PyYAML (pip install pyyaml) — several scripts/check-*.sh parse YAML"
+  python3 -c 'import yaml' 2>/dev/null || die "missing python module: PyYAML (pip install pyyaml), several scripts/check-*.sh parse YAML"
 
   log "cutting $tag (chart $cv, $(is_rc "$version" && echo prerelease || echo GA)) from $base"
   # --tags explicitly: `git fetch origin main` does not follow tags, so a local
-  # check alone passes in a clone that never saw a tag pushed from elsewhere —
+  # check alone passes in a clone that never saw a tag pushed from elsewhere:
   # which is exactly the --resume situation.
-  git fetch origin --tags -q >/dev/null 2>&1 || warn "could not refresh tags — the 'tag already exists' check below is local-only"
+  git fetch origin --tags -q >/dev/null 2>&1 || warn "could not refresh tags: the 'tag already exists' check below is local-only"
   git rev-parse -q --verify "refs/tags/$tag" >/dev/null 2>&1 && die "tag $tag already exists"
 
   # A patch needs its release branch to exist. It is created once, from the
@@ -1481,7 +1514,7 @@ main() {
   fi
 
   if [ "$dry" = 1 ] && [ "$resume" = 1 ]; then
-    log "DRY RUN (--resume) — no tag, no push:"
+    log "DRY RUN (--resume): no tag, no push:"
     [ "$base_ok" = 1 ] || die "$base does not exist on origin, so there is nothing to resume"
     git fetch origin "$base" -q || die "cannot reach origin"
     local rsha; rsha="$(resume_target "$cv" "$tag" "$base")" || exit 1
@@ -1491,7 +1524,7 @@ main() {
   fi
 
   if [ "$dry" = 1 ]; then
-    log "DRY RUN — plan only, no branch/commit/PR/tag:"
+    log "DRY RUN: plan only, no branch/commit/PR/tag:"
     # The queue preflight the real cut runs before the tag, reported only.
     check_queue dry || true
     # The fragment count is part of the plan, not a detail. The cut CONSUMES
@@ -1526,8 +1559,8 @@ main() {
   if [ "$resume" = 1 ]; then
     # A cut is a transaction with an irreversible middle: by the time it waits
     # on the merge commit, the prepare PR is merged, main carries the bump, and
-    # gh deleted release/<tag>. If it dies there — #975 refusing to tag on a run
-    # that did not finish is the way it dies — re-invoking hits the re-cut guard
+    # gh deleted release/<tag>. If it dies there: #975 refusing to tag on a run
+    # that did not finish is the way it dies: re-invoking hits the re-cut guard
     # below ("chart on main is already ..."), which cannot tell an interrupted
     # cut from an accidental re-cut of a released version. That left tagging by
     # hand as the only way forward, which is the manual step this script exists
@@ -1567,7 +1600,7 @@ main() {
   # remote) + an open PR. Refuse with an explicit cleanup rather than mutating the
   # wrong tree or opening a duplicate PR.
   if git show-ref --verify --quiet "refs/heads/$branch" || git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-    die "branch $branch already exists (a prior cut?) — clean it and re-run: git branch -D $branch 2>/dev/null; git push origin :$branch 2>/dev/null; and close/reopen its PR if any"
+    die "branch $branch already exists (a prior cut?): clean it and re-run: git branch -D $branch 2>/dev/null; git push origin :$branch 2>/dev/null; and close/reopen its PR if any"
   fi
   if [ "$rehearse" = 1 ]; then
     branch="rehearse/$tag"
@@ -1589,7 +1622,7 @@ main() {
     bash "$ROOT/scripts/release-notes.sh" --add-ships-row "$tag" || die "writing the release's row of website/data/releases.yaml failed"
   fi
   helm-docs --chart-search-root="$ROOT/helm" >/dev/null 2>&1 || die "helm-docs failed"
-  run_gates "$tag" "$base" || die "mechanical gates failed — fix before cutting"
+  run_gates "$tag" "$base" || die "mechanical gates failed: fix before cutting"
 
   # -A on .changes because the fold deletes the fragments it consumed, and a
   # plain `git add <dir>` stages additions but not removals: the prepare PR
@@ -1617,8 +1650,8 @@ main() {
   else title="release: promote $tag GA"; body="CHANGELOG [Unreleased] -> [$cv] - $(date -u +%F); Chart version/appVersion -> $cv (ADR 0028 lockstep)."; fi
   create_prepare_pr "$branch" "$title" "$body" "$base" >/dev/null
   local pr; pr="$(gh pr view "$branch" --json number -q .number)"
-  log "prepare PR #$pr — waiting for CI"
-  [ "$(wait_sha_green "$(git rev-parse "$branch")")" = GREEN ] || die "PR #$pr CI red (non-flake) — inspect and retry"
+  log "prepare PR #$pr: waiting for CI"
+  [ "$(wait_sha_green "$(git rev-parse "$branch")")" = GREEN ] || die "PR #$pr CI red (non-flake): inspect and retry"
 
   if [ "$base" = main ]; then
     # main merges only through pull requests (protect-main), so the prepare PR
@@ -1665,12 +1698,12 @@ main() {
   check_queue "$force_queue" || die "the Actions queue is busy: the release jobs would wait behind it while nothing is promoted. Hold PR pushes until it drains (RELEASING.md, release freeze), then re-run with --resume, or pass --force-queue"
   confirm_tag "$tag"
   git tag -a "$tag" "$sha" -m "$(tag_message "$tag" "$allow_red" "${REBUILD_IMAGES:-0}")" || die "creating tag $tag failed"
-  git push origin "$tag" || die "pushing tag $tag failed — the tag is local only; 'git push origin $tag' when ready"
+  git push origin "$tag" || die "pushing tag $tag failed: the tag is local only; 'git push origin $tag' when ready"
   log "tagged $tag @ ${sha:0:8}"
   # Provenance goes down the instant the push returns, never behind a fallible
   # step. The docs promotion used to run here and can spend half an hour on a
   # PR, so a failure there cost the .release-<tag>.log line for an irreversible
-  # act AND starved the release watch below — including #862's un-draft, which
+  # act AND starved the release watch below: including #862's un-draft, which
   # is what lets a retracted draft release recover on a rerun.
   { echo "tag=$tag sha=$sha date=$(date -u +%FT%TZ) kind=$(is_rc "$version" && echo rc || echo ga)"
     [ -z "$allow_red" ] || echo "red_ci_override=$allow_red"; } >>"$logf"
@@ -1701,6 +1734,7 @@ main() {
     # --branch filters server-side, same window problem as wait_sha_green.
     j=$(gh run list --branch "$tag" --limit 100 --json databaseId,status,conclusion,workflowName,createdAt 2>/dev/null \
           | jq '[.[]]' 2>/dev/null)
+    j="$(release_runs "$j")"
     if [ "$started" = no ] && [ "$(runs_started "$j")" = yes ]; then
       started=yes; rstart=$SECONDS
       log "$tag release jobs started after $((SECONDS - qstart))s in the queue"
@@ -1712,10 +1746,10 @@ main() {
       NONE)     sleep 20; continue ;;
       PENDING)  sleep 45; continue ;;
       GREEN)    log "$tag PUBLISHED"; published=1; break ;;
-      BLOCKED*) warn "a $tag release run did not finish (${verdict#BLOCKED }) — the tag is already pushed, so inspect before announcing: gh run list --branch $tag"
+      BLOCKED*) warn "a $tag release run did not finish (${verdict#BLOCKED }): the tag is already pushed, so inspect before announcing: gh run list --branch $tag"
                 break ;;
       FAILED)   ;; # falls through to the flake path below
-      *)        warn "run_verdict returned an unhandled verdict '$verdict' — stopping the watch"
+      *)        warn "run_verdict returned an unhandled verdict '$verdict': stopping the watch"
                 break ;;
     esac
     failed=$(echo "$j" | jq -r '.[] | select(.conclusion=="failure") | .databaseId')
@@ -1723,7 +1757,7 @@ main() {
     # branch (#862 put it there; #979 is why that is not enough).
     #
     # Once the gate retracts, most smokes fail on install.sh's asset download
-    # instead of on whatever failed first — and `curl -fsSL` prints nothing on a
+    # instead of on whatever failed first, and `curl -fsSL` prints nothing on a
     # 404, so install.sh only says "downloading <archive> failed", which matches
     # nothing in FLAKE_RE. isflake flips to 0, the watch stops at "non-flake",
     # and the un-draft below it never runs. The deadlock defends itself: the
@@ -1736,8 +1770,8 @@ main() {
     isflake=1
     for rid in $failed; do
       # An unreadable log is NOT evidence of a non-flake. A job that dies in
-      # `Initialize containers` — the service-container pull, this repo's most
-      # frequent flake (#1007) — has no step log, so `--log-failed` returns EMPTY
+      # `Initialize containers`: the service-container pull, this repo's most
+      # frequent flake (#1007): has no step log, so `--log-failed` returns EMPTY
       # and the grep fails. That read "not a flake" and disabled this whole
       # rerun loop for the single failure it most needed to handle (#978).
       lg=$(gh run view "$rid" --log-failed 2>/dev/null || true)
@@ -1799,13 +1833,13 @@ main() {
     if [ "${published:-0}" = 1 ]; then
       promote_docs_pr "$tag"
     else
-      warn "docs root NOT promoted: the $tag release workflows never reached PUBLISHED, and the root must not point at a release with no artifacts. The tag is pushed — once the release is good, promote by hand (RELEASING.md)."
+      warn "docs root NOT promoted: the $tag release workflows never reached PUBLISHED, and the root must not point at a release with no artifacts. The tag is pushed: once the release is good, promote by hand (RELEASING.md)."
     fi
   fi
   # ADR 0102: the minor's patches are cut from main until main takes a change
   # that may not ship in one. Only then is release-X.Y created, from the
   # minor's newest GA tag, and mapped in .github/patch-branches.txt.
-  log "done — log at $logf"
+  log "done: log at $logf"
 }
 
 main "$@"

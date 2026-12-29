@@ -71,7 +71,7 @@ type fakeStore struct {
 	dispatchRefused     []string
 	// alertAttempts mirrors the real per-episode attempt claim: each call
 	// consumes one, and the claim is refused once the budget is spent or the
-	// episode is already delivered. Backoff is not simulated — the fake is for
+	// episode is already delivered. Backoff is not simulated: the fake is for
 	// the state machine; the timing predicate is proven in integration.
 	alertAttempts  map[string]int
 	deliveredRuns  map[string]bool
@@ -460,7 +460,7 @@ func TestStepRedispatchesRescheduledTask(t *testing.T) {
 	if len(store.redispatched) != 1 || store.redispatched[0].taskID != "a" {
 		t.Errorf("up_for_reschedule a should be re-dispatched, got %v", store.redispatched)
 	}
-	// Reschedule must NOT take the retry path (ResetForRetry bumps try_number) —
+	// Reschedule must NOT take the retry path (ResetForRetry bumps try_number):
 	// it consumes no attempt (#380).
 	if len(store.retried) != 0 {
 		t.Errorf("reschedule must not consume retry budget; retried=%v", store.retried)
@@ -469,7 +469,7 @@ func TestStepRedispatchesRescheduledTask(t *testing.T) {
 
 // TestStepReplacesInfraFailedTaskOffRetryBudget: a task a reaper failed as infra
 // (state=failed, InfraFailed) is re-placed via ResetForInfraReplace (preserves
-// try_number, bumps infra_attempts) — NOT via the retry rail (ADR 0051 Phase 1).
+// try_number, bumps infra_attempts): NOT via the retry rail (ADR 0051 Phase 1).
 func TestStepReplacesInfraFailedTaskOffRetryBudget(t *testing.T) {
 	store := newFakeStore(RunState{
 		RunID: "r1", DagID: "etl", State: domain.DagRunStateRunning, Tasks: linearTasks(),
@@ -492,7 +492,7 @@ func TestStepReplacesInfraFailedTaskOffRetryBudget(t *testing.T) {
 }
 
 // TestStepInfraBudgetExhaustedIsTerminal: once infra_attempts hits the bound the
-// task stays failed — no further off-budget re-placement, and the run finalizes.
+// task stays failed: no further off-budget re-placement, and the run finalizes.
 func TestStepInfraBudgetExhaustedIsTerminal(t *testing.T) {
 	store := newFakeStore(RunState{
 		RunID: "r1", DagID: "etl", State: domain.DagRunStateRunning, Tasks: linearTasks(),
@@ -509,7 +509,7 @@ func TestStepInfraBudgetExhaustedIsTerminal(t *testing.T) {
 		t.Errorf("exhausted infra budget must not re-place; resetInfra=%v", store.resetInfra)
 	}
 	// Crucially, an exhausted infra budget must NOT fall back to the app-retry
-	// rail — the task stays terminally failed, it does not silently gain retries.
+	// rail: the task stays terminally failed, it does not silently gain retries.
 	if len(store.retried) != 0 {
 		t.Errorf("exhausted infra budget must not fall back to retry; retried=%v", store.retried)
 	}
@@ -629,7 +629,7 @@ func TestStepActiveTasksOfOneRunDoNotReduceAnother(t *testing.T) {
 
 // TestStepPoolCapsAcrossDAGs: two DIFFERENT DAGs whose tasks all draw on one
 // shared 2-slot pool. A single Pro tick must dispatch at most 2 across both DAGs
-// — the cross-DAG semantics of named pools (ADR 0053 Stage 3). The per-DAG
+// the cross-DAG semantics of named pools (ADR 0053 Stage 3). The per-DAG
 // max_active_tasks gate cannot express this; the pool gate does.
 func TestStepPoolCapsAcrossDAGs(t *testing.T) {
 	mk := func(runID, dagID string) RunState {
@@ -655,7 +655,7 @@ func TestStepPoolCapsAcrossDAGs(t *testing.T) {
 
 // TestStepPoolsDisabledDispatchesAllAndSkipsQuery is the Lite-safety lock at the
 // tick level: with pools disabled (Lite / non-Pro), the tick must NOT query pool
-// budgets and must dispatch every ready task — byte-identical to the pre-pool
+// budgets and must dispatch every ready task: byte-identical to the pre-pool
 // behavior even if pool budgets exist in the store.
 func TestStepPoolsDisabledDispatchesAllAndSkipsQuery(t *testing.T) {
 	tasks := pooledTasks(3, "shared")
@@ -718,7 +718,7 @@ func TestStepFollowerSkipsAllWrites(t *testing.T) {
 	if len(store.createdRuns) != 0 {
 		t.Errorf("follower must not create scheduled runs; got %v", store.createdRuns)
 	}
-	// Heartbeat MUST still fire — the leadership check sits AFTER lastTick.Store
+	// Heartbeat MUST still fire: the leadership check sits AFTER lastTick.Store
 	// so the orchestrator can prove the instance is alive without granting it
 	// the writer role.
 	if s.lastTick.Load() == 0 {
@@ -741,7 +741,7 @@ func TestStepCatchupBackfillsMissedSlots(t *testing.T) {
 	}
 	// The exact count varies by the wall clock fraction within the current
 	// hour; assert "more than 1" to pin the catchup behavior without
-	// flakiness — 1 means catchup did not trigger.
+	// flakiness: 1 means catchup did not trigger.
 	if len(store.createdRuns) < 2 {
 		t.Errorf("catchup=true with 6h gap should create multiple runs, got %d (%v)",
 			len(store.createdRuns), store.createdRuns)
@@ -818,7 +818,7 @@ func TestStepOnceScheduleFiresExactlyOnce(t *testing.T) {
 
 // TestStepRespectsMaxActiveRunsWhenAtCap: with max_active_runs=1 and one
 // already-active run for that DAG, even a backfill that would otherwise
-// produce many catchup slots must produce zero new runs — the cap is a
+// produce many catchup slots must produce zero new runs: the cap is a
 // hard ceiling on concurrent active runs per DAG (Airflow #200).
 //
 // The fake run carries Tasks so PlanRun/FinalizeRun see a non-terminal
@@ -862,7 +862,7 @@ func TestStepOnceScheduleIgnoresMaxActiveRuns(t *testing.T) {
 }
 
 // TestStepRespectsMaxActiveRunsCapsBackfill: same backfill window but no
-// existing active runs and max_active_runs=1 — at most ONE new run should be
+// existing active runs and max_active_runs=1: at most ONE new run should be
 // created this tick (the remaining slots are skipped, not queued).
 func TestStepRespectsMaxActiveRunsCapsBackfill(t *testing.T) {
 	last := time.Now().UTC().Add(-6 * time.Hour).Truncate(time.Hour)
@@ -905,7 +905,7 @@ func TestStepWarnsOnUnparseableScheduleAndCreatesNoRun(t *testing.T) {
 	store.scheduled = []ScheduledDAG{{DagID: "etl", Schedule: "*/3 * * *"}}
 	var buf bytes.Buffer
 	s := NewScheduler(store, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})), time.Millisecond)
-	s.SetLeading(true) // direct NewScheduler call — needs explicit leader so createDueRuns runs (#208 gate).
+	s.SetLeading(true) // direct NewScheduler call: needs explicit leader so createDueRuns runs (#208 gate).
 
 	if err := s.Step(context.Background()); err != nil {
 		t.Fatal(err)
@@ -958,7 +958,7 @@ func TestHeartbeatTracksTicks(t *testing.T) {
 func TestHeartbeatIsLeadershipAware(t *testing.T) {
 	s := NewScheduler(&fakeStore{}, slog.New(slog.NewTextHandler(io.Discard, nil)), 10*time.Millisecond)
 
-	// Not leading: healthy regardless of ticks — a follower (or an instance that
+	// Not leading: healthy regardless of ticks, a follower (or an instance that
 	// stepped down) is correctly idle, not stalled. Even a very old lastTick is OK.
 	s.lastTick.Store(time.Now().Add(-time.Hour).UnixNano())
 	if ok, _ := s.Heartbeat(); !ok {
@@ -983,7 +983,7 @@ func TestHeartbeatIsLeadershipAware(t *testing.T) {
 		t.Error("a leader with a stale heartbeat must be unhealthy")
 	}
 
-	// After stepping down it is idle again — healthy, not falsely stalled.
+	// After stepping down it is idle again: healthy, not falsely stalled.
 	s.SetLeading(false)
 	if ok, _ := s.Heartbeat(); !ok {
 		t.Error("after stepping down, an idle instance should be healthy")

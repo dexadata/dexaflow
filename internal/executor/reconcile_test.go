@@ -157,7 +157,7 @@ func TestReconcileReportsOnlyFailedPods(t *testing.T) {
 
 // TestReconcileRecoversSuccessFromRecord is the headline of ADR 0052: a pod that
 // Kubernetes reports as Failed, but whose task container left a `success` outcome
-// record (the report was lost, the work was not), is settled SUCCEEDED — not
+// record (the report was lost, the work was not), is settled SUCCEEDED: not
 // failed. This is the zombie-task false-negative, closed.
 func TestReconcileRecoversSuccessFromRecord(t *testing.T) {
 	cs := fake.NewClientset(
@@ -177,7 +177,7 @@ func TestReconcileRecoversSuccessFromRecord(t *testing.T) {
 
 // TestReconcileRecordDrivesFailedAndReschedule: a `failed` record settles failed
 // (naming the exit code), and a `reschedule` record settles up_for_reschedule with
-// the record's next-poke time — never as a failure (#386 exclusion holds).
+// the record's next-poke time: never as a failure (#386 exclusion holds).
 func TestReconcileRecordDrivesFailedAndReschedule(t *testing.T) {
 	at := time.Date(2099, 1, 2, 3, 4, 5, 0, time.UTC)
 	cs := fake.NewClientset(
@@ -200,7 +200,7 @@ func TestReconcileRecordDrivesFailedAndReschedule(t *testing.T) {
 
 // TestReconcileUndecodableRecordFallsBackToPhase: a termination message that is not
 // a valid outcome record (an old agent, a log tail) is ignored and the pod is
-// classified by phase — here a Failed pod settles failed.
+// classified by phase: here a Failed pod settles failed.
 func TestReconcileUndecodableRecordFallsBackToPhase(t *testing.T) {
 	pod := managedPod("p-garbage", "ti-garbage", corev1.PodFailed)
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
@@ -220,7 +220,7 @@ func TestReconcileUndecodableRecordFallsBackToPhase(t *testing.T) {
 
 // TestReconcileSkipsSettleWithoutTryNumber: a pod missing the try-number label
 // cannot be attempt-guarded, so the reconciler must NOT settle it (risking a
-// clobber of a different attempt) — but it must still age out normally rather than
+// clobber of a different attempt), but it must still age out normally rather than
 // leak forever (the label will never appear); the heartbeat reaper settles the TI.
 func TestReconcileSkipsSettleWithoutTryNumber(t *testing.T) {
 	pod := withRecord(managedPod("p-nolabel", "ti-nolabel", corev1.PodFailed), taskoutcome.Succeeded())
@@ -243,8 +243,8 @@ func TestReconcileSkipsSettleWithoutTryNumber(t *testing.T) {
 }
 
 // TestReconcileCollectsReschedulePodImmediately pins the ADR 0052 B1 fix: a
-// reschedule pod is collected as soon as its outcome is settled — NOT kept for the
-// grace period — because reschedule redispatch reuses the same try_number, so a
+// reschedule pod is collected as soon as its outcome is settled: NOT kept for the
+// grace period, because reschedule redispatch reuses the same try_number, so a
 // lingering poke pod would re-park the re-dispatched live attempt and flap the
 // sensor. Here the pod is young (well within the grace period) yet must be gone.
 func TestReconcileCollectsReschedulePodImmediately(t *testing.T) {
@@ -319,7 +319,7 @@ func podTerminated(reason string, exitCode int32, podReason string) *corev1.Pod 
 
 // TestClassifyPodSurfacesAgentBootstrapReason is the heart of the
 // operator-blindness fix: when the agent died before registering but managed to
-// classify why, that classification — not a generic "pod failed" — is what the
+// classify why, that classification (not a generic "pod failed") is what the
 // task instance is failed with.
 func TestClassifyPodSurfacesAgentBootstrapReason(t *testing.T) {
 	const reason = "the control plane rejected this pod's projected ServiceAccount token; check RBAC."
@@ -432,7 +432,7 @@ func TestClassifyPodConfigErrorWithoutNonRoot(t *testing.T) {
 }
 
 // TestReconcileRecordsCompletedSweep: the reconciler stamps the time of its last
-// COMPLETED sweep — the task-pod set was listed and every pod visited — and only
+// COMPLETED sweep (the task-pod set was listed and every pod visited) and only
 // then. A sweep that could not list pods records nothing. The stamp is what the
 // reaper's leader-settling gate reads to know a post-leadership sweep has had
 // its chance to recover durable outcomes before anything is declared lost.
@@ -490,7 +490,7 @@ func TestReconcileStampsTheSweepWithItsStart(t *testing.T) {
 // execution_timeout whose report never landed is settled from the durable record
 // alone, and the operator sees the agent's diagnosis rather than the generic
 // "task failed (exit N)". This is the pod the kubelet leaves behind when it kills
-// the agent mid-report-retry — phase Failed, no report ever delivered.
+// the agent mid-report-retry: phase Failed, no report ever delivered.
 func TestReconcileSettlesTimeoutReasonFromRecord(t *testing.T) {
 	const reason = "execution_timeout: task exceeded 10s limit"
 	// 255, not 137: the agent's own cancel kills the child, a signal death reports
@@ -530,7 +530,7 @@ func TestRecordFailureReasonPrefersReasonOverExitCode(t *testing.T) {
 // TestRecordFailureReasonBoundsTheReason: recordFailureReason is the one reason
 // producer here that reads a value the reconciler did not build. Every sibling
 // (podFailureReason, waitingFailureReason) bounds its output because kubelet
-// fields are unbounded input for an end-user-visible value — and a record's
+// fields are unbounded input for an end-user-visible value, and a record's
 // reason is no different: the agent bounds what IT writes, but a task can write
 // its own termination message before being killed, and the kubelet's ceiling
 // there is ~4 KiB, seventeen times the record's own cap. Decode does not bound
@@ -588,7 +588,7 @@ func TestClassifyPodPrefersPodOOMOverABareExitCode(t *testing.T) {
 	// exit) while the RECORD carries 255 (the task's clamped signal death). The
 	// first version of this test set the container to 137, a shape that only
 	// occurs in the narrow group-kill-during-report case, and asserted only that
-	// the string contained "OOMKilled" — so it passed while the message said
+	// the string contained "OOMKilled", so it passed while the message said
 	// "exit 1", presenting the agent's status as the task's.
 	realistic := &corev1.Pod{Status: corev1.PodStatus{
 		Phase: corev1.PodFailed,

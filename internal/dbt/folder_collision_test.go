@@ -29,7 +29,7 @@ func manifestOf(nodes map[string][]string) []byte {
 // `granularity: folder` keys a group on the first folder segment (`fqn[1]`) and
 // falls back to the resource-type plural for a node with no folder at all. A
 // project with a folder literally named `models` AND a model at the root of
-// `models/` therefore produces the key `models` twice — and the two sets merge
+// `models/` therefore produces the key `models` twice, and the two sets merge
 // into ONE task with their dependencies combined.
 //
 // dbt still orders the models inside that task, so the data is not wrong. What
@@ -84,7 +84,7 @@ func TestFolderGroupCollisionIsAnnouncedLoudly(t *testing.T) {
 	})
 
 	t.Run("two models in the same real folder are not a collision", func(t *testing.T) {
-		// Same folder means the same group by design — that is what the
+		// Same folder means the same group by design: that is what the
 		// granularity is for, and calling it a collision would cry wolf on
 		// every project.
 		same := manifestOf(map[string][]string{

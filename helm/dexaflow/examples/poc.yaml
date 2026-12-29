@@ -11,7 +11,7 @@
 # Companion recipe: helm/dexaflow/examples/README.md walks through the
 # datastores + helm install + verification.
 
-# Datastore endpoints — must match the Service names declared in the
+# Datastore endpoints: must match the Service names declared in the
 # README's `kubectl apply` step (deliberately the same names the old
 # Bitnami recipe used so existing installs upgrade in place).
 #
@@ -29,10 +29,10 @@ redis:
 # secretKey: MUST be exactly 32 raw bytes (or 64-char hex / base64-encoded
 # 32 bytes). The string below is verified at exactly 32 bytes so the AES-
 # 256-GCM init in the server succeeds out-of-the-box; without that, the
-# server logs a warning and the Connections API returns 503 — the recipe's
+# server logs a warning and the Connections API returns 503: the recipe's
 # Connection-management evaluation fails silently. Generate a real key
 # with `openssl rand -hex 32` (64 hex chars = 32 bytes). NOT -hex 16: that
-# emits 32 chars, taken as 32 RAW bytes — 128 bits of entropy, silently.
+# emits 32 chars, taken as 32 RAW bytes: 128 bits of entropy, silently.
 auth:
   jwtSecret: dexaflow-poc-jwt-please-replace-32B
 secretKey: dexaflow-poc-replace-with-32Bkey
@@ -40,5 +40,5 @@ bootstrap:
   password: dexaflow-poc-admin
 
 # Single replica for evaluation. The scheduler leader-elects, so replicaCount
-# > 1 is HA-safe in production — but a single replica keeps the PoC light.
+# > 1 is HA-safe in production, but a single replica keeps the PoC light.
 replicaCount: 1

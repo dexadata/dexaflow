@@ -61,8 +61,8 @@ func TestRoleLadderSeedIntegration(t *testing.T) {
 		}
 	}
 
-	// The migration ships the roles unassigned — it only writes `roles` and
-	// `role_permissions`, never `user_roles` — so no pre-existing account gains
+	// The migration ships the roles unassigned: it only writes `roles` and
+	// `role_permissions`, never `user_roles`, so no pre-existing account gains
 	// access on upgrade. That is a property of the migration SQL (verified by
 	// inspection and the permission-count assertions above), not a global runtime
 	// invariant: application code (OIDC login reconciliation, admin role grants)

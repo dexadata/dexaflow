@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# lite-redeploy.sh — local Mac/Linux dev loop for `dexaflow lite`.
+# lite-redeploy.sh: local Mac/Linux dev loop for `dexaflow lite`.
 #
 # Rebuilds leoflow / leoflow-server / leoflow-agent from the current source,
 # stops the running lite (if any), swaps the binaries in BOTH places lite
-# resolves them from (./bin and ~/.dexaflow/bin — see resolveBinary in
+# resolves them from (./bin and ~/.dexaflow/bin: see resolveBinary in
 # internal/cli/dev_binaries.go), and restarts `dexaflow lite --postgres managed`. Polls
 # /readyz and prints the URL + a tail of the boot log.
 #
@@ -35,7 +35,7 @@ go build -trimpath -o "$BUILD_DIR/leoflow-agent" ./cmd/dexaflow-agent &
 wait
 
 # macOS Sequoia (14+) refuses to run a freshly-produced binary that lacks
-# a code signature OR carries com.apple.provenance — the process is killed
+# a code signature OR carries com.apple.provenance: the process is killed
 # at exec with SIGKILL (exit 137) and no output. Strip the attr and ad-hoc
 # sign so the binary runs locally. No-op on Linux (xattr/codesign absent).
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -91,7 +91,7 @@ for i in $(seq 1 60); do
   sleep 1
 done
 if [ "$ready" -ne 1 ]; then
-  echo "::error::/readyz never responded after 60s — boot log tail:"
+  echo "::error::/readyz never responded after 60s, boot log tail:"
   tail -50 "$LOG_FILE"
   exit 1
 fi

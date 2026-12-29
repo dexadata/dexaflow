@@ -31,7 +31,7 @@ tests:
           content:
             name: DEXAFLOW_SERVER_ROLE
             value: all
-      # The selector must NOT gain a component label — it is immutable, and adding
+      # The selector must NOT gain a component label: it is immutable, and adding
       # one would break `helm upgrade` from a pre-split install.
       - notExists:
           path: spec.selector.matchLabels["app.kubernetes.io/component"]
@@ -46,7 +46,7 @@ tests:
       - hasDocuments:
           count: 2
 
-  - it: the api Deployment serves the HTTP API — role=api, http+metrics ports, http probes, active-active
+  - it: the api Deployment serves the HTTP API, role=api, http+metrics ports, http probes, active-active
     template: deployment.yaml
     documentIndex: 0
     set:
@@ -76,7 +76,7 @@ tests:
           content:
             name: http
             containerPort: 8080
-      # The api serves no agent gRPC — that endpoint belongs to the scheduler.
+      # The api serves no agent gRPC: that endpoint belongs to the scheduler.
       - notContains:
           path: spec.template.spec.containers[0].ports
           content:
@@ -130,9 +130,9 @@ tests:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.port
           value: metrics
 
-  # Task pods must dial the scheduler Service for the agent gRPC — not the bare
+  # Task pods must dial the scheduler Service for the agent gRPC: not the bare
   # fullname (which is the api Service in split mode and serves no gRPC). The
-  # helper derives this from leoflow.roleName, the same source the scheduler
+  # helper derives this from dexaflow.roleName, the same source the scheduler
   # Service name uses, so the two always agree even under the 63-char truncation.
   - it: task pods are told to dial the scheduler Service for the agent gRPC
     template: deployment.yaml
@@ -152,7 +152,7 @@ tests:
   # agent gRPC server (scheduler). The api role never builds a gRPC server
   # (startAgentGRPC is reached only from the scheduler side), so handing its
   # internet-facing pod tls.key widens the blast radius ADR 0049 set out to
-  # shrink. The env vars must STAY on both roles though — the Pro boot guard
+  # shrink. The env vars must STAY on both roles though: the Pro boot guard
   # (guardTLSForEdition) only checks both strings are non-empty and never reads
   # the files, so scoping the env would CrashLoopBackOff the api pod. Scope only
   # the volume + volumeMount.
@@ -206,7 +206,7 @@ tests:
             name: grpc-tls
             mountPath: /etc/dexaflow/grpc-tls
             readOnly: true
-      # The scheduler mounts the whole cert Secret (tls.crt + tls.key) — it runs
+      # The scheduler mounts the whole cert Secret (tls.crt + tls.key): it runs
       # the agent gRPC server and needs the private key.
       - contains:
           path: spec.template.spec.volumes

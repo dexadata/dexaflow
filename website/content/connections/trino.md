@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/trino.html
 # --- end AUTO redirect aliases ---
@@ -89,7 +89,7 @@ connections:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestTrinoConnectionURIShapeIntegration` — chain-of-custody delivery test.
-- [Presto connection](/connections/presto/) — the sibling query engine.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestTrinoConnectionURIShapeIntegration`: chain-of-custody delivery test.
+- [Presto connection](/connections/presto/): the sibling query engine.

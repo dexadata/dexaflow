@@ -37,7 +37,7 @@ func TestValidateResilienceLadderDefaultsPass(t *testing.T) {
 
 // TestValidateResilienceLadderDisabledCredentialCeilingPasses: a non-positive
 // credential lifetime is the operator's documented "no ceiling" setting, under
-// which a token renews for as long as the attempt lives — so the TTL-below-
+// which a token renews for as long as the attempt lives, so the TTL-below-
 // ceiling rung is trivially satisfied and must not be reported as a violation.
 func TestValidateResilienceLadderDisabledCredentialCeilingPasses(t *testing.T) {
 	l := defaultLadder()
@@ -69,7 +69,7 @@ func TestValidateResilienceLadderRequiresTwoCycleStartsUnderGrace(t *testing.T) 
 }
 
 // TestValidateResilienceLadderRejectsEachViolation: each single inverted (or
-// equal — the relations are strict) rung fails, and the error names BOTH sides
+// equal: the relations are strict) rung fails, and the error names BOTH sides
 // of the violated relation so an operator can tell which knob moved. Rungs made
 // of build-time constants tell the operator to file a bug; the one operator-
 // tunable rung names its config key instead.
@@ -190,7 +190,7 @@ func TestValidateResilienceLadderRejectsEachViolation(t *testing.T) {
 
 // TestResilienceLadderWarningsDisabledCredentialCeiling: a non-positive
 // credential ceiling is a documented setting the validator tolerates, but it
-// silently removes TWO backstops at once — heartbeat renewal becomes unbounded
+// silently removes TWO backstops at once: heartbeat renewal becomes unbounded
 // and a task pod with no declared execution timeout gets no ActiveDeadlineSeconds
 // floor. The operator's only signal is the boot WARN, so the warnings must name
 // the key and both consequences for zero and for negative values, and must be
@@ -207,7 +207,7 @@ func TestResilienceLadderWarningsDisabledCredentialCeiling(t *testing.T) {
 		}
 		w := got[0]
 		if w.Key != maxAttemptCredentialLifetimeKey {
-			t.Errorf("ceiling %v: warning key = %q, want %q — an alert rule matches on the field, not the prose", d, w.Key, maxAttemptCredentialLifetimeKey)
+			t.Errorf("ceiling %v: warning key = %q, want %q, an alert rule matches on the field, not the prose", d, w.Key, maxAttemptCredentialLifetimeKey)
 		}
 		if w.Value != d {
 			t.Errorf("ceiling %v: warning value = %v, want the offending value", d, w.Value)

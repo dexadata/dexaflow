@@ -69,8 +69,10 @@ earlier and says so.
 The image is reused only when it holds every requested platform. It is never
 reused for an explicit `--dag-version`, for a tag from git
 (`tag_strategy: git_sha` or `git_tag`, unless it fell back to the version
-label outside git or with no tag on `HEAD`), or with `--rebuild` or
-`--force`.
+label outside git or with no tag on `HEAD`), or with `--rebuild`.
+`--force` keeps the reuse: it skips the "already deployed" check, and a
+rebuild under a label the server already registered would get a new digest
+that the register refuses with `409`. Add `--rebuild` to build anyway.
 The checks that run before a build still run: a `build.dockerfile` that
 resolves outside the project is refused, and secrets the image would carry
 are reported. Any registry error (a missing tag, `401`, a timeout) means a

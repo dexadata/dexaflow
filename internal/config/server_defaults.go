@@ -361,6 +361,7 @@ var serverDefaults = map[string]any{
 	"variable_encryption": VariableEncryptionOff,
 	// Airflow's default (#1705): new DAGs start paused.
 	"dags_are_paused_at_creation": true,
+	"dag_clear_keeps_schedule":    false,
 	"secrets.backend":             "",
 	"secrets.backend_kwargs":      "",
 	// Gate (ADR 0062): false sends every API body uncompressed, as before.
@@ -394,6 +395,7 @@ var serverDefaults = map[string]any{
 	"execution.source_mode.image":               "",
 	"execution.source_mode.previous_images":     []string{},
 	"execution.source_mode.warm_pools":          false,
+	"execution.source_mode.packages":            false,
 	// Dispatch admission hooks (ADR 0100). An empty webhook URL installs none.
 	"execution.admission.timeout":            "500ms",
 	"execution.admission.fail_open":          false,

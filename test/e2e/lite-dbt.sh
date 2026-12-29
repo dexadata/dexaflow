@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end gate for dbt on the LITE edition (subprocess executor) against duckdb
-# — the credential-free focus adapter that had no e2e (#573). Pro dbt is covered
+# the credential-free focus adapter that had no e2e (#573). Pro dbt is covered
 # by dbt-e2e.sh (k3d + Postgres); this is the Lite half: a duckdb dbt project must
 # compile with the zero-config duckdb profile step (#575), run through the
 # subprocess executor, and actually materialize its models in the duckdb file.
@@ -18,8 +18,11 @@
 # pre-parse. Run from the repo root:  bash test/e2e/lite-dbt.sh
 set -euo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
 PORT=18096
-DB_URL="${LEOFLOW_E2E_DB_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
+DB_URL="$(lite_db_url)"
 BASE="http://127.0.0.1:${PORT}"
 DAG_ID="shopdbt"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,8 +32,6 @@ TMP="$(mktemp -d)"
 WS="$TMP/ws"
 PROJ="$WS/$DAG_ID"
 LITE_PID=""
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; [ -n "${2:-}" ] && tail -60 "$2"; cleanup; exit 1; }
 cleanup() {
   [ -n "$LITE_PID" ] && kill "$LITE_PID" 2>/dev/null || true
   chmod -R u+w "$TMP" 2>/dev/null || true
@@ -40,15 +41,13 @@ trap cleanup EXIT
 
 # Isolate HOME so Lite runs no-auth loopback and owns a clean per-DAG venv root.
 export HOME="$TMP/home"; mkdir -p "$HOME"
-export LEOFLOW_DATABASE_URL="$DB_URL"
-export LEOFLOW_LOGS_DIR="$TMP/logs"
+export DEXAFLOW_DATABASE_URL="$DB_URL"
+export DEXAFLOW_LOGS_DIR="$TMP/logs"
 # leoflow lite spawns the parser via `python3 -m leoflow_parser`; put it on PYTHONPATH.
 export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
 
 echo "==> building binaries"
-go build -o "$TMP/leoflow" ./cmd/dexaflow
-go build -o "$TMP/leoflow-server" ./cmd/dexaflow-server
-go build -o "$TMP/leoflow-agent" ./cmd/dexaflow-agent
+lite_build "$TMP"
 export PATH="$TMP:$PATH"
 
 echo "==> a duckdb dbt project with NO profiles.yml (zero-config), plus dexaflow.yaml"
@@ -86,7 +85,7 @@ cat >"$TMP/parseprofiles/profiles.yml" <<YAML
 shop:
   target: dev
   outputs:
-    dev: { type: duckdb, path: "${PROJ}/leoflow_local.duckdb", threads: 4 }
+    dev: { type: duckdb, path: "${PROJ}/dexaflow_local.duckdb", threads: 4 }
 YAML
 ( cd "$PROJ" && DBT_PROFILES_DIR="$TMP/parseprofiles" "$PARSE_VENV/bin/dbt" parse >/dev/null 2>&1 ) \
   || fail "dbt parse failed"
@@ -95,10 +94,10 @@ YAML
 pass "manifest pre-parsed; project is profiles-less"
 
 echo "==> resetting the database"
-"$TMP/leoflow" db reset --yes >/dev/null
+"$TMP/dexaflow" db reset --yes >/dev/null
 
 start_lite() {
-  "$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
+  "$TMP/dexaflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
   LITE_PID=$!
   disown "$LITE_PID" 2>/dev/null || true
   for _ in $(seq 1 "${LITE_READY_TRIES:-600}"); do
@@ -109,7 +108,7 @@ start_lite() {
   return 1
 }
 
-echo "==> booting Lite (subprocess executor) — provisions the per-DAG venv from dependencies"
+echo "==> booting Lite (subprocess executor): provisions the per-DAG venv from dependencies"
 start_lite "$TMP/lite.log" || fail "Lite did not become ready" "$TMP/lite.log"
 for _ in $(seq 1 300); do grep -q "registered \"${DAG_ID}\"" "$TMP/lite.log" && break; sleep 1; done
 grep -q "registered \"${DAG_ID}\"" "$TMP/lite.log" || fail "${DAG_ID} was not registered" "$TMP/lite.log"
@@ -136,8 +135,8 @@ done
 pass "all three dbt tasks succeeded (raw, stg, mart)"
 
 echo "==> models actually materialized in the duckdb file"
-DB="$PROJ/leoflow_local.duckdb"
-[ -f "$DB" ] || fail "duckdb file not created at $DB — the zero-config profile step did not run" "$TMP/lite.log"
+DB="$PROJ/dexaflow_local.duckdb"
+[ -f "$DB" ] || fail "duckdb file not created at $DB: the zero-config profile step did not run" "$TMP/lite.log"
 ROWS="$("$PARSE_VENV/bin/python" - "$DB" <<'PY'
 import sys, duckdb
 con = duckdb.connect(sys.argv[1])
@@ -150,15 +149,15 @@ pass "mart materialized with 3 rows in duckdb"
 echo "==> #882: the generated profiles.yml must land in the private scratch, NOT anywhere in the workspace"
 # The task's CWD is the workspace ($WS); pre-fix the profile step wrote profiles.yml
 # to os.getcwd() = $WS (not the nested $PROJ). Assert it appears NOWHERE under the
-# whole workspace tree — this is the assertion that goes RED on pre-fix code.
+# whole workspace tree: this is the assertion that goes RED on pre-fix code.
 LEAKED="$(find "$WS" -name profiles.yml 2>/dev/null || true)"
-[ -n "$LEAKED" ] && fail "profiles.yml leaked into the workspace at: $LEAKED — #882: the dbt profile step must write to the private scratch (DBT_PROFILES_DIR the Lite executor injects), never the task CWD, or a managed connection's secret would clobber a versioned profiles.yml" "$TMP/lite.log"
+[ -n "$LEAKED" ] && fail "profiles.yml leaked into the workspace at: $LEAKED, #882: the dbt profile step must write to the private scratch (DBT_PROFILES_DIR the Lite executor injects), never the task CWD, or a managed connection's secret would clobber a versioned profiles.yml" "$TMP/lite.log"
 pass "workspace stayed profiles-less after the run (generated profile went to the private scratch, #882)"
 
 echo "==> Slim CI (#570): a compile against the deployed state renders only what changed"
 SLIM="$TMP/slim"
 cp -R "$PROJ" "$SLIM"
-rm -rf "$SLIM/target" "$SLIM/leoflow_local.duckdb"
+rm -rf "$SLIM/target" "$SLIM/dexaflow_local.duckdb"
 mkdir -p "$SLIM/prod-state"
 cp "$PROJ/target/manifest.json" "$SLIM/prod-state/manifest.json"
 echo "select id, sum(v) as total, count(*) as n from {{ ref('stg') }} group by id" >"$SLIM/models/mart.sql"
@@ -171,7 +170,7 @@ dbt:
   state: prod-state
 YAML
 ( export PATH="$PARSE_VENV/bin:$PATH" DBT_PROFILES_DIR="$TMP/parseprofiles"
-  "$TMP/leoflow" compile "$SLIM" --image registry.local/shop:ci -o "$SLIM/dag.json" >"$TMP/slim.log" 2>&1 ) \
+  "$TMP/dexaflow" compile "$SLIM" --image registry.local/shop:ci -o "$SLIM/dag.json" >"$TMP/slim.log" 2>&1 ) \
   || fail "the Slim CI compile failed" "$TMP/slim.log"
 TASKS="$(jq -r '[.tasks[].task_id] | sort | join(",")' "$SLIM/dag.json")"
 [ "$TASKS" = "mart" ] || fail "the Slim CI compile rendered [$TASKS], want only the changed model [mart]" "$TMP/slim.log"

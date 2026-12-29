@@ -101,7 +101,7 @@ func (tlsNoXCom) Fetch(context.Context, xcom.Key) (xcom.Entry, error) {
 }
 
 // TestSecretsOverTLSWithoutInsecureFlag proves that with a real TLS channel the
-// secrets gate passes even though allowInsecure=false — i.e. enabling gRPC TLS
+// secrets gate passes even though allowInsecure=false: i.e. enabling gRPC TLS
 // (#58) removes the need for the dev insecure flag.
 func TestSecretsOverTLSWithoutInsecureFlag(t *testing.T) {
 	dir := t.TempDir()

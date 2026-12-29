@@ -871,6 +871,12 @@ type VersionRegistration struct {
 	// Created False when the content was already registered.
 	Created *bool `json:"created,omitempty"`
 
+	// Current True when this content is the DAG's current version after the register. False when created is false and the content is an older version's: nothing was registered and nothing that runs changed.
+	Current *bool `json:"current,omitempty"`
+
+	// CurrentVersion The label of the DAG's current version after the register.
+	CurrentVersion *string `json:"current_version,omitempty"`
+
 	// DagCreated True when this register created the DAG (its first version); false for a new version of an existing DAG.
 	DagCreated *bool   `json:"dag_created,omitempty"`
 	DagId      *string `json:"dag_id,omitempty"`
@@ -1034,6 +1040,9 @@ type RegisterDagVersionParams struct {
 
 	// BuildDirty Whether the sources had uncommitted changes when the version was built, so the commit alone does not say what it holds: true or false (400 otherwise). A deploy does not revert past a version built dirty (ADR 0122).
 	BuildDirty *bool `form:"build_dirty,omitempty" json:"build_dirty,omitempty"`
+
+	// ExpectedCurrentVersion The label of the version the caller read as current before it built this one, empty for a DAG with no current version (#2816). Under the DAG's row lock the register is refused with 409, with the label current now in the Dexaflow-Current-Version header and the detail, when another version became current since; the register's own version being current (a retry after its answer was lost) is not refused. `dexaflow deploy` sends the version its check read, so of two deploys of one DAG the one that registers second after both read the same version is refused instead of replacing the first. Absent, nothing is checked.
+	ExpectedCurrentVersion *string `form:"expected_current_version,omitempty" json:"expected_current_version,omitempty"`
 }
 
 // ListUsersParams defines parameters for ListUsers.
@@ -1636,9 +1645,10 @@ type ClientInterface interface {
 
 	// RegisterDagVersionWithBody Register a compiled DAG version (Dexaflow)
 	//
-	// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
+	// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is; current says whether that content is the current version, and current_version names the one that is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
 	// Without is_paused, a DAG the register creates starts paused per its is_paused_upon_creation, else the server's dags_are_paused_at_creation, and an existing DAG keeps its state. With is_paused, the DAG ends the register in that state whether it is created, gets a new version or already had this content; a change to an existing DAG is audited as dag.pause or dag.unpause in the same transaction. Pausing is a run-state write: sending is_paused also needs write on dags, and a scoped token needs dexaflow:run as well as dexaflow:deploy, else the register is refused with 403.
 	// Under the server setting deploy.require_digest, an image that is not pinned by a full digest (repository@sha256: and 64 hex characters) is registered with a warning in warnings (warn), or refused with 400 (enforce). Off, the default, accepts any image.
+	// A spec field the server does not know (from a CLI newer than the server) is dropped, and the answer says so in warnings, naming the field. The body is capped at server.max_upload_body_bytes, or 32 MiB when that is 0; a larger one is refused with 413.
 	// POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and writes nothing.
 	//
 	// Takes any type of body and a specified content type.
@@ -1648,9 +1658,10 @@ type ClientInterface interface {
 
 	// RegisterDagVersion Register a compiled DAG version (Dexaflow)
 	//
-	// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
+	// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is; current says whether that content is the current version, and current_version names the one that is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
 	// Without is_paused, a DAG the register creates starts paused per its is_paused_upon_creation, else the server's dags_are_paused_at_creation, and an existing DAG keeps its state. With is_paused, the DAG ends the register in that state whether it is created, gets a new version or already had this content; a change to an existing DAG is audited as dag.pause or dag.unpause in the same transaction. Pausing is a run-state write: sending is_paused also needs write on dags, and a scoped token needs dexaflow:run as well as dexaflow:deploy, else the register is refused with 403.
 	// Under the server setting deploy.require_digest, an image that is not pinned by a full digest (repository@sha256: and 64 hex characters) is registered with a warning in warnings (warn), or refused with 400 (enforce). Off, the default, accepts any image.
+	// A spec field the server does not know (from a CLI newer than the server) is dropped, and the answer says so in warnings, naming the field. The body is capped at server.max_upload_body_bytes, or 32 MiB when that is 0; a larger one is refused with 413.
 	// POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and writes nothing.
 	//
 	// Takes a body of the `application/json` content type.
@@ -2493,9 +2504,10 @@ func (c *Client) GetDagSpec(ctx context.Context, dagId DagID, reqEditors ...Requ
 
 // RegisterDagVersionWithBody Register a compiled DAG version (Dexaflow)
 //
-// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
+// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is; current says whether that content is the current version, and current_version names the one that is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
 // Without is_paused, a DAG the register creates starts paused per its is_paused_upon_creation, else the server's dags_are_paused_at_creation, and an existing DAG keeps its state. With is_paused, the DAG ends the register in that state whether it is created, gets a new version or already had this content; a change to an existing DAG is audited as dag.pause or dag.unpause in the same transaction. Pausing is a run-state write: sending is_paused also needs write on dags, and a scoped token needs dexaflow:run as well as dexaflow:deploy, else the register is refused with 403.
 // Under the server setting deploy.require_digest, an image that is not pinned by a full digest (repository@sha256: and 64 hex characters) is registered with a warning in warnings (warn), or refused with 400 (enforce). Off, the default, accepts any image.
+// A spec field the server does not know (from a CLI newer than the server) is dropped, and the answer says so in warnings, naming the field. The body is capped at server.max_upload_body_bytes, or 32 MiB when that is 0; a larger one is refused with 413.
 // POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and writes nothing.
 //
 // Takes any type of body and a specified content type.
@@ -2515,9 +2527,10 @@ func (c *Client) RegisterDagVersionWithBody(ctx context.Context, dagId DagID, pa
 
 // RegisterDagVersion Register a compiled DAG version (Dexaflow)
 //
-// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
+// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is; current says whether that content is the current version, and current_version names the one that is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
 // Without is_paused, a DAG the register creates starts paused per its is_paused_upon_creation, else the server's dags_are_paused_at_creation, and an existing DAG keeps its state. With is_paused, the DAG ends the register in that state whether it is created, gets a new version or already had this content; a change to an existing DAG is audited as dag.pause or dag.unpause in the same transaction. Pausing is a run-state write: sending is_paused also needs write on dags, and a scoped token needs dexaflow:run as well as dexaflow:deploy, else the register is refused with 403.
 // Under the server setting deploy.require_digest, an image that is not pinned by a full digest (repository@sha256: and 64 hex characters) is registered with a warning in warnings (warn), or refused with 400 (enforce). Off, the default, accepts any image.
+// A spec field the server does not know (from a CLI newer than the server) is dropped, and the answer says so in warnings, naming the field. The body is capped at server.max_upload_body_bytes, or 32 MiB when that is 0; a larger one is refused with 413.
 // POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and writes nothing.
 //
 // Takes a body of the `application/json` content type.
@@ -4474,6 +4487,18 @@ func NewRegisterDagVersionRequestWithBody(server string, dagId DagID, params *Re
 
 		}
 
+		if params.ExpectedCurrentVersion != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "expected_current_version", *params.ExpectedCurrentVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -5416,9 +5441,10 @@ type ClientWithResponsesInterface interface {
 
 	// RegisterDagVersionWithBodyWithResponse Register a compiled DAG version (Dexaflow)
 	//
-	// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
+	// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is; current says whether that content is the current version, and current_version names the one that is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
 	// Without is_paused, a DAG the register creates starts paused per its is_paused_upon_creation, else the server's dags_are_paused_at_creation, and an existing DAG keeps its state. With is_paused, the DAG ends the register in that state whether it is created, gets a new version or already had this content; a change to an existing DAG is audited as dag.pause or dag.unpause in the same transaction. Pausing is a run-state write: sending is_paused also needs write on dags, and a scoped token needs dexaflow:run as well as dexaflow:deploy, else the register is refused with 403.
 	// Under the server setting deploy.require_digest, an image that is not pinned by a full digest (repository@sha256: and 64 hex characters) is registered with a warning in warnings (warn), or refused with 400 (enforce). Off, the default, accepts any image.
+	// A spec field the server does not know (from a CLI newer than the server) is dropped, and the answer says so in warnings, naming the field. The body is capped at server.max_upload_body_bytes, or 32 MiB when that is 0; a larger one is refused with 413.
 	// POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and writes nothing.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -5428,9 +5454,10 @@ type ClientWithResponsesInterface interface {
 
 	// RegisterDagVersionWithResponse Register a compiled DAG version (Dexaflow)
 	//
-	// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
+	// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is; current says whether that content is the current version, and current_version names the one that is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
 	// Without is_paused, a DAG the register creates starts paused per its is_paused_upon_creation, else the server's dags_are_paused_at_creation, and an existing DAG keeps its state. With is_paused, the DAG ends the register in that state whether it is created, gets a new version or already had this content; a change to an existing DAG is audited as dag.pause or dag.unpause in the same transaction. Pausing is a run-state write: sending is_paused also needs write on dags, and a scoped token needs dexaflow:run as well as dexaflow:deploy, else the register is refused with 403.
 	// Under the server setting deploy.require_digest, an image that is not pinned by a full digest (repository@sha256: and 64 hex characters) is registered with a warning in warnings (warn), or refused with 400 (enforce). Off, the default, accepts any image.
+	// A spec field the server does not know (from a CLI newer than the server) is dropped, and the answer says so in warnings, naming the field. The body is capped at server.max_upload_body_bytes, or 32 MiB when that is 0; a larger one is refused with 413.
 	// POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and writes nothing.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -8983,9 +9010,10 @@ func (c *ClientWithResponses) GetDagSpecWithResponse(ctx context.Context, dagId 
 
 // RegisterDagVersionWithBodyWithResponse Register a compiled DAG version (Dexaflow)
 //
-// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
+// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is; current says whether that content is the current version, and current_version names the one that is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
 // Without is_paused, a DAG the register creates starts paused per its is_paused_upon_creation, else the server's dags_are_paused_at_creation, and an existing DAG keeps its state. With is_paused, the DAG ends the register in that state whether it is created, gets a new version or already had this content; a change to an existing DAG is audited as dag.pause or dag.unpause in the same transaction. Pausing is a run-state write: sending is_paused also needs write on dags, and a scoped token needs dexaflow:run as well as dexaflow:deploy, else the register is refused with 403.
 // Under the server setting deploy.require_digest, an image that is not pinned by a full digest (repository@sha256: and 64 hex characters) is registered with a warning in warnings (warn), or refused with 400 (enforce). Off, the default, accepts any image.
+// A spec field the server does not know (from a CLI newer than the server) is dropped, and the answer says so in warnings, naming the field. The body is capped at server.max_upload_body_bytes, or 32 MiB when that is 0; a larger one is refused with 413.
 // POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and writes nothing.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -9001,9 +9029,10 @@ func (c *ClientWithResponses) RegisterDagVersionWithBodyWithResponse(ctx context
 
 // RegisterDagVersionWithResponse Register a compiled DAG version (Dexaflow)
 //
-// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
+// Registers a compiled dag.json as a new version of the DAG and makes it current. Re-registering content that is already registered (same spec hash) is a no-op answered with 200 and created false, and leaves the current version as it is; current says whether that content is the current version, and current_version names the one that is. The same label with other content is refused with 409. Needs deploy or write on dags (scope dexaflow:deploy).
 // Without is_paused, a DAG the register creates starts paused per its is_paused_upon_creation, else the server's dags_are_paused_at_creation, and an existing DAG keeps its state. With is_paused, the DAG ends the register in that state whether it is created, gets a new version or already had this content; a change to an existing DAG is audited as dag.pause or dag.unpause in the same transaction. Pausing is a run-state write: sending is_paused also needs write on dags, and a scoped token needs dexaflow:run as well as dexaflow:deploy, else the register is refused with 403.
 // Under the server setting deploy.require_digest, an image that is not pinned by a full digest (repository@sha256: and 64 hex characters) is registered with a warning in warnings (warn), or refused with 400 (enforce). Off, the default, accepts any image.
+// A spec field the server does not know (from a CLI newer than the server) is dropped, and the answer says so in warnings, naming the field. The body is capped at server.max_upload_body_bytes, or 32 MiB when that is 0; a larger one is refused with 413.
 // POST /api/v2/dags/{dag_id}/versions/dry_run runs the same checks and writes nothing.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/livy.html
 # --- end AUTO redirect aliases ---
@@ -26,7 +26,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `livy_default`. |
+| Conn Id | - | e.g. `livy_default`. |
 | Host | host | The Livy server host, e.g. `livy.example.com`. |
 | Port | port | Default `8998`. |
 | Login | login | The Livy user (when auth is enabled). |
@@ -38,7 +38,7 @@ The host:port + user + password round-trip (reserved characters) is pinned by
 ## Example DAG (copy-paste)
 
 Docs-only recipe (needs a real Livy server). The hook is imported **inside** the
-task — a top-level provider import fails the compile (see
+task: a top-level provider import fails the compile (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)).
 
 ```python
@@ -79,15 +79,15 @@ connectors:
 
 1. **Admin → Connections → +**, type `livy`. Set Host, Port, and (if auth is enabled)
    Login and Password.
-2. `dexaflow lite path/to/this/dag` → trigger `livy_batch`.
+2. `dexaflow local path/to/this/dag` → trigger `livy_batch`.
 
 ## Security notes
 
 - **Front Livy with auth** (Kerberos / a gateway) in production; the credentials are
   encrypted at rest.
-- **Never `print()` the URI** — it carries the password.
+- **Never `print()` the URI**: it carries the password.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

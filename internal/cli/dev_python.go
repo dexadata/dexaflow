@@ -50,7 +50,7 @@ func ensureWorkspaceDagVenvs(ctx context.Context, cmd *cobra.Command, ws *Worksp
 		// brings the rest of the project along (modules, SQL, templates).
 		// Without it a task still runs, with dag.py alone, so a failure warns.
 		if lerr := linkDagProject(home, dagID, p.Path, p.Config); lerr != nil {
-			devPrintf(cmd.ErrOrStderr(), "warning: %v; tasks of %q see dag.py alone, not the other files of %s\n", lerr, dagID, p.Path)
+			termf(cmd.ErrOrStderr(), "warning: %v; tasks of %q see dag.py alone, not the other files of %s\n", lerr, dagID, p.Path)
 		}
 		if bootPy == "" {
 			bootPy = py
@@ -116,7 +116,7 @@ func devBasePythonDeps(out io.Writer, stateDir string) basePythonDeps {
 		},
 		canVenv: pythonCanVenv,
 		logf: func(format string, a ...any) {
-			devPrintf(out, "▸ "+format+"\n", a...)
+			termf(out, "▸ "+format+"\n", a...)
 		},
 	}
 }
@@ -204,7 +204,7 @@ func provisionManagedPython(ctx context.Context, out io.Writer, stateDir string,
 		Home: stateDir, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Libc: detectLibc(),
 		Stat: os.Stat, Client: client,
 		Logf: func(format string, a ...any) {
-			devPrintf(out, "▸ "+format+"\n", a...)
+			termf(out, "▸ "+format+"\n", a...)
 		},
 	})
 	if err != nil {
@@ -215,10 +215,10 @@ func provisionManagedPython(ctx context.Context, out io.Writer, stateDir string,
 	return p, nil
 }
 
-// leoflowManagedPython returns the path to the managed relocatable CPython that
+// dexaflowManagedPython returns the path to the managed relocatable CPython that
 // `dexaflow setup` installs under ~/.dexaflow/python, or "" if the home directory
 // cannot be resolved.
-func leoflowManagedPython() string {
+func dexaflowManagedPython() string {
 	h, err := os.UserHomeDir()
 	if err != nil {
 		return ""
@@ -432,7 +432,7 @@ func resolvePythonFor(ctx context.Context, want int, managed string,
 // same error comes back. The pinned minor is the one Dexaflow can fetch itself.
 func installHint(want int) string {
 	if want == minPythonMinor {
-		return fmt.Sprintf("install Python 3.%d (with network access, `dexaflow lite` fetches a managed CPython 3.%d itself)", want, want)
+		return fmt.Sprintf("install Python 3.%d (with network access, `dexaflow local` fetches a managed CPython 3.%d itself)", want, want)
 	}
 	return fmt.Sprintf("install Python 3.%d", want)
 }
@@ -519,12 +519,12 @@ func pyvenvMinor(dir string) (int, bool) {
 //     to install an interpreter that is on its way out, to keep using a version
 //     that is on its way out. Warn and fall back, which is the nudge that
 //     matches the direction of travel.
-func devEnforcedPythonVersion(cmd *cobra.Command, cfg *domain.LeoflowConfig) string {
+func devEnforcedPythonVersion(cmd *cobra.Command, cfg *domain.DexaflowConfig) string {
 	if cfg == nil || cfg.PythonVersionDefaulted || cfg.BaseImage != "" {
 		return ""
 	}
 	if _, deprecated := domain.DeprecatedPythonVersion(cfg.PythonVersion); deprecated {
-		devPrintf(cmd.OutOrStdout(), "▸ python_version %s is deprecated; building this venv on the default interpreter instead; migrate to a supported version\n", cfg.PythonVersion)
+		termf(cmd.OutOrStdout(), "▸ python_version %s is deprecated; building this venv on the default interpreter instead; migrate to a supported version\n", cfg.PythonVersion)
 		return ""
 	}
 	return cfg.PythonVersion

@@ -7,7 +7,7 @@ import (
 
 // TestCompileCarriesDeclaredSecrets is the regression for #997. Compile builds
 // its DAGSpec from an explicit field list, and that list had no Connections or
-// Variables — so a dexaflow.yaml declaring them produced a dag.json without them
+// Variables, so a dexaflow.yaml declaring them produced a dag.json without them
 // on the dbt-only path, while the dag.py path emitted both.
 //
 // Under ADR 0055 secret scoping the consequence is not cosmetic: the task pod
@@ -36,7 +36,7 @@ func TestCompileCarriesDeclaredSecrets(t *testing.T) {
 
 	t.Run("nothing declared leaves both absent", func(t *testing.T) {
 		// The fields are omitempty, and an empty slice would serialize
-		// differently from an absent one — a needless diff in every dag.json.
+		// differently from an absent one: a needless diff in every dag.json.
 		spec, err := Compile(manifest, Meta{DagID: "shop"})
 		if err != nil {
 			t.Fatalf("Compile: %v", err)
@@ -52,7 +52,7 @@ func TestCompileCarriesDeclaredSecrets(t *testing.T) {
 		//
 		// The mutation has to land IN RANGE. Appending past the length writes a
 		// slot the spec's own header does not cover, so the assertion holds
-		// whether Compile copies or aliases — the first version of this test
+		// whether Compile copies or aliases: the first version of this test
 		// did exactly that and stayed green with the copy reverted.
 		conns := []string{"warehouse"}
 		vars := []string{"env"}
@@ -72,7 +72,7 @@ func TestCompileCarriesDeclaredSecrets(t *testing.T) {
 }
 
 // TestManagedConnectionDoesNotShadowTheDagsOwn: with dbt.connection set, every
-// task gets a task-level connection list — and downstream (declaredConnections,
+// task gets a task-level connection list, and downstream (declaredConnections,
 // internal/storage) a non-empty task list is what reaches the pod, the DAG-level
 // list never consulted. So stamping the managed connection alone silently drops
 // every connection the DAG declared: a pre-hook's warehouse missing under

@@ -406,7 +406,7 @@ func awaitShutdown(ctx context.Context, errCh <-chan error, logger *slog.Logger,
 // showLiteBadge reports whether the served UI shows the silver LITE badge: the
 // Lite edition, or the legacy dev auth bypass.
 func showLiteBadge(cfg *config.ServerConfig) bool {
-	return cfg.UI.Edition == "lite" || cfg.Auth.DevNoAuth
+	return cfg.LocalEdition() || cfg.Auth.DevNoAuth
 }
 
 // showProBadge reports whether the served UI shows the gold edition badge: the
@@ -425,7 +425,7 @@ func liteEditorFS(cfg *config.ServerConfig, logger *slog.Logger) api.WorkspaceFS
 	}
 	fs, err := workspace.New(cfg.UI.Workspace)
 	if err != nil {
-		logger.Warn("Lite editor disabled: invalid workspace", "workspace", cfg.UI.Workspace, "error", err)
+		logger.Warn("Local editor disabled: invalid workspace", "workspace", cfg.UI.Workspace, "error", err)
 		return nil
 	}
 	return fs
@@ -607,7 +607,7 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 		logger.Info("xcom: backend from options", "type", fmt.Sprintf("%T", fromOptions))
 	}
 	if cfg.PostgresDatastore() {
-		return postgresDatastore(ctx, cfg, pg, fromOptions, logger)
+		return postgresDatastore(ctx, cfg, pg, fromOptions, logger, metrics)
 	}
 	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
 	if err != nil {
@@ -658,8 +658,8 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 // postgresDatastore is selectDatastore on the Postgres datastore (ADR 0117):
 // XCom on Postgres, read through to Redis while an install moves off it, and
 // the live tail of postgresDatastoreTailer.
-func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, fromOptions xcom.Backend, logger *slog.Logger) (backend xcom.Backend, tailer logs.Tailer, redisHealth api.HealthChecker, cleanup func(), err error) {
-	tailer, stopTail, err := postgresDatastoreTailer(ctx, cfg, pg, logger)
+func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, fromOptions xcom.Backend, logger *slog.Logger, metrics *observability.Metrics) (backend xcom.Backend, tailer logs.Tailer, redisHealth api.HealthChecker, cleanup func(), err error) {
+	tailer, stopTail, err := postgresDatastoreTailer(ctx, cfg, pg, logger, metrics)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -667,7 +667,7 @@ func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storag
 		return fromOptions, tailer, nil, stopTail, nil
 	}
 	pgBackend := xcom.NewPostgresBackend(pg.Pool)
-	startXComSweep(ctx, pgBackend, logger)
+	startXComSweep(ctx, pgBackend, logger, sweepRecorder(metrics))
 	if !cfg.RedisXComFallback() {
 		logger.Info("postgres datastore: XCom on Postgres")
 		return pgBackend, tailer, nil, stopTail, nil
@@ -693,7 +693,7 @@ func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storag
 // listening connection of its own, so a follower on any replica hears the
 // lines received on any other (ADR 0117, #2733); in a single process such as
 // Lite, the in-process tailer.
-func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, logger *slog.Logger) (logs.Tailer, func(), error) {
+func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, logger *slog.Logger, metrics *observability.Metrics) (logs.Tailer, func(), error) {
 	if !cfg.PostgresTail() {
 		logger.Info("live log tail: in process (Postgres datastore)")
 		return logs.NewMemoryTailer(), func() {}, nil
@@ -704,6 +704,9 @@ func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *
 	}
 	tctx, stop := context.WithCancel(ctx)
 	tailer := logs.NewPostgresTailer(pg.Pool, listen)
+	if metrics != nil {
+		tailer.SetObserver(metrics)
+	}
 	tailer.Start(tctx)
 	logger.Info("live log tail: Postgres LISTEN/NOTIFY (Postgres datastore)")
 	return tailer, func() {
@@ -772,7 +775,7 @@ func newServerRepository(ctx context.Context, cfg *config.ServerConfig, pg *stor
 	// A clear deletes the stored XCom of the attempts it clears, not just their
 	// index rows, since agents fetch values by key (#1131).
 	repo, err := storage.NewServerRepository(pg, append(secretOpts,
-		storage.WithXComBackend(xcomBackend), registrationOption(cfg), tenancyOption(cfg))...)
+		storage.WithXComBackend(xcomBackend), registrationOption(cfg), clearOption(cfg), tenancyOption(cfg))...)
 	if err != nil {
 		return nil, err
 	}
@@ -854,6 +857,13 @@ func replicaFallbackObserver(tel *observability.Telemetry) func(reason string, e
 // #1705). A DAG's own is_paused_upon_creation still wins over it.
 func registrationOption(cfg *config.ServerConfig) storage.Option {
 	return storage.WithDagsArePausedAtCreation(cfg.DagsArePausedAtCreation)
+}
+
+// clearOption is the setting a DAG history clear reads: whether it keeps the
+// schedule's place when the request does not say (dag_clear_keeps_schedule,
+// #2872).
+func clearOption(cfg *config.ServerConfig) storage.Option {
+	return storage.WithClearKeepsSchedule(cfg.DagClearKeepsSchedule)
 }
 
 // agentControlPlaneAddr is the address task agents dial: the configured

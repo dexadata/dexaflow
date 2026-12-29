@@ -10,7 +10,7 @@ import (
 )
 
 // TestDagSpecHandler: GET /api/v2/dags/{dag_id}/spec returns the compiled
-// dag.json (the structured graph), including the task list — distinct from
+// dag.json (the structured graph), including the task list: distinct from
 // dagSources, which returns the dag.py text.
 func TestDagSpecHandler(t *testing.T) {
 	srv := structureServer(&fakeSpecReader{spec: diamondSpec()})

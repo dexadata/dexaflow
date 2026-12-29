@@ -25,7 +25,7 @@ func (s *linesSink) Send(l *agentv1.LogLine) error {
 func (s *linesSink) Close() error { return nil }
 
 // TestFramingSurvivesSinkErrors exercises the log-and-continue branch on the
-// three framing helpers. A sink returning an error must NOT propagate — the
+// three framing helpers. A sink returning an error must NOT propagate: the
 // framing is purely cosmetic, and propagating would mean a flaky log shipper
 // could make a task that succeeded look as if it failed. This locks that
 // behavior; the runtime can keep going on a degraded sink (the comment on
@@ -45,7 +45,7 @@ func TestFramingSurvivesSinkErrors(t *testing.T) {
 }
 
 // TestEmitTaskStarted writes a synthetic "▸ task started" line at INFO with
-// stream "agent" — so the UI's Logs panel is never empty even for a task that
+// stream "agent", so the UI's Logs panel is never empty even for a task that
 // calls no print() (#119).
 func TestEmitTaskStarted(t *testing.T) {
 	s := &linesSink{}
@@ -83,7 +83,7 @@ func TestEmitTaskEndedSuccess(t *testing.T) {
 }
 
 // TestEmitTaskEndedFailureWithCause writes an ERROR line with the exit code and
-// the wrapping cause, so a failing task always shows the reason — even when the
+// the wrapping cause, so a failing task always shows the reason: even when the
 // user task printed nothing before the failure.
 func TestEmitTaskEndedFailureWithCause(t *testing.T) {
 	s := &linesSink{}

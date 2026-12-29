@@ -28,7 +28,8 @@
     "validation": {
       "datesRequired": "Ambas as datas de início e fim do intervalo devem ser fornecidas.",
       "startBeforeEnd": "A Data Inicial do Intervalo deve ser menor ou igual à Data Final do Intervalo."
-    }
+    },
+    "scheduleNotBackfillable": "O Dexaflow ainda não executa backfills: dispare uma execução para cada data passada ou defina catchup=True no Dag"
   },
   "banner": {
     "backfillInProgress": "Backfill em progresso",

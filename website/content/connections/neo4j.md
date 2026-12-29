@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/neo4j.html
 # --- end AUTO redirect aliases ---
@@ -44,11 +44,11 @@ round-trip is pinned by `TestNeo4jConnectionURIShapeIntegration` (in
 | Login | yes | The Neo4j user. |
 | Password | yes | Stored encrypted at rest (ADR 0019). |
 | Port | optional | Defaults to `7687` (Bolt). |
-| Extra | optional | JSON — e.g. `{"encrypted":true}` to force TLS. Encrypted at rest. |
+| Extra | optional | JSON: e.g. `{"encrypted":true}` to force TLS. Encrypted at rest. |
 
 ## Example DAG
 
-The provider import must live **inside** the task body — a top-level
+The provider import must live **inside** the task body: a top-level
 provider import fails compilation in the parser sidecar.
 
 ```python
@@ -80,7 +80,7 @@ connectors:
 
 ## Security notes
 
-- **Secrets in logs**: never `print()` the URI itself — it carries the
+- **Secrets in logs**: never `print()` the URI itself, it carries the
   password. Log host + port + database only.
 - **TLS in transit**: set `{"encrypted":true}` in **Extra** to force a
   TLS Bolt connection.
@@ -89,6 +89,6 @@ connectors:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- #142 — connector cookbook umbrella.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- #142: connector cookbook umbrella.

@@ -36,7 +36,7 @@ type projectLabel struct {
 //
 // A project with no registry is REPORTED rather than skipped quietly. A command
 // called "build everything" that builds less than everything, and says nothing,
-// is worse than one that refuses — the operator walks away believing images
+// is worse than one that refuses: the operator walks away believing images
 // exist.
 func buildTargets(projects []Project, label func(Project) projectLabel) (targets []buildTarget, skipped []string) {
 	for _, p := range projects {
@@ -102,8 +102,7 @@ func resolveProjectLabels(cmd *cobra.Command, projects []Project, dagVersion, sh
 			}
 		}
 		if msg := tagStrategyFallback(p.Config.Registry.TagStrategy, rev); msg != "" {
-			//nolint:errcheck // a warning that cannot be delivered must not fail the build
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s: %s\n", p.DagID, msg)
+			termf(cmd.ErrOrStderr(), "warning: %s: %s\n", p.DagID, msg)
 		}
 		labels[p.Path] = projectLabel{version: version, rev: rev}
 	}
@@ -115,7 +114,7 @@ func resolveProjectLabels(cmd *cobra.Command, projects []Project, dagVersion, sh
 //
 // `dexaflow compile <dir> --image <ref> --build` has always built ONE project.
 // With several DAGs in a workspace that meant running it once per directory with
-// the right reference each time, by hand — which is where the reference gets
+// the right reference each time, by hand, which is where the reference gets
 // wrong. This is the loop, and nothing more: it reuses the same compile path
 // rather than a second build implementation, so there is one place where an
 // image is produced.
@@ -134,7 +133,7 @@ func newBuildCommand() *cobra.Command {
 		Long: "Compiles and builds each project found under the workspace, using the image " +
 			"reference that project's own `registry:` block derives.\n\n" +
 			"A project that declares no registry cannot be built and is reported by name " +
-			"rather than skipped quietly — a build that covers less than the workspace, " +
+			"rather than skipped quietly: a build that covers less than the workspace, " +
 			"silently, leaves you believing images exist.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -166,7 +165,7 @@ func newBuildCommand() *cobra.Command {
 			// Resolve exactly as `dexaflow deploy` does before deriving the
 			// reference. Handing the raw flags to deployImageRef means the
 			// default tag strategy resolves against two empty strings and emits
-			// `<url>/<name>:` — a reference docker refuses, from a command whose
+			// `<url>/<name>:`, a reference docker refuses, from a command whose
 			// entire purpose is to stop references being got wrong by hand.
 			labels, lerr := resolveProjectLabels(cmd, spec, dagVersion, sha, cluster)
 			if lerr != nil {
@@ -175,12 +174,10 @@ func newBuildCommand() *cobra.Command {
 			targets, skipped := buildTargets(spec, func(p Project) projectLabel { return labels[p.Path] })
 			out := cmd.OutOrStdout()
 			for _, s := range skipped {
-				//nolint:errcheck // a warning that cannot be delivered must not fail the build
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: not building %s\n", s)
+				termf(cmd.ErrOrStderr(), "warning: not building %s\n", s)
 			}
 			if len(targets) == 0 {
-				//nolint:errcheck // informational
-				fmt.Fprintf(out, "no buildable project found under %s\n", ws)
+				termf(out, "no buildable project found under %s\n", ws)
 				return nil
 			}
 			opts := func(t buildTarget) compileOptions {
@@ -193,7 +190,7 @@ func newBuildCommand() *cobra.Command {
 					rebuild: rebuild,
 					// Named explicitly: an empty dockerfile makes
 					// ensureDockerfile stat the project directory, find it, and
-					// hand docker a directory as -f — so the generated
+					// hand docker a directory as -f, so the generated
 					// Dockerfile, the default path for almost every project, is
 					// never produced.
 					dockerfile: "Dockerfile",
@@ -215,8 +212,7 @@ func newBuildCommand() *cobra.Command {
 				return nil
 			}
 			for i, t := range targets {
-				//nolint:errcheck // informational
-				fmt.Fprintf(out, "▸ %s → %s\n", t.dagID, t.image)
+				termf(out, "▸ %s → %s\n", t.dagID, t.image)
 				if rerr := runCompile(cmd, t.dir, opts(t)); rerr != nil {
 					// Named, and stopped: a partial workspace where some images
 					// are new and some are stale is worse than a clear failure,
@@ -224,8 +220,7 @@ func newBuildCommand() *cobra.Command {
 					// images DID get built, so the operator does not have to
 					// scroll back through the builder output to find out.
 					if i > 0 {
-						//nolint:errcheck // informational
-						fmt.Fprintf(out, "built before the failure: %s\n", strings.Join(builtIDs(targets[:i]), ", "))
+						termf(out, "built before the failure: %s\n", strings.Join(builtIDs(targets[:i]), ", "))
 					}
 					return fmt.Errorf("building %s: %w", t.dagID, rerr)
 				}
@@ -265,22 +260,18 @@ func preflightTargets(cmd *cobra.Command, targets []buildTarget, opts func(build
 // "built N" alone reads as "the workspace is built".
 func printBuildSummary(out io.Writer, built int, skipped []string) {
 	if len(skipped) > 0 {
-		//nolint:errcheck // informational
-		fmt.Fprintf(out, "built %d image(s), skipped %d: %s\n", built, len(skipped), strings.Join(skipped, "; "))
+		termf(out, "built %d image(s), skipped %d: %s\n", built, len(skipped), strings.Join(skipped, "; "))
 		return
 	}
-	//nolint:errcheck // informational
-	fmt.Fprintf(out, "built %d image(s)\n", built)
+	termf(out, "built %d image(s)\n", built)
 }
 
 // printBuildPlan is --dry-run's output: each dag id with its image.
 func printBuildPlan(out io.Writer, targets []buildTarget) {
 	for _, t := range targets {
-		//nolint:errcheck // informational
-		fmt.Fprintf(out, "%s → %s\n", t.dagID, t.image)
+		termf(out, "%s → %s\n", t.dagID, t.image)
 	}
-	//nolint:errcheck // informational
-	fmt.Fprintln(out, "dry run: nothing built")
+	termln(out, "dry run: nothing built")
 }
 
 // builtIDs lists the dag ids of targets already built, for the failure summary.

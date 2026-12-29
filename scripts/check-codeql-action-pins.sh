@@ -65,7 +65,7 @@ found="$(pins "$ROOT/.github/workflows" || true)"
 if [ -z "$found" ]; then
 	# Not "OK": a gate that stops finding its subject after a rename still
 	# reports green, which is worse than no gate.
-	echo "FAIL: no github/codeql-action/* pin found under .github/workflows — did the workflows move, or the pin comment format change?"
+	echo "FAIL: no github/codeql-action/* pin found under .github/workflows, did the workflows move, or the pin comment format change?"
 	exit 1
 fi
 

@@ -23,8 +23,8 @@ const (
 	// the reconciler can group and reconcile counts per version.
 	warmDagVersionLabelKey = "leoflow.io/dag-version-id"
 	// warmTenantLabelKey names the tenant that owns a warm worker's dag_version, so
-	// the reconciler can count a tenant's whole warm footprint — including pods of a
-	// draining/inactive version that are absent from the active targets — and
+	// the reconciler can count a tenant's whole warm footprint: including pods of a
+	// draining/inactive version that are absent from the active targets, and
 	// enforce the per-tenant aggregate cap (M4). It is stamped from
 	// WarmPodSpec.TenantID and read back into WarmPodInfo.TenantID by ListWarmPods.
 	warmTenantLabelKey = "leoflow.io/tenant-id"
@@ -39,7 +39,7 @@ const (
 // Exported warm-worker label contract (ADR 0058 D1/D2). The token-exchange
 // resolver reads these off a reviewed pod to decide whether it is a warm worker
 // (and which pool/tenant it serves), so the SAME label BuildWarmPod stamps is the
-// one the resolver keys on — single-sourced, no drift. They alias the package's
+// one the resolver keys on: single-sourced, no drift. They alias the package's
 // stamping constants above.
 const (
 	// WarmWorkerLabel marks a pod as a warm worker; WarmWorkerLabelValue is its
@@ -54,7 +54,7 @@ const (
 )
 
 // WarmPodSpec is everything BuildWarmPod needs to build one long-lived warm-worker
-// pod: which dag_version pool it serves, the image (the DAG's image — a warm
+// pod: which dag_version pool it serves, the image (the DAG's image, a warm
 // worker runs the agent in warm mode and forks a child per attempt), the
 // control-plane connection, and how its BOOTSTRAP credential reaches it (the same
 // transport a task pod uses). It carries NO task instance: the per-attempt token
@@ -77,7 +77,14 @@ type WarmPodSpec struct {
 	ControlPlaneAddr    string
 	AgentTLSCAConfigMap string
 
-	// ServiceAccount is the ServiceAccount the warm pod runs as — the operator's
+	// SecretsBackend / SecretsBackendKwargs are the operator's external secrets
+	// backend (ADR 0060), delivered as on a task pod (Request's fields of the
+	// same name), so an attempt on this worker resolves the same chain as one on
+	// a dedicated pod. Empty leaves the chain vault-only.
+	SecretsBackend       string
+	SecretsBackendKwargs string
+
+	// ServiceAccount is the ServiceAccount the warm pod runs as: the operator's
 	// default task ServiceAccount (executor.task_service_account). A warm worker is
 	// pre-created and generic, so it can only carry the operator-wide default, not a
 	// per-DAG execution.service_account; empty leaves it on the namespace default SA.
@@ -88,7 +95,7 @@ type WarmPodSpec struct {
 	// Bootstrap-credential transport (ADR 0055 Fix #3), mirroring Request's token
 	// fields: BootstrapToken rides plaintext on the env-var default; the exchange
 	// transport keeps it off the pod and projects a ServiceAccount token instead.
-	// The credential authorizes only Register + AwaitAssignment (no secret access —
+	// The credential authorizes only Register + AwaitAssignment (no secret access:
 	// secrets resolve per-attempt against the in-band attempt token), so a warm
 	// worker never stamps a task-instance identity annotation.
 	BootstrapToken              string
@@ -108,7 +115,7 @@ type WarmPodSpec struct {
 	//   - WorkerIdleTTLSeconds: idle-recycle after this long awaiting work (D6).
 	//   - AttemptWatchdogSeconds: hard per-attempt ceiling, independent of the task's
 	//     execution_timeout, so a no-timeout wedge cannot pin the slot (H3). main.go
-	//     sets it to auth.max_attempt_credential_lifetime — an attempt can never
+	//     sets it to auth.max_attempt_credential_lifetime: an attempt can never
 	//     validly outlive its credential ceiling.
 	MaxAttemptsPerWorker     int
 	MaxWorkerLifetimeSeconds int64
@@ -135,7 +142,7 @@ type WarmPodSpec struct {
 	// AnchorName / AnchorUID identify the per-dag-version GC-anchor ConfigMap this
 	// warm pod is owned by (ADR 0058 D11). When BOTH are set, BuildWarmPod stamps an
 	// ownerReference to the anchor, so on control-plane loss / namespace teardown the
-	// pod is cascade-GC'd with the anchor — the one orphan class the reconciler (as
+	// pod is cascade-GC'd with the anchor: the one orphan class the reconciler (as
 	// deleter) cannot cover. When either is empty (off-cluster/pre-anchor builds and
 	// tests) the pod is built bare, exactly as before D11.
 	AnchorName string
@@ -159,13 +166,13 @@ type WarmPodSpec struct {
 }
 
 // BuildWarmPod constructs the pod spec for one warm worker. It reuses BuildPod's
-// machinery — the token transport, the CA mount, the control-plane env, and the
-// security contexts — but for a LONG-LIVED worker bound to a dag_version rather
+// machinery (the token transport, the CA mount and env, the secrets backend env,
+// the security contexts) but for a LONG-LIVED worker bound to a dag_version rather
 // than a single task attempt. The differences from a task pod are deliberate:
 //
 //   - Env: LEOFLOW_WARM_WORKER=1 + LEOFLOW_DAG_VERSION_ID select the agent's warm
 //     loop, and there is NO task env (no task-instance id, no per-attempt token, no
-//     durable-outcome path) — a warm worker has no task until an attempt is pushed
+//     durable-outcome path): a warm worker has no task until an attempt is pushed
 //     to it in-band.
 //   - Labels: a stable warm-worker label set (warmWorkerLabelKey +
 //     warmDagVersionLabelKey) so the reconciler can list, count, and reap warm
@@ -175,6 +182,15 @@ type WarmPodSpec struct {
 //     cleanly, rather than restarted in place with stale in-container state. This
 //     is the clean model for the reconciler-owned lifecycle; the D9 lifetime/
 //     attempt caps and the idle-TTL recycle that drive drains are deferred to N1d.
+//   - Also task-only: the staging, source and task secret mounts, the active
+//     deadline, the termination message path, and the task identity
+//     annotations. Warm-only: the GC anchor owner reference, the warm isolation
+//     mode (ReadOnlyRootFilesystem plus warmAttemptHomeEnv) and TMPDIR.
+//
+// Everything else (security contexts, forced placement, operator metadata with
+// reserved keys dropped, writable /tmp, agent CA, token transport, secrets
+// backend) is shared with BuildPod, and TestWarmPodSharesTheTaskPodHardening
+// fails when one builder sets a field the other does not.
 //
 // It is pure (modulo the random name suffix) and unit-tested independently of any
 // cluster. It bakes NO task token in. When the spec carries a GC anchor (D11) it
@@ -183,10 +199,6 @@ type WarmPodSpec struct {
 func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 	if spec.ReadOnlyRootFilesystem {
 		spec.PodSecurity.ReadOnlyRootFilesystem = true
-	}
-	pullPolicy := corev1.PullIfNotPresent
-	if spec.ImagePullPolicy != "" {
-		pullPolicy = corev1.PullPolicy(spec.ImagePullPolicy)
 	}
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -208,7 +220,7 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 			Containers: []corev1.Container{{
 				Name:            warmContainerName,
 				Image:           spec.Image,
-				ImagePullPolicy: pullPolicy,
+				ImagePullPolicy: pullPolicyOf(spec.ImagePullPolicy),
 				Env:             warmPodEnv(spec),
 				SecurityContext: buildSecurityContext(spec.PodSecurity),
 			}},
@@ -225,7 +237,7 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 		// placed on it resolves keyless secrets exactly as a dedicated pod does (#2).
 		// AutomountServiceAccountToken stays false: keyless (IRSA / Workload Identity)
 		// works via the cloud webhook's projected token bound to the SA, not the
-		// Kubernetes API token — same as the dedicated task pod.
+		// Kubernetes API token: same as the dedicated task pod.
 		pod.Spec.ServiceAccountName = spec.ServiceAccount
 	}
 	// A read-only rootfs otherwise leaves the warm agent's os.MkdirTemp scratch
@@ -233,7 +245,7 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 	// reconciler replaces it forever (issue #741). Give it a writable /tmp
 	// emptyDir; warmPodEnv points TMPDIR at it so the scratch lands there.
 	mountWritableTmp(pod, spec.PodSecurity)
-	mountWarmAgentTLSCA(pod, spec)
+	mountAgentTLSCA(pod, spec.AgentTLSCAConfigMap)
 	// Bootstrap-credential transport, shared with the task pod. identity is nil: a
 	// warm worker registers under its bearer's own identity, so no task-instance
 	// identity annotation is stamped even under the exchange transport.
@@ -242,8 +254,8 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 }
 
 // warmPodLabels builds the warm worker's stable label set: the warm-worker marker
-// the reconciler lists by, the dag_version pool it serves, and — when the spec
-// carries one — the owning tenant, so the reconciler can attribute the pod to its
+// the reconciler lists by, the dag_version pool it serves, and, when the spec
+// carries one: the owning tenant, so the reconciler can attribute the pod to its
 // tenant for the per-tenant aggregate cap (M4) even once the version is inactive.
 // TenantID is omitted when empty rather than stamped blank, so an "absent" tenant
 // label means exactly "pre-label pod" to the reconciler.
@@ -259,7 +271,7 @@ func warmPodLabels(spec WarmPodSpec) map[string]string {
 }
 
 // warmAnchorOwnerRefs builds the pod's ownerReference to its dag_version's GC
-// anchor (ADR 0058 D11) — but ONLY when the spec carries BOTH the anchor name and
+// anchor (ADR 0058 D11), but ONLY when the spec carries BOTH the anchor name and
 // UID. The controller/blockOwnerDeletion pair makes the anchor the pod's GC owner,
 // so deleting the anchor cascade-deletes the pod (the teardown backstop). When
 // either field is empty the pod is built bare (no ownerReference), exactly as
@@ -312,7 +324,7 @@ func (spec WarmPodSpec) agentToken() agentToken {
 
 // warmPodEnv builds the warm worker's container env: the control-plane address,
 // the bootstrap-token transport env (reused from the task path), the warm-mode
-// selectors, and — when a CA is configured — the TLS env. It deliberately omits
+// selectors, and (when a CA is configured) the TLS env. It deliberately omits
 // every task-specific var.
 func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 	env := make([]corev1.EnvVar, 0, 12)
@@ -329,7 +341,7 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 	// API's metadata.name rather than a literal value.
 	// Warm-mode selectors + the pod's own name via the downward API, then the
 	// self-lifecycle caps (ADR 0058 D9/D10/D6/H3): the worker reads these and bounds
-	// its own life — draining after N attempts or a lifetime, idle-recycling, and
+	// its own life: draining after N attempts or a lifetime, idle-recycling, and
 	// hard-killing a wedged attempt. The caps are emitted verbatim (zero means "no
 	// bound" to the agent), so the contract is explicit on every warm pod.
 	env = append(env,
@@ -346,16 +358,12 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 		corev1.EnvVar{Name: "LEOFLOW_WORKER_IDLE_TTL_SECONDS", Value: strconv.FormatInt(spec.WorkerIdleTTLSeconds, 10)},
 		corev1.EnvVar{Name: "LEOFLOW_ATTEMPT_WATCHDOG_SECONDS", Value: strconv.FormatInt(spec.AttemptWatchdogSeconds, 10)},
 	)
-	if spec.AgentTLSCAConfigMap != "" {
-		env = append(env,
-			corev1.EnvVar{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},
-			corev1.EnvVar{Name: "LEOFLOW_AGENT_TLS_CA", Value: agentCADir + "/" + agentCAFile},
-		)
-	}
+	env = append(env, agentTLSCAEnv(spec.AgentTLSCAConfigMap)...)
+	env = append(env, secretsBackendEnv(spec.SecretsBackend, spec.SecretsBackendKwargs)...)
 	// On a read-only rootfs the warm agent's scratch (os.MkdirTemp("", ...)) would
 	// resolve onto the read-only filesystem and fail before the worker registers
 	// (issue #741). BuildWarmPod mounts a writable emptyDir at /tmp; point TMPDIR at
-	// it so os.MkdirTemp — which honors $TMPDIR — lands the scratch on the emptyDir.
+	// it so os.MkdirTemp (which honors $TMPDIR) lands the scratch on the emptyDir.
 	if spec.PodSecurity.ReadOnlyRootFilesystem {
 		env = append(env, corev1.EnvVar{Name: "TMPDIR", Value: writableTmpMountPath})
 	}
@@ -369,25 +377,6 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 // design (X3.2), so it must give each attempt a HOME and XDG dirs inside its
 // wiped scratch and sweep the shared /tmp and /dev/shm around every attempt.
 const warmAttemptHomeEnv = "LEOFLOW_WARM_ATTEMPT_HOME"
-
-// mountWarmAgentTLSCA mounts the CA ConfigMap (when configured) into the warm pod
-// so the agent can verify the control plane's TLS cert, mirroring the task pod's
-// mountAgentTLSCA (the matching env is set in warmPodEnv).
-func mountWarmAgentTLSCA(pod *corev1.Pod, spec WarmPodSpec) {
-	if spec.AgentTLSCAConfigMap == "" {
-		return
-	}
-	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
-		Name: agentCAVolumeName,
-		VolumeSource: corev1.VolumeSource{
-			ConfigMap: &corev1.ConfigMapVolumeSource{
-				LocalObjectReference: corev1.LocalObjectReference{Name: spec.AgentTLSCAConfigMap},
-			},
-		},
-	})
-	c := &pod.Spec.Containers[0]
-	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: agentCAVolumeName, MountPath: agentCADir, ReadOnly: true})
-}
 
 // warmPodName builds a DNS-safe, collision-resistant name for a warm pod:
 // leoflow-warm-<dag-version>-<rand>, truncated to the 63-char label limit like

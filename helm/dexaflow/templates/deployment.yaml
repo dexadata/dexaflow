@@ -1,23 +1,23 @@
 {{- /*
 The Pro edition (this chart) must use EXTERNAL managed datastores and must
-never fall back to Lite's embedded backends (embedded Postgres / in-process XCom
-+ tailer — ADR 0026/0027). The server selects embedded backends when no Redis URL
+never fall back to Dexaflow Local's embedded backends (embedded Postgres / in-process XCom
++ tailer: ADR 0026/0027). The server selects embedded backends when no Redis URL
 is set, so fail the install loudly with a clear message if Postgres or Redis is
 not configured, rather than letting a misconfigured Pro deploy run embedded.
-The datastore (ADR 0117, leoflow.datastore) is Postgres unless `datastore`
+The datastore (ADR 0117, dexaflow.datastore) is Postgres unless `datastore`
 says redis or a `redis.*` is set: XCom, the live tail and the sign-in counters
 then live in Postgres, and a Redis still set with `datastore: postgres` only
 serves XCom reads of the values pushed before the move.
 */}}
 {{- if and (not .Values.database.existingSecret) (not .Values.database.url) -}}
-{{- fail "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Lite-only)." -}}
+{{- fail "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Local-only)." -}}
 {{- end -}}
 {{- $datastore := .Values.datastore | default "" | toString -}}
 {{- if not (has $datastore (list "" "redis" "postgres")) -}}
 {{- fail (printf "datastore must be redis, postgres or empty, not %q (ADR 0117)." $datastore) -}}
 {{- end -}}
 {{- if and (eq $datastore "redis") (not .Values.redis.existingSecret) (not .Values.redis.url) (not .Values.redis.sentinel.master) (not .Values.redis.cluster.addrs) -}}
-{{- fail "redis.url, redis.existingSecret, redis.sentinel.master or redis.cluster.addrs is required with datastore: redis (the embedded XCom + log tailer is Lite-only). Leave datastore unset or set it to postgres to run on Postgres alone (ADR 0117)." -}}
+{{- fail "redis.url, redis.existingSecret, redis.sentinel.master or redis.cluster.addrs is required with datastore: redis (the embedded XCom + log tailer is Local-only). Leave datastore unset or set it to postgres to run on Postgres alone (ADR 0117)." -}}
 {{- end -}}
 {{- if and .Values.redis.sentinel.master .Values.redis.cluster.addrs -}}
 {{- fail "redis.sentinel.master and redis.cluster.addrs are both set: a Redis is reached through Sentinel or as a Cluster, not both." -}}
@@ -30,9 +30,9 @@ Validate `secretKey` length up-front so a wrong key fails the install
 with a clear error, not at runtime with a silent 503 on the Connections
 API. The server's ParseKey (internal/secrets/cipher.go) accepts exactly
 32 raw bytes OR 64-char hex OR base64-of-32-bytes; for chart-time
-validation we cover the two unambiguous shapes (raw 32, hex 64) — the
+validation we cover the two unambiguous shapes (raw 32, hex 64): the
 base64 forms vary in padding so we let the server fall through. When
-`secretKeyExistingSecret` is set, skip — the chart can't reach into an
+`secretKeyExistingSecret` is set, skip: the chart can't reach into an
 out-of-band Secret to validate its contents (operator's responsibility).
 */ -}}
 {{- if and .Values.secretKey (not .Values.secretKeyExistingSecret) -}}
@@ -42,7 +42,7 @@ out-of-band Secret to validate its contents (operator's responsibility).
 {{- end -}}
 {{- end -}}
 {{- /*
-DEXAFLOW_UI_EDITION below is the literal "pro" (this chart has no Lite mode), and
+DEXAFLOW_UI_EDITION below is the literal "pro" (this chart has no Local mode), and
 guardTLSForEdition refuses boot when a Pro control plane has no gRPC cert/key. So
 agentTLS.enabled=false does not deploy a plaintext control plane, it deploys a
 crash-looping one, and the operator only learns why from container logs. Refuse at
@@ -52,50 +52,50 @@ the TLS requirement AND of the insecure-secrets rejection. See #459, ADR 0014.
 */ -}}
 {{- $agentTLS := .Values.agentTLS | default dict -}}
 {{- if not $agentTLS.enabled -}}
-{{- fail "agentTLS.enabled=false is not a supported configuration: this chart always deploys the Pro edition (DEXAFLOW_UI_EDITION=pro) and the Pro control plane refuses to boot without a gRPC cert/key, so disabling TLS yields a CrashLoopBackOff (\"the Pro edition requires TLS on the agent gRPC channel\"), not a plaintext deployment. Provision a cert (cert-manager) and set agentTLS.serverCertSecret + agentTLS.caConfigMap. For a plaintext local loop use the Lite dev server (`leoflow dev lite`), not this chart." -}}
+{{- fail "agentTLS.enabled=false is not a supported configuration: this chart always deploys the Pro edition (DEXAFLOW_UI_EDITION=pro) and the Pro control plane refuses to boot without a gRPC cert/key, so disabling TLS yields a CrashLoopBackOff (\"the Pro edition requires TLS on the agent gRPC channel\"), not a plaintext deployment. Provision a cert (cert-manager) and set agentTLS.serverCertSecret + agentTLS.caConfigMap. For a plaintext local loop use `dexaflow local`, not this chart." -}}
 {{- end -}}
 {{- /*
 agentTLS pairs a server cert with a CA the task pods trust. The chart supplies
 that material one of two ways: BYO (serverCertSecret + caConfigMap, typically
 cert-manager) or auto-gen (agent-tls-autogen.yaml mints a stable self-signed CA +
-server cert when autoGenerate is on — the #690 zero-prereq default). Only fail
+server cert when autoGenerate is on: the #690 zero-prereq default). Only fail
 when TLS is on, auto-gen is OFF, and the operator supplied no CA: that is the sole
 combination with no CA at all, which would ship a control plane whose task pods
 fail the cert chain (x509: unknown authority) and hang. See #280, #690.
 */ -}}
 {{- if and .Values.agentTLS.enabled (not .Values.agentTLS.autoGenerate) (not .Values.agentTLS.caConfigMap) -}}
-{{- fail "agentTLS has no CA source: task pods need a CA trust bundle to verify the gRPC server cert (otherwise the agent's dial fails x509: certificate signed by unknown authority and tasks hang). Either keep agentTLS.autoGenerate=true (default — the chart mints a stable self-signed CA + server cert, no cert-manager needed, #690), or set agentTLS.serverCertSecret + agentTLS.caConfigMap for BYO/cert-manager (production). See #280, #690." -}}
+{{- fail "agentTLS has no CA source: task pods need a CA trust bundle to verify the gRPC server cert (otherwise the agent's dial fails x509: certificate signed by unknown authority and tasks hang). Either keep agentTLS.autoGenerate=true (default: the chart mints a stable self-signed CA + server cert, no cert-manager needed, #690), or set agentTLS.serverCertSecret + agentTLS.caConfigMap for BYO/cert-manager (production). See #280, #690." -}}
 {{- end -}}
 {{- /*
 A ReadWriteOnce logs PVC attaches to a single node (ReadWriteOncePod to a single
-pod), so more than one control-plane pod mounting it — static (replicaCount > 1)
+pod), so more than one control-plane pod mounting it: static (replicaCount > 1)
 or via the HPA (autoscaling.enabled with maxReplicas > 1, where replicaCount is
-ignored) — leaves the extra pods stuck in ContainerCreating on a Multi-Attach
+ignored): leaves the extra pods stuck in ContainerCreating on a Multi-Attach
 error while helm reports success. HA must never deploy onto a single-writer
 volume silently, so refuse at render. The effective ceiling is maxReplicas when
 autoscaling is on, else replicaCount; split adds the scheduler to the api
-replicas (leoflow.logMounterCeiling holds the one definition). The message leads
+replicas (dexaflow.logMounterCeiling holds the one definition). The message leads
 with the recommended HA log path (object-store sink, no PVC at all) and names
 RWX as the alternative.
 */ -}}
-{{- $logMounters := include "leoflow.logMounterCeiling" . | int -}}
+{{- $logMounters := include "dexaflow.logMounterCeiling" . | int -}}
 {{- $logsAccessMode := .Values.logs.persistence.accessMode -}}
 {{- /*
 Both the single-writer refusal below and the `Recreate` strategy auto-selection
 in _controlplane-deployment.tpl test this value against the two single-writer
 SPELLINGS, which made it a denylist: an empty value, or a typo like
 `readWriteMany`, matched neither branch, so it skipped the guard AND the
-auto-selection and left the install to fail at the apiserver — or, worse, to
+auto-selection and left the install to fail at the apiserver, or, worse, to
 surge a RollingUpdate onto a volume only one pod can hold. Turn it into an
 allowlist of the three modes the control plane can actually use. ReadOnlyMany is
 a real Kubernetes mode and deliberately not one of them: the control plane
 WRITES task logs into this volume. Only checked when a PVC is actually rendered
-— with persistence off nothing reads the value, and refusing dead config would
+with persistence off nothing reads the value, and refusing dead config would
 be noise (#905).
 */ -}}
 {{- if .Values.logs.persistence.enabled -}}
 {{- if not (has $logsAccessMode (list "ReadWriteOnce" "ReadWriteOncePod" "ReadWriteMany")) -}}
-{{- fail (printf "logs.persistence.accessMode=%q (kind %s) is not a PersistentVolumeClaim access mode the control plane can use: set ReadWriteOnce (single replica — the chart default), ReadWriteMany (HA, on an RWX StorageClass: EFS, Filestore, Azure Files, NFS, CephFS, Longhorn-rwx) or ReadWriteOncePod. ReadOnlyMany is a real access mode but the control plane WRITES task logs into this volume, so it is refused here too. An unrecognized value matched neither the single-writer refusal nor the Recreate update-strategy auto-selection, so the install rendered clean and then failed at the apiserver — or surged a RollingUpdate onto a volume only one pod can hold. See #905." (toString $logsAccessMode) (kindOf $logsAccessMode)) -}}
+{{- fail (printf "logs.persistence.accessMode=%q (kind %s) is not a PersistentVolumeClaim access mode the control plane can use: set ReadWriteOnce (single replica, the chart default), ReadWriteMany (HA, on an RWX StorageClass: EFS, Filestore, Azure Files, NFS, CephFS, Longhorn-rwx) or ReadWriteOncePod. ReadOnlyMany is a real access mode but the control plane WRITES task logs into this volume, so it is refused here too. An unrecognized value matched neither the single-writer refusal nor the Recreate update-strategy auto-selection, so the install rendered clean and then failed at the apiserver, or surged a RollingUpdate onto a volume only one pod can hold. See #905." (toString $logsAccessMode) (kindOf $logsAccessMode)) -}}
 {{- end -}}
 {{- end -}}
 {{- $singleWriter := or (eq $logsAccessMode "ReadWriteOnce") (eq $logsAccessMode "ReadWriteOncePod") -}}
@@ -105,20 +105,20 @@ PVC precisely because a RollingUpdate surges a replacement pod before the old
 one releases the volume, and the surge pod then hangs in ContainerCreating on a
 Multi-Attach error with the rollout never converging. But the auto-selection
 only runs when deployment.strategy is EMPTY, so an explicit override walked
-straight back into the deadlock — and at the shipped replicaCount of 1 there is
+straight back into the deadlock, and at the shipped replicaCount of 1 there is
 no second pod to serve while the rollout is wedged. The multi-pod version of
 this shape is already refused above; this is the same volume physics at one
 replica, so refuse it here rather than let helm report success over a control
 plane that never comes back (#905).
 
-It judges leoflow.deploymentStrategy, the TRIMMED and validated value the
+It judges dexaflow.deploymentStrategy, the TRIMMED and validated value the
 template renders, not the raw one: comparing the raw value let `RollingUpdate `
 past this refusal into a spec the apiserver accepts once YAML drops the space.
-That helper also records the assumption both sides rest on — that the chart
-renders no maxSurge knob — and what a future PR adding one owes this guard.
+That helper also records the assumption both sides rest on: that the chart
+renders no maxSurge knob, and what a future PR adding one owes this guard.
 */ -}}
-{{- if and (eq (include "leoflow.deploymentStrategy" .) "RollingUpdate") .Values.logs.persistence.enabled $singleWriter -}}
-{{- fail (printf "deployment.strategy=RollingUpdate cannot roll over logs.persistence.accessMode=%s: a RollingUpdate surges a replacement pod before the old one is gone, and a single-writer volume attaches to one node/pod, so the surge pod hangs in ContainerCreating on a Multi-Attach error and the rollout never converges — on a single replica that is a control plane that never comes back, while helm reports success. Leave deployment.strategy empty and the chart auto-selects Recreate for a single-writer logs PVC, or move the logs off it: logs.persistence.enabled=false with logs.sink.provider=s3|gcs (recommended), or logs.persistence.accessMode=ReadWriteMany on an RWX StorageClass. See #905." $logsAccessMode) -}}
+{{- if and (eq (include "dexaflow.deploymentStrategy" .) "RollingUpdate") .Values.logs.persistence.enabled $singleWriter -}}
+{{- fail (printf "deployment.strategy=RollingUpdate cannot roll over logs.persistence.accessMode=%s: a RollingUpdate surges a replacement pod before the old one is gone, and a single-writer volume attaches to one node/pod, so the surge pod hangs in ContainerCreating on a Multi-Attach error and the rollout never converges, on a single replica that is a control plane that never comes back, while helm reports success. Leave deployment.strategy empty and the chart auto-selects Recreate for a single-writer logs PVC, or move the logs off it: logs.persistence.enabled=false with logs.sink.provider=s3|gcs (recommended), or logs.persistence.accessMode=ReadWriteMany on an RWX StorageClass. See #905." $logsAccessMode) -}}
 {{- end -}}
 {{- if and (gt $logMounters 1) .Values.logs.persistence.enabled $singleWriter -}}
 {{- fail (printf "more than one control-plane pod would mount the logs PVC (replicaCount > 1, autoscaling.maxReplicas > 1, or split.enabled), but logs.persistence.accessMode=%s attaches the volume to a single node/pod: the extra pods hang in ContainerCreating with a Multi-Attach error while the install reports success. HA needs a log store every replica can write. Recommended: set logs.persistence.enabled=false and ship task logs to object storage (logs.sink.provider=s3|gcs with logs.sink.bucket). Alternative: logs.persistence.accessMode=ReadWriteMany on an RWX StorageClass (EFS, Filestore, Azure Files, NFS, CephFS, Longhorn-rwx). Or keep a single replica. See helm/dexaflow/examples/values-ha.yaml." $logsAccessMode) -}}
@@ -126,7 +126,7 @@ renders no maxSurge knob — and what a future PR adding one owes this guard.
 {{- /*
 Split with no PVC and the disk sink is not risky, it is broken: the scheduler pod
 is the only writer and it writes into its own emptyDir, while every api pod
-serves logs from its own (empty) emptyDir — no task log is ever readable from the
+serves logs from its own (empty) emptyDir: no task log is ever readable from the
 API/UI, and nothing in the cluster reports it. Non-split multi-replica emptyDir is
 merely unreliable (the leader's own API can still read what it wrote), so that
 shape gets a NOTES warning instead of a refusal.
@@ -138,7 +138,7 @@ shape gets a NOTES warning instead of a refusal.
 {{- /*
 Two different rules, and a refusal has to name the right one. Upstream validation
 is 0 < seconds <= terminationGracePeriodSeconds, so a sleep ABOVE the grace
-renders cleanly and then fails the install at the apiserver — the same shape as
+renders cleanly and then fails the install at the apiserver: the same shape as
 every other combination this file refuses at render time. A sleep EQUAL to the
 grace is VALID upstream; the `ge` below refuses it as the chart's own policy,
 because the sleep runs before SIGTERM and that same grace still has to cover the
@@ -156,7 +156,7 @@ rejected install on their next control-plane upgrade.
 {{- $graceNote := "Kubernetes' own default, because the rendered pod spec carries no terminationGracePeriodSeconds" -}}
 {{- /* Model the RENDERED spec, not the raw value. _controlplane-deployment.tpl
      emits the field under `{{ with .Values.terminationGracePeriodSeconds }}`,
-     which omits it for nil, 0 and "" alike — so on all three the pod spec
+     which omits it for nil, 0 and "" alike, so on all three the pod spec
      carries no grace and the apiserver applies its own 30, which is what the
      guard has to reason about. Matching `with`'s truthiness here by
      construction is what keeps the two from disagreeing: a bare
@@ -199,14 +199,14 @@ that sees both budgets at once.
 {{- end -}}
 
 {{- /*
-Warm worker pools reuse ONE pod — holding ONE live credential — across many
+Warm worker pools reuse ONE pod (holding ONE live credential) across many
 attempts, so per-attempt identity is the only thing that stops a superseded
 attempt from still resolving secrets. That identity exists only when the agent
 trades a projected ServiceAccount token for a per-attempt JWT (exchange
 transport) AND the liveness gate actually denies rather than just logging
 (enforce). ADR 0058 D2 therefore makes both a hard prerequisite, and the server
 validates the same coupling fail-closed at boot. Rendering the mismatch would
-not produce a less-safe deployment — it would produce a CrashLoopBackOff whose
+not produce a less-safe deployment: it would produce a CrashLoopBackOff whose
 cause is visible only in container logs. Refuse here instead, in the chart's
 vocabulary, so the operator sees which values to change.
 */ -}}
@@ -351,7 +351,7 @@ Refuse at render, as for the source-mode image below.
 {{- end -}}
 {{- end -}}
 {{- /*
-extraEnv is an escape hatch for settings the chart does not model — not a way
+extraEnv is an escape hatch for settings the chart does not model: not a way
 around the guard above. These three variables are the ones the chart validates
 against each other, so an extraEnv entry redefining any of them could enable
 warm pools while the render guard looked at the (still safe) values. Refuse it.
@@ -497,13 +497,13 @@ and boot would force nothing on any pod.
 {{- /*
 Render one "all" Deployment (default, byte-identical to the pre-0049 monolith) or,
 when split.enabled, separate api and scheduler Deployments (ADR 0049). The
-scheduler runs 1 or 2 replicas (leoflow.splitSchedulerReplicas, ADR 0105): one
+scheduler runs 1 or 2 replicas (dexaflow.splitSchedulerReplicas, ADR 0105): one
 leads (ADR 0009) and a second one stands by on the same lock.
 */ -}}
 {{- if .Values.split.enabled }}
-{{- include "leoflow.controlPlaneDeployment" (dict "ctx" . "role" "api" "replicas" .Values.split.api.replicaCount) | nindent 0 }}
+{{- include "dexaflow.controlPlaneDeployment" (dict "ctx" . "role" "api" "replicas" .Values.split.api.replicaCount) | nindent 0 }}
 ---
-{{- include "leoflow.controlPlaneDeployment" (dict "ctx" . "role" "scheduler" "replicas" (include "leoflow.splitSchedulerReplicas" . | int)) | nindent 0 }}
+{{- include "dexaflow.controlPlaneDeployment" (dict "ctx" . "role" "scheduler" "replicas" (include "dexaflow.splitSchedulerReplicas" . | int)) | nindent 0 }}
 {{- else }}
-{{- include "leoflow.controlPlaneDeployment" (dict "ctx" . "role" "all" "replicas" .Values.replicaCount) | nindent 0 }}
+{{- include "dexaflow.controlPlaneDeployment" (dict "ctx" . "role" "all" "replicas" .Values.replicaCount) | nindent 0 }}
 {{- end }}

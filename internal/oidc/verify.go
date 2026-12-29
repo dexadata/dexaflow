@@ -21,7 +21,7 @@ var (
 	// pinned issuer (H1a).
 	ErrIssuerMismatch = errors.New("oidc: issuer mismatch")
 	// ErrNonceMismatch is returned when the ID token's nonce does not match the
-	// value bound in the state cookie (H4 — replay/CSRF on the token).
+	// value bound in the state cookie (H4: replay/CSRF on the token).
 	ErrNonceMismatch = errors.New("oidc: nonce mismatch")
 	// ErrAzpMismatch is returned when the authorized-party (azp) claim is present
 	// and is not this client (H4).
@@ -37,7 +37,7 @@ var (
 	// claim is treated as false (D6c).
 	ErrEmailNotVerified = errors.New("oidc: email not verified")
 	// ErrTenantNotAllowed is returned when the tenant claim (tid/hd) is absent or
-	// not present in the tenant_claims map (D6b/d) — never a fallback to default.
+	// not present in the tenant_claims map (D6b/d): never a fallback to default.
 	ErrTenantNotAllowed = errors.New("oidc: tenant claim not allowed")
 	// ErrTenantAmbiguous is a tenant claim whose array names MORE THAN ONE
 	// accepted tenant. Picking one would be arbitrary and the choice would decide
@@ -52,7 +52,7 @@ var (
 	// ErrEmailDomainNotAllowed is returned when a non-empty allowed_email_domains
 	// list does not include the verified email's domain (login-level allowlist).
 	ErrEmailDomainNotAllowed = errors.New("oidc: email domain not allowed")
-	// ErrNoSubject is returned when the ID token carries no subject — there is no
+	// ErrNoSubject is returned when the ID token carries no subject: there is no
 	// stable identity to key on.
 	ErrNoSubject = errors.New("oidc: token has no subject")
 	// ErrGroupOverage signals the IdP omitted the groups claim and returned a
@@ -62,7 +62,7 @@ var (
 	// no signal, so it fails closed with an actionable message: configure Entra
 	// app roles (the "roles" claim) or narrow group membership. Full app-role
 	// resolution is the EKS-validated follow-up.
-	ErrGroupOverage = errors.New("oidc: group claim overage (IdP returned a _claim_names pointer, not the groups) — configure Entra app roles or the groups scope")
+	ErrGroupOverage = errors.New("oidc: group claim overage (IdP returned a _claim_names pointer, not the groups), configure Entra app roles or the groups scope")
 )
 
 // VerifiedIdentity is the result of a fully-checked ID token: a trustworthy
@@ -89,7 +89,7 @@ type VerifiedIdentity struct {
 // enforces the fail-closed identity gate (issuer pin, audience, nonce, azp,
 // clock skew, email_verified, tenant pin, email-domain allowlist). It wraps
 // go-oidc but does NOT rely on it for nonce, azp, or clock skew, which go-oidc
-// does not check — those are enforced here explicitly (H4).
+// does not check: those are enforced here explicitly (H4).
 type Verifier struct {
 	cfg      config.OIDCSection
 	verifier *gooidc.IDTokenVerifier
@@ -224,7 +224,7 @@ func (v *Verifier) checkTimes(idToken *gooidc.IDToken, nbfUnix int64) error {
 	now := v.now()
 	// A token with no exp has no validity window. Because go-oidc runs with
 	// SkipExpiryCheck (this package is the time authority), a missing exp would
-	// otherwise sail through unbounded — fail closed instead.
+	// otherwise sail through unbounded: fail closed instead.
 	if idToken.Expiry.IsZero() {
 		return ErrMissingExpiry
 	}
@@ -346,7 +346,7 @@ func extractGroups(idToken *gooidc.IDToken, claimName string) ([]string, error) 
 	case nil:
 		// The claim is absent. Distinguish a genuine no-groups token from an Entra
 		// group-overage, where the IdP omits `groups` and points to it under
-		// `_claim_names` — treating the latter as "no groups" would silently
+		// `_claim_names`: treating the latter as "no groups" would silently
 		// deny/demote a heavily-grouped (often privileged) user. Fail closed.
 		if names, ok := raw["_claim_names"].(map[string]any); ok {
 			if _, overage := names[claimName]; overage {

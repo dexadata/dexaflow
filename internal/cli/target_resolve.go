@@ -217,9 +217,9 @@ func implicitServer(cfg *config.Config, path string) (serverURL, source string) 
 	case cfg.LiteExecutor == "":
 		return cfg.ServerURL, "the default"
 	case cfg.LitePort != 0:
-		return devURL(cfg.LitePort), "lite_port in " + path
+		return devURL(cfg.LitePort), "the Local port set in " + path
 	default:
-		return devURL(devDefaultPort), "Lite's default port, as no lite_port is set in " + path
+		return devURL(devDefaultPort), "Dexaflow Local's default port, as no port is set in " + path
 	}
 }
 
@@ -282,6 +282,11 @@ func saveSession(cmd *cobra.Command, server, token string) error {
 		return nil
 	})
 }
+
+// serverFlagHelp is the help of the --server flag of every command that
+// resolves its server with resolveServer, in its precedence.
+const serverFlagHelp = "control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, " +
+	"then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)"
 
 // serverTokenFlagHelp is the help of --token on the commands that call a
 // control plane. The flag has no default on purpose: a default read from the

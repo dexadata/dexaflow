@@ -54,19 +54,20 @@ on, and whose 30 day window exists so a consumer that was down can catch up.
 ## Turn it on
 
 The settings are server environment variables, `DEXAFLOW_RETENTION_*`, on
-Lite and on Cluster. The Helm chart has no values for them; set them through
-`extraEnv`:
+Dexaflow Local and on Cluster. The Helm chart sets the windows and the dry run
+from its `retention` values:
 
 ```yaml
-extraEnv:
-  - name: DEXAFLOW_RETENTION_DAG_RUNS_DAYS
-    value: "90"
-  - name: DEXAFLOW_RETENTION_AUDIT_LOG_DAYS
-    value: "365"
+retention:
+  dagRunsDays: 90
+  auditLogDays: 365
   # First rollout: count only, delete nothing.
-  - name: DEXAFLOW_RETENTION_DRY_RUN
-    value: "true"
+  dryRun: true
 ```
+
+The pacing settings (`batch_size`, `max_rows_per_cycle` and the others in the
+table below) have no chart values; set them through `extraEnv` when the
+defaults do not fit.
 
 Then:
 

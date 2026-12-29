@@ -7,8 +7,8 @@ menu: { main: { weight: 30 } }
 ---
 
 A Connection is a piece of credentialised configuration the control plane
-encrypts at rest (ADR 0019; on Lite read
-[what that protects](/author-dags/variables-connections/#encryption-at-rest-on-lite)) and delivers to a running task as
+encrypts at rest (ADR 0019; on Dexaflow Local read
+[what that protects](/author-dags/variables-connections/#encryption-at-rest-on-dexaflow-local)) and delivers to a running task as
 `AIRFLOW_CONN_<CONN_ID>` (ADR 0021). User code (Python `psycopg2`,
 `requests`, your operator of choice) reads the env var and connects.
 
@@ -22,8 +22,8 @@ tested so far. The list below grows as we land them.
 
 ## Installing a connector's provider
 
-A Connection only carries credentials. To *use* a connector — whether through
-its Airflow hook (`PostgresHook`) or a raw driver (`psycopg2`) — the matching
+A Connection only carries credentials. To *use* a connector: whether through
+its Airflow hook (`PostgresHook`) or a raw driver (`psycopg2`): the matching
 Python package has to be in the image / venv. Dexaflow gives you two ways to
 declare that in `dexaflow.yaml`, and you pick whichever fits:
 
@@ -39,7 +39,7 @@ connectors:
 
 Short names you don't have to memorise. At compile, each expands to its
 `apache-airflow-providers-*` package (ADR 0038), which pulls the hook **and**
-its driver transitively — so `connectors: [postgres]` is enough to use either
+its driver transitively, so `connectors: [postgres]` is enough to use either
 `PostgresHook` or raw `psycopg2`. One line per connector, no version to recall.
 {{% /tab %}}
 {{% tab header="dependencies: (the escape hatch)" %}}
@@ -57,7 +57,7 @@ specifiers stay here.
 {{% /tab %}}
 {{< /tabpane >}}
 
-Both lists are additive — the effective install is `expand(connectors) +
+Both lists are additive: the effective install is `expand(connectors) +
 dependencies`. A name in `connectors:` that isn't in the catalog **fails the
 compile** with the offender, the known list, and a pointer to `dependencies:`,
 so a typo never slips through to a runtime `ModuleNotFoundError` in the task pod.
@@ -125,7 +125,7 @@ The package boundary is **not** a mechanical join of the dotted hook path
 exactly why the mapping is curated rather than derived.
 
 When you press **Test** on a connection of a known type, the result line also
-reminds you to declare the provider (`connectors: [<type>]`) — a Connection in the
+reminds you to declare the provider (`connectors: [<type>]`), a Connection in the
 UI carries credentials, but the DAG still has to install the hook to use them.
 
 ### Editing a connection keeps its password
@@ -141,7 +141,7 @@ the connection again from the CLI with an empty one
 
 ## Connectors by category
 
-Every documented connector grouped by domain — its `conn_type`, the provider package the `connectors:` sugar expands to, and its category. Click a name for the full recipe (URI shape, example DAG, how to test).
+Every documented connector grouped by domain: its `conn_type`, the provider package the `connectors:` sugar expands to, and its category. Click a name for the full recipe (URI shape, example DAG, how to test).
 
 ### Databases
 
@@ -290,17 +290,17 @@ share a provider package (e.g. `redshift`/`athena`/`emr` →
 | [msgraph](/connections/msgraph/) | `msgraph` | `apache-airflow-providers-microsoft-azure` | client id/secret + tenant in Extra | doc-only | recipe |
 | [livy](/connections/livy/) | `livy` | `apache-airflow-providers-apache-livy` | host + login/password | doc-only | recipe |
 
-**Local tier** — *local (Docker)*: spin the service up with Docker/Lima and run the
+**Local tier**: *local (Docker)*: spin the service up with Docker/Lima and run the
 example end-to-end; *local (tier 1)*: no external service needed (or already in CI);
 *doc-only*: a real run needs the external account/service, so the page is a recipe with
-a delivery test rather than a runnable example. **Example** — *recipe* links back to the
+a delivery test rather than a runnable example. **Example**: *recipe* links back to the
 connector's own page (the copy-paste DAG lives there).
 
 ## The long tail
 
 Every curated connector above is first-class (impl + delivery test + cookbook).
 Beyond them, **all ~86 connector types in the generated catalog** (ADR 0039) are
-usable today via `connectors:` (dropdown + sugar) — they just don't each have a
+usable today via `connectors:` (dropdown + sugar), they just don't each have a
 dedicated cookbook recipe yet. Any other Airflow provider works via
 `dependencies:`. Recipes are added connector-by-connector as they are promoted.
 
@@ -314,7 +314,7 @@ Every entry in this cookbook ships with all three of:
    `README.md` showing how to spin up the dependency (Docker / Lima), how
    to create the Connection in the UI, and the expected end-state of the
    target system.
-3. **An automated test** that proves the delivery chain — the integration
+3. **An automated test** that proves the delivery chain: the integration
    test under `internal/storage/` (companion to the example) gated by the
    `integration` build tag, runs in CI against a real Postgres.
 
@@ -323,7 +323,7 @@ follow-up issue covers the gap.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- #67 — connectors umbrella.
-- #142 — the cookbook umbrella (this page).
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- #67: connectors umbrella.
+- #142: the cookbook umbrella (this page).

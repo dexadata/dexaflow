@@ -24,7 +24,7 @@ func quota403() error {
 
 // rbac403 builds the Forbidden error the apiserver returns when RBAC denies the
 // pod CREATE: reason=Forbidden as well, but the message is an authorization
-// denial with no quota marker — the case the classifier must NOT conflate.
+// denial with no quota marker: the case the classifier must NOT conflate.
 func rbac403() error {
 	return apierrors.NewForbidden(podsGR, "", errors.New(
 		`User "system:serviceaccount:leoflow:executor" cannot create resource "pods" in API group "" in the namespace "prod"`))

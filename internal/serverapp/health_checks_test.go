@@ -7,7 +7,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/storage"
 )
 
-// pingOnlyChecker stands in for the decorator this test exists to catch — a
+// pingOnlyChecker stands in for the decorator this test exists to catch: a
 // metrics wrapper, a circuit breaker, a tenant router. It satisfies
 // api.HealthChecker, so healthChecks would still compile with it in the map.
 type pingOnlyChecker struct{ api.HealthChecker }
@@ -20,11 +20,11 @@ type pingOnlyChecker struct{ api.HealthChecker }
 // (*storage.Postgres)(nil)` pins the TYPE, so it catches a rename on either
 // side and nothing else: wrap the value in any decorator that implements only
 // Ping and the pin still compiles, every test stays green, and /readyz silently
-// returns to reporting ready over an empty database — the exact regression
+// returns to reporting ready over an empty database: the exact regression
 // #1023 was. The value is what the handler sees, so the value is what to assert.
 func TestHealthChecksPostgresCarriesTheSchemaAssertion(t *testing.T) {
 	// A nil Pool is fine: nothing here reaches the database, and constructing
-	// the value is the whole point — it is the map entry that must keep the
+	// the value is the whole point: it is the map entry that must keep the
 	// capability, not the declared type of the field it came from.
 	pg := &storage.Postgres{}
 

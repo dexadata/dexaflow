@@ -416,7 +416,7 @@ func (c *changeSet) removedDagID(ctx context.Context, dir string) string {
 		if err != nil {
 			continue
 		}
-		var cfg domain.LeoflowConfig
+		var cfg domain.DexaflowConfig
 		if yaml.Unmarshal([]byte(data), &cfg) == nil && cfg.DagID != "" {
 			return cfg.DagID
 		}

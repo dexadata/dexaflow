@@ -4,7 +4,7 @@
 # Playwright so no local browser/Python setup is needed.
 #
 # It drives every major Airflow-SPA view in a headless browser and fails if any
-# view makes a non-2xx /api or /ui call or logs a console error — the contract
+# view makes a non-2xx /api or /ui call or logs a console error: the contract
 # guard for when the embedded Airflow SPA is upgraded (see sweep.py).
 #
 # Requirements: docker, and a control plane reachable from the container.

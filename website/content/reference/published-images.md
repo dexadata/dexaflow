@@ -4,7 +4,7 @@ weight: 65
 description: "Every container image and chart Dexaflow publishes, how each is tagged, and which tags are immutable."
 ---
 
-Every release publishes five images and one chart to GitHub Container Registry.
+Every release publishes five images and one chart, plus one experimental image, to GitHub Container Registry.
 This page says what each one is, who pulls it, and how it is tagged, because the
 tag is the part people get wrong.
 
@@ -18,10 +18,11 @@ tag is the part people get wrong.
 | `ghcr.io/dexadata/dexaflow-mcp` | the [MCP server](/mcp/), for running it as a service with `--transport http` | your own Deployment or `docker run` |
 | `ghcr.io/dexadata/dexaflow-cli` | the `dexaflow` CLI with Python 3.13, git and uv, no Docker (from `v0.5.4`) | [pipelines that run a job in a container](/operate/cicd-deploy/credentials/#the-dexaflow-cli-image): GitLab CI, an Argo CD hook |
 | `oci://ghcr.io/dexadata/charts/dexaflow` | the Helm chart | `helm install` / `helm upgrade` |
+| `ghcr.io/dexadata/dexaflow-engine` | Dexa Engine, the experimental native runtime ([ADR 0126](/project/adrs/0126-native-engine-runtime/)), from `v0.6.4` | nothing yet: no chart value or default points at it |
 
 ### Names from before the rename
 
-Every image except `dexaflow-mcp` and `dexaflow-cli`, which never shipped under the old name, is also
+Every image except `dexaflow-mcp`, `dexaflow-cli` and `dexaflow-engine`, which never shipped under the old name, is also
 published under its pre-rename name, from the same build:
 `leoflow-server`, `leoflow-migrate` and `leoflow-runtime` carry the same tags and
 the same digests as their `dexaflow-*` names, so values files, Dockerfiles and
@@ -46,9 +47,10 @@ thing.)
 | `dexaflow-runtime` | `py3.11-{{< latest-version v >}}` | no |
 | `dexaflow-runtime` | `py3.11` | **yes**, moved by every GA of the newest minor |
 | `dexaflow-runtime` (data variant) | `py3.11-data-v<X.Y.Z>`, from v0.5.7 | no; it has no moving tag |
+| `dexaflow-engine` | `{{< latest-version >}}` **and** `{{< latest-version v >}}`, from `v0.6.4` | no; it has no moving tag |
 | the chart | `{{< latest-version >}}` | no |
 
-The server, migrate, MCP and CLI images carry both the bare and the `v`-prefixed tag, and
+The server, migrate, MCP, CLI and engine images carry both the bare and the `v`-prefixed tag, and
 both resolve to identical digests, so either spelling works.
 
 The versioned tags appear while a release is still being checked. The chart,
@@ -100,6 +102,31 @@ cosign verify ghcr.io/dexadata/dexaflow-server:{{< latest-version >}} \
   --certificate-identity-regexp 'https://github.com/(dexadata|neochaotic)/(dexaflow|leoflow)/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+### The engine image
+
+The image holds the `dexaflow-engine` binary on distroless and nothing else:
+no shell, no Python and no task runtime. It is meant for the engine's own task
+kinds, `stream` and `remote`, once they exist. It is not a task image: a task
+that runs a shell command through the engine needs the binary inside the
+task's own image, which a later release adds. Until then the image is only
+published, so that each release has it.
+
+`dexaflow-engine` is published by its own workflow, apart from the rest of the
+release, because the engine is experimental and never delays a release. A
+release may therefore exist without an engine image of the same version, and
+an engine image can appear after its release. It is signed by
+`release-engine.yaml` rather than `release.yaml`, so verify it with that
+workflow in the identity:
+
+```bash
+cosign verify ghcr.io/dexadata/dexaflow-engine:{{< latest-version >}} \
+  --certificate-identity-regexp 'https://github.com/dexadata/dexaflow/\.github/workflows/release-engine\.yaml@refs/tags/.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Its provenance and SPDX SBOM are attested on the same digest
+(`gh attestation verify oci://ghcr.io/dexadata/dexaflow-engine:{{< latest-version >}} --repo dexadata/dexaflow`).
 
 ## Older releases
 

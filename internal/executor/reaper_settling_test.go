@@ -73,7 +73,7 @@ func assertEverythingReaped(t *testing.T, store *fakeReaperStore) {
 }
 
 // TestReapOnceSkipsWhileSettling: after a (re-)election the whole reaper tick is
-// a no-op until the leader has SETTLED — the grace has elapsed, the pod informer
+// a no-op until the leader has SETTLED: the grace has elapsed, the pod informer
 // has synced, and the reconciler has completed a sweep under this leadership.
 // Each condition alone must hold the tick: a control-plane restart manufactures
 // the signals several reapers act on (stale heartbeats, exited task pods, quiet
@@ -167,7 +167,7 @@ func TestReapOnceSettlingValveOpens(t *testing.T) {
 // TestReapOnceDrillRaceHoldsPodLostUntilSweep replays the production drill: a
 // task pod finished while the control plane was down, so its TI is still
 // `running` and no live pod exists; leadership was acquired just now. The
-// pod-lost reaper must NOT mark it — not while the grace runs, and not even
+// pod-lost reaper must NOT mark it: not while the grace runs, and not even
 // after the grace if no reconciler sweep has completed under this leadership,
 // because only that sweep can recover the pod's durable success record. Once a
 // sweep has completed the still-unsettled TI is reaped normally.
@@ -236,7 +236,7 @@ func TestReapOnceSettlingCoversAgentLost(t *testing.T) {
 }
 
 // TestReapOnceNilSettlingPredicatesAreOpen: Lite wires no leadership, no
-// informer and no reconciler, so every settling input is nil — and nil means
+// informer and no reconciler, so every settling input is nil, and nil means
 // "open", exactly as the nil destructive-gate inputs do. Nothing changes on the
 // subprocess path. A partially wired reaper (leadership but no informer or
 // sweep record) likewise gates only on what it was given.
@@ -279,7 +279,7 @@ func TestReapOnceNilSettlingPredicatesAreOpen(t *testing.T) {
 // TestReapOnceSettlesAfterFirstReconcileSweep wires the real reconciler's sweep
 // record into the reaper: before the reconciler has swept under this leadership
 // the tick is held; the moment one Reconcile completes, the gate opens. This is
-// the seam the maintenance loop relies on — reconcile, then reap — expressed
+// the seam the maintenance loop relies on (reconcile, then reap) expressed
 // without the loop.
 func TestReapOnceSettlesAfterFirstReconcileSweep(t *testing.T) {
 	grace := DefaultReaperConfig().SettlingGrace

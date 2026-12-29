@@ -65,7 +65,7 @@ func TestDeployIgnoresTheDockerfileLiteLeft(t *testing.T) {
 	if len(calls) == 0 || !strings.Contains(calls[0], generatedDockerfileName) {
 		t.Errorf("builder calls = %q, want a build from %s", calls, generatedDockerfileName)
 	}
-	if !strings.Contains(errOut, "dexaflow lite") || !strings.Contains(errOut, "build.dockerfile") {
+	if !strings.Contains(errOut, "dexaflow local") || !strings.Contains(errOut, "build.dockerfile") {
 		t.Errorf("stderr does not say the Lite Dockerfile was ignored:\n%s", errOut)
 	}
 }
@@ -99,7 +99,7 @@ func TestTheLiteDockerfileIsUsedWhenNamed(t *testing.T) {
 	}
 }
 
-func mustLoadConfig(t *testing.T, dir string) *domain.LeoflowConfig {
+func mustLoadConfig(t *testing.T, dir string) *domain.DexaflowConfig {
 	t.Helper()
 	cfg, err := loadProjectConfig(dir)
 	if err != nil {
@@ -118,7 +118,7 @@ func TestLeftoverGeneratedDockerfileIsNotTheProjectsOwn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, generatedDockerfileName), []byte("FROM img\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := projectDockerfile(dir, &domain.LeoflowConfig{}, generatedDockerfileName); got != "" {
+	if got := projectDockerfile(dir, &domain.DexaflowConfig{}, generatedDockerfileName); got != "" {
 		t.Errorf("projectDockerfile = %q, want none for a leftover generated Dockerfile", got)
 	}
 }

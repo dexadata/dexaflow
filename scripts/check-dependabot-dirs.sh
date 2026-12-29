@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verify every directory .github/dependabot.yaml points at actually exists.
 #
-# Dependabot does not complain about a directory with no manifest — it finds
+# Dependabot does not complain about a directory with no manifest: it finds
 # nothing and reports nothing. A config entry for a path that was renamed or
 # never existed therefore looks configured and silently updates nothing, which
 # is how this repository went its whole life without a single base-image update:

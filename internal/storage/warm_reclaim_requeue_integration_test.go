@@ -1,6 +1,6 @@
 //go:build integration
 
-// Package storage_test — the state guard on the warm reclaim re-placement
+// Package storage_test: the state guard on the warm reclaim re-placement
 // (ADR 0058 N1d-c, H2).
 //
 // RequeueForRedispatch moves a reclaimed (queued, never-ran) attempt back to
@@ -8,8 +8,8 @@
 // the UPDATE's WHERE clause (state='queued', bounded to the exact attempt), so a
 // fake-store unit test cannot prove it: only real Postgres shows that a running
 // or a terminal attempt is left untouched (0 rows, benign). Three cases lock the
-// contract — a queued attempt is re-placed, a running one is a no-op, a terminal
-// one is a no-op — so fast re-placement can never disturb a live or settled TI.
+// contract: a queued attempt is re-placed, a running one is a no-op, a terminal
+// one is a no-op, so fast re-placement can never disturb a live or settled TI.
 package storage_test
 
 import (
@@ -21,7 +21,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/executor"
 )
 
-// TestRequeueForRedispatchMovesQueuedToScheduled: the ordinary path — a queued
+// TestRequeueForRedispatchMovesQueuedToScheduled: the ordinary path, a queued
 // attempt a warm worker was handed but never ran is moved back to scheduled.
 func TestRequeueForRedispatchMovesQueuedToScheduled(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
@@ -33,11 +33,11 @@ func TestRequeueForRedispatchMovesQueuedToScheduled(t *testing.T) {
 	}
 
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateScheduled {
-		t.Fatalf("TI 'load' = %q, want scheduled — a reclaimed queued attempt must be re-admitted for re-dispatch", st)
+		t.Fatalf("TI 'load' = %q, want scheduled: a reclaimed queued attempt must be re-admitted for re-dispatch", st)
 	}
 }
 
-// TestRequeueForRedispatchNoOpOnRunningTI: a running attempt is live — the
+// TestRequeueForRedispatchNoOpOnRunningTI: a running attempt is live, the
 // guarded UPDATE matches zero rows and the TI stays running, so a stray reclaim
 // can never yank a running attempt out from under itself.
 func TestRequeueForRedispatchNoOpOnRunningTI(t *testing.T) {
@@ -50,11 +50,11 @@ func TestRequeueForRedispatchNoOpOnRunningTI(t *testing.T) {
 	}
 
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateRunning {
-		t.Fatalf("TI 'load' = %q, want running — a running attempt must never be disturbed", st)
+		t.Fatalf("TI 'load' = %q, want running: a running attempt must never be disturbed", st)
 	}
 }
 
-// TestRequeueForRedispatchNoOpOnTerminalTI: a settled attempt is terminal — the
+// TestRequeueForRedispatchNoOpOnTerminalTI: a settled attempt is terminal, the
 // guarded UPDATE matches zero rows and the TI stays failed, so a late reclaim
 // never resurrects an abandoned attempt.
 func TestRequeueForRedispatchNoOpOnTerminalTI(t *testing.T) {
@@ -71,7 +71,7 @@ func TestRequeueForRedispatchNoOpOnTerminalTI(t *testing.T) {
 	}
 
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateFailed {
-		t.Fatalf("TI 'load' = %q, want failed — a settled attempt must never be resurrected", st)
+		t.Fatalf("TI 'load' = %q, want failed: a settled attempt must never be resurrected", st)
 	}
 }
 

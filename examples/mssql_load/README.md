@@ -1,8 +1,8 @@
-# mssql_load — write rows into an external SQL Server via a managed Connection
+# mssql_load: write rows into an external SQL Server via a managed Connection
 
 This example is a **test DAG** for the Microsoft SQL Server connector. Same
 shape as [`postgres_load`](../postgres_load/README.md) and
-[`mysql_load`](../mysql_load/README.md) — it just exercises the `mssql://`
+[`mysql_load`](../mysql_load/README.md): it just exercises the `mssql://`
 URI path.
 
 ## What it tests
@@ -56,14 +56,14 @@ Open `http://localhost:8088` → **Admin → Connections → +**.
 | Password | `Etl@1234` (notice the `@`) |
 | Port | `51433` |
 
-The `@` in the password is the point — it must percent-escape through the
+The `@` in the password is the point: it must percent-escape through the
 URI builder (`%40`) and come back via `unquote` to `@` when the task runs.
 A regression would surface as an authentication failure here.
 
 ### 3. Trigger the DAG
 
 ```sh
-dexaflow lite path/to/this/example
+dexaflow local path/to/this/example
 ```
 
 In the UI: open `mssql_load` → **Trigger DAG**.
@@ -80,8 +80,8 @@ Expected: 20.
 
 ## Related
 
-- `docs/connections/mssql.md` — cookbook entry for SQL Server.
-- `examples/postgres_load/`, `examples/mysql_load/` — sibling examples.
-- ADR 0021 — agent secret delivery.
-- Issue #138 — chain-of-custody contract test (now covers mssql).
-- Issue #71 — MSSQL connector umbrella.
+- `docs/connections/mssql.md`: cookbook entry for SQL Server.
+- `examples/postgres_load/`, `examples/mysql_load/`: sibling examples.
+- ADR 0021: agent secret delivery.
+- Issue #138: chain-of-custody contract test (now covers mssql).
+- Issue #71: MSSQL connector umbrella.

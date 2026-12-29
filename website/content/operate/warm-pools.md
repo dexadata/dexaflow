@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /warm-pools.html
 # --- end AUTO redirect aliases ---
@@ -12,8 +12,8 @@ description: Cut task start latency with pre-warmed worker pods.
 {{% alert title="Cluster · off by default" color="info" %}}
 Warm worker pools are a **Cluster** feature, gated behind
 `execution.warm_pools_enabled` (default **`false`**). With the flag off,
-Dexaflow runs a **dedicated pod per task attempt** — the historical behavior
-([ADR 0002](/project/adrs/0002-pod-per-task/)), byte-for-byte unchanged. Lite ignores
+Dexaflow runs a **dedicated pod per task attempt**: the historical behavior
+([ADR 0002](/project/adrs/0002-pod-per-task/)), byte-for-byte unchanged. Dexaflow Local ignores
 the flag entirely. Turning warm pools on has hard security prerequisites; read
 [How to enable](#how-to-enable) before you flip it.
 {{% /alert %}}
@@ -30,9 +30,9 @@ alive and reusing **one pod across many attempts of the same DAG version**
 never reuses a task *identity*: each attempt receives its own short-lived,
 liveness-gated credential (the [security model](#security-model) below).
 
-## What it amortizes — and what it does not
+## What it amortizes, and what it does not
 
-A warm pod amortizes the **infrastructure** cold start — image pull, pod schedule,
+A warm pod amortizes the **infrastructure** cold start: image pull, pod schedule,
 kubelet admit, container start, and the agent's `Register`/`TokenReview` handshake
 (≈ 2–15 s, depending on image size and node state). That cost is paid once when the
 pod is provisioned and then spread across every attempt the pod serves.
@@ -46,7 +46,7 @@ here; a future forkserver optimization (a parent that pre-imports the heavy
 libraries and CoW-forks scrubbed children) is the escape hatch when the numbers
 justify it, and it will not weaken the isolation invariant.
 
-## When to use it — and when not to
+## When to use it, and when not to
 
 Warm pools help most when the **infrastructure** cold start is large relative to
 the work, and the same DAG version runs many attempts.
@@ -71,16 +71,16 @@ on your own cluster with your own images before relying on a number.
 
 - Short tasks (seconds) that would otherwise spend most of their wall clock in pod
   startup.
-- Stable DAG versions that run **many attempts** between deploys — the win is a
+- Stable DAG versions that run **many attempts** between deploys: the win is a
   function of *attempts-per-version*, not attempts-per-DAG (see the pool key
   below).
 - Large images where the pull/schedule cost is the bottleneck.
 
-**Poor fits — or outright excluded**
+**Poor fits, or outright excluded**
 
 - **Import-heavy DAGs** (large ML/data-science dependency closures) keep only part
   of the amortization, because each attempt re-pays the import cost.
-- **Import-light, infrequent DAGs** — if a version runs only a handful of attempts,
+- **Import-light, infrequent DAGs**: if a version runs only a handful of attempts,
   the pool barely warms before it drains, and you approach pod-per-task economics
   anyway.
 - **CI/CD-heavy teams that push often.** The pool is keyed by DAG *version*
@@ -91,7 +91,7 @@ on your own cluster with your own images before relying on a number.
 - **DAGs that use the [staging volume](/operate/staging-volume/).** A pod's volumes are
   fixed at creation, so a warm pod (which spans runs) cannot hot-mount a future
   run's per-run staging PVC. Any DAG that declares `staging.enabled: true`
-  **automatically falls back to a dedicated pod per task** — this is detected
+  **automatically falls back to a dedicated pod per task**: this is detected
   statically, no configuration needed.
 - **Tasks that set their own placement or pod metadata.** A warm pod is created
   before any task is known, so it carries none of a task's `execution` block. A
@@ -172,7 +172,7 @@ new version of an existing DAG, on a server that keeps warm workers, adds
 
 A pool is keyed by **`dag_version_id`**, never by `dag_id`. A warm pod caches a
 specific image + dependency closure ([ADR 0003](/project/adrs/0003-dag-as-image/)); keying
-by `dag_id` would let a pod built on the *old* image serve attempts of *new* code —
+by `dag_id` would let a pod built on the *old* image serve attempts of *new* code:
 silent stale-code execution. When you push a new version, a fresh pool starts
 for the new version and the old version's pool drains; attempts already in
 flight on the old version finish on the old pod (see
@@ -264,7 +264,7 @@ auth.agent_token_transport = exchange   # DEXAFLOW_AUTH_AGENT_TOKEN_TRANSPORT
 auth.secret_liveness_mode  = enforce    # DEXAFLOW_AUTH_SECRET_LIVENESS_MODE
 ```
 
-This coupling is deliberate and has **no safe degraded mode** — the degraded mode
+This coupling is deliberate and has **no safe degraded mode**: the degraded mode
 *is* the vulnerability. Under `observe` liveness, a superseded
 attempt's token still resolves secrets; on a reused pod that would let one
 attempt's credential outlive its attempt. See
@@ -276,7 +276,7 @@ reuse safe.
 The exchange transport needs a cluster-scoped `tokenreviews` RBAC grant so the
 control plane can validate the projected ServiceAccount token each pod presents.
 The Helm chart renders that `ClusterRole` + binding **only** when the exchange
-transport is selected — see
+transport is selected: see
 [Agent credential transport → RBAC](/operate/agent-credential-transport/#rbac--the-tokenreviews-grant).
 
 ### 2. Turn on the pool and tune it
@@ -300,12 +300,12 @@ none, and every attempt takes the dedicated pod path on a warm miss: a deploy sa
 [Where a deploy's tasks run](#where-a-deploys-tasks-run)). Everything else
 carries a sane default (see the [config reference](#configuration-reference)).
 
-**To see it work — or to measure the latency win — raise it to `1`:**
+**To see it work (or to measure the latency win) raise it to `1`:**
 
 ```yaml
 execution:
   warmPoolsEnabled: true
-  minIdleWorkers: 1           # keep 1 warm pod ready per DAG version — has a cost
+  minIdleWorkers: 1           # keep 1 warm pod ready per DAG version, has a cost
 ```
 
 `minIdleWorkers: 1` keeps a pod ready the instant an attempt arrives (no
@@ -322,7 +322,7 @@ that cost before raising it in production.
 {{% alert title="Enable on a shared production cluster is a reliability decision" color="warning" %}}
 Unit and integration tests prove the *logic* with fakes; they cannot prove the
 *timing and topology*. Before you flip `warmPoolsEnabled` on a shared cluster,
-validate against a real cluster — see [Enable readiness](#enable-readiness).
+validate against a real cluster: see [Enable readiness](#enable-readiness).
 {{% /alert %}}
 
 ## Lifecycle
@@ -380,29 +380,29 @@ flowchart TB
    expired, and the worker is not offered other work during that time, since it
    runs the attempt as soon as it acks.
 4. **Fork from a pristine template.** The worker runs each attempt in a **fresh
-   child process forked from a pristine template — never from a sibling attempt**
+   child process forked from a pristine template: never from a sibling attempt**
    ([isolation](#isolation-between-attempts)).
 5. **Durable in-band outcome.** The worker records the attempt's terminal outcome
    (`Succeeded` / `Failed` / `Unexecutable` / `Rescheduled`) **in-band, per attempt,
-   durably** — written **before** it acks the attempt on the control channel
+   durably**: written **before** it acks the attempt on the control channel
    (write-then-ack). A crash between write and ack replays at-least-once, and an
    idempotent, `(run, task, try_number)`-guarded settle makes the replay harmless.
    The warm path **never reads pod phase** to decide an outcome (there is no
-   per-attempt pod) — a tested invariant.
+   per-attempt pod): a tested invariant.
 6. **Slot free → reuse.** The slot is freed and the worker waits for the next
    assignment on the same stream.
-7. **Drain + recycle.** On any recycle trigger the worker **drains** — see
+7. **Drain + recycle.** On any recycle trigger the worker **drains**: see
    [Drain and recycle](#drain-and-recycle).
 
 ### Isolation between attempts
 
 Each attempt runs in a **fresh child process, hard-scrubbed, forked from a pristine
-template — never from a sibling attempt.** Before each attempt the worker:
+template: never from a sibling attempt.** Before each attempt the worker:
 
-- **rebuilds the environment from scratch** — only that attempt's `AIRFLOW_VAR_*` /
+- **rebuilds the environment from scratch**: only that attempt's `AIRFLOW_VAR_*` /
   `AIRFLOW_CONN_*` + `DEXAFLOW_*`, with no residue from a prior attempt, and the
   agent-only variable strip re-runs per attempt;
-- **resets the agent scratch and redirects `TMPDIR` into it** — the child's
+- **resets the agent scratch and redirects `TMPDIR` into it**: the child's
   `TMPDIR` points at a per-attempt subdirectory of the agent scratch that is wiped
   before every attempt, so a token cache, a dbt profile, or `~/.aws`-style
   credentials written to `$TMPDIR` do not survive into the next attempt;
@@ -422,16 +422,16 @@ attempt dumpable again.
 The invariant, tested rather than best-effort: *each attempt's child forks from a
 pristine template, never from a sibling attempt; no attempt observes another
 attempt's secrets, environment, or the writable filesystem state under the agent's
-control — the agent scratch and the `TMPDIR` redirected into it.* A long-lived
+control: the agent scratch and the `TMPDIR` redirected into it.* A long-lived
 shared interpreter (state persisting across attempts) is explicitly rejected.
 Phrasing the invariant as "fork from pristine" keeps a future forkserver
-optimization open without reopening the guarantee — library code carries no tenant
+optimization open without reopening the guarantee: library code carries no tenant
 data, and secrets re-enter per child.
 
 {{% alert title="Image-level paths persist for the worker's lifetime" color="warning" %}}
 The per-attempt scrub covers what the agent owns: the scratch space and the
 `TMPDIR` redirected into it. It does **not** reset paths outside the agent's
-control on a writable root filesystem — most notably **`$HOME`** (which keeps its
+control on a writable root filesystem: most notably **`$HOME`** (which keeps its
 image-baked `~/.config` and anything a task writes there, e.g. `~/.aws/credentials`
 or a `~/.dbt/profiles.yml`), the container image layers, and mounted volumes. These
 persist for the whole worker's lifetime and are shared by every attempt the worker
@@ -467,7 +467,7 @@ pods until it is rebuilt.
 
 Because a fresh scrubbed child and a fresh per-attempt token are mandatory, there is
 **no per-pod secret cache** to leak across attempts: each attempt does exactly one
-scoped secret read, the same as pod-per-task. Reuse does not amortize secret reads —
+scoped secret read, the same as pod-per-task. Reuse does not amortize secret reads:
 by design (correctness over caching).
 
 ## Security model
@@ -477,8 +477,8 @@ Two distinct credentials keep the pod-scoped and attempt-scoped concerns apart:
 
 | Credential | Held by | Lifetime | Authorizes |
 |---|---|---|---|
-| **Bootstrap token** (worker-scoped) | the warm pod | pod lifetime (short TTL, heartbeat-renewed) | **only** `Register` + `AwaitAssignment` — authenticates the pod to the control plane; **fetches no secrets** |
-| **Task-scoped token** (per-attempt) | one attempt | the attempt (short TTL, liveness-gated) | that attempt's declared secrets, XCom, and state report — dies with the attempt |
+| **Bootstrap token** (worker-scoped) | the warm pod | pod lifetime (short TTL, heartbeat-renewed) | **only** `Register` + `AwaitAssignment`: authenticates the pod to the control plane; **fetches no secrets** |
+| **Task-scoped token** (per-attempt) | one attempt | the attempt (short TTL, liveness-gated) | that attempt's declared secrets, XCom, and state report: dies with the attempt |
 
 The two-token split is the whole security argument, and it is the same exchange
 mechanism described on the
@@ -487,7 +487,7 @@ page (with the [two-token diagram](/operate/agent-credential-transport/#the-two-
 Why it makes reuse safe:
 
 - **Per-attempt identity is what dies with the attempt.** The task-scoped token is
-  minted per attempt, short-lived, and gated on task-instance **liveness** — a
+  minted per attempt, short-lived, and gated on task-instance **liveness**: a
   finished, failed, or superseded attempt's token stops resolving secrets the
   instant its task instance is no longer live, regardless of the clock. On a reused
   pod that is exactly the property that stops a superseded attempt's credential from
@@ -497,8 +497,8 @@ Why it makes reuse safe:
   nothing more; it fetches no tenant secrets. Even a fully compromised idle worker
   loses its channel within one TTL of the operator cutting it, because the bootstrap
   token is short-TTL and heartbeat-renewed.
-- **Recycle on suspicion.** Any attempt that trips a security signal — an auth
-  failure, or a liveness denial under enforce — **recycles the whole worker** rather
+- **Recycle on suspicion.** Any attempt that trips a security signal: an auth
+  failure, or a liveness denial under enforce: **recycles the whole worker** rather
   than serving the next attempt on it. Cheap, bounded insurance.
 - **One live registration per worker.** A warm worker's identity can hold only
   one assignment stream at a time. While a worker's stream is connected and
@@ -530,14 +530,14 @@ Running the task as a separate user would need privileges the restricted Pod
 Security profile does not grant, so it is not done today.
 
 Without the exchange transport a bearer credential would sit in plaintext on the pod
-spec and could not carry a per-attempt identity at all — which is why
+spec and could not carry a per-attempt identity at all, which is why
 `agent_token_transport=exchange` is the other half of the boot prerequisite. The
 full contrast between the plaintext-envvar transport and the exchange transport is
 on the [Agent credential transport](/operate/agent-credential-transport/) page.
 
 ## Drain and recycle
 
-A warm worker is recycled — never a task killed mid-flight — on any of:
+A warm worker is recycled (never a task killed mid-flight) on any of:
 
 - **Attempts cap** (`maxAttemptsPerWorker`, default 50): the worker has served its
   budget of attempts.
@@ -547,23 +547,23 @@ A warm worker is recycled — never a task killed mid-flight — on any of:
 - **Suspicion**: an attempt tripped a security signal (see above).
 
 The caps exist to bound the exposure that a persistent worker would otherwise
-accumulate — a stale image, or a leaked in-pod credential — while staying high
+accumulate (a stale image, or a leaked in-pod credential) while staying high
 enough to keep real amortization. They are **operator-set, never DAG-author-set**,
 the same stance as the secret-scoping policy: whether a pod may be reused, and for
 how long, is a security decision the operator owns.
 
 **Recycle is a graceful drain, never a mid-attempt kill.** The `should_terminate`
 signal to a warm worker means *"finish the current attempt, ack it, then exit and
-let the pool respawn"* — it **must not** hard-kill an in-flight attempt (a tested
+let the pool respawn"*: it **must not** hard-kill an in-flight attempt (a tested
 invariant). A separate `terminate_now` signal is the hard-kill reserved for a
 compromise. Because recycle drains rather than force-kills, a worker whose lifetime
 cap is shorter than the credential ceiling is harmless: the worker finishes its
 in-flight attempt on its own renewed credential before recycling. (There is
-therefore **no** `max_worker_lifetime ≥ max_attempt_credential_lifetime` boot guard —
+therefore **no** `max_worker_lifetime ≥ max_attempt_credential_lifetime` boot guard:
 the real "credential lapses mid-attempt" bound is per-attempt, enforced on the
 execution path via the attempt watchdog, not by an ordering rule between these two
 knobs. The watchdog is derived from `max_attempt_credential_lifetime`, so a
-non-positive ceiling disables it too — boot logs a `WARN`.)
+non-positive ceiling disables it too: boot logs a `WARN`.)
 
 ### Losing a worker
 
@@ -572,10 +572,10 @@ in-flight task instances on that pod. Each is re-placed on the infrastructure-re
 budget **without** charging the user's `try_number`, exactly as a lost dedicated pod
 is today. The pod-lost liveness check runs **per pod**, not per task instance, which
 collapses the API-server load from "proportional to running tasks" to "proportional
-to pools" — the shared-cluster win. On a leader failover the reconciler reconciles
+to pools": the shared-cluster win. On a leader failover the reconciler reconciles
 its in-memory slot index against a live pod list once before trusting it, so a stale
 index cannot drive incorrect reaps. A double-run is bounded to wasted compute by the
-`try_number`-guarded idempotent settle — and is harmless only for idempotent tasks
+`try_number`-guarded idempotent settle, and is harmless only for idempotent tasks
 (stated as a precondition above).
 
 ### A worker that does not start
@@ -658,14 +658,14 @@ marks are confirmed as before.
 
 On a shared, multi-team cluster one tenant must not pin unlimited idle pods and
 starve its neighbors. `maxWarmPodsPerTenant` (default 100) caps the **total** warm
-pods a single tenant may hold across **all** its DAG versions — where
+pods a single tenant may hold across **all** its DAG versions, where
 `maxPoolSize` bounds a single version's pool, this bounds the tenant's aggregate
 warm footprint.
 
 It is a **reserve-then-ration budget, never a starvation lever**:
 
-- A tenant's **promised idle floors** — the sum of its versions' effective
-  `minIdleWorkers` — are always honored, even when that sum exceeds the cap. The
+- A tenant's **promised idle floors**: the sum of its versions' effective
+  `minIdleWorkers`: are always honored, even when that sum exceeds the cap. The
   reconciler raises the effective budget to the floor sum and **meters the
   misconfiguration** (so you can see a tenant whose floors overcommit its cap)
   rather than silently starving a promised floor.
@@ -700,7 +700,7 @@ It is a **reserve-then-ration budget, never a starvation lever**:
   and a version rationed to no worker logs its prewarm start when it later gets
   a share.
 - The cap is enforced **only by refusing to create new** warm pods once a tenant is
-  at its budget — **never** by deleting a busy worker.
+  at its budget: **never** by deleting a busy worker.
 
 ## Enable readiness
 
@@ -715,33 +715,33 @@ Drive a warm workload on a **real cluster** (k3d/CI or staging) and gate the fli
 
 **Go / no-go bar (rates, not means)**
 
-- **Zero double-runs** under induced worker death — a hard requirement.
+- **Zero double-runs** under induced worker death: a hard requirement.
 - Cold-start-failure and worker-register-failure rates below your agreed threshold.
 - The dispatch-lost-deferred count non-zero but bounded (the double-run defer is
   working without over-deferring); lease-expiry reclaim rate low (else the lease
   window is mistuned).
-- Warm-hit rate high in steady state — the pool is actually being used, not churning
+- Warm-hit rate high in steady state: the pool is actually being used, not churning
   back to dedicated pods.
 
 **Real-cluster scenarios only a cluster can prove**
 
 Each of these is unprovable in fakes; validate every one before you enable:
 
-1. **HA topology** — workers reach the leader; a follower refuses and the agent
+1. **HA topology**: workers reach the leader; a follower refuses and the agent
    reconnects to the leader.
-2. **Worker dies mid-attempt** (SIGKILL / OOM / node loss) — fan-out to the
+2. **Worker dies mid-attempt** (SIGKILL / OOM / node loss): fan-out to the
    infrastructure budget (not `try_number`), the attempt re-runs, **double-run == 0**.
-3. **Leader failover with in-flight warm attempts** — busy workers survive; the new
+3. **Leader failover with in-flight warm attempts**: busy workers survive; the new
    leader recovers from the durable binding + reconciler.
-4. **Slow-start deferral** — an attempt queued past the slow-start threshold defers
+4. **Slow-start deferral**: an attempt queued past the slow-start threshold defers
    correctly.
-5. **Node drain / eviction** — busy workers finish; the reconciler replaces them.
-6. **Image-pull storm** — a new version with `minIdleWorkers = N` pulls all at once
+5. **Node drain / eviction**: busy workers finish; the reconciler replaces them.
+6. **Image-pull storm**: a new version with `minIdleWorkers = N` pulls all at once
    with no thundering herd; dispatch defers on slow pulls.
 7. **Scale-to-zero and back.**
-8. **Per-tenant cap under contention** — a tenant at its cap starves neither its
+8. **Per-tenant cap under contention**: a tenant at its cap starves neither its
    neighbors nor its own promised floor.
-9. **Reclaim re-placement vs reconciler recovery** — no double dispatch.
+9. **Reclaim re-placement vs reconciler recovery**: no double dispatch.
 
 Enable is gated on all of the above passing **and** the two security flips
 (`agent_token_transport=exchange`, `secret_liveness_mode=enforce`) being in place.
@@ -808,7 +808,7 @@ Fakes cannot show admission, the token exchange or placement on a real cluster, 
 Pool knobs live under `execution` in the Helm chart values and map to the
 `DEXAFLOW_EXECUTION_*` server environment. All are **operator-scoped** (never
 DAG-author-settable). With `warmPoolsEnabled: false` (the default) **none** of the
-others is read — the deployment is byte-for-byte pod-per-task.
+others is read: the deployment is byte-for-byte pod-per-task.
 
 | Chart value (`execution.`) | Env (`DEXAFLOW_EXECUTION_`) | Type / unit | Default | Meaning |
 |---|---|---|---|---|
@@ -826,22 +826,22 @@ others is read — the deployment is byte-for-byte pod-per-task.
 Durations accept Go duration strings (`"90s"`, `"5m"`, `"1h"`). When
 `warmPoolsEnabled` is on, the server **validates these at boot and refuses to start**
 on a value that would recycle a worker instantly (zero/negative cap, lifetime, or
-TTL) or on a missing security prerequisite — a fail-closed boot error rather than a
+TTL) or on a missing security prerequisite: a fail-closed boot error rather than a
 silent correction.
 
-The related auth knobs — `agent_token_transport`, `secret_liveness_mode`,
-`secret_scoping`, `max_attempt_credential_lifetime` — are documented on the
+The related auth knobs: `agent_token_transport`, `secret_liveness_mode`,
+`secret_scoping`, `max_attempt_credential_lifetime`: are documented on the
 [Agent credential transport](/operate/agent-credential-transport/) page and in the
 [Configuration reference](/reference/configuration/#server-environment-dexaflow_).
 
 ## See also
 
-- [Agent credential transport](/operate/agent-credential-transport/) — the envvar-vs-exchange
+- [Agent credential transport](/operate/agent-credential-transport/): the envvar-vs-exchange
   transport, the two-token model, and the `tokenreviews` RBAC that warm pools require.
-- [Architecture](/concepts/architecture/) — where warm pools and the exchange transport sit
+- [Architecture](/concepts/architecture/), where warm pools and the exchange transport sit
   in the control plane.
-- [ADR 0058 — Warm worker pools](/project/adrs/0058-warm-worker-pools/) — the full decision
+- [ADR 0058, Warm worker pools](/project/adrs/0058-warm-worker-pools/), the full decision
   record.
-- [ADR 0055 — Secret scoping and token liveness](/project/adrs/0055-secret-scoping-and-token-liveness/) —
+- [ADR 0055, Secret scoping and token liveness](/project/adrs/0055-secret-scoping-and-token-liveness/),
   the security prerequisite this feature depends on.
-- [Configuration reference](/reference/configuration/) — every `DEXAFLOW_*` server variable.
+- [Configuration reference](/reference/configuration/): every `DEXAFLOW_*` server variable.

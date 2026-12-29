@@ -43,7 +43,7 @@ func (f *fakeResetStore) open(context.Context) (resetPasswordStore, func(), erro
 }
 
 const resetTestConfig = "admin_email: \"admin@leoflow.local\"\n" +
-	"lite_port: 8080\n" +
+	"local_port: 8080\n" +
 	"jwt_secret: \"old-jwt-secret\"\n" +
 	"secret_key: \"per-install-key\"\n"
 
@@ -117,7 +117,7 @@ func TestResetPasswordTellsARunningServerToRestart(t *testing.T) {
 			if err := resetPassword(context.Background(), &out, home, "", store.open); err != nil {
 				t.Fatalf("resetPassword: %v", err)
 			}
-			if !strings.Contains(out.String(), "restart `dexaflow lite`") {
+			if !strings.Contains(out.String(), "restart `dexaflow local`") {
 				t.Errorf("output does not ask for a restart:\n%s", out.String())
 			}
 			if strings.Contains(out.String(), "are signed out") {
@@ -174,7 +174,7 @@ func TestResetPasswordFindsTheLegacyAdmin(t *testing.T) {
 			}
 			home := t.TempDir()
 			path := seedLiteHome(t, home, ".dexaflow")
-			if err := os.WriteFile(path, []byte(adminLine+"lite_port: 8080\njwt_secret: \"old\"\n"), 0o600); err != nil {
+			if err := os.WriteFile(path, []byte(adminLine+"local_port: 8080\njwt_secret: \"old\"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			store := &fakeResetStore{found: true, users: map[string]auth.AdminState{"admin@leoflow.local": auth.UserIsAdmin}}

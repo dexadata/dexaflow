@@ -293,7 +293,7 @@ for _name in _REFUSED_DECORATORS:
 def dag(dag_id=None, **dag_kwargs):
     """TaskFlow @dag: decorate a function that defines a DAG's tasks. Calling the
     decorated function builds a DAG (id defaults to the function name) and collects
-    the tasks its body defines within the DAG context — exactly like a
+    the tasks its body defines within the DAG context: exactly like a
     ``with DAG(...)`` block. Used bare (``@dag``) the first argument is the
     decorated function; with arguments (``@dag(schedule=…)``) it is the dag_id."""
     func = dag_id if callable(dag_id) else None

@@ -42,7 +42,7 @@ func TestInfoStringContainsEveryField(t *testing.T) {
 
 // TestInfoCarriesNoBuildExpiry pins the alpha-cut decision (this commit) that
 // Dexaflow binaries do NOT carry a baked-in expiry. The pre-alpha 90-day timer
-// was removed when the alpha was about to ship — re-introducing it would
+// was removed when the alpha was about to ship: re-introducing it would
 // silently brick old installs after 90 days, which is exactly what we
 // stopped doing on purpose. This test fails the build if any of the three
 // removal signals regress:
@@ -54,7 +54,7 @@ func TestInfoCarriesNoBuildExpiry(t *testing.T) {
 	for i := 0; i < rt.NumField(); i++ {
 		name := rt.Field(i).Name
 		if strings.HasPrefix(strings.ToLower(name), "expire") {
-			t.Errorf("Info field %q reintroduces a build expiry — see commit removing it", name)
+			t.Errorf("Info field %q reintroduces a build expiry: see commit removing it", name)
 		}
 	}
 
@@ -63,13 +63,13 @@ func TestInfoCarriesNoBuildExpiry(t *testing.T) {
 		t.Fatalf("marshal Info: %v", err)
 	}
 	if strings.Contains(string(raw), "expires") {
-		t.Errorf("Info JSON %q leaks an expires* key — the binary is meant to be timeless", string(raw))
+		t.Errorf("Info JSON %q leaks an expires* key: the binary is meant to be timeless", string(raw))
 	}
 
 	s := Info{Version: "v1.2.3", GitCommit: "c", BuildDate: "b", GoVersion: "g"}.String()
 	lower := strings.ToLower(s)
 	if strings.Contains(lower, "expires") || strings.Contains(lower, "expired") {
-		t.Errorf("Info.String() %q hints at expiry — the binary is meant to be timeless", s)
+		t.Errorf("Info.String() %q hints at expiry: the binary is meant to be timeless", s)
 	}
 }
 

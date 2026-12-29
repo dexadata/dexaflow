@@ -3,7 +3,8 @@
   "dagActions": {
     "delete": {
       "button": "Dag geçmişini temizle",
-      "warning": "Bu işlem Dag'ın çalıştırmalarını, görevlerini ve XCom'larını siler, Dag kayıtlı kalır. Zamanlaması baştan başlar: son çalıştırma yeniden çalışır, catchup açıksa tüm geçmiş. Dag'ı kaldırmak için kaynağından çıkarın ve dexaflow dags delete --deregister çalıştırın."
+      "warning": "Bu işlem Dag'ın çalıştırmalarını, görevlerini ve XCom'larını siler, Dag kayıtlı kalır. Zamanlaması baştan başlar: son çalıştırma yeniden çalışır, catchup açıksa tüm geçmiş. Dag'ı kaldırmak için kaynağından çıkarın ve dexaflow dags delete --deregister çalıştırın.",
+      "resource": "{{dagName}} çalıştırma geçmişi"
     }
   },
   "favoriteDag": "Favori Dag",

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/msgraph.html
 # --- end AUTO redirect aliases ---
@@ -27,7 +27,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `msgraph_default`. |
+| Conn Id | - | e.g. `msgraph_default`. |
 | Login | login | The application (client) id. |
 | Password | password | The **client secret**. Encrypted at rest (ADR 0019). |
 | Extra | extra | e.g. `{"tenant_id": "00000000-1111-2222-3333-444444444444", "api_version": "v1.0"}`. |
@@ -38,7 +38,7 @@ by `TestMSGraphConnectionURIShapeIntegration`.
 ## Example DAG (copy-paste)
 
 Docs-only recipe (needs a real Azure AD app). The hook is imported **inside** the
-task — a top-level provider import fails the compile (see
+task: a top-level provider import fails the compile (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)).
 
 ```python
@@ -79,15 +79,15 @@ connectors:
 
 1. **Admin → Connections → +**, type `msgraph`. Set the client id in Login, the client
    secret in Password, and the tenant id / api_version in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `msgraph_users`.
+2. `dexaflow local path/to/this/dag` → trigger `msgraph_users`.
 
 ## Security notes
 
 - **Scope the app registration** to the minimum Graph permissions and rotate the client
   secret regularly; it is encrypted at rest and never echoed back.
-- **Never `print()` the URI** — it carries the client secret.
+- **Never `print()` the URI**: it carries the client secret.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

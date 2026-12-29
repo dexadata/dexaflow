@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /ui-compatibility.html
 # --- end AUTO redirect aliases ---
@@ -8,20 +8,20 @@ weight: 40
 description: "What the Airflow-compatible UI supports, and where it intentionally differs."
 ---
 
-{{% alert title="Status update — superseded by the implementation" color="success" %}}
+{{% alert title="Status update: superseded by the implementation" color="success" %}}
 This began as a **Phase 5 investigation (2026-05-22)** arguing the *naive* goal
 (unmodified Airflow UI on `/api/v2` alone) was not viable. **That realistic path
 was taken and it works:** Dexaflow serves the unmodified Apache Airflow 3.3.2
 React SPA **and** implements the internal `/ui/*` API (ADR 0017 / ADR 0018). The
-grid, graph, dashboard, and run views run against Dexaflow today (Demo + Lite,
+grid, graph, dashboard, and run views run against Dexaflow today (Demo + Local,
 browser-verified). The standing risk below is real and accepted: `/ui/*` is
-internal/unstable (AIP-84), so a new Airflow UI version can break a screen — we
+internal/unstable (AIP-84), so a new Airflow UI version can break a screen: we
 pin to 3.3.2 (3.2.1 until v0.5.4) and guard with a browser contract sweep. See
 [Upgrading the bundle](#upgrading-the-bundle) for what the 3.3 move changed.
 {{% /alert %}}
 
-**Original investigation (historical):** why the *naive* goal — run the unmodified
-Apache Airflow 3.2.x UI against `/api/v2` only — was not viable as stated, and the
+**Original investigation (historical):** why the *naive* goal, run the unmodified
+Apache Airflow 3.2.x UI against `/api/v2` only: was not viable as stated, and the
 realistic path (now implemented).
 
 ## Finding: Airflow 3.x decoupled the UI onto an internal API
@@ -50,10 +50,10 @@ Dexaflow implements a subset of the **public `/api/v2/`**. It does **not**
 implement `/ui/*`. Therefore:
 
 - Pointing the **unmodified** Airflow 3.2.x UI at Dexaflow's `/api/v2/` **will not
-  work** — the UI calls `/ui/*` endpoints Dexaflow doesn't serve.
+  work**: the UI calls `/ui/*` endpoints Dexaflow doesn't serve.
 - Implementing `/ui/*` to satisfy the UI means matching an **internal, unstable**
   API and re-chasing it on every Airflow minor release. That is a brittle,
-  perpetual maintenance burden — the opposite of a stable compatibility target.
+  perpetual maintenance burden: the opposite of a stable compatibility target.
 
 The original premise ("the `/api/v2/` API matches Airflow 3.2.x, so the UI just
 works") reflects the **2.x** architecture. It does not hold for 3.x.
@@ -83,7 +83,7 @@ Dexaflow exposes today aligns well on shape:
 - ✅ Core resources: `GET /dags`, `GET|PATCH /dags/{id}`,
   `GET|POST /dags/{id}/dagRuns`, `.../taskInstances`, `.../logs/{try}`,
   `clearTaskInstances`, `xcoms`.
-- ⚠️ **Breadth gap** vs Airflow 3.2 `/api/v2/`: not implemented yet —
+- ⚠️ **Breadth gap** vs Airflow 3.2 `/api/v2/`: not implemented yet,
   `/dags/{id}/details` (timetable_description, etc.), `/dagSources`, `/eventLogs`,
   `/variables`, `/connections`, `/pools`, `/assets`, `/monitor/health`,
   `/version`. These are needed for full external-client parity but not for the
@@ -114,17 +114,17 @@ familiar Airflow UI without forking it.
    all pinned to one version (`AIRFLOW_UI_VERSION` in the `Makefile`). Upgrades
    are a deliberate, tested event.
 
-## Graceful degradation — hide the uncovered, never break
+## Graceful degradation: hide the uncovered, never break
 
 Rather than leave dead buttons, we minimize the uncovered surface from the
 backend, in three tiers:
 
-1. **`/ui/auth/menus` (curated)** — the UI renders only the menu sections this
+1. **`/ui/auth/menus` (curated)**: the UI renders only the menu sections this
    endpoint authorizes. By returning only Dexaflow-backed capabilities we make the
    UI **hide** unsupported sections (Assets, Connections, Variables, Pools,
    Backfills, Admin, …) entirely. No dead button, no SPA change.
-2. **`/ui/config` (feature flags)** — disables UI features we do not back.
-3. **Graceful stubs for the rest** — any `/ui/*` we do not implement returns a
+2. **`/ui/config` (feature flags)**: disables UI features we do not back.
+3. **Graceful stubs for the rest**: any `/ui/*` we do not implement returns a
    schema-valid **empty** payload (empty list / zeroed stats) so advanced views
    render an empty state instead of erroring; unsupported **write** actions
    return `501` with a `detail` hint the UI surfaces as a toast
@@ -142,7 +142,7 @@ backend, in three tiers:
 | **Core** | `GET /ui/config` | `ConfigResponse` (`instance_name`, `auto_refresh_interval`, `hide_paused_dags_by_default`, `theme`, …) |
 | **Core** | `GET /ui/dags` | inline DAG collection (UI-shaped) |
 | **Core** | `GET /ui/dags/{dag_id}/latest_run` | `DAGRunLightResponse` |
-| **Core** | `GET /ui/structure/structure_data` | `StructureDataResponse` (`nodes`, `edges`) — graph view |
+| **Core** | `GET /ui/structure/structure_data` | `StructureDataResponse` (`nodes`, `edges`): graph view |
 | **Core** | `GET /ui/grid/structure/{dag_id}` | grid topology |
 | **Core** | `GET /ui/grid/runs/{dag_id}` | `GridRunsResponse[]` (`dag_id`, `run_id`, `state`, `run_type`, `start_date`, `end_date`, `duration`, `dag_versions`, …); `dag_versions` holds the version the run is pinned to, which the grid compares between runs to draw its version markers. `duration` is whole seconds, at least 1 once the run started: the grid's duration axis formats it and half of it through dayjs, which prints the float remainder of a fractional value (`00:00:08.2.0000000000009095` for 8.002 s, against Airflow too), [#2366](https://github.com/dexadata/dexaflow/issues/2366). The run page and the runs list keep the exact duration |
 | **Core** | `GET /ui/grid/ti_summaries/{dag_id}` | per-run task-instance summaries, each with the run's `dag_version_number`: the 3.3 grid and graph open a task instance from a cell only when it is set, and fall back to the run-less task page (no Logs tab) when it is null |
@@ -202,16 +202,21 @@ browser ──▶ static SPA assets (Airflow 3.3.2, unmodified)
 
 - A reverse proxy (or a static-file route in dexaflow-server) serves the pinned
   SPA bundle and routes `/ui/*` and `/api/v2/*` to the control plane.
-- **Auth (dual-path — corrected 2026-05-22).** The earlier assumption that the UI
+- **Auth (dual-path: corrected 2026-05-22).** The earlier assumption that the UI
   logs in via `POST /ui/auth/token` was **wrong**: the spec's `GenerateTokenBody`
   carries **no credentials** (only an optional `token_type`), so `/ui/auth/token`
-  re-mints a token for an **already-authenticated** principal — it is not the
+  re-mints a token for an **already-authenticated** principal: it is not the
   login endpoint. Credential login (username/password) is the **simple-auth-manager
   `POST /auth/token`**. Dexaflow therefore implements **both**:
-  - `POST /auth/token` — credential login → JWT (the real login; already existed).
-  - `POST /ui/auth/token` — re-mint for an authed bearer → `{access_token,
-    token_type, expires_in_seconds}`; 401 without a bearer.
-  - **OPEN — verify in browser (Phase 5.2/5.3):** open DevTools → Network and
+  - `POST /auth/token`: credential login → JWT (the real login; already existed).
+  - `POST /ui/auth/token`: re-mint for an authed bearer → `{access_token,
+    token_type, expires_in_seconds}`; 401 without a bearer. The Generate Token
+    dialog gets a new token, the renewal of the caller's session or bearer (the
+    access token TTL, refused past `auth.jwt.max_lifetime_seconds` like any renewal),
+    never the session token itself; API and CLI tokens get the same TTL, and
+    `token_type` echoes the one asked. With authentication off (`dexaflow
+    local`) it answers `409`: no token exists, and the API needs none (#2915).
+  - **OPEN: verify in browser (Phase 5.2/5.3):** open DevTools → Network and
     capture which endpoint the 3.2.1 login form actually POSTs on submit. Record
     the finding here before closing the PR. The unused path stays as a graceful
     fallback (do not remove until 5.3 or Phase 6). The JWT is sent as
@@ -242,7 +247,7 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
 
 - **2026-05-22:** Airflow 3.x split the backend into a stable public `/api/v2/`
   and an internal, non-backward-compatible `/ui/*` (AIP-84). The React UI targets
-  `/ui/*`, so `/api/v2/` parity alone never renders the UI — the original premise
+  `/ui/*`, so `/api/v2/` parity alone never renders the UI: the original premise
   (principle #8) reflected Airflow 2.x. Authoritative `/ui` shapes live in
   `_private_ui.yaml` per tag. The UI is backend-shaped via `/ui/auth/menus` and
   `/ui/config`, which is how we hide uncovered features without touching the SPA.
@@ -252,7 +257,7 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
     `is_authenticated`).
   - `MenuItem` is a fixed string enum (`Required Actions, Assets, Audit Log,
     Config, Connections, Dags, Docs, Jobs, Plugins, Pools, Providers, Variables,
-    XComs`) — there is **no** "Browse > DAG Runs / Task Instances" (that was
+    XComs`): there is **no** "Browse > DAG Runs / Task Instances" (that was
     Airflow 2.x). Curated set starts at `[Dags, Docs]`; widen only if a browser
     test proves a missing section breaks the UI.
   - `ConfigResponse` has 12 **required** fields and **no** `assets_enabled`/
@@ -262,9 +267,9 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
   - `/ui/auth/token` is a re-mint, not login (see Serving & auth above).
 - **Strategic note:** the pinned `/ui/*` is tactical for MVP velocity; a custom
   Dexaflow UI on the stable `/api/v2/` is the long-term destination. See ADR 0018.
-- **2026-05-22 (Phase 5.2 — DAG list, grid, graph).** Implemented the read views:
+- **2026-05-22 (Phase 5.2: DAG list, grid, graph).** Implemented the read views:
   - `GET /ui/dags` (DAGWithLatestDagRunsResponse, 30+ required fields),
-    `GET /ui/dags/{id}/latest_run` (DAGRunLightResponse|null — 200 null, not 404),
+    `GET /ui/dags/{id}/latest_run` (DAGRunLightResponse|null: 200 null, not 404),
     `GET /ui/grid/runs/{id}` (GridRunsResponse[]),
     `GET /ui/grid/structure/{id}` (GridNodeResponse[], topo-sorted),
     `GET /ui/structure/structure_data?dag_id=` (StructureDataResponse nodes+edges),
@@ -274,7 +279,7 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
     returns `application/x-ndjson`, one `GridTISummaries` per run. (The 5.2 prompt's
     "run_id→task_id→state map" was wrong; spec wins.)
   - **Impedance gaps mapped, not faked away:** `DAGRunLightResponse.id` is an
-    integer in the spec but Dexaflow keys runs by `(dag_id, run_id)` — `id` is a
+    integer in the spec but Dexaflow keys runs by `(dag_id, run_id)`: `id` is a
     stable FNV hash of run_id, a display key only; `run_after` maps to logical
     date (no separate field); `has_missed_deadline`, task groups, dynamic mapping,
     bundle/fileloc/parse metadata are absent → null/false/defaults. Topology comes
@@ -285,7 +290,7 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
   - **OPEN (needs live PG / browser):** integration fixtures (3×10×5), the 20k-TI
     perf budget + EXPLAIN ANALYZE, and the browser walk of grid/graph rendering
     are verification steps to run with `make dev-up` and a real browser.
-- **2026-05-23 (Phase 5.3 — degradation, demo stack, live smoke).**
+- **2026-05-23 (Phase 5.3: degradation, demo stack, live smoke).**
   - Graceful stubs for unimplemented `/ui` screens return schema-valid empties
     (zeroed counts, `[]` collections, `{edges,nodes}`); writes degrade to 501.
   - `docker compose --profile demo up --build` runs the full stack with the
@@ -296,7 +301,7 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
     stay gated (401) without a token. It also caught two bugs now fixed: the
     static SPA was auth-gated (couldn't reach login), and `/ui/auth/me` returned a
     blank username (JWT lacked the email claim).
-  - **RESOLVED — the login flow (browser DevTools).** The 3.2.1 UI sends an
+  - **RESOLVED: the login flow (browser DevTools).** The 3.2.1 UI sends an
     unauthenticated user to **`GET /api/v2/auth/login`** (not `/auth/token` or
     `/ui/auth/token`). Upstream that 307-redirects into the simple-auth-manager
     login SPA, which POSTs `{username,password}` to **`POST /auth/token`** and
@@ -318,7 +323,7 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
     opening the DAG views surfaced several gaps, now fixed:
     - Login is `GET /api/v2/auth/login` → `_token` cookie (resolved above).
     - The home dashboard polls **`GET /api/v2/monitor/health`** to color the
-      Scheduler/Metadatabase/Triggerer/DagProcessor widgets — implemented;
+      Scheduler/Metadatabase/Triggerer/DagProcessor widgets: implemented;
       `metadatabase` is a real Postgres probe and `scheduler` a real heartbeat:
       the leader's loop tick, and on any other replica whether some live
       session holds the leadership lock (#2770). `triggerer` repeats the
@@ -338,7 +343,7 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
       Kubernetes worker pod, which the compose demo does not provide.
   - **Write flows.** trigger / clear / pause are implemented on the public API
     (`POST /api/v2/dags/{id}/dagRuns`, `POST /api/v2/dags/{id}/clearTaskInstances`,
-    `PATCH /api/v2/dags/{id}`). **OPEN — confirm in the browser** which paths the
+    `PATCH /api/v2/dags/{id}`). **OPEN: confirm in the browser** which paths the
     3.2.1 UI actually calls for these actions; add `/ui/*` aliases only if it uses
     them. The browser walk + screenshots remain the final acceptance step.
 
@@ -370,7 +375,27 @@ What the 3.3 UI reads that the 3.2 UI did not, and what Dexaflow serves for it:
   `PATCH .../taskInstances/{task_id}/dry_run` and reads `task_instances` from the
   answer. Both the preview and the PATCH now answer the
   `TaskInstanceCollectionResponse` Airflow declares (a bare task instance crashed
-  the dialog).
+  the dialog). The preview lists each task instance in its current state, as
+  Airflow does; the dialog names the target state itself (#2915).
+- **XComs page.** `GET /api/v2/dags/~/dagRuns/~/taskInstances/~/xcomEntries`
+  lists the live XCom entries of every DAG, with `~` for any of the DAG, the run
+  or the task, the `xcom_key`, `xcom_key_pattern`, `dag_display_name_pattern`,
+  `run_id_pattern` and `task_id_pattern` filters and `limit`/`offset`, ordered by
+  DAG, task, run and key as in Airflow. It answered an empty list before (#2915).
+- **Trigger form params.** The form lists a DAG's params in the order the DAG
+  declares them, as Airflow does: the compiler records it as `param_order` in
+  `dag.json`. A DAG compiled by an earlier CLI lists them by name, and the first
+  deploy of a DAG with two or more params from this CLI registers a new version.
+- **Clear Dag history dialog.** The DAG's trash action keeps the UI's delete
+  dialog, patched to say "Are you sure you want to delete the run history of
+  `<dag>`?" with a "Clear Dag history" button (`scripts/relabel-ui-dag-delete.py`).
+- **Backfill.** The Trigger dialog's Backfill option stays disabled, since
+  Dexaflow does not run backfills; its tooltip says so and names the ways to
+  run past dates (a run per date, or `catchup=True`), where Airflow's text
+  blamed the DAG's schedule (`scripts/relabel-ui-dag-gaps.py`).
+- **Variables "Is Encrypted".** The column reports how the value is stored,
+  as in Airflow: `false` unless `variable_encryption` is `on` (Airflow
+  encrypts with its Fernet key by default, so it shows `true`).
 - **Clear a whole run.** `POST .../dagRuns/{dag_run_id}/clear` is implemented
   (dry run lists the affected task instances, the clear resets them and re-queues
   the run). `only_new` is refused with `400`, since Dexaflow cannot yet tell which
@@ -430,7 +455,7 @@ these differences:
 - **Task logs.** Each Python logging record keeps its level, logger and
   source (`filename`, `lineno`), and a task that fails ends with one error
   entry whose `error_detail` the log viewer folds into a traceback of the
-  user's code. The agent sets `DEXAFLOW_LOG_EVENTS=1` and the runtime writes
+  user's code. The agent sets `DEXAFLOW_LOG_EVENTS=1` and the Python runtime writes
   these as structured lines; `print()` output stays plain text, and the plain
   text log view prints the traceback as Python does (#2754). Records Airflow
   and its providers log through structlog are entries the same way, a message
@@ -473,6 +498,26 @@ Known gaps the 3.3 UI exposes, none of them a crash:
   through the same path as the single-entity routes, so masked secrets and the
   audit log behave the same. They are not one transaction: an entity that
   fails is reported in `errors` and the others still apply.
+- The bulk actions of the runs and task instances lists apply as on Airflow
+  (select rows, then "Clear Dag Runs", "Mark ... as" or "Delete"):
+  `POST /api/v2/dags/{dag_id}/clearDagRuns` (dry run preview included), the
+  bulk `PATCH /api/v2/dags/{dag_id}/dagRuns` and the bulk
+  `PATCH .../dagRuns/{dag_run_id}/taskInstances`, under the `~` path too.
+  Each run or task instance goes through its own route, so it is checked and
+  audited as the single action is; they are not one transaction, so an item
+  that fails is reported in `errors` and the others still apply. A bulk clear
+  looks up every run first and clears none when one is missing.
+- Deleting a task instance (`DELETE .../taskInstances/{task_id}`) works on a
+  finished run only, and not on a task instance still queued or running: it
+  answers `409` otherwise. Airflow deletes the row whatever the run is doing
+  and lets its scheduler create the task instance again; Dexaflow would never
+  schedule the deleted task, nor the tasks downstream of it. Clearing the
+  whole run afterwards brings the task back with a fresh task instance.
+- Reparse Dag (`PUT /api/v2/parseDagFile/{file_token}`) answers `409`: there
+  is no DAG file on the server to parse again. A DAG changes when a new
+  version is registered with `dexaflow deploy` or `dexaflow push`, and
+  `dexaflow local` registers a DAG again each time its files are saved. The
+  UI's error toast says so.
 - Operator names follow the class a task was compiled to, so two shapes read
   differently from Airflow (#2847): a TaskFlow task shows `PythonOperator`
   (`BranchPythonOperator`, `ShortCircuitOperator` for `@task.branch` and
@@ -483,11 +528,6 @@ Known gaps the 3.3 UI exposes, none of them a crash:
 - The calls below are not served yet. Each one answers `501` with the detail
   "... is not available in Dexaflow yet", which the UI shows as an error toast,
   and a list read answers its empty collection, so no view breaks on them:
-  - The bulk actions of the runs table (select runs, then "Clear Dag Runs",
-    "Mark Dag Runs as..." or "Delete Dag Runs"):
-    `POST /api/v2/dags/{dag_id}/clearDagRuns` (dry run preview included) and
-    the bulk `PATCH /api/v2/dags/{dag_id}/dagRuns`. Clear, mark or delete the
-    runs one at a time from each run.
   - Marking a whole task group:
     `PATCH .../dagRuns/{dag_run_id}/taskGroupInstances/{group_id}` and its
     `/dry_run`. Mark the task instances one at a time.
@@ -500,14 +540,8 @@ Known gaps the 3.3 UI exposes, none of them a crash:
     ([ADR 0124](/project/adrs/0124-task-state-store/)).
   - Partitioned runs: `GET /ui/partitioned_dag_runs` answers an empty list and
     `GET /ui/pending_partitioned_dag_run/{dag_id}` answers `501`.
-  - Bulk actions on task instances (`PATCH .../dagRuns/{dag_run_id}/taskInstances`)
-    and deleting a task instance (`DELETE .../taskInstances/{task_id}`). Clear
-    or mark the task instances one at a time.
   - Creating, updating and deleting XCom entries under
     `.../taskInstances/{task_id}/xcomEntries`. Reading them works.
-  - Reparsing a DAG file (`PUT /api/v2/parseDagFile/{file_token}`). Dexaflow
-    registers DAGs with `dexaflow deploy` or `dexaflow push`, not by parsing a
-    DAGs folder.
   - Asset events: `GET .../dagRuns/{dag_run_id}/upstreamAssetEvents` and the
     queued event reads (`/api/v2/assets/{asset_id}/queuedEvents`,
     `/api/v2/dags/{dag_id}/assets/queuedEvents` and

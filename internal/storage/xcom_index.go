@@ -121,3 +121,54 @@ func (r *XComReader) ListXComEntries(ctx context.Context, tenant, dagID, runID, 
 	}
 	return out, nil
 }
+
+// ListTenantXComEntries returns the live XCom entries of the tenant's active
+// DAGs that filter selects (metadata only, no values), with the number of
+// entries it selects in all, for the XComs page.
+func (r *XComReader) ListTenantXComEntries(ctx context.Context, tenant string, filter domain.XComListFilter) ([]domain.XComListEntry, int, error) {
+	t, err := r.q.GetTenantByName(ctx, tenant)
+	if err != nil {
+		return nil, 0, mapNotFound(err)
+	}
+	rows, err := r.q.ListTenantXComEntries(ctx, queries.ListTenantXComEntriesParams{
+		TenantID:      t.ID,
+		DagID:         strPtr(filter.DagID),
+		RunID:         strPtr(filter.RunID),
+		TaskID:        strPtr(filter.TaskID),
+		XcomKey:       strPtr(filter.Key),
+		KeyPattern:    strPtr(filter.KeyPattern),
+		DagIDPattern:  strPtr(filter.DagIDPattern),
+		RunIDPattern:  strPtr(filter.RunIDPattern),
+		TaskIDPattern: strPtr(filter.TaskIDPattern),
+		RowLimit:      toInt32(filter.Limit),
+		RowOffset:     toInt32(filter.Offset),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("listing the tenant's xcom entries: %w", err)
+	}
+	total, err := r.q.CountTenantXComEntries(ctx, queries.CountTenantXComEntriesParams{
+		TenantID:      t.ID,
+		DagID:         strPtr(filter.DagID),
+		RunID:         strPtr(filter.RunID),
+		TaskID:        strPtr(filter.TaskID),
+		XcomKey:       strPtr(filter.Key),
+		KeyPattern:    strPtr(filter.KeyPattern),
+		DagIDPattern:  strPtr(filter.DagIDPattern),
+		RunIDPattern:  strPtr(filter.RunIDPattern),
+		TaskIDPattern: strPtr(filter.TaskIDPattern),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("counting the tenant's xcom entries: %w", err)
+	}
+	out := make([]domain.XComListEntry, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.XComListEntry{
+			XComEntryMeta: domain.XComEntryMeta{Key: row.Key, Timestamp: timeVal(row.CreatedAt), MapIndex: -1},
+			DagID:         row.DagName,
+			RunID:         row.RunName,
+			TaskID:        row.TaskID,
+			LogicalDate:   timePtr(row.RunLogicalDate),
+		})
+	}
+	return out, int(total), nil
+}

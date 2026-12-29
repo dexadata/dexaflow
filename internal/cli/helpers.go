@@ -84,8 +84,8 @@ func fileExists(path string) bool {
 // canonical schema defaults so every downstream consumer sees a fully-populated
 // config (DagSource, PythonVersion, exclude paths, Build/Registry defaults).
 // Centralizing the defaults here is what lets the multi-DAG workspace synthesize
-// a working config from a sparse yaml (or none at all — see DiscoverProjects).
-func loadProjectConfig(dir string) (*domain.LeoflowConfig, error) {
+// a working config from a sparse yaml (or none at all: see DiscoverProjects).
+func loadProjectConfig(dir string) (*domain.DexaflowConfig, error) {
 	announceProjectConfig(dir)
 	p := projectConfigPath(dir)
 	data, err := os.ReadFile(p) //nolint:gosec // G304: project path is supplied by the operator on the CLI.
@@ -109,10 +109,10 @@ func loadProjectConfig(dir string) (*domain.LeoflowConfig, error) {
 // refusal. Discovery uses it: a Lite workspace loads every subdirectory, and a
 // project whose yaml has a stray key still has a dag_id, a dbt block and a
 // source. Refusing here would either rename the DAG after its directory or drop
-// it from the workspace entirely — a typo should be reported by compile, with
+// it from the workspace entirely: a typo should be reported by compile, with
 // the file and the key, not by a DAG quietly disappearing. Genuine syntax
 // errors still fail.
-func loadProjectConfigLenient(dir string) (*domain.LeoflowConfig, error) {
+func loadProjectConfigLenient(dir string) (*domain.DexaflowConfig, error) {
 	p := projectConfigPath(dir)
 	data, err := os.ReadFile(p) //nolint:gosec // G304: project path is supplied by the operator on the CLI.
 	if err != nil {
@@ -144,7 +144,7 @@ func loadProjectConfigLenient(dir string) (*domain.LeoflowConfig, error) {
 // It returns an error, leaving cfg as it was, when the build's ignore rules
 // cannot be read or a match's own name carries a pattern character, which a
 // COPY line cannot name.
-func expandIncludePatterns(dir string, cfg *domain.LeoflowConfig) error {
+func expandIncludePatterns(dir string, cfg *domain.DexaflowConfig) error {
 	if !slices.ContainsFunc(cfg.IncludePaths, isIncludePattern) {
 		return nil
 	}
@@ -194,10 +194,10 @@ func isIncludePattern(entry string) bool {
 // The strict pass is what makes the schema's `additionalProperties: false`
 // reachable at all (#15). It was not: yaml.Unmarshal drops an unknown key into
 // the void, and Validate() then marshals the STRUCT back to JSON and validates
-// that — so by the time the schema sees the document, the offending key has
+// that, so by the time the schema sees the document, the offending key has
 // already ceased to exist. Every typo, and every key written at the wrong level,
 // was accepted in silence.
-func parseProjectConfig(data []byte) (cfg *domain.LeoflowConfig, unknown, err error) {
+func parseProjectConfig(data []byte) (cfg *domain.DexaflowConfig, unknown, err error) {
 	// The lenient decode runs FIRST and unconditionally, and its own verdict is
 	// the one that decides whether a config exists at all. That ordering is
 	// deliberate, but it is forward insurance rather than a fix for a reachable
@@ -205,11 +205,11 @@ func parseProjectConfig(data []byte) (cfg *domain.LeoflowConfig, unknown, err er
 	// without the restructure, because yaml.Unmarshal rejects the same inputs the
 	// classifier mishandles. What it buys is that isUnknownFieldError is a string
 	// match against a third-party library's prose. It used to GATE this decode, so
-	// a yaml/v3 bump that reworded the error would have cost a caller its config —
+	// a yaml/v3 bump that reworded the error would have cost a caller its config:
 	// and for a dbt-only project that means discovery drops it and the DAG is
 	// removed from the registry as "folder gone". Now the same bump costs an ugly
 	// message and nothing else.
-	var lenient domain.LeoflowConfig
+	var lenient domain.DexaflowConfig
 	if lerr := yaml.Unmarshal(data, &lenient); lerr != nil {
 		return nil, nil, lerr
 	}
@@ -217,7 +217,7 @@ func parseProjectConfig(data []byte) (cfg *domain.LeoflowConfig, unknown, err er
 
 	// The strict pass is a REPORTER. It never decides whether the config parses,
 	// only what the strict callers are told about it.
-	var strict domain.LeoflowConfig
+	var strict domain.DexaflowConfig
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	switch serr := dec.Decode(&strict); {
@@ -275,7 +275,7 @@ func unknownKeyError(err error) error {
 		}
 		// Marked before the dedup: a key reported at two levels must not lose
 		// its top-level mark to an early continue.
-		if strings.HasSuffix(e, "not found in type "+leoflowConfigTypeName) {
+		if strings.HasSuffix(e, "not found in type "+dexaflowConfigTypeName) {
 			topLevelKeys[m[1]] = true
 		}
 		if seen[m[1]] {
@@ -298,7 +298,7 @@ func unknownKeyError(err error) error {
 	}
 	msg := noun + strings.Join(quoted, ", ")
 	// Only for the top-level key. The hint was keyed off the leaf name, so a
-	// `schedule` nested anywhere — build.schedule, say — got told its DAG takes
+	// `schedule` nested anywhere (build.schedule, say) got told its DAG takes
 	// its schedule from DAG(schedule=...), which is not that person's problem.
 	// The TypeError entry names the struct the field was missing from.
 	if topLevelKeys["schedule"] {
@@ -310,15 +310,15 @@ func unknownKeyError(err error) error {
 
 var unknownFieldRe = regexp.MustCompile(`field (.+) not found in type`)
 
-// leoflowConfigTypeName is how yaml/v3 names the root config in its "not found
+// dexaflowConfigTypeName is how yaml/v3 names the root config in its "not found
 // in type X" errors. Derived from the type so renaming the struct cannot quietly
 // unlink the top-level-key detection above.
-var leoflowConfigTypeName = reflect.TypeOf(domain.LeoflowConfig{}).String()
+var dexaflowConfigTypeName = reflect.TypeOf(domain.DexaflowConfig{}).String()
 
 // dagSourcePath resolves the DAG source file for a project. The caller is
 // expected to have applied schema defaults (cfg.ApplyDefaults), so cfg.DagSource
-// is always populated — loadProjectConfig does this automatically.
-func dagSourcePath(dir string, cfg *domain.LeoflowConfig) string {
+// is always populated: loadProjectConfig does this automatically.
+func dagSourcePath(dir string, cfg *domain.DexaflowConfig) string {
 	return filepath.Join(dir, cfg.DagSource)
 }
 
@@ -326,7 +326,7 @@ func dagSourcePath(dir string, cfg *domain.LeoflowConfig) string {
 //
 // The regularity test is load-bearing, not defensive. `dag_source` has no
 // pattern in the authoring schema, so `dag_source: "."` is legal and stats
-// successfully as the project directory — a plain existence check refuses every
+// successfully as the project directory: a plain existence check refuses every
 // dbt-only project with "delete .". A directory literally named dag.py stats
 // the same way.
 func regularFileExists(path string) bool {
@@ -340,7 +340,7 @@ func regularFileExists(path string) bool {
 //
 // It used to be the dbt: block, silently: compile routes on cfg.Dbt before the
 // parser is ever invoked, so the Python was never read and nothing said so. The
-// author's whole feedback loop — validate, compile, deploy — reported success
+// author's whole feedback loop (validate, compile, deploy) reported success
 // while shipping a DAG missing every non-dbt task (#1001). This is also the
 // state a migration passes through, since writing the dag.py before deleting
 // dbt: is the order a person naturally works in.
@@ -348,13 +348,13 @@ func regularFileExists(path string) bool {
 // Refusing rather than merging keeps the semantics question ("which wins?
 // how would they compose?") out of the decision: there is no reading of both
 // blocks at once that the author could have intended.
-func errDbtBlockWithDagSource(dir string, cfg *domain.LeoflowConfig) error {
+func errDbtBlockWithDagSource(dir string, cfg *domain.DexaflowConfig) error {
 	if cfg == nil || cfg.Dbt == nil {
 		return nil
 	}
 	src := dagSourcePath(dir, cfg)
-	// Absence is the ordinary case — a genuine dbt-only project has no DAG
-	// source — so it is not an error to report, and an unreadable path is not
+	// Absence is the ordinary case: a genuine dbt-only project has no DAG
+	// source, so it is not an error to report, and an unreadable path is not
 	// evidence of a conflict either.
 	if !regularFileExists(src) {
 		return nil

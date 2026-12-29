@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/salesforce.html
 # --- end AUTO redirect aliases ---
@@ -29,7 +29,7 @@ connectors:
 salesforce://<login>:<password>@?__extra__=<json>
 ```
 
-There is **no host** — Salesforce is reached at the org's instance URL,
+There is **no host**: Salesforce is reached at the org's instance URL,
 which lives in `Extra`. The username is in Login, the password in Password
 (percent-escaped), and the security token, instance URL, and API version
 ride in `Extra` under `__extra__`.
@@ -86,6 +86,6 @@ connections:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestSalesforceConnectionURIShapeIntegration` — chain-of-custody delivery test.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestSalesforceConnectionURIShapeIntegration`: chain-of-custody delivery test.

@@ -129,7 +129,7 @@ func taskInstanceMaps(tis []planTaskInstance) taskMaps {
 		}
 		// An infra-caused terminal failure (agent/pod/dispatch lost) re-places off
 		// the retry budget (ADR 0051 Phase 1). Guard on state=failed so a stale kind
-		// on any other state is inert — the load-time half of the invariant the
+		// on any other state is inert: the load-time half of the invariant the
 		// reset queries enforce by clearing last_failure_kind.
 		if ti.LastFailureKind != nil && *ti.LastFailureKind == "infra" &&
 			domain.TaskState(ti.State) == domain.TaskStateFailed {
@@ -518,7 +518,7 @@ func taskInstanceRows(tenantID, runID pgtype.UUID, tasks []domain.TaskSpec) quer
 }
 
 // PoolBudgets returns every named pool's slot cap keyed by
-// scheduler.PoolKey(tenantID, name) — the cross-DAG admission budget the pool
+// scheduler.PoolKey(tenantID, name): the cross-DAG admission budget the pool
 // gate enforces (ADR 0053 Stage 3). The scheduler calls it once per tick, and
 // only on the Pro path; Lite never loads pool budgets.
 func (s *SchedulerStore) PoolBudgets(ctx context.Context) (map[string]int, error) {
@@ -630,7 +630,7 @@ func (s *SchedulerStore) ResetForRetry(ctx context.Context, runID, taskID string
 
 // ResetForInfraReplace returns a task instance failed by a reaper as infra
 // (last_failure_kind='infra') to 'none' so the scheduler re-runs it, bumping
-// infra_attempts instead of try_number — an infrastructure fault must not
+// infra_attempts instead of try_number: an infrastructure fault must not
 // consume the user's retry budget (ADR 0051 Phase 1). It uses the
 // failed+infra-guarded query so a late terminal report or a non-infra failure at
 // state='failed' cannot be re-placed off-budget. The bool reports whether the
@@ -865,7 +865,7 @@ func (s *SchedulerStore) StartQueuedRun(ctx context.Context, runID, tenantID str
 
 // ClaimAlertAttempt atomically claims one on-failure send attempt for a run
 // (#431). The UPDATE consumes an attempt and sets the next-attempt time, but only
-// while the episode is undelivered, within budget, and past its backoff — see the
+// while the episode is undelivered, within budget, and past its backoff: see the
 // query for why each predicate exists. pgx.ErrNoRows means the claim was refused
 // on one of those grounds: not an error, just a lost claim, so report won=false.
 //
@@ -896,7 +896,7 @@ func (s *SchedulerStore) ClaimAlertAttempt(ctx context.Context, runID string, ma
 
 // MarkRunAlertDelivered stamps a run's on-failure alert as delivered, for the
 // attempt the caller won. The attempt is part of the predicate so a stamp from a
-// send that an operator clear has since superseded matches no row — see the query.
+// send that an operator clear has since superseded matches no row: see the query.
 func (s *SchedulerStore) MarkRunAlertDelivered(ctx context.Context, runID string, attempt int) error {
 	rid, err := parseUUID(runID)
 	if err != nil {
@@ -1001,7 +1001,7 @@ var _ execution.BusyWarmWorkerSource = (*SchedulerStore)(nil)
 var _ execution.PendingOutcomeReporter = (*ExecutionStore)(nil)
 
 // RecordStagingVolume records a per-run staging volume as active, keyed by PVC
-// name (idempotent — called per task as the PVC is ensured). ADR 0022.
+// name (idempotent: called per task as the PVC is ensured). ADR 0022.
 func (s *SchedulerStore) RecordStagingVolume(ctx context.Context, tenantID, dagID, runID, pvcName, size string) error {
 	tid, err := parseUUID(tenantID)
 	if err != nil {
@@ -1182,7 +1182,7 @@ func (s *SchedulerStore) CountHeartbeatFleet(ctx context.Context, staleBefore ti
 // dispatch failed inside the BufferedDispatcher worker (#127). The SQL guard
 // only targets scheduled/queued rows, so a TI that already moved to running
 // or terminal between the worker accepting the request and the dispatch
-// failing is left alone (defense in depth — the agent's late progress report
+// failing is left alone (defense in depth: the agent's late progress report
 // wins over the dispatcher's "I failed" claim).
 func (s *SchedulerStore) MarkTaskDispatchFailed(ctx context.Context, runID, taskID, reason string) error {
 	rid, err := parseUUID(runID)
@@ -1337,7 +1337,7 @@ func (s *SchedulerStore) MarkTaskDispatchLost(ctx context.Context, taskInstanceI
 	if err != nil {
 		return false, fmt.Errorf("marking task dispatch-lost: %w", err)
 	}
-	return n > 0, nil
+	return n == 1, nil
 }
 
 // MarkTaskStartExpired fails one queued TI whose task pod never started before
@@ -1357,7 +1357,7 @@ func (s *SchedulerStore) MarkTaskStartExpired(ctx context.Context, taskInstanceI
 	if err != nil {
 		return false, fmt.Errorf("marking task start-expired: %w", err)
 	}
-	return n > 0, nil
+	return n == 1, nil
 }
 
 // ListRunningTasks returns the `running`, non-warm TIs that have been running

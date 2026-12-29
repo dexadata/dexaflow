@@ -13,7 +13,7 @@ import (
 
 // validateOperatorProvidersFile reads a produced dag.json and validates that every
 // airflow_operator task's provider is declared (ADR 0040 A5).
-func validateOperatorProvidersFile(path string, cfg *domain.LeoflowConfig) error {
+func validateOperatorProvidersFile(path string, cfg *domain.DexaflowConfig) error {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: output path is operator-supplied on the CLI.
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", path, err)
@@ -45,9 +45,9 @@ var bundledProviderModulePrefixes = []string{
 // validateOperatorProviders rejects an airflow_operator task whose provider
 // package is declared in neither connectors: nor dependencies: (and is not bundled
 // in the base image). This moves the failure from a runtime ModuleNotFoundError in
-// the task pod to compile time, with the exact dexaflow.yaml line to add — ADR 0040
+// the task pod to compile time, with the exact dexaflow.yaml line to add: ADR 0040
 // A5, the import-scan promised by ADR 0038 #2 now that operators are top-level.
-func validateOperatorProviders(spec *domain.DAGSpec, cfg *domain.LeoflowConfig) error {
+func validateOperatorProviders(spec *domain.DAGSpec, cfg *domain.DexaflowConfig) error {
 	deps, err := connectors.EffectiveDependencies(cfg)
 	if err != nil {
 		// An unknown connector is already reported by EffectiveDependencies with a

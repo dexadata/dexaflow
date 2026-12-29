@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -175,6 +176,38 @@ type DagRegistration struct {
 	// under the DAG's row lock (SecretUseGate.Stamp), and may mark it
 	// declared-only, which changes its hash. Nil admits every version.
 	SecretGate func(current *DAGSpec, next *DAGSpec) error
+	// ExpectedCurrent, when set, is the label of the version the client
+	// read as current before it built this one ("" for none): under the
+	// DAG's row lock the register is refused with CurrentVersionMovedError
+	// when another version became current since (#2816). Nil checks nothing.
+	ExpectedCurrent *string
+}
+
+// CurrentVersionMovedError refuses a register whose ExpectedCurrent is no
+// longer the DAG's current version: another register won in between. It is a
+// conflict (errors.Is ErrConflict). Current is the label current now, ""
+// for none.
+type CurrentVersionMovedError struct {
+	DagID    string
+	Current  string
+	Expected string
+}
+
+// Error names the version current now and the one the register expected.
+func (e *CurrentVersionMovedError) Error() string {
+	return fmt.Sprintf("the current version of %s is %s, not %s as this register expected: another deploy registered it in between",
+		e.DagID, labelOrNone(e.Current), labelOrNone(e.Expected))
+}
+
+// Unwrap makes the error a conflict.
+func (e *CurrentVersionMovedError) Unwrap() error { return ErrConflict }
+
+// labelOrNone is a version label for a message, "none" for the empty one.
+func labelOrNone(label string) string {
+	if label == "" {
+		return "none"
+	}
+	return fmt.Sprintf("%q", label)
 }
 
 // DagPromotion names where a promoted version came from: the source target's
@@ -197,6 +230,12 @@ type DagRegistered struct {
 	// SpecHash is the hash the version is stored under: the request's, or
 	// the hash after SecretGate marked the spec.
 	SpecHash string
+	// Current reports whether the registered content is the DAG's current
+	// version afterwards; CurrentVersion is that current version's label.
+	// A register of content an older version already holds creates nothing
+	// and leaves another version current.
+	Current        bool
+	CurrentVersion string
 }
 
 // DagRun is an execution of a DAG, identified by dag_id + run_id.
@@ -222,6 +261,10 @@ type DagRun struct {
 	// DAG's, and hides it when either is null. With no label the operator cannot
 	// ask for the current version at all, whatever the API accepts.
 	Version string
+	// TriggeredByTaskID is the task of the run that created this one through a
+	// TriggerDagRunOperator (migration 073), empty for a run created any other
+	// way. The API reports such a run as triggered_by operator.
+	TriggeredByTaskID string
 }
 
 // TaskInstance is an execution of a task within a DagRun.
@@ -242,7 +285,7 @@ type TaskInstance struct {
 	EndedAt     *time.Time
 	Duration    *float64
 	Hostname    string
-	// Note is operational context shown in the UI's task panel — e.g. why a task
+	// Note is operational context shown in the UI's task panel: e.g. why a task
 	// is queued but not running (no executor available).
 	Note string
 	// Pool is the pool the instance is charged to, "default_pool" when the task
@@ -256,7 +299,7 @@ type TaskInstance struct {
 	// reconciler reading the pod (image pull, OOM, exit code), a reaper declaring
 	// the pod or agent lost, or the agent's pre-registration classification. It is
 	// the answer to "why did this fail?" for an attempt that streamed no logs
-	// because its agent never started — the case where the only remaining source
+	// because its agent never started: the case where the only remaining source
 	// of truth used to be `kubectl logs` against the cluster.
 	//
 	// It is best-effort and often empty: a healthy instance has none, and a cause

@@ -7,7 +7,7 @@
 #   https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb
 #
 # Two copies of a version string with nothing between them. If they drift, the
-# PR gate validates a site the deploy never builds — a Docsy shortcode, a
+# PR gate validates a site the deploy never builds: a Docsy shortcode, a
 # template function or a config key that works in one Hugo and not the other
 # passes review and then breaks production, and the diagnostic arrives on `main`
 # rather than on the PR that caused it.
@@ -52,7 +52,7 @@ def read(rel):
 		with open(path) as fh:
 			return fh.read()
 	except OSError as exc:
-		fail(f"{rel} does not exist ({exc}) — this gate's scan target moved and it would otherwise report OK")
+		fail(f"{rel} does not exist ({exc}): this gate's scan target moved and it would otherwise report OK")
 
 
 WORKFLOWS = ("website-build.yml", "website-deploy.yml")
@@ -95,13 +95,13 @@ if len(distinct) != 1:
 	)
 pin = distinct[0]
 
-# The floor in hugo.toml is a different relation — a minimum, not a copy — so it
+# The floor in hugo.toml is a different relation (a minimum, not a copy) so it
 # is only checked for consistency in the one direction that is unbuildable.
 floor_rel = "website/hugo.toml"
 floor_text = read(floor_rel)
 fm = re.search(r"\[module\.hugoVersion\][^\[]*?\bmin\s*=\s*\"([0-9.]+)\"", floor_text, re.S)
 if not fm:
-	fail(f"{floor_rel} declares no `[module.hugoVersion] min = \"X.Y.Z\"` — this gate's floor target moved.")
+	fail(f"{floor_rel} declares no `[module.hugoVersion] min = \"X.Y.Z\"`: this gate's floor target moved.")
 floor = fm.group(1)
 
 
@@ -121,6 +121,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -136,17 +138,7 @@ self_test() {
 		_toml "$1" 0.110.0
 	}
 
-	_case() { # <name> <want-rc> <want-substr> <mutator...>
-		local name="$1" want="$2" substr="$3" rc=0 out d
-		shift 3
-		d="$tmp/case"; rm -rf "$d"; _mkroot "$d"; "$@" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want" ]; then
-			printf '  FAIL %s — exit %s, wanted %s\n    %s\n' "$name" "$rc" "$want" "$out"; fail=1; return
-		fi
-		case "$out" in *"$substr"*) printf '  ok   %s\n' "$name" ;;
-		*) printf '  FAIL %s — output lacks %q\n    %s\n' "$name" "$substr" "$out"; fail=1 ;; esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	_drift() { _wf "$1" website-deploy.yml 0.140.0; }
@@ -170,8 +162,7 @@ self_test() {
 	_without_yaml() { :; }
 	PYTHONPATH="$tmp/noyaml" _case "a missing PyYAML fails and says so" 1 "FAIL: PyYAML unavailable" _without_yaml
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; fi
-	echo "self-test: FAIL"; return 1
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

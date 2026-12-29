@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/github.html
 # --- end AUTO redirect aliases ---
@@ -28,7 +28,7 @@ connectors:
 github://:<personal_access_token>@
 ```
 
-There is **no host** — the PAT (token-only shape, like Slack) lives in
+There is **no host**: the PAT (token-only shape, like Slack) lives in
 Password and is percent-escaped. GitHub Enterprise hosts can be supplied
 via `Extra`.
 
@@ -84,7 +84,7 @@ connections:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestGithubConnectionURIShapeIntegration` — chain-of-custody delivery test.
-- [Slack connection](/connections/slack/) — the same token-in-password shape.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestGithubConnectionURIShapeIntegration`: chain-of-custody delivery test.
+- [Slack connection](/connections/slack/): the same token-in-password shape.

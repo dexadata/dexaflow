@@ -13,7 +13,7 @@ import (
 )
 
 // TestLiteDbtBin: a Lite compile parses the manifest with the per-DAG venv's dbt
-// (~/.dexaflow/dev/venvs/<dag>/bin/dbt) — the same dbt the task runs — not a system
+// (~/.dexaflow/dev/venvs/<dag>/bin/dbt) (the same dbt the task runs) not a system
 // dbt the user may not have (L1). It returns "" when the venv dbt is absent so the
 // caller falls back to PATH.
 func TestLiteDbtBin(t *testing.T) {
@@ -93,6 +93,23 @@ func TestWriteParseDuckdbProfile(t *testing.T) {
 	if !strings.Contains(string(data), "duckdb") || !strings.Contains(string(data), "shop") {
 		t.Errorf("temp profile = %s, want a duckdb profile under 'shop'", data)
 	}
+	if !strings.Contains(string(data), filepath.Join(proj, "dexaflow_local.duckdb")) {
+		t.Errorf("temp profile = %s, want the project's dexaflow_local.duckdb", data)
+	}
+
+	// A project whose earlier runs created leoflow_local.duckdb keeps it.
+	if werr := os.WriteFile(filepath.Join(proj, "leoflow_local.duckdb"), nil, 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	again := writeParseDuckdbProfile(dir, c)
+	defer func() { _ = os.RemoveAll(again) }()
+	data, err = os.ReadFile(filepath.Join(again, "profiles.yml"))
+	if err != nil {
+		t.Fatalf("temp profiles.yml missing: %v", err)
+	}
+	if !strings.Contains(string(data), filepath.Join(proj, "leoflow_local.duckdb")) {
+		t.Errorf("temp profile = %s, want the existing leoflow_local.duckdb kept", data)
+	}
 }
 
 // TestLoadDbtManifestBaked covers the pre-built-manifest path (Pro/CI) and its error;
@@ -144,10 +161,10 @@ func TestDbtConnectionProfile(t *testing.T) {
 		t.Errorf("with conn = (%q, %q, %v), want (wh, shop, nil)", conn, prof, err)
 	}
 	if conn, prof, err := dbtConnectionProfile(dir, &domain.DbtConfig{Project: "p"}); err != nil || conn != "" || prof != "shop" {
-		t.Errorf("no conn = (%q, %q, %v), want ('', shop, nil) — the profile name feeds L4", conn, prof, err)
+		t.Errorf("no conn = (%q, %q, %v), want ('', shop, nil): the profile name feeds L4", conn, prof, err)
 	}
 	if conn, prof, err := dbtConnectionProfile(dir, &domain.DbtConfig{Project: "missing"}); err != nil || conn != "" || prof != "" {
-		t.Errorf("no project, no conn = (%q, %q, %v), want ('', '', nil) — graceful fallback", conn, prof, err)
+		t.Errorf("no project, no conn = (%q, %q, %v), want ('', '', nil): graceful fallback", conn, prof, err)
 	}
 	if _, _, err := dbtConnectionProfile(dir, &domain.DbtConfig{Project: "missing", Connection: "wh"}); err == nil {
 		t.Error("conn set but no dbt_project.yml: want a loud error")

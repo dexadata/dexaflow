@@ -5,7 +5,7 @@ import "testing"
 // TestLoadServerRoleFromEnv locks the env binding for server.role. viper's
 // AutomaticEnv only binds keys it has seen via SetDefault, so the role field is
 // silently dropped from LEOFLOW_SERVER_ROLE unless "server.role" is in
-// serverDefaults — the same trap the ui.auto_refresh default comment documents.
+// serverDefaults: the same trap the ui.auto_refresh default comment documents.
 func TestLoadServerRoleFromEnv(t *testing.T) {
 	c, err := LoadServer("", nil)
 	if err != nil {

@@ -144,7 +144,7 @@ func TestUIMenusHidesUnsupportedSections(t *testing.T) {
 		return false
 	}
 	// Backed sections are advertised so the SPA renders them: Dags, Docs, the
-	// Admin panel (Variables, Connections — #45) and Audit Log (#37).
+	// Admin panel (Variables, Connections: #45) and Audit Log (#37).
 	for _, want := range []string{"Dags", "Docs", "Variables", "Connections", "Audit Log"} {
 		if !has(want) {
 			t.Errorf("menus should authorize %q, got %v", want, body.Authorized)
@@ -164,7 +164,7 @@ func TestUIMenusHidesUnsupportedSections(t *testing.T) {
 
 func TestAuthorizedMenuItemsFiltersByPermission(t *testing.T) {
 	// Admin short-circuits every permission check, so it sees the full advertised
-	// menu — the Lite bootstrap admin's view is unchanged.
+	// menu: the Lite bootstrap admin's view is unchanged.
 	admin := &auth.User{Roles: []string{"admin"}}
 	if got := authorizedMenuItems(admin, true); !reflect.DeepEqual(got, supportedMenuItems) {
 		t.Errorf("admin menu = %v, want the full set %v", got, supportedMenuItems)
@@ -336,7 +336,7 @@ func TestUnauthenticatedShellRedirectsToLogin(t *testing.T) {
 			t.Errorf("anonymous shell GET %s -> %q, want /api/v2/auth/login", p, loc)
 		}
 	}
-	// Static assets and the pre-login config stay public — the login page and the
+	// Static assets and the pre-login config stay public: the login page and the
 	// SPA bundle it loads after sign-in must be fetchable without a token.
 	for _, p := range []string{"/static/VERSION", "/ui/config"} {
 		if rec := anon(p); rec.Code != http.StatusOK {

@@ -56,7 +56,7 @@ func TestDagVersionsEndpoint(t *testing.T) {
 		t.Fatalf("want 1 version, got total=%d len=%d", col.Total, len(col.DagVersions))
 	}
 	v := col.DagVersions[0]
-	// version_number drives the Graph view's structure_data fetch — must be present.
+	// version_number drives the Graph view's structure_data fetch: must be present.
 	if v["version_number"].(float64) != 1 {
 		t.Errorf("version_number = %v, want 1", v["version_number"])
 	}
@@ -117,7 +117,7 @@ func TestDagDetailsPopulatesLatestDagVersion(t *testing.T) {
 }
 
 // TestDagDetailsPopulatesBundleVersion: /details is the DAG half of the gate in
-// ALL THREE clear dialogs —
+// ALL THREE clear dialogs:
 //
 //	run clear:         F = details.bundle_version,  I = run.bundle_version
 //	task-group clear:  gated on details.bundle_version alone

@@ -5,4 +5,4 @@ contact_links:
     about: For questions, ideas, and design discussions, please use Discussions.
   - name: Security vulnerability
     url: https://github.com/dexadata/dexaflow/security/policy
-    about: Report security issues privately per SECURITY.md — do not open a public issue.
+    about: Report security issues privately per SECURITY.md, do not open a public issue.

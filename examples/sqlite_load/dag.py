@@ -1,11 +1,11 @@
-"""sqlite_load — compute rows and load them into a sqlite file.
+"""sqlite_load: compute rows and load them into a sqlite file.
 
 The target DB path comes from a managed Dexaflow Connection injected as
 AIRFLOW_CONN_SQLITE_TARGET (create it in Admin → Connections). The Schema
 field carries the absolute file path; the URI looks like
-`sqlite:///var/lib/leoflow/warehouse.db`.
+`sqlite:////var/lib/leoflow/warehouse.db`.
 
-No third-party driver needed — `sqlite3` is in the Python standard library.
+No third-party driver needed: `sqlite3` is in the Python standard library.
 Falls back to a local DB file under /tmp for a quick demo.
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ def load(rows: list[tuple]) -> None:
 
     # sqlite3.connect takes a file path, not a URI. Parse the URI and use
     # parsed.path verbatim. Unlike the SQL family there is no password,
-    # host, or port — just the path.
+    # host, or port: just the path.
     path = urlparse(raw).path
     if not path:
         raise ValueError(f"sqlite URI has no path: {raw!r}")

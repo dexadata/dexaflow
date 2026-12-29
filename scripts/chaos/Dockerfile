@@ -1,4 +1,4 @@
-# Chaos dogfood — Phase 2a (#231) — clean-by-construction runner.
+# Chaos dogfood, Phase 2a (#231), clean-by-construction runner.
 #
 # Phase 1's harness checks the host contract; this image makes the contract
 # pass by construction: a fresh Python 3.12 + Go toolchain + golangci-lint
@@ -9,7 +9,7 @@
 # busts the cache deterministically (see Makefile target).
 #
 # Usage: built via `make chaos-dogfood-docker` (don't `docker build` directly
-#        — the Makefile passes the right build-args).
+#        the Makefile passes the right build-args).
 
 ARG GO_VERSION=1.26.12
 ARG GOLANGCI_LINT_VERSION=v2.12.2
@@ -50,7 +50,7 @@ ENV GOPATH=/go
 ENV PATH=/usr/local/go/bin:/go/bin:$PATH
 
 # Pinned golangci-lint (matches .github/workflows/ci.yaml's
-# GOLANGCI_LINT_VERSION — bumping one must bump the other; the Makefile
+# GOLANGCI_LINT_VERSION: bumping one must bump the other; the Makefile
 # build-args wire them together). Installed via `go install` rather than the
 # upstream installer script because that script's checksum verification has
 # been flaky on at least one v2.12.2 arm64 build; `go install` uses Go's

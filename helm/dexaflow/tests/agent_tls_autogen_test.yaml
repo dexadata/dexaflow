@@ -20,7 +20,7 @@ tests:
     asserts:
       - hasDocuments:
           count: 2
-      # doc 0 — the server cert Secret.
+      # doc 0: the server cert Secret.
       - isKind:
           of: Secret
         documentIndex: 0
@@ -45,7 +45,7 @@ tests:
       - isNotEmpty:
           path: data["ca.crt"]
         documentIndex: 0
-      # doc 1 — the CA trust ConfigMap task pods mount.
+      # doc 1: the CA trust ConfigMap task pods mount.
       - isKind:
           of: ConfigMap
         documentIndex: 1

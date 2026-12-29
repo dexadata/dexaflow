@@ -47,7 +47,7 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		// Empty endpoint with enabled=true is a misconfig: the OTLP/gRPC
 		// exporter would silently fall back to localhost:4317 (the SDK
 		// default), producing the "dial tcp [::1]:4317" log spam #319
-		// reports. Fail loud at boot — operators must opt into a real
+		// reports. Fail loud at boot: operators must opt into a real
 		// endpoint when they opt into OTel.
 		return nil, nil, errors.New(
 			"observability.otel.enabled=true but observability.otel.endpoint is empty: " +

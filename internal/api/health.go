@@ -103,13 +103,13 @@ func livenessHandlerWith(check LivenessCheck) gin.HandlerFunc {
 }
 
 // checkDependency runs the full health contract for one dependency: Ping first,
-// then — only for a dependency that carries a schema — the schema assertion.
+// then (only for a dependency that carries a schema) the schema assertion.
 //
 // Ping first and short-circuiting, because with the connection down there is
 // nothing to learn from a schema query and it would only burn the probe's
 // budget. Shared by /readyz and /api/v2/monitor/health so the two endpoints,
 // which read the same checks map, cannot come to disagree about whether a
-// dependency works — they did, and that was half of #1023's blast radius.
+// dependency works: they did, and that was half of #1023's blast radius.
 func checkDependency(ctx context.Context, hc HealthChecker) error {
 	if err := hc.Ping(ctx); err != nil {
 		return err
@@ -134,7 +134,7 @@ func checkDependency(ctx context.Context, hc HealthChecker) error {
 // scheduler heartbeat, and that path is outside this budget: Heartbeat() takes
 // no context, derives its own from context.Background() and carries its own
 // hardcoded bound, so that endpoint's worst case is this budget plus the
-// heartbeat's. It is a dashboard rather than a probe, so nothing routes on it —
+// heartbeat's. It is a dashboard rather than a probe, so nothing routes on it:
 // but the number is not 2s. Folding it in is tracked separately.
 // A non-positive budget means the default.
 func withProbeBudget(c *gin.Context, budget time.Duration) (context.Context, context.CancelFunc) {
@@ -150,7 +150,7 @@ func withProbeBudget(c *gin.Context, budget time.Duration) (context.Context, con
 // The distinction is operational, not cosmetic. The schema check reports through
 // a single error, but it answers two questions: "the schema is wrong" and "I
 // could not read the schema". A deadline exceeded against the handler's own
-// bound, a reset connection, an exhausted pool — all arrive here as a non-nil
+// bound, a reset connection, an exhausted pool: all arrive here as a non-nil
 // error from the schema call, and calling those "schema not current" points
 // whoever is paged at the migration Job for a connectivity problem. The runbook
 // makes that exact string a PASS criterion, so conflating them would also make
@@ -159,7 +159,7 @@ func withProbeBudget(c *gin.Context, budget time.Duration) (context.Context, con
 // A third question appeared when the probe moved to ONE budget shared by every
 // dependency: "nobody said no, we just ran out of time". Under a shared budget
 // the check that fails is whichever one happened to be running when the budget
-// expired, not the one that consumed it — a Postgres eating 1.8s of a 2s budget
+// expired, not the one that consumed it: a Postgres eating 1.8s of a 2s budget
 // leaves Redis 200ms, so Redis times out and a healthy Redis takes the blame.
 // Reporting that as "redis unavailable" is the same wrong-dependency page this
 // whole line of work exists to prevent, so a deadline is reported as a deadline
@@ -193,7 +193,7 @@ type depTiming struct {
 }
 
 // slowest names the dependency that consumed the most of the budget, rounded to
-// a tenth of a second — enough to point an operator at the right database,
+// a tenth of a second: enough to point an operator at the right database,
 // coarse enough not to be a timing oracle. Called only on the deadline path, so
 // spent always has at least one entry; the empty case is defensive.
 func slowest(spent []depTiming) string {

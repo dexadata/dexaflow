@@ -3,7 +3,7 @@ name: Publish to dev.to
 # Pushes articles/*.md to dev.to via the devto-cli (sinedied/publish-devto).
 #
 # Safety model:
-# - A push to main runs a DRY RUN (preview only) — it never publishes or commits.
+# - A push to main runs a DRY RUN (preview only): it never publishes or commits.
 # - Real publishing happens only via the manual "Run workflow" button with the
 #   `dry_run` checkbox UNCHECKED. Articles with `published: false` go up as DRAFTS;
 #   flip a file to `published: true` to make that post go live.
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Preview only — do not publish or commit ids"
+        description: "Preview only, do not publish or commit ids"
         type: boolean
         default: true
 

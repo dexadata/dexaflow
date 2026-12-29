@@ -4,7 +4,7 @@ A browser-driven contract test: it drives every major view of the embedded
 Airflow SPA (the pinned version, see `internal/ui/assets/VERSION`) against a running Dexaflow control plane and **fails if any view
 makes a non-2xx `/api` or `/ui` call or logs a console error**.
 
-Its purpose is to catch frontend↔backend contract breaks — especially when the
+Its purpose is to catch frontend↔backend contract breaks: especially when the
 embedded Airflow SPA is **upgraded to a new version**. A renamed field, a new
 endpoint the UI now polls, or a changed `Accept` header surfaces here as a broken
 view, instead of as an empty panel a user discovers later.
@@ -52,5 +52,5 @@ One line per view (`[ok]` / `[BROKEN]`), then a summary. Exit code is non-zero i
 any view is broken, so it gates a release or a UI bump.
 
 `CONSOLE_ALLOWLIST` in `sweep.py` documents the few known-benign console messages
-(e.g. the optional SQL-highlight wasm that is not embedded). Keep it short — each
+(e.g. the optional SQL-highlight wasm that is not embedded). Keep it short: each
 entry is a tracked gap, not a license to ignore errors.

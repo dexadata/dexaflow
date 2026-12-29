@@ -184,6 +184,11 @@ this section is the whole lifecycle.
 6. **`X.Y.0`, and every patch cut from `main`, fold on `main`.** Steps 3 and
    4 happen on `main` itself, so there is nothing to sync. This is the cut that would publish an unsynced
    patch's fragments a second time, which is why it checks first (below).
+7. **An old series moves out of the file.** The sections of the 0.1 to 0.4
+   series live in `docs/changelog/X.Y.md`, one file per series, linked from
+   the top of `CHANGELOG.md` (#2986). They are released history: nothing
+   folds into them, and `changelog-sync.sh --check-all` skips a minor that
+   has such a file instead of asking its sections back into `CHANGELOG.md`.
 
 ```
  main             release-X.Y
@@ -400,9 +405,20 @@ on a GA) before the gate.
 
 GHCR can create a package private on its first push, and every check in
 `release.yaml` runs logged in. After the first release that publishes a new
-image (`dexaflow-cli` from `v0.5.4-rc.1` on), make its package public before
-the GA: the package's settings on GitHub, "Change visibility", Public. The
-GA's `verify-server-signature` fails while `dexaflow-cli` is not public.
+image (`dexaflow-cli` from `v0.5.4-rc.1` on, `dexaflow-engine` from
+`v0.6.4-rc.1` on), make its package public before the GA: the package's
+settings on GitHub, "Change visibility", Public. GitHub has no API for this
+step, so it stays a click.
+
+`scripts/release-check-public.sh --packages <tag>` reads every package a
+release publishes (the list is `PACKAGES` in the script; its self-test fails
+when `website/content/reference/published-images.md` names an image the list
+lacks) the way an anonymous client does. `verify-server-signature` runs it on
+every tag: a private package is a warning on an rc and fails a GA.
+`release-from-mac.sh` runs it at the end of the cut and prints the settings
+page of each package that is still private. A new image goes into `PACKAGES`
+and onto the published images page in the pull request that first publishes
+it.
 
 After an rc, as a follow-up and not a gate, check that the action resolves
 its version from its ref: dispatch a workflow that uses
@@ -427,10 +443,37 @@ which would move the pointer before `promote` ran.
 when the release run can no longer be re-run and a chart has to be published
 again; it runs the same image check first.
 
+### The engine image
+
+`ghcr.io/dexadata/dexaflow-engine` (Dexa Engine, experimental, ADR 0126) is
+published by `.github/workflows/release-engine.yaml`, a workflow of its own on
+the same tag. It builds both architectures on native runners, checks that the
+binary reports the release version, scans with ADR 0108's criterion (rc:
+fixable HIGH or CRITICAL; GA: fixable CRITICAL), pushes by digest, tags
+`vX.Y.Z` and `X.Y.Z`, signs and verifies the signature, and attests provenance
+and an SPDX SBOM. A GA builds it again from its own tag; it is not promoted
+from the rc (ADR 0109 covers the images `release.yaml` publishes).
+
+It is off the cut's path on purpose: `release.yaml` does not wait for it, and
+`cut-release.sh` leaves its run out of the tag's runs it watches
+(`ENGINE_IMAGE_WORKFLOW`), so a red or slow engine run never drafts a release.
+Read its result after the cut; a failure is fixed in a later pull request.
+
+- **Drop it from the cuts:** set the repository variable
+  `ENGINE_IMAGE_RELEASE` to `off` (Settings, Secrets and variables, Actions,
+  Variables). Delete the variable to bring it back.
+- **Publish it for a tag after the fact:** rerun the failed jobs of its run,
+  or `gh workflow run release-engine.yaml --ref vX.Y.Z`. A tag that already
+  holds an engine image is never moved to a different build, so a run whose
+  publish job failed after tagging is recovered by rerunning that job within
+  seven days, while its digest artifacts are kept.
+- **The first release that publishes it:** make the `dexaflow-engine` package
+  public, as for any new image above.
+
 ## If the cut dies after the prepare PR merged
 
 The cut is a transaction with an irreversible middle. Once the prepare PR is
-merged, `main` carries the bump and the `release/<tag>` branch is gone — so a
+merged, `main` carries the bump and the `release/<tag>` branch is gone, so a
 failure at the merge-commit gate (which is how a cut fails: the tag gate
 refuses a run that did not finish) cannot be recovered by re-invoking, because
 the re-cut guard sees `main` already carrying the version and cannot tell an
@@ -442,7 +485,7 @@ picks up at the merge-commit gate, on the same base branch the cut used. It
 refuses unless the base's `Chart.yaml`
 carries exactly the version being cut, which is what proves the prepare half
 completed, and it tags the commit that **introduced** that version rather than
-`main`'s tip — a chart version is a plateau, so anything merged since the
+`main`'s tip: a chart version is a plateau, so anything merged since the
 prepare would otherwise be swept into the tag. When they differ it prints what
 it is excluding. There is deliberately no override for the version check: fix
 the reason the gate refused, then resume.
@@ -452,7 +495,7 @@ commit it is excluding, so you can check both by eye before anything is pushed:
 
     scripts/cut-release.sh <version> --resume --dry-run
 
-It is a preview of the *target*, not a full preflight — it exits before the
+It is a preview of the *target*, not a full preflight: it exits before the
 working-tree and on-`main` checks, so a dirty tree still passes it and fails
 the real run.
 
@@ -552,7 +595,7 @@ BRANCH_RED_DRY=1 scripts/branch-red-watch.sh reconcile main
 
 The tag + push (the irreversible publish) never happens without an explicit
 confirmation: the interactive prompt (type the tag back), or `--yes` passed
-deliberately for automation. Everything before the tag — prepare, PR, merge — is
+deliberately for automation. Everything before the tag (prepare, PR, merge) is
 recoverable; nothing is published until you confirm.
 
 ## Release freeze and the Actions queue
@@ -604,7 +647,7 @@ scripts/changelog-sync.sh 0.5.4 --pr --fetch
 # A patch of a minor that already shipped is cut from release-0.5
 scripts/cut-release.sh v0.5.1-rc.1
 
-# Preview the plan — no branch, commit, PR, or tag
+# Preview the plan: no branch, commit, PR, or tag
 scripts/cut-release.sh v0.4.4 --dry-run
 
 # Run the real cut up to its first push: preflight refuses as for real, the
@@ -617,13 +660,13 @@ scripts/cut-release.sh v0.4.4 --force-queue
 # Tag although a check main does not require is red on the merge commit (never a required one)
 scripts/cut-release.sh v0.4.4 --resume --allow-red="coverage badge: GitHub git data API outage"
 
-# Non-interactive (skips the confirm prompt — use only in trusted automation)
+# Non-interactive (skips the confirm prompt: use only in trusted automation)
 scripts/cut-release.sh v0.4.4 --yes
 
 # Mutation floors on the release branch before a candidate (ADR 0101)
 gh workflow run mutation.yaml --ref release-0.5
 
-# Pure-logic self-test (no network) — also runnable in CI
+# Pure-logic self-test (no network): also runnable in CI
 scripts/cut-release.sh --self-test
 ```
 
@@ -683,24 +726,24 @@ anyway, cut with `scripts/cut-release.sh X.Y.Z --rebuild-images`, which writes
 
 ## If something goes wrong
 
-- **PR/main red on a non-flake** — the script stops before tagging; inspect the
+- **PR/main red on a non-flake**: the script stops before tagging; inspect the
   run, fix, re-run the command (it refuses if the tag already exists).
-- **Release retracted to a draft** — the script un-drafts **before** classifying
+- **Release retracted to a draft**: the script un-drafts **before** classifying
   the failure, then re-runs on a flake. That ordering is the fix for #979: the
   un-draft used to sit inside the flake branch, and a retracted release makes
-  most smokes fail on the asset download instead — a failure that matches
+  most smokes fail on the asset download instead: a failure that matches
   nothing in `FLAKE_RE`, so `isflake` went to 0 and the un-draft never ran. The
   deadlock defended itself. If you are watching from the Actions UI rather than
   driving `cut-release.sh`, the gate's step summary prints the two commands:
   `gh release edit <tag> --draft=false`, then re-run the failed jobs once the
   transient clears.
-- **The cut stopped saying "non-flake" but the failure looks transient** — check
+- **The cut stopped saying "non-flake" but the failure looks transient**: check
   whether the failed job died in `Initialize containers`. That step has no log
   for `gh run view --log-failed` to return, so the flake classifier used to read
   the empty output as "no flake pattern matched". It now falls back to the job
   logs API and treats a still-unreadable log as *unknown*, which reruns rather
   than stops (#978, #1007).
-- **`promote` failed** (a registry blip, an image that is not signed) — the
+- **`promote` failed** (a registry blip, an image that is not signed): the
   gate already passed, so nothing needs retracting: the release is public but
   not Latest, and no chart was pushed. Fix the cause and re-run the failed
   `promote` job. The job summary says which pointers it moved, and why it left
@@ -716,7 +759,7 @@ anyway, cut with `scripts/cut-release.sh X.Y.Z --rebuild-images`, which writes
   does not serve the newest release", until the root catches up (#1936).
   Promote the release as [Publishing the docs root](#publishing-the-docs-root-ga)
   says.
-- **`no merge base`** in the heavy-E2E gate — rebase the branch onto current
+- **`no merge base`** in the heavy-E2E gate: rebase the branch onto current
   `main` (tracked: #876).
 
 Related: #878 (light promotion gate), #862 (draft fragility), #876 (merge-base gate).

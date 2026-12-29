@@ -14,7 +14,7 @@ import (
 )
 
 // TestDbtProjectDir: for an image build (Pro) the dbt --project-dir stays
-// relative — the image bakes the project at that path. For a local/subprocess
+// relative: the image bakes the project at that path. For a local/subprocess
 // build (Lite) the task runs on the host from a temp workdir, so it must be the
 // ABSOLUTE workspace project path or `dbt --project-dir ./transform` fails with
 // "Path './transform' does not exist".
@@ -44,12 +44,12 @@ func TestDbtProjectDir(t *testing.T) {
 //
 // The leaf helpers were never wrong: dbtProjectDir computed a correct absolute
 // path from a wrong input, and decorateCommands appended a correct flag it was
-// never given. So a test of either passes with both bugs fully restored —
+// never given. So a test of either passes with both bugs fully restored:
 // measured, both packages green with `local := !o.build` back. A regression test
 // that cannot fail on the actual defect is not one.
 //
 // #993: `local` decided between an absolute host path for a subprocess executor
-// and the relative in-image path for a pod, and it was derived from `!o.build` —
+// and the relative in-image path for a pod, and it was derived from `!o.build`:
 // "we did not build an image this invocation", a different question. A bare
 // compile and `deploy --skip-build` both baked the operator's own path into a
 // dag.json destined for pods.
@@ -68,6 +68,7 @@ func TestCompiledEntrypointsAreWiredForTheRightTarget(t *testing.T) {
 		name        string
 		local       bool
 		hasProfiles bool
+		legacyDB    bool
 		want        []string
 		deny        []string
 	}{
@@ -81,7 +82,15 @@ func TestCompiledEntrypointsAreWiredForTheRightTarget(t *testing.T) {
 		{
 			name:  "a Lite compile bakes the absolute workspace path",
 			local: true,
-			want:  []string{"--project-dir /"},
+			want:  []string{"--project-dir /", "/analytics/dexaflow_local.duckdb"},
+			deny:  []string{"leoflow_local.duckdb"},
+		},
+		{
+			name:     "a Lite compile keeps the duckdb file earlier runs created",
+			local:    true,
+			legacyDB: true,
+			want:     []string{"/analytics/leoflow_local.duckdb"},
+			deny:     []string{"dexaflow_local.duckdb"},
 		},
 		{
 			name:        "a project shipping profiles.yml is pointed at it",
@@ -97,6 +106,16 @@ func TestCompiledEntrypointsAreWiredForTheRightTarget(t *testing.T) {
 			}
 			if err := os.WriteFile(filepath.Join(project, "manifest.json"), manifest, 0o600); err != nil {
 				t.Fatal(err)
+			}
+			// A profile name, so a Lite compile with no profiles.yml gets the
+			// default duckdb step this table checks the file name of.
+			if err := os.WriteFile(filepath.Join(project, "dbt_project.yml"), []byte("name: analytics\nprofile: analytics\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if c.legacyDB {
+				if err := os.WriteFile(filepath.Join(project, "leoflow_local.duckdb"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if c.hasProfiles {
 				if err := os.WriteFile(filepath.Join(project, "profiles.yml"), []byte("analytics:\n  target: dev\n"), 0o600); err != nil {
@@ -132,7 +151,7 @@ func TestCompiledEntrypointsAreWiredForTheRightTarget(t *testing.T) {
 				t.Fatal(uerr)
 			}
 			if len(spec.Tasks) == 0 {
-				t.Fatal("compiled no tasks — the fixture stopped exercising the dbt path")
+				t.Fatal("compiled no tasks: the fixture stopped exercising the dbt path")
 			}
 			// Every task, not the first: the flags are appended per task and a
 			// partial application is exactly the shape that would slip through.
@@ -153,12 +172,12 @@ func TestCompiledEntrypointsAreWiredForTheRightTarget(t *testing.T) {
 }
 
 // TestDbtParseBinDoesNotDependOnTheRuntimeTarget separates the last piece of the
-// #993 conflation. Which dbt parses the manifest was gated on `local` — "the DAG
-// will run on this host" — but that is a different question from "which dbt on
+// #993 conflation. Which dbt parses the manifest was gated on `local`: "the DAG
+// will run on this host", but that is a different question from "which dbt on
 // this host is the better parser". A per-DAG venv dbt is that DAG's own, pinned
 // to the adapter its dexaflow.yaml declares; PATH's is whatever the operator
 // happens to have installed. When both exist the venv one is strictly better,
-// whether the compiled artifact ends up in a pod or in a subprocess — and after
+// whether the compiled artifact ends up in a pod or in a subprocess, and after
 // #993 a bare `dexaflow compile` stopped being "local", so it silently lost
 // access to the venv dbt it had been using.
 func TestDbtParseBinDoesNotDependOnTheRuntimeTarget(t *testing.T) {
@@ -212,7 +231,7 @@ func TestManifestParseUsesTheVenvDbtEvenForAnImageBoundCompile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(project, "dbt_project.yml"), []byte("name: a\nversion: \"1.0\"\nprofile: a\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// No `manifest:` — this is the path that actually runs `dbt parse`.
+	// No `manifest:`, this is the path that actually runs `dbt parse`.
 	yaml := "schema_version: \"1.0\"\ndag_id: sales\nowner: t\ndbt:\n  project: analytics\n  schedule: \"@daily\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "dexaflow.yaml"), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
@@ -224,7 +243,7 @@ func TestManifestParseUsesTheVenvDbtEvenForAnImageBoundCompile(t *testing.T) {
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 
-	// local:false — an IMAGE-bound compile. It must still prefer the venv dbt:
+	// local:false, an IMAGE-bound compile. It must still prefer the venv dbt:
 	// that is the DAG's own, pinned to the adapter its dexaflow.yaml declares.
 	err := runCompile(cmd, dir, compileOptions{output: filepath.Join(dir, "dag.json"), image: "reg/s:v1", dagVersion: "v1"})
 	if err == nil {
@@ -270,6 +289,7 @@ func TestHybridCompileWiresTheRightTarget(t *testing.T) {
 		name        string
 		local       bool
 		hasProfiles bool
+		legacyDB    bool
 		want        []string
 		deny        []string
 	}{
@@ -281,7 +301,15 @@ func TestHybridCompileWiresTheRightTarget(t *testing.T) {
 		{
 			name:  "a Lite compile bakes the absolute workspace path",
 			local: true,
-			want:  []string{"--project-dir /"},
+			want:  []string{"--project-dir /", "/analytics/dexaflow_local.duckdb"},
+			deny:  []string{"leoflow_local.duckdb"},
+		},
+		{
+			name:     "a Lite compile keeps the duckdb file earlier runs created",
+			local:    true,
+			legacyDB: true,
+			want:     []string{"/analytics/leoflow_local.duckdb"},
+			deny:     []string{"dexaflow_local.duckdb"},
 		},
 		{
 			name:        "a project shipping profiles.yml is pointed at it",
@@ -297,6 +325,14 @@ func TestHybridCompileWiresTheRightTarget(t *testing.T) {
 			}
 			if err := os.WriteFile(filepath.Join(project, "manifest.json"), manifest, 0o600); err != nil {
 				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(project, "dbt_project.yml"), []byte("name: analytics\nprofile: analytics\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if c.legacyDB {
+				if err := os.WriteFile(filepath.Join(project, "leoflow_local.duckdb"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if c.hasProfiles {
 				if err := os.WriteFile(filepath.Join(project, "profiles.yml"), []byte("analytics:\n  target: dev\n"), 0o600); err != nil {

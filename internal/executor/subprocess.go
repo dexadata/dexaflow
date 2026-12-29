@@ -4,22 +4,25 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/envcompat"
 )
 
 // materializeWorkDir stages req.Source into a per-task-instance temp dir as a
 // `dag.py` file, so the spawned agent's `python -m leoflow_runtime dag:<task>`
 // can importlib it without depending on a globally-correct CWD. Used by the
 // SubprocessExecutor (Lite). An empty source returns ("", no-op cleanup, nil)
-// so the executor falls back to its configured global workdir — preserving the
+// so the executor falls back to its configured global workdir: preserving the
 // Pro/K8s path where the source lives inside the container image.
 //
 // projectDir, when set, is the DAG's project view (resolveLiteProjectForDag):
@@ -119,7 +122,25 @@ type SubprocessExecutor struct {
 	// orphaned task group gets to exit after SIGTERM, then after SIGKILL.
 	orphanGrace    time.Duration
 	orphanKillWait time.Duration
-	logger         *slog.Logger
+	// stagingRoot holds one directory per DAG run with staging enabled, the
+	// Lite stand-in for the run's staging volume (ADR 0022); staging records
+	// each one so GCStagingDirs frees it on the volume's lifecycle.
+	stagingRoot string
+	staging     StagingStore
+	logger      *slog.Logger
+}
+
+// localVenvsRoot is the per-DAG venvs root `dexaflow local` hands its server:
+// DEXAFLOW_LOCAL_VENVS_ROOT (or LEOFLOW_LOCAL_VENVS_ROOT), then the names from
+// before the Local rename, DEXAFLOW_LITE_VENVS_ROOT and LEOFLOW_LITE_VENVS_ROOT
+// (#2870). "" when none is set.
+func localVenvsRoot() string {
+	for _, suffix := range []string{"LOCAL_VENVS_ROOT", "LITE_VENVS_ROOT"} {
+		if v, ok := envcompat.Lookup(suffix); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 // NewSubprocessExecutor builds a SubprocessExecutor running the given agent
@@ -130,8 +151,9 @@ func NewSubprocessExecutor(agentPath string, logger *slog.Logger) *SubprocessExe
 	logger.Warn("subprocess executor active; user code runs without isolation. Do NOT use in production")
 	return &SubprocessExecutor{
 		agentPath:      agentPath,
-		liteVenvsRoot:  os.Getenv("LEOFLOW_LITE_VENVS_ROOT"),
+		liteVenvsRoot:  localVenvsRoot(),
 		pidDir:         defaultAgentPIDDir(),
+		stagingRoot:    filepath.Join(os.TempDir(), "dexaflow-staging"),
 		orphanGrace:    defaultOrphanGrace,
 		orphanKillWait: defaultOrphanKillWait,
 		logger:         logger,
@@ -142,7 +164,7 @@ func NewSubprocessExecutor(agentPath string, logger *slog.Logger) *SubprocessExe
 // <venvsRoot>/<dagID>/bin/python when both fields are non-empty AND the file
 // exists, and "" otherwise (so the caller keeps the inherited LEOFLOW_PYTHON).
 // Pulled out so it can be unit-tested without spawning a subprocess (the bug
-// class is silent fallback to the wrong venv — exactly what an integration
+// class is silent fallback to the wrong venv: exactly what an integration
 // test would mask).
 func resolveLitePythonForDag(venvsRoot, dagID string) string {
 	if venvsRoot == "" || dagID == "" {
@@ -161,8 +183,19 @@ func resolveLitePythonForDag(venvsRoot, dagID string) string {
 // the parent process's working directory.
 func (e *SubprocessExecutor) SetWorkDir(dir string) { e.workDir = dir }
 
+// SetStagingRoot sets the directory under which each run with staging enabled
+// gets its staging directory. The default is dexaflow-staging in the system
+// temporary directory.
+func (e *SubprocessExecutor) SetStagingRoot(dir string) { e.stagingRoot = dir }
+
+// SetStagingStore records each run's staging directory in the metadatabase,
+// as the Kubernetes executor records the run's PVC, so GCStagingDirs frees it
+// on the same lifecycle (ADR 0022). Without one, nothing is recorded and the
+// GC does nothing.
+func (e *SubprocessExecutor) SetStagingStore(s StagingStore) { e.staging = s }
+
 // prependVenvBin puts a per-DAG venv's bin dir ahead of basePATH so
-// venv-installed console scripts (e.g. `dbt`) resolve for bash tasks — the PATH
+// venv-installed console scripts (e.g. `dbt`) resolve for bash tasks: the PATH
 // analog of resolveLitePythonForDag, which only wires `python` for Python
 // tasks. perDagPy is the venv interpreter (…/bin/python); an empty one returns
 // basePATH unchanged. Without this a dbt model task runs bare `dbt` against the
@@ -207,15 +240,159 @@ func agentEnv(req Request) []string {
 	if os.Getenv("LEOFLOW_AGENT_INSECURE") == "" {
 		env = append(env, "LEOFLOW_AGENT_INSECURE=true")
 	}
+	// The operator's external secrets backend (ADR 0060), as podEnv delivers it:
+	// before the author's env, which cannot carry LEOFLOW_ keys (#828). The agent
+	// inherits the server's environment, so this only adds what the server read
+	// from its config file.
+	if req.SecretsBackend != "" {
+		env = append(env, bothNames("SECRETS_BACKEND", req.SecretsBackend)...)
+		env = append(env, bothNames("SECRETS_BACKEND_KWARGS", req.SecretsBackendKwargs)...)
+	}
 	for k, v := range req.Env {
 		env = append(env, k+"="+v)
 	}
 	return env
 }
 
+// bothNames sets a variable under both its prefixes. The agent mirrors its
+// environment at startup and the DEXAFLOW_ name wins a conflict, so a value
+// set only as LEOFLOW_ would lose to one the host shell exported as
+// DEXAFLOW_ and the server passed on.
+func bothNames(suffix, value string) []string {
+	return []string{"LEOFLOW_" + suffix + "=" + value, "DEXAFLOW_" + suffix + "=" + value}
+}
+
+// pythonPathEnv puts the task's work dir first on PYTHONPATH, as the generated
+// image's ENV PYTHONPATH puts the directory holding dag.py, so a child process
+// of the task (a BashOperator running `python scripts/x.py`) imports the
+// project's modules locally as it does in a pod. What the host's PYTHONPATH
+// held stays after it, since a Lite task inherits the host environment.
+// The runtime itself needs none of this: `python -m` already puts its
+// working directory on sys.path.
+func pythonPathEnv(workDir, inherited string) []string {
+	if workDir == "" {
+		return nil
+	}
+	if inherited == "" {
+		return []string{"PYTHONPATH=" + workDir}
+	}
+	return []string{"PYTHONPATH=" + workDir + string(os.PathListSeparator) + inherited}
+}
+
+// subprocessStopGraceEnv gives the Lite agent the stop grace a task pod gets
+// (stopGraceEnv), so a stopped task has the same time for on_kill locally.
+func subprocessStopGraceEnv(req Request) []string {
+	stop, ok := stopGraceSeconds(req)
+	if !ok {
+		return nil
+	}
+	return []string{stopGraceEnvName + "=" + strconv.FormatInt(stop, 10)}
+}
+
+// stagingDir creates, on first use, the directory a run with staging enabled
+// shares between its tasks, the Lite stand-in for the run's staging volume
+// (ADR 0022). It is named after the run's claim, so every task, retry and
+// clear+re-run of the run finds the same one, and recorded under that name so
+// GCStagingDirs removes it when the PVC GC would delete the claim. 0700: like
+// the volume, only the run's tasks use it. Empty when the run has no staging.
+func (e *SubprocessExecutor) stagingDir(ctx context.Context, req Request) (string, error) {
+	if req.StagingClaim == "" {
+		return "", nil
+	}
+	if !isPlainName(req.StagingClaim) {
+		return "", fmt.Errorf("staging claim %q is not a plain directory name", req.StagingClaim)
+	}
+	if err := ensurePrivateDir(e.stagingRoot); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(e.stagingRoot, req.StagingClaim)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("creating staging dir %s: %w", dir, err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a directory: 0700 is the owner-only mode G302 asks for files
+		return "", fmt.Errorf("restricting staging dir %s: %w", dir, err)
+	}
+	if e.staging != nil {
+		size := req.StagingSize
+		if size == "" {
+			size = defaultStagingSize
+		}
+		if err := e.staging.RecordStagingVolume(ctx, req.TenantID, req.DagID, req.RunID, req.StagingClaim, size); err != nil {
+			return "", fmt.Errorf("recording staging dir %s: %w", req.StagingClaim, err)
+		}
+	}
+	return dir, nil
+}
+
+// ensurePrivateDir creates dir 0700 if it is missing and refuses one that is
+// not a real directory of this user that only this user can write: the
+// default root sits in the system temporary directory, which other users of
+// the host can write to, and a root someone else planted (or a link to one)
+// would let them read or swap a run's staged data.
+func ensurePrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("creating staging root %s: %w", dir, err)
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("checking staging root %s: %w", dir, err)
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("staging root %s is not a directory", dir)
+	}
+	if fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("staging root %s is writable by other users (mode %v)", dir, fi.Mode().Perm())
+	}
+	if !ownedByCurrentUser(fi) {
+		return fmt.Errorf("staging root %s belongs to another user", dir)
+	}
+	return nil
+}
+
+// isPlainName reports whether name is one path element: never empty, ".",
+// "..", or anything with a separator, so it cannot leave the staging root.
+func isPlainName(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`) && filepath.Base(name) == name
+}
+
+// GCStagingDirs removes the staging directories of runs whose volume the PVC
+// GC would delete (stagingDeleteDecision): a succeeded run's at once, a failed
+// run's once ttl has passed since it ended, one whose run is gone once it is
+// older than ttl. Each removal is marked in the metadatabase with its reason.
+// A no-op without a StagingStore.
+func (e *SubprocessExecutor) GCStagingDirs(ctx context.Context, ttl time.Duration) error {
+	if e.staging == nil {
+		return nil
+	}
+	vols, err := e.staging.ListActiveStagingVolumes(ctx)
+	if err != nil {
+		return fmt.Errorf("listing active staging dirs: %w", err)
+	}
+	var errs []error
+	now := time.Now()
+	for _, v := range vols {
+		reason, drop := stagingDeleteDecision(v, now, ttl)
+		if !drop {
+			continue
+		}
+		if !isPlainName(v.PVCName) {
+			errs = append(errs, fmt.Errorf("staging dir %q is not a plain directory name; left alone", v.PVCName))
+			continue
+		}
+		if rerr := os.RemoveAll(filepath.Join(e.stagingRoot, v.PVCName)); rerr != nil {
+			errs = append(errs, fmt.Errorf("removing staging dir %s: %w", v.PVCName, rerr))
+			continue
+		}
+		if merr := e.staging.MarkStagingDeleted(ctx, v.PVCName, reason); merr != nil {
+			errs = append(errs, fmt.Errorf("recording staging dir removal %s: %w", v.PVCName, merr))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // dbtScratchEnv points dbt's profiles/target/logs at a private per-task scratch
 // dir, mirroring the pod base image's ENV (runtime/Dockerfile) so a Lite dbt task
-// never writes profiles.yml (which carries the connection secret) into its CWD —
+// never writes profiles.yml (which carries the connection secret) into its CWD:
 // the dbt project in the user's working tree, where it would clobber the repo's
 // versioned profiles.yml (#882). Harmless for non-dbt tasks (they ignore it).
 func dbtScratchEnv(scratch string) []string {
@@ -277,14 +454,14 @@ func dbtResumeDir(tenant, dagID, runID string) string {
 // is. The process is reaped in the background.
 //
 // A subprocess dispatch failure is always Rejected: a Lite executor talks to no
-// apiserver, so its errors are never cluster backpressure — this preserves
+// apiserver, so its errors are never cluster backpressure: this preserves
 // today's "every Lite error is permanent" behavior across the typed seam (ADR
 // 0051 Phase 4). Success is Dispatched (the agent reports its terminal state
 // over gRPC).
 func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposition, error) {
 	// Materialize the DAG's source into a per-TI temp dir so `python -m
 	// leoflow_runtime dag:<task>` can importlib it. Mirrors the Pro container's
-	// "source is staged at the worker's CWD" contract — but without Docker.
+	// "source is staged at the worker's CWD" contract, but without Docker.
 	// Empty source falls back to the configured global workdir for backwards
 	// compatibility with the scaffolded single-DAG Lite layout.
 	workDir, cleanupWorkDir, err := materializeWorkDir(req.Source, req.TaskInstanceID, resolveLiteProjectForDag(e.liteVenvsRoot, req.DagID))
@@ -308,7 +485,7 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	// as "signal: killed" and a falsely failed task), mirroring the inline runner.
 	// #882: give the Lite task the SAME private dbt scratch the pod base image
 	// provides (runtime/Dockerfile DBT_PROFILES_DIR/TARGET/LOG), so dbt writes
-	// profiles.yml/target/logs there — never the task's CWD (the dbt project in the
+	// profiles.yml/target/logs there: never the task's CWD (the dbt project in the
 	// user's working tree), where the generated profiles.yml would clobber the
 	// repo's versioned one with the connection secret in clear. A private per-TI
 	// dir (MkdirTemp is 0700), removed with the workdir when the task exits.
@@ -324,11 +501,26 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 		return Rejected, fmt.Errorf("creating scratch for task %s: %w", req.TaskID, err)
 	}
 
+	staging, err := e.stagingDir(ctx, req)
+	if err != nil {
+		cleanupWorkDir()
+		scratch.remove()
+		e.logger.Error("preparing the run's staging dir failed", "task", req.TaskID, "run", req.RunID, "error", err)
+		return Rejected, fmt.Errorf("preparing staging dir for task %s: %w", req.TaskID, err)
+	}
+
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), e.agentPath) //nolint:gosec // dev-only executor running the trusted agent binary
 	cmd.Env = append(os.Environ(), agentEnv(req)...)
 	cmd.Env = append(cmd.Env, dbtScratchEnv(scratch.dbt)...)
-	cmd.Env = append(cmd.Env, engineScratchEnv+"="+scratch.engine,
-		"LEOFLOW_DBT_RESUME_DIR="+dbtResumeDir(req.TenantID, req.DagID, req.RunID))
+	cmd.Env = append(cmd.Env, engineScratchEnv+"="+scratch.engine)
+	cmd.Env = append(cmd.Env, pythonPathEnv(workDir, os.Getenv("PYTHONPATH"))...)
+	cmd.Env = append(cmd.Env, subprocessStopGraceEnv(req)...)
+	if staging != "" {
+		// The variable a pod's task reads the mount path from (podEnv), which
+		// the agent passes to the task (taskVisibleLeoflowEnv).
+		cmd.Env = append(cmd.Env, bothNames("STAGING_DIR", staging)...)
+	}
+	cmd.Env = append(cmd.Env, "LEOFLOW_DBT_RESUME_DIR="+dbtResumeDir(req.TenantID, req.DagID, req.RunID))
 	// Lite-only: when a per-DAG venv exists, override the inherited
 	// LEOFLOW_PYTHON so the agent's `python -m leoflow_runtime` resolves the
 	// DAG's own dependencies. Last write wins in os/exec, so appending here

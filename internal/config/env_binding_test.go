@@ -98,7 +98,7 @@ func docSettingFirstColumns(t *testing.T) []string {
 
 // TestDocumentedEnvVarsBind is the class-level guard: every LEOFLOW_* variable
 // documented as a server setting must be registered in serverDefaults, otherwise
-// AutomaticEnv silently drops it — the failure mode of issue #725, where a Helm
+// AutomaticEnv silently drops it: the failure mode of issue #725, where a Helm
 // install (env-only override path) could not set server.trusted_proxies or the
 // executor resource defaults.
 func TestDocumentedEnvVarsBind(t *testing.T) {
@@ -113,7 +113,7 @@ func TestDocumentedEnvVarsBind(t *testing.T) {
 }
 
 // TestLoadServerBindsTrustedProxies proves the []string leaf binds from a single
-// comma-separated env var — the only override path a Helm install has, since the
+// comma-separated env var: the only override path a Helm install has, since the
 // chart passes no server config file. Consequence when unbound (#725): the login
 // limiter keys on the ingress IP for every request, so a handful of bad logins
 // locks out the whole deployment.
@@ -155,9 +155,9 @@ func TestLoadServerBindsExecutorDefaultResources(t *testing.T) {
 
 // TestLoadServerBindsExecutorDefaultStaging proves the L0 staging-volume defaults
 // bind from env. Consequence when unbound (#743, same class as #725): a Helm
-// install has no reachable route to set them — the chart mounts no server config
+// install has no reachable route to set them: the chart mounts no server config
 // file, so the documented "config file / Helm values" path does not exist and the
-// env var was never registered — leaving the per-run staging PVC to fall back to
+// env var was never registered: leaving the per-run staging PVC to fall back to
 // the cluster's default StorageClass and an unset size.
 func TestLoadServerBindsExecutorDefaultStaging(t *testing.T) {
 	t.Setenv("LEOFLOW_EXECUTOR_DEFAULTS_STAGING_SIZE", "10Gi")
@@ -191,11 +191,11 @@ func TestLoadServerBindsRedisCAFile(t *testing.T) {
 
 // TestRegisteredKeysAreDocumented is the reverse of TestDocumentedEnvVarsBind:
 // every key registered in serverDefaults must be named in the configuration
-// reference, either as its LEOFLOW_* env var or — for a config-file/Helm-values
-// key — in dotted form. The forward guard only runs doc → binding, so a setting
+// reference, either as its LEOFLOW_* env var or: for a config-file/Helm-values
+// key: in dotted form. The forward guard only runs doc → binding, so a setting
 // that binds but is written down nowhere is invisible to it. That is exactly how
 // auth.jwt.max_lifetime_seconds shipped as the ceiling bounding transparently
-// renewed sessions — the control that makes the feature acceptable — with no
+// renewed sessions (the control that makes the feature acceptable) with no
 // reference row and no chart value, reachable only through extraEnv (#801, same
 // class as #725 / #733 / #743).
 //
@@ -204,7 +204,7 @@ func TestLoadServerBindsRedisCAFile(t *testing.T) {
 // operator-only key still gets a row, marked as such.
 func TestRegisteredKeysAreDocumented(t *testing.T) {
 	// Match on WHOLE names, not substrings. A substring test lets a key that is
-	// a prefix of another documented key pass for free — secrets.backend is a
+	// a prefix of another documented key pass for free: secrets.backend is a
 	// prefix of secrets.backend_kwargs, so deleting the former's row used to
 	// leave this green, shadowed by the latter. That is the one way a guard
 	// like this fails silently rather than loudly.

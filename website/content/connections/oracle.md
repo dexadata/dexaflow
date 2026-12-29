@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/oracle.html
 # --- end AUTO redirect aliases ---
@@ -85,13 +85,13 @@ custom base).
   network encryption). Configure it in the service descriptor or **Extra**;
   never run credentials over an unencrypted listener.
 - **Least privilege**: connect as a dedicated schema user scoped to the objects
-  the DAG needs — never `SYS`/`SYSTEM`.
-- **Secrets in logs**: never `print()` the URI — it carries the password. Log
+  the DAG needs: never `SYS`/`SYSTEM`.
+- **Secrets in logs**: never `print()` the URI, it carries the password. Log
   the host + service name + login only.
 - **gRPC channel (agent ↔ control plane)**: secrets are served only over an
   authenticated channel (ADR 0021); Cluster must run with TLS.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

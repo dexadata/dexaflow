@@ -14,6 +14,8 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/auth"
 	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/sourcecheck"
+	"github.com/dexadata/dexaflow/internal/sourcepkg"
 )
 
 type fakeVersionRepo struct {
@@ -45,6 +47,12 @@ type fakeVersionRepo struct {
 	current    *domain.DAGSpec
 	stamped    []domain.DAGSpec
 	registered []domain.DAGSpec
+	// currentVersion and isCurrent are what the register reports about the
+	// DAG's current version afterwards.
+	currentVersion string
+	isCurrent      bool
+	// expected is the expected_current_version of each register (#2816).
+	expected []*string
 }
 
 func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg domain.DagRegistration) (domain.DagRegistered, error) {
@@ -56,6 +64,7 @@ func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg 
 	f.promoted = append(f.promoted, reg.PromotedFrom)
 	f.builds = append(f.builds, reg.BuildInfo)
 	f.requireDigest = append(f.requireDigest, reg.RequireDigest)
+	f.expected = append(f.expected, reg.ExpectedCurrent)
 	if f.err != nil {
 		return domain.DagRegistered{}, f.err
 	}
@@ -70,7 +79,7 @@ func (f *fakeVersionRepo) RegisterDagVersionAs(_ context.Context, _ string, reg 
 	if reg.IsPaused != nil {
 		paused = *reg.IsPaused
 	}
-	return domain.DagRegistered{Created: f.created, DagCreated: f.dagCreated, IsPaused: paused}, nil
+	return domain.DagRegistered{Created: f.created, DagCreated: f.dagCreated, IsPaused: paused, Current: f.isCurrent, CurrentVersion: f.currentVersion}, nil
 }
 
 func (f *fakeVersionRepo) SetCurrentDagVersionAs(_ context.Context, tenant string, req domain.DagSetCurrent) (domain.CurrentVersionChange, error) {
@@ -159,8 +168,8 @@ func TestRegisterVersionRejectsRemovedHTTPAPIType(t *testing.T) {
 
 // A spec that declares a connection (or variable) the tenant has not defined is
 // rejected by the repository as domain.ErrValidation (ADR 0055 D6). That is a
-// client-fixable input error — the author must run `dexaflow connections set` or
-// drop the declaration — so the handler must surface it as 400, not 500. Before
+// client-fixable input error: the author must run `dexaflow connections set` or
+// drop the declaration, so the handler must surface it as 400, not 500. Before
 // the handleRepoError ErrValidation branch it fell through to 500, which sent
 // users to server logs instead of to their own DAG (#724).
 func TestRegisterVersionUnknownConnectionReturns400(t *testing.T) {
@@ -334,6 +343,63 @@ func TestRegisterVersionChecksSourceMode(t *testing.T) {
 	}
 }
 
+// ADR 0125: a version with a source package registers only in source mode,
+// with packages on and a package that passes its checks; the register runs
+// the same checks the agent runs before it extracts.
+func TestRegisterVersionChecksSourcePackage(t *testing.T) {
+	const rt = "ghcr.io/dexadata/runtime@sha256:abc"
+	const source = "from lib import clean\n"
+	good, err := sourcepkg.Build([]sourcepkg.File{{Path: "dag.py", Data: []byte(source)}, {Path: "lib.py", Data: []byte("def clean(): pass\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsafe := sourcecheck.Encode("dag.py", []byte("not a tar"))
+	spec := func(image string, pkg *domain.SourcePackage) string {
+		b, err := json.Marshal(domain.DAGSpec{SchemaVersion: "1.0", DagID: "etl", DagVersion: "v1", Image: image, Source: source, SourcePackage: pkg,
+			Tasks: []domain.TaskSpec{{TaskID: "a", Type: "python", Entrypoint: "dag:a"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	pkg := sourcecheck.Encode("dag.py", good)
+	server := func(mode string, packages bool) *gin.Engine {
+		return newTestServer(Dependencies{
+			Observability: ObservabilityDeps{Logger: discardLogger()},
+			Server:        ServerDeps{CORSOrigins: []string{"*"}},
+			Auth: AuthDeps{
+				Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+				RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+			},
+			Execution: ExecutionDeps{SourceModeImage: mode, SourcePackages: packages},
+			Stores:    StoreDeps{Versions: &fakeVersionRepo{created: true}},
+		})
+	}
+	cases := map[string]struct {
+		mode     string
+		packages bool
+		image    string
+		pkg      *domain.SourcePackage
+		want     int
+		wantBody string
+	}{
+		"packages on":        {rt, true, rt, pkg, http.StatusCreated, ""},
+		"packages off":       {rt, false, rt, pkg, http.StatusBadRequest, "execution.source_mode.packages is off"},
+		"source mode off":    {"", true, rt, pkg, http.StatusBadRequest, "only in source mode"},
+		"own image":          {rt, true, "img@sha256:own", pkg, http.StatusBadRequest, "only in source mode"},
+		"package not a tar":  {rt, true, rt, unsafe, http.StatusBadRequest, "not gzip"},
+		"single file source": {rt, false, rt, nil, http.StatusCreated, ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := authGet(server(tc.mode, tc.packages), http.MethodPost, "/api/v2/dags/etl/versions", spec(tc.image, tc.pkg))
+			if rec.Code != tc.want || !strings.Contains(rec.Body.String(), tc.wantBody) {
+				t.Errorf("register = %d %s, want %d mentioning %q", rec.Code, rec.Body.String(), tc.want, tc.wantBody)
+			}
+		})
+	}
+}
+
 // Engine task kinds are experimental (ADR 0126 item 10): a version with a
 // stream task is refused at register, naming the switch, until the operator
 // sets experimental.engine; with it set the version registers.
@@ -369,6 +435,8 @@ func TestRegisterVersionGatesStreamTasksOnTheExperimentalSwitch(t *testing.T) {
 		t.Errorf("register with the switch on = %d %s, want 201", rec.Code, rec.Body.String())
 	}
 }
+
+// The operator execution allowlist (issue #629) is enforced at registration: a
 
 // The operator execution allowlist (issue #629) is enforced at registration: a
 // DAG whose task sets an execution field outside it answers 400 naming the

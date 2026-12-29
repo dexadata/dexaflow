@@ -1,6 +1,6 @@
 # Bare Postgres + Redis for the Helm chart-test kind cluster (#143).
 #
-# These are intentionally minimal — single replicas, emptyDir, no persistence.
+# These are intentionally minimal: single replicas, emptyDir, no persistence.
 # Production deploys are expected to bring their own managed datastores; this
 # file exists ONLY so the kind smoke can prove the chart wires LEOFLOW_*
 # correctly against running Postgres + Redis. NOT for any production use.

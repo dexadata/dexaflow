@@ -1,4 +1,4 @@
-# redis_load — write a hash into an external Redis via a managed Connection
+# redis_load: write a hash into an external Redis via a managed Connection
 
 This example is a **test DAG**: it exercises the connection-delivery contract
 end-to-end against a real Redis, mirroring `postgres_load` and `mysql_load`.
@@ -46,12 +46,12 @@ Open `http://localhost:8088` → **Admin → Connections → +**.
 | Password | _(blank, unless your Redis requires AUTH)_ |
 | Port | `56379` |
 
-Save. The UI never shows the password again — it is encrypted at rest.
+Save. The UI never shows the password again: it is encrypted at rest.
 
 ### 3. Trigger the DAG
 
 ```sh
-dexaflow lite path/to/this/example
+dexaflow local path/to/this/example
 ```
 
 In the UI: open `redis_load` → **Trigger DAG**.
@@ -77,12 +77,12 @@ banner if the env var is missing).
   number; the URI builder renders it as the path component, so the final
   URI is `redis://host:port/0`.
 - **No login is fine.** Pre-ACL Redis used `AUTH <password>` only; the URI
-  shape is `redis://:<password>@host:port/<db>` — empty username, populated
+  shape is `redis://:<password>@host:port/<db>`, empty username, populated
   password. With Redis 6+ ACL, set both Login and Password.
 - **No TLS in this example.** For `rediss://` (TLS), set Conn Type to
   `redis` but use Extra to carry `{"ssl": true}`. We'll add a dedicated TLS
   recipe later; out of scope here.
-- **Tier 1 in CI** (#162) — redis already runs as a service in CI, so the
+- **Tier 1 in CI** (#162): redis already runs as a service in CI, so the
   chain-of-custody test for redis runs on every PR at zero extra cost.
 
 ## What can go wrong
@@ -90,18 +90,18 @@ banner if the env var is missing).
 - **AIRFLOW_CONN_REDIS_TARGET not set** → the DAG falls back to the hardcoded
   URI. If that URI does not match your target, the connect fails. The log
   line tells you which path was taken.
-- **WRONGTYPE / wrong db index** — if you reuse `dexaflow:example_load` for a
+- **WRONGTYPE / wrong db index**: if you reuse `dexaflow:example_load` for a
   string key in db 0, the `HSET` errors with `WRONGTYPE`. The DAG deletes
   the key first to avoid this.
-- **Password with reserved characters** (`@`, `:`, `/`, `?`, `#`) — handled
+- **Password with reserved characters** (`@`, `:`, `/`, `?`, `#`), handled
   by the same percent-escape path as the SQL family; the chain-of-custody
   test pins this.
 
 ## Related
 
-- `docs/connections/redis.md` — the cookbook entry for the redis connector
+- `docs/connections/redis.md`: the cookbook entry for the redis connector
   (URI shape, ACL semantics, supported drivers).
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- Issue #142 — connector cookbook umbrella.
-- Issue #73 — redis connector umbrella.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- Issue #142: connector cookbook umbrella.
+- Issue #73: redis connector umbrella.

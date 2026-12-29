@@ -8,7 +8,7 @@ import (
 
 // The agent is a thin static binary that runs as PID 1 inside every task pod
 // (ADR 0004). It talks to the control plane over gRPC and never to the
-// Kubernetes API, so it must not link the Kubernetes client libraries — their
+// Kubernetes API, so it must not link the Kubernetes client libraries: their
 // transitive graph is large enough to dominate a binary this size.
 //
 // CI already caps the built binary at 20 MB, but that gate is a poor guard for
@@ -18,7 +18,7 @@ import (
 // names it, in milliseconds and without building anything.
 //
 // The realistic way this breaks is indirect: someone adds a k8s import to a
-// package the agent already depends on — internal/domain is the near miss,
+// package the agent already depends on: internal/domain is the near miss,
 // which gained k8s.io/apimachinery for resource-quantity validation and is not
 // imported by the agent today. Nothing enforces that it stays that way except
 // this test.
@@ -36,7 +36,7 @@ func TestAgentLinksNoKubernetesPackages(t *testing.T) {
 	if len(offenders) == 0 {
 		return
 	}
-	t.Fatalf("the agent now links %d Kubernetes package(s), which ADR 0004 forbids — "+
+	t.Fatalf("the agent now links %d Kubernetes package(s), which ADR 0004 forbids: "+
 		"it speaks gRPC to the control plane and never touches the Kubernetes API.\n"+
 		"First few: %s\n"+
 		"This is almost always indirect: a shared package gained a k8s import. "+

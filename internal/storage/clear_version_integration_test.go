@@ -61,7 +61,7 @@ func seedClearedRun(t *testing.T, dagID string) (repo *storage.Repository, pg *s
 	tasks := []domain.TaskSpec{{TaskID: "t", Type: domain.TaskTypePython}}
 	registerSpec(t, repo, ctx, dagID, tasks)
 	runID = "r1"
-	// Created running so ActiveRuns can resolve its UUID, then driven to failed —
+	// Created running so ActiveRuns can resolve its UUID, then driven to failed:
 	// the state a user actually clears from.
 	if _, err := repo.CreateDagRun(ctx, "default", dagID, domain.DagRun{
 		RunID: runID, State: domain.DagRunStateRunning, RunType: "manual", LogicalDate: time.Now().UTC(),
@@ -109,7 +109,7 @@ func TestClearRunOnLatestVersionFalsePinsTheRun(t *testing.T) {
 	// Re-opening is the other half and must still happen, or the cleared task
 	// sits at 'none' in a terminal run the scheduler never looks at again.
 	if got := runState(t, pg, ctx, runUUID); got != "queued" {
-		t.Errorf("run state = %q, want queued — the run must be re-opened even when pinned", got)
+		t.Errorf("run state = %q, want queued: the run must be re-opened even when pinned", got)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestRunCarriesItsPinnedVersionLabel(t *testing.T) {
 		t.Fatal("the run carries no version label; the UI's version control stays hidden")
 	}
 	// seedClearedRun registers v1, creates the run, then registers v2. The run is
-	// pinned to v1, so the label must be v1's — not the DAG's current v2.
+	// pinned to v1, so the label must be v1's: not the DAG's current v2.
 	if run.Version != "v1" {
 		t.Errorf("run.Version = %q, want the pinned v1 (v2 would mean the join followed the DAG, not the run)", run.Version)
 	}
@@ -176,6 +176,6 @@ func TestRunCarriesItsPinnedVersionLabel(t *testing.T) {
 		t.Fatal("no runs listed; the assertion below would be vacuous")
 	}
 	if runs[0].Version != "v1" {
-		t.Errorf("listed run.Version = %q, want v1 — the list path joins too", runs[0].Version)
+		t.Errorf("listed run.Version = %q, want v1: the list path joins too", runs[0].Version)
 	}
 }

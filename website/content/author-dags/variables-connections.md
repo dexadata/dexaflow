@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /variables-connections.html
 # --- end AUTO redirect aliases ---
@@ -10,8 +10,8 @@ description: Expose Variables and Connections to your task pods.
 
 Dexaflow stores **Variables** and **Connections** in the control plane (connection
 secrets encrypted at rest, AES-256-GCM, ADR 0019; Variables too when the operator
-sets [`variable_encryption: on`](/reference/configuration/#encrypting-variables); on Lite read
-[what that protects](#encryption-at-rest-on-lite)) and delivers them to task pods
+sets [`variable_encryption: on`](/reference/configuration/#encrypting-variables); on Dexaflow Local read
+[what that protects](#encryption-at-rest-on-dexaflow-local)) and delivers them to task pods
 at runtime as environment variables, so your task reads them with the **native
 Airflow APIs** *and* as plain env (ADR 0021).
 
@@ -22,22 +22,22 @@ injects the current tenant's Variables/Connections per
 [ADR 0019](/project/adrs/0019-secret-encryption-at-rest/).
 {{% /alert %}}
 
-## Encryption at rest on Lite
+## Encryption at rest on Dexaflow Local
 
 On Cluster the key is `DEXAFLOW_SECRET_KEY`, which you provision and keep apart
-from the database. On Lite it is narrower, and worth knowing before you store a
+from the database. On Dexaflow Local it is narrower, and worth knowing before you store a
 production credential (#486):
 
 - **The key sits next to the data.** `dexaflow setup` writes a per-install key
   to `~/.dexaflow/config.yaml`, in the same home directory as the datastore. The
   encryption protects a copy of the datastore on its own. It does not protect a
-  copy of your whole `~/.dexaflow`, and a `dexaflow lite backup` archive holds
+  copy of your whole `~/.dexaflow`, and a `dexaflow local backup` archive holds
   the key and the ciphertext together.
 - **An install created before 0.5.0 uses a published key.** Until you run
-  [`dexaflow lite migrate-key`](/reference/cli/dexaflow_lite_migrate-key/)
+  [`dexaflow local migrate-key`](/reference/cli/dexaflow_local_migrate-key/)
   (0.5.1 and later), its connection secrets are encrypted with a key compiled
   into this repository, the same on every such install, so anyone who obtains
-  the datastore can read them. `dexaflow lite` warns about this on every start.
+  the datastore can read them. `dexaflow local` warns about this on every start.
 
 See [Rotating the encryption key](/reference/configuration/#rotating-the-encryption-key)
 for the migration and for key rotation on Cluster.
@@ -59,10 +59,10 @@ curl -X POST "$DEXAFLOW_SERVER/api/v2/connections" -H "Authorization: Bearer $TO
 ## In the UI: connection types & editing
 
 The Admin → Connections form offers a catalog of common connection types
-(borrowed from Airflow's providers — Postgres, MySQL, HTTP, AWS, Google Cloud,
+(borrowed from Airflow's providers: Postgres, MySQL, HTTP, AWS, Google Cloud,
 Snowflake, Redis, SSH, …); pick one and edit the fields it needs.
 
-![Add Connection — the connection-type catalog](/assets/screenshots/conn-types.png)
+![Add Connection: the connection-type catalog](/assets/screenshots/conn-types.png)
 
 The form renders the standard fields for the chosen type (host, login, password,
 port, schema, description) plus an Extra JSON block, and an existing connection
@@ -73,8 +73,8 @@ opens pre-filled (the password is write-only and never returned):
 ## Test a connection
 
 The **Test** button (`POST /api/v2/connections/test`) checks the endpoint's
-reachability **from the control plane** — an HTTP(S) request, or a TCP dial to
-`host:port` (the type's well-known port when none is set) — and returns
+reachability **from the control plane**: an HTTP(S) request, or a TCP dial to
+`host:port` (the type's well-known port when none is set), and returns
 `{status, message}`. Note this tests from the control plane, not the task pod, so
 a host only resolvable inside the cluster (e.g. `host.k3d.internal` in dev) reads
 as unreachable there even though pods can reach it. Full per-provider credential
@@ -83,7 +83,7 @@ validation needs the provider hooks (a later addition).
 ## Declare what a task consumes
 
 A task doesn't automatically get the value just because it exists on the
-control plane — the DAG that consumes a Variable or Connection should
+control plane: the DAG that consumes a Variable or Connection should
 **declare** it in `dexaflow.yaml`, the same consumption-declared model
 [declared secrets](/project/adrs/0045-declared-secret-delivery/) use:
 
@@ -114,14 +114,14 @@ The control plane's secret-delivery policy (`auth.secret_scoping`, [ADR
   kind on each control plane replica, not on every attempt. Count distinct DAGs
   with `declared=0` to size the migration backlog
   ([#800](https://github.com/dexadata/dexaflow/issues/800)).
-- **`enforce`** delivers **only** the declared subset — an undeclared name is
+- **`enforce`** delivers **only** the declared subset: an undeclared name is
   not delivered, and `Variable.get`/`BaseHook.get_connection` for it comes back
   empty/missing, exactly like a declared-secrets task that requested nothing.
 
 **Declare anyway, even under `permissive`.** It documents your DAG's real
 dependencies, matches how a deploy already warns you about missing
 *connections* (see [Deploy your first Cluster DAG](/operate/first-cluster-dag/#when-it-doesnt-work)),
-and is what makes the DAG portable to a tenant running `enforce` — the
+and is what makes the DAG portable to a tenant running `enforce`: the
 direction least-privilege delivery is headed (tracked in
 [#59](https://github.com/dexadata/dexaflow/issues/59)). An operator sets the
 policy cluster-wide; it is never a DAG-author setting.
@@ -153,8 +153,8 @@ process command line, which `ps` and logs can expose. See
 
 Scope is global (per tenant). Delivery requires a secure agent channel (TLS, #58)
 or, in dev, the explicit `DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true` (config
-key `agent.allow_insecure_secrets`, set by `dexaflow lite`). Cluster on Kubernetes
+key `agent.allow_insecure_secrets`, set by `dexaflow local`). Cluster on Kubernetes
 (including GKE) **requires** TLS: the chart
 ships `agentTLS.enabled: true` by default and the server refuses the insecure
-bypass; the plaintext escape hatch is Lite-only, for local iteration. See
+bypass; the plaintext escape hatch is Local-only, for local iteration. See
 [ADR 0021](/project/adrs/0021-exposing-variables-connections-to-pods/).

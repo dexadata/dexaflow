@@ -29,8 +29,8 @@ func TestInitCommandPrintsNextStep(t *testing.T) {
 	if !strings.Contains(got, "Initialized Dexaflow project") {
 		t.Errorf("missing success line; got: %q", got)
 	}
-	if !strings.Contains(got, "dexaflow lite") && !strings.Contains(got, "dexaflow validate") {
-		t.Errorf("D6: expected a next-step suggestion (dexaflow lite / dexaflow validate); got: %q", got)
+	if !strings.Contains(got, "dexaflow local") && !strings.Contains(got, "dexaflow validate") {
+		t.Errorf("D6: expected a next-step suggestion (dexaflow local / dexaflow validate); got: %q", got)
 	}
 }
 
@@ -110,7 +110,7 @@ func TestInitDbtScaffoldsTheHybridShape(t *testing.T) {
 	if _, serr := os.Stat(filepath.Join(target, "transform", "profiles.yml")); serr == nil {
 		t.Error("the scaffold must not ship a profiles.yml")
 	}
-	if !strings.Contains(stdout.String(), "dexaflow lite") {
+	if !strings.Contains(stdout.String(), "dexaflow local") {
 		t.Errorf("no next step printed: %q", stdout.String())
 	}
 }

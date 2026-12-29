@@ -860,6 +860,8 @@
           ],
           "pattern": "^(true|false)$"
         },
+        "maxPageLimit": {},
+        "maxRequestBodyBytes": {},
         "dagsArePausedAtCreation": {
           "type": [
             "boolean",
@@ -1112,6 +1114,25 @@
             "null"
           ],
           "pattern": "^-?[0-9]+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "retention": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "dagRunsDays": {},
+        "auditLogDays": {},
+        "dryRun": {
+          "type": [
+            "boolean",
+            "string",
+            "null"
+          ],
+          "pattern": "^(true|false)$"
         }
       },
       "additionalProperties": false
@@ -1962,6 +1983,14 @@
               ]
             },
             "warmPools": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
+            },
+            "packages": {
               "type": [
                 "boolean",
                 "string",

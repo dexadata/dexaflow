@@ -17,21 +17,6 @@ import (
 // the engine runtime runs.
 const streamOperator = "stream"
 
-// engineBinaryEnv names the engine binary the agent starts; unset, the agent
-// looks up defaultEngineBinary on PATH.
-const engineBinaryEnv = "DEXAFLOW_ENGINE_BINARY"
-
-// defaultEngineBinary is the engine binary's name in the engine image.
-const defaultEngineBinary = "dexaflow-engine"
-
-// engineBinary returns the engine binary the agent starts.
-func engineBinary() string {
-	if p := os.Getenv(engineBinaryEnv); p != "" {
-		return p
-	}
-	return defaultEngineBinary
-}
-
 // The variables of the engine's child contract (ADR 0126 item 3): the paths
 // of the files the agent writes before the engine starts, and of the result
 // the engine writes. The result is the task's return value.

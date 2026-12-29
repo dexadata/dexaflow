@@ -16,13 +16,13 @@ account beyond GitHub is needed, and it threads the discussion, the fix and the
 eventual advisory in one place.
 
 There is deliberately no email address here. This file used to publish
-`security@leoflow.io` alongside the word "placeholder" — the domain does not
+`security@leoflow.io` alongside the word "placeholder": the domain does not
 exist and never received anything, so a reporter following the policy reached
 nobody. A channel that does not work is worse than no channel: it looks like
 diligence and absorbs the report. The same went for the Keybase link.
 
 If GitHub is not an option for you, open a public issue saying only that you
-have a security report and asking for a contact — no details — and you will get
+have a security report and asking for a contact (no details) and you will get
 a private channel.
 
 ### What to Include
@@ -61,7 +61,7 @@ The timelines are on **merging the fix**, not on cutting a release, because thos
 are different decisions here. A release is cut when it has been verified, and
 rushing one to satisfy a clock has its own risk. When a fix is on `main` but not
 yet released, the advisory says so and you can build from source in the
-meantime — the commit is public either way, which is itself a reason not to sit
+meantime: the commit is public either way, which is itself a reason not to sit
 on the disclosure.
 
 ### Supported Versions

@@ -95,6 +95,12 @@ SELECT * FROM dag_versions
 WHERE dag_versions.dag_id = $1 AND dag_versions.spec_hash = $2
   AND EXISTS (SELECT 1 FROM dags d WHERE d.id = dag_versions.dag_id AND d.tenant_id = $3);
 
+-- name: GetDagVersionLabel :one
+-- The label of a version of a dag of the given tenant, by its id.
+SELECT v.version FROM dag_versions v
+JOIN dags d ON d.id = v.dag_id
+WHERE v.id = $1 AND d.tenant_id = $2;
+
 -- name: InsertDagVersion :one
 -- The row is inserted only under a dag of the given tenant (#508): a dag id of
 -- another tenant inserts nothing and the query returns no row.
@@ -173,9 +179,21 @@ WHERE d.tenant_id = $1 AND d.is_active = true
 
 -- name: ClearDagRuns :execrows
 -- The DAG's stored next due time goes with its runs (#2175), and the slots of
--- the deleted runs are never recorded as missed (#2631).
+-- the deleted runs are never recorded as missed (#2631). With keep_schedule
+-- the schedule keeps its place (#2872): last_scheduled_logical becomes the
+-- newest deleted scheduled run, never later than now, or stays where an
+-- earlier clear left it; without it the schedule starts over. Manual and
+-- backfill runs do not count: a manual run dated in the future would hold
+-- the schedule until that date. The subquery reads the runs as they were
+-- before the DELETE, as every part of one statement does. LEAST ignores a
+-- NULL, so the HAVING keeps a DAG with no scheduled run from taking now().
 WITH invalidate AS (
-  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1, schedule_tracked_since = now()
+  UPDATE dags d SET next_run_at = NULL, schedule_epoch = d.schedule_epoch + 1, schedule_tracked_since = now(),
+    last_scheduled_logical = CASE WHEN sqlc.arg(keep_schedule)::boolean
+      THEN GREATEST(d.last_scheduled_logical,
+        (SELECT LEAST(now(), max(x.logical_date)) FROM dag_runs x WHERE x.dag_id = d.id AND x.trigger = 'scheduled'
+         HAVING max(x.logical_date) IS NOT NULL))
+      ELSE NULL END
   WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.id = sqlc.arg(dag_id)
 )
 DELETE FROM dag_runs r WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id);

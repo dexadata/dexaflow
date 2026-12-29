@@ -7,8 +7,8 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-func regCfg(url, name string) *domain.LeoflowConfig {
-	c := &domain.LeoflowConfig{DagID: "d"}
+func regCfg(url, name string) *domain.DexaflowConfig {
+	c := &domain.DexaflowConfig{DagID: "d"}
 	c.ApplyDefaults()
 	c.Registry.URL = url
 	c.Registry.ImageName = name
@@ -18,7 +18,7 @@ func regCfg(url, name string) *domain.LeoflowConfig {
 // TestBuildTargets covers the decision half of #1115: which projects in a
 // workspace can be built, and with what image reference.
 //
-// Building a workspace is only useful if it is per-project — each project
+// Building a workspace is only useful if it is per-project: each project
 // declares its own `registry:`, and deployImageRef already derives a reference
 // from it, so nothing new is invented here. What the decision has to handle is
 // the project that declares no registry: it cannot be built, and silently
@@ -34,8 +34,8 @@ func TestBuildTargets(t *testing.T) {
 			t.Fatalf("targets = %+v", got)
 		}
 		// The WHOLE reference, not substrings of it: asserting only that the url
-		// and name appear is satisfied by `reg.io/team/sales:` — an empty tag,
-		// which docker refuses — and that is exactly the defect that reached the
+		// and name appear is satisfied by `reg.io/team/sales:`, an empty tag,
+		// which docker refuses, and that is exactly the defect that reached the
 		// builder while this test stayed green.
 		if want := "reg.io/team/sales:v1"; got[0].image != want { // tag_strategy defaults to "version"
 			t.Errorf("image = %q, want %q", got[0].image, want)

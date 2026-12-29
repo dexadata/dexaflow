@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,7 +24,7 @@ import (
 
 // usage is printed for `--help`. dexaflow-agent takes no positional args; it is
 // configured via environment and normally launched by the control plane.
-const usage = `dexaflow-agent — runs as PID 1 inside a task pod: connects to the control plane
+const usage = `dexaflow-agent: runs as PID 1 inside a task pod: connects to the control plane
 over gRPC, runs the task, streams logs, and reports the result.
 
 Configured via environment (DEXAFLOW_CONTROL_PLANE_ADDR, DEXAFLOW_AGENT_TOKEN, …);
@@ -86,12 +87,21 @@ func envSeconds(key string) time.Duration {
 // operator-injected LEOFLOW_SECRETS_* pod env and the durable-outcome chaos seam
 // (ADR 0052) onto the runner. A malformed secrets backend config is a hard error
 // (fail closed); with none configured the secret chain stays vault-only. The chaos
-// seam is dev-only.
-func configureRunnerHooks(runner *agent.Runner) error {
+// seam is dev-only. It also extracts the task's source package, when the pod
+// carries one (ADR 0125), and sets the runner to run the task from it.
+func configureRunnerHooks(runner *agent.Runner, terminationLog string) error {
 	resolver, backend, err := agent.ResolverFromEnv(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("external secrets backend config is invalid: %w", err)
 	}
+	// A source package (ADR 0125) is checked and extracted before the task
+	// starts; the task then runs from the extracted copy, so its local
+	// modules import and its data files read by relative path.
+	dir, ok := prepareSourcePackage(terminationLog)
+	if !ok {
+		return errors.New("the source package could not be prepared")
+	}
+	runner.Cmd = agent.RunInDir(runner.Cmd, dir)
 	runner.Resolver, runner.SecretBackend = resolver, backend
 	if want := os.Getenv("LEOFLOW_CHAOS_DIE_BEFORE_REPORT"); want != "" {
 		runner.BeforeReport = func(state agentv1.TaskState) {
@@ -101,6 +111,20 @@ func configureRunnerHooks(runner *agent.Runner) error {
 			}
 		}
 	}
+	return nil
+}
+
+// configureWarmHooks wires the external-secrets resolver (ADR 0060) onto a warm
+// worker from the same operator-injected pod env as configureRunnerHooks, so
+// each attempt resolves the chain a dedicated pod does. A malformed config is a
+// hard error: the worker does not start rather than run every attempt
+// vault-only.
+func configureWarmHooks(w *agent.WarmRunner, getenv func(string) string) error {
+	resolver, backend, err := agent.ResolverFromEnv(getenv)
+	if err != nil {
+		return fmt.Errorf("external secrets backend config is invalid: %w", err)
+	}
+	w.Resolver, w.SecretBackend = resolver, backend
 	return nil
 }
 
@@ -262,7 +286,7 @@ func run() int {
 		// Fix #4); the per-RPC credential reads it on every subsequent call.
 		Token: tokens,
 	}
-	if herr := configureRunnerHooks(runner); herr != nil {
+	if herr := configureRunnerHooks(runner, terminationLog); herr != nil {
 		slog.Error("configuring runner", "error", herr)
 		return 1
 	}
@@ -281,7 +305,7 @@ func run() int {
 // worker that authorizes ONLY Register + AwaitAssignment (never secrets/task).
 //
 // A SECOND dial gives the WorkClient its own connection bound to an attempt-scoped
-// TokenSource, which the loop swaps to each assignment's attempt_token — so the
+// TokenSource, which the loop swaps to each assignment's attempt_token, so the
 // per-attempt work RPCs authenticate as the attempt while the stream keeps the
 // worker identity it was opened with. The work dial is seeded with the bootstrap
 // token only to satisfy Dial's non-empty check; no work RPC fires before the first
@@ -347,7 +371,7 @@ func runWarm(ctx context.Context, streamClient agentv1.AgentServiceClient, strea
 		// so a fresh Service backend can reach the scheduler leader (a single gRPC
 		// connection sticks to one backend). The work connection is untouched. The
 		// returned conn is closed by WarmRunner on the next reconnect / exit, and the
-		// returned TokenSource becomes the new stream bearer — under the exchange
+		// returned TokenSource becomes the new stream bearer: under the exchange
 		// transport WarmRunner re-runs the exchange into it before Register, so a
 		// reconnect gets a FRESH worker JWT (the initial one may have lapsed). The
 		// projected token is re-read from disk so a kubelet-rotated token is honored.
@@ -382,9 +406,27 @@ func runWarm(ctx context.Context, streamClient agentv1.AgentServiceClient, strea
 		SharedTmpDir: filepath.Dir(scratchDir),
 		SharedMemDir: "/dev/shm",
 	}
+	if herr := configureWarmHooks(w, os.Getenv); herr != nil {
+		slog.Error("warm worker cannot start", "error", herr)
+		return 1
+	}
 	if rerr := w.Run(ctx, dagVersionID); rerr != nil {
 		slog.Error("warm worker failed", "error", rerr)
 		return 1
 	}
 	return 0
+}
+
+// prepareSourcePackage extracts the task's source package, when its pod
+// carries one (ADR 0125), and returns the directory the task runs from ("" for
+// none). A failure is logged and recorded on the termination message, and ok
+// is false: the agent exits before the task starts.
+func prepareSourcePackage(terminationLog string) (dir string, ok bool) {
+	dir, err := agent.PrepareSourcePackage(os.Getenv)
+	if err != nil {
+		slog.Error("preparing the source package", "error", err)
+		agent.ReportBootstrapFailure(terminationLog, agent.StageSourcePackage, err)
+		return "", false
+	}
+	return dir, true
 }

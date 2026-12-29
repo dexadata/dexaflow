@@ -171,7 +171,7 @@ func TestRemoveHomeExceptPreservesDatastore(t *testing.T) {
 }
 
 // TestRemoveHomeExceptRemovesRootWhenNoDatastore: a Docker-only install (no
-// managed pgdata) has its home removed entirely — its data lives in the Docker
+// managed pgdata) has its home removed entirely: its data lives in the Docker
 // volume, which a plain uninstall also leaves intact (it does not run down -v).
 func TestRemoveHomeExceptRemovesRootWhenNoDatastore(t *testing.T) {
 	t.Parallel()
@@ -198,7 +198,7 @@ func mustWrite(t *testing.T, path, content string) {
 // An install from before the rename has its state in ~/.leoflow behind a
 // ~/.dexaflow link (config.HomeDirIn). Removing it must remove the data, not
 // just the link, and leave no link pointing at nothing.
-func TestRemoveLeoflowHomeThroughTheLegacyLink(t *testing.T) {
+func TestRemoveDexaflowHomeThroughTheLegacyLink(t *testing.T) {
 	t.Parallel()
 	for _, purge := range []bool{true, false} {
 		home := t.TempDir()
@@ -216,7 +216,7 @@ func TestRemoveLeoflowHomeThroughTheLegacyLink(t *testing.T) {
 		cmd := &cobra.Command{}
 		cmd.SetOut(io.Discard)
 		cmd.SetErr(io.Discard)
-		if err := removeLeoflowHome(cmd, link, purge); err != nil {
+		if err := removeDexaflowHome(cmd, link, purge); err != nil {
 			t.Fatalf("purge=%v: %v", purge, err)
 		}
 		if _, err := os.Lstat(legacy); !os.IsNotExist(err) {

@@ -3,7 +3,7 @@
 #
 # Keyless cosign signing fetches an ambient OIDC token from the GitHub Actions
 # provider on every invocation. That fetch is a network call to an external
-# service and occasionally returns garbage on a momentary blip — one release cut
+# service and occasionally returns garbage on a momentary blip: one release cut
 # died mid-sign with `fetching ambient OIDC credentials: invalid character
 # 'u'...`, which drafted an otherwise-good release. A single transient failure
 # should not cost a whole release, so every `cosign sign` in the release

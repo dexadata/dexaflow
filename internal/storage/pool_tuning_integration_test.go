@@ -170,7 +170,7 @@ func TestHeavyWritesOutliveTheStatementTimeout(t *testing.T) {
 		dagID := fmt.Sprintf("stmt_timeout_clear_%d", time.Now().UnixNano())
 		runID := seed(t, dagID)
 		holdLock(t, "SELECT 1 FROM dag_runs WHERE id = $1", runID)
-		if err := repo.ClearDagHistory(ctx, "default", dagID); err != nil {
+		if _, err := repo.ClearDagHistory(ctx, "default", dagID, nil); err != nil {
 			t.Errorf("ClearDagHistory under a 200 ms statement timeout: %v", err)
 		}
 	})

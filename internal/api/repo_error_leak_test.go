@@ -108,7 +108,7 @@ func assertNoPgLeak(t *testing.T, where, body string, pe *pgconn.PgError, echoed
 // SQLSTATE that mapConflict does not translate, or an existing sentinel joined
 // with the driver error that produced it. The status classes must survive
 // unchanged (a conflict stays a 409, a missing row stays a 404) while the body
-// carries none of the driver's text — and the server log must still carry all
+// carries none of the driver's text, and the server log must still carry all
 // of it, or we have traded a disclosure bug for a blindness bug.
 func TestHandleRepoErrorNeverLeaksDriverTextToTheClient(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -219,15 +219,15 @@ func TestHandleRepoErrorNeverLeaksDriverTextToTheClient(t *testing.T) {
 
 // TestHandleRepoErrorRedactsAConnectionString covers the case no PgError fixture
 // can: a pgconn.ConnectError renders the database user and name, and a connect
-// TIMEOUT also satisfies errors.Is(err, context.DeadlineExceeded) — so before
+// TIMEOUT also satisfies errors.Is(err, context.DeadlineExceeded), so before
 // #961 it took the 499 branch and echoed the DSN identity there, nowhere near
 // the 500 the issue was written about. The error is produced by dialing, not
 // hand-built, because ConnectError's inner error is unexported.
 //
 // The dial is to a refused port rather than to a black-holed address so the
 // fixture is deterministic and costs no network wait. That makes it a real
-// driver error but NOT a deadline one, so the deadline chain — the whole of
-// #1071 — is composed onto it explicitly below rather than left to whether a
+// driver error but NOT a deadline one, so the deadline chain: the whole of
+// #1071: is composed onto it explicitly below rather than left to whether a
 // runner's dial happened to time out. The earlier version dialed TEST-NET-3 with
 // a 250ms budget and accepted EITHER status, so it asserted nothing about which
 // branch ran.
@@ -262,7 +262,7 @@ func TestHandleRepoErrorRedactsAConnectionString(t *testing.T) {
 		},
 		{
 			// The same driver text on the branch #961 was about: the caller really
-			// did hang up, so 499 is right — and the DSN must stay out of the body
+			// did hang up, so 499 is right, and the DSN must stay out of the body
 			// there too, which is the branch that used to echo it.
 			name:   "same driver error, caller gone",
 			err:    fmt.Errorf("listing dags: %w", errors.Join(context.Canceled, connErr)),
@@ -348,7 +348,7 @@ func TestTriggerDagRunSpecReadDriverErrorIsOpaque(t *testing.T) {
 
 // TestSafeErrorMessagesStillReachTheClient is the other half of the contract.
 // Redacting everything would be easy and useless: the messages Dexaflow composes
-// itself — an unknown role, a max_active_runs cap — are the ones a caller can
+// itself (an unknown role, a max_active_runs cap) are the ones a caller can
 // act on, so they must survive the redaction that removes the driver's.
 func TestSafeErrorMessagesStillReachTheClient(t *testing.T) {
 	gin.SetMode(gin.TestMode)

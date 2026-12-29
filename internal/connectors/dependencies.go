@@ -18,7 +18,7 @@ import (
 // slipped through would otherwise surface as a ModuleNotFoundError inside the
 // task pod, far from its cause. The message names the offender, lists the known
 // types, and points at the dependencies: escape hatch.
-func EffectiveDependencies(c *domain.LeoflowConfig) ([]string, error) {
+func EffectiveDependencies(c *domain.DexaflowConfig) ([]string, error) {
 	packages, unknown := Resolve(c.Connectors)
 	if len(unknown) > 0 {
 		return nil, fmt.Errorf(

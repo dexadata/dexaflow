@@ -1,8 +1,8 @@
-"""gcp_dataform_trigger — compile a Dataform repository and run its workflow using
+"""gcp_dataform_trigger: compile a Dataform repository and run its workflow using
 the real Google provider operators, through Dexaflow's generic operator path (ADR 0040).
 
 This is the reference for **chained operators**: ``invoke`` consumes ``compile``'s
-output with the idiomatic ``{{ ti.xcom_pull('compile')['name'] }}`` — Dexaflow resolves
+output with the idiomatic ``{{ ti.xcom_pull('compile')['name'] }}``: Dexaflow resolves
 the upstream's return_value exactly like Airflow does, so the two operators chain.
 
 Set the constants below for your environment. Credentials come from the
@@ -26,7 +26,7 @@ GIT_COMMITISH = "main"  # branch / tag / commit to compile
 # leave empty and the invocation runs as the default Dataform service account.
 SERVICE_ACCOUNT = ""
 
-# invoke reads compile's result name from XCom — the Airflow-idiomatic chain.
+# invoke reads compile's result name from XCom: the Airflow-idiomatic chain.
 _invocation: dict = {"compilation_result": "{{ ti.xcom_pull('compile')['name'] }}"}
 if SERVICE_ACCOUNT:
     _invocation["invocation_config"] = {"service_account": SERVICE_ACCOUNT}

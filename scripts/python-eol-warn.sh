@@ -6,7 +6,7 @@
 # a date passes without any commit, any CI run and any diff. Every other supply
 # chain signal we have (Dependabot, Trivy, govulncheck) reacts to a CVE that
 # already exists, which for a frozen base image is precisely the signal that
-# stops arriving — docker-library/python stops rebuilding an EOL line the day
+# stops arriving: docker-library/python stops rebuilding an EOL line the day
 # after it goes EOL (python:3.9-slim was last rebuilt 2025-11-01, one day after
 # 3.9's EOL), so the image simply stops changing while the CVEs accumulate under
 # it.
@@ -16,14 +16,14 @@
 # check-*.sh: cut-release.sh's run_gates() globs that prefix, and a release must
 # never be blocked because a date is approaching or because a third-party JSON
 # endpoint is down. The one thing it does exit non-zero for is its OWN failure
-# (no network, unparseable feed) — a watchdog that cannot tell you it is broken
+# (no network, unparseable feed): a watchdog that cannot tell you it is broken
 # is worse than no watchdog, and it is on a path where red costs nothing.
 #
 # Two findings are worth a human:
-#   1. a line we still call supported is within EOL_WARN_DAYS of upstream EOL —
+#   1. a line we still call supported is within EOL_WARN_DAYS of upstream EOL:
 #      the one that would have raised #1031 in January instead of September;
 #   2. a line the schema already marked deprecated is still in the enum after
-#      its own remove_after date — the deprecation that quietly never happened.
+#      its own remove_after date: the deprecation that quietly never happened.
 # An already-deprecated line inside its window is a notice, not an alert: we
 # know, the date is recorded, and repeating it weekly is how a real alert gets
 # filtered out.
@@ -31,7 +31,7 @@
 # Usage: scripts/python-eol-warn.sh [--self-test]
 #        scripts/python-eol-warn.sh [<eol-json>] [<today YYYY-MM-DD>]
 #
-# Env: EOL_WARN_DAYS (default 270) — how far out a supported line raises.
+# Env: EOL_WARN_DAYS (default 270), how far out a supported line raises.
 set -euo pipefail
 
 EOL_API="https://endoflife.date/api/python.json"
@@ -67,7 +67,7 @@ today = parse_day(today_arg, "today") if today_arg else date.today()
 with open(os.path.join(root, schema_rel)) as fh:
 	py = ((json.load(fh).get("properties") or {}).get("python_version") or {})
 published = py.get("enum") or die(f"{schema_rel} declares no python_version enum")
-deprecations = py.get("x-leoflow-python-deprecations") or {}
+deprecations = py.get("x-dexaflow-python-deprecations") or {}
 
 try:
 	with open(eol_path) as fh:
@@ -75,7 +75,7 @@ try:
 except (OSError, ValueError) as e:
 	die(f"cannot read the endoflife.date feed ({eol_path}): {e}")
 if not isinstance(cycles, list) or not cycles:
-	die("the endoflife.date feed is not a non-empty list — did the API shape change?")
+	die("the endoflife.date feed is not a non-empty list: did the API shape change?")
 
 eol_by_cycle = {}
 for c in cycles:
@@ -88,12 +88,12 @@ for v in published:
 	raw = eol_by_cycle.get(v)
 	if raw is None:
 		alerts.append(
-			f"- **python {v}** — endoflife.date has no `{v}` cycle. We publish a base image for a "
+			f"- **python {v}**: endoflife.date has no `{v}` cycle. We publish a base image for a "
 			"line upstream does not list; either the version is wrong or the feed changed shape."
 		)
 		continue
 	if raw is False:
-		notices.append(f"- python {v} — no EOL announced upstream.")
+		notices.append(f"- python {v}: no EOL announced upstream.")
 		continue
 	eol = parse_day(raw, f"endoflife.date eol for python {v}")
 	days = (eol - today).days
@@ -108,7 +108,7 @@ for v in published:
 				f"  `docker-library/python` stops rebuilding the line the day after, so "
 				f"`ghcr.io/dexadata/dexaflow-runtime:py{v}` freezes and accumulates unfixed OS CVEs. "
 				f"Users pin `base_image`, so our choice becomes theirs.\n"
-				f"  Decide now: add `x-leoflow-python-deprecations` for `{v}` with a removal date, "
+				f"  Decide now: add `x-dexaflow-python-deprecations` for `{v}` with a removal date, "
 				f"announce it in the CHANGELOG, and keep publishing until then."
 			)
 		continue
@@ -117,7 +117,7 @@ for v in published:
 	recorded = dep.get("eol")
 	if recorded and recorded != str(eol):
 		alerts.append(
-			f"- **python {v}** — the schema records eol `{recorded}`, endoflife.date says `{eol}`. "
+			f"- **python {v}**: the schema records eol `{recorded}`, endoflife.date says `{eol}`. "
 			"One of the two is wrong and the CHANGELOG quotes ours."
 		)
 	remove_after = dep.get("remove_after")
@@ -128,7 +128,7 @@ for v in published:
 			"the enum and from the release matrix."
 		)
 	else:
-		notices.append(f"- python {v} — deprecated, EOL {eol}, published until {remove_after or 'unset'}.")
+		notices.append(f"- python {v}: deprecated, EOL {eol}, published until {remove_after or 'unset'}.")
 
 for line in notices:
 	print(f"::notice::{line.lstrip('- ')}", file=sys.stderr)
@@ -167,6 +167,8 @@ fetch_feed() { # <dest>
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -181,17 +183,8 @@ self_test() {
 	}
 
 	_case() { # <name> <want-rc> <want-substring> <today>
-		local name="$1" want_rc="$2" want_msg="$3" today="$4" rc=0 out
-		out="$(report "$tmp/root" "$tmp/feed.json" "$today" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
+		local name="$1" want_rc="$2" want_msg="$3" today="$4"
+		st_expect "$name" "$want_rc" "$want_msg" report "$tmp/root" "$tmp/feed.json" "$today"
 	}
 
 	_case_absent() { # <name> <unwanted-substring> <today>
@@ -223,15 +216,15 @@ self_test() {
 
 	# The deprecation block belongs UNDER python_version. One a level up is a
 	# no-op that must not be mistaken for a handled deprecation.
-	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"]},"x-leoflow-python-deprecations":{"3.10":{"eol":"2026-10-31","remove_after":"2026-10-31"}}}}'
+	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"]},"x-dexaflow-python-deprecations":{"3.10":{"eol":"2026-10-31","remove_after":"2026-10-31"}}}}'
 	_case "a misplaced deprecation block still alerts" 0 "python 3.10 reaches upstream EOL" "2026-09-09"
 
-	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"],"x-leoflow-python-deprecations":{"3.10":{"eol":"2026-10-31","remove_after":"2026-10-31"}}}}}'
+	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"],"x-dexaflow-python-deprecations":{"3.10":{"eol":"2026-10-31","remove_after":"2026-10-31"}}}}}'
 	_case "a correctly deprecated line is only a notice" 0 "No published Python line needs a decision" "2026-09-09"
 	_case "the deprecation that never happened alerts" 0 "past its own removal date" "2026-12-01"
 
 	# A recorded EOL that disagrees with upstream means the CHANGELOG is wrong.
-	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"],"x-leoflow-python-deprecations":{"3.10":{"eol":"2026-11-30","remove_after":"2026-11-30"}}}}}'
+	_schema '{"properties":{"python_version":{"enum":["3.10","3.11"],"x-dexaflow-python-deprecations":{"3.10":{"eol":"2026-11-30","remove_after":"2026-11-30"}}}}}'
 	_case "a schema/upstream EOL mismatch alerts" 0 "the schema records eol" "2026-09-09"
 
 	# We publish a line upstream has never heard of.

@@ -1,4 +1,4 @@
-"""fan_out_aggregate — fan-out to parallel workers, then fan-in to an aggregate.
+"""fan_out_aggregate: fan-out to parallel workers, then fan-in to an aggregate.
 
 Each shard runs as its own task/pod in parallel; the aggregate depends on all of
 them and combines their XCom results.
@@ -21,7 +21,7 @@ def shard(n: int) -> dict:
 def aggregate(parts: list[dict]) -> dict:
     grand = sum(p["total"] for p in parts)
     print(f"aggregate: combined {len(parts)} shards -> {grand}")
-    # Return the aggregated value so it lands in XCom — the whole point of a
+    # Return the aggregated value so it lands in XCom: the whole point of a
     # fan-in DAG is the reducer's result, and the UI's XCom tab is where the
     # user expects to see it. Returning None would erase the demo's payoff.
     return {"shards": len(parts), "grand_total": grand}

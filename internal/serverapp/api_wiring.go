@@ -443,6 +443,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			UnitMisfits:        unitMisfits(tel.Metrics),
 			SourceModeImage:    cfg.Execution.SourceMode.RuntimeImage(),
 			SourceModePrevious: cfg.Execution.SourceMode.PreviousRuntimeImages(),
+			SourcePackages:     cfg.SourcePackagesOn(),
 			SecretScoping:      cfg.Auth.SecretScoping,
 			EngineTasks:        cfg.Experimental.Engine,
 			ExecutionPolicy:    executionPolicy(cfg.Executor.Defaults),
@@ -670,4 +671,11 @@ func listStores(repo *storage.Repository, reads *storage.ReadRouted) apiLists {
 var (
 	_ api.MarkerRunFinder = (*storage.Repository)(nil)
 	_ api.MarkerRunFinder = (*storage.ReadRouted)(nil)
+)
+
+// The Delete Task Instance action is served only by a task store that
+// deletes (#2909); both API task stores must.
+var (
+	_ api.TaskInstanceDeleter = (*storage.Repository)(nil)
+	_ api.TaskInstanceDeleter = (*storage.ReadRouted)(nil)
 )

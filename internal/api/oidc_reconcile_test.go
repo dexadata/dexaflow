@@ -61,7 +61,7 @@ func TestOIDCReturningUserEmptyMappingWithDefaultRole(t *testing.T) {
 
 // TestOIDCReturningUserEmptyMappingNoDefaultRole proves a returning user whose
 // groups map to no role and with no default_role is reconciled to the empty set
-// (default-deny) — a prior grant is stripped.
+// (default-deny): a prior grant is stripped.
 func TestOIDCReturningUserEmptyMappingNoDefaultRole(t *testing.T) {
 	f := newFakeIDP(t)
 	cfg := baseOIDCConfig(f)
@@ -83,7 +83,7 @@ func TestOIDCReturningUserEmptyMappingNoDefaultRole(t *testing.T) {
 }
 
 // TestOIDCJITUserAlsoReconciles proves reconciliation runs for the JIT path too,
-// with the same mapped set the account was created with — so both paths converge
+// with the same mapped set the account was created with, so both paths converge
 // on identical DB state.
 func TestOIDCJITUserAlsoReconciles(t *testing.T) {
 	f := newFakeIDP(t)

@@ -1,8 +1,8 @@
-"""Branching DAG using BranchPythonOperator — the silently-mistranslated case.
+"""Branching DAG using BranchPythonOperator: the silently-mistranslated case.
 
 This fixture proves the parser REJECTS the construct rather than letting it
 through as a plain python task (which would silently run every downstream
-branch — issue #225). It uses a locally-defined operator subclass so the test
+branch: issue #225). It uses a locally-defined operator subclass so the test
 runs regardless of which shim classes are exported.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ class BranchPythonOperator(PythonOperator):
     """Stand-in for airflow.providers.standard.operators.python.BranchPythonOperator.
 
     The parser's substring match on 'Python' used to translate this to a plain
-    python task — silently dropping the branch semantics.
+    python task: silently dropping the branch semantics.
     """
 
 

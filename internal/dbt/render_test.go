@@ -2,6 +2,7 @@ package dbt
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -106,8 +107,8 @@ func contains(xs []string, want string) bool {
 }
 
 // TestRenderDefaultDuckdbGatedOnLocal: with no connection, a local build prefixes the
-// default-duckdb step (L4 zero-config); a non-local build — including one whose Local
-// the compiler gated off because the project ships its own profiles.yml — adds NO
+// default-duckdb step (L4 zero-config); a non-local build: including one whose Local
+// the compiler gated off because the project ships its own profiles.yml: adds NO
 // prefix, so a user-configured warehouse is never overridden (regression guard).
 func TestRenderDefaultDuckdbGatedOnLocal(t *testing.T) {
 	local, err := Render(loadManifest(t, "manifest_chain.json"), Options{
@@ -117,7 +118,7 @@ func TestRenderDefaultDuckdbGatedOnLocal(t *testing.T) {
 		t.Fatalf("Render(local) error: %v", err)
 	}
 	got := tasksByID(local)["stg"].Entrypoint
-	want := "python -m leoflow_runtime --dbt-default-duckdb transform leoflow_local.duckdb && dbt run --select stg"
+	want := "python -m leoflow_runtime --dbt-default-duckdb transform dexaflow_local.duckdb && dbt run --select stg"
 	if got != want {
 		t.Errorf("local entrypoint = %q, want %q", got, want)
 	}
@@ -225,7 +226,7 @@ func TestRenderNodeGranularity(t *testing.T) {
 }
 
 // The managed-connection declaration must reach grouped-granularity tasks too
-// (folder/level), not just per-node — they share decorateCommands, but lock it
+// (folder/level), not just per-node: they share decorateCommands, but lock it
 // so the grouped path can't regress (#10, review nit).
 func TestRenderGroupedDeclaresManagedConnection(t *testing.T) {
 	for _, gran := range []Granularity{GranularityFolder, GranularityLevel} {
@@ -250,7 +251,7 @@ func TestRenderGroupedDeclaresManagedConnection(t *testing.T) {
 //
 // The base image sets DBT_PROFILES_DIR=/tmp/leoflow/dbt so dbt's writes land on
 // an ephemeral dir instead of the read-only project (#852). The side effect is
-// that dbt never looks inside the project — so a dbt task with no managed
+// that dbt never looks inside the project, so a dbt task with no managed
 // connection, whose project ships its own profiles.yml, failed in the pod:
 //
 //	Invalid value for '--profiles-dir': Path '/tmp/leoflow/dbt' does not exist
@@ -258,7 +259,7 @@ func TestRenderGroupedDeclaresManagedConnection(t *testing.T) {
 //
 // while the default branch's comment claimed it was using "the image's baked
 // profiles.yml". Reading a profiles.yml out of the project is safe against the
-// read-only posture — only dbt's writes needed redirecting, and DBT_TARGET_PATH
+// read-only posture: only dbt's writes needed redirecting, and DBT_TARGET_PATH
 // and DBT_LOG_PATH still carry them to /tmp.
 func TestDecorateCommandsHonorsAProjectBakedProfilesYml(t *testing.T) {
 	for _, c := range []struct {
@@ -278,7 +279,7 @@ func TestDecorateCommandsHonorsAProjectBakedProfilesYml(t *testing.T) {
 			want: "--profiles-dir .",
 		},
 		{
-			name: "no profiles.yml — nothing is added, DBT_PROFILES_DIR still governs",
+			name: "no profiles.yml, nothing is added, DBT_PROFILES_DIR still governs",
 			opts: Options{ProjectDir: "analytics"},
 			deny: "--profiles-dir",
 		},
@@ -302,5 +303,36 @@ func TestDecorateCommandsHonorsAProjectBakedProfilesYml(t *testing.T) {
 				t.Errorf("entrypoint %q must not contain %q", got, c.deny)
 			}
 		})
+	}
+}
+
+// TestRenderDefaultDuckdbKeepsAProjectsOldFile: a project whose earlier local
+// runs created leoflow_local.duckdb keeps using that file, so its tables are not
+// left behind in a file nothing reads; a new project gets dexaflow_local.duckdb.
+func TestRenderDefaultDuckdbKeepsAProjectsOldFile(t *testing.T) {
+	got, err := Render(loadManifest(t, "manifest_chain.json"), Options{
+		Granularity: GranularityNode, Profile: "transform", Local: true, LocalDuckDB: LegacyLocalDuckDB,
+	})
+	if err != nil {
+		t.Fatalf("Render error: %v", err)
+	}
+	want := "python -m leoflow_runtime --dbt-default-duckdb transform leoflow_local.duckdb && dbt run --select stg"
+	if e := tasksByID(got)["stg"].Entrypoint; e != want {
+		t.Errorf("entrypoint = %q, want %q", e, want)
+	}
+}
+
+// TestLocalDuckDBFileFor picks the old file name only when the project already
+// has that file.
+func TestLocalDuckDBFileFor(t *testing.T) {
+	dir := t.TempDir()
+	if got := LocalDuckDBFileFor(dir); got != DefaultLocalDuckDB {
+		t.Errorf("new project: got %q, want %q", got, DefaultLocalDuckDB)
+	}
+	if err := os.WriteFile(filepath.Join(dir, LegacyLocalDuckDB), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := LocalDuckDBFileFor(dir); got != LegacyLocalDuckDB {
+		t.Errorf("project with %s: got %q, want it kept", LegacyLocalDuckDB, got)
 	}
 }

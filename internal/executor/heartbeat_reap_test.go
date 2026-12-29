@@ -36,8 +36,8 @@ func (f *fakeLogSink) AppendEvent(ref logs.Ref, ev logs.Event) error {
 
 // TestIsAgentLost: the pure decision returns true iff the gap between the
 // candidate's last heartbeat and now reaches the threshold. A zero
-// LastHeartbeat (never reported) is treated as still alive — the TI may be
-// inline (no agent) or fresh — so this reaper only fires on TIs that *did*
+// LastHeartbeat (never reported) is treated as still alive: the TI may be
+// inline (no agent) or fresh, so this reaper only fires on TIs that *did*
 // heartbeat at least once and then went silent. The "do no harm" rule
 // (ADR 0031): a positive observable signal is required.
 func TestIsAgentLost(t *testing.T) {
@@ -202,7 +202,7 @@ func TestReapAgentLost_NoMarkerOnNoop(t *testing.T) {
 }
 
 // TestReapAgentLost_MarkerErrorDoesNotBlockReap: a marker append failure is
-// best-effort — it records a metric but must NOT stop the TI being failed or its
+// best-effort: it records a metric but must NOT stop the TI being failed or its
 // pod being torn down. The log marker is a diagnostic nicety, never a gate.
 func TestReapAgentLost_MarkerErrorDoesNotBlockReap(t *testing.T) {
 	now := time.Now().UTC()
@@ -244,7 +244,7 @@ func TestReapAgentLost_ListErrorSurfaces(t *testing.T) {
 }
 
 // TestReapAgentLost_PerTIErrorIsolated: a failure on one TI does not stall
-// the rest of the candidate set — same isolation pattern as the run reaper
+// the rest of the candidate set: same isolation pattern as the run reaper
 // and advanceSafely.
 func TestReapAgentLost_PerTIErrorIsolated(t *testing.T) {
 	now := time.Now().UTC()
@@ -261,7 +261,7 @@ func TestReapAgentLost_PerTIErrorIsolated(t *testing.T) {
 	}
 }
 
-// panicHeartbeatStore is the resilience pin — any panic in the store layer
+// panicHeartbeatStore is the resilience pin: any panic in the store layer
 // must be recovered. The scheduler must never die.
 type panicHeartbeatStore struct {
 	panicOnList bool

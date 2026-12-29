@@ -22,7 +22,7 @@ func (p *Postgres) SchemaVersion(ctx context.Context) (version uint, dirty, exis
 	// one that made a saturated pool look like a broken database (#1042).
 	row := p.probePool().QueryRow(ctx, "SELECT version, dirty FROM schema_migrations LIMIT 1")
 	if scanErr := row.Scan(&v, &d); scanErr != nil {
-		// An absent table (42P01 undefined_table) means migrations never ran — a
+		// An absent table (42P01 undefined_table) means migrations never ran: a
 		// legible "exists=false", not a hard error. Anything else is a real fault.
 		var pgErr *pgconn.PgError
 		if errors.As(scanErr, &pgErr) && pgErr.Code == "42P01" {
@@ -157,8 +157,8 @@ func dirtyAhead(dbVersion uint, exists, dirty bool, latest uint) bool {
 // the boot gate, schemaWaitVerdict, in exactly one state: dirty above this
 // binary's latest, where boot waits and a running pod stays ready.
 //
-// Sharing one function between boot and readiness looks like the safe economy —
-// two verdicts that cannot drift — but they answer different questions, and for
+// Sharing one function between boot and readiness looks like the safe economy:
+// two verdicts that cannot drift, but they answer different questions, and for
 // `dirty` the answers genuinely differ:
 //
 //   - Boot asks "may this process START against a half-applied schema?" No: it
@@ -174,7 +174,7 @@ func dirtyAhead(dbVersion uint, exists, dirty bool, latest uint) bool {
 // row, so any migration longer than failureThreshold × periodSeconds (3 × 10s in
 // the chart) flips them all NotReady at the same instant and the Service reaches
 // zero endpoints. In the "all" role that Service also carries gRPC, so running
-// task pods lose the control plane mid-upgrade — the agent_lost cascade (#860).
+// task pods lose the control plane mid-upgrade: the agent_lost cascade (#860).
 //
 // A failed migration that leaves dirty=true permanently is the same shape: it
 // degrades the control plane today, and would remove it from rotation entirely.
@@ -199,7 +199,7 @@ func checkSchemaReady(dbVersion uint, exists, dirty bool, latest uint) error {
 		// dbVersion == latest and dirty (below and ahead are already handled),
 		// so the half-applied migration is the very one this binary requires.
 		// Its own schema is not usable.
-		return fmt.Errorf("%w: schema is dirty at v%d, the version this binary requires — a migration to it did not complete; resolve it before this pod can serve",
+		return fmt.Errorf("%w: schema is dirty at v%d, the version this binary requires, a migration to it did not complete; resolve it before this pod can serve",
 			domain.ErrSchemaNotCurrent, dbVersion)
 	default:
 		// Clean and at or above latest. See the ahead-schema reasoning in
@@ -262,7 +262,7 @@ func defaultSchemaHint(class string) string {
 	if class == SchemaReasonDirty {
 		return "follow the interrupted-migration steps of the upgrade guide"
 	}
-	return "apply the migrations: the Helm pre-upgrade migration Job, or `dexaflow db migrate` for Lite"
+	return "apply the migrations: the Helm pre-upgrade migration Job, or `dexaflow db migrate` for Local"
 }
 
 func (p *Postgres) schemaHint(class string) string {

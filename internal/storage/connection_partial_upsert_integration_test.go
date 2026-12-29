@@ -15,7 +15,7 @@ import (
 
 // TestConnectionPartialUpsertPreservesOmittedFields locks the safe-by-default
 // upsert semantics (#881): a write changes only the fields it carries and leaves
-// every omitted field intact. The load-bearing case is the password — it is
+// every omitted field intact. The load-bearing case is the password: it is
 // write-only (never read back), so a partial `connections set --host newhost`
 // that forgot to re-supply it must NOT wipe it, or the next DAG run fails auth
 // with no visible cause. Before the COALESCE upsert this test's second write

@@ -1,0 +1,45 @@
+name: Set up a k3d end-to-end job
+description: >
+  The setup every k3d end-to-end job shares, after the checkout and the Docker
+  Hub mirror: Go and Python, k3d and kubectl (scripts/ci-install-k3d-kubectl.sh),
+  the golang-migrate CLI, the migrations applied to the job's Postgres
+  service, and the binaries built with `make build`. A job that needs more
+  (dbt, psql) adds its own step after this one.
+inputs:
+  go-version:
+    description: Go version for setup-go. Defaults to the job's GO_VERSION.
+    required: false
+    default: ""
+  python-version:
+    description: Python version for setup-python. Defaults to the job's PYTHON_VERSION; "none" skips setup-python.
+    required: false
+    default: ""
+  database-url:
+    description: Postgres the migrations are applied to.
+    required: false
+    default: "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version: ${{ inputs.go-version || env.GO_VERSION }}
+        cache: true
+    - if: inputs.python-version != 'none'
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version || env.PYTHON_VERSION }}
+    - name: Install k3d + kubectl + migrate
+      shell: bash
+      run: |
+        set -euo pipefail
+        bash scripts/ci-install-k3d-kubectl.sh
+        bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+    - name: Apply migrations
+      shell: bash
+      env:
+        DATABASE_URL: ${{ inputs.database-url }}
+      run: ~/go/bin/migrate -path migrations -database "$DATABASE_URL" up
+    - name: Build binaries
+      shell: bash
+      run: make build

@@ -27,7 +27,7 @@
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/dexadata/dexaflow/badge)](https://securityscorecards.dev/viewer/?uri=github.com/dexadata/dexaflow)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13068/badge)](https://www.bestpractices.dev/projects/13068)
 
-[![Edition: Lite](https://img.shields.io/badge/edition-Lite-1F6FEB?labelColor=4a4a4a)](https://dexaflow.dexadata.ai/concepts/editions/#dexaflow-lite)
+[![Edition: Local](https://img.shields.io/badge/edition-Local-1F6FEB?labelColor=4a4a4a)](https://dexaflow.dexadata.ai/concepts/editions/#dexaflow-local)
 [![Edition: Cluster](https://img.shields.io/badge/edition-Cluster-8957E5?labelColor=4a4a4a)](https://dexaflow.dexadata.ai/concepts/editions/#dexaflow-cluster-chart-installable)
 
 ---
@@ -39,8 +39,8 @@
 | | |
 |---|---|
 | [Quickstart](https://dexaflow.dexadata.ai/get-started/quickstart/) · [Installation](https://dexaflow.dexadata.ai/get-started/installation/) | get Dexaflow running locally |
-| [Operating modes](https://dexaflow.dexadata.ai/concepts/editions/) · [Editions](https://dexaflow.dexadata.ai/concepts/editions/) | Lite · Cluster · Demo: the runtime split and the packaging split |
-| [DAG authoring](https://dexaflow.dexadata.ai/author-dags/dag-authoring/) · [Variables & Connections](https://dexaflow.dexadata.ai/author-dags/variables-connections/) | write a DAG; the Lite → deploy lifecycle |
+| [Operating modes](https://dexaflow.dexadata.ai/concepts/editions/) · [Editions](https://dexaflow.dexadata.ai/concepts/editions/) | Local · Cluster · Demo: the runtime split and the packaging split |
+| [DAG authoring](https://dexaflow.dexadata.ai/author-dags/dag-authoring/) · [Variables & Connections](https://dexaflow.dexadata.ai/author-dags/variables-connections/) | write a DAG; the Local → deploy lifecycle |
 | [**Map-reduce for ML**](https://dexaflow.dexadata.ai/author-dags/map-reduce/) | fan-out + reduce as a Python list comprehension |
 | [CI/CD & deploy examples](https://dexaflow.dexadata.ai/operate/cicd-deploy/) | GitHub Actions · GitLab · Cloud Build/Run · generic |
 | [Helm chart](helm/dexaflow/README.md) | Cluster install: values reference, hardening, PoC recipe |
@@ -65,23 +65,23 @@
 
 Dexaflow ships in two editions. Pick the track that matches your target:
 
-### Lite — the full engine on a single host
+### Local, the full engine on a single host
 
-The **full Dexaflow control plane on one machine** — the same engine, the same
+The **full Dexaflow control plane on one machine**: the same engine, the same
 Airflow 3.3 UI, the same `dag.py` + `dexaflow.yaml` as Cluster, in a one-command,
 **no-Kubernetes** package. Light to run, powerful where it counts: real
 pod-per-task execution, a **durable** Postgres datastore, hot-reload, a real
-admin login. It is not a stripped-down demo — it is the whole engine scoped to
+admin login. It is not a stripped-down demo: it is the whole engine scoped to
 one host, carrying real workloads from local development to **light-to-medium
 production** on a laptop, a single VM, or an internal server (trusted network).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dexadata/dexaflow/main/install.sh | sh
-dexaflow lite                # hot-reload at http://localhost:8088 (LITE badge)
+dexaflow local                # hot-reload at http://localhost:8088 (LOCAL badge)
 ```
 
 Installs the binaries and runs `dexaflow setup` (ensures Python, provisions the
-parser, creates your workspace at `~/dexaflow/`) — **no sudo, no system Python,
+parser, creates your workspace at `~/dexaflow/`): **no sudo, no system Python,
 no package manager**. Docker is optional and only unlocks the Kubernetes
 executor for higher-fidelity local runs. Linux + macOS, amd64 + arm64
 (Windows via WSL2). Each DAG gets its own per-DAG venv under
@@ -92,9 +92,9 @@ coexist out of the box.
 
 ```bash
 kubectl create namespace dexaflow
-helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.3 -n dexaflow \
-  --set image.tag=v0.6.3 \
-  --set migrations.image.tag=v0.6.3 \
+helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.4 -n dexaflow \
+  --set image.tag=v0.6.4 \
+  --set migrations.image.tag=v0.6.4 \
   --set database.url='postgres://USER:PASS@HOST:5432/dexaflow?sslmode=verify-full' \
   --set redis.url='rediss://HOST:6380/0' \
   --set auth.jwtSecret="$(openssl rand -base64 64)" \
@@ -109,7 +109,7 @@ A release installed before the rename keeps upgrading with
 Cluster deploys the control plane on a real cluster (`dexaflow-server` Deployment
 + RBAC for the pod-per-task executor + a pre-install migrations Job). **External**
 Postgres and Redis are required, in a [supported version](https://dexaflow.dexadata.ai/reference/compatibility/) (the chart fails the install without them;
-embedded datastores are Lite-only). Managed datastores work out of the box
+embedded datastores are Local-only). Managed datastores work out of the box
 (Cloud SQL / RDS / Memorystore / ElastiCache / Azure Cache), with optional
 `caConfigMap` knobs for verified TLS. See the
 **[chart docs](helm/dexaflow/README.md)**.
@@ -156,7 +156,7 @@ These follow from running the control plane in Go and using the container as the
 Dexaflow is a **GitOps-first, container-native workflow orchestrator** written in Go. Each phrase carries weight:
 
 - **GitOps-first.** Your DAG is a versioned artifact (`dag.json` + container image), not live source code. CI builds it. The registry stores it. Rollback is a tag change.
-- **Container-native.** Each DAG is its own container image, with its own dependencies, its own Python version, its own everything. Built automatically from a one-page `dexaflow.yaml` — you never touch Docker unless you want to.
+- **Container-native.** Each DAG is its own container image, with its own dependencies, its own Python version, its own everything. Built automatically from a one-page `dexaflow.yaml`: you never touch Docker unless you want to.
 - **Airflow-UI compatible.** The MVP runs the unmodified Apache Airflow 3.3 UI. Your team's muscle memory survives the migration. No new tool to learn.
 - **Go performance, Go discipline.** Static binary. No GIL. Goroutines for concurrency. Test-driven from the first commit. The full `golangci-lint` A+ stack enforced in CI.
 
@@ -192,7 +192,7 @@ with DAG("etl_vendas", schedule="0 5 * * *") as dag:
 ```
 
 ```bash
-dexaflow lite .                               # run it locally, hot reload on save
+dexaflow local .                               # run it locally, hot reload on save
 dexaflow deploy . --server https://dexaflow.example.com   # build, push, pin and register on a cluster
 ```
 
@@ -201,7 +201,7 @@ That is the entire developer surface. `deploy` builds the image on the published
 ## Native map-reduce for ML/AI
 
 Hyperparameter search, k-fold cross-validation, ensemble training, batch
-inference, sharded preprocessing, Monte Carlo — **every parallel ML workload
+inference, sharded preprocessing, Monte Carlo: **every parallel ML workload
 is map-reduce**. Most orchestrators make you build it: an operator per fan-out,
 a broker for the intermediate values, shared storage for the artifacts, and a
 custom reducer that knows how to find them all. Dexaflow expresses the whole
@@ -224,10 +224,10 @@ with DAG("hparam_search", schedule=None):
 
 That `[trial(lr) for lr in …]` is the whole map. `trials: list[dict]` is the
 whole reduce. **No XCom plumbing, no broker setup, no shared filesystem, no
-special operator** — the parser captures the list shape at compile time; the
+special operator**: the parser captures the list shape at compile time; the
 runtime assembles the upstream XComs in declaration order and delivers them
 as a real Python list. Per-trial isolation (own pod / own process), per-trial
-retry, deterministic ordering, and a 256 KB cap per upstream — and a
+retry, deterministic ordering, and a 256 KB cap per upstream, and a
 `null` slot for any upstream that legitimately produced no result.
 
 | ML pattern | Map | Reduce |
@@ -239,7 +239,7 @@ retry, deterministic ordering, and a 256 KB cap per upstream — and a
 | Monte Carlo | one task per worker | average / sum results |
 
 Runnable example: `examples/ml_hparam_search/`. Full reference:
-**[Map-reduce for ML](https://dexaflow.dexadata.ai/author-dags/map-reduce/)** — guarantees, limits, what
+**[Map-reduce for ML](https://dexaflow.dexadata.ai/author-dags/map-reduce/)**, guarantees, limits, what
 activates fan-in vs what does not, and the on-disk `dag.json` shape.
 
 ## Architecture
@@ -256,7 +256,7 @@ flowchart LR
         src["dexaflow.yaml · dag.py · Dockerfile"]
     end
 
-    subgraph cp["Control plane — Go"]
+    subgraph cp["Control plane: Go"]
         direction TB
         api["HTTP API /api/v2<br/>JWT · RBAC · multi-tenant"]
         sched["Scheduler<br/>state machine · cron<br/>leader election · retries"]
@@ -284,10 +284,10 @@ in its own pod like any other (ADR 0040). Read
 
 ## Status
 
-🧪 **Experimental — pre-1.0.** The HTTP API (`/api/v2`), CLI, and Helm chart
-values may change between minor versions until **v1.0.0** locks them. **Lite**
+🧪 **Experimental: pre-1.0.** The HTTP API (`/api/v2`), CLI, and Helm chart
+values may change between minor versions until **v1.0.0** locks them. **Local**
 (single host) is the recommended way to run Dexaflow today. **Cluster** (Kubernetes)
-is Helm-installable and in **active validation** — tested against GKE, not yet
+is Helm-installable and in **active validation**: tested against GKE, not yet
 certified for production; pin to a specific tag, read the
 [upgrades guide](https://dexaflow.dexadata.ai/operate/upgrades/) before bumping, and exercise
 [backup/restore](https://dexaflow.dexadata.ai/operate/backup-restore/) before you need to.
@@ -299,12 +299,12 @@ supported and how features are deprecated is in the
 
 **Implemented today:**
 
-- **CLI + parser** — `dexaflow init / validate / compile / push / runs trigger / runs status / auth create-token`; the Python DAG parser; `compile --build / --push` builds and pushes the DAG image (out-of-process).
-- **Control plane** — Airflow-compatible `/api/v2` API, JWT auth + RBAC + multi-tenant, the scheduler state machine with cron scheduling, Postgres advisory-lock leader election, **task retries**, embedded Scalar API docs, and Prometheus + OpenTelemetry observability.
-- **Execution** — real pod-per-task execution via the `dexaflow-agent` over gRPC (Kubernetes, ADR 0015); orphaned-pod reconciliation and completed-pod garbage collection.
+- **CLI + parser**: `dexaflow init / validate / compile / push / runs trigger / runs status / auth create-token`; the Python DAG parser; `compile --build / --push` builds and pushes the DAG image (out-of-process).
+- **Control plane**: Airflow-compatible `/api/v2` API, JWT auth + RBAC + multi-tenant, the scheduler state machine with cron scheduling, Postgres advisory-lock leader election, **task retries**, embedded Scalar API docs, and Prometheus + OpenTelemetry observability.
+- **Execution**: real pod-per-task execution via the `dexaflow-agent` over gRPC (Kubernetes, ADR 0015); orphaned-pod reconciliation and completed-pod garbage collection.
 - **Data flow**: XCom on Redis (256 KB limit, TTL, optional schema validation) passed between tasks; log shipping to disk **or an opt-in S3/GCS object-store sink** (S3-compatible, keyless-first per ADR 0035) with a read API and live tailing over Redis Streams.
-- **dbt** — a dbt project runs as a DAG (pod-per-model or fused groups); managed warehouse connections generate `profiles.yml` in-pod, with modern service-account auth (Snowflake key-pair, BigQuery keyless / Workload Identity, Databricks OAuth M2M).
-- **MCP + typed client** — an experimental [`dexaflow-mcp`](https://dexaflow.dexadata.ai/project/adrs/0050-mcp-server/) Model Context Protocol server (read tools + resources over stdio / Streamable HTTP) and a generated, typed Go client for `/api/v2` (`pkg/client`).
+- **dbt**: a dbt project runs as a DAG (pod-per-model or fused groups); managed warehouse connections generate `profiles.yml` in-pod, with modern service-account auth (Snowflake key-pair, BigQuery keyless / Workload Identity, Databricks OAuth M2M).
+- **MCP + typed client**: an experimental [`dexaflow-mcp`](https://dexaflow.dexadata.ai/project/adrs/0050-mcp-server/) Model Context Protocol server (read tools + resources over stdio / Streamable HTTP) and a generated, typed Go client for `/api/v2` (`pkg/client`).
 
 **Not yet implemented:** load tests. Tracked refinements live in the [issue tracker](https://github.com/dexadata/dexaflow/issues); what is planned for each release is on the [public roadmap](https://github.com/orgs/dexadata/projects/4).
 
@@ -333,26 +333,26 @@ supported and how features are deprecated is in the
 - OIDC authentication (Google, Azure AD, Keycloak, Okta)
 - Mark success/failed manually
 - Custom UI (replacing the Airflow UI)
-- Deferrable tasks (efficient dispatch + long-poll pattern, native Go implementation without a separate Triggerer process — see [ADR 0016](https://dexaflow.dexadata.ai/project/adrs/0016-deferrable-tasks/))
+- Deferrable tasks (efficient dispatch + long-poll pattern, native Go implementation without a separate Triggerer process: see [ADR 0016](https://dexaflow.dexadata.ai/project/adrs/0016-deferrable-tasks/))
 
 ## Getting Started
 
 ### Try it locally (one command)
 
-After the Lite install above, just run:
+After the Local install above, just run:
 
 ```bash
-dexaflow lite
+dexaflow local
 ```
 
-…then open **http://localhost:8088** (the **LITE** badge confirms you're on the
-Lite instance). The first run provisions a managed Postgres + admin login, drops
+…then open **http://localhost:8088** (the **LOCAL** badge confirms you're on the
+Local instance). The first run provisions a managed Postgres + admin login, drops
 example DAGs in `~/dexaflow/examples/`, and hot-reloads every save. Recover the
-admin password any time with `dexaflow lite reset-password`.
+admin password any time with `dexaflow local reset-password`.
 
-> Lite is the primary local path. The legacy Docker-Compose demo profile
+> Dexaflow Local is the primary local path. The legacy Docker-Compose demo profile
 > (`DEXAFLOW_AUTH_JWT_SECRET=$(openssl rand -hex 32) docker compose --profile demo up --build`, login `admin@dexaflow.local` /
-> `admin`) still works for CI / containerized-only environments — see
+> `admin`) still works for CI / containerized-only environments: see
 > [docs/local-deploy.md](https://dexaflow.dexadata.ai/contribute/local-dev-loop/). The pinned Airflow 3.3 UI is a
 > tactical MVP choice; a purpose-built Dexaflow UI is the long-term direction
 > (ADR 0018).
@@ -379,7 +379,7 @@ TOKEN=$(./bin/dexaflow auth create-token --username admin@dexaflow.local --passw
 ./bin/dexaflow push my-dag/dag.json --token "$TOKEN"
 ```
 
-> **Two dev environments.** `make dev-up` runs Postgres + Redis as plain Docker containers on the host for a fast inner loop (control plane on the host). For full in-cluster execution (control plane and dependencies on a local Kubernetes cluster, mirroring production and exercising real task pods), the [Helm chart](helm/dexaflow/README.md) is installable on any K8s cluster — chart-test CI gates every change with `helm lint` + `helm-unittest` (41 tests) + kind install/upgrade smoke. Task execution is on Kubernetes only (ADR 0015); the host containers are dev dependencies, not the execution path.
+> **Two dev environments.** `make dev-up` runs Postgres + Redis as plain Docker containers on the host for a fast inner loop (control plane on the host). For full in-cluster execution (control plane and dependencies on a local Kubernetes cluster, mirroring production and exercising real task pods), the [Helm chart](helm/dexaflow/README.md) is installable on any K8s cluster: chart-test CI gates every change with `helm lint` + `helm-unittest` (41 tests) + kind install/upgrade smoke. Task execution is on Kubernetes only (ADR 0015); the host containers are dev dependencies, not the execution path.
 
 > The Airflow 3.3.2 UI ships embedded in the server and is served at `/` (see the one-command demo above and `docs/ui-compatibility.md`). The Scalar API reference is at `/docs`. Load tests are the remaining Phase 6 work.
 
@@ -404,12 +404,12 @@ We borrow from Argo Workflows (container-native), from Prefect (modern developer
 
 Dexaflow aims for a high bar, because workflow orchestrators must be boring and reliable to be useful:
 
-- **Strict TDD** — every line of production code is preceded by a failing test ([ADR 0011](https://dexaflow.dexadata.ai/project/adrs/0011-tdd-strict/))
-- **golangci-lint A+ stack** — the goreportcard checks (gofmt, govet, gocyclo ≤ 15, golint, ineffassign, misspell) enforced in CI from the first commit ([ADR 0012](https://dexaflow.dexadata.ai/project/adrs/0012-code-quality-standards/))
-- **GoDocs on every exported identifier** — no exceptions
-- **Supply chain security from day one** — govulncheck, gosec, Trivy, CodeQL, Scorecard, signed releases ([ADR 0014](https://dexaflow.dexadata.ai/project/adrs/0014-supply-chain-security/))
-- **Per-phase coverage floors** — rising from 70% to 85% across the MVP phases
-- **Native observability** — Prometheus, OpenTelemetry, structured logs from commit one ([ADR 0010](https://dexaflow.dexadata.ai/project/adrs/0010-observability/))
+- **Strict TDD**: every line of production code is preceded by a failing test ([ADR 0011](https://dexaflow.dexadata.ai/project/adrs/0011-tdd-strict/))
+- **golangci-lint A+ stack**: the goreportcard checks (gofmt, govet, gocyclo ≤ 15, golint, ineffassign, misspell) enforced in CI from the first commit ([ADR 0012](https://dexaflow.dexadata.ai/project/adrs/0012-code-quality-standards/))
+- **GoDocs on every exported identifier**: no exceptions
+- **Supply chain security from day one**: govulncheck, gosec, Trivy, CodeQL, Scorecard, signed releases ([ADR 0014](https://dexaflow.dexadata.ai/project/adrs/0014-supply-chain-security/))
+- **Per-phase coverage floors**: rising from 70% to 85% across the MVP phases
+- **Native observability**: Prometheus, OpenTelemetry, structured logs from commit one ([ADR 0010](https://dexaflow.dexadata.ai/project/adrs/0010-observability/))
 
 If you contribute, read the [CONTRIBUTING guide](CONTRIBUTING.md) first.
 

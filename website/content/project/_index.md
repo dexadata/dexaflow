@@ -2,7 +2,7 @@
 title: Project
 linkTitle: Project
 weight: 80
-description: The project itself — architecture decision records, the historical roadmap, planning notes, and background analyses.
+description: The project itself, architecture decision records, the historical roadmap, planning notes, and background analyses.
 cascade: { type: docs }
 menu:
   main:
@@ -15,7 +15,7 @@ The record of how Dexaflow got here and where it is going.
   <a class="lf-card" href="/project/adrs/">
     <span class="lf-card__icon"><i class="fa-solid fa-scroll"></i></span>
     <span class="lf-card__title">Architecture Decision Records</span>
-    <span class="lf-card__desc">The <em>why</em> behind Dexaflow's design, ADR by ADR — immutable once accepted.</span>
+    <span class="lf-card__desc">The <em>why</em> behind Dexaflow's design, ADR by ADR: immutable once accepted.</span>
     <span class="lf-card__more">Read the ADRs →</span>
   </a>
   <a class="lf-card" href="/project/specs/">

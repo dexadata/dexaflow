@@ -8,4 +8,4 @@ description: Working planning notes on connector compatibility and the two-tier 
 Working notes that informed the connector roadmap.
 
 - **[Airflow 3.X connector compatibility](/project/planning/airflow-connector-compatibility/)**
-- **[Connectors — two-tier model (ADR 0035 + shim)](/project/planning/connectors-two-tier-model/)**
+- **[Connectors: two-tier model (ADR 0035 + shim)](/project/planning/connectors-two-tier-model/)**

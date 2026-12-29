@@ -63,15 +63,15 @@ func TestSchemaWaitVerdict(t *testing.T) {
 // while the OLD pods are live and in the Service's endpoints. golang-migrate
 // commits dirty=true for the whole execution of each migration body. A readiness
 // probe that treats dirty as not-ready therefore flips EVERY old replica
-// NotReady at the same instant — they all read the same row — for any migration
+// NotReady at the same instant (they all read the same row) for any migration
 // longer than failureThreshold × periodSeconds (3 × 10s), dropping the Service
 // to zero endpoints. In the "all" role that Service also carries gRPC, so
 // running task pods lose the control plane mid-migration.
 //
 // The two verdicts answer different questions:
 //
-//   - boot: "may this process start against a half-applied schema?" — no.
-//   - readiness: "is a migration in flight right now?" — a pod that was serving
+//   - boot: "may this process start against a half-applied schema?", no.
+//   - readiness: "is a migration in flight right now?", a pod that was serving
 //     correctly a second ago should keep serving.
 //
 // The discriminator is the version. dirty at a version ABOVE this binary's

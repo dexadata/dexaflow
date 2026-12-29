@@ -17,11 +17,11 @@ const (
 	dispatchBackoffCap = 5 * time.Minute
 	// dispatchMaxAttempts is how many failed dispatches are tolerated before the
 	// task instance is failed as dispatch_failed. With the schedule above this is
-	// a few minutes of retrying — long enough to ride out a transient blip, short
+	// a few minutes of retrying: long enough to ride out a transient blip, short
 	// enough that a permanent failure surfaces rather than looping silently.
 	dispatchMaxAttempts = 6
 	// infraMaxAttempts bounds the try_number-free re-placement of a task that fails
-	// for an infrastructure reason (agent/pod/dispatch lost) — the async analog of
+	// for an infrastructure reason (agent/pod/dispatch lost): the async analog of
 	// dispatchMaxAttempts (ADR 0051 Phase 1). Past this, a task that keeps hitting
 	// infra faults fails terminally instead of re-placing forever.
 	infraMaxAttempts = 6

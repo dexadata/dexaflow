@@ -28,3 +28,25 @@ func TestRegistrationOptionPassesPausedAtCreation(t *testing.T) {
 		}
 	}
 }
+
+// The server hands dag_clear_keeps_schedule to the repository (#2872): off
+// by default, on when the operator opts in.
+func TestClearOptionPassesKeepsSchedule(t *testing.T) {
+	for _, tc := range []struct {
+		env  string
+		want bool
+	}{{"", false}, {"true", true}, {"false", false}} {
+		env, want := tc.env, tc.want
+		if env != "" {
+			t.Setenv("DEXAFLOW_DAG_CLEAR_KEEPS_SCHEDULE", env)
+		}
+		cfg, err := config.LoadServer("", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo := storage.NewRepository(&storage.Postgres{}, storage.WithClearKeepsSchedule(!want), clearOption(cfg))
+		if got := repo.ClearKeepsSchedule(); got != want {
+			t.Errorf("env %q: a clear keeps the schedule = %v, want %v", env, got, want)
+		}
+	}
+}

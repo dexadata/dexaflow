@@ -26,8 +26,8 @@ func TestEmbeddedOpenAPIMatchesDocs(t *testing.T) {
 	}
 }
 
-// TestDocsHandlersServeKnownContent locks the three /docs surfaces — Scalar
-// HTML, raw YAML, JSON-coerced — so a regression in the embedded spec or the
+// TestDocsHandlersServeKnownContent locks the three /docs surfaces: Scalar
+// HTML, raw YAML, JSON-coerced, so a regression in the embedded spec or the
 // YAML→JSON pipe is caught at unit time (it would otherwise only surface to a
 // browser hitting /docs).
 func TestDocsHandlersServeKnownContent(t *testing.T) {

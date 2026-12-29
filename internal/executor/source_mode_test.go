@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/dexadata/dexaflow/internal/domain"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -125,5 +127,62 @@ func TestPodInformerCacheDropsSourceAnnotation(t *testing.T) {
 	}
 	if cached.Annotations["keep"] != "me" {
 		t.Errorf("informer cache lost other annotations: %v", cached.Annotations)
+	}
+}
+
+// ADR 0125: a version with a source package ships the package instead of the
+// source, projected as SourcePackageFile, and names it and its digest in the
+// container's environment, where a later patch of the annotation cannot
+// reach the digest.
+func TestBuildPodSourcePackage(t *testing.T) {
+	req := sampleReq()
+	req.Source = "from lib import x\n"
+	req.SourceMode = true
+	req.SourcePackage = &domain.SourcePackage{Format: domain.SourcePackageFormat, Entry: "dag.py", SHA256: "abc123", Data: "H4sIAAAA"}
+
+	pod := BuildPod(req)
+
+	if _, ok := pod.Annotations[SourceAnnotation]; ok {
+		t.Errorf("annotation %s set beside the package: the pod would carry the source twice", SourceAnnotation)
+	}
+	if got := pod.Annotations[SourcePackageAnnotation]; got != "H4sIAAAA" {
+		t.Errorf("annotation %s = %q, want the encoded package", SourcePackageAnnotation, got)
+	}
+	vol := sourceVolume(pod)
+	if vol == nil || vol.DownwardAPI == nil {
+		t.Fatalf("no downward API volume %q", sourceVolumeName)
+	}
+	items := vol.DownwardAPI.Items
+	if len(items) != 1 || items[0].Path != SourcePackageFile ||
+		items[0].FieldRef.FieldPath != "metadata.annotations['"+SourcePackageAnnotation+"']" {
+		t.Errorf("downward API items = %+v, want %s from the package annotation", items, SourcePackageFile)
+	}
+	env := map[string]string{}
+	for _, e := range pod.Spec.Containers[0].Env {
+		env[e.Name] = e.Value
+	}
+	if got := env["DEXAFLOW_SOURCE_PACKAGE"]; got != SourceMountPath+"/"+SourcePackageFile {
+		t.Errorf("DEXAFLOW_SOURCE_PACKAGE = %q", got)
+	}
+	if got := env["DEXAFLOW_SOURCE_PACKAGE_SHA256"]; got != "abc123" {
+		t.Errorf("DEXAFLOW_SOURCE_PACKAGE_SHA256 = %q, want the version's digest", got)
+	}
+	// Outside source mode the package is ignored like the source.
+	req.SourceMode = false
+	if pod := BuildPod(req); pod.Annotations[SourcePackageAnnotation] != "" {
+		t.Errorf("package annotation set outside source mode")
+	}
+}
+
+func TestDropSourceAnnotationDropsThePackage(t *testing.T) {
+	pod := &corev1.Pod{}
+	pod.Annotations = map[string]string{SourcePackageAnnotation: "H4sI", "keep": "me"}
+	out, err := dropSourceAnnotation(pod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := out.(*corev1.Pod).Annotations
+	if _, ok := got[SourcePackageAnnotation]; ok || got["keep"] != "me" {
+		t.Errorf("annotations after the transform = %v", got)
 	}
 }

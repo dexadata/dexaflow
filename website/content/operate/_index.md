@@ -2,14 +2,14 @@
 title: Deploy & operate
 linkTitle: Deploy & operate
 weight: 40
-description: Take Dexaflow to production — deploy from CI, run the Helm chart, upgrade, back up, and keep the scheduler resilient.
+description: Take Dexaflow to production, deploy from CI, run the Helm chart, upgrade, back up, and keep the scheduler resilient.
 cascade: { type: docs }
 menu:
   main:
     weight: 40
 ---
 
-Running Dexaflow in production: promotion from Lite to Cluster, the deploy pipeline, and
+Running Dexaflow in production: promotion from Local to Cluster, the deploy pipeline, and
 the day-2 operations that keep a control plane healthy.
 
 <div class="lf-cards">
@@ -17,7 +17,7 @@ the day-2 operations that keep a control plane healthy.
     <span class="lf-card__badge">Start here</span>
     <span class="lf-card__icon"><i class="fa-solid fa-rocket"></i></span>
     <span class="lf-card__title">Deploy your first Cluster DAG</span>
-    <span class="lf-card__desc">Take a DAG from Lite to a Kubernetes control plane, end to end.</span>
+    <span class="lf-card__desc">Take a DAG from Local to a Kubernetes control plane, end to end.</span>
     <span class="lf-card__more">Go to production →</span>
   </a>
   <a class="lf-card" href="/operate/deploy-prerequisites/">
@@ -29,7 +29,7 @@ the day-2 operations that keep a control plane healthy.
   <a class="lf-card" href="/operate/cicd-deploy/">
     <span class="lf-card__icon"><i class="fa-solid fa-code-branch"></i></span>
     <span class="lf-card__title">CI/CD &amp; deploy</span>
-    <span class="lf-card__desc">Build, push, and register DAGs from CI — GitHub Actions, GitLab, Cloud Build.</span>
+    <span class="lf-card__desc">Build, push, and register DAGs from CI: GitHub Actions, GitLab, Cloud Build.</span>
     <span class="lf-card__more">Wire up CI/CD →</span>
   </a>
   <a class="lf-card" href="/operate/helm-chart/">
@@ -41,7 +41,7 @@ the day-2 operations that keep a control plane healthy.
   <a class="lf-card" href="/operate/troubleshooting/">
     <span class="lf-card__icon"><i class="fa-solid fa-stethoscope"></i></span>
     <span class="lf-card__title">Troubleshooting &amp; observability</span>
-    <span class="lf-card__desc">Diagnose DAG, scheduler, and executor problems — and find where the logs live.</span>
+    <span class="lf-card__desc">Diagnose DAG, scheduler, and executor problems, and find where the logs live.</span>
     <span class="lf-card__more">Diagnose issues →</span>
   </a>
   <div class="lf-card">
@@ -52,7 +52,7 @@ the day-2 operations that keep a control plane healthy.
   <div class="lf-card">
     <span class="lf-card__icon"><i class="fa-solid fa-heart-pulse"></i></span>
     <span class="lf-card__title">Resilience &amp; latency</span>
-    <span class="lf-card__desc"><a href="/operate/scheduler-resilience/">Scheduler resilience</a>, <a href="/operate/control-plane-ha/">control-plane HA &amp; disruption posture</a>, and <a href="/operate/warm-pools/">warm worker pools</a> — availability and latency.</span>
+    <span class="lf-card__desc"><a href="/operate/scheduler-resilience/">Scheduler resilience</a>, <a href="/operate/control-plane-ha/">control-plane HA &amp; disruption posture</a>, and <a href="/operate/warm-pools/">warm worker pools</a>: availability and latency.</span>
   </div>
   <div class="lf-card">
     <span class="lf-card__icon"><i class="fa-solid fa-shield-halved"></i></span>

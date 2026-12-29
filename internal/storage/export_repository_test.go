@@ -5,7 +5,7 @@ package storage
 // a rotated key would (#1949). Production configures a Repository only at
 // construction.
 func (r *Repository) Configure(opts ...Option) {
-	paused, single := r.pausedAtCreation, r.singleTenant
+	paused, single, keeps := r.pausedAtCreation, r.singleTenant, r.clearKeepsSchedule
 	c := repoConfig{
 		cipher:           r.cipher,
 		format:           r.format,
@@ -13,6 +13,7 @@ func (r *Repository) Configure(opts ...Option) {
 		extCoverage:      r.extCoverage,
 		pausedAtCreation: &paused,
 		singleTenant:     &single,
+		clearKeeps:       &keeps,
 		xcomValues:       r.xcomValues,
 	}
 	for _, o := range opts {

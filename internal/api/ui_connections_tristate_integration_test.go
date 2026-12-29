@@ -64,8 +64,8 @@ func tristateServer(t *testing.T) (srv *gin.Engine, repo *storage.Repository, ct
 
 // TestConnectionMaskedRoundTripFullStack is the #874 end-to-end regression lock:
 // it drives the real HTTP handlers against a real Repository and proves that
-// GETting a connection (secrets shown as "***") and PATCHing it straight back —
-// exactly what the embedded Admin UI does — does NOT overwrite the stored
+// GETting a connection (secrets shown as "***") and PATCHing it straight back:
+// exactly what the embedded Admin UI does: does NOT overwrite the stored
 // password or the secret inside `extra` with the mask. The password survives is
 // proven through the delivered AIRFLOW_CONN_<id> URI; the extra secret through
 // GetConnection (which returns the decrypted, unredacted extra).
@@ -96,7 +96,7 @@ func TestConnectionMaskedRoundTripFullStack(t *testing.T) {
 	}
 
 	// The UI edits a plain field (http_path) and re-submits the masked extra plus
-	// a masked password — the round-trip that #874 is about.
+	// a masked password: the round-trip that #874 is about.
 	maskedExtra := *dto.Extra
 	maskedExtra = strings.Replace(maskedExtra, "/sql/1.0/x", "/sql/2.0/y", 1)
 	patch := map[string]any{"conn_type": "databricks", "password": secretMask, "extra": maskedExtra}

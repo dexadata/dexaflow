@@ -13,7 +13,7 @@ import (
 //
 // The banner is where the fix belongs. The leftovers are invisible until one of
 // them breaks, and someone who does not know they exist will not go looking for
-// a flag to remove them — so the count has to arrive unasked, in the block
+// a flag to remove them, so the count has to arrive unasked, in the block
 // already carrying the URL, the login and the project path.
 func TestAnnounceReadyInheritedDags(t *testing.T) {
 	t.Parallel()
@@ -62,7 +62,7 @@ func TestAnnounceReadyInheritedDags(t *testing.T) {
 		// The URL, login and project path are what people actually came for.
 		var out bytes.Buffer
 		announceReady(&out, "127.0.0.1", 8088, "admin@leoflow.local", "/ws", 2)
-		for _, want := range []string{"Dexaflow Lite is ready", "login:", "project:"} {
+		for _, want := range []string{"Dexaflow Local is ready", "login:", "project:"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("banner lost %q: %s", want, out.String())
 			}

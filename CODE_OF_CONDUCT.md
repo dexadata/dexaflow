@@ -5,8 +5,8 @@ Act like an adult.
 That is the whole rule, and for almost everyone it is enough. If you want it
 spelled out: argue about the code, not the person. Assume the other side is
 competent and acting in good faith until they prove otherwise. Take a "no" and
-move on. You can be blunt — this project would rather read a direct review than
-a padded one — but blunt about the work, never about the author.
+move on. You can be blunt: this project would rather read a direct review than
+a padded one, but blunt about the work, never about the author.
 
 What ends a participation here is harassment, personal attacks, or making the
 project hostile to someone for who they are rather than for what they wrote.
@@ -23,7 +23,7 @@ anywhere someone is speaking for the project.
 Open a [private report](https://github.com/dexadata/dexaflow/security/advisories/new)
 or contact [@neochaotic](https://github.com/neochaotic) directly. Reports stay
 between us. This is a single-maintainer project, so there is no independent
-appeal — if the problem is with me, that is worth knowing before you invest
+appeal: if the problem is with me, that is worth knowing before you invest
 time here.
 
 ---

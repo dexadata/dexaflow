@@ -28,7 +28,7 @@ func lookupFrom(env map[string]string) func(string) (string, bool) {
 // never land in a layer, an ENV or the image history.
 func TestGeneratedDockerfileInstallsFromThePackageIndexSecret(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "etl", PythonVersion: "3.12", Dependencies: []string{"pandas==2.2.3"},
+	cfg := &domain.DexaflowConfig{DagID: "etl", PythonVersion: "3.12", Dependencies: []string{"pandas==2.2.3"},
 		Build: &domain.BuildConfig{PackageIndex: &domain.PackageIndex{URL: "https://pypi.example.com/simple"}}}
 	want := `RUN --mount=type=secret,id=dexaflow_index_url,required=true PIP_INDEX_URL="$(cat /run/secrets/dexaflow_index_url)" pip install --no-cache-dir -- 'pandas==2.2.3'`
 	df, err := generatedDockerfile(cfg, "dag.py")
@@ -60,7 +60,7 @@ func TestGeneratedDockerfileInstallsFromThePackageIndexSecret(t *testing.T) {
 // the tool through one variable of its environment.
 func TestResolveBuildInputs(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Build: &domain.BuildConfig{
+	cfg := &domain.DexaflowConfig{Build: &domain.BuildConfig{
 		Args:    map[string]string{"APP_ENV": "prod"},
 		Secrets: []domain.BuildSecret{{ID: "github_token", Env: "GITHUB_TOKEN"}},
 		PackageIndex: &domain.PackageIndex{URL: "https://pypi.example.com/simple",
@@ -80,7 +80,7 @@ func TestResolveBuildInputs(t *testing.T) {
 	if in.args["APP_ENV"] != "prod" {
 		t.Errorf("args = %v", in.args)
 	}
-	if none := resolveBuildInputs(&domain.LeoflowConfig{}, lookupFrom(nil)); none.err != nil || none.secrets != nil || none.env != nil {
+	if none := resolveBuildInputs(&domain.DexaflowConfig{}, lookupFrom(nil)); none.err != nil || none.secrets != nil || none.env != nil {
 		t.Errorf("inputs of a project without any = %+v", none)
 	}
 }
@@ -89,12 +89,12 @@ func TestResolveBuildInputs(t *testing.T) {
 // the variable named, rather than building without it.
 func TestResolveBuildInputsNamesAMissingVariable(t *testing.T) {
 	t.Parallel()
-	secret := &domain.LeoflowConfig{Build: &domain.BuildConfig{Secrets: []domain.BuildSecret{{ID: "github_token", Env: "GITHUB_TOKEN"}}}}
+	secret := &domain.DexaflowConfig{Build: &domain.BuildConfig{Secrets: []domain.BuildSecret{{ID: "github_token", Env: "GITHUB_TOKEN"}}}}
 	if in := resolveBuildInputs(secret, lookupFrom(nil)); in.err == nil || !strings.Contains(in.err.Error(), "GITHUB_TOKEN") ||
 		!strings.Contains(in.err.Error(), "github_token") {
 		t.Errorf("err = %v, want the secret and its variable named", in.err)
 	}
-	index := &domain.LeoflowConfig{Build: &domain.BuildConfig{PackageIndex: &domain.PackageIndex{URL: "https://pypi.example.com/simple",
+	index := &domain.DexaflowConfig{Build: &domain.BuildConfig{PackageIndex: &domain.PackageIndex{URL: "https://pypi.example.com/simple",
 		UsernameEnv: "TEST_PYPI_USER", PasswordEnv: "TEST_PYPI_TOKEN"}}}
 	if in := resolveBuildInputs(index, lookupFrom(map[string]string{"TEST_PYPI_USER": "ci"})); in.err == nil || !strings.Contains(in.err.Error(), "TEST_PYPI_TOKEN") {
 		t.Errorf("err = %v, want the password variable named", in.err)
@@ -123,11 +123,11 @@ func TestUVInstallsFromThePackageIndex(t *testing.T) {
 // image built from one index is never reused for a build from another.
 func TestDepsKeyCoversThePackageIndex(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Build: &domain.BuildConfig{PackageIndex: &domain.PackageIndex{URL: "https://a.example.com/simple"}}}
+	cfg := &domain.DexaflowConfig{Build: &domain.BuildConfig{PackageIndex: &domain.PackageIndex{URL: "https://a.example.com/simple"}}}
 	a := depsKey(depsKeyContent("FROM x\n", cfg), []string{"linux/amd64"})
 	cfg.Build.PackageIndex.URL = "https://b.example.com/simple"
 	b := depsKey(depsKeyContent("FROM x\n", cfg), []string{"linux/amd64"})
-	plain := depsKey(depsKeyContent("FROM x\n", &domain.LeoflowConfig{}), []string{"linux/amd64"})
+	plain := depsKey(depsKeyContent("FROM x\n", &domain.DexaflowConfig{}), []string{"linux/amd64"})
 	if a == b || a == plain {
 		t.Errorf("keys a=%s b=%s plain=%s, want each index its own key", a, b, plain)
 	}

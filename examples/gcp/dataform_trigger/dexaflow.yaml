@@ -5,7 +5,7 @@ owner: examples
 tags:
   - example
 python_version: "3.11"
-# The connectors: sugar — this one line expands at compile to
+# The connectors: sugar, this one line expands at compile to
 # apache-airflow-providers-google, which provides the Dataform operators and the
 # google_cloud_platform Connection hook. ADR 0038.
 connectors:

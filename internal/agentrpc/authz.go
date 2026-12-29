@@ -6,7 +6,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Scope gating (ADR 0058 D2) — the security guarantee that a warm worker's
+// Scope gating (ADR 0058 D2): the security guarantee that a warm worker's
 // bootstrap credential authorizes ONLY the control channel and can never resolve
 // secrets or a task. It is enforced twice per RPC: by the auth interceptors from
 // the method's entry in agentRPCPolicies, before the handler runs (#2515), and
@@ -25,7 +25,7 @@ import (
 
 // requireAttemptToken rejects a warm-worker-scoped credential on a secret/task
 // RPC. A warm worker's control-channel token must never resolve secrets, the task
-// spec, or XCom, nor report/heartbeat a task — those are the per-attempt token's
+// spec, or XCom, nor report/heartbeat a task: those are the per-attempt token's
 // sole province (delivered in-band over WorkAssignment). Returns nil for a task
 // token (the default scope), leaving today's behavior unchanged.
 func (s *Server) requireAttemptToken(id *auth.AgentIdentity) error {

@@ -4,7 +4,7 @@ A meta-path finder that synthesizes any `airflow.providers.<x>.{operators,sensor
 transfers}.<...>` module on demand, returning capture classes that register into
 the active DAG (like a real operator) and record their **real dotted class path**
 plus the **constructor kwargs**. This lets the parser record an arbitrary provider
-operator/sensor structurally — without the provider installed in the parser — so
+operator/sensor structurally (without the provider installed in the parser) so
 the runtime can later `import_string(class)(**kwargs).execute(context)`.
 
 `.hooks` modules are served too (#2567), with stand-in classes that are not
@@ -15,7 +15,7 @@ it) raises NotImplementedError naming the hook. In the task pod the real
 provider is installed, so the real import runs.
 
 The finder is appended to `sys.meta_path` so the real bundled shim operators
-(standard bash/python, http) — found by the normal path finder — always win; this
+(standard bash/python, http) (found by the normal path finder) always win; this
 only handles the long tail.
 """
 from __future__ import annotations

@@ -36,7 +36,7 @@ func tristateCipher(t *testing.T) secrets.Cipher {
 // (NULL param → COALESCE), a non-nil "" as "clear", and a value as "set". The
 // password is write-only, so its preservation is proven through the delivered
 // AIRFLOW_CONN_<id> URI (the credential a task actually receives), not through
-// GetConnection. This is the mechanism a masked ("***") password relies on — the
+// GetConnection. This is the mechanism a masked ("***") password relies on: the
 // handler maps the mask to a nil Password, exercised here as the nil case.
 func TestConnectionPatchTriState(t *testing.T) {
 	repo, _, ctx := openRepo(t)
@@ -69,7 +69,7 @@ func TestConnectionPatchTriState(t *testing.T) {
 		}
 	}
 
-	// (1) Absent field preserves — including the write-only password. This is the
+	// (1) Absent field preserves: including the write-only password. This is the
 	// #881 lock re-expressed on the patch path: only the host is present.
 	if err := repo.SetConnectionPatch(ctx, "default", domain.ConnectionPatch{
 		ConnID: connID, ConnType: "postgres", Host: ptr("db2"),

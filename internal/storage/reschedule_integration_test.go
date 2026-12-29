@@ -37,7 +37,7 @@ func TestRescheduleRedispatchPreservesTryNumberIntegration(t *testing.T) {
 	if err := sched.MaterializeTasks(ctx, runUUID, tasks); err != nil {
 		t.Fatalf("MaterializeTasks: %v", err)
 	}
-	// Bring the probe to running — a reschedule-mode sensor pod executing.
+	// Bring the probe to running: a reschedule-mode sensor pod executing.
 	for _, st := range []domain.TaskState{domain.TaskStateScheduled, domain.TaskStateQueued, domain.TaskStateRunning} {
 		if err := sched.ApplyTransition(ctx, runUUID, "probe", st); err != nil {
 			t.Fatalf("ApplyTransition %s: %v", st, err)
@@ -56,7 +56,7 @@ func TestRescheduleRedispatchPreservesTryNumberIntegration(t *testing.T) {
 	}
 
 	// The scheduler loads reschedule_at and the planner releases the ready task to
-	// none — the real DB round-trip driving the re-dispatch decision.
+	// none: the real DB round-trip driving the re-dispatch decision.
 	rs := rescheduleActiveRun(t, sched, ctx, runUUID)
 	if rs.RescheduleAt["probe"] == nil {
 		t.Fatal("ActiveRuns did not load reschedule_at for the parked task")
@@ -66,7 +66,7 @@ func TestRescheduleRedispatchPreservesTryNumberIntegration(t *testing.T) {
 	}
 
 	// Re-dispatch: back to none, try_number PRESERVED (no attempt consumed), and
-	// reschedule_at cleared — the contract that distinguishes reschedule from retry.
+	// reschedule_at cleared: the contract that distinguishes reschedule from retry.
 	if err := sched.RedispatchReschedule(ctx, runUUID, "probe"); err != nil {
 		t.Fatalf("RedispatchReschedule: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestRescheduleRedispatchPreservesTryNumberIntegration(t *testing.T) {
 // TestRescheduleFirstRescheduleAtDeliveredAndPreservedIntegration proves the
 // cumulative-timeout fix (#380, approach A): the first reschedule stamps
 // first_reschedule_at, it is delivered on the re-dispatched pod's TaskSpec (so
-// get_first_reschedule_date is real), and it is PRESERVED across reschedules — so
+// get_first_reschedule_date is real), and it is PRESERVED across reschedules, so
 // a reschedule-mode sensor measures run_duration from the first poke and honors
 // its timeout instead of polling forever.
 func TestRescheduleFirstRescheduleAtDeliveredAndPreservedIntegration(t *testing.T) {
@@ -134,7 +134,7 @@ func TestRescheduleFirstRescheduleAtDeliveredAndPreservedIntegration(t *testing.
 		t.Fatal("first_reschedule_at not stamped/delivered after the first reschedule")
 	}
 
-	// Re-dispatch, run again, reschedule again — first_reschedule_at must be PRESERVED
+	// Re-dispatch, run again, reschedule again: first_reschedule_at must be PRESERVED
 	// (COALESCE), so cumulative timeout spans pokes rather than resetting each one.
 	if err := sched.RedispatchReschedule(ctx, runUUID, "probe"); err != nil {
 		t.Fatalf("RedispatchReschedule: %v", err)

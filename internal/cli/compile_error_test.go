@@ -82,7 +82,7 @@ leoflow_parser.errors.UnsupportedConstructError: failed to import dag.py, line 1
 
 // TestParserErrorSummaryPrefersUserError pins the precedence: when both the
 // user's dag.py file and an internal parser file appear in the traceback, the
-// summary should reflect the *last* error line — that is the actual cause,
+// summary should reflect the *last* error line: that is the actual cause,
 // not an intermediate wrapper.
 func TestParserErrorSummaryPrefersUserError(t *testing.T) {
 	t.Parallel()

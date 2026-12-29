@@ -63,7 +63,7 @@ func newStatusCommand() *cobra.Command {
 			return runStatus(cmd, args, o)
 		},
 	}
-	cmd.Flags().StringVar(&o.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(&o.serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&o.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().BoolVar(&o.allTargets, "all-targets", false, "report every target of the workspace, each with its own server and saved token")
 	cmd.Flags().StringVar(&o.output, "output", outputText, "output format: text, or json for one JSON document on stdout")
@@ -302,8 +302,7 @@ func dagStatuses(cmd *cobra.Command, serverURL, token string, projects []statusP
 			"retry, or fix deploy.defaults on the server", serverURL, cerr)
 	}
 	if cerr != nil {
-		//nolint:errcheck // advisory: status reports on with the local settings
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: cannot read the deploy defaults of %s: %v; the labels are computed with the local settings only and may differ from what a deploy registers (a deploy stops until they can be read)\n", serverURL, cerr)
+		termf(cmd.ErrOrStderr(), "warning: cannot read the deploy defaults of %s: %v; the labels are computed with the local settings only and may differ from what a deploy registers (a deploy stops until they can be read)\n", serverURL, cerr)
 	}
 	out := make([]dagStatus, 0, len(projects))
 	for i, p := range projects {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end gate for the Airflow on_failure_callback surface (#424): a @task's
-# native on_failure_callback must actually run — in the task's own process, as the
-# user's Python — when the task fails terminally. This closes the second half of
+# native on_failure_callback must actually run: in the task's own process, as the
+# user's Python, when the task fails terminally. This closes the second half of
 # the "no e2e for either surface" gap the #424 review flagged (lite-alerts.sh
 # covers the native alerts: block; this covers the in-process callback).
 #
@@ -14,16 +14,19 @@
 #
 # The task runs in Lite's subprocess executor (a per-DAG venv with the Airflow
 # SDK), so the callback runs the same Python path a real pod would. retries default
-# to 0, so max_tries=1 and the first failure is terminal — the callback fires once.
-# (That it fires ONLY on the terminal attempt — not per-retry — is unit-tested.)
+# to 0, so max_tries=1 and the first failure is terminal: the callback fires once.
+# (That it fires ONLY on the terminal attempt (not per-retry) is unit-tested.)
 #
 # Needs a local Postgres (docker-compose.dev.yaml) and the parser on PYTHONPATH.
 # Run from the repo root:  PYTHONPATH=parser bash test/e2e/lite-callback.sh
 set -euo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
 PORT=18094            # Lite control plane
 RECV_PORT=18093       # the callback receiver
-DB_URL="${LEOFLOW_E2E_DB_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
+DB_URL="$(lite_db_url)"
 BASE="http://127.0.0.1:${PORT}"
 RECV="http://127.0.0.1:${RECV_PORT}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -32,8 +35,6 @@ WS="$TMP/ws"
 CAPTURE="$TMP/callback.jsonl"
 LITE_PID=""
 RECV_PID=""
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; [ -n "${2:-}" ] && tail -60 "$2"; cleanup; exit 1; }
 cleanup() {
   [ -n "$LITE_PID" ] && kill "$LITE_PID" 2>/dev/null || true
   [ -n "$RECV_PID" ] && kill "$RECV_PID" 2>/dev/null || true
@@ -43,17 +44,15 @@ cleanup() {
 trap cleanup EXIT
 
 export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
-export LEOFLOW_DATABASE_URL="$DB_URL"
-export LEOFLOW_LOGS_DIR="$TMP/logs"
+export DEXAFLOW_DATABASE_URL="$DB_URL"
+export DEXAFLOW_LOGS_DIR="$TMP/logs"
 # Isolate HOME so Lite reads no ~/.dexaflow/config.yaml admin hash and falls back
 # to no-auth loopback, so the API is reachable without a token.
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 
 echo "==> building binaries"
-go build -o "$TMP/leoflow" ./cmd/dexaflow
-go build -o "$TMP/leoflow-server" ./cmd/dexaflow-server
-go build -o "$TMP/leoflow-agent" ./cmd/dexaflow-agent
+lite_build "$TMP"
 export PATH="$TMP:$PATH"
 
 echo "==> building the callback receiver (/callback -> capture)"
@@ -98,7 +97,7 @@ for _ in $(seq 1 30); do
 done
 
 echo "==> resetting the database (migrated, empty)"
-"$TMP/leoflow" db reset --yes >/dev/null
+"$TMP/dexaflow" db reset --yes >/dev/null
 
 echo "==> workspace: a @task that raises, with task and DAG on_failure_callbacks that POST proof"
 # The callbacks POST through a helper package beside dag.py: Lite runs each
@@ -153,7 +152,7 @@ with DAG("cbdag", schedule=None, on_failure_callback=on_dag_fail):
 PY
 
 start_lite() { # $1=logfile
-  "$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
+  "$TMP/dexaflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
   LITE_PID=$!
   disown "$LITE_PID" 2>/dev/null || true  # kill by PID in cleanup; keep job control quiet
   for _ in $(seq 1 "${LITE_READY_TRIES:-300}"); do

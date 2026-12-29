@@ -82,7 +82,7 @@ func TestRedshiftConnectionURIShapeIntegration(t *testing.T) {
 }
 
 // TestAthenaConnectionURIShapeIntegration pins the **Extra-bearing** shape for
-// Amazon Athena. Athena has no host/port — the region, schema, and work group
+// Amazon Athena. Athena has no host/port: the region, schema, and work group
 // live in Extra, and the optional Password carries an AWS secret access key
 // (for the explicit-credential path; keyless IAM is preferred per ADR 0035).
 // The contract: the AWS secret round-trips via the URI's password, and the
@@ -148,7 +148,7 @@ func TestAthenaConnectionURIShapeIntegration(t *testing.T) {
 
 // TestEmrConnectionURIShapeIntegration pins the **Extra-only** shape for
 // Amazon EMR. EMR carries no host, no password (keyless IAM is the only
-// supported posture per ADR 0035) — only the region lives in Extra. The
+// supported posture per ADR 0035): only the region lives in Extra. The
 // contract: the region JSON survives the Repository -> SecretConnectionURIs
 // -> agent hop and is recoverable from `__extra__` so the user-side EmrHook
 // targets the right region.
@@ -202,7 +202,7 @@ func TestEmrConnectionURIShapeIntegration(t *testing.T) {
 }
 
 // TestGcpbigqueryConnectionURIShapeIntegration pins the **Extra-only,
-// keyless** shape for Google BigQuery. No host, no password — credentials
+// keyless** shape for Google BigQuery. No host, no password: credentials
 // come from the runtime identity (Workload Identity / ADC); only the project
 // and location live in Extra. The contract: the project/location JSON
 // round-trips under `__extra__` so the user-side BigQueryHook resolves the
@@ -259,7 +259,7 @@ func TestGcpbigqueryConnectionURIShapeIntegration(t *testing.T) {
 // TestGcpcloudsqlConnectionURIShapeIntegration pins the **Extra-only,
 // keyless** shape for Google Cloud SQL. The instance coordinates
 // (database_type, project_id, location, instance) live in Extra; there is no
-// password on the Connection — auth flows through the Cloud SQL connector via
+// password on the Connection: auth flows through the Cloud SQL connector via
 // the runtime identity (ADC). The contract: the instance JSON round-trips
 // under `__extra__` so the user-side CloudSQLHook can open the proxy to the
 // right instance.
@@ -313,7 +313,7 @@ func TestGcpcloudsqlConnectionURIShapeIntegration(t *testing.T) {
 }
 
 // TestGoogleAdsConnectionURIShapeIntegration pins the google_ads delivery. Its
-// conn_type has an underscore, which is not a legal URI scheme — the builder now
+// conn_type has an underscore, which is not a legal URI scheme: the builder now
 // rewrites it to the hyphenated `google-ads` (Airflow does the same and reverses
 // it in from_uri). Everything (developer token, OAuth client) rides in Extra.
 // This is the test the parallel agent could not ship until the conn_uri.go

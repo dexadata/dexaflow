@@ -18,8 +18,8 @@ import (
 // auth.max_attempt_credential_lifetime, the one ladder rung an operator can
 // move. It is the only non-hermetic input to the wired ladder's VALUES: every
 // other rung is a build-time constant, and LoadServer("", nil) reads no config
-// file. It is not the only environment this test touches — LoadServer itself
-// still surfaces a malformed LEOFLOW_* duration — but that fails with its own
+// file. It is not the only environment this test touches: LoadServer itself
+// still surfaces a malformed LEOFLOW_* duration, but that fails with its own
 // message naming the key, which is the opposite of the misleading failure this
 // unset exists to prevent. The unset is explicit rather than an empty string
 // because viper only treats an empty env var as unset while AllowEmptyEnv is
@@ -27,9 +27,9 @@ import (
 const ceilingEnv = "LEOFLOW_AUTH_MAX_ATTEMPT_CREDENTIAL_LIFETIME"
 
 // TestResilienceLadderWiringValidates pins that the ladder the server actually
-// boots with — agent heartbeat/TTL, default reaper config, reconcile interval,
+// boots with: agent heartbeat/TTL, default reaper config, reconcile interval,
 // the scheduler's infra re-place ceiling and the SHIPPED default
-// credential-lifetime ceiling — satisfies every ordering the restart recovery
+// credential-lifetime ceiling: satisfies every ordering the restart recovery
 // depends on. The ceiling is read from the config defaults rather than
 // hardcoded, so a change to the shipped default that breaks the order fails
 // this test too, not only a change to a build-time constant.
@@ -37,8 +37,8 @@ const ceilingEnv = "LEOFLOW_AUTH_MAX_ATTEMPT_CREDENTIAL_LIFETIME"
 // LoadServer resolves that ceiling through viper's AutomaticEnv, so the test
 // unsets ceilingEnv for its own duration to reach the config package's own
 // defaults map and nothing else (#924). Without that, a developer with a short
-// ceiling exported — exactly the developer most likely to be exercising this
-// knob — saw this test fail complaining about the SHIPPED defaults, which are
+// ceiling exported: exactly the developer most likely to be exercising this
+// knob: saw this test fail complaining about the SHIPPED defaults, which are
 // not what it was reading. A too-short ceiling has its own test below, where it
 // is set explicitly rather than inherited from the shell.
 func TestResilienceLadderWiringValidates(t *testing.T) {
@@ -76,8 +76,8 @@ func TestResilienceLadderWiringValidates(t *testing.T) {
 
 // TestResilienceLadderWiringFailsOnShortCredentialCeiling: the ONLY
 // operator-tunable rung is auth.max_attempt_credential_lifetime. Hardening it
-// below the per-attempt token TTL would silently disable heartbeat renewal — and
-// with it the whole restart recovery — so boot must refuse, naming the key.
+// below the per-attempt token TTL would silently disable heartbeat renewal, and
+// with it the whole restart recovery, so boot must refuse, naming the key.
 func TestResilienceLadderWiringFailsOnShortCredentialCeiling(t *testing.T) {
 	cfg := &config.ServerConfig{}
 	cfg.Auth.MaxAttemptCredentialLifetime = 5 * time.Minute
@@ -92,7 +92,7 @@ func TestResilienceLadderWiringFailsOnShortCredentialCeiling(t *testing.T) {
 
 // TestResilienceLadderWiringWarnsWhenCredentialCeilingDisabled: a non-positive
 // auth.max_attempt_credential_lifetime passes validation (it is the documented
-// "no ceiling" setting) yet silently removes two backstops — unbounded heartbeat
+// "no ceiling" setting) yet silently removes two backstops: unbounded heartbeat
 // renewal and no activeDeadlineSeconds floor on task pods without a declared
 // execution_timeout. The boot WARN is the operator's only signal, so the boot
 // path must emit exactly one WARN naming the key when the ceiling is disabled,
@@ -124,7 +124,7 @@ func TestResilienceLadderWiringWarnsWhenCredentialCeilingDisabled(t *testing.T) 
 		// The text handler renders a duration the same whether the attribute is
 		// the time.Duration or its String(), so it cannot see the difference
 		// that matters to whoever writes the alert: under the JSON handler the
-		// production one, per observability.log_format's default — a duration
+		// production one, per observability.log_format's default: a duration
 		// is a number of nanoseconds, while a string would be "0s". The godoc
 		// on LadderWarning.Value promises the numeric shape, so pin it here or
 		// a one-token change flips it invisibly.
@@ -143,7 +143,7 @@ func TestResilienceLadderWiringWarnsWhenCredentialCeilingDisabled(t *testing.T) 
 	// Both guarantees live on the scheduler side (token renewal in the agent
 	// gRPC server, the pod deadline floor in the dispatcher), so an api-only
 	// process in a split install must not warn about behavior it does not
-	// implement — a WARN operators learn to ignore is worse than none.
+	// implement: a WARN operators learn to ignore is worse than none.
 	var buf bytes.Buffer
 	cfg := &config.ServerConfig{}
 	cfg.Server.Role = "api"

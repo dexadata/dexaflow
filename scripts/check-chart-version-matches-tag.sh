@@ -2,7 +2,7 @@
 # Fail if the Helm chart's version/appVersion lags the release tag.
 #
 # ADR 0028: the chart `version` and `appVersion` move in lockstep with the
-# release tag — a `vX.Y.Z` tag ships a chart pinned to `X.Y.Z`. The image tags
+# release tag: a `vX.Y.Z` tag ships a chart pinned to `X.Y.Z`. The image tags
 # default to `.Values.image.tag | default .Chart.AppVersion`
 # (helm/dexaflow/templates/_helpers.tpl, migration-job.yaml), so if a cut tags
 # `v0.4.0-rc.3` while Chart.yaml still says `0.4.0-rc.2`, a DEFAULT
@@ -98,20 +98,20 @@ self_test() {
 	if out="$(check_chart "$tmp/Chart.yaml" "0.4.0-rc.3" 2>&1)"; then
 		echo "self-test 1 (match) PASS"
 	else
-		echo "self-test 1 (match) FAIL — expected pass, got:"; echo "$out"; rc=1
+		echo "self-test 1 (match) FAIL: expected pass, got:"; echo "$out"; rc=1
 	fi
 
 	# Case 2: stale version + appVersion vs the tag → fail (the #3 bug).
 	if out="$(check_chart "$tmp/Chart.yaml" "0.4.0" 2>&1)"; then
-		echo "self-test 2 (stale) FAIL — expected fail, got pass:"; echo "$out"; rc=1
+		echo "self-test 2 (stale) FAIL: expected fail, got pass:"; echo "$out"; rc=1
 	else
 		echo "self-test 2 (stale) PASS"
 	fi
 
-	# Case 3: leading `v` on the tag is stripped by the caller, not here — verify
+	# Case 3: leading `v` on the tag is stripped by the caller, not here, verify
 	# a bare-vs-v mismatch is caught (defends the v-strip contract at the CLI).
 	if check_chart "$tmp/Chart.yaml" "v0.4.0-rc.3" >/dev/null 2>&1; then
-		echo "self-test 3 (v-prefix) FAIL — 'v0.4.0-rc.3' should not equal '0.4.0-rc.3'"; rc=1
+		echo "self-test 3 (v-prefix) FAIL: 'v0.4.0-rc.3' should not equal '0.4.0-rc.3'"; rc=1
 	else
 		echo "self-test 3 (v-prefix) PASS"
 	fi
@@ -122,7 +122,7 @@ self_test() {
 		appVersion: "0.4.0-rc.2"
 	EOF
 	if check_chart "$tmp/Chart.yaml" "0.4.0-rc.3" >/dev/null 2>&1; then
-		echo "self-test 4 (appVersion lag) FAIL — expected fail, got pass"; rc=1
+		echo "self-test 4 (appVersion lag) FAIL: expected fail, got pass"; rc=1
 	else
 		echo "self-test 4 (appVersion lag) PASS"
 	fi

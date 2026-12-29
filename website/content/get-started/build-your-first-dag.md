@@ -6,17 +6,17 @@ description: "A guided walk from an empty workspace to a running DAG: scaffold, 
 ---
 
 This is a hands-on tutorial. By the end you will have **authored and run a
-three-task pipeline** — an `extract → transform → load` ETL that passes data
-between tasks — and watched it go green in the Airflow-compatible UI.
+three-task pipeline**: an `extract → transform → load` ETL that passes data
+between tasks, and watched it go green in the Airflow-compatible UI.
 
 You do not need to understand every concept up front; follow the steps in order
 and it will work. The explanations come as you go.
 
 {{% alert title="Before you start" color="info" %}}
-Finish the [Quickstart](/get-started/quickstart/) first. You need **Dexaflow Lite
+Finish the [Quickstart](/get-started/quickstart/) first. You need **Dexaflow Local
 installed** and the `dexaflow` command on your `PATH` (`dexaflow version` should
-print a version). If `dexaflow lite` is still running from the Quickstart, press
-**Ctrl-C** to stop it — you will start it again in step 5.
+print a version). If `dexaflow local` is still running from the Quickstart, press
+**Ctrl-C** to stop it: you will start it again in step 5.
 {{% /alert %}}
 
 ## 1 · Create a workspace and a DAG
@@ -37,7 +37,7 @@ Created DAG "taskflow_sales" in dags/taskflow_sales
 
 Next steps:
   dexaflow validate dags/taskflow_sales
-  dexaflow lite                     # run every DAG of the workspace locally
+  dexaflow local                     # run every DAG of the workspace locally
   dexaflow target add dev https://<control-plane>   # where deploys go
   dexaflow deploy taskflow_sales
 ```
@@ -91,23 +91,23 @@ with DAG("taskflow_sales", schedule=None, catchup=False, tags=["example"]):
 
 What you just wrote, top to bottom:
 
-- **`from airflow.sdk import DAG, task`** — Dexaflow runs the standard
+- **`from airflow.sdk import DAG, task`**: Dexaflow runs the standard
   [Apache Airflow Task SDK](/author-dags/dag-authoring/). Your DAG source is
   ordinary Airflow 3 code.
 - **`@task`** turns a plain Python function into a task. Its **return value is
   pushed to XCom** automatically, and when you pass one task's result as the
-  argument to another, Dexaflow **pulls it back** — that is the entire data-passing
+  argument to another, Dexaflow **pulls it back**: that is the entire data-passing
   model here, no explicit XCom calls.
 - **`with DAG(...)`** declares the DAG. `schedule=None` means it only runs when you
   trigger it (perfect for a tutorial); `tags=["example"]` groups it in the UI.
 - **`load(transform(extract()))`** is the wiring. Reading it inside-out gives the
   dependency chain `extract → transform → load`; Dexaflow builds the graph from
-  those calls — you never draw edges by hand.
+  those calls: you never draw edges by hand.
 
 ## 3 · Declare packaging
 
 Open `dags/taskflow_sales/dexaflow.yaml` and make it match this. It tells Dexaflow how to
-build the DAG's image — here, nothing beyond a Python version, because the pipeline
+build the DAG's image: here, nothing beyond a Python version, because the pipeline
 has no third-party dependencies:
 
 ```yaml
@@ -151,26 +151,26 @@ runner without them.
 
 ## 5 · Run it
 
-Start Lite from the workspace root:
+Start Dexaflow Local from the workspace root:
 
 ```bash
-dexaflow lite
+dexaflow local
 ```
 
-With no argument, Lite runs every DAG of the workspace it finds from the current
+With no argument, Dexaflow Local runs every DAG of the workspace it finds from the current
 folder. It brings up its datastore, registers the DAGs, and prints where to go:
 
 ```
-✓ Dexaflow Lite is ready
+✓ Dexaflow Local is ready
     open:    http://127.0.0.1:8088
     login:   admin@dexaflow.local
     project: /path/to/sales-dags
 ```
 
-Leave it running — it **hot-reloads** every time you save `dag.py`.
+Leave it running: it **hot-reloads** every time you save `dag.py`.
 
 Open **http://127.0.0.1:8088**, log in (the password is the one Quickstart printed;
-`dexaflow lite reset-password` resets it), and `taskflow_sales` is in the **Dags**
+`dexaflow local reset-password` resets it), and `taskflow_sales` is in the **Dags**
 list.
 
 ![The Dags list with taskflow_sales](/assets/screenshots/dev-dags.png)
@@ -181,7 +181,7 @@ list.
 2. Press **▶ Trigger** (top-right). Because `schedule=None`, this manual trigger is
    the only way it runs.
 3. Watch the **grid**: each task cell goes yellow (running) then green (success).
-   A fully green column is a successful run — `extract`, then `transform`, then
+   A fully green column is a successful run: `extract`, then `transform`, then
    `load`.
 
 ![A green grid after a successful run](/assets/screenshots/dev-grid-tasks.png)
@@ -199,7 +199,7 @@ The pipeline printed as it ran. Click the **`transform`** task cell, open its
 transform: 1000 rows -> 4 regions
 ```
 
-Then the **`load`** task's logs show the totals it received from `transform` — the
+Then the **`load`** task's logs show the totals it received from `transform`: the
 dict that travelled over XCom:
 
 ```
@@ -207,20 +207,20 @@ load: totals {'N': ..., 'S': ..., 'E': ..., 'W': ...}; top region ... = ...
 ```
 
 That is the whole point of TaskFlow: `extract` returned a list, `transform`
-received it and returned a dict, `load` received that dict — each hand-off is an
+received it and returned a dict, `load` received that dict: each hand-off is an
 XCom, and you wrote none of the plumbing.
 
 ## 8 · Break it on purpose
 
 One last thing worth seeing, because you *will* hit it for real: what a mistake
-looks like. With `dexaflow lite` still running, add a deliberately broken import to
+looks like. With `dexaflow local` still running, add a deliberately broken import to
 the top of `dag.py` and save:
 
 ```python
 import this_module_does_not_exist
 ```
 
-Within a second or two the UI shows an **import-error banner** on the Dags page —
+Within a second or two the UI shows an **import-error banner** on the Dags page:
 Dexaflow could not load the file, and it tells you exactly why instead of silently
 dropping the DAG:
 
@@ -231,7 +231,7 @@ Click it for the full traceback:
 ![The import-error detail with the traceback](/assets/screenshots/dev-import-error-detail.png)
 
 Delete the bad line, save, and the banner clears as the DAG reloads. Press
-**Ctrl-C** in the terminal to stop Lite when you are done.
+**Ctrl-C** in the terminal to stop Dexaflow Local when you are done.
 
 ## What you learned
 
@@ -239,16 +239,16 @@ Delete the bad line, save, and the banner clears as the DAG reloads. Press
   **`dag.py` + `dexaflow.yaml`**, in it.
 - Tasks are `@task` functions; **returning a value and passing it to another task**
   moves data over XCom with no boilerplate.
-- The **call graph is the dependency graph** — `load(transform(extract()))`.
-- `dexaflow validate` catches problems before you run; `dexaflow lite` runs it and
+- The **call graph is the dependency graph**: `load(transform(extract()))`.
+- `dexaflow validate` catches problems before you run; `dexaflow local` runs it and
   **hot-reloads** so authoring is a tight edit-save-watch loop.
 
 ## Next
 
-- [DAG authoring](/author-dags/dag-authoring/) — the full dialect, the override
+- [DAG authoring](/author-dags/dag-authoring/): the full dialect, the override
   layers, and everything `dexaflow.yaml` can express.
-- [The Lite web editor](/author-dags/lite-web-editor/) — edit `dag.py` in the
+- [The Local web editor](/author-dags/local-web-editor/), edit `dag.py` in the
   browser instead of a local editor.
-- [Examples](/author-dags/examples/) — more runnable DAGs, including this one, to
+- [Examples](/author-dags/examples/): more runnable DAGs, including this one, to
   copy and adapt.
-- [CLI reference](/reference/cli/) — every `dexaflow` command and flag.
+- [CLI reference](/reference/cli/): every `dexaflow` command and flag.

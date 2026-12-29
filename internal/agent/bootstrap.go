@@ -22,6 +22,9 @@ const (
 	StageDial
 	// StageExchange is trading the bootstrap token for a task-scoped credential.
 	StageExchange
+	// StageSourcePackage is checking and extracting the task's source package
+	// (ADR 0125).
+	StageSourcePackage
 )
 
 // Operator-facing bootstrap failure classifications. They are a CLOSED set of
@@ -44,6 +47,8 @@ const (
 		"enable gRPC TLS between the agent and the control plane."
 	reasonUnresolvedPod = "the control plane could not resolve this pod to a task attempt; " +
 		"the attempt may have been retried or cleared while the pod was starting."
+	reasonSourcePackage = "the agent could not check or extract the task's source package; " +
+		"deploy the DAG again, and check that the pod has a writable temporary directory."
 	reasonUnknown = "the agent failed to start before registering with the control plane; " +
 		"inspect the task pod for the underlying cause."
 )
@@ -51,7 +56,7 @@ const (
 // ClassifyBootstrapFailure maps a pre-registration startup failure to a short,
 // operator-facing classification, or "" when err is nil.
 //
-// It reads only the gRPC status CODE and the stage — never the error's message —
+// It reads only the gRPC status CODE and the stage (never the error's message)
 // so the result is always one of the constants above. That is what makes the
 // reason safe to persist and serve: the control plane deliberately does not echo
 // token details back to the agent, and this classifier must not reintroduce a
@@ -66,6 +71,9 @@ func ClassifyBootstrapFailure(stage BootstrapStage, err error) string {
 	if stage == StageDial {
 		return reasonUnreachable
 	}
+	if stage == StageSourcePackage {
+		return reasonSourcePackage
+	}
 	switch status.Code(err) {
 	case codes.Unauthenticated:
 		return reasonTokenRejected
@@ -78,7 +86,7 @@ func ClassifyBootstrapFailure(stage BootstrapStage, err error) string {
 	case codes.Unavailable, codes.DeadlineExceeded:
 		return reasonUnreachable
 	default:
-		// A code we have no specific guidance for, including codes.Unknown — which
+		// A code we have no specific guidance for, including codes.Unknown, which
 		// is what a plain non-status error reports. Say plainly that the agent
 		// never registered rather than inventing a cause.
 		return reasonUnknown

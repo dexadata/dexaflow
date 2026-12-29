@@ -14,7 +14,7 @@ import (
 // TestPodInformer_NotConstructedInApiRole locks the split-role guard (ADR 0049):
 // the shared pod informer (PR-10) is built only when this process serves the
 // scheduler role AND dispatches to Kubernetes. The api-only role never watches
-// pods — its sibling scheduler process owns the read-path — and a non-pod executor
+// pods (its sibling scheduler process owns the read-path) and a non-pod executor
 // has no pods to watch. In those cases buildPodInformer returns nil and the reapers
 // and reconciler keep their live read paths.
 func TestPodInformer_NotConstructedInApiRole(t *testing.T) {

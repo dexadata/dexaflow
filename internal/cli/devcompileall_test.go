@@ -20,11 +20,11 @@ import (
 // approximated:
 //
 //  1. EVERY project in the workspace is compiled (no silent skipping).
-//  2. The pre-compile log line names the resolved config source — either the
+//  2. The pre-compile log line names the resolved config source: either the
 //     absolute path of the project's dexaflow.yaml, or `auto-defaults: <subdir>`
 //     for projects that don't carry one. (Docs/dag-authoring promises this;
 //     this test pins it.)
-//  3. Per-project compile failures don't abort the loop — siblings still run.
+//  3. Per-project compile failures don't abort the loop: siblings still run.
 //
 // The test injects a mock cliDeps.compileAndRegister so the real parser + HTTP
 // stack is not exercised here (it has its own tests); the contract being
@@ -116,7 +116,7 @@ func TestDevCompileAndRegisterAll_IteratesEveryProjectAndLogsConfigSource(t *tes
 // resilience contract: a single DAG with a broken yaml or compile error must
 // not stop sibling DAGs from registering. The function returns nil as long as
 // at least one project succeeded; the failure is recorded via the per-project
-// import-error reporter (best-effort, not asserted here — too much HTTP
+// import-error reporter (best-effort, not asserted here: too much HTTP
 // scaffolding for one test) and the terminal already showed the ✗ line.
 func TestDevCompileAndRegisterAll_PerProjectFailureDoesNotAbortLoop(t *testing.T) {
 	t.Parallel()
@@ -197,10 +197,10 @@ func TestDevCompileAndRegisterAll_EmptyWorkspacePrintsHintAndReturnsNil(t *testi
 	}
 }
 
-// defaultedCfg builds a fully-defaulted LeoflowConfig with the given dag_id —
+// defaultedCfg builds a fully-defaulted DexaflowConfig with the given dag_id:
 // the shape every Project.Config is in after ResolveWorkspace runs.
-func defaultedCfg(dagID string) *domain.LeoflowConfig {
-	cfg := &domain.LeoflowConfig{DagID: dagID}
+func defaultedCfg(dagID string) *domain.DexaflowConfig {
+	cfg := &domain.DexaflowConfig{DagID: dagID}
 	cfg.ApplyDefaults()
 	return cfg
 }

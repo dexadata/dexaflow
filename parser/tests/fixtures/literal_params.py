@@ -15,7 +15,7 @@ def shard(n: int) -> dict:
 
 
 with DAG("literal_params", schedule="@daily", catchup=False, tags=["example"]):
-    # Literal-only: each shard takes a different int — the most common pattern.
+    # Literal-only: each shard takes a different int, the most common pattern.
     # No downstream fan-in here: fan-in (`combine([shard(0), shard(1), ...])`)
     # is rejected by the parser today (xcom_input_many is post-alpha). The
     # test is about literal capture, not fan-in, so each shard stands alone.

@@ -57,7 +57,7 @@ func podNames(t *testing.T, cs *fake.Clientset) map[string]bool {
 // TestDeleteTaskPod_TargetsExactlyTheReapedTI is the load-bearing invariant for
 // #474: a reaped TI's pod is deleted, but a DIFFERENT run's pod and a DIFFERENT
 // attempt's pod are left untouched. The reaper must only tear down the exact
-// (run, task, try) it just settled — never a live neighbor.
+// (run, task, try) it just settled: never a live neighbor.
 func TestDeleteTaskPod_TargetsExactlyTheReapedTI(t *testing.T) {
 	cs := fake.NewSimpleClientset(
 		taskPod("victim", "run-a", "extract", 2, corev1.PodRunning),
@@ -82,7 +82,7 @@ func TestDeleteTaskPod_TargetsExactlyTheReapedTI(t *testing.T) {
 }
 
 // TestDeleteTaskPod_ToleratesNotFound: deleting when no matching pod exists is a
-// no-op, not an error — the pod may already have been GC'd.
+// no-op, not an error: the pod may already have been GC'd.
 func TestDeleteTaskPod_ToleratesNotFound(t *testing.T) {
 	cs := fake.NewSimpleClientset()
 	e := NewKubernetesExecutor(cs, "leoflow")
@@ -92,7 +92,7 @@ func TestDeleteTaskPod_ToleratesNotFound(t *testing.T) {
 }
 
 // TestDeleteRunPods_DeletesAllOfTheRunOnly: the orphan reaper abandons a whole
-// run, so every pod of that run is torn down — and no other run's is.
+// run, so every pod of that run is torn down, and no other run's is.
 func TestDeleteRunPods_DeletesAllOfTheRunOnly(t *testing.T) {
 	cs := fake.NewSimpleClientset(
 		taskPod("a1", "run-a", "extract", 1, corev1.PodRunning),
@@ -120,7 +120,7 @@ func TestDeleteRunPods_DeletesAllOfTheRunOnly(t *testing.T) {
 // A Pending/Running pod means the dispatch landed and the node is just slow
 // (#461), so every reaper DEFERS. A pod that is present but no longer running is
 // the reconciler's to settle from its termination log, so it must be
-// distinguishable from a genuine absence — collapsing those two into one "not
+// distinguishable from a genuine absence: collapsing those two into one "not
 // active" bool is what let the pod-lost reaper delete a finished pod and destroy
 // the evidence of its outcome.
 func TestTaskPodPresence(t *testing.T) {
@@ -151,7 +151,7 @@ func TestTaskPodPresence(t *testing.T) {
 }
 
 // TestTaskPodPresence_LiveWinsOverTerminalSibling: a lingering terminal pod must
-// never mask a live one for the same attempt — presence answers about the
+// never mask a live one for the same attempt: presence answers about the
 // attempt, and any live pod for it means work may still be running.
 func TestTaskPodPresence_LiveWinsOverTerminalSibling(t *testing.T) {
 	cs := fake.NewSimpleClientset(
@@ -194,8 +194,8 @@ func TestTaskPodPresence_PinsTryNumber(t *testing.T) {
 	}
 }
 
-// TestTaskPodPresence_AbsentIsNotTerminal: no pod at all is a genuine absence —
-// the state that authorizes a pod-lost reap — and must not be reported as a
+// TestTaskPodPresence_AbsentIsNotTerminal: no pod at all is a genuine absence,
+// the state that authorizes a pod-lost reap, and must not be reported as a
 // present-but-terminal pod.
 func TestTaskPodPresence_AbsentIsNotTerminal(t *testing.T) {
 	cs := fake.NewSimpleClientset()
@@ -214,7 +214,7 @@ func TestTaskPodPresence_AbsentIsNotTerminal(t *testing.T) {
 // TestDeleteTaskPod_PreservesTerminalPodCarryingOutcomeRecord is the #928
 // invariant at the delete site: a reaper's teardown exists to stop a container
 // that is still running (#474), and a pod that already reached a terminal phase
-// has none. Deleting it therefore accomplishes exactly one thing — destroying
+// has none. Deleting it therefore accomplishes exactly one thing: destroying
 // the durable outcome record on its termination message, the only evidence the
 // reconciler could settle the attempt from (ADR 0052). The pod must survive the
 // teardown with its record intact, whatever the reaper's own decision was.
@@ -239,16 +239,16 @@ func TestDeleteTaskPod_PreservesTerminalPodCarryingOutcomeRecord(t *testing.T) {
 // TestDeleteTaskPod_PhaseDecidesTheTeardown pins which phases a teardown may
 // delete. Pending/Running have a container to stop, so the #474 teardown is the
 // whole point. Succeeded/Failed have none and carry the attempt's outcome, so
-// they are the reconciler's — it both settles and garbage-collects them.
+// they are the reconciler's: it both settles and garbage-collects them.
 //
 // Unknown is deliberately on the DELETE side even though pod presence classifies
 // it as present-but-terminal (see PodPresence): a pod in Unknown may still have a
 // running container, which is precisely the case the teardown exists for, and
 // classifyPod groups Unknown with Pending/Running, so the reconciler neither
-// settles nor collects it — skipping it here would leak it with nothing to stop
+// settles nor collects it: skipping it here would leak it with nothing to stop
 // the container it may still be running.
 // TestDeleteTaskPod_PreservesARecordBearingPodWhateverItsPhase pins the
-// invariant the guard exists for — never destroy an outcome record — rather than
+// invariant the guard exists for (never destroy an outcome record) rather than
 // the phase that stands in for it. Phase is only a sound proxy while a task pod
 // has one container and RestartPolicy Never, which makes "the task container
 // terminated" imply "the phase is terminal". Add a second container and the

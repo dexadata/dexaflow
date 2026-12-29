@@ -7,7 +7,7 @@ import (
 
 // TestDecideSchemaDrift pins the drift detector's decision (#136). The startup
 // path of `dexaflow lite` relies on this to refuse to run an older binary
-// against a database a newer binary has already upgraded — the alternative
+// against a database a newer binary has already upgraded: the alternative
 // (silent reads/writes under a stale schema) is data corruption.
 func TestDecideSchemaDrift(t *testing.T) {
 	t.Parallel()
@@ -27,7 +27,7 @@ func TestDecideSchemaDrift(t *testing.T) {
 			dbVersion: 10, dirty: false, embedded: 15, wantErr: "",
 		},
 		{
-			name:      "DB ahead of the binary is the drift case — refuse",
+			name:      "DB ahead of the binary is the drift case, refuse",
 			dbVersion: 20, dirty: false, embedded: 15,
 			wantErr: "older `dexaflow` is being run against a newer database",
 		},

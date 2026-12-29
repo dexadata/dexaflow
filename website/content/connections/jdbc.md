@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/jdbc.html
 # --- end AUTO redirect aliases ---
@@ -47,7 +47,7 @@ the password are percent-escaped; `JdbcHook` un-escapes them.
 | Port | yes | Driver-specific, e.g. `5432`, `1521`, `50000`. |
 | Login | yes | Database user. |
 | Password | yes | Encrypted at rest (ADR 0019). |
-| Extra | yes | JSON with `driver_path`, `driver_class`, and a full JDBC URL — see below. |
+| Extra | yes | JSON with `driver_path`, `driver_class`, and a full JDBC URL: see below. |
 
 `Extra` example:
 
@@ -103,6 +103,6 @@ referenced by `driver_path`.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestJdbcConnectionURIShapeIntegration` — chain-of-custody delivery test.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestJdbcConnectionURIShapeIntegration`: chain-of-custody delivery test.

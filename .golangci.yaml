@@ -218,7 +218,7 @@ linters:
       confidence: medium
       excludes:
         - G104  # Audited via errcheck instead
-        - G304  # File path from variable — common in CLI tools, audited case by case
+        - G304  # File path from variable: common in CLI tools, audited case by case
       config:
         G306: "0644"      # Required file permissions for written files
         G302: "0644"

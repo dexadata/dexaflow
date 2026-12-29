@@ -2,7 +2,7 @@
   Project override of Docsy's favicons partial.
 
   Docsy's stock partial points at static/favicons/*, which this project does not
-  ship — the brand icons live under static/assets/ instead, so the tab icon was
+  ship: the brand icons live under static/assets/ instead, so the tab icon was
   blank. This points every favicon <link> at the existing assets. Paths go through
   `relURL` so they carry the GitHub Pages /leoflow/ subpath (matching the baseURL +
   canonifyURLs setup), and each target file exists under website/static/assets/.

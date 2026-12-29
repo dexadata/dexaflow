@@ -2,7 +2,7 @@
 PersistentVolumeClaim backing the control plane's log directory (#227).
 The pod-per-task executor streams task logs over gRPC into the control plane,
 which writes them under `config.logsDir`. Without a PVC those logs sit in an
-emptyDir and vanish on pod restart — operators replaying an incident or just
+emptyDir and vanish on pod restart: operators replaying an incident or just
 clicking into an older run would lose the trail.
 
 Skipped when `logs.persistence.enabled: false` (deployment falls back to
@@ -14,10 +14,10 @@ Filestore) so every replica can read+write the same volume.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "leoflow.fullname" . }}-logs
+  name: {{ include "dexaflow.fullname" . }}-logs
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 spec:
   accessModes:
     - {{ .Values.logs.persistence.accessMode | quote }}

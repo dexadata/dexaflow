@@ -27,7 +27,7 @@ const pgVersionFile = ".pg-version"
 // (Home/postgres/bin), downloading + verifying + extracting the pinned build if
 // it is not already present. Unlike Python there is NO system fallback: Lite
 // manages its own Postgres so the version and on-disk layout are predictable and
-// — the point of Fase 2 — it needs no Docker. The data directory and process
+// the point of Fase 2: it needs no Docker. The data directory and process
 // lifecycle are the caller's concern (see the Lite runner).
 func EnsurePostgres(ctx context.Context, o EnsureOpts) (string, error) {
 	pgRoot := filepath.Join(o.Home, "postgres")

@@ -2,14 +2,14 @@
 # End-to-end gate for the `dexaflow connections` and `dexaflow variables` CLI groups
 # (#881) on the LITE edition (no-auth loopback). The unit tests prove the flag ->
 # request mapping against an httptest server; what they cannot prove is the CLI
-# talking to the REAL control plane and — the load-bearing claim — that the same
+# talking to the REAL control plane and (the load-bearing claim) that the same
 # masking the embedded Airflow Admin UI relies on is applied to what the CLI and
 # a raw curl see. So this:
 #   1. `connections set` a connection carrying a secret in BOTH --password and
 #      --extra (a token),
 #   2. asserts `connections get`/`list` never print either secret,
 #   3. curls the SAME GET /api/v2/connections/<id> the UI reads and asserts the
-#      response masks the extra token and omits the password — the CLI<->UI-data
+#      response masks the extra token and omits the password: the CLI<->UI-data
 #      integration proof,
 #   4. runs the same round-trip for `variables set/get/list/delete` and
 #      `connections delete`,
@@ -19,8 +19,11 @@
 #   bash test/e2e/lite-connections.sh
 set -euo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
 PORT=18097
-DB_URL="${LEOFLOW_E2E_DB_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
+DB_URL="$(lite_db_url)"
 BASE="http://127.0.0.1:${PORT}"
 CONN_ID="e2e_pg"
 VAR_PLAIN="e2e_region"
@@ -35,8 +38,6 @@ TMP="$(mktemp -d)"
 WS="$TMP/ws"
 LITE_PID=""
 CLEANED=""
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; [ -n "${2:-}" ] && tail -60 "$2"; exit 1; }
 
 # plant_cleanup best-effort deletes everything this script created, so a failed
 # run never ambushes the operator's next real action with leftover test data.
@@ -44,9 +45,9 @@ plant_cleanup() {
   [ -n "$CLEANED" ] && return 0
   CLEANED=1
   if [ -n "$LITE_PID" ] && kill -0 "$LITE_PID" 2>/dev/null; then
-    "$TMP/leoflow" connections delete "$CONN_ID" --server "$BASE" >/dev/null 2>&1 || true
-    "$TMP/leoflow" variables delete "$VAR_PLAIN" --server "$BASE" >/dev/null 2>&1 || true
-    "$TMP/leoflow" variables delete "$VAR_SECRET" --server "$BASE" >/dev/null 2>&1 || true
+    "$TMP/dexaflow" connections delete "$CONN_ID" --server "$BASE" >/dev/null 2>&1 || true
+    "$TMP/dexaflow" variables delete "$VAR_PLAIN" --server "$BASE" >/dev/null 2>&1 || true
+    "$TMP/dexaflow" variables delete "$VAR_SECRET" --server "$BASE" >/dev/null 2>&1 || true
   fi
 }
 cleanup() {
@@ -59,22 +60,20 @@ trap cleanup EXIT
 
 # Isolate HOME so Lite runs no-auth loopback with a clean config.
 export HOME="$TMP/home"; mkdir -p "$HOME" "$WS"
-export LEOFLOW_DATABASE_URL="$DB_URL"
-export LEOFLOW_LOGS_DIR="$TMP/logs"
+export DEXAFLOW_DATABASE_URL="$DB_URL"
+export DEXAFLOW_LOGS_DIR="$TMP/logs"
 # leoflow lite spawns the parser via `python3 -m leoflow_parser`; put it on PYTHONPATH.
 export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
 
 echo "==> building binaries"
-go build -o "$TMP/leoflow" ./cmd/dexaflow
-go build -o "$TMP/leoflow-server" ./cmd/dexaflow-server
-go build -o "$TMP/leoflow-agent" ./cmd/dexaflow-agent
+lite_build "$TMP"
 export PATH="$TMP:$PATH"
 
 echo "==> resetting the database"
-"$TMP/leoflow" db reset --yes >/dev/null
+"$TMP/dexaflow" db reset --yes >/dev/null
 
 echo "==> booting Lite (subprocess executor, no-auth loopback)"
-"$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$TMP/lite.log" 2>&1 &
+"$TMP/dexaflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$TMP/lite.log" 2>&1 &
 LITE_PID=$!
 disown "$LITE_PID" 2>/dev/null || true
 ready=""
@@ -86,7 +85,7 @@ done
 [ -n "$ready" ] || fail "Lite did not become ready" "$TMP/lite.log"
 pass "Lite control plane is ready"
 
-CLI=("$TMP/leoflow")
+CLI=("$TMP/dexaflow")
 srv=(--server "$BASE")
 
 # ---------------------------------------------------------------------------
@@ -162,7 +161,7 @@ echo "==> masked write-back: extra token as *** must PRESERVE the real secret (#
   || fail "masked-extra connections set failed" "$TMP/mask.out"
 curl -fsS "${BASE}/api/v2/connections/${CONN_ID}" >"$TMP/ui4.json" \
   || fail "curl after masked write-back failed" "$TMP/lite.log"
-# The extra must still be present and masked — not cleared, and never the literal
+# The extra must still be present and masked: not cleared, and never the literal
 # mask leaked as a real value. The value-level proof (that the stored secret is
 # still EXTRA_SENTINEL rather than "***") lives in the Go integration tests
 # (internal/storage + internal/api full-stack), which the delivery path cannot

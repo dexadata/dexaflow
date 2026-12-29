@@ -10,7 +10,7 @@
 
 The chart's `templates/deployment.yaml` deliberately fails the install when
 neither `database.url`/`existingSecret` nor `redis.url`/`existingSecret` is set
-— Pro Dexaflow refuses to silently fall back to embedded datastores (those are
+Pro Dexaflow refuses to silently fall back to embedded datastores (those are
 a Lite-edition concept). This recipe satisfies that contract by deploying
 plain Postgres + Redis pods first, then pointing the chart at them.
 
@@ -134,7 +134,7 @@ kubectl -n dexaflow-poc rollout status deploy/redis-master  --timeout=120s
   unchanged.
 - **Storage** is `emptyDir`: data evaporates when the Postgres pod restarts.
   Swap for a PVC when you want survival across restarts.
-- **Redis runs without auth** — fine on a scratch namespace, never on a
+- **Redis runs without auth**: fine on a scratch namespace, never on a
   shared cluster.
 - **Resource limits** are minimal (sized for evaluation, not load).
 
@@ -171,7 +171,7 @@ kubectl delete -n dexaflow-poc deploy/pg-postgresql deploy/redis-master \
 kubectl delete namespace dexaflow-poc
 ```
 
-No PVCs to clean up — emptyDir storage is per-pod.
+No PVCs to clean up: emptyDir storage is per-pod.
 
 ## When you're ready for production
 

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -13,7 +12,7 @@ import (
 )
 
 // newDoctorCommand reports the host platform, which dependencies are present,
-// and the highest achievable operating tier — the diagnostic companion to
+// and the highest achievable operating tier: the diagnostic companion to
 // `dexaflow setup`.
 func newDoctorCommand() *cobra.Command {
 	return &cobra.Command{
@@ -47,7 +46,7 @@ func newDoctorCommand() *cobra.Command {
 // the command so the formatting is unit-tested.
 func renderDoctor(w io.Writer, r setup.Report) {
 	p := func(format string, a ...any) {
-		_, _ = fmt.Fprintf(w, format, a...) //nolint:errcheck // best-effort terminal report
+		termf(w, format, a...)
 	}
 
 	plat := r.OS + "/" + r.Arch
@@ -62,7 +61,7 @@ func renderDoctor(w io.Writer, r setup.Report) {
 	p("  k3d           %s\n", found(r.K3d, "found", "not found (fetched on demand for the k8s tier)"))
 	p("  kubectl       %s\n", found(r.Kubectl, "found", "not found (fetched on demand for the k8s tier)"))
 
-	// Two execution paths only — no Docker executor (ADR 0015): the Docker SDK
+	// Two execution paths only: no Docker executor (ADR 0015): the Docker SDK
 	// carries an unfixable advisory, so Kubernetes (local k3d or prod) is the
 	// sole container path and subprocess is the dev-only, unisolated escape hatch.
 	p("\n  recommended executor: %s\n", r.Tier)
@@ -71,9 +70,9 @@ func renderDoctor(w io.Writer, r setup.Report) {
 
 	if r.UnderMnt {
 		p("\n  WARNING: this directory is under /mnt (WSL). Keep your project in the WSL\n")
-		p("  native filesystem (~/...) so `dexaflow lite` hot-reload (inotify) works.\n")
+		p("  native filesystem (~/...) so `dexaflow local` hot-reload (inotify) works.\n")
 	}
-	p("\n  next: run `dexaflow setup` to bootstrap the managed runtime.\n")
+	p("\n  next: run `dexaflow setup` to bootstrap the managed Python environment.\n")
 }
 
 // renderDoctorSetupPython says what `dexaflow setup` will do about Python. It is

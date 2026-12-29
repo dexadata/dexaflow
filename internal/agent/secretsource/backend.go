@@ -9,7 +9,7 @@ package secretsource
 type Backend struct {
 	// Connections and Variables mark which kinds this backend serves. A prefix
 	// alone does not enable a kind (a flat namespace has an empty prefix), and a
-	// zero Backend serves nothing — an unconfigured operator never accepts an
+	// zero Backend serves nothing: an unconfigured operator never accepts an
 	// undeclared external name at registration.
 	Connections bool
 	Variables   bool
@@ -21,7 +21,7 @@ type Backend struct {
 	VariablesPrefix   string
 }
 
-// Covers reports whether this backend serves the given kind — the ADR 0055 D6
+// Covers reports whether this backend serves the given kind: the ADR 0055 D6
 // coverage predicate. It derives only from the operator-set enabled flags.
 func (b Backend) Covers(kind Kind) bool {
 	switch kind {

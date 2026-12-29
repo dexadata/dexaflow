@@ -20,6 +20,7 @@ Package agent contains the worker\-side logic that runs inside the task containe
 - [func ExchangeToken\(ctx context.Context, client agentv1.AgentServiceClient, tokens \*TokenSource\) error](<#ExchangeToken>)
 - [func NewReturnValuePath\(\) \(path string, cleanup func\(\) error, err error\)](<#NewReturnValuePath>)
 - [func ParentWatcherFromEnv\(getenv func\(string\) string\) func\(\) bool](<#ParentWatcherFromEnv>)
+- [func PrepareSourcePackage\(getenv func\(string\) string\) \(string, error\)](<#PrepareSourcePackage>)
 - [func ReadReturnValue\(path string\) \(value \[\]byte, ok bool, err error\)](<#ReadReturnValue>)
 - [func ReadTokenFile\(path string\) \(string, error\)](<#ReadTokenFile>)
 - [func ReportBootstrapFailure\(path string, stage BootstrapStage, err error\)](<#ReportBootstrapFailure>)
@@ -30,6 +31,7 @@ Package agent contains the worker\-side logic that runs inside the task containe
 - [type CommandRunner](<#CommandRunner>)
   - [func NewExecRunner\(\) CommandRunner](<#NewExecRunner>)
   - [func NewExecRunnerRecordingGroup\(path string\) CommandRunner](<#NewExecRunnerRecordingGroup>)
+  - [func RunInDir\(c CommandRunner, dir string\) CommandRunner](<#RunInDir>)
   - [func WithStopGrace\(c CommandRunner, grace time.Duration\) CommandRunner](<#WithStopGrace>)
 - [type LogSink](<#LogSink>)
   - [func OpenLogSink\(ctx context.Context, client agentv1.AgentServiceClient\) \(LogSink, error\)](<#OpenLogSink>)
@@ -48,6 +50,17 @@ Package agent contains the worker\-side logic that runs inside the task containe
 
 
 ## Constants
+
+<a name="SourcePackageEnv"></a>Environment the Kubernetes executor sets on a source\-mode pod whose version carries a source package \(ADR 0125\).
+
+```go
+const (
+    // SourcePackageEnv names the projected file holding the base64 package.
+    SourcePackageEnv = "DEXAFLOW_SOURCE_PACKAGE"
+    // SourcePackageSHA256Env is the hex SHA-256 the decoded package must have.
+    SourcePackageSHA256Env = "DEXAFLOW_SOURCE_PACKAGE_SHA256"
+)
+```
 
 <a name="DefaultHeartbeatInterval"></a>DefaultHeartbeatInterval is how often the in\-pod agent pings the control plane while a task runs. Token renewal rides this signal \(ADR 0055 Fix \#4\): every live heartbeat refreshes the bearer, so the per\-attempt token TTL is derived from this interval rather than set to a flat day.
 
@@ -124,7 +137,7 @@ func BuildCommand(operator, entrypoint, operatorClass string) ([]string, error)
 BuildCommand returns the argv to execute the user's task for the given operator. operatorClass is the dotted Airflow operator/sensor class, used only for airflow\_operator tasks \(ADR 0040\); it is ignored for the other operators.
 
 <a name="ClassifyBootstrapFailure"></a>
-## func [ClassifyBootstrapFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/bootstrap.go#L59>)
+## func [ClassifyBootstrapFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/bootstrap.go#L64>)
 
 ```go
 func ClassifyBootstrapFailure(stage BootstrapStage, err error) string
@@ -132,7 +145,7 @@ func ClassifyBootstrapFailure(stage BootstrapStage, err error) string
 
 ClassifyBootstrapFailure maps a pre\-registration startup failure to a short, operator\-facing classification, or "" when err is nil.
 
-It reads only the gRPC status CODE and the stage — never the error's message — so the result is always one of the constants above. That is what makes the reason safe to persist and serve: the control plane deliberately does not echo token details back to the agent, and this classifier must not reintroduce a channel that does.
+It reads only the gRPC status CODE and the stage \(never the error's message\) so the result is always one of the constants above. That is what makes the reason safe to persist and serve: the control plane deliberately does not echo token details back to the agent, and this classifier must not reintroduce a channel that does.
 
 <a name="ExchangeToken"></a>
 ## func [ExchangeToken](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exchange.go#L22>)
@@ -152,7 +165,7 @@ It fails the startup on any error: the agent must never proceed with a bootstrap
 func NewReturnValuePath() (path string, cleanup func() error, err error)
 ```
 
-NewReturnValuePath returns a unique, agent\-owned path for this task's return value, plus a cleanup. The agent runs one task per process, so a per\-process temp dir keeps concurrent tasks and other users from ever sharing a single /tmp/leoflow\_return\_value.json \(which collided — permission denied across uids, clobbered across parallel tasks\). The runtime is pointed here via the LEOFLOW\_RETURN\_VALUE\_PATH env the runner injects.
+NewReturnValuePath returns a unique, agent\-owned path for this task's return value, plus a cleanup. The agent runs one task per process, so a per\-process temp dir keeps concurrent tasks and other users from ever sharing a single /tmp/leoflow\_return\_value.json \(which collided: permission denied across uids, clobbered across parallel tasks\). The runtime is pointed here via the LEOFLOW\_RETURN\_VALUE\_PATH env the runner injects.
 
 <a name="ParentWatcherFromEnv"></a>
 ## func [ParentWatcherFromEnv](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/parent.go#L17>)
@@ -162,6 +175,17 @@ func ParentWatcherFromEnv(getenv func(string) string) func() bool
 ```
 
 ParentWatcherFromEnv returns a Runner.ParentGone for the pid named by ParentPIDEnv, or nil when it is unset, malformed, or not this process's parent at startup \(a wrapper between the server and the agent\).
+
+<a name="PrepareSourcePackage"></a>
+## func [PrepareSourcePackage](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/source_package.go#L31>)
+
+```go
+func PrepareSourcePackage(getenv func(string) string) (string, error)
+```
+
+PrepareSourcePackage extracts the task's source package \(ADR 0125\) into a new directory under the temporary directory and returns it, the directory the task must run from; "" with no error when the pod carries no package.
+
+It reads the projected file once, refuses one larger than the annotation cap, checks the decoded bytes against the digest in the environment, which a later patch of the pod's annotation cannot change, and extracts with sourcepkg.Extract, the checks the register ran. The task then runs from that copy, so a later refresh of the projected file reaches nothing.
 
 <a name="ReadReturnValue"></a>
 ## func [ReadReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L160>)
@@ -182,7 +206,7 @@ func ReadTokenFile(path string) (string, error)
 ReadTokenFile reads a projected token from path and trims surrounding whitespace \(the kubelet writes the token without a trailing newline, but trim defensively so the bearer matches exactly what the apiserver signed\).
 
 <a name="ReportBootstrapFailure"></a>
-## func [ReportBootstrapFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/bootstrap.go#L96>)
+## func [ReportBootstrapFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/bootstrap.go#L104>)
 
 ```go
 func ReportBootstrapFailure(path string, stage BootstrapStage, err error)
@@ -199,7 +223,7 @@ It is best\-effort and never fails the caller: the agent is already exiting, and
 func ResolverFromEnv(getenv func(string) string) (secretsource.SecretResolver, secretsource.Backend, error)
 ```
 
-ResolverFromEnv builds the external\-secrets resolver \+ its routing Backend from the operator\-injected LEOFLOW\_SECRETS\_\* pod env \(operator\-only: the dispatch filter, \#828, keeps an author's task env from setting LEOFLOW\_ keys\). It returns a nil resolver when no backend is configured — the chain then stays vault\-only, byte\-identical to the pre\-0060 env\-export. A malformed config fails closed \(returned error\) rather than silently disabling external secrets.
+ResolverFromEnv builds the external\-secrets resolver \+ its routing Backend from the operator\-injected LEOFLOW\_SECRETS\_\* pod env \(operator\-only: the dispatch filter, \#828, keeps an author's task env from setting LEOFLOW\_ keys\). It returns a nil resolver when no backend is configured: the chain then stays vault\-only, byte\-identical to the pre\-0060 env\-export. A malformed config fails closed \(returned error\) rather than silently disabling external secrets.
 
 <a name="TaskStopGraceFromEnv"></a>
 ## func [TaskStopGraceFromEnv](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L80>)
@@ -238,6 +262,9 @@ const (
     StageDial
     // StageExchange is trading the bootstrap token for a task-scoped credential.
     StageExchange
+    // StageSourcePackage is checking and extracting the task's source package
+    // (ADR 0125).
+    StageSourcePackage
 )
 ```
 
@@ -253,7 +280,7 @@ type CommandRunner interface {
 ```
 
 <a name="NewExecRunner"></a>
-### func [NewExecRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L113>)
+### func [NewExecRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L116>)
 
 ```go
 func NewExecRunner() CommandRunner
@@ -262,13 +289,22 @@ func NewExecRunner() CommandRunner
 NewExecRunner returns a CommandRunner that executes tasks as child processes.
 
 <a name="NewExecRunnerRecordingGroup"></a>
-### func [NewExecRunnerRecordingGroup](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L123>)
+### func [NewExecRunnerRecordingGroup](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L126>)
 
 ```go
 func NewExecRunnerRecordingGroup(path string) CommandRunner
 ```
 
 NewExecRunnerRecordingGroup is NewExecRunner that also records each task's process group at path \(a procgroup.Record: this agent's pid, the group id and the group leader's start time\) as soon as the task starts. Lite hands the path to its agent: the task leads its own group, so an agent killed outright leaves the task running, and only this record lets the server see that orphan and stop it before the attempt is placed again \(\#916\). A task whose group cannot be recorded is stopped and the run fails, so no task runs that the server could not find. An empty path records nothing.
+
+<a name="RunInDir"></a>
+### func [RunInDir](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/source_package.go#L71>)
+
+```go
+func RunInDir(c CommandRunner, dir string) CommandRunner
+```
+
+RunInDir returns c with the task's working directory set to dir, when c can run from a given directory \(the exec runner can\), and c unchanged otherwise or when dir is empty.
 
 <a name="WithStopGrace"></a>
 ### func [WithStopGrace](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L96>)
@@ -280,7 +316,7 @@ func WithStopGrace(c CommandRunner, grace time.Duration) CommandRunner
 WithStopGrace returns c with grace between SIGTERM and SIGKILL when the agent stops the task \(\#2854\). A runner other than the exec runner is returned as is.
 
 <a name="LogSink"></a>
-## type [LogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L44-L47>)
+## type [LogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L45-L48>)
 
 LogSink receives log lines produced by the user task. Sends are best\-effort.
 
@@ -303,7 +339,7 @@ OpenLogSink starts the StreamLogs RPC and returns a sink that forwards lines to 
 It ships the lines in batches on StreamLogBatches \(\#2328\) when the control plane confirms it serves that RPC, and line by line on StreamLogs otherwise: a control plane older than the batches answers Unimplemented at once.
 
 <a name="NoopLogSink"></a>
-## type [NoopLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L52>)
+## type [NoopLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L53>)
 
 NoopLogSink discards log lines. The agent falls back to it when the control plane log stream is unavailable \(e.g. StreamLogs not yet implemented\), so a task still runs even though its logs are not shipped this run.
 
@@ -312,7 +348,7 @@ type NoopLogSink struct{}
 ```
 
 <a name="NoopLogSink.Close"></a>
-### func \(NoopLogSink\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L58>)
+### func \(NoopLogSink\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L59>)
 
 ```go
 func (NoopLogSink) Close() error
@@ -321,7 +357,7 @@ func (NoopLogSink) Close() error
 Close is a no\-op.
 
 <a name="NoopLogSink.Send"></a>
-### func \(NoopLogSink\) [Send](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L55>)
+### func \(NoopLogSink\) [Send](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L56>)
 
 ```go
 func (NoopLogSink) Send(*agentv1.LogLine) error
@@ -330,7 +366,7 @@ func (NoopLogSink) Send(*agentv1.LogLine) error
 Send discards the line.
 
 <a name="Runner"></a>
-## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L213>)
+## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L65-L219>)
 
 Runner orchestrates a single task execution inside the worker container: it registers with the control plane, fetches the task spec and XCom inputs, runs the user process while streaming logs, pushes the return value, and reports the terminal state.
 
@@ -439,7 +475,7 @@ type Runner struct {
 ```
 
 <a name="Runner.Run"></a>
-### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L236>)
+### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L242>)
 
 ```go
 func (r *Runner) Run(ctx context.Context) error
@@ -501,9 +537,9 @@ func (s *TokenSource) Token() string
 Token returns the current bearer.
 
 <a name="WarmRunner"></a>
-## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L42-L197>)
+## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L43-L206>)
 
-WarmRunner is the client side of the warm\-worker transport \(ADR 0058 D4\): a long\-lived process that registers once, opens the AwaitAssignment bidi stream, and serves MANY task attempts — one at a time — each in a fresh forked child.
+WarmRunner is the client side of the warm\-worker transport \(ADR 0058 D4\): a long\-lived process that registers once, opens the AwaitAssignment bidi stream, and serves MANY task attempts \(one at a time\) each in a fresh forked child.
 
 Two identities are kept deliberately separate:
 
@@ -532,9 +568,17 @@ type WarmRunner struct {
     // transport; false under the env-var default (Register uses the seed token as-is).
     ExchangeBootstrap bool
 
+    // Resolver / SecretBackend are the operator's external secrets backend (ADR
+    // 0060), read once from the pod env. Every attempt's Runner gets them, so an
+    // attempt resolves the same chain as a dedicated pod's. The resolver keeps no
+    // cache, so nothing one attempt resolves is seen by the next. Nil keeps each
+    // attempt vault-only.
+    Resolver      secretsource.SecretResolver
+    SecretBackend secretsource.Backend
+
     // NewSink opens a fresh per-attempt log sink on the WorkClient, so each
     // attempt's logs are shipped under its own attempt_token. Nil (or a returned
-    // error) falls back to NoopLogSink — logs are best-effort, never fatal.
+    // error) falls back to NoopLogSink: logs are best-effort, never fatal.
     NewSink func(ctx context.Context) (LogSink, error)
 
     Cmd      CommandRunner
@@ -586,7 +630,7 @@ type WarmRunner struct {
     // Self-lifecycle bounds (ADR 0058 D9/D10/D6/H3), populated from the warm-pod env
     // in main.go. A warm worker that exits is replaced by the reconciler
     // (RestartPolicy:Never + busy-aware create), so bounding its own life is how a
-    // pool stays fresh and scales down. Each bound is disabled when zero/unset — a
+    // pool stays fresh and scales down. Each bound is disabled when zero/unset: a
     // defensive default; the operator config values are non-zero.
     //
     //   - MaxAttempts: drain after this many completed attempts (D9/D10).
@@ -601,7 +645,7 @@ type WarmRunner struct {
     AttemptWatchdog time.Duration
 
     // Reconnect-toward-the-leader bounds (warm-pool Hole B). On a not-leader
-    // rejection (FailedPrecondition — the leader-gate refusal, or warm-pools not
+    // rejection (FailedPrecondition: the leader-gate refusal, or warm-pools not
     // serving on this endpoint) the worker RECONNECTS with jittered exponential
     // backoff instead of exiting: a single pod finds the leader across the Service's
     // rotation without the pod-create-die-recreate churn a fresh pod would cause. The
@@ -620,11 +664,11 @@ type WarmRunner struct {
     // Redial re-establishes the StreamClient toward the control plane for the next
     // reconnect. A FRESH dial is what lets the worker reach the leader: a single gRPC
     // connection sticks to one Service backend, so retrying the same client would
-    // re-hit the same follower forever — only a new connection re-rotates. It returns
+    // re-hit the same follower forever: only a new connection re-rotates. It returns
     // the new stream client, its TokenSource (so an exchange-transport worker
     // re-exchanges into the fresh connection's bearer), and a closer for the
     // connection it opened (closed on the next reconnect / exit). Nil disables
-    // re-dial — the reconnect then retries the existing StreamClient (tests inject a
+    // re-dial: the reconnect then retries the existing StreamClient (tests inject a
     // fake that eventually serves); production wires a real re-dial via agent.Dial.
     Redial func() (agentv1.AgentServiceClient, *TokenSource, io.Closer, error)
     // contains filtered or unexported fields
@@ -632,12 +676,12 @@ type WarmRunner struct {
 ```
 
 <a name="WarmRunner.Run"></a>
-### func \(\*WarmRunner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L246>)
+### func \(\*WarmRunner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L255>)
 
 ```go
 func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error
 ```
 
-Run serves the warm\-worker lifecycle, reconnecting toward the scheduler leader on a not\-leader rejection \(warm\-pool Hole B\). Each serve\(\) registers, opens the assignment stream, and serves assignments until the stream ends \(server close / drain\), ctx is canceled, or a self\-lifecycle bound trips — all clean exits \(nil\). A FailedPrecondition from serve\(\) is the not\-leader rejection \(the leader\-gate, or warm pools not serving on this endpoint\): Run re\-dials and retries with jittered exponential backoff so one pod finds the leader across the Service's rotation, bounded by MaxReconnects so a misconfigured deployment eventually exits and lets the reconciler replace it. Any other error \(a real registration / stream transport failure, or a fail\-closed scratch failure\) is returned as before. A failed TASK is a normal outcome and never ends serve\(\).
+Run serves the warm\-worker lifecycle, reconnecting toward the scheduler leader on a not\-leader rejection \(warm\-pool Hole B\). Each serve\(\) registers, opens the assignment stream, and serves assignments until the stream ends \(server close / drain\), ctx is canceled, or a self\-lifecycle bound trips: all clean exits \(nil\). A FailedPrecondition from serve\(\) is the not\-leader rejection \(the leader\-gate, or warm pools not serving on this endpoint\): Run re\-dials and retries with jittered exponential backoff so one pod finds the leader across the Service's rotation, bounded by MaxReconnects so a misconfigured deployment eventually exits and lets the reconciler replace it. Any other error \(a real registration / stream transport failure, or a fail\-closed scratch failure\) is returned as before. A failed TASK is a normal outcome and never ends serve\(\).
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

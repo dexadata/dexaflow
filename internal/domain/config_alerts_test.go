@@ -19,7 +19,7 @@ alerts:
     - type: webhook
       conn: pagerduty
 `
-	var c LeoflowConfig
+	var c DexaflowConfig
 	if err := yaml.Unmarshal([]byte(y), &c); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -38,10 +38,10 @@ alerts:
 	}
 }
 
-// An unknown alert type is rejected by the schema enum, not silently accepted —
+// An unknown alert type is rejected by the schema enum, not silently accepted:
 // consistent with how dbt granularity and connector names fail loud.
 func TestAlertsConfigRejectsUnknownType(t *testing.T) {
-	c := &LeoflowConfig{
+	c := &DexaflowConfig{
 		DagID:  "sales",
 		Alerts: &AlertsConfig{OnFailure: []AlertRule{{Type: "carrier-pigeon", Conn: "x"}}},
 	}
@@ -54,7 +54,7 @@ func TestAlertsConfigRejectsUnknownType(t *testing.T) {
 // come from a managed connection, never a literal URL/token in dexaflow.yaml (which
 // would then be rendered into dag.json). Aligns with the env-ref secret discipline.
 func TestAlertsConfigRequiresConn(t *testing.T) {
-	c := &LeoflowConfig{
+	c := &DexaflowConfig{
 		DagID:  "sales",
 		Alerts: &AlertsConfig{OnFailure: []AlertRule{{Type: "slack"}}},
 	}
@@ -66,7 +66,7 @@ func TestAlertsConfigRequiresConn(t *testing.T) {
 // Every channel the notifier speaks is accepted by the dexaflow.yaml schema.
 func TestAlertsConfigAcceptsEveryChannel(t *testing.T) {
 	for _, typ := range []string{"slack", "google_chat", "teams", "discord", "webhook"} {
-		c := &LeoflowConfig{
+		c := &DexaflowConfig{
 			DagID:  "sales",
 			Alerts: &AlertsConfig{OnFailure: []AlertRule{{Type: typ, Conn: "x"}}},
 		}

@@ -11,7 +11,7 @@ import (
 )
 
 // IsDispatchLost reports whether a queued TI has been waiting long enough to
-// be declared dispatch-lost. A zero QueuedAt is treated as alive — a TI
+// be declared dispatch-lost. A zero QueuedAt is treated as alive: a TI
 // without that stamp is too poorly observed to reap defensively. Future
 // timestamps (clock skew) are treated as alive. Mirrors IsAgentLost's
 // "do no harm" rule (ADR 0031).
@@ -67,13 +67,13 @@ type dispatchLostReaper struct {
 	recorder  DecisionRecorder
 	// pods makes the reaper K8s-aware (#461): before failing a past-threshold
 	// queued TI, it checks whether the TI's pod is actually live (Pending/
-	// Running) — a slow image pull on a cold node means the dispatch DID land,
+	// Running): a slow image pull on a cold node means the dispatch DID land,
 	// so the reaper must DEFER. Nil in Lite, which gates on the agent process
 	// instead (procs).
 	pods PodManager
 	// cache is an optional informer-backed presence cache (PR-10) consulted ONLY
 	// to DEFER a reap: a cached Pending/Running pod skips the live LIST. A cache
-	// miss is never authoritative — the reaper falls through to the live
+	// miss is never authoritative: the reaper falls through to the live
 	// TaskPodPresence read, so cache lag can only delay a reap, never cause a
 	// false-positive one (#461, the queued path). Nil keeps the live path.
 	cache PodPresenceCache
@@ -82,7 +82,7 @@ type dispatchLostReaper struct {
 	// TaskPodPresence cannot tell a slow queued->running transition from a lost
 	// dispatch. Before failing a candidate whose WarmWorkerID is set, the reaper
 	// checks whether that worker is still live; if so it defers (the worker holds
-	// the attempt — failing it would double-run, review finding H3). Nil (warm
+	// the attempt: failing it would double-run, review finding H3). Nil (warm
 	// off / not wired) yields an empty live set, so the warm check never defers
 	// and the dedicated pod-liveness path is byte-for-byte unchanged.
 	warmPods WarmPodLister
@@ -161,7 +161,7 @@ func (r *dispatchLostReaper) run(ctx context.Context) error {
 		// below plays the same role, deferring on a live agent process.
 		//
 		// Cache fast-path (PR-10), safe direction only: a cached Pending/Running
-		// pod defers without an apiserver read. A cache MISS is NOT trusted — fall
+		// pod defers without an apiserver read. A cache MISS is NOT trusted: fall
 		// through to the live read below, preserving the #461 fix.
 		//
 		// Past the start deadline the cache cannot defer: whether the live pod is

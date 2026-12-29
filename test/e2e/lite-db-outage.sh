@@ -4,7 +4,7 @@
 #
 # This is the seam unit tests cannot reach. They assert the mapping given an
 # injected error; only a real outage proves the error a real driver produces on
-# a real pool takes that mapping — and the defect this locks was precisely a
+# a real pool takes that mapping, and the defect this locks was precisely a
 # mapping that looked right in isolation. It was found by hand during the
 # v0.4.6 cluster validation and had no executable form until now.
 #
@@ -13,7 +13,7 @@
 #   1. A protected route answers 503, NOT 401. A 401 tells a well-behaved client
 #      to re-authenticate against the database that is already down, and tells
 #      whoever is on call that they have an auth incident.
-#   2. /api/v2/auth/token/renew answers 503, NOT 401 — the same conflation lived
+#   2. /api/v2/auth/token/renew answers 503, NOT 401: the same conflation lived
 #      one function below the first, and its handler recorded no cause at all,
 #      so the outage was invisible in the log.
 #   3. The response bodies carry no driver text, and the LOG carries the cause.
@@ -32,23 +32,25 @@
 # Run from the repo root:  bash test/e2e/lite-db-outage.sh
 set -uo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
 # Overridable so a local run can point at a DEDICATED Postgres/Redis pair
-# instead of whatever shared containers the machine happens to be running —
+# instead of whatever shared containers the machine happens to be running:
 # this test stops the database, and stopping one somebody else is using is a
 # rude way to find out they were using it.
-PORT="${LEOFLOW_E2E_HTTP_PORT:-18097}"
-DB_URL="${LEOFLOW_E2E_DATABASE_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
-REDIS_URL="${LEOFLOW_E2E_REDIS_URL:-redis://localhost:6379/0}"
+PORT="$(e2e_knob HTTP_PORT "18097")"
+DB_URL="$(e2e_knob DATABASE_URL "postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable")"
+REDIS_URL="$(e2e_knob REDIS_URL "redis://localhost:6379/0")"
 # The container to stop. Auto-detected when unset; set it explicitly when more
 # than one Postgres is running, so the test cannot pick the wrong one.
-PG_CONTAINER_OVERRIDE="${LEOFLOW_E2E_PG_CONTAINER:-}"
+PG_CONTAINER_OVERRIDE="$(e2e_knob PG_CONTAINER)"
 BASE="http://127.0.0.1:${PORT}"
 HOME_DIR="$(mktemp -d)"
 SERVER_PID=""
 PG_CONTAINER=""
 FAILURES=0
 
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; FAILURES=$((FAILURES+1)); }
 die()  { printf '  \033[31mFAIL\033[0m %s\n' "$1"; exit 1; }
 
@@ -71,7 +73,7 @@ if [ -n "$PG_CONTAINER_OVERRIDE" ]; then
   PG_CONTAINER="$PG_CONTAINER_OVERRIDE"
 else
   # docker ps lists running containers only, and the expose filter matches the
-  # image's own EXPOSE — so a Redis beside the Postgres (the CI shape, and the
+  # image's own EXPOSE, so a Redis beside the Postgres (the CI shape, and the
   # usual local one) never matches. The name fallback covers an image that
   # declares no EXPOSE at all.
   CANDIDATES="$(docker ps --filter 'expose=5432' --format '{{.ID}} {{.Image}}')"
@@ -79,10 +81,10 @@ else
   [ -n "$CANDIDATES" ] || die "no running Postgres container found; this test needs one it can stop"
   # Taking the first of several would stop a database somebody else is using,
   # and docker's ordering decides which one. Refuse instead: the caller knows
-  # which Postgres is theirs, and LEOFLOW_E2E_PG_CONTAINER is how they say so.
+  # which Postgres is theirs, and DEXAFLOW_E2E_PG_CONTAINER is how they say so.
   if [ "$(printf '%s\n' "$CANDIDATES" | grep -c .)" -gt 1 ]; then
     printf '%s\n' "$CANDIDATES" | sed 's/^/      /' >&2
-    die "more than one Postgres container is running (listed above); set LEOFLOW_E2E_PG_CONTAINER to the one this test may stop"
+    die "more than one Postgres container is running (listed above); set DEXAFLOW_E2E_PG_CONTAINER to the one this test may stop"
   fi
   PG_CONTAINER="${CANDIDATES%% *}"
 fi
@@ -90,8 +92,8 @@ fi
 echo "    container: $PG_CONTAINER"
 
 echo "==> building binaries"
-go build -o "$HOME_DIR/leoflow" ./cmd/dexaflow || die "building leoflow"
-go build -o "$HOME_DIR/leoflow-server" ./cmd/dexaflow-server || die "building leoflow-server"
+go build -o "$HOME_DIR/dexaflow" ./cmd/dexaflow || die "building dexaflow"
+go build -o "$HOME_DIR/dexaflow-server" ./cmd/dexaflow-server || die "building dexaflow-server"
 
 mkdir -p "$HOME_DIR/bin"
 # Setup takes a host interpreter only on the version it reports (#1700).
@@ -110,25 +112,25 @@ command -v migrate >/dev/null || die "the golang-migrate CLI is required (go ins
 migrate -path migrations -database "$DB_URL" up >/dev/null 2>&1 || die "applying migrations to $DB_URL"
 
 echo "==> dexaflow setup"
-SETUP_OUT="$(HOME="$HOME_DIR" LEOFLOW_DATABASE_URL="$DB_URL" "$HOME_DIR/leoflow" setup --workspace "$HOME_DIR/ws" </dev/null 2>&1)"
+SETUP_OUT="$(HOME="$HOME_DIR" DEXAFLOW_DATABASE_URL="$DB_URL" "$HOME_DIR/dexaflow" setup --workspace "$HOME_DIR/ws" </dev/null 2>&1)"
 PW="$(printf '%s\n' "$SETUP_OUT" | sed -n 's/^[[:space:]]*password:[[:space:]]*//p' | head -1)"
 HASH="$(sed -n 's/^admin_password_hash:[[:space:]]*"\(.*\)"/\1/p' "$HOME_DIR/.dexaflow/config.yaml")"
 EMAIL="$(sed -n 's/^admin_email:[[:space:]]*"\(.*\)"/\1/p' "$HOME_DIR/.dexaflow/config.yaml")"
 [ -n "$PW" ] && [ -n "$HASH" ] && [ -n "$EMAIL" ] || die "setup did not produce an admin email/password/hash"
 
 echo "==> starting the control plane with REAL auth"
-LEOFLOW_SERVER_HTTP_ADDR="127.0.0.1:${PORT}" \
-LEOFLOW_SERVER_GRPC_ADDR=":$((PORT+1000))" \
-LEOFLOW_SERVER_METRICS_ADDR=":$((PORT+1001))" \
-LEOFLOW_DATABASE_URL="$DB_URL" \
-LEOFLOW_REDIS_URL="$REDIS_URL" \
-LEOFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change" \
-LEOFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!" \
-LEOFLOW_BOOTSTRAP_PASSWORD_HASH="$HASH" \
-LEOFLOW_BOOTSTRAP_EMAIL="$EMAIL" \
-LEOFLOW_EXECUTOR_TYPE="subprocess" \
-LEOFLOW_LOGS_DIR="$HOME_DIR/logs" \
-  "$HOME_DIR/leoflow-server" >"$HOME_DIR/server.log" 2>&1 &
+DEXAFLOW_SERVER_HTTP_ADDR="127.0.0.1:${PORT}" \
+DEXAFLOW_SERVER_GRPC_ADDR=":$((PORT+1000))" \
+DEXAFLOW_SERVER_METRICS_ADDR=":$((PORT+1001))" \
+DEXAFLOW_DATABASE_URL="$DB_URL" \
+DEXAFLOW_REDIS_URL="$REDIS_URL" \
+DEXAFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change" \
+DEXAFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!" \
+DEXAFLOW_BOOTSTRAP_PASSWORD_HASH="$HASH" \
+DEXAFLOW_BOOTSTRAP_EMAIL="$EMAIL" \
+DEXAFLOW_EXECUTOR_TYPE="subprocess" \
+DEXAFLOW_LOGS_DIR="$HOME_DIR/logs" \
+  "$HOME_DIR/dexaflow-server" >"$HOME_DIR/server.log" 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 60); do
@@ -159,7 +161,7 @@ else
   die "baseline /api/v2/dags = $code, expected 200"
 fi
 
-echo "==> STOPPING Postgres — the token stays valid, the store does not"
+echo "==> STOPPING Postgres: the token stays valid, the store does not"
 docker stop -t 2 "$PG_CONTAINER" >/dev/null || die "could not stop the Postgres container"
 
 # The pool may hold a connection that has not noticed yet; poll until the
@@ -168,7 +170,7 @@ docker stop -t 2 "$PG_CONTAINER" >/dev/null || die "could not stop the Postgres 
 # Every attempt carries its own X-Request-Id, which the server honors and echoes
 # into the one structured line it logs for that request. The id of the attempt
 # that OBSERVED the outage is what anchors the log assertion further down to
-# THIS request — see the comment there for why an unanchored grep proves nothing.
+# THIS request: see the comment there for why an unanchored grep proves nothing.
 observed=""
 OBSERVED_REQ_ID=""
 for attempt in $(seq 1 40); do
@@ -178,7 +180,7 @@ for attempt in $(seq 1 40); do
   [ "$code" != "200" ] && { observed="$code"; OBSERVED_REQ_ID="$req_id"; break; }
   sleep 0.5
 done
-[ -n "$observed" ] || die "the database was stopped but /api/v2/dags kept answering 200 — every assertion below would be vacuous"
+[ -n "$observed" ] || die "the database was stopped but /api/v2/dags kept answering 200: every assertion below would be vacuous"
 
 echo "==> assertions"
 # The status alone does not say WHICH mechanism answered: a readiness gate, a
@@ -231,7 +233,7 @@ done
 # The scheduler loop ticks every second and its own failures carry the driver's
 # "dial tcp ... connection refused" verbatim, so a grep for driver text over the
 # lines written during the outage passes whether or not either handler recorded
-# anything — which is precisely the defect being locked. Only the line belonging
+# anything, which is precisely the defect being locked. Only the line belonging
 # to the request that was answered proves the request's cause was kept.
 log_records_cause() {
   # StructuredLogger writes its line after the response is flushed, so the body
@@ -247,7 +249,7 @@ log_records_cause() {
 if log_records_cause "$OBSERVED_REQ_ID" && log_records_cause "$RENEW_REQ_ID"; then
   pass "the server log carries the cause the bodies withheld"
 else
-  fail "the log carries no cause for the outage — the diagnosis was lost, not withheld"
+  fail "the log carries no cause for the outage: the diagnosis was lost, not withheld"
   printf '       log tail: %s\n' "$(tail -n 5 "$HOME_DIR/server.log")"
 fi
 
@@ -255,7 +257,7 @@ rz="$(curl -s -m 10 -o "$HOME_DIR/ready.json" -w '%{http_code}' "${BASE}/readyz"
 if [ "$rz" = "503" ] && grep -qi 'postgres' "$HOME_DIR/ready.json"; then
   pass "/readyz is 503 and NAMES the dependency (#1042)"
 else
-  fail "/readyz = $rz, body=$(head -c 160 "$HOME_DIR/ready.json") — want 503 naming postgres"
+  fail "/readyz = $rz, body=$(head -c 160 "$HOME_DIR/ready.json"): want 503 naming postgres"
 fi
 
 echo "==> restarting Postgres"
@@ -267,7 +269,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 if [ -n "$recovered" ]; then
-  pass "the SAME token works again after recovery — the 503 revoked nothing"
+  pass "the SAME token works again after recovery: the 503 revoked nothing"
 else
   fail "the token did not work again after Postgres came back"
 fi

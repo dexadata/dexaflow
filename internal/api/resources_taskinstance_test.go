@@ -27,7 +27,7 @@ func TestServeSingleTaskInstance(t *testing.T) {
 		t.Errorf("ghost/0 = %d, want 404", rec.Code)
 	}
 	// A segment that is neither a map_index nor a known sub-resource is a clear
-	// 404 "unsupported action" — NOT the old misleading "map_index must be an
+	// 404 "unsupported action": NOT the old misleading "map_index must be an
 	// integer" 400, which mislabeled UI sub-resources (e.g. "{map_index}/tries")
 	// as a bad map_index.
 	rec := authGet(srv, http.MethodGet, tiBase+"/extract/banana", "")

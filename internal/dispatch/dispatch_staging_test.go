@@ -48,7 +48,7 @@ func TestDispatchStagingDefaultsFillFromPlatform(t *testing.T) {
 }
 
 // TestDispatchDisabledStagingLeavesNoClaim: a DAG without staging must not get a
-// claim — the volume is strictly opt-in.
+// claim: the volume is strictly opt-in.
 func TestDispatchDisabledStagingLeavesNoClaim(t *testing.T) {
 	res := &fakeResolver{resolved: Resolved{Staging: &domain.StagingConfig{Enabled: false}}}
 	exec := &fakeExecutor{}

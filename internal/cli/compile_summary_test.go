@@ -4,7 +4,7 @@ import "testing"
 
 // TestCompileSummaryNoImage covers #D10 from the Lite dogfood audit (#212):
 // when `--image` is not set, the success line previously printed a dangling
-// comma — `(image , version dev)` — making the output look broken. The empty
+// comma, `(image , version dev)`, making the output look broken. The empty
 // case must render a clean substitute like `no image`.
 func TestCompileSummaryNoImage(t *testing.T) {
 	t.Parallel()

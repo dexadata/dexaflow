@@ -12,15 +12,15 @@ import (
 // project could set it and believe files were being copied; the generated
 // Dockerfile only ever COPYed the DAG source (plus dbt group directories).
 //
-// It is implemented as ADDITIVE — paths copied ALONGSIDE the DAG source, not an
+// It is implemented as ADDITIVE: paths copied ALONGSIDE the DAG source, not an
 // allowlist that replaces it. An allowlist would have to define precedence
 // against exclude_paths and dag_source, and would silently shrink images for
 // anyone who set the field expecting the documented "files copied into the
 // image". Adding is the reading that cannot break a working build.
 func TestIncludePathsCopiesExtraPaths(t *testing.T) {
 	t.Parallel()
-	base := func() *domain.LeoflowConfig {
-		c := &domain.LeoflowConfig{DagID: "d"}
+	base := func() *domain.DexaflowConfig {
+		c := &domain.DexaflowConfig{DagID: "d"}
 		c.ApplyDefaults()
 		return c
 	}
@@ -45,7 +45,7 @@ func TestIncludePathsCopiesExtraPaths(t *testing.T) {
 
 	t.Run("the default copies nothing extra", func(t *testing.T) {
 		// Every existing project carries the default, so it must produce the
-		// Dockerfile it produces today — byte for byte.
+		// Dockerfile it produces today: byte for byte.
 		cfg := base()
 		withDefault, err := generatedDockerfile(cfg, "dag.py")
 		if err != nil {
@@ -95,11 +95,11 @@ func TestIncludePathsCopiesExtraPaths(t *testing.T) {
 // TestIncludePathsAreScannedForSecrets pins the mirror. copiedRoots feeds the
 // build's secret warning, and it is only useful while it agrees with what the
 // generated Dockerfile actually COPYs. A path that ships but is not scanned is
-// where a credential leaves unnoticed — the precise failure that warning exists
+// where a credential leaves unnoticed: the precise failure that warning exists
 // to prevent.
 func TestIncludePathsAreScannedForSecrets(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.IncludePaths = []string{"conf"}
 	roots := copiedRoots(cfg)
@@ -110,6 +110,6 @@ func TestIncludePathsAreScannedForSecrets(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("copiedRoots = %v, want it to include the include_paths entry — otherwise a credential under conf/ ships unscanned", roots)
+		t.Errorf("copiedRoots = %v, want it to include the include_paths entry: otherwise a credential under conf/ ships unscanned", roots)
 	}
 }

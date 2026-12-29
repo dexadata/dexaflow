@@ -48,7 +48,7 @@ func TestDagVenvPathLayout(t *testing.T) {
 		t.Errorf("dagVenvPython = %q, want %q", py, wantPy)
 	}
 	// Markers live inside the per-DAG venv directory so a single rm -rf wipes
-	// every freshness/lock signal alongside the venv itself — the
+	// every freshness/lock signal alongside the venv itself: the
 	// single-shared-venv layout had to manage them at the root.
 	if got := dagVenvDepsMarkerPath(home, "sales_etl"); !strings.HasPrefix(got, wantDir) {
 		t.Errorf("dagVenvDepsMarkerPath = %q, want a path under %q", got, wantDir)
@@ -91,7 +91,7 @@ func TestInstallerCmdShapes(t *testing.T) {
 		}
 	}
 	// uv: invoke `uv pip install --python <py> ...` so uv resolves and
-	// installs into the target venv directly — no need to activate it.
+	// installs into the target venv directly: no need to activate it.
 	cmd, args = installerCmd(installerUv, "/v/py", []string{"pandas"})
 	if cmd != "uv" {
 		t.Errorf("uv cmd = %q, want uv", cmd)
@@ -102,7 +102,7 @@ func TestInstallerCmdShapes(t *testing.T) {
 			t.Errorf("uv args %q missing %q", joined, must)
 		}
 	}
-	// Empty package list is a no-op shape — callers should not invoke it,
+	// Empty package list is a no-op shape: callers should not invoke it,
 	// but if they do, the argv must still be valid (no trailing space, no
 	// dangling separator).
 	cmd, args = installerCmd(installerUv, "/v/py", nil)
@@ -116,7 +116,7 @@ func TestInstallerCmdShapes(t *testing.T) {
 // matches AND the deps marker matches → no install runs, no error returned.
 // Uses a sh stub for "python" so we never depend on a real interpreter or
 // network, but the function still walks every gate (venv-exists, import-OK,
-// checksum-match, deps-match) — the regression class being protected against
+// checksum-match, deps-match): the regression class being protected against
 // is a startup-time pip storm that hits every Lite reload when the gates
 // accidentally invert (#346's user pain).
 func TestEnsureDagVenvSkipsAllGatesWhenAlreadyFresh(t *testing.T) {
@@ -131,7 +131,7 @@ func TestEnsureDagVenvSkipsAllGatesWhenAlreadyFresh(t *testing.T) {
 	if err := os.MkdirAll(binDir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	// A python stub that always succeeds — used for the importability gate.
+	// A python stub that always succeeds: used for the importability gate.
 	// It records its args so the gate's payload can be asserted below: the
 	// runner re-imports the user's dag.py per task, so a venv that has
 	// leoflow_runtime but not leoflow looks healthy here and then fails every
@@ -167,7 +167,7 @@ func TestEnsureDagVenvSkipsAllGatesWhenAlreadyFresh(t *testing.T) {
 
 	// The freshness gate must probe BOTH packages. leoflow carries the
 	// authoring names a dag.py imports at its top (dbt_group, ADR 0043), and
-	// runner.py re-imports that module for every python task — so a venv
+	// runner.py re-imports that module for every python task, so a venv
 	// holding only leoflow_runtime passes this gate and then fails every
 	// python task in the pod. Gating on leoflow_runtime alone left a venv
 	// built before that package existed looking fresh whenever the checksum
@@ -189,7 +189,7 @@ func TestEnsureDagVenvSkipsAllGatesWhenAlreadyFresh(t *testing.T) {
 // a fresh workspace), the boot venv falls back to the legacy single-venv
 // location so the server still has a usable LEOFLOW_PYTHON. A regression
 // here would be a control plane that won't start until at least one DAG is
-// registered — the exact onboarding hole this branch prevents.
+// registered: the exact onboarding hole this branch prevents.
 func TestEnsureWorkspaceDagVenvsEmptyFallback(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -205,15 +205,15 @@ func TestEnsureWorkspaceDagVenvsEmptyFallback(t *testing.T) {
 
 func TestLiteVenvsRootEnvWiringFromSubprocessServerEnv(t *testing.T) {
 	t.Parallel()
-	// The subprocess executor reads LEOFLOW_LITE_VENVS_ROOT to look up the
+	// The subprocess executor reads LEOFLOW_LOCAL_VENVS_ROOT to look up the
 	// per-DAG interpreter for each task. Without this env, the per-DAG
 	// install on the watcher side would create venvs the executor never
-	// finds — a silent regression that would only surface as
+	// finds: a silent regression that would only surface as
 	// ModuleNotFoundError on the first task. Pin the wire so the
 	// regression is impossible.
 	env := strings.Join(subprocessServerEnv(liteEnvParams{host: "127.0.0.1", port: 8088, adminHash: "", adminEmail: "", jwtSecret: ""}, "/bin/agent", "/proj", "/venv/py", "/h/venvs"), "\n")
 	for _, must := range []string{
-		"LEOFLOW_LITE_VENVS_ROOT=/h/venvs",
+		"LEOFLOW_LOCAL_VENVS_ROOT=/h/venvs",
 		// And the legacy LEOFLOW_PYTHON remains as the boot/fallback.
 		"LEOFLOW_PYTHON=/venv/py",
 	} {

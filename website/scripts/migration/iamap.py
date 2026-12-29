@@ -31,7 +31,7 @@ PAGES = {
     "quickstart.md": dict(
         dest="get-started/quickstart.md", title="Quickstart", link="Quickstart",
         weight=10,
-        desc="Get Dexaflow Lite running locally in two commands — the fastest path to a running DAG."),
+        desc="Get Dexaflow Lite running locally in two commands: the fastest path to a running DAG."),
     "installation.md": dict(
         dest="get-started/installation.md", title="Installation", link="Installation",
         weight=30, desc="Install the leoflow CLI and provision the managed Python runtime."),
@@ -53,10 +53,10 @@ PAGES = {
         desc="Expose Variables and Connections to your task pods."),
     "alerting.md": dict(
         dest="author-dags/alerting.md", title="On-failure alerting", link="Alerting",
-        weight=50, desc="Notify on run failure from dexaflow.yaml — Slack or a generic webhook, no extra task and no Python."),
+        weight=50, desc="Notify on run failure from dexaflow.yaml: Slack or a generic webhook, no extra task and no Python."),
     "cookbook/map-reduce.md": dict(
         dest="author-dags/map-reduce.md", title="Map-reduce for ML", link="Map-reduce",
-        weight=60, desc="Fan-out plus reduce as a Python list comprehension — native map-reduce for ML/AI."),
+        weight=60, desc="Fan-out plus reduce as a Python list comprehension: native map-reduce for ML/AI."),
     "examples.md": dict(
         dest="author-dags/examples.md", title="Examples", link="Examples",
         weight=70, desc="Runnable example DAGs covering the common authoring patterns."),
@@ -72,16 +72,16 @@ PAGES = {
     "first-pro-dag.md": dict(
         dest="operate/first-pro-dag.md", title="Deploy your first Pro DAG",
         link="Deploy your first Pro DAG", weight=10,
-        desc="Take a DAG from Lite to a Kubernetes control plane — your first Pro deployment."),
+        desc="Take a DAG from Lite to a Kubernetes control plane: your first Pro deployment."),
     "deploy.md": dict(
         dest="operate/cicd-deploy.md", title="CI/CD & deploy examples", link="CI/CD & deploy",
-        weight=20, desc="Build, push and register DAGs from CI — GitHub Actions, GitLab CI, Cloud Build."),
+        weight=20, desc="Build, push and register DAGs from CI: GitHub Actions, GitLab CI, Cloud Build."),
     "upgrades.md": dict(
         dest="operate/upgrades.md", title="Upgrades", link="Upgrades",
         weight=40, desc="Upgrade a Dexaflow control plane safely, edition by edition."),
     "backup-restore.md": dict(
         dest="operate/backup-restore.md", title="Backup & restore", link="Backup & restore",
-        weight=50, desc="Back up and restore Dexaflow state — metadata, secrets, and logs."),
+        weight=50, desc="Back up and restore Dexaflow state: metadata, secrets, and logs."),
     "troubleshooting.md": dict(
         dest="operate/troubleshooting.md", title="Troubleshooting & observability",
         link="Troubleshooting", weight=60,
@@ -117,24 +117,24 @@ PAGES = {
         weight=60, desc="The LEOFLOW_* environment variables and config keys for the server."),
     "mcp.md": dict(
         dest="reference/mcp.md", title="MCP server", link="MCP server",
-        weight=80, desc="The Dexaflow MCP server — resources and tools for agents."),
+        weight=80, desc="The Dexaflow MCP server: resources and tools for agents."),
 
     # ---- Contribute ----
     "contributing.md": dict(
         dest="contribute/contributing.md", title="Contributing", link="Contributing",
-        weight=10, desc="How to contribute to Dexaflow — workflow, standards, and the TDD gate."),
+        weight=10, desc="How to contribute to Dexaflow: workflow, standards, and the TDD gate."),
 
     # ---- Project ----
     "roadmap-to-release.md": dict(
         dest="project/roadmap.md", title="Roadmap", link="Roadmap",
-        weight=20, desc="The historical road to release — where Dexaflow has been heading."),
+        weight=20, desc="The historical road to release, where Dexaflow has been heading."),
     "planning/airflow-connector-compatibility.md": dict(
         dest="project/planning/airflow-connector-compatibility.md",
         title="Airflow 3.X connector compatibility", link="Connector compatibility",
         weight=10, desc="Planning note: Airflow 3.X connector compatibility."),
     "planning/connectors-two-tier-model.md": dict(
         dest="project/planning/connectors-two-tier-model.md",
-        title="Connectors — two-tier model (ADR 0035 + shim)", link="Two-tier connectors",
+        title="Connectors: two-tier model (ADR 0035 + shim)", link="Two-tier connectors",
         weight=20, desc="Planning note: the two-tier connector model."),
     "reverse-analysis-mvp.md": dict(
         dest="project/background/reverse-analysis-mvp.md", title="MVP reverse analysis",

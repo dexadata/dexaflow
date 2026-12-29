@@ -16,21 +16,21 @@ import (
 
 // loadDbtManifest returns the dbt manifest.json bytes. A pinned dbt.manifest is used
 // as-is; otherwise it runs a fresh `dbt parse` so a model edit reflects on hot-reload
-// — and in Lite (local) it parses with the per-DAG venv's dbt rather than a system one
+// and in Lite (local) it parses with the per-DAG venv's dbt rather than a system one
 // the user may not have (L1). The manifest is resolved relative to the dbt project.
 //
-// The fresh-parse path shells out to the dbt binary — an external-process
+// The fresh-parse path shells out to the dbt binary: an external-process
 // orchestration only honestly exercised end-to-end (the e2e-dbt job), so this file is
 // excluded from the unit-coverage floor (ADR 0011), like the other external-binary
 // orchestrators (managed_postgres.go, …). The pure branches (a pinned manifest, the
 // dbt-not-found error, the venv/profile resolution) are unit-tested via their helpers.
-// localWarehouse is NOT "where the DAG will run" in general — the dbt binary
+// localWarehouse is NOT "where the DAG will run" in general: the dbt binary
 // above is chosen without reference to it (#993). It says specifically that this
 // compile targets Lite's zero-config duckdb warehouse, which genuinely is a
 // property of the runtime target: that warehouse exists only for the subprocess
 // executor, and `dbt parse` needs the same profile the task will get. Writing a
 // duckdb stub for an image-bound compile would let a DAG destined for Snowflake
-// parse against duckdb and produce a manifest for the wrong adapter — a green
+// parse against duckdb and produce a manifest for the wrong adapter: a green
 // compile with a silently wrong artifact, which is the class this file has spent
 // the release removing.
 func loadDbtManifest(cmd *cobra.Command, dir string, c *domain.DbtConfig, localWarehouse bool, dagID string) ([]byte, error) {
@@ -86,7 +86,7 @@ func runDbt(cmd *cobra.Command, dir string, c *domain.DbtConfig, localWarehouse 
 
 	// Zero-config local warehouse: dbt needs a profile even to parse, so give it a
 	// default duckdb one when the Lite project has no connection and no profiles.yml
-	// — the compile-time half of L4 (the runtime writes the same at task time).
+	// the compile-time half of L4 (the runtime writes the same at task time).
 	if localWarehouse && c.Connection == "" {
 		if pdir := writeParseDuckdbProfile(dir, c); pdir != "" {
 			defer func() { _ = os.RemoveAll(pdir) }() //nolint:errcheck // best-effort cleanup of a temp dir
@@ -94,7 +94,7 @@ func runDbt(cmd *cobra.Command, dir string, c *domain.DbtConfig, localWarehouse 
 		}
 	}
 	// dbt logs a failure's cause (a missing `dbt deps`, a bad profile) to
-	// STDOUT, not stderr — so a bare exec error surfaces as "exit status 2" with no
+	// STDOUT, not stderr, so a bare exec error surfaces as "exit status 2" with no
 	// reason, blinding CI and forcing a manual repro. Tee stderr to the CLI as
 	// before and capture BOTH streams; on failure, attach the tail so the dbt
 	// diagnostic travels with the returned error.

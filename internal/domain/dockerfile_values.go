@@ -145,7 +145,7 @@ func CheckRunArgument(field, w string) error {
 // Every check runs on the RAW value, under the name the author wrote, before
 // any filepath.Clean or filepath.Base: those transforms hide the defect rather
 // than solve it ("evil\nstuff/.." cleans to ".").
-func (c *LeoflowConfig) ValidateDockerfileValues() error {
+func (c *DexaflowConfig) ValidateDockerfileValues() error {
 	if c == nil {
 		return nil
 	}
@@ -181,7 +181,7 @@ func (c *LeoflowConfig) ValidateDockerfileValues() error {
 // match a path the build warns about, so an author is not left believing a
 // warning was acknowledged: an entry is one exact path relative to the
 // project file, with forward slashes, no glob, and inside the project.
-func (c *LeoflowConfig) ValidateAllowBakedFiles() error {
+func (c *DexaflowConfig) ValidateAllowBakedFiles() error {
 	if c == nil {
 		return nil
 	}
@@ -203,7 +203,7 @@ func (c *LeoflowConfig) ValidateAllowBakedFiles() error {
 // secret warnings print it, is listed in allow_baked_files. An entry matches
 // after cleaning ("./.env" and ".aws/" name .env and .aws); a bare name only
 // matches at the project root.
-func (c *LeoflowConfig) BakedFileAllowed(rel string) bool {
+func (c *DexaflowConfig) BakedFileAllowed(rel string) bool {
 	if c == nil {
 		return false
 	}
@@ -219,7 +219,7 @@ func (c *LeoflowConfig) BakedFileAllowed(rel string) bool {
 // checkCopiedPaths checks every value the generated Dockerfile COPYs: the DAG
 // source's file name, the dbt project directories and the include_paths
 // entries, each in the form the renderer emits it.
-func checkCopiedPaths(c *LeoflowConfig) error {
+func checkCopiedPaths(c *DexaflowConfig) error {
 	if c.DagSource != "" {
 		if err := copiedPath("dag_source", c.DagSource, filepath.Base(c.DagSource)); err != nil {
 			return err

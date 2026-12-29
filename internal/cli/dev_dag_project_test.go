@@ -76,7 +76,7 @@ func TestLiteProjectViewFollowsTheBuild(t *testing.T) {
 	}
 	dir := writeLiteProject(t, liteProjectFiles...)
 	home := t.TempDir()
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagSource:    "dag.py",
 		IncludePaths: []string{".", "modules", "modules-old", "modules/util.py", "sql/q.sql", "lib/tp*", "later"},
 		DbtGroups:    map[string]*domain.DbtConfig{"g": {Project: "dbt/proj"}},
@@ -143,7 +143,7 @@ func TestLiteProjectViewWithAMissingBuildDockerfile(t *testing.T) {
 	}
 	dir := writeLiteProject(t, liteProjectFiles...)
 	home := t.TempDir()
-	cfg := &domain.LeoflowConfig{DagSource: "dag.py", IncludePaths: []string{"sql"}, Build: &domain.BuildConfig{Dockerfile: "docker/Containerfile"}}
+	cfg := &domain.DexaflowConfig{DagSource: "dag.py", IncludePaths: []string{"sql"}, Build: &domain.BuildConfig{Dockerfile: "docker/Containerfile"}}
 	if err := linkDagProject(home, "d", dir, cfg); err != nil {
 		t.Fatalf("linkDagProject: %v", err)
 	}
@@ -162,12 +162,12 @@ func TestLiteProjectViewIsTheWholeProjectWhenTheBuildIsNotGenerated(t *testing.T
 	all := []string{"dbt/proj/dbt_project.yml", "dexaflow.yaml", "helpers.py", "lib/other.txt", "lib/tpl/a.j2",
 		"modules-old/x.py", "modules/__init__.py", "modules/util.py", "notes.txt", "sql/q.sql", "sql/r.sql"}
 	for name, c := range map[string]struct {
-		cfg   *domain.LeoflowConfig
+		cfg   *domain.DexaflowConfig
 		extra string
 	}{
-		"Dockerfile file":  {&domain.LeoflowConfig{DagSource: "dag.py"}, "Dockerfile"},
-		"build.dockerfile": {&domain.LeoflowConfig{DagSource: "dag.py", Build: &domain.BuildConfig{Dockerfile: "docker/Containerfile"}}, "docker/Containerfile"},
-		"dbt group at .":   {&domain.LeoflowConfig{DagSource: "dag.py", DbtGroups: map[string]*domain.DbtConfig{"g": {Project: "."}}}, ""},
+		"Dockerfile file":  {&domain.DexaflowConfig{DagSource: "dag.py"}, "Dockerfile"},
+		"build.dockerfile": {&domain.DexaflowConfig{DagSource: "dag.py", Build: &domain.BuildConfig{Dockerfile: "docker/Containerfile"}}, "docker/Containerfile"},
+		"dbt group at .":   {&domain.DexaflowConfig{DagSource: "dag.py", DbtGroups: map[string]*domain.DbtConfig{"g": {Project: "."}}}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := liteProjectFiles

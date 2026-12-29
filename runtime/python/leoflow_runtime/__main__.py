@@ -6,6 +6,8 @@ Modes:
                                                    # (args from LEOFLOW_OPERATOR_ARGS JSON)
   python -m leoflow_runtime --bash <command>       # render {{ }} with the run context,
                                                    # then exec bash -c in place (#382)
+  python -m leoflow_runtime --bash-output <module> # pass a bash task's last line of
+                                                   # output through its output_processor
   python -m leoflow_runtime --dag-callback <on_failure|on_success> <module>
                                                    # a DAG-level callback, once per
                                                    # settled run (ADR 0113)
@@ -22,7 +24,7 @@ import sys
 import tempfile
 
 from leoflow_runtime import log_events
-from leoflow_runtime.runner import run, run_bash, run_operator
+from leoflow_runtime.runner import run, run_bash, run_bash_output, run_operator
 
 
 def _dbt_profiles_dir() -> str:
@@ -30,7 +32,7 @@ def _dbt_profiles_dir() -> str:
 
     Defense in depth (#882): NEVER fall back to os.getcwd(). In Lite the CWD is the
     dbt project in the user's working tree, and profiles.yml carries the connection
-    secret in clear — writing it there clobbers the repo's versioned file, a git-add
+    secret in clear: writing it there clobbers the repo's versioned file, a git-add
     from leaking a credential. When DBT_PROFILES_DIR is unset, use a private scratch
     dir instead. In practice the Lite executor and the pod base image both set
     DBT_PROFILES_DIR; this guards any path that forgot to.
@@ -39,7 +41,7 @@ def _dbt_profiles_dir() -> str:
     if not d:
         d = tempfile.mkdtemp(prefix="leoflow-dbt-")
     # 0700 so the dir holding profiles.yml (which carries the secret) is not
-    # world-listable — mkdtemp is already 0700, but an env-provided dir (the pod's
+    # world-listable: mkdtemp is already 0700, but an env-provided dir (the pod's
     # /tmp/leoflow/dbt, created fresh) would otherwise inherit the umask (~0755).
     os.makedirs(d, mode=0o700, exist_ok=True)
     try:
@@ -72,6 +74,10 @@ def _dispatch(args: list[str]) -> int:
     if len(args) == 2 and args[0] == "--bash":
         # Render the command with the run context, then exec bash in place (#382).
         run_bash(args[1])
+        return 0
+    if len(args) == 2 and args[0] == "--bash-output":
+        # A bash task's output_processor, after its command succeeded (#2996).
+        run_bash_output(args[1])
         return 0
     if args and args[0] == "--dbt-profile" and len(args) in (3, 4):
         # Generate profiles.yml from the delivered managed connection (ADR 0043),

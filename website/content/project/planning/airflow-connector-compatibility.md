@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /planning/airflow-connector-compatibility.html
 # --- end AUTO redirect aliases ---
@@ -24,7 +24,7 @@ description: "Planning note: Airflow 3.X connector compatibility."
 > Both goals are reachable simultaneously with a small Python shim. This
 > document measures how small.
 
-## The model in one picture — connection metadata and connector code never live together
+## The model in one picture: connection metadata and connector code never live together
 
 Connection **metadata** (host, login, password, extra JSON) is owned by the
 Dexaflow control plane: created in the admin UI, encrypted at rest (ADR 0019).
@@ -41,7 +41,7 @@ hook does the real work.
 ```text
 ┌─────────────────────────────────────────┐    ┌──────────────────────────────────┐
 │  Admin UI / API  (Dexaflow control plane,│    │  dexaflow.yaml  (user, per-DAG)   │
-│                   Go — ADR 0014)        │    │                                  │
+│                   Go: ADR 0014)        │    │                                  │
 │                                         │    │  dependencies:                   │
 │  POST /api/v2/connections               │    │    - apache-airflow-providers-   │
 │  {conn_id: "my_pg", type: "postgres",   │    │      postgres==6.0               │
@@ -117,7 +117,7 @@ hook does the real work.
 
 ### What works out of the box vs what needs a provider declared
 
-Two tiers of "Airflow imports that work on Dexaflow" — they have very
+Two tiers of "Airflow imports that work on Dexaflow": they have very
 different dependency contracts, and the cookbook pages must state this in
 the very first line.
 
@@ -127,11 +127,11 @@ the very first line.
 | A. | `from airflow.providers.standard.operators.python import PythonOperator` | **No** | Same as above. |
 | A. | `from airflow.providers.standard.operators.bash import BashOperator` | **No** | Same. |
 | A. | `from airflow.providers.standard.operators.empty import EmptyOperator` | **No** | Same. |
-| B. | `from airflow.providers.http.operators.http import HttpOperator` | **Yes — `apache-airflow-providers-http`** | Captured as `airflow_operator`; runs `.execute()` in a task pod (ADR 0040). The native inline `http_api` type was removed (ADR 0047). |
-| **B. Compat (ADR 0036)** | `from airflow.providers.postgres.hooks.postgres import PostgresHook` | **Yes — `apache-airflow-providers-postgres` + `psycopg2-binary`** | Through the runtime compat shim. |
-| B. | `from airflow.providers.google.cloud.hooks.gcs import GCSHook` | **Yes — `apache-airflow-providers-google`** | Shim + GCP resolver (ADR 0035). |
-| B. | `from airflow.providers.http.hooks.http import HttpHook` | **Yes — `apache-airflow-providers-http`** | Shim. (Distinct from `HttpOperator` in tier A.) |
-| B. | any other `from airflow.providers.<X>.hooks.<Y>...` | **Yes — the matching `apache-airflow-providers-<X>`** | Shim. |
+| B. | `from airflow.providers.http.operators.http import HttpOperator` | **Yes: `apache-airflow-providers-http`** | Captured as `airflow_operator`; runs `.execute()` in a task pod (ADR 0040). The native inline `http_api` type was removed (ADR 0047). |
+| **B. Compat (ADR 0036)** | `from airflow.providers.postgres.hooks.postgres import PostgresHook` | **Yes: `apache-airflow-providers-postgres` + `psycopg2-binary`** | Through the runtime compat shim. |
+| B. | `from airflow.providers.google.cloud.hooks.gcs import GCSHook` | **Yes: `apache-airflow-providers-google`** | Shim + GCP resolver (ADR 0035). |
+| B. | `from airflow.providers.http.hooks.http import HttpHook` | **Yes: `apache-airflow-providers-http`** | Shim. (Distinct from `HttpOperator` in tier A.) |
+| B. | any other `from airflow.providers.<X>.hooks.<Y>...` | **Yes: the matching `apache-airflow-providers-<X>`** | Shim. |
 
 Forgetting the dependency for a tier-B import is a fast, loud failure:
 `ModuleNotFoundError: No module named 'airflow.providers.postgres'` at
@@ -152,14 +152,14 @@ providers. Parser fails fast with "not supported by Dexaflow".
 
 ## 0. TL;DR
 
-| | Strategy A — **Shim Airflow core minimally**, use upstream providers | Strategy B — Re-implement hooks natively in Dexaflow | Strategy C — Allow user-installed `apache-airflow-providers-*` |
+| | Strategy A (**Shim Airflow core minimally**, use upstream providers | Strategy B) Re-implement hooks natively in Dexaflow | Strategy C: Allow user-installed `apache-airflow-providers-*` |
 |---|---|---|---|
 | **New code in Dexaflow** | ~1,200 LOC Python | ~4,000 LOC Python (top-15 hooks + base) | 0 |
 | **Runtime image footprint** | +~50 MB (shim + per-provider SDK only) | +~10 MB (per-provider SDK only) | **+200-300 MB** (apache-airflow pulls Flask, SQLAlchemy, FAB, Pendulum, Alembic, Connexion, ~600 transitive deps) |
-| **User DAG `import airflow.providers.*` works?** | YES (default) | NO without an import rewriter — every DAG would have to change `from airflow.providers.postgres.hooks.postgres import PostgresHook` → `from leoflow_runtime.hooks.postgres import PostgresHook` | YES |
+| **User DAG `import airflow.providers.*` works?** | YES (default) | NO without an import rewriter: every DAG would have to change `from airflow.providers.postgres.hooks.postgres import PostgresHook` → `from leoflow_runtime.hooks.postgres import PostgresHook` | YES |
 | **Maintenance** | 1-2 engineer-days per Airflow minor (CI matrix re-runs upstream provider tests against the shim) | Ongoing per-hook drift with the underlying SDKs (boto3, google-cloud-storage, etc.) | None on Dexaflow's side; full surface drift cost lands on the user |
-| **Conflict with ADR 0024** | No — natural extension of the same "shim, don't install" principle | No | YES — pulls the full Airflow control plane into a task pod that has no DB |
-| **Cold-start of Lite subprocess executor** | Negligible (shim is ~0.05 s import) | Negligible | **Catastrophic** — Airflow imports Flask + SQLAlchemy + Pendulum = 4-7 s on a laptop |
+| **Conflict with ADR 0024** | No (natural extension of the same "shim, don't install" principle | No | YES) pulls the full Airflow control plane into a task pod that has no DB |
+| **Cold-start of Lite subprocess executor** | Negligible (shim is ~0.05 s import) | Negligible | **Catastrophic**: Airflow imports Flask + SQLAlchemy + Pendulum = 4-7 s on a laptop |
 
 **Recommendation: Strategy A.** ~1,200 LOC of pure Python unlocks ~80 upstream providers without touching ADR 0024's spirit. The Connection model in Dexaflow already has **100% field-level parity** with Airflow 3.X's, so the gap is only "give user code a `BaseHook.get_connection()`-shaped door into the env vars the agent already injects."
 
@@ -172,11 +172,11 @@ materially simplify embedding.
 
 In Airflow 3.x the runtime hook surface lives at `airflow.sdk.*`, not at the
 2.x paths (`airflow.hooks.base`, `airflow.models.Connection`). Provider code
-no longer imports those 2.x paths directly — they import from a stable
+no longer imports those 2.x paths directly: they import from a stable
 **compatibility re-export package**:
 
 ```python
-# How a 3.x provider opens — this is the import surface to mimic.
+# How a 3.x provider opens: this is the import surface to mimic.
 from airflow.providers.common.compat.sdk import (
     BaseHook,
     Connection,
@@ -191,7 +191,7 @@ That `airflow.providers.common.compat.sdk` is a thin re-export of:
 | Re-export | Resolves to | LOC | Notes |
 |---|---|---:|---|
 | `BaseHook` | `airflow.sdk.definitions.hooks.base.BaseHook` | 107 | The 3.x base hook. |
-| `Connection` | `airflow.sdk.definitions.connection.Connection` | 571 | URI parser, `__extra__` round-trip, attrs-backed dataclass. **No Fernet here** — encryption is the metastore's job in 3.x. |
+| `Connection` | `airflow.sdk.definitions.connection.Connection` | 571 | URI parser, `__extra__` round-trip, attrs-backed dataclass. **No Fernet here**: encryption is the metastore's job in 3.x. |
 | `AirflowException` | `airflow.sdk.exceptions.AirflowException` | (in a 40-LOC exceptions file) | |
 | `conf` | `airflow.configuration.conf` | (large; we stub) | |
 | `AirflowOptionalProviderFeatureException` | same exceptions file | | |
@@ -200,7 +200,7 @@ The **provider-to-provider contract is the compat layer**, not the SDK. That
 means a shim only has to mock `compat.*` precisely; the SDK itself we can
 implement with looser fidelity.
 
-### 1.2 `BaseHook` (107 LOC) — what providers actually call
+### 1.2 `BaseHook` (107 LOC): what providers actually call
 
 The full public surface a Hook subclass uses from `BaseHook`:
 
@@ -208,13 +208,13 @@ The full public surface a Hook subclass uses from `BaseHook`:
 - `get_connection(cls, conn_id) -> Connection`  *(the workhorse)*
 - `aget_connection(cls, conn_id) -> Connection`  *(async siblings call this)*
 - `get_hook(cls, conn_id, hook_params=None)`  *(used by sensors)*
-- `get_conn(self)`  *(abstract — each provider implements)*
+- `get_conn(self)`  *(abstract: each provider implements)*
 - `get_connection_form_widgets(cls)` + `get_ui_field_behaviour(cls)`  *(form metadata for the Airflow UI; Dexaflow can return `{}`)*
 - `log` property (from `LoggingMixin`)
 
 That's the entire seven-method surface to fake.
 
-### 1.3 `Connection` (571 LOC) — what providers actually use
+### 1.3 `Connection` (571 LOC): what providers actually use
 
 Despite the file's size, providers use a narrow subset:
 
@@ -224,8 +224,8 @@ Despite the file's size, providers use a narrow subset:
 - `from_uri(uri)` class method (constructs from `AIRFLOW_CONN_<ID>` value)
 - `EXTRA_KEY = "__extra__"` class constant
 
-The other ~450 LOC handle Fernet roundtripping (not relevant — Dexaflow encrypts
-elsewhere) and the metastore ORM (not relevant — Dexaflow's metastore is Go).
+The other ~450 LOC handle Fernet roundtripping (not relevant: Dexaflow encrypts
+elsewhere) and the metastore ORM (not relevant: Dexaflow's metastore is Go).
 
 ### 1.4 Connection resolution chain
 
@@ -284,7 +284,7 @@ For each provider: file path of the main hook(s), LOC, what they import from
 
 Every DB provider (postgres, mysql, sqlite, mssql, snowflake, plus oracle,
 db2, trino, vertica, exasol, etc.) extends `DbApiHook` defined in
-`providers/common/sql/src/airflow/providers/common/sql/hooks/sql.py` —
+`providers/common/sql/src/airflow/providers/common/sql/hooks/sql.py`:
 **~1,250 LOC** that depends on `airflow.exceptions`,
 `airflow.providers.common.compat.module_loading`,
 `airflow.providers.common.compat.sdk` (`BaseHook` + `conf`), and
@@ -300,9 +300,9 @@ up at zero re-implementation cost.
 are universally imported. They're each ~10-30 LOC of pure re-exports. **Any
 embedding strategy must mock this package.**
 
-## 3. Three embedding strategies — concrete cost
+## 3. Three embedding strategies: concrete cost
 
-### Strategy A — Stub Airflow core minimally, use upstream providers
+### Strategy A: Stub Airflow core minimally, use upstream providers
 
 We extend the existing parser shim (`parser/leoflow_parser/_shim/airflow/`)
 into a **runtime shim** that provides:
@@ -319,7 +319,7 @@ into a **runtime shim** that provides:
 | `airflow.sdk.definitions._internal.logging_mixin.LoggingMixin` | ~25 | Wraps `logging.getLogger(self.__class__.__name__)`. |
 | `airflow.sdk.definitions._internal.types` | ~15 | `NOTSET`, `ArgNotSet`, `is_arg_set` (SSH hook needs these). |
 | `airflow.sdk.providers_manager_runtime` | ~50 | Stub `ProvidersManagerTaskRuntime` (`Connection` imports it). |
-| `airflow.providers.common.compat.sdk` | ~30 | Re-export aliases — pure forwarding. |
+| `airflow.providers.common.compat.sdk` | ~30 | Re-export aliases: pure forwarding. |
 | `airflow.providers.common.compat.connection` | ~30 | `get_async_connection`. |
 | `airflow.providers.common.compat.lineage.hook` | ~15 | `get_hook_lineage_collector` returning a no-op. |
 | `airflow.providers.common.compat.module_loading` | ~10 | Re-export `import_string`. |
@@ -357,7 +357,7 @@ runtime shim is a deliberate, principled scope expansion of the same idea
 ("we never install Airflow"), not a contradiction. Worth a new ADR
 ("Runtime hook compatibility shim").
 
-### Strategy B — Re-implement hooks natively in `leoflow_runtime.hooks.*`
+### Strategy B: Re-implement hooks natively in `leoflow_runtime.hooks.*`
 
 Estimated LOC for native re-implementations of the top-15 (Dexaflow-flavored,
 no Airflow surface):
@@ -392,9 +392,9 @@ control over error messages, logging, and observability.
 breaks. We'd need an import-rewriter
 (`airflow.providers.postgres.hooks.postgres` →
 `leoflow_runtime.hooks.postgres`) and the public surface would need to
-match Airflow's method signatures *anyway* — most of the LOC savings vanish.
+match Airflow's method signatures *anyway*: most of the LOC savings vanish.
 
-### Strategy C — Allow user-installed `apache-airflow-providers-*`
+### Strategy C: Allow user-installed `apache-airflow-providers-*`
 
 User declares `apache-airflow-providers-postgres` in `dexaflow.yaml.deps`;
 runtime pip-installs at venv build / image build time. The providers import
@@ -433,13 +433,13 @@ exposes:
 | `host` | `str \| None` | `Host string` | PARITY |
 | `schema` | `str \| None` | `Schema string` | PARITY |
 | `login` | `str \| None` | `Login string` | PARITY |
-| `password` | `str \| None` | `Password string` (AES-256-GCM at rest, ADR 0019) | PARITY + better — Airflow 3.x SDK doesn't encrypt; the metastore does. |
+| `password` | `str \| None` | `Password string` (AES-256-GCM at rest, ADR 0019) | PARITY + better: Airflow 3.x SDK doesn't encrypt; the metastore does. |
 | `port` | `int \| None` | `Port *int` | PARITY |
 | `extra` | `str \| None` (JSON-as-string) | `Extra string` (AES-256-GCM at rest) | PARITY |
 | `EXTRA_KEY = "__extra__"` | URI carries extra in `?__extra__=` | `internal/storage/conn_uri.go:40` emits exactly this | PARITY |
 
 **URI form** `<conn_type>://<login>:<password>@<host>:<port>/<schema>?__extra__=<json>`
-— Dexaflow already renders this byte-for-byte. The only edge case handled:
+Dexaflow already renders this byte-for-byte. The only edge case handled:
 `sqlite:///` triple-slash idempotency (`conn_uri.go:31-35`).
 
 **Gap on the model side: zero.** The Connection is feature-complete for
@@ -459,19 +459,19 @@ Once a `BaseHook.get_connection()` exists, every Airflow-style hook works.
    reversal.
 2. Field-level parity on `Connection` is already 100%. The only missing
    piece is a `BaseHook` class wired to the existing `AIRFLOW_CONN_*` env-var
-   delivery — which Dexaflow's agent (`internal/agent/runner.go:170`) already
+   delivery, which Dexaflow's agent (`internal/agent/runner.go:170`) already
    produces.
 3. ~1,200-1,500 LOC of Python shim unlocks the long tail (~80 providers).
    Re-implementing all 80 natively would be 15k+ LOC and nobody on
    Dexaflow's roadmap wants to maintain that.
-4. The 3.x design — secrets backends, no Fernet in the SDK, attrs-based
-   dataclasses — is dramatically more shimmable than 2.x's `airflow.models`
+4. The 3.x design: secrets backends, no Fernet in the SDK, attrs-based
+   dataclasses: is dramatically more shimmable than 2.x's `airflow.models`
    jungle. **The window to do this cheaply is now**; only 3.x as the cut
    matters.
 
 ### Phasing
 
-**Phase A.0 — Foundations (~1 sprint, ~1-2 weeks of focused work).**
+**Phase A.0: Foundations (~1 sprint, ~1-2 weeks of focused work).**
 
 - Write a failing integration test:
   ```python
@@ -485,7 +485,7 @@ Once a `BaseHook.get_connection()` exists, every Airflow-style hook works.
   `dexaflow.yaml.airflow_compat: true`.
 - Implement `BaseHook`, `Connection`, `Variable`, `exceptions`,
   `log.mask_secret`, `execution_time.context._get_connection` (reads
-  `AIRFLOW_CONN_*` env directly — skip the SecretsBackend chain entirely;
+  `AIRFLOW_CONN_*` env directly: skip the SecretsBackend chain entirely;
   it's overkill for our model).
 - Vendor `providers.common.sql.hooks.sql.DbApiHook` +
   `providers.common.sql.dialects.dialect` verbatim (Apache 2.0
@@ -494,27 +494,27 @@ Once a `BaseHook.get_connection()` exists, every Airflow-style hook works.
   `apache-airflow-providers-{postgres,sqlite,redis,http}` against the shim
   and run their unit tests. **This is the regression gate.**
 
-**Phase A.1 — The 80/20 cut.** Ship official Dexaflow support
+**Phase A.1: The 80/20 cut.** Ship official Dexaflow support
 (CI matrix + cookbook page + connection-test DAG, matching the precedent set
 by the prior connector-rigor work) for these **five hooks**:
 
-1. **postgres** — Lite's own datastore tier; the most-used connector
+1. **postgres**: Lite's own datastore tier; the most-used connector
    full-stop.
-2. **http** — REST APIs, webhooks; the lingua franca of integration.
-3. **sqlite** — 51 LOC upstream, almost free; great for tutorials.
-4. **redis** — 162 LOC, ~zero risk; already a Dexaflow infra primitive.
-5. **mysql** — Postgres' counterpart; very common.
+2. **http**: REST APIs, webhooks; the lingua franca of integration.
+3. **sqlite**: 51 LOC upstream, almost free; great for tutorials.
+4. **redis**: 162 LOC, ~zero risk; already a Dexaflow infra primitive.
+5. **mysql**: Postgres' counterpart; very common.
 
 These five cover the majority of "I want to migrate my Airflow DAG" cases
 per Airflow's own provider download stats (postgres + http + mysql
 consistently top-3 downloads).
 
-**Phase A.2 — Cloud expansion.** Add S3, GCS, WASB. These three account for
+**Phase A.2: Cloud expansion.** Add S3, GCS, WASB. These three account for
 almost all object-storage traffic. Each is heavy upstream (1k+ LOC) but our
-cost is *zero* if Strategy A holds — we just need the shim to satisfy
+cost is *zero* if Strategy A holds: we just need the shim to satisfy
 their imports.
 
-**Phase A.3 — Long tail.** Slack, FTP, SSH, Snowflake, Databricks, dbt:
+**Phase A.3: Long tail.** Slack, FTP, SSH, Snowflake, Databricks, dbt:
 documented as "should work via the shim, not formally tested." Users opt-in
 via `airflow_compat: true`.
 
@@ -533,7 +533,7 @@ releases.
    minor; pin the supported Airflow line per Dexaflow release (e.g. Dexaflow
    0.2 supports Airflow providers compatible with `apache-airflow~=3.2`,
    0.3 bumps to 3.3). Document the support matrix.
-2. **License.** All providers are Apache 2.0 — re-distributing `DbApiHook`
+2. **License.** All providers are Apache 2.0: re-distributing `DbApiHook`
    is explicitly permitted with attribution. No GPL anywhere in the
    top-15.
 3. **Provider-to-provider deps.** PostgresHook imports `AwsBaseHook` and
@@ -543,14 +543,14 @@ releases.
    trick handles OpenLineage cross-imports.
 4. **Async surface.** Async hooks (`aget_connection`, `HttpAsyncHook`) use
    `sync_to_async` from `asgiref` and `asyncio`. The shim must stub
-   `_async_get_connection`. Trivial — already shown in 3.x source.
+   `_async_get_connection`. Trivial: already shown in 3.x source.
 5. **Connection encryption mismatch.** Dexaflow encrypts `password` at rest;
-   Airflow 3.x SDK does not. **Zero conflict** — encryption is metastore-
+   Airflow 3.x SDK does not. **Zero conflict**: encryption is metastore-
    side. We decrypt before stamping `AIRFLOW_CONN_*` (already the case at
    `internal/agent/runner.go:170`).
 6. **Variable scope.** Dexaflow Variables are plaintext today. The shim's
    `Variable.get()` will read `AIRFLOW_VAR_<KEY>` which the agent already
-   emits (`internal/agent/runner.go:163`) — no behavior change required.
+   emits (`internal/agent/runner.go:163`), no behavior change required.
 
 ### Bottom line
 
@@ -563,7 +563,7 @@ Build a ~1,200 LOC Python "runtime compatibility shim" that fakes
 slim. Officially support 5 hooks via CI (postgres / http / sqlite / redis /
 mysql), document the rest as best-effort. The Connection model has zero
 gap. Avoid Strategy C (pulling apache-airflow into the image) at all costs
-— it adds 200+ MB and 600 transitive Python deps for no architectural gain.
+it adds 200+ MB and 600 transitive Python deps for no architectural gain.
 Strategy B (native re-implementation) is a tempting overlay later but the
 wrong primary path: it would force re-litigating every Airflow method
 signature for ~4,000 LOC of ongoing maintenance, with no compatibility

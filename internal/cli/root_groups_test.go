@@ -12,22 +12,22 @@ import (
 // list into navigable sections.
 func TestRootCommandsHaveGroups(t *testing.T) {
 	want := map[string]string{
-		// Authoring loop — write, check, package, push a DAG.
+		// Authoring loop: write, check, package, push a DAG.
 		"init":     "authoring",
 		"validate": "authoring",
 		"compile":  "authoring",
 		"push":     "authoring",
-		// Runtime — start the control plane(s).
+		// Runtime: start the control plane(s).
 		"lite":   "runtime",
 		"server": "runtime",
-		// Inspection — query state of registered DAGs / runs / auth tokens.
+		// Inspection: query state of registered DAGs / runs / auth tokens.
 		"dags": "inspection",
 		"runs": "inspection",
 		"auth": "inspection",
-		// Operations — operate a running control plane.
+		// Operations: operate a running control plane.
 		"admin":    "operations",
 		"rollback": "operations",
-		// Lifecycle — install, configure, repair, version, retire the host.
+		// Lifecycle: install, configure, repair, version, retire the host.
 		"setup":     "lifecycle",
 		"doctor":    "lifecycle",
 		"db":        "lifecycle",
@@ -39,7 +39,7 @@ func TestRootCommandsHaveGroups(t *testing.T) {
 	for _, cmd := range root.Commands() {
 		expected, ok := want[cmd.Name()]
 		if !ok {
-			continue // help/completion/gen-docs — leave ungrouped on purpose.
+			continue // help/completion/gen-docs: leave ungrouped on purpose.
 		}
 		if cmd.GroupID != expected {
 			t.Errorf("%s GroupID = %q, want %q", cmd.Name(), cmd.GroupID, expected)
@@ -65,14 +65,14 @@ func TestRootDefinesGroups(t *testing.T) {
 }
 
 // TestDBHelpReferencesLite covers #D2: the `db` command's Short used to read
-// "Manage the local dev database (leoflow_dev)" — stale after the Dev→Lite
+// "Manage the local dev database (leoflow_dev)": stale after the Dev→Lite
 // product rename. The underlying database name `leoflow_dev` is preserved
 // for backward compatibility, but the help should brand it as the Lite
 // database so new users do not look for a non-existent "dev" edition.
 func TestDBHelpReferencesLite(t *testing.T) {
 	t.Parallel()
 	db := newDBCommand()
-	if !strings.Contains(db.Short, "Lite") {
-		t.Errorf("db Short should mention Lite (post-rename); got %q", db.Short)
+	if !strings.Contains(db.Short, "Local") {
+		t.Errorf("db Short should mention Local (post-rename); got %q", db.Short)
 	}
 }

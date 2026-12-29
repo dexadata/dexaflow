@@ -1,6 +1,6 @@
 // Package mcp is the Dexaflow Model Context Protocol server (ADR 0050). It exposes
 // the control plane to an LLM agent as read tools over the official
-// modelcontextprotocol/go-sdk, talking to /api/v2 only through pkg/client — it
+// modelcontextprotocol/go-sdk, talking to /api/v2 only through pkg/client: it
 // imports no other internal/ package and holds no privilege of its own (the
 // caller's token is passed through by the client).
 package mcp
@@ -34,7 +34,7 @@ const (
 //   - HTTP transport (requireBearer=true): one process serves many callers, so
 //     every request MUST carry its own bearer; the server builds a client from
 //     THAT token and holds no ambient identity (ADR 0050 D9). A bearer-less
-//     request is refused, never served with the base client — otherwise an
+//     request is refused, never served with the base client: otherwise an
 //     anonymous caller could ride a process-level token.
 //   - stdio transport (requireBearer=false): single local caller whose identity
 //     is the process token in the base client; any inbound header is ignored, so
@@ -102,7 +102,7 @@ func apiFor[P mcpsdk.Params](h *handlers, req *mcpsdk.ServerRequest[P]) (*apicli
 // NewServer builds a read-only Dexaflow MCP server. api is the base control-plane
 // client; serverURL is the control-plane URL used to build per-request clients.
 // requireBearer selects the identity policy (true for the HTTP transport, where
-// each request carries its own token; false for stdio) — see handlers. It
+// each request carries its own token; false for stdio): see handlers. It
 // registers the read tools + resources; the caller runs it over a transport
 // (stdio for Lite dev, Streamable HTTP for Pro). Tools that mutate state are
 // deliberately absent (ADR 0050 D7). It also sends serverInstructions on
@@ -135,11 +135,11 @@ func New(api *apiclient.ClientWithResponses, serverURL, version string, requireB
 	}, h.listDags)
 	addTool(h, s, &mcpsdk.Tool{
 		Name:        "diagnose_run",
-		Description: "Diagnose a DAG run: its state, which task instances failed, and a truncated tail of each failed task's log — one call instead of list-runs/get-run/list-tasks/get-logs.",
+		Description: "Diagnose a DAG run: its state, which task instances failed, and a truncated tail of each failed task's log, one call instead of list-runs/get-run/list-tasks/get-logs.",
 	}, h.diagnoseRun)
 	addTool(h, s, &mcpsdk.Tool{
 		Name:        "search_logs",
-		Description: "Search a DAG run's logs for a case-insensitive substring, returning the matching lines (with line numbers) instead of the whole log. Give task_id to search that one task's attempt (fast path); OMIT task_id to search every task instance's log across the whole run — each match is then tagged with the task_id it came from. Returned matches are capped (truncated=true when there are more), but the true total is always reported.",
+		Description: "Search a DAG run's logs for a case-insensitive substring, returning the matching lines (with line numbers) instead of the whole log. Give task_id to search that one task's attempt (fast path); OMIT task_id to search every task instance's log across the whole run: each match is then tagged with the task_id it came from. Returned matches are capped (truncated=true when there are more), but the true total is always reported.",
 	}, h.searchLogs)
 	h.registerMonitoring(s)
 	h.registerResources(s)
@@ -295,7 +295,7 @@ func (h *handlers) fetchDagList(ctx context.Context, api *apiclient.ClientWithRe
 	return out, nil
 }
 
-// deref returns the pointed-to value or the zero value when nil — the generated
+// deref returns the pointed-to value or the zero value when nil: the generated
 // client models every optional field as a pointer.
 func deref[T any](p *T) T {
 	if p == nil {
@@ -340,7 +340,7 @@ type failedTask struct {
 	// DownstreamBlocked are the tasks this failure transitively blocks (the DAG's
 	// depends_on graph). Models are the dbt models this task runs, parsed from its
 	// --select (empty for a non-dbt task). Both are best-effort from the compiled
-	// spec — a fetch/parse failure just leaves them empty.
+	// spec: a fetch/parse failure just leaves them empty.
 	DownstreamBlocked []string `json:"downstream_blocked,omitempty"`
 	Models            []string `json:"models,omitempty"`
 	// DbtFailures are the dbt nodes the task's log names as failed, and
@@ -367,8 +367,8 @@ type diagnoseRunOutput struct {
 // diagnoseRun composes the run, its task instances, and each failed task's log
 // tail into a single diagnosis (ADR 0050 D7), so an agent gets one answer
 // instead of chaining four calls it would likely mis-sequence. It is
-// deliberately client-side composition for the MVP; a server-side aggregate
-// endpoint is the later optimization for chattiness. Log tails are truncated and
+// deliberately client-side composition; a server-side aggregate endpoint would
+// only save round trips. Log tails are truncated and
 // sanitized because log content is untrusted (D10).
 func (h *handlers) diagnoseRun(ctx context.Context, req *mcpsdk.CallToolRequest, in diagnoseRunInput) (*mcpsdk.CallToolResult, diagnoseRunOutput, error) {
 	if in.DagID == "" || in.RunID == "" {
@@ -520,7 +520,7 @@ func dbtSelectModels(entrypoint string) []string {
 }
 
 // collectFailedTasks returns the failed/upstream-failed task instances, each with
-// a truncated+sanitized log tail (only for tasks that actually ran — an
+// a truncated+sanitized log tail (only for tasks that actually ran: an
 // upstream_failed task never executed, so it has no log of its own).
 func (h *handlers) collectFailedTasks(ctx context.Context, api *apiclient.ClientWithResponses, dagID, runID string, tis []apiclient.TaskInstance, tail int) []failedTask {
 	var failed []failedTask
@@ -589,7 +589,7 @@ type searchLogsOutput struct {
 }
 
 // searchLogs returns the lines of a run's logs matching a case-insensitive
-// substring, with 1-based line numbers — so an agent can find the relevant lines
+// substring, with 1-based line numbers, so an agent can find the relevant lines
 // of a long log without pulling the whole thing into context (ADR 0050 D7). With
 // task_id it searches that one attempt (fast path); without task_id it searches
 // every task instance's log across the run, tagging each match with its task_id.
@@ -649,7 +649,7 @@ func (h *handlers) searchLogs(ctx context.Context, req *mcpsdk.CallToolRequest, 
 // searchRunLogs lists a run's task instances and scans each one's log for the
 // needle, tagging every match with its task_id and attempt. A task whose log
 // can't be fetched (never ran, or a per-task read error) is skipped rather than
-// failing the whole search — the matches from the other tasks still come back;
+// failing the whole search: the matches from the other tasks still come back;
 // only the initial task-instance listing is fatal. The returned-match cap is
 // shared across all tasks, but every task is still scanned so TotalMatches
 // reports the true run-wide total.

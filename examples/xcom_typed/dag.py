@@ -1,4 +1,4 @@
-"""xcom_typed — pass typed dict payloads across tasks via XCom, with validation."""
+"""xcom_typed: pass typed dict payloads across tasks via XCom, with validation."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task

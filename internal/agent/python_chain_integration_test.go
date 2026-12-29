@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dexadata/dexaflow/internal/sourcepkg"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
 
@@ -91,8 +92,8 @@ func TestE2EPrintReachesSinkIntegration(t *testing.T) {
 }
 
 // TestE2EPrintSurvivesOsExitIntegration is the Defense 1 contract: a task that
-// prints and immediately calls os._exit(0) — which SKIPS atexit handlers and
-// would lose buffered bytes — must still ship every line. With `-u` Python
+// prints and immediately calls os._exit(0), which SKIPS atexit handlers and
+// would lose buffered bytes: must still ship every line. With `-u` Python
 // writes synchronously so the pipe already has the bytes by the time the
 // process dies. WITHOUT `-u` (regression), the bytes might sit in Python's
 // 8 KiB block buffer and never reach the agent.
@@ -140,7 +141,7 @@ for i in range(%d):
 	sink := runPython(t, ctx, code)
 	got := sink.messagesFor("stdout")
 	if len(got) != lines {
-		t.Fatalf("expected %d stdout lines (matching the loop), got %d — "+
+		t.Fatalf("expected %d stdout lines (matching the loop), got %d: "+
 			"pipe back-pressure may have lost lines", lines, len(got))
 	}
 }
@@ -160,7 +161,7 @@ time.sleep(60)  # killed by ctx timeout below
 	defer cancel()
 	sink := runPython(t, ctx, code)
 	if !anyContains(sink.messagesFor("stdout"), "CANARIO_BEFORE_SLEEP") {
-		t.Fatalf("pre-kill print did not reach the sink — exec.Cmd.Wait should drain "+
+		t.Fatalf("pre-kill print did not reach the sink: exec.Cmd.Wait should drain "+
 			"the OS pipe before reporting completion. Captured: %+v", sink.lines)
 	}
 }
@@ -174,4 +175,39 @@ func anyContains(haystack []string, needle string) bool {
 		}
 	}
 	return false
+}
+
+// TestE2ESourcePackageImportsLocalModulesIntegration (ADR 0125): a task run
+// from an extracted source package, the way the agent runs it, imports a
+// local package beside the DAG source and reads a data file by a relative
+// path, with the stop grace runner the pod uses.
+func TestE2ESourcePackageImportsLocalModulesIntegration(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skipf("python3 not on PATH: %v", err)
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	path, digest := writePackage(t, []sourcepkg.File{
+		{Path: "dag.py", Data: []byte("from lib.transform import shout\nprint(shout(open('sql/q.sql').read().strip()))\n")},
+		{Path: "lib/__init__.py"},
+		{Path: "lib/transform.py", Data: []byte("def shout(s):\n    return 'PACKAGE_' + s.upper()\n")},
+		{Path: "sql/q.sql", Data: []byte("select 1\n")},
+	})
+	dir, err := PrepareSourcePackage(envOf(map[string]string{SourcePackageEnv: path, SourcePackageSHA256Env: digest}))
+	if err != nil {
+		t.Fatalf("PrepareSourcePackage: %v", err)
+	}
+	sink := &captureSink{}
+	stdout := &logWriter{sink: sink, stream: "stdout", level: agentv1.LogLevel_LOG_LEVEL_INFO}
+	stderr := &logWriter{sink: sink, stream: "stderr", level: agentv1.LogLevel_LOG_LEVEL_ERROR}
+	runner := RunInDir(WithStopGrace(NewExecRunner(), time.Second), dir)
+	code, rerr := runner.Run(context.Background(), []string{py, "-u", "-m", "dag"}, append(os.Environ(), "PYTHONUNBUFFERED=1"), stdout, stderr)
+	stdout.flush()
+	stderr.flush()
+	if rerr != nil || code != 0 {
+		t.Fatalf("run = %d, %v; stderr %v", code, rerr, sink.messagesFor("stderr"))
+	}
+	if !anyContains(sink.messagesFor("stdout"), "PACKAGE_SELECT 1") {
+		t.Fatalf("stdout = %v, want the local module's output", sink.messagesFor("stdout"))
+	}
 }

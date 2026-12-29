@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Genuine binary-only install of Dexaflow (#587): a built binary run from OUTSIDE
-# the repo, with a clean HOME and NO PYTHONPATH — the real "download the release
+# the repo, with a clean HOME and NO PYTHONPATH: the real "download the release
 # and run it" UX. Every other e2e job presets `PYTHONPATH: parser` (repo path),
 # which masks the exact parser-resolution path this exercises.
 #
@@ -8,7 +8,7 @@
 #   1. `dexaflow compile` resolves the embedded parser with no PYTHONPATH and no
 #      repo on any path (the primary symptom: `No module named leoflow_parser`).
 #   2. the binary self-extracts BOTH the parser AND the runtime sources the Lite
-#      per-DAG venv is built from — the venv-before-extract ordering precondition
+#      per-DAG venv is built from: the venv-before-extract ordering precondition
 #      (the second symptom: `'<home>/.dexaflow/pysrc/runtime/python' does not exist`).
 #
 # No Postgres/Redis/agent needed: the failure was in resolution + extraction, not
@@ -47,7 +47,7 @@ echo "==> asserting the binary self-extracted parser + runtime sources"
 [ -d "$HOME_DIR/.dexaflow/pysrc/parser/leoflow_parser" ] \
   || fail "parser sources not extracted under ~/.dexaflow/pysrc/parser"
 [ -f "$HOME_DIR/.dexaflow/pysrc/runtime/python/pyproject.toml" ] \
-  || fail "runtime sources not extracted — the Lite venv build would abort with 'does not exist'"
+  || fail "runtime sources not extracted: the Lite venv build would abort with 'does not exist'"
 pass "binary extracted both parser and runtime sources for a binary-only install"
 
 # The companion binaries must answer --version WITHOUT a runnable config (#593):

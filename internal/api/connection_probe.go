@@ -18,10 +18,10 @@ import (
 // ConnectionTester checks whether a connection is well-formed. The default
 // implementation validates STRUCTURE only and makes no network call: the Go
 // control plane must never reach out to a user-configured host (SSRF / internal
-// port-scan — go/request-forgery), and "reachable from the control plane" is the
+// port-scan: go/request-forgery), and "reachable from the control plane" is the
 // wrong question anyway, since a connection is used in the task's network scope,
 // not the control plane's. Live reachability/auth is tested where the connection
-// is actually used (the task/executor) — tracked as a follow-up.
+// is actually used (the task/executor): tracked as a follow-up.
 type ConnectionTester interface {
 	Test(ctx context.Context, c domain.Connection) (ok bool, message string)
 }
@@ -50,7 +50,7 @@ func testConnectionHandler(tester ConnectionTester) gin.HandlerFunc {
 }
 
 // connectorDependencyNudge returns a setup-time reminder that a Connection alone
-// is not enough — the DAG must also declare the provider so the hook is installed
+// is not enough: the DAG must also declare the provider so the hook is installed
 // (ADR 0038 #1). It is appended to the probe response (our surface; the form is
 // Airflow's SPA). Empty for a conn_type the catalog cannot expand, to avoid
 // suggesting a connectors: entry that would fail the compile.
@@ -71,13 +71,13 @@ var defaultConnPorts = map[string]int{
 }
 
 // defaultConnectionTester validates a connection's STRUCTURE using only the
-// stdlib — it makes no network call (see ConnectionTester).
+// stdlib: it makes no network call (see ConnectionTester).
 type defaultConnectionTester struct{}
 
 // Test validates that the connection is well-formed without contacting the host:
 // GCP keys are checked structurally, HTTP(S) URLs are parsed, and host/port
 // endpoint types must carry a host and a (declared or default) port. It never
-// dials — reachability/auth is exercised when a task uses the connection, in the
+// dials: reachability/auth is exercised when a task uses the connection, in the
 // task's own network scope, not the control plane's.
 func (defaultConnectionTester) Test(_ context.Context, conn domain.Connection) (ok bool, message string) {
 	t := strings.ToLower(conn.ConnType)
@@ -98,10 +98,10 @@ func (defaultConnectionTester) Test(_ context.Context, conn domain.Connection) (
 		port = defaultConnPorts[t]
 	}
 	if port == 0 {
-		return false, "set a port — no default known for conn_type " + conn.ConnType
+		return false, "set a port: no default known for conn_type " + conn.ConnType
 	}
 	return true, "connection looks valid: " + net.JoinHostPort(conn.Host, strconv.Itoa(port)) +
-		" — reachability is tested when a task uses it"
+		": reachability is tested when a task uses it"
 }
 
 // testGCPConnection structurally validates a google_cloud_platform connection
@@ -129,15 +129,15 @@ func testGCPConnection(conn domain.Connection) (ok bool, message string) {
 		return validateGCPKeyfileDict(kd)
 	}
 	if kp, isStr := field("key_path").(string); isStr && kp != "" {
-		return true, "key_path set — validated at task runtime: " + kp
+		return true, "key_path set: validated at task runtime: " + kp
 	}
-	return true, "keyless (ADC / Workload Identity) — resolved at task runtime, not from the control plane"
+	return true, "keyless (ADC / Workload Identity): resolved at task runtime, not from the control plane"
 }
 
 // validateGCPKeyfileDict structurally validates an inline service-account key
 // (the keyfile_dict field). It accepts the key either as a nested JSON object or
 // as a stringified JSON blob (Airflow emits both forms) and checks the fields
-// every service-account key carries. It performs no network call — the actual
+// every service-account key carries. It performs no network call: the actual
 // token exchange happens in the task at runtime.
 func validateGCPKeyfileDict(kd any) (ok bool, message string) {
 	var key map[string]any
@@ -193,5 +193,5 @@ func validateHTTPConnection(conn domain.Connection) (ok bool, message string) {
 	if err != nil || u.Host == "" {
 		return false, "invalid URL: " + target
 	}
-	return true, "connection looks valid: " + target + " — reachability is tested when a task uses it"
+	return true, "connection looks valid: " + target + ", reachability is tested when a task uses it"
 }

@@ -155,7 +155,10 @@ Package executor runs task instances via Kubernetes, Docker, or a subprocess.
   - [func NewSubprocessExecutor\(agentPath string, logger \*slog.Logger\) \*SubprocessExecutor](<#NewSubprocessExecutor>)
   - [func \(e \*SubprocessExecutor\) AttemptProcessAlive\(\_ context.Context, runID, taskID string, tryNumber int\) \(bool, error\)](<#SubprocessExecutor.AttemptProcessAlive>)
   - [func \(e \*SubprocessExecutor\) Execute\(ctx context.Context, req Request\) \(Disposition, error\)](<#SubprocessExecutor.Execute>)
+  - [func \(e \*SubprocessExecutor\) GCStagingDirs\(ctx context.Context, ttl time.Duration\) error](<#SubprocessExecutor.GCStagingDirs>)
   - [func \(e \*SubprocessExecutor\) SetPIDDir\(dir string\)](<#SubprocessExecutor.SetPIDDir>)
+  - [func \(e \*SubprocessExecutor\) SetStagingRoot\(dir string\)](<#SubprocessExecutor.SetStagingRoot>)
+  - [func \(e \*SubprocessExecutor\) SetStagingStore\(s StagingStore\)](<#SubprocessExecutor.SetStagingStore>)
   - [func \(e \*SubprocessExecutor\) SetWorkDir\(dir string\)](<#SubprocessExecutor.SetWorkDir>)
   - [func \(e \*SubprocessExecutor\) StopAttempt\(ctx context.Context, runID, taskID string, tryNumber int\) \(bool, error\)](<#SubprocessExecutor.StopAttempt>)
   - [func \(e \*SubprocessExecutor\) StopOrphanedTask\(ctx context.Context, runID, taskID string, tryNumber int\) \(bool, error\)](<#SubprocessExecutor.StopOrphanedTask>)
@@ -233,7 +236,7 @@ const (
 const (
 
     // DefaultAgentTokenAudience is the projected token's audience when the request
-    // does not set one — the control plane's TokenReviewer validates the projected
+    // does not set one: the control plane's TokenReviewer validates the projected
     // token against this exact audience on exchange, so both sides share the const.
     DefaultAgentTokenAudience = "leoflow-control-plane"
 
@@ -247,7 +250,7 @@ const (
 )
 ```
 
-<a name="WarmWorkerLabel"></a>Exported warm\-worker label contract \(ADR 0058 D1/D2\). The token\-exchange resolver reads these off a reviewed pod to decide whether it is a warm worker \(and which pool/tenant it serves\), so the SAME label BuildWarmPod stamps is the one the resolver keys on — single\-sourced, no drift. They alias the package's stamping constants above.
+<a name="WarmWorkerLabel"></a>Exported warm\-worker label contract \(ADR 0058 D1/D2\). The token\-exchange resolver reads these off a reviewed pod to decide whether it is a warm worker \(and which pool/tenant it serves\), so the SAME label BuildWarmPod stamps is the one the resolver keys on: single\-sourced, no drift. They alias the package's stamping constants above.
 
 ```go
 const (
@@ -293,6 +296,18 @@ const SourceAnnotation = "leoflow.io/dag-source"
 const SourceMountPath = "/opt/leoflow/source"
 ```
 
+<a name="SourcePackageAnnotation"></a>SourcePackageAnnotation carries a source\-mode task's source package, base64 encoded \(ADR 0125\), in place of SourceAnnotation.
+
+```go
+const SourcePackageAnnotation = "leoflow.io/dag-source-package"
+```
+
+<a name="SourcePackageFile"></a>SourcePackageFile is the name the package is projected as under SourceMountPath, which the agent reads \(DEXAFLOW\_SOURCE\_PACKAGE\).
+
+```go
+const SourcePackageFile = "source-package.b64"
+```
+
 <a name="StartCredentialMargin"></a>StartCredentialMargin is how long before the attempt credential minted at dispatch runs out the dispatch\-lost reaper stops waiting for a Pending pod \(\#1126\). An agent that starts inside the margin still registers and reaches its first heartbeat, which renews the credential, before it lapses; a pod still Pending at the deadline is re\-placed instead. The resilience ladder checks it against the heartbeat and maintenance intervals.
 
 ```go
@@ -300,7 +315,7 @@ const StartCredentialMargin = 2 * time.Minute
 ```
 
 <a name="BuildPod"></a>
-## func [BuildPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L170>)
+## func [BuildPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L179>)
 
 ```go
 func BuildPod(req Request) *corev1.Pod
@@ -309,17 +324,20 @@ func BuildPod(req Request) *corev1.Pod
 BuildPod constructs the pod spec for a task instance. It is pure \(modulo the random name suffix\) and unit\-tested independently of any cluster.
 
 <a name="BuildWarmPod"></a>
-## func [BuildWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L183>)
+## func [BuildWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L199>)
 
 ```go
 func BuildWarmPod(spec WarmPodSpec) *corev1.Pod
 ```
 
-BuildWarmPod constructs the pod spec for one warm worker. It reuses BuildPod's machinery — the token transport, the CA mount, the control\-plane env, and the security contexts — but for a LONG\-LIVED worker bound to a dag\_version rather than a single task attempt. The differences from a task pod are deliberate:
+BuildWarmPod constructs the pod spec for one warm worker. It reuses BuildPod's machinery \(the token transport, the CA mount and env, the secrets backend env, the security contexts\) but for a LONG\-LIVED worker bound to a dag\_version rather than a single task attempt. The differences from a task pod are deliberate:
 
-- Env: LEOFLOW\_WARM\_WORKER=1 \+ LEOFLOW\_DAG\_VERSION\_ID select the agent's warm loop, and there is NO task env \(no task\-instance id, no per\-attempt token, no durable\-outcome path\) — a warm worker has no task until an attempt is pushed to it in\-band.
+- Env: LEOFLOW\_WARM\_WORKER=1 \+ LEOFLOW\_DAG\_VERSION\_ID select the agent's warm loop, and there is NO task env \(no task\-instance id, no per\-attempt token, no durable\-outcome path\): a warm worker has no task until an attempt is pushed to it in\-band.
 - Labels: a stable warm\-worker label set \(warmWorkerLabelKey \+ warmDagVersionLabelKey\) so the reconciler can list, count, and reap warm pods per version. None of the task identity labels are set.
 - RestartPolicy Never: a warm worker that exits \(drain, idle recycle, or a crash\) is REPLACED by the reconciler with a fresh pod that re\-registers cleanly, rather than restarted in place with stale in\-container state. This is the clean model for the reconciler\-owned lifecycle; the D9 lifetime/ attempt caps and the idle\-TTL recycle that drive drains are deferred to N1d.
+- Also task\-only: the staging, source and task secret mounts, the active deadline, the termination message path, and the task identity annotations. Warm\-only: the GC anchor owner reference, the warm isolation mode \(ReadOnlyRootFilesystem plus warmAttemptHomeEnv\) and TMPDIR.
+
+Everything else \(security contexts, forced placement, operator metadata with reserved keys dropped, writable /tmp, agent CA, token transport, secrets backend\) is shared with BuildPod, and TestWarmPodSharesTheTaskPodHardening fails when one builder sets a field the other does not.
 
 It is pure \(modulo the random name suffix\) and unit\-tested independently of any cluster. It bakes NO task token in. When the spec carries a GC anchor \(D11\) it stamps an ownerReference to that anchor ConfigMap so the pod is cascade\-GC'd on external teardown; without an anchor it builds a bare pod, unchanged.
 
@@ -330,7 +348,7 @@ It is pure \(modulo the random name suffix\) and unit\-tested independently of a
 func IsAgentLost(c AgentLostCandidate, threshold time.Duration, now time.Time) bool
 ```
 
-IsAgentLost reports whether the agent has been silent long enough to be declared lost. A zero LastHeartbeat \(never reported\) is treated as alive, not lost — the TI may be inline \(no agent ever exists\), or simply has not completed its first interval yet. The reaper only fires on TIs that did heartbeat at least once and then went silent; this is the "do no harm" rule of ADR 0031. Future timestamps \(clock skew\) are treated as alive.
+IsAgentLost reports whether the agent has been silent long enough to be declared lost. A zero LastHeartbeat \(never reported\) is treated as alive, not lost: the TI may be inline \(no agent ever exists\), or simply has not completed its first interval yet. The reaper only fires on TIs that did heartbeat at least once and then went silent; this is the "do no harm" rule of ADR 0031. Future timestamps \(clock skew\) are treated as alive.
 
 <a name="IsDispatchLost"></a>
 ## func [IsDispatchLost](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/stale_queued_reap.go#L18>)
@@ -339,7 +357,7 @@ IsAgentLost reports whether the agent has been silent long enough to be declared
 func IsDispatchLost(c StaleQueuedCandidate, threshold time.Duration, now time.Time) bool
 ```
 
-IsDispatchLost reports whether a queued TI has been waiting long enough to be declared dispatch\-lost. A zero QueuedAt is treated as alive — a TI without that stamp is too poorly observed to reap defensively. Future timestamps \(clock skew\) are treated as alive. Mirrors IsAgentLost's "do no harm" rule \(ADR 0031\).
+IsDispatchLost reports whether a queued TI has been waiting long enough to be declared dispatch\-lost. A zero QueuedAt is treated as alive: a TI without that stamp is too poorly observed to reap defensively. Future timestamps \(clock skew\) are treated as alive. Mirrors IsAgentLost's "do no harm" rule \(ADR 0031\).
 
 <a name="IsOrphaned"></a>
 ## func [IsOrphaned](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reap.go#L16>)
@@ -348,7 +366,7 @@ IsDispatchLost reports whether a queued TI has been waiting long enough to be de
 func IsOrphaned(c ReapCandidate, threshold time.Duration, now time.Time) bool
 ```
 
-IsOrphaned reports whether a running run has been quiet long enough to be declared orphaned. A zero LastActivity \(no progress signal at all\) counts as orphaned: a running run with no recorded activity since at least its started\_at is, by definition, a run nothing is touching. Future timestamps \(clock skew\) are treated as fresh — the reaper is a backstop, not a clock arbiter, so it errs on the side of leaving recent\-looking runs alone.
+IsOrphaned reports whether a running run has been quiet long enough to be declared orphaned. A zero LastActivity \(no progress signal at all\) counts as orphaned: a running run with no recorded activity since at least its started\_at is, by definition, a run nothing is touching. Future timestamps \(clock skew\) are treated as fresh: the reaper is a backstop, not a clock arbiter, so it errs on the side of leaving recent\-looking runs alone.
 
 <a name="IsPodLostCandidate"></a>
 ## func [IsPodLostCandidate](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_lost_reap.go#L26>)
@@ -357,7 +375,7 @@ IsOrphaned reports whether a running run has been quiet long enough to be declar
 func IsPodLostCandidate(c PodLostCandidate, grace time.Duration, now time.Time) bool
 ```
 
-IsPodLostCandidate reports whether a running TI has been running long enough to warrant a pod\-liveness check. A zero RunningSince is treated as alive \(too poorly observed to reap — the "do no harm" rule of ADR 0031\), and a future RunningSince \(clock skew\) is treated as alive. This gate is purely about elapsed time; the actual lost\-vs\-alive decision is the pod\-liveness check.
+IsPodLostCandidate reports whether a running TI has been running long enough to warrant a pod\-liveness check. A zero RunningSince is treated as alive \(too poorly observed to reap: the "do no harm" rule of ADR 0031\), and a future RunningSince \(clock skew\) is treated as alive. This gate is purely about elapsed time; the actual lost\-vs\-alive decision is the pod\-liveness check.
 
 <a name="OutlivedCredentialCeiling"></a>
 ## func [OutlivedCredentialCeiling](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/heartbeat_reap.go#L68>)
@@ -422,7 +440,7 @@ TaskIdentityPayload is what a task pod's signature covers: the pod's name, the t
 func ValidateResilienceLadder(l ResilienceLadder) error
 ```
 
-ValidateResilienceLadder checks the orderings the restart recovery depends on \(see ResilienceLadder\) and reports the first violated relation, naming both sides with their values. A relation between build\-time constants can only be broken by a code change, so its error says so and asks for a bug report; the one relation involving an operator knob names the config key. All build\-time rungs must be positive. It is pure — the server calls it once at boot and refuses to start on an error, turning what used to be a comment\-level convention into an enforced invariant.
+ValidateResilienceLadder checks the orderings the restart recovery depends on \(see ResilienceLadder\) and reports the first violated relation, naming both sides with their values. A relation between build\-time constants can only be broken by a code change, so its error says so and asks for a bug report; the one relation involving an operator knob names the config key. All build\-time rungs must be positive. It is pure: the server calls it once at boot and refuses to start on an error, turning what used to be a comment\-level convention into an enforced invariant.
 
 <a name="WarmIdentityPayload"></a>
 ## func [WarmIdentityPayload](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/identity_signature.go#L37>)
@@ -520,7 +538,7 @@ type DatabaseClock interface {
 <a name="DecisionRecorder"></a>
 ## type [DecisionRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L16-L18>)
 
-DecisionRecorder records the reaper's per\-tick decision metrics. It is the narrow slice of the scheduler's metrics sink the reapers need — only the one counter — so the executor depends on a capability, not on the observability package. A nil DecisionRecorder is tolerated \(tests need not stub it\).
+DecisionRecorder records the reaper's per\-tick decision metrics. It is the narrow slice of the scheduler's metrics sink the reapers need: only the one counter, so the executor depends on a capability, not on the observability package. A nil DecisionRecorder is tolerated \(tests need not stub it\).
 
 ```go
 type DecisionRecorder interface {
@@ -719,7 +737,7 @@ NewKubernetesExecutor builds an executor creating pods in the given namespace.
 func (e *KubernetesExecutor) DeleteRunPods(ctx context.Context, runID string) (Teardown, error)
 ```
 
-DeleteRunPods deletes every task pod belonging to a single reaped run. The orphan\-run reaper abandons a whole run \(failing all its still\-active TIs\), so every pod of that run must be torn down. The run\-id is a unique per\-run UUID, so this selector can only ever match pods of the one abandoned run — never a different run's live pod. The terminal\-phase skip applies per pod inside the run, not just to the per\-attempt delete above \(\#928\): this reaper reads no presence at all, so a run abandoned at the 5\-minute threshold would otherwise take every finished task's outcome record with it. A mixed set is safe because each settle is guarded on the pod's own try\-number, ReapRun has already flipped the run and every still\-active task instance in one transaction before this runs, and pod names carry a random suffix so a preserved pod can never collide with a redispatch. The subtlest cell is a reschedule poke pod, which the reconciler collects immediately rather than on age because a reschedule reuses the same try\-number: preserving one delays that collect by up to a cycle, which is harmless because up\_for\_reschedule is not an active state for any reaper, so a reaper only ever preserves a poke pod for an attempt it has just made terminal. Tolerates NotFound.
+DeleteRunPods deletes every task pod belonging to a single reaped run. The orphan\-run reaper abandons a whole run \(failing all its still\-active TIs\), so every pod of that run must be torn down. The run\-id is a unique per\-run UUID, so this selector can only ever match pods of the one abandoned run: never a different run's live pod. The terminal\-phase skip applies per pod inside the run, not just to the per\-attempt delete above \(\#928\): this reaper reads no presence at all, so a run abandoned at the 5\-minute threshold would otherwise take every finished task's outcome record with it. A mixed set is safe because each settle is guarded on the pod's own try\-number, ReapRun has already flipped the run and every still\-active task instance in one transaction before this runs, and pod names carry a random suffix so a preserved pod can never collide with a redispatch. The subtlest cell is a reschedule poke pod, which the reconciler collects immediately rather than on age because a reschedule reuses the same try\-number: preserving one delays that collect by up to a cycle, which is harmless because up\_for\_reschedule is not an active state for any reaper, so a reaper only ever preserves a poke pod for an attempt it has just made terminal. Tolerates NotFound.
 
 <a name="KubernetesExecutor.DeleteTaskPod"></a>
 ### func \(\*KubernetesExecutor\) [DeleteTaskPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_terminate.go#L56>)
@@ -869,7 +887,7 @@ CreateWarmPod mints the target's warm\-pod spec, builds the pod, and creates it.
 func (k *KubernetesWarmPods) DeleteWarmAnchor(ctx context.Context, dagVersionID string) error
 ```
 
-DeleteWarmAnchor deletes the per\-dag\-version GC\-anchor ConfigMap \(ADR 0058 D11\), tolerating NotFound \(already gone / never created\). The reconciler calls this ONLY for a fully\-drained inactive version \(zero live pods\), so the cascade the ownerReference sets up is a no\-op — it can never kill a live warm attempt.
+DeleteWarmAnchor deletes the per\-dag\-version GC\-anchor ConfigMap \(ADR 0058 D11\), tolerating NotFound \(already gone / never created\). The reconciler calls this ONLY for a fully\-drained inactive version \(zero live pods\), so the cascade the ownerReference sets up is a no\-op: it can never kill a live warm attempt.
 
 <a name="KubernetesWarmPods.DeleteWarmPod"></a>
 ### func \(\*KubernetesWarmPods\) [DeleteWarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L263>)
@@ -887,7 +905,7 @@ DeleteWarmPod removes one warm worker by name.
 func (k *KubernetesWarmPods) EnsureWarmAnchor(ctx context.Context, dagVersionID string) (string, error)
 ```
 
-EnsureWarmAnchor ensures the per\-dag\-version GC\-anchor ConfigMap exists and returns its UID \(ADR 0058 D11\). The anchor owns the version's warm pods via an ownerReference, so on control\-plane loss / namespace teardown the pods are cascade\-GC'd — the orphan class the reconciler\-as\-deleter cannot cover. It is create\-then\-read and idempotent: an AlreadyExists \(a prior tick, or another leader\) is success, and the UID is read back with a GET so every pod created this tick is stamped with the SAME owner UID. The anchor carries no data \(empty ConfigMap\); the labels only make it discoverable.
+EnsureWarmAnchor ensures the per\-dag\-version GC\-anchor ConfigMap exists and returns its UID \(ADR 0058 D11\). The anchor owns the version's warm pods via an ownerReference, so on control\-plane loss / namespace teardown the pods are cascade\-GC'd: the orphan class the reconciler\-as\-deleter cannot cover. It is create\-then\-read and idempotent: an AlreadyExists \(a prior tick, or another leader\) is success, and the UID is read back with a GET so every pod created this tick is stamped with the SAME owner UID. The anchor carries no data \(empty ConfigMap\); the labels only make it discoverable.
 
 <a name="KubernetesWarmPods.LastTerminationReason"></a>
 ### func \(\*KubernetesWarmPods\) [LastTerminationReason](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool_k8s.go#L97>)
@@ -928,7 +946,7 @@ SetIdentitySigner makes every warm pod this client creates carry the signature o
 <a name="LadderWarning"></a>
 ## type [LadderWarning](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/resilience_ladder.go#L254-L268>)
 
-LadderWarning is one boot WARN about a ladder setting that is valid but removes a resilience backstop: the operator\-readable sentence plus the two things a monitoring rule needs as FIELDS. Logging only a pre\-formatted string leaves the JSON record with nothing but msg, so the single alert an operator would actually want — "some instance booted with the credential ceiling disabled" — can only be written as a substring match on prose that a later reword silently breaks \(\#924\). Msg stays self\-contained \(it names the key and the value too\) so a plain\-text log needs no field expansion to be read. Every rung of the ladder is a duration, so Value is one.
+LadderWarning is one boot WARN about a ladder setting that is valid but removes a resilience backstop: the operator\-readable sentence plus the two things a monitoring rule needs as FIELDS. Logging only a pre\-formatted string leaves the JSON record with nothing but msg, so the single alert an operator would actually want: "some instance booted with the credential ceiling disabled": can only be written as a substring match on prose that a later reword silently breaks \(\#924\). Msg stays self\-contained \(it names the key and the value too\) so a plain\-text log needs no field expansion to be read. Every rung of the ladder is a duration, so Value is one.
 
 ```go
 type LadderWarning struct {
@@ -937,12 +955,12 @@ type LadderWarning struct {
     // Event names what happened, a stable low-cardinality constant
     // (EventResilienceBackstopDisabled), while Key distinguishes the rungs.
     Event string
-    // Key is the config key an operator would set to restore the backstop —
+    // Key is the config key an operator would set to restore the backstop:
     // the attribute an alert rule matches on.
     Key string
     // Value is the offending setting as configured. slog's JSON handler renders
     // a duration as an integer nanosecond count, so an alert rule matches it
-    // numerically (value <= 0 for a disabled ceiling), not as "0s" — that
+    // numerically (value <= 0 for a disabled ceiling), not as "0s": that
     // spelling is the text handler's.
     Value time.Duration
 }
@@ -955,7 +973,7 @@ type LadderWarning struct {
 func ResilienceLadderWarnings(l ResilienceLadder) []LadderWarning
 ```
 
-ResilienceLadderWarnings reports the ladder settings that are valid but remove a resilience backstop, so the server can surface them as boot WARNs. ValidateResilienceLadder deliberately accepts a non\-positive credential ceiling — it is the operator's documented "no ceiling" setting — but that one value disables every wall\-clock bound the ceiling carries: heartbeat renewal of an attempt's bearer becomes unbounded; a dedicated task pod whose DAG declares no execution timeout gets no ActiveDeadlineSeconds floor; and, with warm pools enabled, the per\-attempt watchdog that keeps a wedged attempt from pinning a warm slot is off too \(a warm pod has no pod\-level deadline at all, and the worker lifetime cap drains between attempts, never mid\-attempt\). A task that wedges while still heartbeating then has no bound of its own even with a healthy control plane: the orphan\-run reaper skips a run with a live task instance and agent\-lost never fires on a live agent. None of these losses is an error; all are invisible without this signal. Pure, like the validator: the server calls it once at boot after the logger exists.
+ResilienceLadderWarnings reports the ladder settings that are valid but remove a resilience backstop, so the server can surface them as boot WARNs. ValidateResilienceLadder deliberately accepts a non\-positive credential ceiling \(it is the operator's documented "no ceiling" setting\) but that one value disables every wall\-clock bound the ceiling carries: heartbeat renewal of an attempt's bearer becomes unbounded; a dedicated task pod whose DAG declares no execution timeout gets no ActiveDeadlineSeconds floor; and, with warm pools enabled, the per\-attempt watchdog that keeps a wedged attempt from pinning a warm slot is off too \(a warm pod has no pod\-level deadline at all, and the worker lifetime cap drains between attempts, never mid\-attempt\). A task that wedges while still heartbeating then has no bound of its own even with a healthy control plane: the orphan\-run reaper skips a run with a live task instance and agent\-lost never fires on a live agent. None of these losses is an error; all are invisible without this signal. Pure, like the validator: the server calls it once at boot after the logger exists.
 
 <a name="OrphanStopper"></a>
 ## type [OrphanStopper](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/process_liveness.go#L34-L41>)
@@ -1045,7 +1063,7 @@ func (s *PodEventSettler) Run(ctx context.Context)
 Run settles queued pods until ctx ends.
 
 <a name="PodIdentity"></a>
-## type [PodIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L444-L455>)
+## type [PodIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L449-L460>)
 
 PodIdentity is the JSON payload of AgentIdentityAnnotation: the full task\-instance identity the control plane mints the exchanged JWT for.
 
@@ -1065,7 +1083,7 @@ type PodIdentity struct {
 ```
 
 <a name="ParseAgentIdentity"></a>
-### func [ParseAgentIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L460>)
+### func [ParseAgentIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/kubernetes.go#L465>)
 
 ```go
 func ParseAgentIdentity(raw string) (PodIdentity, error)
@@ -1078,7 +1096,7 @@ ParseAgentIdentity decodes the AgentIdentityAnnotation payload. It is the read s
 
 PodInformer is a shared\-informer read\-path over task pods, scoped by namespace and the leoflow.io/run\-id label \(ADR 0002 pods\). It replaces the reapers' per\-running\-TI\-per\-second apiserver LIST storm and the reconciler's 30s LIST with one long\-lived watch feeding a local cache.
 
-Its readings are trusted only in the safe direction \(\#461\): CachedPodActive is consulted ONLY to DEFER a reap when a pod is present and Pending/Running — a cache "absent" reading is never authoritative and callers MUST fall through to the live TaskPodPresence \(quorum\) read before any destructive action. Cache lag can therefore only ever delay a reap by a tick, never cause a false\-positive one. SnapshotTaskPods is safe for the reconciler because presence of a terminal pod is monotonic and every settle is attempt/state\-guarded \(ADR 0052\).
+Its readings are trusted only in the safe direction \(\#461\): CachedPodActive is consulted ONLY to DEFER a reap when a pod is present and Pending/Running: a cache "absent" reading is never authoritative and callers MUST fall through to the live TaskPodPresence \(quorum\) read before any destructive action. Cache lag can therefore only ever delay a reap by a tick, never cause a false\-positive one. SnapshotTaskPods is safe for the reconciler because presence of a terminal pod is monotonic and every settle is attempt/state\-guarded \(ADR 0052\).
 
 It is constructed only in the scheduler/all role \(ADR 0049\), never api\-only, and is nil in Lite/subprocess \(no pods\), where consumers keep their live paths.
 
@@ -1122,7 +1140,7 @@ CachedPodActive reports whether the cache holds a pod for exactly the \(run, tas
 func (p *PodInformer) HasSynced() bool
 ```
 
-HasSynced reports whether the initial LIST has populated the cache. It is the live form of WaitForCacheSync's one\-shot answer, for a caller that must keep asking — the reaper's leader\-settling gate — so a cache that synced late \(a watch recovered after an RBAC fix\) is seen, and one that never synced is not mistaken for an empty cluster.
+HasSynced reports whether the initial LIST has populated the cache. It is the live form of WaitForCacheSync's one\-shot answer, for a caller that must keep asking \(the reaper's leader\-settling gate\) so a cache that synced late \(a watch recovered after an RBAC fix\) is seen, and one that never synced is not mistaken for an empty cluster.
 
 <a name="PodInformer.Shutdown"></a>
 ### func \(\*PodInformer\) [Shutdown](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L139>)
@@ -1140,7 +1158,7 @@ Shutdown stops the watch and waits for the informer goroutines to exit. Safe to 
 func (p *PodInformer) SnapshotTaskPods() ([]*corev1.Pod, error)
 ```
 
-SnapshotTaskPods returns the managed task pods currently in the cache — the reconciler's read replacement for its 30s LIST. It errors \(errCacheNotSynced\) before the initial sync so the reconciler retries next tick instead of acting on a cold cache that looks empty.
+SnapshotTaskPods returns the managed task pods currently in the cache: the reconciler's read replacement for its 30s LIST. It errors \(errCacheNotSynced\) before the initial sync so the reconciler retries next tick instead of acting on a cold cache that looks empty.
 
 <a name="PodInformer.Start"></a>
 ### func \(\*PodInformer\) [Start](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_informer.go#L112>)
@@ -1199,7 +1217,7 @@ type PodLostReapStore interface {
 
 PodManager is the slice of the Kubernetes executor the reapers use to \(1\) tear down a reaped task's pod and \(2\) check whether a queued TI's pod is actually live before declaring its dispatch lost \(\#474, \#461\).
 
-Before \#474 the reapers only wrote DB state, so a reaped TI's pod kept running to completion — breaking at\-most\-once execution. The reapers now call these AFTER the durable DB transition so the pod is actually stopped.
+Before \#474 the reapers only wrote DB state, so a reaped TI's pod kept running to completion: breaking at\-most\-once execution. The reapers now call these AFTER the durable DB transition so the pod is actually stopped.
 
 It is nil in Lite/subprocess, where tasks are host processes with no pods. Every call site guards the nil: a nil PodManager means "no pods to manage", and the dispatch\-lost reaper falls back to its pure time\-threshold behavior.
 
@@ -1218,7 +1236,7 @@ type PodManager interface {
     // teardown exists to stop a running container, a terminal pod has none, and
     // its termination message is the outcome record the reconciler settles the
     // attempt from (ADR 0052). That is why a reaper may call this unconditionally
-    // after its mark without reading presence first — the guard is at the delete
+    // after its mark without reading presence first: the guard is at the delete
     // site, so it holds for every reaper including the ones (agent-lost,
     // orphan-run) that read no presence at all.
     //
@@ -1252,7 +1270,7 @@ type PodManager interface {
 
 PodPresence is the three\-way answer to "what does the apiserver hold for this attempt's pod?".
 
-The distinction is load\-bearing, not cosmetic. A bare bool collapsed the last two states, and the pod\-lost reaper read that collapse as authorization to reap: for a task pod that had already finished it marked the task instance pod\_lost and then DELETED the pod — destroying the termination\-log evidence the reconciler recovers the task's durable outcome from. A finished task then reads as failed, and its run with it. Presence must be three\-valued so a reaper can defer on "present but finished" while still reaping on a genuine absence, which is the state pod\-lost exists for.
+The distinction is load\-bearing, not cosmetic. A bare bool collapsed the last two states, and the pod\-lost reaper read that collapse as authorization to reap: for a task pod that had already finished it marked the task instance pod\_lost and then DELETED the pod: destroying the termination\-log evidence the reconciler recovers the task's durable outcome from. A finished task then reads as failed, and its run with it. Presence must be three\-valued so a reaper can defer on "present but finished" while still reaping on a genuine absence, which is the state pod\-lost exists for.
 
 ```go
 type PodPresence int
@@ -1264,7 +1282,7 @@ type PodPresence int
 const (
     // PodPresenceLive means a pod for the attempt exists and is Pending or
     // Running: work may still be happening, so every reaper must defer. It is
-    // deliberately the zero value — an unset or error-path presence then
+    // deliberately the zero value: an unset or error-path presence then
     // authorizes nothing destructive.
     PodPresenceLive PodPresence = iota
     // PodPresenceTerminal means a pod for the attempt exists but none of them is
@@ -1272,8 +1290,8 @@ const (
     // pod object, so settling it belongs to the reconciler and no reaper may
     // delete it. Phase Unknown counts here as well: the pod object is still
     // there and it is not an absence. Note the backstop for a pod stuck in
-    // Unknown is NOT the reconciler — classifyPod groups Unknown with
-    // Pending/Running, so the reconciler neither settles nor collects it — but
+    // Unknown is NOT the reconciler: classifyPod groups Unknown with
+    // Pending/Running, so the reconciler neither settles nor collects it, but
     // the agent-lost reaper (heartbeats stop when a node goes unreachable) and
     // the orphan-run reaper. The phase has not been set by kubelet since 2015
     // and is deprecated upstream, so the practical exposure is nil; classifying
@@ -1281,10 +1299,10 @@ const (
     // WIDER than terminalForTeardown, which the pod teardown uses: presence asks
     // "is this an absence?" (Unknown is not), teardown asks "is there a container
     // to stop, and will anything else collect this?" (for Unknown, possibly yes
-    // and no) — so Unknown defers a reap here and is still deleted there (#928).
+    // and no), so Unknown defers a reap here and is still deleted there (#928).
     PodPresenceTerminal
     // PodPresenceAbsent means the apiserver holds no pod for the attempt at all
-    // — the attempt's pod is genuinely gone (deleted, evicted, lost with its
+    // the attempt's pod is genuinely gone (deleted, evicted, lost with its
     // node) and there is nothing left to settle from. This is the only presence
     // that authorizes a pod-lost reap.
     PodPresenceAbsent
@@ -1303,7 +1321,7 @@ String names the presence for logs.
 <a name="PodPresenceCache"></a>
 ## type [PodPresenceCache](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/pod_manager.go#L146-L153>)
 
-PodPresenceCache is an optional read\-through cache of pod presence — backed by a shared informer \(PR\-10\) — that the pod\-lost and dispatch\-lost reapers consult ONLY to DEFER a reap, never to authorize one. Its trust is asymmetric \(\#461\):
+PodPresenceCache is an optional read\-through cache of pod presence: backed by a shared informer \(PR\-10\): that the pod\-lost and dispatch\-lost reapers consult ONLY to DEFER a reap, never to authorize one. Its trust is asymmetric \(\#461\):
 
 - CachedPodActive == true =\> a pod is present and Pending/Running; the reaper may skip the live LIST and defer, because presence is monotonic\-safe against cache lag \(a pod the cache still shows as live cannot have been gone longer than the lag, and deferring one tick is harmless\).
 - CachedPodActive == false =\> NOT authoritative. The reaper MUST fall through to the live TaskPodPresence \(quorum\) read before any destructive action, so a lagged/cold cache can only ever delay a reap by a tick, never cause a false\-positive one.
@@ -1442,7 +1460,7 @@ func NewReaper(store ReaperStore, pods PodManager, cache PodPresenceCache, warmP
 
 NewReaper constructs the reapers and wires their pod\-teardown / liveness capability \(pods\) and, for the two K8s\-aware reapers, the presence cache. The wiring mirrors exactly what the scheduler used to do inline: every reaper gets pods; only the dispatch\-lost and pod\-lost reapers get the cache. Nil pods \(Lite/subprocess\) keeps every reaper DB\-only and makes the pod\-lost reaper a no\-op; Lite gates agent\-lost and dispatch\-lost on the agent process instead \(SetProcessLiveness\).
 
-warmPods is the live warm\-pod seam \(ADR 0058 N1d\-a2\), threaded to the two warm consumers exactly the way pods/cache are threaded: the warm\-worker\-lost reaper \(which recovers a dead worker's attempts\) and the dispatch\-lost reaper's H3 defer. Nil \(warm pools off / not wired\) makes the warm reaper a no\-op and the dispatch\-lost warm defer inert — with the flag off no TI ever carries a warm\_worker\_id either, so both warm paths are doubly inert, byte\-for\-byte today.
+warmPods is the live warm\-pod seam \(ADR 0058 N1d\-a2\), threaded to the two warm consumers exactly the way pods/cache are threaded: the warm\-worker\-lost reaper \(which recovers a dead worker's attempts\) and the dispatch\-lost reaper's H3 defer. Nil \(warm pools off / not wired\) makes the warm reaper a no\-op and the dispatch\-lost warm defer inert: with the flag off no TI ever carries a warm\_worker\_id either, so both warm paths are doubly inert, byte\-for\-byte today.
 
 <a name="Reaper.GateOpen"></a>
 ### func \(\*Reaper\) [GateOpen](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L234>)
@@ -1462,7 +1480,7 @@ func (r *Reaper) ReapOnce(ctx context.Context) error
 
 ReapOnce runs the five reapers once, in the order the scheduler used to drive them: orphan\-run, then agent\-lost, then dispatch\-lost, then pod\-lost, then warm\-worker\-lost. The dispatch\-lost reaper runs AFTER the orphan\-run reaper so a clean stuck\-queued \-\> failed \-\> orphan\-run\-failed chain can complete in a single tick once the thresholds elapse.
 
-The whole tick is skipped — and the skip metered as reap\_gate\_skip — when the destructive gate is closed on entry: a canceled context \(SIGTERM drain, the step\-down cancel fan\-out\), a scheduler in step\-down, or a lost leadership. It is likewise skipped, metered as reap\_settling\_skip, while the leader has not settled \(see settling\); once settling has lasted 2× the grace the liveness valve opens and the tick proceeds with a WARN and reap\_settling\_valve\_open. The reapers also re\-check the destructive gate before each individual write, so the early return is the cheap common case, not the only defense.
+The whole tick is skipped \(and the skip metered as reap\_gate\_skip\) when the destructive gate is closed on entry: a canceled context \(SIGTERM drain, the step\-down cancel fan\-out\), a scheduler in step\-down, or a lost leadership. It is likewise skipped, metered as reap\_settling\_skip, while the leader has not settled \(see settling\); once settling has lasted 2× the grace the liveness valve opens and the tick proceeds with a WARN and reap\_settling\_valve\_open. The reapers also re\-check the destructive gate before each individual write, so the early return is the cheap common case, not the only defense.
 
 Each reaper's infra\-level list error is logged and metered but never returned: the reapers are independent backstops, so one's failure must not block the others, and a list error must not stall the caller's cycle. Per\-candidate failures are already isolated inside each reaper's run. ReapOnce therefore always returns nil today; the error return is kept for the seam so a future hard\-failure mode need not change the caller.
 
@@ -1543,7 +1561,7 @@ type ReaperConfig struct {
     // transition, below which the pod-lost reaper does not consult pod liveness.
     PodLostGrace time.Duration
     // SettlingGrace is the minimum time after this instance acquires leadership
-    // before ANY reaper may act — one rung of the leader-settling gate, which
+    // before ANY reaper may act: one rung of the leader-settling gate, which
     // also requires a synced pod informer and a completed reconciler sweep. See
     // defaultSettlingGrace and Reaper.settling. Zero disables the whole gate.
     SettlingGrace time.Duration
@@ -1557,7 +1575,7 @@ type ReaperConfig struct {
 func DefaultReaperConfig() ReaperConfig
 ```
 
-DefaultReaperConfig returns the production thresholds — the exact values the scheduler configured before the reapers moved here.
+DefaultReaperConfig returns the production thresholds: the exact values the scheduler configured before the reapers moved here.
 
 <a name="ReaperGates"></a>
 ## type [ReaperGates](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reaper.go#L147-L156>)
@@ -1595,7 +1613,7 @@ type ReaperStore interface {
 <a name="Reconciler"></a>
 ## type [Reconciler](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/reconcile.go#L585-L640>)
 
-Reconciler detects task pods whose task instance was never settled by the agent \(a pod killed before or during its report\) and records the true outcome — from the pod's durable outcome record where present, else its phase — so retries and run finalization proceed instead of stranding the task. It also garbage\-collects finished pods once they age out.
+Reconciler detects task pods whose task instance was never settled by the agent \(a pod killed before or during its report\) and records the true outcome: from the pod's durable outcome record where present, else its phase, so retries and run finalization proceed instead of stranding the task. It also garbage\-collects finished pods once they age out.
 
 Outcome recovery is best\-effort \(ADR 0052 is a School\-A optimization on the School\-B re\-drive floor\): the settle guards on the active states. If a reaper marked the attempt as an infra failure first \(agent\_lost, pod\_lost, dispatch\_lost\), a durable SUCCESS record still wins while the mark is provisional \(ADR 0052 amendment\): the reconciler falls back to SucceedTaskOverInfraMark, which settles success only for that exact attempt, before the mark is confirmed or the planner's confirmation valve opens, on a running run. Past that window the success is dropped and the task degrades to the safe retry path, a correctness\-safe re\-run, not a wrong result. A FAILED record never overrides a mark: the reap's own teardown makes the agent write one.
 
@@ -1722,7 +1740,7 @@ SetPodGC bounds the deletes of one sweep to budget \(zero or negative: no bound,
 func (r *Reconciler) SetPodSnapshotter(s PodSnapshotter)
 ```
 
-SetPodSnapshotter wires a cache\-backed pod source so Reconcile reads its task\-pod set from the shared informer instead of a live LIST every tick \(PR\-10\). Left unset, the reconciler keeps the live LIST — today's behavior.
+SetPodSnapshotter wires a cache\-backed pod source so Reconcile reads its task\-pod set from the shared informer instead of a live LIST every tick \(PR\-10\). Left unset, the reconciler keeps the live LIST: today's behavior.
 
 <a name="Reconciler.SetSettledRunCollection"></a>
 ### func \(\*Reconciler\) [SetSettledRunCollection](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/run_settle_collect.go#L63>)
@@ -1909,7 +1927,7 @@ type StaleQueuedCandidate = execution.StaleQueuedCandidate
 ```
 
 <a name="SubprocessExecutor"></a>
-## type [SubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L106-L123>)
+## type [SubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L109-L131>)
 
 SubprocessExecutor runs the agent as a host subprocess with no isolation. It is for dev mode only and logs a prominent warning on construction.
 
@@ -1920,7 +1938,7 @@ type SubprocessExecutor struct {
 ```
 
 <a name="NewSubprocessExecutor"></a>
-### func [NewSubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L129>)
+### func [NewSubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L150>)
 
 ```go
 func NewSubprocessExecutor(agentPath string, logger *slog.Logger) *SubprocessExecutor
@@ -1938,7 +1956,7 @@ func (e *SubprocessExecutor) AttemptProcessAlive(_ context.Context, runID, taskI
 AttemptProcessAlive reports whether the agent spawned for the \(run, task, try\) attempt is alive, by the PID this executor recorded when it spawned it, or, when that agent is gone, whether any process of the task group the agent recorded is still running \(an agent killed outright leaves its task behind, \#916\). No record of either means nothing is known for the attempt: \(false, nil\). A record that cannot be read, or a PID whose liveness cannot be probed, is an error so the caller defers, and so is a record directory another user could have tampered with \(see checkPIDDir\). A recorded PID that the OS reuses for an unrelated process reads alive; that only defers a reap, it never authorizes one.
 
 <a name="SubprocessExecutor.Execute"></a>
-### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L284>)
+### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L461>)
 
 ```go
 func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposition, error)
@@ -1946,7 +1964,16 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 
 Execute launches the agent subprocess and returns once it has started, like the Kubernetes executor creating a pod. The agent reports its own task state over gRPC, so the scheduler can record the task as queued before the agent finishes; running it synchronously here would let the agent report success before the scheduler recorded queued, and the queued write would clobber it. A non\-zero exit is therefore NOT a synchronous error; only a failure to start is. The process is reaped in the background.
 
-A subprocess dispatch failure is always Rejected: a Lite executor talks to no apiserver, so its errors are never cluster backpressure — this preserves today's "every Lite error is permanent" behavior across the typed seam \(ADR 0051 Phase 4\). Success is Dispatched \(the agent reports its terminal state over gRPC\).
+A subprocess dispatch failure is always Rejected: a Lite executor talks to no apiserver, so its errors are never cluster backpressure: this preserves today's "every Lite error is permanent" behavior across the typed seam \(ADR 0051 Phase 4\). Success is Dispatched \(the agent reports its terminal state over gRPC\).
+
+<a name="SubprocessExecutor.GCStagingDirs"></a>
+### func \(\*SubprocessExecutor\) [GCStagingDirs](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L363>)
+
+```go
+func (e *SubprocessExecutor) GCStagingDirs(ctx context.Context, ttl time.Duration) error
+```
+
+GCStagingDirs removes the staging directories of runs whose volume the PVC GC would delete \(stagingDeleteDecision\): a succeeded run's at once, a failed run's once ttl has passed since it ended, one whose run is gone once it is older than ttl. Each removal is marked in the metadatabase with its reason. A no\-op without a StagingStore.
 
 <a name="SubprocessExecutor.SetPIDDir"></a>
 ### func \(\*SubprocessExecutor\) [SetPIDDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess_liveness.go#L71>)
@@ -1957,8 +1984,26 @@ func (e *SubprocessExecutor) SetPIDDir(dir string)
 
 SetPIDDir sets the directory the executor records each spawned agent's PID in, one file per \(run, task, try\) attempt. The record lives on disk, not in memory, because the agent is detached and outlives a control\-plane restart: the restarted server must still be able to tell that an attempt's agent is alive. Empty restores the default under the system temp directory.
 
+<a name="SubprocessExecutor.SetStagingRoot"></a>
+### func \(\*SubprocessExecutor\) [SetStagingRoot](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L189>)
+
+```go
+func (e *SubprocessExecutor) SetStagingRoot(dir string)
+```
+
+SetStagingRoot sets the directory under which each run with staging enabled gets its staging directory. The default is dexaflow\-staging in the system temporary directory.
+
+<a name="SubprocessExecutor.SetStagingStore"></a>
+### func \(\*SubprocessExecutor\) [SetStagingStore](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L195>)
+
+```go
+func (e *SubprocessExecutor) SetStagingStore(s StagingStore)
+```
+
+SetStagingStore records each run's staging directory in the metadatabase, as the Kubernetes executor records the run's PVC, so GCStagingDirs frees it on the same lifecycle \(ADR 0022\). Without one, nothing is recorded and the GC does nothing.
+
 <a name="SubprocessExecutor.SetWorkDir"></a>
-### func \(\*SubprocessExecutor\) [SetWorkDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L162>)
+### func \(\*SubprocessExecutor\) [SetWorkDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L184>)
 
 ```go
 func (e *SubprocessExecutor) SetWorkDir(dir string)
@@ -2035,9 +2080,9 @@ type WarmPodCache interface {
 <a name="WarmPodClient"></a>
 ## type [WarmPodClient](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L167-L179>)
 
-WarmPodClient is the cluster side of warm\-pool reconciliation: list the warm fleet, create a new warm worker for a target \(which mints the bootstrap token, builds the pod via BuildWarmPod, and Creates it — the auth/config\-aware half, wired in main.go\), delete one by name, and manage the per\-dag\-version GC\-anchor ConfigMap \(ADR 0058 D11\). Kept as a narrow seam so the reconciler is unit\-tested with a fake and the executor imports neither auth nor config. KubernetesWarmPods is the production implementation.
+WarmPodClient is the cluster side of warm\-pool reconciliation: list the warm fleet, create a new warm worker for a target \(which mints the bootstrap token, builds the pod via BuildWarmPod, and Creates it: the auth/config\-aware half, wired in main.go\), delete one by name, and manage the per\-dag\-version GC\-anchor ConfigMap \(ADR 0058 D11\). Kept as a narrow seam so the reconciler is unit\-tested with a fake and the executor imports neither auth nor config. KubernetesWarmPods is the production implementation.
 
-EnsureWarmAnchor creates \(idempotently\) the version's anchor ConfigMap and returns its UID; every warm pod created for the version is stamped with an ownerReference to it, so on control\-plane loss / namespace teardown the pods are cascade\-GC'd. CreateWarmPod threads that anchor name\+UID onto the pod. The reconciler ensures the anchor before any create and deletes it \(DeleteWarmAnchor\) ONLY once the version has fully drained to zero live pods — so the cascade is always a no\-op and never kills a live attempt.
+EnsureWarmAnchor creates \(idempotently\) the version's anchor ConfigMap and returns its UID; every warm pod created for the version is stamped with an ownerReference to it, so on control\-plane loss / namespace teardown the pods are cascade\-GC'd. CreateWarmPod threads that anchor name\+UID onto the pod. The reconciler ensures the anchor before any create and deletes it \(DeleteWarmAnchor\) ONLY once the version has fully drained to zero live pods, so the cascade is always a no\-op and never kills a live attempt.
 
 ```go
 type WarmPodClient interface {
@@ -2060,7 +2105,7 @@ type WarmPodClient interface {
 
 WarmPodInfo identifies one existing warm\-worker pod and the dag\_version it serves \(read from its labels\). The reconciler counts these per version.
 
-Terminal marks a warm pod that has reached a terminal phase \(Succeeded or Failed\). Warm pods are RestartPolicy:Never and the agent has no reconnect, so a crashed/drained/finished worker lingers as a terminal pod that can never serve again. The reconciler must NOT count terminal pods toward the target \(or a dead worker never gets replaced\) and always reaps them. TenantID is the tenant that owns the dag\_version this pod serves, read from the pod's leoflow.io/tenant\-id label \(M4\). The reconciler counts a tenant's live pods by it — including pods of a draining/inactive version, which are absent from the active targets — so the per\-tenant cap sees the tenant's whole warm footprint. A pre\-label pod \(rolling upgrade\) carries "" here; the reconciler attributes it via its version when resolvable and NEVER deletes it for the cap.
+Terminal marks a warm pod that has reached a terminal phase \(Succeeded or Failed\). Warm pods are RestartPolicy:Never and the agent has no reconnect, so a crashed/drained/finished worker lingers as a terminal pod that can never serve again. The reconciler must NOT count terminal pods toward the target \(or a dead worker never gets replaced\) and always reaps them. TenantID is the tenant that owns the dag\_version this pod serves, read from the pod's leoflow.io/tenant\-id label \(M4\). The reconciler counts a tenant's live pods by it: including pods of a draining/inactive version, which are absent from the active targets, so the per\-tenant cap sees the tenant's whole warm footprint. A pre\-label pod \(rolling upgrade\) carries "" here; the reconciler attributes it via its version when resolvable and NEVER deletes it for the cap.
 
 ```go
 type WarmPodInfo struct {
@@ -2238,7 +2283,7 @@ WaitForCacheSync blocks until the initial LIST has populated the cache or ctx en
 <a name="WarmPodLister"></a>
 ## type [WarmPodLister](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warm_worker_lost_reap.go#L19-L21>)
 
-WarmPodLister is the narrow read\-only seam onto the live warm fleet the failover paths need: just the warm\-pod LIST, no create/delete. Both the warm\-worker\-lost reaper and the dispatch\-lost reaper's H3 defer depend on this capability rather than the full WarmPodClient, so a unit test fakes only the LIST. KubernetesWarmPods \(via WarmPodClient\) already satisfies it — production reuses that one type, it is not duplicated.
+WarmPodLister is the narrow read\-only seam onto the live warm fleet the failover paths need: just the warm\-pod LIST, no create/delete. Both the warm\-worker\-lost reaper and the dispatch\-lost reaper's H3 defer depend on this capability rather than the full WarmPodClient, so a unit test fakes only the LIST. KubernetesWarmPods \(via WarmPodClient\) already satisfies it: production reuses that one type, it is not duplicated.
 
 ```go
 type WarmPodLister interface {
@@ -2247,9 +2292,9 @@ type WarmPodLister interface {
 ```
 
 <a name="WarmPodSpec"></a>
-## type [WarmPodSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L62-L159>)
+## type [WarmPodSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpod.go#L62-L166>)
 
-WarmPodSpec is everything BuildWarmPod needs to build one long\-lived warm\-worker pod: which dag\_version pool it serves, the image \(the DAG's image — a warm worker runs the agent in warm mode and forks a child per attempt\), the control\-plane connection, and how its BOOTSTRAP credential reaches it \(the same transport a task pod uses\). It carries NO task instance: the per\-attempt token and task identity arrive in\-band over AwaitAssignment, never on this spec.
+WarmPodSpec is everything BuildWarmPod needs to build one long\-lived warm\-worker pod: which dag\_version pool it serves, the image \(the DAG's image, a warm worker runs the agent in warm mode and forks a child per attempt\), the control\-plane connection, and how its BOOTSTRAP credential reaches it \(the same transport a task pod uses\). It carries NO task instance: the per\-attempt token and task identity arrive in\-band over AwaitAssignment, never on this spec.
 
 ```go
 type WarmPodSpec struct {
@@ -2270,7 +2315,14 @@ type WarmPodSpec struct {
     ControlPlaneAddr    string
     AgentTLSCAConfigMap string
 
-    // ServiceAccount is the ServiceAccount the warm pod runs as — the operator's
+    // SecretsBackend / SecretsBackendKwargs are the operator's external secrets
+    // backend (ADR 0060), delivered as on a task pod (Request's fields of the
+    // same name), so an attempt on this worker resolves the same chain as one on
+    // a dedicated pod. Empty leaves the chain vault-only.
+    SecretsBackend       string
+    SecretsBackendKwargs string
+
+    // ServiceAccount is the ServiceAccount the warm pod runs as: the operator's
     // default task ServiceAccount (executor.task_service_account). A warm worker is
     // pre-created and generic, so it can only carry the operator-wide default, not a
     // per-DAG execution.service_account; empty leaves it on the namespace default SA.
@@ -2281,7 +2333,7 @@ type WarmPodSpec struct {
     // Bootstrap-credential transport (ADR 0055 Fix #3), mirroring Request's token
     // fields: BootstrapToken rides plaintext on the env-var default; the exchange
     // transport keeps it off the pod and projects a ServiceAccount token instead.
-    // The credential authorizes only Register + AwaitAssignment (no secret access —
+    // The credential authorizes only Register + AwaitAssignment (no secret access:
     // secrets resolve per-attempt against the in-band attempt token), so a warm
     // worker never stamps a task-instance identity annotation.
     BootstrapToken              string
@@ -2301,7 +2353,7 @@ type WarmPodSpec struct {
     //   - WorkerIdleTTLSeconds: idle-recycle after this long awaiting work (D6).
     //   - AttemptWatchdogSeconds: hard per-attempt ceiling, independent of the task's
     //     execution_timeout, so a no-timeout wedge cannot pin the slot (H3). main.go
-    //     sets it to auth.max_attempt_credential_lifetime — an attempt can never
+    //     sets it to auth.max_attempt_credential_lifetime: an attempt can never
     //     validly outlive its credential ceiling.
     MaxAttemptsPerWorker     int
     MaxWorkerLifetimeSeconds int64
@@ -2328,7 +2380,7 @@ type WarmPodSpec struct {
     // AnchorName / AnchorUID identify the per-dag-version GC-anchor ConfigMap this
     // warm pod is owned by (ADR 0058 D11). When BOTH are set, BuildWarmPod stamps an
     // ownerReference to the anchor, so on control-plane loss / namespace teardown the
-    // pod is cascade-GC'd with the anchor — the one orphan class the reconciler (as
+    // pod is cascade-GC'd with the anchor: the one orphan class the reconciler (as
     // deleter) cannot cover. When either is empty (off-cluster/pre-anchor builds and
     // tests) the pod is built bare, exactly as before D11.
     AnchorName string
@@ -2366,7 +2418,7 @@ type WarmPodSpecFunc func(t WarmTarget) (WarmPodSpec, error)
 
 WarmPoolReconciler maintains the IDLE warm\-worker buffer per active dag\_version \(ADR 0058 N1b2b \+ N1d\-b, model A2\). Each tick it reads the active targets, the existing warm fleet, and the busy set \(pods serving a running attempt\), then per version partitions the live pods into BUSY and IDLE and:
 
-- CREATEs enough workers to restore EffectiveMinIdle IDLE workers, capped by MaxPoolSize \(the total ceiling\) — so the pool grows past min\_idle under load and never exceeds the cap;
+- CREATEs enough workers to restore EffectiveMinIdle IDLE workers, capped by MaxPoolSize \(the total ceiling\), so the pool grows past min\_idle under load and never exceeds the cap;
 - DELETEs only EXCESS IDLE workers \(idle over the target\), never a busy one, so a scale\-down or a drain never kills an in\-flight attempt \(review M1\). Each delete re\-reads the busy set first, and every delete of the tick runs before any create, so a worker that takes an attempt during the tick is kept;
 - reaps terminal pods unconditionally \(H1\);
 - drains a no\-longer\-active version \(target 0\) down to its idle workers \+ terminal pods, LEAVING busy workers to finish \(they are deleted a later tick once idle\).
@@ -2390,7 +2442,7 @@ type WarmPoolReconciler struct {
 func NewWarmPoolReconciler(targets WarmTargetSource, pods WarmPodClient, busy BusyWarmWorkerSource, maxWarmPodsPerTenant int, logger *slog.Logger, rec DecisionRecorder) *WarmPoolReconciler
 ```
 
-NewWarmPoolReconciler builds a reconciler over the given target source, pod client, and busy\-worker source. busy is REQUIRED: it classifies each live pod as busy or idle so scale\-down never kills an in\-flight attempt \(ADR 0058 N1d\-b M1\); without it every worker would look idle and a busy worker could be deleted, so a nil busy source \(or a busy\-list error at tick time\) makes the tick do nothing — do\-no\-harm. maxWarmPodsPerTenant is the per\-tenant aggregate cap \(M4\); \<= 0 disables tenant accounting \(pre\-M4 per\-version behavior\). logger and rec \(metrics\) are optional — a nil logger falls back to the default and a nil rec skips metering.
+NewWarmPoolReconciler builds a reconciler over the given target source, pod client, and busy\-worker source. busy is REQUIRED: it classifies each live pod as busy or idle so scale\-down never kills an in\-flight attempt \(ADR 0058 N1d\-b M1\); without it every worker would look idle and a busy worker could be deleted, so a nil busy source \(or a busy\-list error at tick time\) makes the tick do nothing: do\-no\-harm. maxWarmPodsPerTenant is the per\-tenant aggregate cap \(M4\); \<= 0 disables tenant accounting \(pre\-M4 per\-version behavior\). logger and rec \(metrics\) are optional: a nil logger falls back to the default and a nil rec skips metering.
 
 <a name="WarmPoolReconciler.Reconcile"></a>
 ### func \(\*WarmPoolReconciler\) [Reconcile](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/warmpool.go#L379>)
@@ -2511,7 +2563,7 @@ type WarmWorkerLostReapStore interface {
     // MarkTaskPodLost is reused verbatim from the pod-lost reaper: a warm worker
     // vanishing is the same infra failure as a task pod vanishing, so it routes
     // through the same infra path with the same idempotency guard (WHERE
-    // state='running'). applied=false means a late settle raced the mark — a
+    // state='running'). applied=false means a late settle raced the mark: a
     // benign skip, never a false reap.
     MarkTaskPodLost(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
     // MarkTaskPodLostOOMKilled is MarkTaskPodLost, the same infra mark with the

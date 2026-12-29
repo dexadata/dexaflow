@@ -1,11 +1,11 @@
 # dexaflow
 
-![Version: 0.6.3](https://img.shields.io/badge/Version-0.6.3-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.6.3](https://img.shields.io/badge/AppVersion-0.6.3-informational?style=flat-square)
+![Version: 0.6.4](https://img.shields.io/badge/Version-0.6.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.6.4](https://img.shields.io/badge/AppVersion-0.6.4-informational?style=flat-square)
 
-Dexaflow control plane — a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
+Dexaflow control plane, a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
 
 Deploys the Dexaflow **control plane** (`dexaflow-server`) into Kubernetes for a
-production-like install — distinct from the host-run `test/e2e/e2e.sh` smoke.
+production-like install: distinct from the host-run `test/e2e/e2e.sh` smoke.
 
 **Homepage:** <https://github.com/dexadata/dexaflow>
 
@@ -16,7 +16,7 @@ production-like install — distinct from the host-run `test/e2e/e2e.sh` smoke.
 | Deployment | `dexaflow-server` (HTTP `8080`, metrics `9090`, agent gRPC `9091`) |
 | Service | ClusterIP exposing http / metrics / grpc |
 | ServiceAccount + Role/RoleBinding | lets the control plane create/watch/delete **task pods** and read their logs in `taskNamespace` |
-| ClusterRole + ClusterRoleBinding | **only** when `auth.agentTokenTransport: exchange` — `create` on `tokenreviews` (cluster-scoped API). See [Agent credential transport](#agent-credential-transport-and-warm-worker-pools) |
+| ClusterRole + ClusterRoleBinding | **only** when `auth.agentTokenTransport: exchange`, `create` on `tokenreviews` (cluster-scoped API). See [Agent credential transport](#agent-credential-transport-and-warm-worker-pools) |
 | Secret | holds inline DB/Redis/JWT/bootstrap credentials (skipped when you bring your own) |
 | ConfigMap | **only** when `auth.oidc.enabled`, the two OIDC settings that are maps and therefore have no env-var route (`tenantClaims`, `roleMappings`), mounted as the server's `DEXAFLOW_CONFIG`. See [SSO with OIDC](#sso-with-oidc) |
 | Job (hook) | runs `golang-migrate` before install/upgrade |
@@ -39,7 +39,7 @@ helm install lf oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> -n dexa
 
 Use the release tag **without** the leading `v` as `--version` (tag `vX.Y.Z` →
 `--version X.Y.Z`); the chart `version`/`appVersion` move in lockstep with the
-tag. The chart is cosign-signed by digest — verify it with
+tag. The chart is cosign-signed by digest: verify it with
 `cosign verify ghcr.io/dexadata/charts/dexaflow --certificate-identity-regexp '…' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
 
 To install from a source checkout instead (e.g. an unreleased branch), point
@@ -126,9 +126,9 @@ its own.
 
 ## High availability
 
-A single control-plane replica is evicted as **routine** cluster housekeeping —
+A single control-plane replica is evicted as **routine** cluster housekeeping:
 autoscaler consolidation / bin-packing (Karpenter on EKS, GKE Autopilot), node
-drains, node auto-upgrades — and every eviction costs a full restart (image pull
+drains, node auto-upgrades, and every eviction costs a full restart (image pull
 + boot + leadership: tens of seconds during which nothing dispatches). Running
 `replicaCount: 2` turns that into seconds of failover with no image pull: the
 scheduler leader-elects (active-passive), the API serves from both replicas
@@ -141,18 +141,18 @@ of defaulting into it:
 
 | Setting | Behavior |
 |---|---|
-| `replicaCount > 1` (or an HPA / split with more than one mounter) with a `ReadWriteOnce` / `ReadWriteOncePod` logs PVC | **render fails** — the extra pods would hang in `ContainerCreating` on a Multi-Attach error while the install reports success |
-| `split.enabled` with `logs.persistence.enabled: false` and the `disk` sink | **render fails** — the scheduler pod would write every task log into its own emptyDir and each api pod read from its own, so no log is ever readable |
-| `podDisruptionBudget.enabled` unset (auto) | PDB renders **iff** the guaranteed replica floor is `> 1` (`replicaCount`, the HPA `minReplicas`, or `split.api.replicaCount`). A `minAvailable: 1` budget over a **single** replica blocks every voluntary eviction — node drains hang, auto-upgrades stall — so it is only safe-by-default for HA. Explicit `true`/`false` always wins. **On upgrade** this means every `split.enabled` install (api default 2) and every `autoscaling.enabled` install (`minReplicas` default 2) gains a PDB; NOTES say so |
+| `replicaCount > 1` (or an HPA / split with more than one mounter) with a `ReadWriteOnce` / `ReadWriteOncePod` logs PVC | **render fails**: the extra pods would hang in `ContainerCreating` on a Multi-Attach error while the install reports success |
+| `split.enabled` with `logs.persistence.enabled: false` and the `disk` sink | **render fails**, the scheduler pod would write every task log into its own emptyDir and each api pod read from its own, so no log is ever readable |
+| `podDisruptionBudget.enabled` unset (auto) | PDB renders **iff** the guaranteed replica floor is `> 1` (`replicaCount`, the HPA `minReplicas`, or `split.api.replicaCount`). A `minAvailable: 1` budget over a **single** replica blocks every voluntary eviction (node drains hang, auto-upgrades stall) so it is only safe-by-default for HA. Explicit `true`/`false` always wins. **On upgrade** this means every `split.enabled` install (api default 2) and every `autoscaling.enabled` install (`minReplicas` default 2) gains a PDB; NOTES say so |
 | `podDisruptionBudget.unhealthyPodEvictionPolicy` | `AlwaysAllow` by default, so both replicas being unready (bad DB credentials, image-pull failure, wedged rollout) does not leave a drain hanging on an already-down control plane |
-| `topologySpreadConstraints` | empty by default; the HA profile spreads the replicas across nodes (`kubernetes.io/hostname`, `ScheduleAnyway`) — two replicas bin-packed onto one node are one replica, and the PDB then blocks that node's drain. A constraint without `labelSelector` gets the Deployment's own selector |
-| `terminationGracePeriodSeconds` | unset by default (Kubernetes' 30s); the HA profile sets `60`. An explicit `0` or `null` means the same as unset — the field is omitted and Kubernetes' 30s applies; the chart never renders a literal `0`, which would be SIGKILL with nothing drained. It buys headroom for the HTTP shutdown (10s) and the dispatch-pool drain; it does **not** decide leadership handoff (the lease is released within a tick of SIGTERM and frees anyway when the connection drops); with tasks running, open agent log streams are closed and flushed at SIGTERM and the gRPC stop is bounded, so the shutdown completes within the grace instead of being SIGKILLed |
+| `topologySpreadConstraints` | empty by default; the HA profile spreads the replicas across nodes (`kubernetes.io/hostname`, `ScheduleAnyway`): two replicas bin-packed onto one node are one replica, and the PDB then blocks that node's drain. A constraint without `labelSelector` gets the Deployment's own selector |
+| `terminationGracePeriodSeconds` | unset by default (Kubernetes' 30s); the HA profile sets `60`. An explicit `0` or `null` means the same as unset: the field is omitted and Kubernetes' 30s applies; the chart never renders a literal `0`, which would be SIGKILL with nothing drained. It buys headroom for the HTTP shutdown (10s) and the dispatch-pool drain; it does **not** decide leadership handoff (the lease is released within a tick of SIGTERM and frees anyway when the connection drops); with tasks running, open agent log streams are closed and flushed at SIGTERM and the gRPC stop is bounded, so the shutdown completes within the grace instead of being SIGKILLed |
 | `podAnnotations: {karpenter.sh/do-not-disrupt: "true"}` | **EKS/Karpenter-only opt-in**, not set by default: exempts the node from voluntary disruption, trading maintenance friction for eviction protection |
 
 The one-switch HA profile is
 [`examples/values-ha.yaml`](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/examples/values-ha.yaml):
 two replicas spread across nodes, task logs in object storage
-(`logs.persistence.enabled: false` + `logs.sink.provider: s3|gcs` — the
+(`logs.persistence.enabled: false` + `logs.sink.provider: s3|gcs`, the
 recommended HA log path; a `ReadWriteMany` PVC is the alternative), auto PDB,
 memory sized for the object sink's per-attempt buffer, and the longer drain grace:
 
@@ -161,7 +161,7 @@ helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> -
   -f helm/dexaflow/examples/values-ha.yaml
 ```
 
-Involuntary disruptions — node failure, spot reclamation, a kernel panic — are
+Involuntary disruptions (node failure, spot reclamation, a kernel panic) are
 stopped by **no** PDB or annotation, which is why the second replica is the
 posture that matters. With the api/scheduler **split**, set
 `split.scheduler.replicaCount: 2` as well: its scheduler runs one replica with
@@ -176,7 +176,7 @@ page.
 Managed Postgres (Cloud SQL, RDS, Azure DB) presents a server cert signed by
 a provider / per-instance CA that is **not** in the container's system roots.
 Without the CA bundle mounted, the strongest TLS posture you can pin is
-`sslmode=require` — encrypted but the server cert is **not verified**
+`sslmode=require`: encrypted but the server cert is **not verified**
 (MITM-vulnerable). To upgrade to `sslmode=verify-full`:
 
 1. Create a ConfigMap holding the CA bundle as `ca.crt`:
@@ -206,7 +206,7 @@ no extra Go-side configuration is required.
 > connections; rolling the pod (`kubectl rollout restart deploy/<release>`)
 > guarantees a clean cutover.
 
-> **Redis sibling — coming next** (#312). The same pattern lands for Redis in
+> **Redis sibling: coming next** (#312). The same pattern lands for Redis in
 > a follow-up PR: a `redis.caConfigMap` knob mounts the bundle and the Go
 > client overrides its `TLSConfig.RootCAs` from the file (go-redis does not
 > read CA paths from the URL the way pgx does).
@@ -256,13 +256,13 @@ datastores (RDS, ElastiCache, CloudSQL, Memorystore), check that the engine
 version is a supported one.
 
 If you need to run against an older engine, please file an issue with
-the version + symptoms — we don't bench-test older majors but will
+the version + symptoms: we don't bench-test older majors but will
 investigate specific incompatibilities.
 
 ## Verified TLS to managed Redis (#312)
 
-Managed Redis offerings — Memorystore SERVER_AUTHENTICATION, ElastiCache
-in-transit encryption, Azure Cache for Redis — sign their TLS server cert
+Managed Redis offerings: Memorystore SERVER_AUTHENTICATION, ElastiCache
+in-transit encryption, Azure Cache for Redis: sign their TLS server cert
 with a provider or per-instance CA that is **not** in the container's
 system roots. Without telling the client which CA to trust, the only
 working postures are "plaintext `redis://`" (unacceptable across the
@@ -308,11 +308,11 @@ How the agent inside a task pod obtains its control-plane credential:
 | Value | What the task pod carries | RBAC |
 |---|---|---|
 | `envvar` *(default)* | the task-scoped JWT, in a plaintext `LEOFLOW_AGENT_TOKEN` env var on the Pod object | the namespaced executor Role only |
-| `exchange` | a projected ServiceAccount token, traded once — via a control-plane TokenReview — for the task-scoped JWT, so no bearer sits in plaintext on the pod spec | **plus** a ClusterRole granting `create` on `authentication.k8s.io/tokenreviews` |
+| `exchange` | a projected ServiceAccount token, traded once (via a control-plane TokenReview) for the task-scoped JWT, so no bearer sits in plaintext on the pod spec | **plus** a ClusterRole granting `create` on `authentication.k8s.io/tokenreviews` |
 
 TokenReview is a **cluster-scoped** API, so the namespaced Role cannot carry it.
 The chart renders the ClusterRole + ClusterRoleBinding **only** on
-`exchange` — `create` on `tokenreviews` lets its holder ask the apiserver to
+`exchange`: `create` on `tokenreviews` lets its holder ask the apiserver to
 validate any token it can get hold of, which is not a standing permission every
 install should carry. Setting the transport through the chart is therefore
 sufficient on its own:
@@ -324,7 +324,7 @@ sufficient on its own:
 > **Do not flip this outside the chart.** The transport is **server-wide**: with
 > `exchange` selected but no TokenReview grant, the control plane logs
 > `tokenreviews.authentication.k8s.io is forbidden ... at the cluster scope` and
-> **every** task pod fails on an invalid projected token — the ordinary dedicated
+> **every** task pod fails on an invalid projected token: the ordinary dedicated
 > pod-per-task path included, not just warm pools.
 
 The cluster-scoped objects are named `<fullname>-<namespace>-tokenreview` so two
@@ -339,7 +339,7 @@ behavior.
 
 Enabling is a security decision first. A reused pod holds one live credential
 across attempts, so per-attempt identity is the only thing stopping a superseded
-attempt from still resolving secrets — hence ADR 0058 D2:
+attempt from still resolving secrets: hence ADR 0058 D2:
 
 ```bash
 --set execution.warmPoolsEnabled=true \
@@ -353,7 +353,7 @@ server enforces the same coupling at boot, so the alternative would be a
 
 The remaining knobs (`minIdleWorkers`, `maxPoolSize`, `maxAttemptsPerWorker`,
 `maxWorkerLifetime`, `workerIdleTtl`, `maxWarmPodsPerTenant`) default to exactly
-the server's own defaults and are sent only while the flag is on — see the values
+the server's own defaults and are sent only while the flag is on: see the values
 table below. Before enabling on a shared production cluster, read ADR 0058's
 *Measurement & enable readiness*: the go/no-go bar is stated in rates measured on
 a real cluster, and unit tests do not clear it.
@@ -478,14 +478,14 @@ boot and would otherwise leave an edited tenant map sitting on disk unread.
 ## Evaluating without a managed Postgres + Redis
 
 For a one-cluster evaluation (kind, minikube, k3d, scratch namespace), the
-chart deliberately won't fall back to embedded datastores — that's Lite's
+chart deliberately won't fall back to embedded datastores, that's Dexaflow Local's
 job, not Cluster's (see `templates/deployment.yaml:8-13`). The supported PoC
 path is to install Bitnami's Postgres + Redis charts alongside Dexaflow:
 
 - Recipe: [`helm/dexaflow/examples/README.md`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/README.md)
 - Matching values file: [`helm/dexaflow/examples/poc.yaml`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/poc.yaml)
 
-Three `helm install`s in total. **Not for production** — see the recipe for
+Three `helm install`s in total. **Not for production**: see the recipe for
 the production-shaped command.
 
 ## Validate
@@ -523,7 +523,7 @@ differ from what's committed.
 | affinity | object | `{}` | Pod affinity rules (standard K8s, co-locate or anti-affinity). |
 | agentTLS.autoGenerate | bool | `true` | Auto-generate a stable self-signed CA + gRPC server cert when neither `serverCertSecret` nor `caConfigMap` is supplied (#690), so `helm install` needs no cert-manager and no pre-created Secret. The material is minted once and reused on every `helm upgrade` (via `lookup`) so the CA never rotates and running agents keep trusting it. Fine for quickstart / simple clusters. Set `false` (and supply nothing) to force the old fail-fast when no cert is provided. **Not for GitOps** (ArgoCD/Flux): a cluster-less render can't `lookup` the live Secret and would rotate the CA every sync, use BYO/cert-manager there. For production, prefer BYO below (rotation, real chain of trust). |
 | agentTLS.caConfigMap | string | `""` | Name of a ConfigMap with key `ca.crt`. Mounted into task pods so the agent verifies the server cert. Set this **and** `serverCertSecret` for BYO (typically a cert-manager trust-bundle). Leave empty to let `autoGenerate` mint one. |
-| agentTLS.enabled | bool | `true` | Enable TLS on the agent ↔ control plane gRPC channel (#58). Keep this `true`: the chart marks every deployment as the cluster edition (`DEXAFLOW_UI_EDITION=pro`, the earlier name of `cluster`, which the server still accepts), and that edition refuses to boot without a gRPC cert/key: setting this to `false` yields a crash-looping control plane ("the cluster edition requires TLS on the agent gRPC channel"), not a plaintext deployment. The same edition marker also rejects `DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true`, so secrets cannot accidentally travel a plaintext channel. For a plaintext local loop use the Lite dev server, not this chart. |
+| agentTLS.enabled | bool | `true` | Enable TLS on the agent ↔ control plane gRPC channel (#58). Keep this `true`: the chart marks every deployment as the cluster edition (`DEXAFLOW_UI_EDITION=pro`, the earlier name of `cluster`, which the server still accepts), and that edition refuses to boot without a gRPC cert/key: setting this to `false` yields a crash-looping control plane ("the cluster edition requires TLS on the agent gRPC channel"), not a plaintext deployment. The same edition marker also rejects `DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true`, so secrets cannot accidentally travel a plaintext channel. For a plaintext local loop use the Local dev server, not this chart. |
 | agentTLS.serverCertSecret | string | `""` | Name of a `kubernetes.io/tls` Secret (with `tls.crt`/`tls.key`) for the gRPC server. Set this **and** `caConfigMap` to bring your own (BYO), typically a cert-manager `Certificate`, the chart then uses them verbatim and skips auto-generation. Leave empty to let `autoGenerate` mint one. |
 | auth.agentTokenTransport | string | `"envvar"` | Agent credential transport: `envvar` (default) puts the task-scoped bearer in a plaintext `LEOFLOW_AGENT_TOKEN` env var on the Pod object; `exchange` mounts a projected ServiceAccount token that the agent trades once, via a control-plane TokenReview, for the task-scoped JWT, so no bearer sits in plaintext on the pod spec. `exchange` needs the cluster-scoped TokenReview grant the chart renders with it (`rbac.create`), and is a hard prerequisite of `execution.warmPoolsEnabled` (ADR 0058 D2). Server-wide: switching it changes how EVERY task pod authenticates, warm or dedicated. |
 | auth.apiTokens.disabled | bool | `false` | Stop serving the long-lived API tokens (ADR 0074) a signed-in user mints for CI and scripts (`auth.api_tokens.disabled`). `true` leaves `/api/v2/apiTokens` and the API tokens screen unserved and refuses every `dxf_` token with 401, one created before included. Turn it on when a platform in front of Dexaflow decides at each sign-in who may reach it, so no credential outlives that decision. `false` (the default) renders nothing. |
@@ -626,6 +626,8 @@ differ from what's committed.
 | config.cors.allowedOrigins | list | `[]` | CORS origins the API accepts (`server.cors.allowed_origins`). Dexaflow serves its UI same-origin with the API, so most deployments need no entry here. Empty (the default) renders nothing and leaves the server's own default in place, which is what every install has actually been running: this key was documented but read by no template until #1144, so whatever was set here was silently ignored. It now takes effect, so check the value you have. The previous documented default of `["*"]` is not restored and is now rejected at render time, because rendering it would have widened CORS to every origin on the next `helm upgrade` for anyone who only ever copied it out of this file; set `DEXAFLOW_SERVER_CORS_ALLOWED_ORIGINS` through `extraEnv` if you want the wildcard deliberately. Rendered as a comma-joined `DEXAFLOW_SERVER_CORS_ALLOWED_ORIGINS`, which viper splits back into a list. |
 | config.dagsArePausedAtCreation | bool | `true` | Start a DAG paused when it is registered for the first time (`dags_are_paused_at_creation`, Airflow's setting of the same name), so its schedule creates no run until someone unpauses it. A DAG's own `is_paused_upon_creation` wins over it. Applies only on creation: a redeploy never pauses or unpauses an existing DAG. Set `false` to register new DAGs active, as releases before 0.5.4 did. Rendered as `DEXAFLOW_DAGS_ARE_PAUSED_AT_CREATION`. |
 | config.logsDir | string | `"/var/log/dexaflow"` | Directory inside the pod where task logs are written. Mounted from `logs.persistence` (a PVC by default) so logs survive pod restarts. Set `logs.persistence.enabled: false` to fall back to an ephemeral emptyDir (dev only). |
+| config.maxPageLimit | int | `nil` | Largest `limit` a list endpoint serves (`server.max_page_limit`, Airflow's `[api] maximum_page_limit`); a larger `limit` is served as this many rows, and the response's total and links let a client page through the rest. Unset (null): 1000 under the cluster profile, no cap under legacy. 0 renders nothing and keeps the server default, no cap, where one request can ask for a whole table. |
+| config.maxRequestBodyBytes | int | `nil` | Largest JSON request body in bytes (`server.max_request_body_bytes`); a larger one answers 413 before it is read. File uploads have their own limit, `server.max_upload_body_bytes`, through `extraEnv`. Unset (null): 33554432 (32 MiB) under the cluster profile, no limit under legacy. 0 renders nothing and keeps the server default, no limit. |
 | config.poolsReadOnly | bool | `false` | Mostly for multi-tenant installs. Make the tenant-facing pool API (`/api/v2/pools`) read-only (`server.pools_read_only`). Create, resize and delete answer 403 for every role, tenant `admin` included; list and get keep working. Turn it on when one engine serves many tenants and the platform operator sizes each tenant's pools, so no tenant can raise its own slot budget. It also makes a task naming a pool its tenant has not defined draw on `default_pool` instead of running unlimited. False (the default) renders nothing and keeps pools writable under `write:pool`. |
 | config.publicUrl | string | `""` | The address a browser reaches the UI at (`server.public_url`), such as `https://dexaflow.example.com`. Each task attempt gets its log page URL from it, which a failure callback reads as `ti.log_url` to link its alert to the log (#2565). Empty (default) renders nothing, and `ti.log_url` is empty. |
 | config.scheduler.dispatch.bufferSize | int | `nil` | Depth of the queued-dispatches channel (`scheduler.dispatch.buffer_size`). Unset: 512 under the cluster profile, synchronous dispatch under legacy. 0 = synchronous dispatch inside the tick (server default). |
@@ -644,7 +646,7 @@ differ from what's committed.
 | database.readUrl | string | `""` | DSN of a read replica of `url` (#2331). The API serves the list pages and the dashboard from it (DAGs, runs, task instances, the grid, the audit log, the dashboard counts), and everything else from `url`; a page can show a change a little later, by the replica's lag. Each pod opens a pool of up to `maxOpenConns` connections on the replica. When the replica cannot be reached, those reads go to `url`. With `existingSecret`, put it in that Secret's `databaseReadUrl` key instead. Empty (default) reads everything from `url`. |
 | database.schedulerMaxConns | int | `0` | Size of a dedicated pool for the scheduler loop, its reapers and janitors, so API traffic that holds every `maxOpenConns` connection cannot stall a scheduler tick. Counts on top of `maxOpenConns`, and is opened only by a replica that runs the scheduler (`config.scheduler.enabled`). 0 (default) keeps them on the main pool. |
 | database.statementTimeoutMs | int | `0` | `statement_timeout` in milliseconds for the main pool, which serves the API (30000 is a reasonable bound). Never applied to the leader election connection, the health checks, the scheduler pool or migrations; deleting a DAG, clearing its history and the XCom janitor lift it for their own transaction. Without `schedulerMaxConns` the scheduler shares the main pool and so this timeout, so set both together. Applied with `SET` after each connection opens, so it works through PgBouncer in session mode; in transaction mode set `statement_timeout` on the database role instead and leave this at 0. 0 (default) sets none. |
-| database.url | string | `""` | External Postgres DSN. Required for Cluster (the embedded datastore is Lite-only); the chart `fail`s the install if neither this nor `existingSecret` is set. Example: `postgres://user:pass@host:5432/dexaflow?sslmode=disable`. |
+| database.url | string | `""` | External Postgres DSN. Required for Cluster (the embedded datastore is Local-only); the chart `fail`s the install if neither this nor `existingSecret` is set. Example: `postgres://user:pass@host:5432/dexaflow?sslmode=disable`. |
 | datastore | string | `""` | Where XCom, the live log tail and the sign-in rate limits live (ADR 0117): `redis` (needs `redis.*`), `postgres` (Postgres alone, no Redis needed), or empty, which means `redis` when any `redis.*` is set and `postgres` otherwise, so a new install runs without Redis and an install that already has Redis keeps it on upgrade (0.6.3). With `postgres` and `redis.*` still set, Redis only serves XCom reads of values pushed before the move: remove `redis.*` once the XCom TTL (7 days) has passed. See the datastore page of the operator docs. |
 | deploy.defaults.baseImage | string | `""` | Base image of the generated Dockerfile for projects that set no `base_image`. Empty (the default) leaves the built-in one. Rendered as `DEXAFLOW_DEPLOY_DEFAULTS_BASE_IMAGE` only when set. The chart refuses whitespace, quotes, a backslash or `$`, which `FROM` cannot carry, as the server does at boot. |
 | deploy.defaults.platforms | list | `[]` | Platforms a deploy builds for, each `os/arch` or `os/arch/variant` (`[linux/amd64, linux/arm64]`). Empty (the default) leaves the built-in `linux/amd64`. A list (with `--set`, `deploy.defaults.platforms={linux/amd64,linux/arm64}`). Rendered comma-joined as `DEXAFLOW_DEPLOY_DEFAULTS_PLATFORMS` only when set. The chart refuses a value that is not a list or a platform outside that form, as the server does at boot. |
@@ -671,6 +673,7 @@ differ from what's committed.
 | execution.minIdleWorkers | int | `0` | Warm workers kept ready per dag_version when a DAG declares no warmth of its own (ADR 0058 D6). `0` (default) is scale-to-zero: nothing idles until a DAG asks for it. Ignored while `warmPoolsEnabled` is false. |
 | execution.sourceMode.enabled | bool | `false` | Turn Cluster source mode on (ADR 0067). OFF by default: Cluster ignores a version's source and nothing below reaches the server. Renders `DEXAFLOW_EXECUTION_SOURCE_MODE_ENABLED` and `DEXAFLOW_EXECUTION_SOURCE_MODE_IMAGE` only when on. Requires `image`; the chart fails the render otherwise. |
 | execution.sourceMode.image | string | `""` | The runtime image source-mode versions name as their `image`, pinned by a full digest: `name@sha256:` and 64 lowercase hex characters. A source-mode version must name this exact string as its image, byte for byte (pass it to `dexaflow compile` as the image). Required when `enabled`; the chart refuses a tag alone or a short digest, as the server does at boot. Ignored while `enabled` is false. |
+| execution.sourceMode.packages | bool | `false` | Let a source-mode version carry a source package (ADR 0125): the DAG source with the local modules and data files beside it, which the agent of the task pod checks and extracts before the task starts, so a project of several files deploys with no build. OFF by default: the server refuses a version with a package. Turn it on only when `image` carries an agent from 0.6.4 or later; an older agent runs the task without the package's files. Advertised to `dexaflow deploy` on `GET /api/v2/deployDefaults`. Package versions always run on dedicated pods. Rendered as `DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES` only when on. Ignored while `enabled` is false. |
 | execution.sourceMode.previousImages | list | `[]` | Runtime images, each pinned by a full digest, that versions registered before `image` changed still run on in source mode. When an upgrade moves `image`, list the old one here, so DAGs deployed on it keep receiving their `dag.py` (without it their Python tasks start with no `dag.py` and fail) until they are deployed again on the new image; then remove it. Rendered as `DEXAFLOW_EXECUTION_SOURCE_MODE_PREVIOUS_IMAGES` only when set. Ignored while `enabled` is false. |
 | execution.sourceMode.warmPools | bool | `false` | Let source-mode versions run on warm workers (ADR 0095): the control plane sends the version's `dag.py` with each warm assignment, and the worker runs the attempt from it, as a dedicated source-mode pod runs from its projected `dag.py`. OFF by default: source-mode versions run on dedicated pods. Needs `warmPoolsEnabled` and a runtime `image` whose agent is from 0.5.7 or later; a warm worker on an older agent is never given a source-mode attempt, which then takes a dedicated pod, and is logged and counted in `dexaflow_scheduler_decisions_total{decision_type="warm_worker_no_source_delivery"}`. Rendered as `DEXAFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS` only when on. Ignored while `enabled` is false. |
 | execution.warmPoolEventRefill | bool | `false` | Refill warm pools on events instead of every 30s: read the warm fleet from a pod informer instead of a LIST per tick, react at once when a warm pod is deleted, fails or is claimed, and create replacements in parallel (up to 4). The periodic tick stays as a backstop. Ignored while `warmPoolsEnabled` is false. |
@@ -834,6 +837,9 @@ differ from what's committed.
 | redis.xcomFormat | string | `""` | How new XCom values are stored: `json` (every release reads it) or `binary` (the raw value, up to a quarter less memory). Empty keeps the server's default, `json`. Both are always read. Use `binary` once no replica, and no release you would roll back to, is older than 0.6.1. |
 | replicaCount | int | `1` | Number of control-plane replicas. The scheduler leader-elects (ADR 0009), so `>1` is HA-safe (active-passive scheduler, active-active API) and is the recommended production posture: a single replica evicted by consolidation, a drain, or a node upgrade costs a full restart (image pull + boot + leadership, tens of seconds) during which nothing dispatches; a standby replica turns that into seconds of failover. The shipped default stays `1` because HA needs a log store every replica can write, see `logs.persistence.accessMode` / `logs.sink`, and the chart refuses to render `>1` onto the default single-writer PVC. `examples/values-ha.yaml` is the one-file HA profile. |
 | resources | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"250m","memory":"256Mi"}}` | Resource requests + limits for the Dexaflow server container. `250m`/`256Mi` requests are a floor for a small Cluster install (50–500 DAGs); bump CPU+memory for larger deployments. The request guarantees the control plane its CPU shares under node contention (so a task-pod burst can't starve it); the actual probe-timeout fix is `probes.liveness.timeoutSeconds` below (CFS throttling is bounded by the CPU *limit*, not the request). See #860. |
+| retention.auditLogDays | int | `nil` | Delete audit log entries older than this many days (`retention.audit_log_days`). Null or 0 (default) renders nothing: the audit log is kept forever. |
+| retention.dagRunsDays | int | `nil` | Delete settled runs that ended more than this many days ago, with their task instances, attempt history and XCom (`retention.dag_runs_days`). The newest run of each DAG is always kept. Null or 0 (default) renders nothing: runs are kept forever. |
+| retention.dryRun | bool | `false` | Count what the janitor would delete and delete nothing (`retention.dry_run`), logged and exported as `dexaflow_retention_rows_eligible`. Turn it on for the first rollout of a window. False (default) renders nothing. |
 | secretKey | string | `""` | AES-256 key encrypting Connection passwords + Extra at rest (ADR 0019). MUST be exactly 32 raw bytes OR 64-char hex OR base64-of-32-bytes. Without it, Connection management is disabled (Variables still work). |
 | secretKeyExistingSecret | string | `""` | Name of a Secret with key `secretKey` (takes precedence over `secretKey`). |
 | secrets.backend | string | `""` | Provider secrets-backend class the in-pod resolver drives (e.g. `airflow.providers.amazon.aws.secrets.secrets_manager.SecretsManagerBackend`). Empty disables external secrets. |
@@ -850,7 +856,7 @@ differ from what's committed.
 | serviceAccount.name | string | `""` | Override the ServiceAccount name. Defaults to the chart fullname when empty. |
 | split.api.automountServiceAccountToken | bool | `false` | Mount the ServiceAccount token into the api pods. Off: the api role never calls the Kubernetes API and its ServiceAccount is bound to no Role, so the token is unused. Turn it on only for a sidecar that reads the default token mount. The scheduler (and the single `all` Deployment when split is off) always keeps its token, because it creates the task pods. Ignored unless split.enabled. |
 | split.api.replicaCount | int | `2` | API Deployment replicas (active-active; HPA-friendly). Ignored unless split.enabled. |
-| split.enabled | bool | `false` | Render separate `api` and `scheduler` Deployments instead of one `all` Deployment. Cluster-only (Lite is single-host and never splits). |
+| split.enabled | bool | `false` | Render separate `api` and `scheduler` Deployments instead of one `all` Deployment. Cluster-only (Dexaflow Local is single-host and never splits). |
 | split.scheduler.replicaCount | int | `1` | Scheduler Deployment replicas: `1` (a single leader, the default) or `2` (a leader and a standby that waits on the same advisory lock, as the non-split `replicaCount: 2` does, ADR 0105). With `2` the chart adds a PodDisruptionBudget for the scheduler, so a drain evicts the leader only while the standby is up, and the standby takes the lock within seconds after the leader goes. Both replicas mount the logs volume, so `2` needs object storage or a ReadWriteMany logs PVC. Any other value fails the render; charts before 0.5.10 ignored this value and always ran one. Ignored unless split.enabled. |
 | taskNamespace | string | `""` (the release namespace) | Namespace where the control plane creates task pods + per-run staging PVCs. The chart wires this into both the executor RBAC (Role/RoleBinding) AND the server (DEXAFLOW_EXECUTOR_TASK_NAMESPACE), so the server acts on exactly the namespace it is granted (#480). Empty (the default) means the release namespace on a fresh install. On `helm upgrade`, empty keeps the namespace the running control plane already uses (charts before 0.5.4 defaulted to `leoflow`), so an upgrade never moves task pods on its own; `helm template` and GitOps renderers cannot read the live release, so set it explicitly there (#1682). |
 | taskNetworkPolicy.allowMetadataEgress | list | `[]` | Host CIDRs within the always-blocked cloud-metadata range to RE-ALLOW, scoped to a single host each. Needed for keyless external-secrets auth that reaches a metadata/link-local endpoint: GKE Workload Identity (`169.254.169.254/32` on Dataplane V2, `169.254.169.252/32` with network policy enforcement; list both if unsure) and EKS Pod Identity (`169.254.170.23/32`). AWS IRSA needs nothing here (it uses the public STS endpoint). Empty keeps the full metadata block. **One host per entry is enforced, not merely documented: the render FAILS on anything wider than an IPv4 `/32` or an IPv6 `/128`**, and also on a bare address, a malformed CIDR or a scalar instead of a list. A wider entry would not widen the hatch, it would remove the block: NetworkPolicy egress rules are additive, so a rule allowing `169.254.0.0/16` overrides the `except` in the allow-all rule and the manifest still shows a block that no longer exists. To reach a wider range that is NOT the metadata range, use `extraEgress`. |
@@ -870,7 +876,7 @@ differ from what's committed.
 | terminationGracePeriodSeconds | string | `""` | Pod `terminationGracePeriodSeconds` for the control plane. Empty (default) omits the field: Kubernetes applies its own 30s, a default install's pod spec is unchanged, and no downtime is added to a single-replica `Recreate` upgrade (a chart default would). An explicit `0` and an explicit `null` are treated the same as empty, the field is omitted and **Kubernetes' 30s applies**. The chart deliberately does NOT render a literal `0`: that means SIGKILL with no grace at all, so nothing drains, in-flight HTTP requests are cut, the dispatch pool never settles (task instances are left stuck `queued`), open agent log streams are never flushed, and any `deployment.preStopSleepSeconds` becomes unsatisfiable. If you truly want no grace, set it on the pod spec yourself; the chart's `0` means "the Kubernetes default applies". A voluntary eviction sends SIGTERM and waits this long before SIGKILL. What the grace buys is headroom for the HTTP shutdown (in-flight requests get up to 10s) and the dispatch-pool drain (in-flight dispatches settle instead of leaving task instances stuck `queued`). It does NOT decide leadership handoff, the scheduler lease is released within a tick of SIGTERM and frees anyway when the connection drops. With tasks running, open agent log streams are closed and flushed at SIGTERM and the gRPC stop is bounded (5s, then forced), so the shutdown completes within the default 30s instead of being SIGKILLed. `deployment.preStopSleepSeconds` runs INSIDE this grace and ahead of everything above, so count it in the budget. The HA profile sets `60` for drain headroom under load. |
 | tolerations | list | `[]` | Pod tolerations (standard K8s, allow scheduling on tainted nodes). |
 | topologySpreadConstraints | list | `[]` | Pod `topologySpreadConstraints` for the control plane (standard K8s schema), rendered on every control-plane Deployment. A constraint that omits `labelSelector` gets the Deployment's own selector labels, so a values file need not know the release name or role. Empty by default. Set for HA: consolidation bin-packs both replicas onto one node unless told otherwise, and two replicas on one node are one replica, a node failure takes the whole control plane, and the PDB then blocks that node's drain. Use `whenUnsatisfiable: ScheduleAnyway`, not `DoNotSchedule`: the latter leaves the second replica Pending on a single-node cluster, where the PDB then blocks every drain. |
-| ui.autoRefreshIntervalSeconds | string | `""` | How often the bundled SPA re-polls DAG, run and task-instance state, in seconds. Empty uses the server's production-safe default of 30s. It is POLLING, so this multiplies request and query load by the number of open browser tabs, not by the number of users: 5s is thirty tabs' worth of traffic at 30s, and 1s is what `dexaflow lite` uses precisely because Lite is one person against a local database. Lower it when operators watch runs progress and the metadata database has room; the honest way to choose is to measure one refresh cycle against your own DAG count rather than to copy Lite (#1196). A zero or negative value is not an error and not a fast refresh: the server falls back to 30s, deliberately, so a misconfigured variable cannot drop the interval to 0 and hammer the database. |
+| ui.autoRefreshIntervalSeconds | string | `""` | How often the bundled SPA re-polls DAG, run and task-instance state, in seconds. Empty uses the server's production-safe default of 30s. It is POLLING, so this multiplies request and query load by the number of open browser tabs, not by the number of users: 5s is thirty tabs' worth of traffic at 30s, and 1s is what `dexaflow local` uses precisely because Dexaflow Local is one person against a local database. Lower it when operators watch runs progress and the metadata database has room; the honest way to choose is to measure one refresh cycle against your own DAG count rather than to copy Dexaflow Local (#1196). A zero or negative value is not an error and not a fast refresh: the server falls back to 30s, deliberately, so a misconfigured variable cannot drop the interval to 0 and hammer the database. |
 | ui.dashboardAlerts | list | `[]` | Banners on the UI home page, each `{text: ..., category: info|warning|error}`, rendered as JSON in `DEXAFLOW_UI_DASHBOARD_ALERT`. Empty (the default) shows none. |
 | ui.defaultWrap | bool | `false` | Wrap long log lines by default in the log view. |
 | ui.externalLog.name | string | `""` | Label of that button, such as `Kibana`. |

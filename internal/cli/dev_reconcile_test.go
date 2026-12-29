@@ -41,7 +41,7 @@ func TestReconcileStartup_DeregistersGhosts(t *testing.T) {
 
 // TestReconcileStartup_FetchErrorIsFailSafe: if the registered-DAG list can't be
 // fetched (control plane unreachable), reconcile deregisters NOTHING and keeps the
-// workspace IDs — never destructive on an unreliable control plane.
+// workspace IDs: never destructive on an unreliable control plane.
 func TestReconcileStartup_FetchErrorIsFailSafe(t *testing.T) {
 	t.Parallel()
 	called := false
@@ -50,7 +50,7 @@ func TestReconcileStartup_FetchErrorIsFailSafe(t *testing.T) {
 	seen := reconcileStartup(nil, errors.New("connection refused"), set("hello"), del, func(string, ...any) {})
 
 	if called {
-		t.Error("deleteDag called despite a fetch error — must be fail-safe")
+		t.Error("deleteDag called despite a fetch error: must be fail-safe")
 	}
 	if !reflect.DeepEqual(seen, set("hello")) {
 		t.Errorf("seen = %v, want the workspace fallback {hello}", seen)
@@ -101,8 +101,8 @@ func TestFetchRegisteredDagIDs(t *testing.T) {
 
 // TestImportErrorStale: an import error is stale (and should be cleared on boot)
 // when its file is outside the current workspace (a previous workspace, #404) OR
-// its file no longer exists (a removed broken DAG). A current broken DAG — file
-// present, under the workspace — is NOT stale: its error is real and must stay.
+// its file no longer exists (a removed broken DAG). A current broken DAG: file
+// present, under the workspace: is NOT stale: its error is real and must stay.
 func TestImportErrorStale(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -155,7 +155,7 @@ func TestReconcileImportErrors_FetchErrorIsFailSafe(t *testing.T) {
 		func(string) error { called = true; return nil },
 		func(string, ...any) {})
 	if called {
-		t.Error("cleared an import error despite a fetch error — must be fail-safe")
+		t.Error("cleared an import error despite a fetch error: must be fail-safe")
 	}
 }
 

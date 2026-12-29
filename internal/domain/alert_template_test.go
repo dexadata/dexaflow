@@ -27,7 +27,7 @@ func TestValidateAlertTemplates(t *testing.T) {
 			message: "{{nope}} and {{alsonope}}", wants: "alsonope"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &LeoflowConfig{Alerts: &AlertsConfig{OnFailure: []AlertRule{
+			cfg := &DexaflowConfig{Alerts: &AlertsConfig{OnFailure: []AlertRule{
 				{Type: "slack", Conn: "c", Message: tc.message},
 			}}}
 			err := cfg.validateAlertTemplates()
@@ -56,10 +56,10 @@ func TestValidateAlertTemplates(t *testing.T) {
 
 // The rule must survive a nil Alerts block and a config with no rules.
 func TestValidateAlertTemplatesNoAlerts(t *testing.T) {
-	if err := (&LeoflowConfig{}).validateAlertTemplates(); err != nil {
+	if err := (&DexaflowConfig{}).validateAlertTemplates(); err != nil {
 		t.Errorf("a config with no alerts should validate: %v", err)
 	}
-	if err := (&LeoflowConfig{Alerts: &AlertsConfig{}}).validateAlertTemplates(); err != nil {
+	if err := (&DexaflowConfig{Alerts: &AlertsConfig{}}).validateAlertTemplates(); err != nil {
 		t.Errorf("an empty on_failure list should validate: %v", err)
 	}
 }

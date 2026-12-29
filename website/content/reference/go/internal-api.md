@@ -69,6 +69,8 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ExecutionDeps](<#ExecutionDeps>)
 - [type ExecutorInfo](<#ExecutorInfo>)
 - [type FavoriteStore](<#FavoriteStore>)
+- [type FilteredAuditLogPageReader](<#FilteredAuditLogPageReader>)
+- [type FilteredAuditLogReader](<#FilteredAuditLogReader>)
 - [type GridSummaries](<#GridSummaries>)
 - [type GridSummaryCache](<#GridSummaryCache>)
 - [type HealthChecker](<#HealthChecker>)
@@ -101,12 +103,14 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ServiceAccountReader](<#ServiceAccountReader>)
 - [type ServiceTenantStore](<#ServiceTenantStore>)
 - [type StoreDeps](<#StoreDeps>)
+- [type TaskInstanceDeleter](<#TaskInstanceDeleter>)
 - [type TaskInstanceRepository](<#TaskInstanceRepository>)
 - [type TaskPodSettings](<#TaskPodSettings>)
 - [type TaskStateStore](<#TaskStateStore>)
 - [type TaskSummaryReader](<#TaskSummaryReader>)
 - [type TenantDagRunLister](<#TenantDagRunLister>)
 - [type TenantTaskInstanceLister](<#TenantTaskInstanceLister>)
+- [type TenantXComLister](<#TenantXComLister>)
 - [type TokenRenewer](<#TokenRenewer>)
 - [type TokenStore](<#TokenStore>)
 - [type TrustedIssuer](<#TrustedIssuer>)
@@ -131,6 +135,12 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 
 
 ## Constants
+
+<a name="DefaultRegisterBodyBytes"></a>DefaultRegisterBodyBytes caps the body of a register and its dry run when server.max\_upload\_body\_bytes is 0 \(\#2818\): a compiled spec is far smaller \(a source mode dag.py is capped at domain.MaxSourceModeBytes\), and without a cap the handler would read any body whole into memory. The dbt manifest route has a cap of its own \(MaxDbtManifestBodyBytes\).
+
+```go
+const DefaultRegisterBodyBytes = 32 << 20
+```
 
 <a name="DefaultUIAutoRefreshIntervalSeconds"></a>DefaultUIAutoRefreshIntervalSeconds is the value returned by /ui/config when no explicit override is configured. Lite overrides it to 1s for a snappy inner loop. 5s is what a team watching runs progress expects, and one api process serves about 1,400 open tabs of a page with a run in progress at that rate \(Experiment 4, \#1196\); it was 30s before v0.5.9.
 
@@ -292,7 +302,7 @@ func NoStoreOnVolatileRoutes() gin.HandlerFunc
 
 NoStoreOnVolatileRoutes stamps every response served from the SPA\-facing JSON surface \(\`/api/v2/\*\` and \`/ui/\*\`\) with \`Cache\-Control: no\-store, must\-revalidate\` so the browser HTTP cache does not return a pre\-mutation payload after a PATCH/POST/DELETE.
 
-Why this exists \(\#211, \#271\): mark\-state PATCH succeeds in single\-digit ms; TanStack Query then invalidates its in\-memory cache and re\-fetches. Without this header, the browser's HTTP cache layer can serve the OLD response to that re\-fetch \(the original GET response had no explicit caching directive, so the browser falls back to heuristic caching\). The SPA renders stale state until the next "natural" refresh — the observable symptom is "marcar como falha demora uma eternidade".
+Why this exists \(\#211, \#271\): mark\-state PATCH succeeds in single\-digit ms; TanStack Query then invalidates its in\-memory cache and re\-fetches. Without this header, the browser's HTTP cache layer can serve the OLD response to that re\-fetch \(the original GET response had no explicit caching directive, so the browser falls back to heuristic caching\). The SPA renders stale state until the next "natural" refresh: the observable symptom is "marcar como falha demora uma eternidade".
 
 Static assets \(\`/ide/vs/\*\` for the Monaco bundle\) are content\-hashed and SHOULD cache, so they are explicitly excluded.
 
@@ -307,9 +317,9 @@ A handler that computes an ETag and authorizes every request may replace the hea
 func ObservabilityHandler(registry *prometheus.Registry, checks map[string]HealthChecker, opts ...ObservabilityOption) http.Handler
 ```
 
-ObservabilityHandler builds the handler served on the metrics listener: the Prometheus /metrics endpoint plus the same /healthz and /readyz the full API exposes \(reusing the very same handlers, so the semantics are identical — trivial liveness, dependency\-pinging readiness\).
+ObservabilityHandler builds the handler served on the metrics listener: the Prometheus /metrics endpoint plus the same /healthz and /readyz the full API exposes \(reusing the very same handlers, so the semantics are identical: trivial liveness, dependency\-pinging readiness\).
 
-Roles that do not serve the full API — the ADR 0049 scheduler role — still need a liveness/readiness surface for the kubelet's probes. The metrics listener runs in every role, so mounting health here gives a scheduler\-only pod a probe target without exposing the API, auth, or UI. The full API keeps its own /healthz and /readyz on the HTTP port, so the "all" role is unchanged; this is purely additive on the metrics port.
+Roles that do not serve the full API \(the ADR 0049 scheduler role\) still need a liveness/readiness surface for the kubelet's probes. The metrics listener runs in every role, so mounting health here gives a scheduler\-only pod a probe target without exposing the API, auth, or UI. The full API keeps its own /healthz and /readyz on the HTTP port, so the "all" role is unchanged; this is purely additive on the metrics port.
 
 This handler is intentionally unauthenticated \(probes carry no token\) and does not run the API middleware chain; it is the same trust level as scraping /metrics, which is already public.
 
@@ -489,7 +499,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L101-L179>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L102-L180>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -653,7 +663,7 @@ type ConnectionStore interface {
 <a name="ConnectionTester"></a>
 ## type [ConnectionTester](<https://github.com/dexadata/dexaflow/blob/main/internal/api/connection_probe.go#L25-L27>)
 
-ConnectionTester checks whether a connection is well\-formed. The default implementation validates STRUCTURE only and makes no network call: the Go control plane must never reach out to a user\-configured host \(SSRF / internal port\-scan — go/request\-forgery\), and "reachable from the control plane" is the wrong question anyway, since a connection is used in the task's network scope, not the control plane's. Live reachability/auth is tested where the connection is actually used \(the task/executor\) — tracked as a follow\-up.
+ConnectionTester checks whether a connection is well\-formed. The default implementation validates STRUCTURE only and makes no network call: the Go control plane must never reach out to a user\-configured host \(SSRF / internal port\-scan: go/request\-forgery\), and "reachable from the control plane" is the wrong question anyway, since a connection is used in the task's network scope, not the control plane's. Live reachability/auth is tested where the connection is actually used \(the task/executor\): tracked as a follow\-up.
 
 ```go
 type ConnectionTester interface {
@@ -721,7 +731,7 @@ type DagRepository interface {
     // change is audited for.
     SetPausedBy(ctx context.Context, tenant, actorUserID, dagID string, paused bool) (domain.DAG, error)
     DeleteDag(ctx context.Context, tenant, dagID string) error
-    ClearDagHistory(ctx context.Context, tenant, dagID string) error
+    ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) (kept bool, err error)
     ListDagsFiltered(ctx context.Context, tenant, runState string, paused *bool, limit, offset int) ([]domain.DAG, int, error)
     ListDagsWithFilter(ctx context.Context, tenant string, filter domain.DagFilter) ([]domain.DAG, int, error)
     ListDagTags(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (tags []string, total int, err error)
@@ -758,7 +768,7 @@ type DagRunRepository interface {
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L250-L252>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L291-L293>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -791,7 +801,7 @@ type DagVersionLister interface {
 ```
 
 <a name="DagVersionRepository"></a>
-## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L20-L31>)
+## type [DagVersionRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L21-L32>)
 
 DagVersionRepository registers compiled DAG versions and chooses which one is current.
 
@@ -853,7 +863,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L412>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L417>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -862,7 +872,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L292-L355>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L293-L360>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -888,6 +898,10 @@ type ExecutionDeps struct {
     // a version with a stream task, or making one current, answers 400 naming
     // the setting.
     EngineTasks bool
+    // SourcePackages is execution.source_mode.packages while source mode is
+    // on (ADR 0125): registering a version that carries a source package
+    // answers 400 while it is off, and when the package fails its checks.
+    SourcePackages bool
     // SecretScoping is the server's auth.secret_scoping, after the install
     // default was resolved. Registering a version, or making one current,
     // by a principal without use:variable or use:connection may not widen
@@ -936,7 +950,7 @@ type ExecutionDeps struct {
 <a name="ExecutorInfo"></a>
 ## type [ExecutorInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_executor.go#L15-L19>)
 
-ExecutorInfo describes the control plane's execution capacity. It surfaces whether pod dispatch is available — the cluster\-level answer to "why is a task stuck queued" \(\#46/\#47\). The stock Airflow UI has no widget for it, but operators \(curl/monitoring\) and a future custom Cluster Activity view consume it. Cluster Activity in Airflow 3.2 is otherwise the Home dashboard, already backed by /api/v2/monitor/health \(\#33\) and /ui/dashboard/\* \(\#39\).
+ExecutorInfo describes the control plane's execution capacity. It surfaces whether pod dispatch is available: the cluster\-level answer to "why is a task stuck queued" \(\#46/\#47\). The stock Airflow UI has no widget for it, but operators \(curl/monitoring\) and a future custom Cluster Activity view consume it. Cluster Activity in Airflow 3.2 is otherwise the Home dashboard, already backed by /api/v2/monitor/health \(\#33\) and /ui/dashboard/\* \(\#39\).
 
 ```go
 type ExecutorInfo struct {
@@ -956,6 +970,28 @@ type FavoriteStore interface {
     AddFavorite(ctx context.Context, tenant, userID, dagID string) error
     RemoveFavorite(ctx context.Context, tenant, userID, dagID string) error
     FavoriteDagIDs(ctx context.Context, tenant, userID string) (map[string]bool, error)
+}
+```
+
+<a name="FilteredAuditLogPageReader"></a>
+## type [FilteredAuditLogPageReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_audit_filter.go#L25-L27>)
+
+FilteredAuditLogPageReader is the keyset form of FilteredAuditLogReader.
+
+```go
+type FilteredAuditLogPageReader interface {
+    ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
+}
+```
+
+<a name="FilteredAuditLogReader"></a>
+## type [FilteredAuditLogReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_audit_filter.go#L20-L22>)
+
+FilteredAuditLogReader lists audit entries with every filter of Airflow's GET /api/v2/eventLogs \(\#2911\). The storage repository implements it; a reader without it is asked for the DAG filter alone.
+
+```go
+type FilteredAuditLogReader interface {
+    ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error)
 }
 ```
 
@@ -1044,7 +1080,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L184-L228>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L185-L229>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1388,7 +1424,7 @@ type SchemaChecker interface {
 ```
 
 <a name="ServerDeps"></a>
-## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L97>)
+## type [ServerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L59-L98>)
 
 ServerDeps are the server\-wide HTTP settings \(server.\* in the config\) and the edition gates.
 
@@ -1419,7 +1455,8 @@ type ServerDeps struct {
     // MaxRequestBodyBytes (server.max_request_body_bytes) and
     // MaxUploadBodyBytes (server.max_upload_body_bytes) cap request bodies,
     // the second on the routes that take a DAG's code or spec (BodyLimit).
-    // Non-positive (the default) leaves those routes unlimited.
+    // Non-positive (the default) leaves those routes unlimited, except the
+    // register and its dry run, which read at most DefaultRegisterBodyBytes.
     MaxRequestBodyBytes int64
     MaxUploadBodyBytes  int64
     // Pools registers the named-pool CRUD as real endpoints (ADR 0053). The
@@ -1472,7 +1509,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L359-L401>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L364-L406>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1522,6 +1559,17 @@ type StoreDeps struct {
 }
 ```
 
+<a name="TaskInstanceDeleter"></a>
+## type [TaskInstanceDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ti_delete.go#L14-L16>)
+
+TaskInstanceDeleter deletes one task instance of a finished run \(\#2909\). The storage repository implements it; a store without it leaves the route answering 501.
+
+```go
+type TaskInstanceDeleter interface {
+    DeleteTaskInstance(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex int) error
+}
+```
+
 <a name="TaskInstanceRepository"></a>
 ## type [TaskInstanceRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L53-L70>)
 
@@ -1532,7 +1580,7 @@ type TaskInstanceRepository interface {
     ListTaskInstances(ctx context.Context, tenant, dagID, runID string, limit, offset int) ([]domain.TaskInstance, int, error)
     ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) ([]domain.TaskInstance, int, error)
     // ListTaskInstanceAttempts returns every attempt for (run, task), oldest
-    // first — the current row UNIONed with the archived history. The UI's
+    // first: the current row UNIONed with the archived history. The UI's
     // /tries endpoint needs all attempts to render its navigable tabs.
     ListTaskInstanceAttempts(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskInstance, error)
     ClearTaskInstances(ctx context.Context, tenant, dagID, runID string, taskIDs []string, onlyFailed bool, opts domain.ClearOptions) (int, error)
@@ -1616,6 +1664,17 @@ type TenantTaskInstanceLister interface {
 }
 ```
 
+<a name="TenantXComLister"></a>
+## type [TenantXComLister](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L124-L126>)
+
+TenantXComLister lists the XCom entries of a tenant across DAGs, runs and tasks, for the XComs page \(\#2915\). The storage XCom reader implements it.
+
+```go
+type TenantXComLister interface {
+    ListTenantXComEntries(ctx context.Context, tenant string, filter domain.XComListFilter) ([]domain.XComListEntry, int, error)
+}
+```
+
 <a name="TokenRenewer"></a>
 ## type [TokenRenewer](<https://github.com/dexadata/dexaflow/blob/main/internal/api/auth_handler.go#L23-L25>)
 
@@ -1676,7 +1735,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L231-L288>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L232-L289>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1801,7 +1860,7 @@ type UIServer interface {
 ```
 
 <a name="UnitMisfitRecorder"></a>
-## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L68-L70>)
+## type [UnitMisfitRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L75-L77>)
 
 UnitMisfitRecorder counts a task that does not fit the resource unit but is let through under executor.unit.enforce=warn, by stage. observability.Metrics satisfies it.
 
@@ -1812,7 +1871,7 @@ type UnitMisfitRecorder interface {
 ```
 
 <a name="UnpinnedImageRecorder"></a>
-## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L117-L119>)
+## type [UnpinnedImageRecorder](<https://github.com/dexadata/dexaflow/blob/main/internal/api/versions.go#L135-L137>)
 
 UnpinnedImageRecorder counts an image not pinned by digest that deploy.require\_digest warned about \(outcome "warned"\) or refused \("refused"\), by stage. observability.Metrics satisfies it.
 
@@ -1902,7 +1961,7 @@ type WorkspaceFS interface {
 ```
 
 <a name="XComReader"></a>
-## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L17-L20>)
+## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L18-L21>)
 
 XComReader reads stored XCom values and lists a task instance's XCom keys for the read API.
 

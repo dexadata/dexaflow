@@ -1,14 +1,14 @@
 {{- /*
-Control-plane NetworkPolicy — disabled by default (draft; CNI must enforce it).
+Control-plane NetworkPolicy: disabled by default (draft; CNI must enforce it).
 One "all" policy, or per-role policies when split.enabled (ADR 0049). See
 _controlplane-networkpolicy.tpl for the per-role ingress/selector split.
 */ -}}
 {{- if .Values.networkPolicy.enabled }}
 {{- if .Values.split.enabled }}
-{{- include "leoflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "api") | nindent 0 }}
+{{- include "dexaflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "api") | nindent 0 }}
 ---
-{{- include "leoflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "scheduler") | nindent 0 }}
+{{- include "dexaflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "scheduler") | nindent 0 }}
 {{- else }}
-{{- include "leoflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "all") | nindent 0 }}
+{{- include "dexaflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "all") | nindent 0 }}
 {{- end }}
 {{- end }}

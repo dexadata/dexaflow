@@ -132,7 +132,7 @@ func devClusterSetup(ctx context.Context, cmd *cobra.Command, ws *WorkspaceSpec,
 		}
 		return nil, nil, fmt.Errorf("cluster mode (--executor=k8s) does not support multi-DAG workspaces in v1 (got %d projects: %v)\n"+
 			"  - use --executor=subprocess for multi-DAG dev (the default, no Docker needed)\n"+
-			"  - or point lite at a single project: `dexaflow lite <project-dir>`",
+			"  - or point local at a single project: `dexaflow local <project-dir>`",
 			len(ws.Projects), paths)
 	}
 	project := ws.Projects[0]
@@ -202,10 +202,10 @@ func ensureBaseImage(ctx context.Context, cmd *cobra.Command) error {
 		return fmt.Errorf("cluster run mode needs the Dexaflow source tree to build the task base image " +
 			"(runtime/Dockerfile), which a binary install does not have.\n" +
 			"  Use the 'local' run mode: re-run `dexaflow setup` and choose 1 (local), " +
-			"or set `lite_executor: subprocess` in ~/.dexaflow/config.yaml.\n" +
-			"  (Cluster mode works when you run `dexaflow lite` from a Dexaflow source checkout.)")
+			"or set `local_executor: subprocess` in ~/.dexaflow/config.yaml.\n" +
+			"  (Cluster mode works when you run `dexaflow local` from a Dexaflow source checkout.)")
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ building task base image "+devBaseImage+" (first run) …")
+	termln(cmd.OutOrStdout(), "▸ building task base image "+devBaseImage+" (first run) …")
 	if err := depsFrom(ctx).devRun(ctx, cmd, "docker", baseImageBuildArgs()...); err != nil {
 		return fmt.Errorf("building base image (run from the dexaflow source tree): %w", err)
 	}
@@ -218,7 +218,7 @@ func ensureDevCluster(ctx context.Context, cmd *cobra.Command) error {
 	if strings.Contains(string(out), devClusterName) {
 		return nil
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ creating dedicated dev cluster "+devClusterName+" (first run) …")
+	termln(cmd.OutOrStdout(), "▸ creating dedicated dev cluster "+devClusterName+" (first run) …")
 	if err := depsFrom(ctx).devRun(ctx, cmd, "k3d", k3dCreateArgs(devClusterName)...); err != nil {
 		return fmt.Errorf("creating k3d cluster %s (is k3d installed?): %w", devClusterName, err)
 	}
@@ -250,7 +250,7 @@ func ensureDevNamespace(ctx context.Context, _ *cobra.Command, kubeconfig string
 // k3dImport imports a locally-built image into the dev cluster so task pods can
 // use it without a registry.
 func k3dImport(ctx context.Context, cmd *cobra.Command, image string) error {
-	devPrintln(cmd.OutOrStdout(), "▸ importing "+image+" into "+devClusterName+" …")
+	termln(cmd.OutOrStdout(), "▸ importing "+image+" into "+devClusterName+" …")
 	if err := depsFrom(ctx).devRun(ctx, cmd, "k3d", k3dImportArgs(devClusterName, image)...); err != nil {
 		return fmt.Errorf("importing %s into %s: %w", image, devClusterName, err)
 	}
@@ -259,7 +259,7 @@ func k3dImport(ctx context.Context, cmd *cobra.Command, image string) error {
 
 // ensureProjectDockerfile generates a default Dockerfile when the project lacks
 // one, layering the DAG source onto the task base image.
-func ensureProjectDockerfile(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig) error {
+func ensureProjectDockerfile(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig) error {
 	df := filepath.Join(dir, "Dockerfile")
 	if _, err := os.Stat(df); err == nil {
 		return nil
@@ -282,7 +282,7 @@ func ensureProjectDockerfile(cmd *cobra.Command, dir string, cfg *domain.Leoflow
 	if gerr != nil {
 		return gerr
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ generating a default Dockerfile (none found) …")
+	termln(cmd.OutOrStdout(), "▸ generating a default Dockerfile (none found) …")
 	if werr := os.WriteFile(df, []byte(content), 0o600); werr != nil {
 		return fmt.Errorf("writing Dockerfile: %w", werr)
 	}

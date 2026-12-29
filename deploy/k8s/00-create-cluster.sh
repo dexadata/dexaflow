@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 00-create-cluster.sh — Provision a GKE Standard cluster for testing Dexaflow Pro.
+# 00-create-cluster.sh: Provision a GKE Standard cluster for testing Dexaflow Pro.
 #
 # Design (see deploy/k8s/README.md for the rationale):
 #   - GKE *Standard*, *zonal* (NOT Autopilot): we want a generic, vanilla-ish
@@ -52,7 +52,7 @@ gcloud services enable \
 
 # ---- 2. Create the cluster (zonal, Standard) -------------------------------
 if gcloud container clusters describe "$CLUSTER" --zone="$ZONE" --project="$PROJECT" >/dev/null 2>&1; then
-  log "Cluster '$CLUSTER' already exists in $ZONE — skipping creation"
+  log "Cluster '$CLUSTER' already exists in $ZONE: skipping creation"
 else
   log "Creating GKE Standard zonal cluster '$CLUSTER' in $ZONE"
   spot_flag=""

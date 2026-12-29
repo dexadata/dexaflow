@@ -50,7 +50,7 @@ func TestCreateAndFindOIDCUserIntegration(t *testing.T) {
 }
 
 // TestFindOIDCUserNotFoundIntegration proves an unknown (provider, subject)
-// pair yields auth.ErrUserNotFound — the signal the login flow uses to consider
+// pair yields auth.ErrUserNotFound: the signal the login flow uses to consider
 // JIT provisioning rather than a hard failure.
 func TestFindOIDCUserNotFoundIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
@@ -61,7 +61,7 @@ func TestFindOIDCUserNotFoundIntegration(t *testing.T) {
 
 // TestCreateOIDCUserUnknownRoleIntegration proves an unknown role (e.g. a
 // misconfigured default_role or role_mapping) fails closed as ErrValidation and
-// leaves no orphaned account — the pair can be provisioned cleanly afterwards.
+// leaves no orphaned account: the pair can be provisioned cleanly afterwards.
 func TestCreateOIDCUserUnknownRoleIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
 	email := fmt.Sprintf("oidcbad_%d@example.com", time.Now().UnixNano())
@@ -122,7 +122,7 @@ func TestReconcileUserRolesDemotionIntegration(t *testing.T) {
 		t.Error("demoted viewer lost read:dag")
 	}
 	if got.HasPermission("write", "dag_run") {
-		t.Error("demoted user still holds operator's write:dag_run — demotion did not take effect")
+		t.Error("demoted user still holds operator's write:dag_run, demotion did not take effect")
 	}
 }
 
@@ -177,7 +177,7 @@ func TestReconcileUserRolesIdempotentIntegration(t *testing.T) {
 }
 
 // TestReconcileUserRolesUnknownRoleFailsClosedIntegration proves an unknown role
-// name fails closed as ErrValidation and leaves the prior grants intact — the
+// name fails closed as ErrValidation and leaves the prior grants intact: the
 // login path turns this into a rejected, audited login rather than silently
 // wiping the user's roles.
 func TestReconcileUserRolesUnknownRoleFailsClosedIntegration(t *testing.T) {

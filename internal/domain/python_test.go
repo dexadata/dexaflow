@@ -11,7 +11,7 @@ import (
 // TestSupportedPythonVersionsMatchesSchemaEnum pins the accessor to the schema
 // the validator actually enforces. If the two ever came from different places a
 // `python_version` could pass Validate() and still have no published base image
-// — the failure would then surface as a `docker pull` 404 inside the user's
+// the failure would then surface as a `docker pull` 404 inside the user's
 // build, which is the furthest possible point from the cause.
 func TestSupportedPythonVersionsMatchesSchemaEnum(t *testing.T) {
 	got, err := SupportedPythonVersions()
@@ -26,14 +26,14 @@ func TestSupportedPythonVersionsMatchesSchemaEnum(t *testing.T) {
 			} `json:"python_version"`
 		} `json:"properties"`
 	}
-	if uerr := json.Unmarshal(leoflowSchemaJSON, &doc); uerr != nil {
+	if uerr := json.Unmarshal(dexaflowSchemaJSON, &doc); uerr != nil {
 		t.Fatalf("unmarshal schema: %v", uerr)
 	}
 	if !slices.Equal(got, doc.Properties.PythonVersion.Enum) {
 		t.Fatalf("SupportedPythonVersions() = %v, schema enum = %v", got, doc.Properties.PythonVersion.Enum)
 	}
 	if len(got) == 0 {
-		t.Fatal("no supported Python versions — the schema enum must never be empty")
+		t.Fatal("no supported Python versions: the schema enum must never be empty")
 	}
 }
 
@@ -83,7 +83,7 @@ func TestDeprecatedPythonVersionIsSelectableAndDated(t *testing.T) {
 			}
 		}
 		if d.Reason == "" {
-			t.Errorf("python %s: deprecation carries no reason — the warning would state a verdict with no argument", v)
+			t.Errorf("python %s: deprecation carries no reason, the warning would state a verdict with no argument", v)
 		}
 		if !slices.Contains(versions, d.Replacement) {
 			t.Errorf("python %s: replacement %q is not itself a supported version", v, d.Replacement)
@@ -93,7 +93,7 @@ func TestDeprecatedPythonVersionIsSelectableAndDated(t *testing.T) {
 		}
 	}
 	if deprecated == len(versions) {
-		t.Fatal("every published Python line is deprecated — there is nowhere to send an author")
+		t.Fatal("every published Python line is deprecated: there is nowhere to send an author")
 	}
 }
 
@@ -112,7 +112,7 @@ func TestDeprecatedPythonVersionUnknown(t *testing.T) {
 // ApplyDefaults to the schema. They are two statements of one fact and the
 // schema is the one that is enforced.
 func TestApplyDefaultsPythonVersionIsSupported(t *testing.T) {
-	c := &LeoflowConfig{DagID: "d"}
+	c := &DexaflowConfig{DagID: "d"}
 	c.ApplyDefaults()
 	versions, err := SupportedPythonVersions()
 	if err != nil {
@@ -136,14 +136,14 @@ func TestValidateAcceptsEverySupportedPythonVersion(t *testing.T) {
 		t.Fatalf("SupportedPythonVersions: %v", err)
 	}
 	for _, v := range versions {
-		c := &LeoflowConfig{DagID: "d", PythonVersion: v}
+		c := &DexaflowConfig{DagID: "d", PythonVersion: v}
 		c.ApplyDefaults()
 		c.PythonVersion = v
 		if verr := c.Validate(); verr != nil {
 			t.Errorf("python_version %q is published but Validate() rejects it: %v", v, verr)
 		}
 	}
-	c := &LeoflowConfig{DagID: "d", PythonVersion: "3.9"}
+	c := &DexaflowConfig{DagID: "d", PythonVersion: "3.9"}
 	c.ApplyDefaults()
 	c.PythonVersion = "3.9"
 	if verr := c.Validate(); verr == nil {
@@ -193,7 +193,7 @@ func TestRetiredPythonVersionIsRecordedAndUnselectable(t *testing.T) {
 // schema error ("value must be one of") reads as a typo to an author whose
 // project built fine on the previous release.
 func TestValidateNamesTheReplacementForARetiredPythonVersion(t *testing.T) {
-	c := &LeoflowConfig{DagID: "d"}
+	c := &DexaflowConfig{DagID: "d"}
 	c.ApplyDefaults()
 	c.PythonVersion = "3.10"
 	verr := c.Validate()

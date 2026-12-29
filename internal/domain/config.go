@@ -4,10 +4,10 @@ import (
 	"fmt"
 )
 
-// LeoflowConfig is the developer-facing project configuration parsed from
-// dexaflow.yaml. It mirrors docs/api/leoflow-yaml-schema.json and is consumed
+// DexaflowConfig is the developer-facing project configuration parsed from
+// dexaflow.yaml. It mirrors docs/api/dexaflow-yaml-schema.json and is consumed
 // by `dexaflow compile` to build an image and emit a DAGSpec.
-type LeoflowConfig struct {
+type DexaflowConfig struct {
 	SchemaVersion string   `json:"schema_version,omitempty" yaml:"schema_version,omitempty"`
 	DagID         string   `json:"dag_id" yaml:"dag_id"`
 	Description   string   `json:"description,omitempty" yaml:"description,omitempty"`
@@ -26,7 +26,7 @@ type LeoflowConfig struct {
 	Connectors             []string `json:"connectors,omitempty" yaml:"connectors,omitempty"`
 	// Connections and Variables are the per-DAG declared secret sets (ADR 0045,
 	// ADR 0055). Carried verbatim to the parser, which emits them into dag.json.
-	// Distinct from Connectors (pip provider packages, ADR 0038) — a different key
+	// Distinct from Connectors (pip provider packages, ADR 0038): a different key
 	// one letter away. Empty declares nothing.
 	Connections    []string `json:"connections,omitempty" yaml:"connections,omitempty"`
 	Variables      []string `json:"variables,omitempty" yaml:"variables,omitempty"`
@@ -138,7 +138,7 @@ type DbtConfig struct {
 	Schedule string `json:"schedule,omitempty" yaml:"schedule,omitempty"`
 	// Connection is a managed Dexaflow connection id (ADR 0043 #2). When set, the
 	// dbt task generates its profiles.yml from the connection delivered to the pod
-	// instead of a profiles.yml baked into the image — use one or the other.
+	// instead of a profiles.yml baked into the image: use one or the other.
 	Connection string `json:"connection,omitempty" yaml:"connection,omitempty"`
 	// Schema overrides the dbt target schema in the generated profile (where models
 	// materialize); empty uses the connection's or dbt's default.
@@ -246,8 +246,8 @@ type DefaultResources struct {
 // default as "leave the task untouched".
 //
 // Guaranteed QoS is reached only when BOTH cpu and memory are set (and thus
-// equal across requests and limits). A partial default — only cpu, or only
-// memory — leaves the other dimension unset, so Kubernetes classifies the pod
+// equal across requests and limits). A partial default: only cpu, or only
+// memory: leaves the other dimension unset, so Kubernetes classifies the pod
 // as Burstable, not Guaranteed.
 func (d *DefaultResources) AsResources() *Resources {
 	if d == nil || (d.CPU == "" && d.Memory == "") {
@@ -269,7 +269,7 @@ func (d *DefaultResources) AsResources() *Resources {
 // each consumer) is what lets the multi-DAG workspace synthesize a working
 // config when a subdir ships no dexaflow.yaml, while keeping the resolved
 // values debuggable from one place.
-func (c *LeoflowConfig) ApplyDefaults() {
+func (c *DexaflowConfig) ApplyDefaults() {
 	if c.SchemaVersion == "" {
 		c.SchemaVersion = "1.0"
 	}
@@ -306,9 +306,9 @@ func (c *LeoflowConfig) ApplyDefaults() {
 	}
 }
 
-// Validate checks the LeoflowConfig against the canonical dexaflow.yaml schema
+// Validate checks the DexaflowConfig against the canonical dexaflow.yaml schema
 // and returns a joined error describing every violation, or nil when valid.
-func (c *LeoflowConfig) Validate() error {
+func (c *DexaflowConfig) Validate() error {
 	s, err := schemas()
 	if err != nil {
 		return err
@@ -316,7 +316,7 @@ func (c *LeoflowConfig) Validate() error {
 	if err := c.validateRetiredPython(); err != nil {
 		return err
 	}
-	if err := validateAgainst(s.leoflow, c); err != nil {
+	if err := validateAgainst(s.dexaflow, c); err != nil {
 		return err
 	}
 	if err := c.validateAlertTemplates(); err != nil {
@@ -351,7 +351,7 @@ func (c *LeoflowConfig) Validate() error {
 // validateRetiredPython refuses a python_version that is no longer published
 // with a message that names the replacement. It runs before the schema, whose
 // enum would refuse the same value as if it were a typo (#1447).
-func (c *LeoflowConfig) validateRetiredPython() error {
+func (c *DexaflowConfig) validateRetiredPython() error {
 	r, ok := RetiredPythonVersion(c.PythonVersion)
 	if !ok {
 		return nil
@@ -364,7 +364,7 @@ func (c *LeoflowConfig) validateRetiredPython() error {
 // validateMinIdleWorkers refuses min_idle_workers on a DAG with staging
 // enabled: a staging version never gets a warm pool (ADR 0058 D5), so the
 // declaration would be accepted and do nothing.
-func (c *LeoflowConfig) validateMinIdleWorkers() error {
+func (c *DexaflowConfig) validateMinIdleWorkers() error {
 	if c.MinIdleWorkers > 0 && c.Staging != nil && c.Staging.Enabled {
 		return fmt.Errorf("min_idle_workers %d has no effect with staging.enabled: "+
 			"a staging DAG's tasks always run on dedicated pods (ADR 0058); remove one of the two", c.MinIdleWorkers)

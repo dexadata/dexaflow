@@ -15,7 +15,7 @@ import (
 // advanced user pin a transitive driver in dependencies and have pip resolve it
 // against the provider declared via the sugar.
 func TestEffectiveDependencies_ExpandsConnectorsThenAppendsDependencies(t *testing.T) {
-	c := &domain.LeoflowConfig{
+	c := &domain.DexaflowConfig{
 		Connectors:   []string{"postgres", "http"},
 		Dependencies: []string{"pandas==2.1.0"},
 	}
@@ -36,7 +36,7 @@ func TestEffectiveDependencies_ExpandsConnectorsThenAppendsDependencies(t *testi
 // TestEffectiveDependencies_NoConnectorsIsJustDependencies guards the common
 // case (no sugar): the result is exactly `dependencies:`, untouched.
 func TestEffectiveDependencies_NoConnectorsIsJustDependencies(t *testing.T) {
-	c := &domain.LeoflowConfig{Dependencies: []string{"requests"}}
+	c := &domain.DexaflowConfig{Dependencies: []string{"requests"}}
 	got, err := EffectiveDependencies(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -49,10 +49,10 @@ func TestEffectiveDependencies_NoConnectorsIsJustDependencies(t *testing.T) {
 // TestEffectiveDependencies_UnknownConnectorIsActionableError is the #2
 // validation: a typo'd / unsupported connector name fails compile with a message
 // that names the offender, lists the known types, and points at the
-// dependencies: escape hatch — never a silent drop that becomes a runtime
+// dependencies: escape hatch, never a silent drop that becomes a runtime
 // ModuleNotFoundError inside the task pod.
 func TestEffectiveDependencies_UnknownConnectorIsActionableError(t *testing.T) {
-	c := &domain.LeoflowConfig{Connectors: []string{"postgres", "potgres"}}
+	c := &domain.DexaflowConfig{Connectors: []string{"postgres", "potgres"}}
 	_, err := EffectiveDependencies(c)
 	if err == nil {
 		t.Fatal("expected an error for an unknown connector, got nil")
@@ -68,7 +68,7 @@ func TestEffectiveDependencies_UnknownConnectorIsActionableError(t *testing.T) {
 // TestEffectiveDependencies_EmptyConfigIsEmpty makes sure a bare config yields
 // no deps (not a nil/non-nil surprise that callers have to special-case).
 func TestEffectiveDependencies_EmptyConfigIsEmpty(t *testing.T) {
-	c := &domain.LeoflowConfig{}
+	c := &domain.DexaflowConfig{}
 	got, err := EffectiveDependencies(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

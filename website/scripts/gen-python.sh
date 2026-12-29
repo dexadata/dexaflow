@@ -22,7 +22,7 @@ OUT_DIR="${REPO_ROOT}/website/static/python-api"
 PYTHON="${PYTHON:-python3}"
 
 # Modules to document: the package plus its public submodules. __main__ (the
-# CLI entry point) is intentionally omitted — it is not part of the API.
+# CLI entry point) is intentionally omitted: it is not part of the API.
 MODULES=(
   dexaflow
   leoflow_runtime

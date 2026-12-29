@@ -3,7 +3,7 @@
 The embedded Airflow SPA (3.2 and 3.3) renders this checkbox in the Clear
 dialog and sends `run_on_latest_version` in the request body. The control
 plane did not read the field: every clear re-bound the run to the DAG's current
-version regardless. So the checkbox was inert — unticking it changed nothing,
+version regardless. So the checkbox was inert: unticking it changed nothing,
 and the UI told the user something that was not true.
 
 This drives the real dialog in a real browser and asserts the toggle's two

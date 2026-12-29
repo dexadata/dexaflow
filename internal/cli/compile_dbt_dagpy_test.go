@@ -100,7 +100,7 @@ func TestValidateRefusesDbtBlockWithDagPy(t *testing.T) {
 	}
 	// Assert on the message. An earlier draft of this test passed with no
 	// implementation at all, because the fixture was missing dbt_project.yml and
-	// validate errored on THAT — a green that observed nothing.
+	// validate errored on THAT: a green that observed nothing.
 	for _, want := range []string{"dbt:", "dag.py"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("validate errored for some other reason, not the #1001 conflict (missing %q): %v", want, err)
@@ -130,7 +130,7 @@ func TestCompileDbtOnlyStillWorks(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("dbt-only project no longer compiles: %v\noutput:\n%s", err, out.String())
 	}
-	// A nil error is not the contract — the artifact is. Its sibling asserts the
+	// A nil error is not the contract: the artifact is. Its sibling asserts the
 	// refusal wrote nothing; without the mirror image here, a change that returns
 	// nil while producing no dag.json keeps this "guard on the guard" green.
 	data, rerr := os.ReadFile(spec)
@@ -149,7 +149,7 @@ func TestCompileDbtOnlyStillWorks(t *testing.T) {
 // TestErrDbtBlockWithDagSourceTable drives the predicate directly. The
 // round-trip tests above all use the DEFAULT dag.py, so replacing
 // dagSourcePath(dir, cfg) with a hardcoded "dag.py" left every one of them
-// green — and that is the likeliest mutation to actually get written, because
+// green, and that is the likeliest mutation to actually get written, because
 // discovery deliberately hardcodes the name (discover.go dagSourceFile) and a
 // future "make these consistent" pass would silently un-protect every project
 // with a custom dag_source.
@@ -193,9 +193,9 @@ func TestErrDbtBlockWithDagSourceTable(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var cfg *domain.LeoflowConfig
+			var cfg *domain.DexaflowConfig
 			if tc.name != "no config" {
-				cfg = &domain.LeoflowConfig{DagSource: tc.source}
+				cfg = &domain.DexaflowConfig{DagSource: tc.source}
 				if tc.dbt {
 					cfg.Dbt = &domain.DbtConfig{Project: "."}
 				}

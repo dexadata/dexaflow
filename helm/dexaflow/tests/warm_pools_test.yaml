@@ -21,7 +21,7 @@ tests:
   # The default install: dedicated pod-per-task, the plaintext env-var agent
   # credential, and secret liveness enforced. These three are
   # stamped even at their defaults so a `helm upgrade` reasserts them over any
-  # out-of-band `kubectl set env` — the chart is the source of truth for the
+  # out-of-band `kubectl set env`: the chart is the source of truth for the
   # knobs a warm pool's security depends on.
   - it: stamps warm pools OFF and the safe credential posture on a default install
     template: deployment.yaml

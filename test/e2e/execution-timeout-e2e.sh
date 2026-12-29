@@ -2,13 +2,13 @@
 #
 # End-to-end test for `execution_timeout` on a real Kubernetes cluster (k3d),
 # #925 + #930. This is the seam no unit test can reach: it needs a real kubelet,
-# because the kubelet counts activeDeadlineSeconds from pod.Status.StartTime —
+# because the kubelet counts activeDeadlineSeconds from pod.Status.StartTime:
 # a field only a kubelet stamps.
 #
 # Why a real cluster is the only proof. Two clocks bound a task that declares
 # execution_timeout_seconds: the AGENT's (started inside its execute step) and
 # the KUBELET's (activeDeadlineSeconds from StartTime, stamped before the image
-# pull). The agent owns the SEMANTIC timeout — it is the only one that can say
+# pull). The agent owns the SEMANTIC timeout: it is the only one that can say
 # "execution_timeout: task exceeded Xs limit". The kubelet's is a backstop for
 # an agent that can no longer enforce anything, so it must never fire first;
 # when it does, the pod is gone and the reason degrades to what Kubernetes saw
@@ -27,7 +27,7 @@
 # What is red before #943. Assertions 1 and 2 are red UNCONDITIONALLY, on every
 # host: the agent killed its direct child alone, the grandchild kept the stdout
 # pipe open, and the agent's Wait would have blocked for the 600s that
-# grandchild lives — so the kubelet's 220s deadline always fired first, stamping
+# grandchild lives, so the kubelet's 220s deadline always fired first, stamping
 # `status.reason=DeadlineExceeded` and settling the pod with a generic reason.
 # The agent never reached the branch that names the timeout or writes the
 # durable outcome record, so both halves of assertion 1 and the whole of
@@ -36,14 +36,14 @@
 #
 # What is red before #925, precisely. Assertion 3 is red UNCONDITIONALLY: the
 # pod deadline was the declared timeout itself, so 10 rather than 220, on any
-# host. Assertion 1 — the API-visible consequence assertion 3 exists to
-# produce — is red wherever the startup the agent's clock does not cover
+# host. Assertion 1: the API-visible consequence assertion 3 exists to
+# produce: is red wherever the startup the agent's clock does not cover
 # exceeds the kubelet's deadline-check granularity, which is every real
 # cluster (the image pull and volume mount dominate there, and the kubelet then
 # killed at 10s from StartTime while the agent would only fire at 13-15s, so
 # the task instance's served reason was the generic container-terminated one).
 # On a warm local k3d with the image already imported that startup is
-# sub-second, so assertion 1 alone is a coin flip HERE — which is exactly why
+# sub-second, so assertion 1 alone is a coin flip HERE, which is exactly why
 # assertion 3 asserts the arithmetic directly rather than inferring it from the
 # outcome.
 #
@@ -54,7 +54,7 @@
 #      the agent does not directly own, so a silently failed spawn cannot let
 #      this scenario pass while covering only the easy shape;
 #   1. the timed-out task instance's `failure_reason` names `execution_timeout:`
-#      — the agent won the race — AND the sleeper pod's own `status.reason` is
+#      the agent won the race: AND the sleeper pod's own `status.reason` is
 #      NOT `DeadlineExceeded`, which names the race winner directly rather than
 #      inferring it from the message. The pod-level check is strictly tighter:
 #      it also catches the agent's report landing and the kubelet then killing
@@ -66,7 +66,7 @@
 #      internal/executor's unit tests;
 #   3. a pod created through the REAL DISPATCH PATH carries
 #      activeDeadlineSeconds == declared timeout + startup headroom + effective
-#      termination grace — locking the seam through dispatch, not just the pod
+#      termination grace: locking the seam through dispatch, not just the pod
 #      builder, which a unit test already covers;
 #   4. an agent frozen after RUNNING has its attempt settled by the AGENT-LOST
 #      REAPER inside a window bounded by the ladder itself (75-135s after the
@@ -99,7 +99,7 @@ DAG_IMAGE="leoflow-timeout-dag:dev"
 # script, so a fixed id makes each invocation collide with the last: re-pushing
 # the same dexaflow version is a 409 ("inserting version: resource already
 # exists"), and until that push lands the scheduler is still acting on the
-# PREVIOUS version — dispatching ITS runs at control-plane boot, before the image
+# PREVIOUS version: dispatching ITS runs at control-plane boot, before the image
 # import, into pods that carry this run's task-id labels. A fresh id makes both
 # impossible by construction. DAG_PREFIX is what purge_stale_dags sweeps, so a
 # crashed invocation cannot leave a live DAG behind either, and cleanup
@@ -143,8 +143,8 @@ WANT_DEADLINE=$((TASK_TIMEOUT + STARTUP_HEADROOM + GRACE_TERM))
 # FLOOR. The reaper measures silence from the LAST heartbeat, which is at most
 # one interval before the freeze, so the earliest LEGITIMATE reap is
 # threshold - heartbeat = 75s after the freeze. A floor below that tolerates a
-# reaper firing before its own threshold — which in production is a false reap
-# of a live task — so it is set just under 75 for clock slack, not far under.
+# reaper firing before its own threshold, which in production is a false reap
+# of a live task, so it is set just under 75 for clock slack, not far under.
 #
 # CEILING. Worst case the freeze lands just after a sweep, so the reap is
 # threshold + sweep + heartbeat = 135s, plus slack. The ceiling separates "the
@@ -198,7 +198,7 @@ api() { curl -fsS --max-time "$CURL_MAX_TIME" -H "Authorization: Bearer $TOKEN" 
 #
 # A transient curl failure prints EMPTY instead of failing. Every caller is an
 # assignment from a command substitution, and under `set -euo pipefail` such an
-# assignment takes the substitution's exit status — so one network blip would
+# assignment takes the substitution's exit status, so one network blip would
 # kill the run with a bare exit code and no pod dump, at whichever line happened
 # to be executing. Empty flows into the polling loops instead, whose own
 # deadlines fail by name and dump the pods, and into the two reason captures,
@@ -216,8 +216,8 @@ task_field() {
 # which is unique per invocation here, so the lookup is unique BY CONSTRUCTION
 # rather than by exclusion. That matters because the sweep can only remove DAGs
 # under this scenario's own prefix: a task instance left `running` in the SHARED
-# dev database by any OTHER dag with a task named the same — a chaos scenario, a
-# hand-made dev dag — is re-dispatched once this run's control plane takes
+# dev database by any OTHER dag with a task named the same: a chaos scenario, a
+# hand-made dev dag: is re-dispatched once this run's control plane takes
 # leadership, and its pod would carry the same task-id label. Picking items[0]
 # then silently read and froze the wrong run's pod while the assertions polled
 # this run's task instance. The refuse-to-guess check stays as belt and braces.
@@ -227,7 +227,7 @@ task_pod() {
     -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)"
   count="$(printf '%s' "$names" | wc -w | tr -d ' ')"
   [ "$count" -le 1 ] \
-    || fail "$count pods carry leoflow.io/task-id=$1 ($names) — another run of '$DAG_ID' is live in this cluster, so no assertion here can say which pod it read; refusing to guess"
+    || fail "$count pods carry leoflow.io/task-id=$1 ($names): another run of '$DAG_ID' is live in this cluster, so no assertion here can say which pod it read; refusing to guess"
   printf '%s' "$names"
 }
 
@@ -247,7 +247,7 @@ deregister_dag() {
 # database on an earlier invocation.
 #
 # It has to exist because the script kills its control plane while its own run is
-# still `running` — the keeper's agent is frozen by design — so a crashed or
+# still `running` (the keeper's agent is frozen by design) so a crashed or
 # interrupted invocation leaves `running` task instances behind. This run's
 # control plane then re-dispatches them into the fresh cluster, where their pods
 # carry the same leoflow.io/task-id labels as the run under test and shadow every
@@ -274,7 +274,7 @@ log "Migrating the SERVER's database ($DATABASE_URL)"
 # for this one; the server's schema is owned by migrations/ + golang-migrate,
 # exactly as the k3d CI jobs apply it.
 migrate -path "$ROOT/migrations" -database "$DATABASE_URL" up 2>&1 | tail -5 \
-  || fail "migrating the server database failed — is the dev Postgres up (make dev-up)?"
+  || fail "migrating the server database failed: is the dev Postgres up (make dev-up)?"
 
 log "Scaffolding the timeout DAG project"
 PROJ="$WORKDIR/$DAG_ID"
@@ -301,9 +301,9 @@ YAML
 # the agent SIGKILLed its direct child only and then waited for the stdout pipe
 # to close, so a surviving grandchild blocked the wait past the agent's own
 # deadline and handed the race to the kubelet for a reason unrelated to #925.
-# That is the shape almost every real task has — the bash operator runs its
+# That is the shape almost every real task has: the bash operator runs its
 # entrypoint under `bash -c`, so any `&&`, pipe or background job makes the
-# user's programs grandchildren — so avoiding it meant the green here did not
+# user's programs grandchildren, so avoiding it meant the green here did not
 # cover the common case. The agent now puts the child in its own process group
 # and kills the GROUP, so the scenario exercises the path instead of dodging it,
 # and assertion 1 is what proves the agent still wins the race.
@@ -384,7 +384,7 @@ export LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${HTTP_PORT}"
 export LEOFLOW_SERVER_METRICS_ADDR="0.0.0.0:${METRICS_PORT}"
 export LEOFLOW_DATABASE_URL="$DATABASE_URL"
 # Assertion 4's premise, pinned rather than inherited. The keeper declares no
-# execution_timeout, so its pod's activeDeadlineSeconds IS this ceiling — the
+# execution_timeout, so its pod's activeDeadlineSeconds IS this ceiling: the
 # floor branch of podActiveDeadline. Viper binds every LEOFLOW_* automatically,
 # so a developer with a low ceiling exported (the state #937 was filed about)
 # would have the kubelet preempt the agent-lost reaper, and assertion 4 would go
@@ -462,18 +462,18 @@ while :; do
   state="$(task_field sleeper state)"
   echo "  sleeper=$state pod=${pod:-none} deadline=${POD_DEADLINE:-?} record=${POD_RECORD:+present}"
   case "$state" in
-    success) fail "'sleeper' succeeded — it must be interrupted by its execution_timeout" ;;
+    success) fail "'sleeper' succeeded: it must be interrupted by its execution_timeout" ;;
     failed)
       # Break on the RECORD, not on the state. The task instance flips to failed
       # the moment the agent's report lands, which is a second or two BEFORE the
       # kubelet reads the termination-message file and publishes it on pod
-      # status — so breaking on the state alone races assertion 2 into reading an
+      # status, so breaking on the state alone races assertion 2 into reading an
       # empty string it was simply too early for. Waiting costs nothing: the
       # finished-pod collection grace is ~10 minutes.
       [ -n "$POD_RECORD" ] && break
       [ "$FAILED_AT" != 0 ] || FAILED_AT="$(date +%s)"
       [ "$(( $(date +%s) - FAILED_AT ))" -lt "$RECORD_GRACE" ] \
-        || fail "'sleeper' has been failed for ${RECORD_GRACE}s and its pod still publishes no termination message — the kubelet never surfaced the agent's durable record (pod ${pod:-gone})"
+        || fail "'sleeper' has been failed for ${RECORD_GRACE}s and its pod still publishes no termination message: the kubelet never surfaced the agent's durable record (pod ${pod:-gone})"
       ;;
   esac
   [ "$(date +%s)" -lt "$deadline" ] || fail "timeout waiting for 'sleeper' to fail"
@@ -484,7 +484,7 @@ log "Asserting the sleeper really did leave a grandchild on the agent's stdout p
 # The PREMISE of assertion 1, checked rather than assumed. The grandchild writes
 # its greeting to the stdout it inherited from the task process, so seeing that
 # line in the shipped log is proof that the pipe was inherited by a process the
-# agent does not directly own — the shape #943 was about. Without this check a
+# agent does not directly own: the shape #943 was about. Without this check a
 # silently failed spawn (no `sh`, no `sleep`, an image change) would quietly turn
 # this scenario back into the in-process sleep it used to be, and it would go on
 # passing while covering nothing.
@@ -495,13 +495,13 @@ for try in 0 1 2; do
   case "$body" in *"grandchild holding the agent stdout pipe"*) GRANDCHILD_LOG="$body"; break ;; esac
 done
 [ -n "$GRANDCHILD_LOG" ] \
-  || fail "the sleeper's shipped log never carried the grandchild's line — the task did not spawn a process holding the agent's stdout pipe, so this scenario is not exercising the #943 shape it claims to"
+  || fail "the sleeper's shipped log never carried the grandchild's line: the task did not spawn a process holding the agent's stdout pipe, so this scenario is not exercising the #943 shape it claims to"
 
 REASON="$(task_field sleeper failure_reason)"
 log "sleeper error_message: ${REASON:-<empty>}"
 case "$REASON" in
   *execution_timeout:*) : ;;
-  *) fail "sleeper error_message = '${REASON}', want it to contain 'execution_timeout:' — the kubelet won the race, so the agent's diagnosis was lost (#925)" ;;
+  *) fail "sleeper error_message = '${REASON}', want it to contain 'execution_timeout:', the kubelet won the race, so the agent's diagnosis was lost (#925)" ;;
 esac
 
 log "Asserting the kubelet did NOT deadline-kill the sleeper pod"
@@ -510,7 +510,7 @@ log "Asserting the kubelet did NOT deadline-kill the sleeper pod"
 # its own activeDeadlineSeconds fires, so this also catches the agent reporting
 # first and the kubelet killing the pod anyway a moment later.
 case "$POD_STATUS_REASON" in
-  DeadlineExceeded) fail "the sleeper pod's status.reason is 'DeadlineExceeded' — the kubelet's activeDeadlineSeconds fired, so the kubelet was the one that ended the pod (#925)" ;;
+  DeadlineExceeded) fail "the sleeper pod's status.reason is 'DeadlineExceeded': the kubelet's activeDeadlineSeconds fired, so the kubelet was the one that ended the pod (#925)" ;;
   *) log "sleeper pod status.reason: ${POD_STATUS_REASON:-<none, as expected>}" ;;
 esac
 
@@ -528,7 +528,7 @@ esac
 log "Asserting the dispatched pod's activeDeadlineSeconds == ${TASK_TIMEOUT}+${STARTUP_HEADROOM}+${GRACE_TERM}"
 [ -n "$POD_DEADLINE" ] || fail "never observed the sleeper pod's activeDeadlineSeconds (pod GC'd before it was read?)"
 [ "$POD_DEADLINE" = "$WANT_DEADLINE" ] \
-  || fail "activeDeadlineSeconds = ${POD_DEADLINE}, want ${WANT_DEADLINE} (declared ${TASK_TIMEOUT} + headroom ${STARTUP_HEADROOM} + grace ${GRACE_TERM}) — dispatch is not applying the #925 arithmetic"
+  || fail "activeDeadlineSeconds = ${POD_DEADLINE}, want ${WANT_DEADLINE} (declared ${TASK_TIMEOUT} + headroom ${STARTUP_HEADROOM} + grace ${GRACE_TERM}): dispatch is not applying the #925 arithmetic"
 
 # ── Assertion 4: a frozen agent is settled by the agent-lost reaper ──────────
 log "Waiting for 'keeper' to reach running"
@@ -542,7 +542,7 @@ done
 KEEPER_POD="$(task_pod keeper)"
 [ -n "$KEEPER_POD" ] || fail "could not find the keeper pod"
 
-# No reaper fires inside the leader-settling grace, so wait it out first —
+# No reaper fires inside the leader-settling grace, so wait it out first:
 # otherwise this measures the gate opening, not the reaper's threshold.
 elapsed=$(( $(date +%s) - LEADER_AT ))
 if [ "$elapsed" -lt "$((SETTLING_GRACE + 15))" ]; then
@@ -552,7 +552,7 @@ if [ "$elapsed" -lt "$((SETTLING_GRACE + 15))" ]; then
 fi
 
 # FREEZE the agent rather than killing it. SIGKILL would end the container, the
-# pod would go terminal, and the RECONCILER would settle it in one 30s sweep —
+# pod would go terminal, and the RECONCILER would settle it in one 30s sweep:
 # a different mechanism entirely. SIGSTOP leaves the pod Running with an agent
 # that heartbeats no more, which is exactly the shape the agent-lost reaper
 # exists for (a wedged or partitioned agent). It has to come from the k3d NODE's
@@ -573,7 +573,7 @@ AGENT_PID="$(docker exec "$NODE" crictl inspect -o json "$CID" 2>/dev/null | jq 
 AGENT_CMD="$(docker exec "$NODE" /bin/sh -c "tr '\0' ' ' < /proc/$AGENT_PID/cmdline" 2>/dev/null || true)"
 case "$AGENT_CMD" in
   *leoflow-agent*) : ;;
-  *) fail "host pid $AGENT_PID is not the agent (cmdline: '${AGENT_CMD:-<unreadable>}') — refusing to signal it" ;;
+  *) fail "host pid $AGENT_PID is not the agent (cmdline: '${AGENT_CMD:-<unreadable>}'), refusing to signal it" ;;
 esac
 docker exec "$NODE" /bin/sh -c "kill -STOP $AGENT_PID" || fail "SIGSTOP of the agent (pid $AGENT_PID) failed"
 FROZE_AT="$(date +%s)"
@@ -593,17 +593,17 @@ while :; do
   echo "  keeper=$state  t+$(( now - FROZE_AT ))s"
   [ "$state" = failed ] && break
   [ "$now" -lt "$deadline" ] \
-    || fail "'keeper' was still '$state' ${REAP_MAX}s after its agent stopped heartbeating — the agent-lost reaper did not settle it, so the attempt lingers to the pod deadline (the 24h credential ceiling)"
+    || fail "'keeper' was still '$state' ${REAP_MAX}s after its agent stopped heartbeating: the agent-lost reaper did not settle it, so the attempt lingers to the pod deadline (the 24h credential ceiling)"
   sleep 2
 done
 REAP_SECS=$(( $(date +%s) - FROZE_AT ))
 KEEPER_REASON="$(task_field keeper failure_reason)"
 log "keeper settled at t+${REAP_SECS}s with error_message: ${KEEPER_REASON:-<empty>}"
 [ "$REAP_SECS" -ge "$REAP_MIN" ] \
-  || fail "'keeper' was settled ${REAP_SECS}s after the freeze, under the ${REAP_MIN}s floor — the earliest legitimate reap is the 90s agent-lost threshold minus one 15s heartbeat interval, so anything below this is a reaper firing before its own threshold, which in production false-reaps live tasks"
+  || fail "'keeper' was settled ${REAP_SECS}s after the freeze, under the ${REAP_MIN}s floor: the earliest legitimate reap is the 90s agent-lost threshold minus one 15s heartbeat interval, so anything below this is a reaper firing before its own threshold, which in production false-reaps live tasks"
 case "$KEEPER_REASON" in
   *agent_lost*) : ;;
-  *) fail "keeper error_message = '${KEEPER_REASON}', want it to name agent_lost — something other than the agent-lost reaper settled the attempt" ;;
+  *) fail "keeper error_message = '${KEEPER_REASON}', want it to name agent_lost: something other than the agent-lost reaper settled the attempt" ;;
 esac
 
 log "execution_timeout e2e passed (agent won the race, the diagnosis is durable, dispatch applies the deadline arithmetic, and a frozen agent is reaped in ${REAP_SECS}s)"

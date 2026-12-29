@@ -104,12 +104,10 @@ func checkServerAccess(ctx context.Context, warn io.Writer, serverURL, token, da
 	case status == http.StatusBadRequest && header.Get(dryRunHeader) == "true":
 		return serverAccess{dryRun: true}, nil
 	case status == http.StatusNotFound:
-		//nolint:errcheck // advisory: the deploy proceeds
-		fmt.Fprintf(warn, "note: %s offers no dry run of the register (an older server); its policy checks run when it registers, after the build\n", serverURL)
+		termf(warn, "note: %s offers no dry run of the register (an older server); its policy checks run when it registers, after the build\n", serverURL)
 		return serverAccess{}, nil
 	}
-	//nolint:errcheck // advisory: the deploy proceeds
-	fmt.Fprintf(warn, "note: could not check the control plane before the build (server returned %d); deploying\n", status)
+	termf(warn, "note: could not check the control plane before the build (server returned %d); deploying\n", status)
 	return serverAccess{}, nil
 }
 
@@ -178,8 +176,7 @@ func serverDryRun(ctx context.Context, out, warn io.Writer, p versionPost, specP
 		return nil, fmt.Errorf("preflight: decoding the dry run answer: %w", jerr)
 	}
 	for _, w := range answer.Warnings {
-		//nolint:errcheck // advisory
-		fmt.Fprintf(warn, "warning: the server: %s\n", w)
+		termf(warn, "warning: the server: %s\n", w)
 	}
 	_, werr := fmt.Fprintf(out, "preflight:  the server would register %s %s as %s\n%s", p.dagID, version, dryRunOutcome(answer),
 		readServerExtras(body).lines())
@@ -395,9 +392,10 @@ func credentialPlaces(method build.AuthMethod) string {
 	return "the docker config, its credential helpers or a cloud CLI session"
 }
 
-// registryHolds reports whether the registry already holds image, so a
-// deploy that may reuse it pushes nothing and needs no push check.
-func registryHolds(ctx context.Context, reg build.Registry, image string) bool {
-	_, err := reg.Resolve(ctx, image)
-	return err == nil
+// registryHolds reports whether the registry already holds image for every
+// platform the deploy builds, so a deploy that may reuse it pushes nothing
+// and needs no push check. An image missing a platform is built and pushed
+// again, so its push is checked.
+func registryHolds(ctx context.Context, reg build.Resolver, image string, platforms []string) bool {
+	return build.Holds(ctx, reg, image, platforms)
 }

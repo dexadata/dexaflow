@@ -136,7 +136,7 @@ type DAGSpec struct {
 	// Variables and Connections are the secret names this DAG declares (ADR 0045,
 	// ADR 0055). A task receives a variable or connection only if the DAG declared
 	// it; TaskSpec may narrow the set further per task. Absent (empty) is always
-	// valid and means the DAG declares nothing — the additive, back-compatible
+	// valid and means the DAG declares nothing: the additive, back-compatible
 	// default. These carry the declaration only; secret delivery still ships the
 	// whole tenant vault until enforcement lands on a later increment.
 	Variables   []string `json:"variables,omitempty"`
@@ -154,10 +154,15 @@ type DAGSpec struct {
 	// keyed by name. Each carries a Default (materialized into a run's conf when
 	// the trigger omits that key) and an optional JSON Schema the trigger-time
 	// conf value is validated against. Absent (empty) means the DAG declares no
-	// params — the additive, back-compatible default, so the compiled shape of a
+	// params: the additive, back-compatible default, so the compiled shape of a
 	// param-free DAG is unchanged. Part of the immutable spec (CanonicalHash), so
 	// changing a default or schema produces a new DAG version.
 	Params map[string]ParamSpec `json:"params,omitempty"`
+	// ParamOrder is the order the DAG declares its Params in, which a JSON
+	// object loses once decoded into Params: the trigger form lists params in
+	// it, as Airflow does. The compiler sets it for two or more params; absent
+	// (an older compiler) means name order. Read it through ParamNames.
+	ParamOrder []string `json:"param_order,omitempty"`
 	// TaskGroups are the DAG's Airflow task groups (#2338), parents before
 	// their children. A group only names and nests tasks for the UI: its
 	// edges were expanded into the tasks' DependsOn at compile time, so the
@@ -182,6 +187,29 @@ type DAGSpec struct {
 	// Code tab can show the Python a human wrote (not the compiled spec). It is
 	// part of the artifact: changing it produces a new version.
 	Source string `json:"source,omitempty"`
+	// SourcePackage carries, in source mode, the DAG source with the local
+	// modules and data files beside it, so a project of several files runs on
+	// the runtime image with no build (ADR 0125). Source stays the DAG
+	// source's own text, which the Code view shows. Nil for a single file
+	// source and for every version that builds an image.
+	SourcePackage *SourcePackage `json:"source_package,omitempty"`
+}
+
+// SourcePackageFormat is the only SourcePackage.Format a server accepts: a
+// gzip compressed tar of regular files (ADR 0125).
+const SourcePackageFormat = "tar+gzip/v1"
+
+// SourcePackage is a source-mode version's project files (ADR 0125): Data is
+// the base64 (standard encoding) of a gzip compressed tar, and SHA256 the hex
+// SHA-256 of the decoded bytes. Entry is the DAG source's path in the
+// package, a .py file at its root whose content is the spec's Source. The
+// executor ships Data in a pod annotation, so MaxSourceModeBytes caps its
+// encoded length.
+type SourcePackage struct {
+	Format string `json:"format"`
+	Entry  string `json:"entry"`
+	SHA256 string `json:"sha256"`
+	Data   string `json:"data"`
 }
 
 // ParamSpec is one author-declared DAG-run parameter: a default value and the
@@ -191,8 +219,8 @@ type DAGSpec struct {
 // with no constraints, in which case any conf value for that key is accepted.
 type ParamSpec struct {
 	// Default is the value merged into a run's conf when the trigger omits this
-	// key. Absent (omitempty, len 0) means the param is REQUIRED — the trigger
-	// must supply it — as distinct from an explicit JSON null default.
+	// key. Absent (omitempty, len 0) means the param is REQUIRED: the trigger
+	// must supply it: as distinct from an explicit JSON null default.
 	Default json.RawMessage `json:"default,omitempty"`
 	Schema  json.RawMessage `json:"schema,omitempty"`
 }
@@ -348,6 +376,14 @@ type TaskSpec struct {
 	// Branch marks a python task whose successful result decides which of its
 	// downstream tasks run (ADR 0064). Nil for every other task.
 	Branch *BranchSpec `json:"branch,omitempty"`
+	// DoXComPush is Airflow's do_xcom_push (#2996). Nil means true, the
+	// default: the parser writes it only when a task sets it false, and then
+	// the task's return value is not stored. Read it with PushesReturnValue.
+	DoXComPush *bool `json:"do_xcom_push,omitempty"`
+	// Bash is what a BashOperator or a @task.bash task does around its
+	// command (#2996): the last line of output as the return value, the exit
+	// codes that skip, env and cwd. Nil for every other task.
+	Bash *BashSpec `json:"bash,omitempty"`
 }
 
 // Resources holds Kubernetes-style resource requests and limits for a task.
@@ -355,7 +391,7 @@ type Resources struct {
 	Requests *ResourceQuantity `json:"requests,omitempty" yaml:"requests,omitempty"`
 	Limits   *ResourceQuantity `json:"limits,omitempty" yaml:"limits,omitempty"`
 	// Claims lists the ResourceClaims (declared in Execution.ResourceClaims) this
-	// task's container consumes — the container half of Dynamic Resource Allocation
+	// task's container consumes: the container half of Dynamic Resource Allocation
 	// (DRA, GA in Kubernetes 1.34). Untyped []map[string]any carried verbatim from
 	// the DAG spec; the executor round-trips it to []corev1.ResourceClaim. Each
 	// entry names a claim (and optionally a specific request within it) that makes
@@ -404,7 +440,7 @@ type Execution struct {
 	// from the DAG spec; the executor round-trips it to *corev1.Affinity.
 	Affinity map[string]any `json:"affinity,omitempty" yaml:"affinity,omitempty"`
 	// ResourceClaims declares the pod-level ResourceClaims (Dynamic Resource
-	// Allocation, GA in Kubernetes 1.34) an accelerator DAG needs — e.g. a GPU from
+	// Allocation, GA in Kubernetes 1.34) an accelerator DAG needs: e.g. a GPU from
 	// a claim template. Untyped []map[string]any carried verbatim from the DAG spec;
 	// the executor round-trips it to []corev1.PodResourceClaim. A container consumes
 	// one by naming it in Resources.Claims.
@@ -451,7 +487,7 @@ func (t TaskSpec) WaitsOnPast() bool {
 func (d *DAGSpec) Validate() error {
 	// The native inline http_api task type is removed (ADR 0047/0048, #512): it
 	// executed an author-supplied request in the control-plane process (an SSRF
-	// surface). Reject it with a clear, actionable message — a literal string
+	// surface). Reject it with a clear, actionable message: a literal string
 	// match (the type constant no longer exists) so a hand-written dag.json is
 	// refused at registration. HttpOperator runs in a task pod instead.
 	for _, t := range d.Tasks {
@@ -462,7 +498,7 @@ func (d *DAGSpec) Validate() error {
 		}
 	}
 	// Refuse a declared param whose schema is invalid or whose default violates
-	// it now, at registration — not on every trigger (fail while the author can
+	// it now, at registration: not on every trigger (fail while the author can
 	// see it, matching the resource-quantity philosophy below).
 	for name, p := range d.Params {
 		if err := validateParamSpec(name, p.Schema, p.Default); err != nil {
@@ -499,6 +535,7 @@ func (d *DAGSpec) Validate() error {
 		d.validateExecutionMetadata,
 		d.validateTaskPlacement,
 		d.validateBranches,
+		d.validateBashSpecs,
 	} {
 		if err := check(); err != nil {
 			return err
@@ -582,13 +619,13 @@ func firstReservedKey(m map[string]string) (string, bool) {
 }
 
 // validateResourceQuantities rejects a CPU or memory value Kubernetes cannot
-// parse. The schema types these as strings — a JSON Schema cannot express the
-// quantity grammar — so without this they pass validation and are dropped at pod
+// parse. The schema types these as strings: a JSON Schema cannot express the
+// quantity grammar, so without this they pass validation and are dropped at pod
 // build (executor.quantities keeps only what ParseQuantity accepts).
 //
 // Dropping is the dangerous outcome, not the parse failure: a task declaring
 // `memory: 2GB` got a pod with NO memory limit, which is the opposite of what it
-// asked for, on a shared node, silently. And `2GB` is the plausible typo — it is
+// asked for, on a shared node, silently. And `2GB` is the plausible typo: it is
 // how memory is written everywhere except Kubernetes, which wants `2Gi` or `2G`.
 //
 // Checked here so `dexaflow compile` fails while the author is still looking at
@@ -619,7 +656,7 @@ func (d *DAGSpec) validateResourceQuantities() error {
 				if _, err := resource.ParseQuantity(f.value); err != nil {
 					return fmt.Errorf(
 						"task %q declares resources.%s.%s = %q, which is not a valid Kubernetes quantity: %w. "+
-							"Use Kubernetes notation — CPU as cores or millicores (\"2\", \"500m\"), memory with a binary or decimal suffix (\"2Gi\", \"2G\", \"512Mi\"). "+
+							"Use Kubernetes notation: CPU as cores or millicores (\"2\", \"500m\"), memory with a binary or decimal suffix (\"2Gi\", \"2G\", \"512Mi\"). "+
 							"Note \"2GB\" is not valid; Kubernetes spells it \"2Gi\" (1024-based) or \"2G\" (1000-based)",
 						t.TaskID, q.field, f.name, f.value, err)
 				}

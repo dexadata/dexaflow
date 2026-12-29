@@ -114,7 +114,7 @@ func newSyncCommandWith(prompts func(cmd *cobra.Command, serverURL string) bool)
 	cmd.Flags().BoolVar(&o.dryRun, "dry-run", false, "say per DAG what sync would do and change nothing; exit 1 when something would change")
 	cmd.Flags().BoolVarP(&o.yes, "yes", "y", false, "skip the confirmation prompt (for automation; required for --prune without a terminal)")
 	cmd.Flags().StringVar(&o.output, "output", outputText, "output format: text, or json for one JSON document on stdout (human lines go to stderr)")
-	cmd.Flags().StringVar(&o.serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(&o.serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&o.token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().String("registry", "", deployRegistryFlagUsage)
 	cmd.Flags().StringVar(&o.builder, "builder", "docker", "image build tool to shell out to (e.g. docker, podman, nerdctl)")
@@ -141,7 +141,7 @@ func runSync(cmd *cobra.Command, dir string, o syncOptions, prompts func(*cobra.
 	rep.tally()
 	if o.output == outputText && !rep.DryRun && rep.changes() > 0 {
 		// After the lines of the deploys.
-		devPrintf(stdout, "\n")
+		termf(stdout, "\n")
 	}
 	if werr := writeSyncReport(stdout, rep, o.output); werr != nil {
 		return &exitCodeError{code: syncExitError, err: werr}
@@ -264,8 +264,7 @@ func planSync(cmd *cobra.Command, rep *syncReport, token string, ws *WorkspaceSp
 	case err != nil && o.prune:
 		rep.Error = err.Error()
 	case err != nil:
-		//nolint:errcheck // advisory: without --prune the list only names the absent DAGs
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not list the DAGs of %s (%v); the DAGs the workspace does not hold are not reported\n", rep.Server, err)
+		termf(cmd.ErrOrStderr(), "warning: could not list the DAGs of %s (%v); the DAGs the workspace does not hold are not reported\n", rep.Server, err)
 	default:
 		rep.Dags = append(rep.Dags, absent...)
 	}
@@ -386,7 +385,7 @@ func applySync(cmd *cobra.Command, rep *syncReport, token string, projects []Pro
 				err = recheckCurrent(ctx, rep.Server, token, d.DagID, d.currentLabel())
 			}
 			if err == nil {
-				err = setCurrentVersion(ctx, out, cmd.ErrOrStderr(), c, d.DagID, d.rollbackTo())
+				_, err = setCurrentVersion(ctx, out, cmd.ErrOrStderr(), c, d.DagID, d.rollbackTo())
 			}
 		case syncActionPause:
 			if err = cerr; err == nil {

@@ -16,11 +16,11 @@ import "embed"
 // Five patterns across two directives, and runtime/python/dexaflow and
 // runtime/python/leoflow (its pre-rename re-export) each have to be their own:
 // all:runtime/python/leoflow_runtime cannot match them. Omitting it is silent
-// — hatchling ships a wheel without a `packages` entry whose directory is absent,
+// hatchling ships a wheel without a `packages` entry whose directory is absent,
 // no error and no warning, so a binary-only Lite install would build every
 // per-DAG venv from a pysrc tree with no authoring package in it (#17). The all:
 // prefix is what carries files beginning with an underscore, which __init__.py
-// does. .gitignore is named explicitly for the same reason — a directory walk
+// does. .gitignore is named explicitly for the same reason: a directory walk
 // skips dotfiles, and that one has to travel: hatchling resolves its ignore
 // patterns by walking up from its own root, so without it a build from
 // ~/.dexaflow/pysrc reaches $HOME's. embed_test.go asserts each of these arrives.
@@ -50,5 +50,5 @@ var exampleDAGs embed.FS
 // each with dag.py + dexaflow.yaml). The Lite IDE's "Download examples"
 // button materializes them into the user's workspace under examples/, so a
 // fresh install can try every operator without a separate git checkout.
-// Root is "examples/" — the same layout as the source tree.
+// Root is "examples/": the same layout as the source tree.
 func ExampleDAGs() embed.FS { return exampleDAGs }

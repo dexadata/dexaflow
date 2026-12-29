@@ -18,7 +18,7 @@ import (
 
 // Datastore backends for Lite's Postgres. The default is "auto": Docker Postgres
 // when Docker is present (the realistic case, since the k3d executor needs Docker
-// too), else a managed relocatable PostgreSQL under ~/.dexaflow on a Unix socket —
+// too), else a managed relocatable PostgreSQL under ~/.dexaflow on a Unix socket:
 // so `dexaflow lite` runs on a Docker-free host with nothing to install. Either can
 // be forced explicitly.
 const (
@@ -50,13 +50,13 @@ func autoDatastore(ctx context.Context, cmd *cobra.Command, flag, devDir string)
 		return flag
 	}
 	if readDatastorePin(devDir) == datastoreManaged {
-		devPrintln(cmd.OutOrStdout(), "▸ using the managed Postgres this install is pinned to "+
-			"(by `dexaflow lite restore` or an earlier --postgres managed). Pass --postgres docker to switch.")
+		termln(cmd.OutOrStdout(), "▸ using the managed Postgres this install is pinned to "+
+			"(by `dexaflow local restore` or an earlier --postgres managed). Pass --postgres docker to switch.")
 		return datastoreManaged
 	}
 	host := probeDockerHost(ctx, dockerAvailable())
 	mode := resolveDatastore(datastoreAuto, host == dockerReady)
-	devPrintln(cmd.OutOrStdout(), datastoreNote(mode, host))
+	termln(cmd.OutOrStdout(), datastoreNote(mode, host))
 	return mode
 }
 
@@ -104,7 +104,7 @@ func probeCompose() error {
 // errNoComposePlugin is the error for a Docker Postgres asked for on a host
 // without the Compose v2 plugin, in place of the docker CLI's usage text.
 const errNoComposePlugin = "the Docker Compose v2 plugin is not installed (`docker compose version` failed), and the Docker Postgres is started with `docker compose`. " +
-	"Install the Docker Compose v2 plugin, or run `dexaflow lite --postgres managed` for a Docker-free Postgres"
+	"Install the Docker Compose v2 plugin, or run `dexaflow local --postgres managed` for a Docker-free Postgres"
 
 // requireComposePlugin returns an actionable error when the Compose v2 plugin
 // is missing, and nil when `docker compose` works.
@@ -142,7 +142,7 @@ func datastoreNote(mode string, host dockerHost) string {
 	case host == dockerNoCompose:
 		return "▸ Docker detected but the Compose v2 plugin is missing (`docker compose`), so using a managed Postgres (no Docker). Install the Compose v2 plugin for the Docker Postgres."
 	case host == dockerUnresponsive:
-		return "▸ Docker detected but not responding — using a managed Postgres (no Docker). Fix Docker, or pass --postgres docker to force it."
+		return "▸ Docker detected but not responding: using a managed Postgres (no Docker). Fix Docker, or pass --postgres docker to force it."
 	default:
 		return "▸ no Docker detected, using a managed Postgres (downloaded under ~/.dexaflow, no Docker). Install Docker for the postgres:18 container instead."
 	}
@@ -176,7 +176,7 @@ func ensureManagedPostgresBinaries(ctx context.Context, out io.Writer, root stri
 		Home: root, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Libc: libc, Glibc: glibc,
 		PostgresMajor: major,
 		Stat:          os.Stat,
-		Logf:          func(format string, a ...any) { devPrintf(out, "  "+format+"\n", a...) },
+		Logf:          func(format string, a ...any) { termf(out, "  "+format+"\n", a...) },
 	})
 	if err != nil {
 		return "", fmt.Errorf("installing managed Postgres: %w", err)
@@ -186,7 +186,7 @@ func ensureManagedPostgresBinaries(ctx context.Context, out io.Writer, root stri
 
 // startManagedPostgres downloads the relocatable PostgreSQL if needed, initdb's a
 // per-user data dir on first run, and starts it on a Unix socket in that data dir
-// (TCP disabled) — so dev-DB creation, migrations, and the server reach it only
+// (TCP disabled), so dev-DB creation, migrations, and the server reach it only
 // through the per-user socket and never collide with, or connect to, a foreign
 // Postgres bound to localhost:5432. Idempotent: an already-running cluster is
 // left as is. trust auth is safe here: the socket lives in the user's own
@@ -230,19 +230,19 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 	}
 
 	// Our cluster already accepting connections on its socket? leave it (idempotent
-	// across lite runs). Probing the socket dir — not 127.0.0.1 — means a foreign
+	// across lite runs). Probing the socket dir (not 127.0.0.1) means a foreign
 	// Postgres on 5432 is never mistaken for ours.
 	if exec.CommandContext(ctx, filepath.Join(binDir, "pg_isready"), "-h", dataDir, "-p", "5432").Run() == nil { //nolint:gosec // managed binary + fixed args
-		devPrintln(out, "▸ managed Postgres already running")
+		termln(out, "▸ managed Postgres already running")
 		return false, nil
 	}
 	if _, serr := os.Stat(filepath.Join(dataDir, "PG_VERSION")); os.IsNotExist(serr) {
-		devPrintln(out, "▸ initializing managed Postgres data dir …")
+		termln(out, "▸ initializing managed Postgres data dir …")
 		if ierr := initManagedCluster(ctx, binDir, dataDir, cmd.ErrOrStderr()); ierr != nil {
 			return false, ierr
 		}
 	}
-	devPrintln(out, "▸ starting managed Postgres (no Docker) …")
+	termln(out, "▸ starting managed Postgres (no Docker) …")
 	logFile := filepath.Join(root, "dev", "postgres.log")
 	if mkErr := os.MkdirAll(filepath.Dir(logFile), 0o750); mkErr != nil {
 		return false, fmt.Errorf("creating postgres log dir: %w", mkErr)
@@ -251,7 +251,7 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 		return false, rerr
 	}
 	if major, merr := setup.DataDirPostgresMajor(dataDir); merr == nil && major == setup.PostgresMajor16 {
-		devPrintln(out, "▸ the managed Postgres runs PostgreSQL 16 (data from before 0.6.1); `dexaflow lite postgres upgrade` moves it to 18")
+		termln(out, "▸ the managed Postgres runs PostgreSQL 16 (data from before 0.6.1); `dexaflow local postgres upgrade` moves it to 18")
 	}
 	return true, nil
 }
@@ -331,7 +331,7 @@ func stopManagedPostgres(cmd *cobra.Command) {
 	if _, serr := os.Stat(filepath.Join(binDir, "pg_ctl")); serr != nil {
 		return
 	}
-	devPrintln(cmd.OutOrStdout(), "▸ stopping managed Postgres …")
+	termln(cmd.OutOrStdout(), "▸ stopping managed Postgres …")
 	c := exec.CommandContext(context.Background(), filepath.Join(binDir, "pg_ctl"), "-D", dataDir, "stop", "-m", "fast") //nolint:gosec // managed binary + fixed args
 	c.Stdout, c.Stderr = io.Discard, io.Discard
 	_ = c.Run() //nolint:errcheck // best-effort stop on shutdown
@@ -348,7 +348,7 @@ func managedCleanup(started bool, stop func()) func() {
 // managedPGHint is appended to managed-Postgres startup failures: if the
 // relocatable build can't run on this host (very old glibc, musl, locale), the
 // Docker datastore is the escape hatch.
-const managedPGHint = " — if the managed Postgres can't run on this host (very old glibc, musl, or a locale issue), use `dexaflow lite --postgres docker`"
+const managedPGHint = ", if the managed Postgres can't run on this host (very old glibc, musl, or a locale issue), use `dexaflow local --postgres docker`"
 
 // maxUnixSocketPath is a conservative cap on the managed Postgres socket path.
 // The OS sun_path limit is ~104 (macOS) to ~108 (Linux); we guard below it so a
@@ -360,7 +360,7 @@ const maxUnixSocketPath = 100
 // the socket file is .s.PGSQL.5432). The data dir is single-quoted, so a path
 // with spaces is parsed correctly (unlike a space-split pg_ctl -o string).
 func managedPGConfLines(dataDir string) string {
-	return "\n# Dexaflow Lite: socket-only datastore (no TCP), socket in the data dir.\n" +
+	return "\n# Dexaflow Local: socket-only datastore (no TCP), socket in the data dir.\n" +
 		"listen_addresses = ''\n" +
 		"unix_socket_directories = '" + dataDir + "'\n" +
 		"port = 5432\n"
@@ -374,7 +374,7 @@ func checkSocketPathLen(dataDir string) error {
 	if len(sock) > maxUnixSocketPath {
 		return fmt.Errorf("managed Postgres socket path is too long (%d > %d chars): %s\n"+
 			"  your home directory is too deeply nested for a Unix socket.\n"+
-			"  use `dexaflow lite --postgres docker`, or set a shorter HOME",
+			"  use `dexaflow local --postgres docker`, or set a shorter HOME",
 			len(sock), maxUnixSocketPath, sock)
 	}
 	return nil
@@ -382,7 +382,7 @@ func checkSocketPathLen(dataDir string) error {
 
 // pgLocaleEnv returns env with any inherited LANG/LC_* removed and a valid,
 // deterministic LANG=C / LC_ALL=C forced, so initdb and pg_ctl never inherit a
-// locale Linux rejects — e.g. an SSH session from macOS forwards LC_CTYPE=UTF-8,
+// locale Linux rejects: e.g. an SSH session from macOS forwards LC_CTYPE=UTF-8,
 // which is invalid on glibc and made initdb fail ("invalid locale settings").
 func pgLocaleEnv(base []string) []string {
 	out := make([]string, 0, len(base)+2)
@@ -423,7 +423,7 @@ func autoExecutor(cmd *cobra.Command, flag string) string {
 	}
 	present := dockerAvailable()
 	mode := resolveExecutor("auto", present && dockerResponsive(cmdContext(cmd)))
-	devPrintln(cmd.OutOrStdout(), executorNote(mode, present))
+	termln(cmd.OutOrStdout(), executorNote(mode, present))
 	return mode
 }
 
@@ -433,11 +433,11 @@ func autoExecutor(cmd *cobra.Command, flag string) string {
 func executorNote(mode string, dockerPresent bool) string {
 	switch {
 	case mode != "subprocess":
-		return "▸ Docker detected — using the k3d executor (pod-per-task). Pass --executor subprocess for a no-Docker run."
+		return "▸ Docker detected: using the k3d executor (pod-per-task). Pass --executor subprocess for a no-Docker run."
 	case dockerPresent:
-		return "⚠ Docker detected but not responding — running tasks via the subprocess executor (no isolation, dev-only). Fix Docker for pod-per-task (k3d), or pass --executor k8s."
+		return "⚠ Docker detected but not responding: running tasks via the subprocess executor (no isolation, dev-only). Fix Docker for pod-per-task (k3d), or pass --executor k8s."
 	default:
-		return "⚠ no Docker detected — running tasks via the subprocess executor (no isolation, dev-only). Install Docker for pod-per-task (k3d), or pass --executor k8s."
+		return "⚠ no Docker detected: running tasks via the subprocess executor (no isolation, dev-only). Install Docker for pod-per-task (k3d), or pass --executor k8s."
 	}
 }
 

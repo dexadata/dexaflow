@@ -116,6 +116,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' RETURN
 
@@ -132,12 +134,7 @@ self_test() {
 		local name=$1 want=$2 substr=$3 json=$4
 		shift 4
 		_write "$json" "$@"
-		local out rc
-		out=$(check "$tmp/versions.json" "$tmp/hugo.toml" 2>&1) && rc=0 || rc=$?
-		if [ "$rc" -ne "$want" ]; then
-			echo "self-test FAIL: $name: exit $rc, wanted $want"; echo "  $out"; fail=1; return
-		fi
-		case "$out" in *"$substr"*) ;; *) echo "self-test FAIL: $name: output lacks \"$substr\""; echo "  $out"; fail=1 ;; esac
+		st_expect "$name" "$want" "$substr" check "$tmp/versions.json" "$tmp/hugo.toml"
 	}
 
 	local good='{"versions":[{"id":"latest","label":"latest (v1.2.3)"},{"id":"v1.2.2","label":"v1.2.2"},{"id":"dev","label":"dev (main, unreleased)"}]}'

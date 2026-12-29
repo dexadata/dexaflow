@@ -37,7 +37,7 @@ func newPushCommand() *cobra.Command {
 			return runPush(cmd, args[0], serverURL, token, pushImage{ref: image, project: project})
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", serverTokenFlagHelp)
 	cmd.Flags().StringVar(&project, "project", "", "project directory whose dexaflow.yaml gives registry.auth_method (default: the dag.json's directory when it holds one, else the working directory)")
 	cmd.Flags().StringVar(&image, "image", "", "image to register instead of the one in dag.json; a tag is resolved to its digest, a <repository>@sha256:<digest> is used as given")
@@ -135,11 +135,9 @@ func pinPushImage(cmd *cobra.Command, data []byte, spec *domain.DAGSpec, img pus
 			return nil, nil, fmt.Errorf("--image %q could not be pinned by digest: %w\n  %s", image, rerr, pinFix)
 		case rerr != nil:
 			unpinned = rerr
-			//nolint:errcheck // advisory
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not pin image %q by digest, so it is registered as a tag: %v\n", image, rerr)
+			termf(cmd.ErrOrStderr(), "warning: could not pin image %q by digest, so it is registered as a tag: %v\n", image, rerr)
 		default:
-			//nolint:errcheck // informational
-			fmt.Fprintf(cmd.OutOrStdout(), "image: %s (pinned from %s)\n", pinned.Ref, image)
+			termf(cmd.OutOrStdout(), "image: %s (pinned from %s)\n", pinned.Ref, image)
 			image = pinned.Ref
 		}
 	}
@@ -182,8 +180,7 @@ func pushRegistry(ctx context.Context, w io.Writer, dir string) build.Registry {
 	}
 	cfg, err := loadProjectConfigLenient(dir)
 	if err != nil {
-		//nolint:errcheck // advisory
-		fmt.Fprintf(w, "warning: reading registry.auth_method: %v; the registry is read with the default credentials\n", err)
+		termf(w, "warning: reading registry.auth_method: %v; the registry is read with the default credentials\n", err)
 		return registryFor(ctx, nil)
 	}
 	warnAuthMethod(w, cfg)
@@ -241,6 +238,9 @@ type versionPost struct {
 	dryRun                  bool
 	promoted                *domain.DagPromotion
 	build                   *domain.BuildInfo
+	// expectedCurrent, when set, is the current version the deploy read
+	// ("" for none), sent as expected_current_version (#2816).
+	expectedCurrent *string
 }
 
 // query is the query string of p's POST, "" when it has none.
@@ -256,6 +256,9 @@ func (p versionPost) query() string {
 		}
 	}
 	addBuildInfo(q, p.build)
+	if p.expectedCurrent != nil {
+		q.Set("expected_current_version", *p.expectedCurrent)
+	}
 	if len(q) == 0 {
 		return ""
 	}

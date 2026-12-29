@@ -1,4 +1,4 @@
-"""ml_hparam_search — parallel hyperparameter search, classic ML map-reduce.
+"""ml_hparam_search: parallel hyperparameter search, classic ML map-reduce.
 
 Five trial tasks train (toy) models in parallel with different learning rates;
 the `select_best` task fans in all five results and picks the highest score.
@@ -48,7 +48,7 @@ def select_best(trials: list[dict]) -> dict:
     """Reduce: pick the trial with the highest score and emit the winner.
 
     `trials` is the list of every upstream `trial` task's return value, in
-    declaration order. The runtime delivers it as a Python list — no special
+    declaration order. The runtime delivers it as a Python list: no special
     boilerplate, no XCom pulls in the function body, no Airflow API calls.
     """
     winner = max(trials, key=lambda t: t["score"])

@@ -98,13 +98,13 @@ func gitEnv(env []string) []string {
 // version is a revert or an older checkout, which the deploy tells apart
 // with the commit each version recorded (decideRevert). The result is also a
 // valid image tag, because tag_strategy version tags the image with it.
-func defaultDAGVersion(ctx context.Context, dir string, cfg *domain.LeoflowConfig, dockerfile, output string) (string, error) {
+func defaultDAGVersion(ctx context.Context, dir string, cfg *domain.DexaflowConfig, dockerfile, output string) (string, error) {
 	return defaultDAGVersionOn(ctx, dir, cfg, dockerfile, output, "")
 }
 
 // defaultDAGVersionOn is defaultDAGVersion for a source mode deploy on
 // runtimeImage (contentHashOn); "" is a build, and gives the same label.
-func defaultDAGVersionOn(_ context.Context, dir string, cfg *domain.LeoflowConfig, dockerfile, output, runtimeImage string) (string, error) {
+func defaultDAGVersionOn(_ context.Context, dir string, cfg *domain.DexaflowConfig, dockerfile, output, runtimeImage string) (string, error) {
 	sum, err := contentHashOn(dir, cfg, dockerfile, output, runtimeImage)
 	if err != nil {
 		return "", err
@@ -163,7 +163,7 @@ func isTagChar(c byte) bool {
 // the files `dbt parse` rewrites (target/manifest.json and its siblings,
 // logs/, .user.yml), except a dbt.manifest the project points at. The image
 // digest is not an input: it does not exist before the build.
-func contentHash(dir string, cfg *domain.LeoflowConfig, dockerfile, output string) (string, error) {
+func contentHash(dir string, cfg *domain.DexaflowConfig, dockerfile, output string) (string, error) {
 	return contentHashOn(dir, cfg, dockerfile, output, "")
 }
 
@@ -172,7 +172,7 @@ func contentHash(dir string, cfg *domain.LeoflowConfig, dockerfile, output strin
 // project, so the label hashes it too, and a new runtime image is a new
 // version. A build (runtimeImage "") hashes nothing more, so no build label
 // moves.
-func contentHashOn(dir string, cfg *domain.LeoflowConfig, dockerfile, output, runtimeImage string) (string, error) {
+func contentHashOn(dir string, cfg *domain.DexaflowConfig, dockerfile, output, runtimeImage string) (string, error) {
 	h := sha256.New()
 	cfgJSON, err := json.Marshal(labelConfig(cfg))
 	if err != nil {
@@ -200,7 +200,7 @@ const labelAuthMethod = "docker_config"
 // builder is left out. env and iam, which
 // were hashed as written before any value was read, keep that, so their
 // labels do not move either.
-func labelConfig(cfg *domain.LeoflowConfig) *domain.LeoflowConfig {
+func labelConfig(cfg *domain.DexaflowConfig) *domain.DexaflowConfig {
 	if cfg == nil {
 		return nil
 	}
@@ -226,7 +226,7 @@ func labelConfig(cfg *domain.LeoflowConfig) *domain.LeoflowConfig {
 // returns the roots it walked, as project-relative names. It is the one
 // definition of which files a DAG's image and version label come from, shared
 // by the label and by deploy --changed-since.
-func walkLabelInputs(dir string, cfg *domain.LeoflowConfig, dockerfile, output string, h hash.Hash, seen func(string)) ([]hashRootSpec, error) {
+func walkLabelInputs(dir string, cfg *domain.DexaflowConfig, dockerfile, output string, h hash.Hash, seen func(string)) ([]hashRootSpec, error) {
 	own := projectDockerfile(dir, cfg, dockerfile)
 	w, err := newContentWalker(dir, cfg, output, own != "", h)
 	if err != nil {
@@ -245,7 +245,7 @@ func walkLabelInputs(dir string, cfg *domain.LeoflowConfig, dockerfile, output s
 // labelInputFiles lists the files of the project directory the default
 // version label is computed from (walkLabelInputs), without reading them:
 // what deploy --watch polls. dockerfile is the --dockerfile flag.
-func labelInputFiles(dir string, cfg *domain.LeoflowConfig, dockerfile string) ([]string, error) {
+func labelInputFiles(dir string, cfg *domain.DexaflowConfig, dockerfile string) ([]string, error) {
 	own := projectDockerfile(dir, cfg, dockerfile)
 	w, err := newContentWalker(dir, cfg, "", own != "", sha256.New())
 	if err != nil {
@@ -289,7 +289,7 @@ var dbtParseOutputs = []string{
 type contentWalker struct {
 	dir     string // the project directory as given
 	realDir string // dir with symlinks resolved, for the containment check
-	cfg     *domain.LeoflowConfig
+	cfg     *domain.DexaflowConfig
 	output  string // absolute, symlink-resolved path of the compiled dag.json, or ""
 	// pinned are the slash paths hashed as roots of their own (dbt.manifest
 	// and the project Dockerfile): never skipped, never hashed twice.
@@ -303,6 +303,10 @@ type contentWalker struct {
 	files []build.LayerFile
 	// seen, when set, receives the path of every entry the walk keeps.
 	seen func(file string)
+	// named, in list mode, receives the project path (a slash path, as the
+	// build names it) of every entry the walk keeps that is not a
+	// directory, a symbolic link among them.
+	named func(slash string)
 	// list walks without reading: seen receives the path of every file the
 	// walk keeps, and nothing is hashed (labelInputFiles).
 	list bool
@@ -318,7 +322,7 @@ type hashRootSpec struct {
 // newContentWalker reads the project's .dockerignore (hashing it when the
 // project ships its own Dockerfile, with any block a killed build left behind
 // stripped) and resolves the paths the walk treats specially.
-func newContentWalker(dir string, cfg *domain.LeoflowConfig, output string, ownDockerfile bool, h hash.Hash) (*contentWalker, error) {
+func newContentWalker(dir string, cfg *domain.DexaflowConfig, output string, ownDockerfile bool, h hash.Hash) (*contentWalker, error) {
 	w := &contentWalker{dir: dir, realDir: dir, cfg: cfg, h: h, pinned: map[string]bool{}}
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 		w.realDir = resolved
@@ -333,7 +337,7 @@ func newContentWalker(dir string, cfg *domain.LeoflowConfig, output string, ownD
 	data, err := os.ReadFile(ignorePath) //nolint:gosec // G304: the project's own .dockerignore.
 	switch {
 	case err == nil:
-		data, _ = stripLeoflowBlock(data)
+		data, _ = stripDexaflowBlock(data)
 		if ownDockerfile {
 			// The generated Dockerfile COPYs named paths, so there the file
 			// only filters them; with a project Dockerfile it decides what
@@ -442,7 +446,7 @@ var scriptScanSkips = map[string]bool{
 // projectDockerfile returns the project's own Dockerfile name when one exists
 // (the one the build would honor verbatim), else "". A default Dockerfile
 // that `dexaflow lite` wrote is not the project's own (#2822).
-func projectDockerfile(dir string, cfg *domain.LeoflowConfig, dockerfile string) string {
+func projectDockerfile(dir string, cfg *domain.DexaflowConfig, dockerfile string) string {
 	name := liteDockerfileName(dir, cfg, dockerfile)
 	if name == "" || liteDockerfileLeft(dir, name, cfg.Build != nil && cfg.Build.Dockerfile != "") {
 		return ""
@@ -453,7 +457,7 @@ func projectDockerfile(dir string, cfg *domain.LeoflowConfig, dockerfile string)
 // liteDockerfileName returns the Dockerfile name the project at dir builds
 // from when that file exists, Lite's own included, else "": what Lite, which
 // builds from the file it wrote, sees.
-func liteDockerfileName(dir string, cfg *domain.LeoflowConfig, dockerfile string) string {
+func liteDockerfileName(dir string, cfg *domain.DexaflowConfig, dockerfile string) string {
 	name := dockerfile
 	if cfg.Build != nil && cfg.Build.Dockerfile != "" && (name == "" || name == "Dockerfile") {
 		name = cfg.Build.Dockerfile
@@ -533,9 +537,7 @@ func (w *contentWalker) visit(r hashRootSpec, file, rel string, d fs.DirEntry) e
 		return nil
 	}
 	if w.list {
-		if !d.IsDir() {
-			w.seen(file)
-		}
+		w.listEntry(file, slash, d)
 		return nil
 	}
 	if w.seen != nil {
@@ -545,6 +547,20 @@ func (w *contentWalker) visit(r hashRootSpec, file, rel string, d fs.DirEntry) e
 		return w.collect(file, slash, d)
 	}
 	return w.hashEntry(file, slash, d)
+}
+
+// listEntry reports one kept entry of a list walk that is not a directory
+// to seen (its path) and named (its project path).
+func (w *contentWalker) listEntry(file, slash string, d fs.DirEntry) {
+	if d.IsDir() {
+		return
+	}
+	if w.seen != nil {
+		w.seen(file)
+	}
+	if w.named != nil {
+		w.named(slash)
+	}
 }
 
 // hashEntry hashes one walked entry: a symlink as its target, a regular file

@@ -1,6 +1,6 @@
 schema_version: "1.0"
 dag_id: etl_duckdb
-description: Real ETL — generate ~1GB, process with DuckDB (out-of-core), load back to disk, all staged on the per-run /staging volume.
+description: Real ETL, generate ~1GB, process with DuckDB (out-of-core), load back to disk, all staged on the per-run /staging volume.
 owner: data-eng
 tags:
   - etl

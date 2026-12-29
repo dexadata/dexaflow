@@ -29,7 +29,7 @@ func runByDag(t *testing.T, sched *storage.SchedulerStore, runs []scheduler.RunS
 
 // TestMaterializeTasksBatchedRowsIntegration pins requirement (b): the batched
 // MaterializeTasks (one batched INSERT) writes exactly the rows the per-task INSERT loop
-// used to — state 'none', try_number 1, and max_tries derived from each task's
+// used to: state 'none', try_number 1, and max_tries derived from each task's
 // retries (retries+1, defaulting to 1 when unset).
 func TestMaterializeTasksBatchedRowsIntegration(t *testing.T) {
 	repo, sched, ctx := openRepo(t)
@@ -76,8 +76,8 @@ func TestMaterializeTasksBatchedRowsIntegration(t *testing.T) {
 
 // TestApplyTransitionsMatchesSingleIntegration pins requirement (c): the batched
 // ApplyTransitions produces state byte-identical to applying the same target
-// per-task with ApplyTransition. Two identical DAGs are driven — one via the
-// batch, one via the single-row path — and their resulting states must match.
+// per-task with ApplyTransition. Two identical DAGs are driven: one via the
+// batch, one via the single-row path, and their resulting states must match.
 func TestApplyTransitionsMatchesSingleIntegration(t *testing.T) {
 	repo, sched, ctx := openRepo(t)
 	stamp := time.Now().UnixNano()

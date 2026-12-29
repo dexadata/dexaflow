@@ -1,44 +1,47 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /backup-restore.html
 # --- end AUTO redirect aliases ---
 title: "Backup & restore"
 weight: 50
-description: "Back up and restore Dexaflow state — metadata, secrets, and logs."
+description: "Back up and restore Dexaflow state, metadata, secrets, and logs."
 ---
 
-Lite ships two commands that snapshot and re-load the whole install in one
-portable file: `dexaflow lite backup` and `dexaflow lite restore`. Use them to
+Dexaflow Local ships two commands that snapshot and re-load the whole install in one
+portable file: `dexaflow local backup` and `dexaflow local restore`. Use them to
 migrate to another machine, survive an OS reinstall, or roll back a botched
 upgrade.
 
 {{% alert title="Archive format" color="info" %}}
 The archive format is documented as `manifest_version: 1`. We will not
 silently break it, but we may add fields. A future binary will refuse an
-older archive only if `manifest_version` changes — a pure-version mismatch
-on `leoflow_version` is fine.
+older archive only if `manifest_version` changes: a pure-version mismatch
+on `dexaflow_version` is fine. Archives written before 0.6.5 name it
+`leoflow_version`, and `restore` reads either key.
 {{% /alert %}}
 
 ## What is included
 
-A backup archive (`leoflow-backup-<timestamp>.tar.gz`) contains:
+A backup archive (`dexaflow-backup-<timestamp>.tar.gz`; before 0.6.5 the
+default name was `leoflow-backup-<timestamp>.tar.gz`, and `restore` takes
+either) contains:
 
 | File / dir | Contents |
 |---|---|
-| `MANIFEST.json` | Format version, `leoflow_version`, embedded schema version, Postgres version, `created_at` |
+| `MANIFEST.json` | Format version, `dexaflow_version`, embedded schema version, Postgres version, `created_at` |
 | `config.yaml` | The admin email + password hash, JWT signing secret, the key that decrypts your stored connection secrets (`secret_key`), parser command, workspace path |
 | `setup.json` | Setup metadata (Python interpreter, OS/arch) |
-| `datastore.sql` | A logical `pg_dump` (--clean --if-exists, plain SQL) of the managed Postgres — DAGs, runs, task instances, XCom, Variables, Connections |
+| `datastore.sql` | A logical `pg_dump` (--clean --if-exists, plain SQL) of the managed Postgres: DAGs, runs, task instances, XCom, Variables, Connections |
 | `workspace/` | Your project tree (DAGs, `dexaflow.yaml`, etc.). VCS dirs and virtualenvs are excluded (see below) |
 
 What is **not** included:
 
 - `~/.dexaflow/python/` (managed CPython): re-fetched on the target machine if
   needed: by `dexaflow setup` when it has no Python 3.11 to 3.13, or by
-  `dexaflow lite` when a DAG declares 3.11 and the host has none.
-- `~/.dexaflow/postgres/` (managed PG binaries) — same.
-- `~/.dexaflow/venv/` (parser/runtime venv) — re-installed lazily.
+  `dexaflow local` when a DAG declares 3.11 and the host has none.
+- `~/.dexaflow/postgres/` (managed PG binaries): same.
+- `~/.dexaflow/venv/` (parser/runtime venv): re-installed lazily.
 - VCS metadata (`.git`, `.hg`, `.svn`).
 - Build artifacts (`.venv`, `venv`, `__pycache__`, `.pytest_cache`,
   `node_modules`, `.tox`, `.mypy_cache`).
@@ -50,31 +53,31 @@ user committed locally but did not push.
 ## Backup
 
 ```sh
-# Default: leoflow-backup-<UTC-timestamp>.tar.gz in the current directory.
-dexaflow lite backup
+# Default: dexaflow-backup-<UTC-timestamp>.tar.gz in the current directory.
+dexaflow local backup
 
 # Custom output path:
-dexaflow lite backup --output ~/snapshots/before-upgrade.tar.gz
+dexaflow local backup --output ~/snapshots/before-upgrade.tar.gz
 ```
 
-`backup` requires Lite to be running (it talks to the managed Postgres via
-its socket to capture a consistent dump). Run `dexaflow lite` in another
+`backup` requires Local to be running (it talks to the managed Postgres via
+its socket to capture a consistent dump). Run `dexaflow local` in another
 terminal first.
 
 ## Restore
 
 ```sh
 # Refuses to overwrite an install that already has a datastore:
-dexaflow lite restore --input ~/snapshots/before-upgrade.tar.gz
+dexaflow local restore --input ~/snapshots/before-upgrade.tar.gz
 
 # Use --force to overwrite it explicitly:
-dexaflow lite restore --input ~/snapshots/before-upgrade.tar.gz --force
+dexaflow local restore --input ~/snapshots/before-upgrade.tar.gz --force
 ```
 
-Lite does not need to be running, and does not need to have run before:
+Dexaflow Local does not need to be running, and does not need to have run before:
 `restore` provisions the managed Postgres itself, through the same path
-`dexaflow lite` uses (download it on first use, initialize its data dir,
-start it on its socket, create the Lite database). If this restore started
+`dexaflow local` uses (download it on first use, initialize its data dir,
+start it on its socket, create the Local database). If this restore started
 the cluster, it stops it when it finishes; a cluster that was already running
 is left running. It logs each phase:
 
@@ -83,7 +86,7 @@ is left running. It logs each phase:
 ▸ provisioning the managed Postgres …
 ▸ applying the datastore dump via psql …
 ▸ restoring workspace to /home/me/dexaflow …
-✓ restore complete; run `dexaflow lite` to start.
+✓ restore complete; run `dexaflow local` to start.
 ```
 
 The workspace goes to the path the archive's `config.yaml` names when that
@@ -98,20 +101,20 @@ workspace from another home needs `--workspace`.
 
 The archive always holds a managed-Postgres datastore, since `backup` covers
 that path only. The restore pins the install to the managed Postgres, so a
-plain `dexaflow lite` starts the restored data even on a machine where Docker
+plain `dexaflow local` starts the restored data even on a machine where Docker
 runs ([ADR 0094](/project/adrs/0094-lite-auto-follows-the-pinned-datastore/)).
 To move the install to the Docker Postgres later, run
-`dexaflow lite --postgres docker` once; that starts an empty Docker datastore
+`dexaflow local --postgres docker` once; that starts an empty Docker datastore
 and pins the install to it.
 
 The restore command refuses, with a clear error, when:
 
-1. **The archive's schema is newer than this binary supports** — refusing
+1. **The archive's schema is newer than this binary supports**: refusing
    the restore is the inverse of the upgrade-time drift detector (see
    [Upgrades](/operate/upgrades/)). Loading rows into a DB the binary cannot read
    would corrupt them.
 2. **`~/.dexaflow/` already holds a datastore** (the managed
-   `~/.dexaflow/pgdata`, or a Docker datastore a Lite run used) and `--force`
+   `~/.dexaflow/pgdata`, or a Docker datastore a Local run used) and `--force`
    is not set. Pass `--force` only after confirming you want to overwrite. A
    home that only `dexaflow setup` filled has no datastore, so a restore on a
    new machine needs no `--force`; the config it replaces is kept as
@@ -130,50 +133,50 @@ as `~/.dexaflow/config.yaml.pre-restore` (mode `0600`) and the restore prints
 its path. It is removed only once a scan that covers every datastore on disk
 finds every stored secret under the keys the restored config records:
 
-- With one datastore, the next `dexaflow lite` that starts and whose boot scan
+- With one datastore, the next `dexaflow local` that starts and whose boot scan
   is clean removes it. A boot that finds secrets the restored keys do not open
   keeps it, since it may hold the key they need.
 - With both a managed and a Docker datastore, a boot scans only the one it runs
-  against, so it keeps the file and says so. A `dexaflow lite migrate-key` that
+  against, so it keeps the file and says so. A `dexaflow local migrate-key` that
   finishes cleanly scans both and removes it.
 
 The archive's `config.yaml` is written as it is. A restore never adds or
-removes an encryption key on Lite's behalf: an archive taken before an install
+removes an encryption key on Dexaflow Local's behalf: an archive taken before an install
 had a key of its own restores as an install on the key published in this
-repository, and `dexaflow lite` says so and names
-[`dexaflow lite migrate-key`](/reference/cli/dexaflow_lite_migrate-key/).
+repository, and `dexaflow local` says so and names
+[`dexaflow local migrate-key`](/reference/cli/dexaflow_local_migrate-key/).
 Run it to finish the move.
 
 ## Worked example: migrate to a new machine
 
 ```sh
-# On the source machine (Lite running):
-dexaflow lite backup --output /tmp/snap.tar.gz
+# On the source machine (Local running):
+dexaflow local backup --output /tmp/snap.tar.gz
 scp /tmp/snap.tar.gz user@new-host:~/
 
 # On the new machine, after `curl ... install.sh`:
 dexaflow setup           # provisions managed Python + binaries
-dexaflow lite restore --input ~/snap.tar.gz   # provisions the managed Postgres, then replays
-dexaflow lite            # boots with the restored datastore + workspace
+dexaflow local restore --input ~/snap.tar.gz   # provisions the managed Postgres, then replays
+dexaflow local            # boots with the restored datastore + workspace
 ```
 
-If Docker runs on the new machine, start with `dexaflow lite --postgres
+If Docker runs on the new machine, start with `dexaflow local --postgres
 managed` instead (see [Restore](#restore)).
 
 ## Worked example: roll back a botched upgrade
 
 ```sh
 # Before upgrading: take a snapshot.
-dexaflow lite backup --output ~/snap-before-upgrade.tar.gz
+dexaflow local backup --output ~/snap-before-upgrade.tar.gz
 
-# Upgrade (re-run install.sh, restart dexaflow lite). Something breaks.
+# Upgrade (re-run install.sh, restart dexaflow local). Something breaks.
 
 # Wipe and restore. --purge removes the new install completely; restore
 # refuses without it because ~/.dexaflow still holds the upgraded datastore.
 dexaflow uninstall --purge
 # Re-install the previous version's binaries via install.sh's pin, then:
-dexaflow lite restore --input ~/snap-before-upgrade.tar.gz
-dexaflow lite
+dexaflow local restore --input ~/snap-before-upgrade.tar.gz
+dexaflow local
 ```
 
 ## Cluster (Helm)
@@ -262,19 +265,19 @@ The repository runs the same drill on every release candidate and on demand
 (`.github/workflows/restore-drill.yaml`, which runs
 `test/e2e/restore-drill-e2e.sh`).
 
-### Lite restore drill
+### Local restore drill
 
-`dexaflow lite restore --force` replaces `~/.dexaflow`, so run the drill on
+`dexaflow local restore --force` replaces `~/.dexaflow`, so run the drill on
 another machine or in a throwaway container or VM, never on the install you
 backed up.
 
 ```sh
 # On the install you protect: take a fresh backup.
-dexaflow lite backup --output /tmp/drill-snapshot.tar.gz
+dexaflow local backup --output /tmp/drill-snapshot.tar.gz
 
-# On the scratch machine: restore it and start Lite.
-dexaflow lite restore --input /tmp/drill-snapshot.tar.gz --force
-dexaflow lite &
+# On the scratch machine: restore it and start Dexaflow Local.
+dexaflow local restore --input /tmp/drill-snapshot.tar.gz --force
+dexaflow local &
 for _ in $(seq 1 60); do curl -fsS http://localhost:8080/readyz && break; sleep 1; done
 ```
 
@@ -311,8 +314,8 @@ kubectl delete namespace dexaflow-drill
 
 ## Related issues
 
-- #137 — these commands.
-- #136 — upgrade contract (the safety guard inside restore mirrors the
+- #137: these commands.
+- #136: upgrade contract (the safety guard inside restore mirrors the
   drift detector at startup).
-- #150 — CI smoke that exercises a full backup → upgrade → restore cycle
+- #150: CI smoke that exercises a full backup → upgrade → restore cycle
   end-to-end.

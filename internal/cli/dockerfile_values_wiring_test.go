@@ -105,29 +105,29 @@ func TestPlainCompileRefusesADockerfileValue(t *testing.T) {
 // neither the `$` nor the `<` below reaches a COPY guard in either renderer.
 func TestEveryDockerfileGeneratorRunsTheSharedCheck(t *testing.T) {
 	t.Parallel()
-	poisons := map[string]func(*domain.LeoflowConfig){
-		"base_image": func(c *domain.LeoflowConfig) { c.BaseImage = "alpine AS builder" },
-		"dbt_groups.b.project": func(c *domain.LeoflowConfig) {
+	poisons := map[string]func(*domain.DexaflowConfig){
+		"base_image": func(c *domain.DexaflowConfig) { c.BaseImage = "alpine AS builder" },
+		"dbt_groups.b.project": func(c *domain.DexaflowConfig) {
 			c.DbtGroups = map[string]*domain.DbtConfig{"a": {Project: "."}, "b": {Project: "raw/$schema"}}
 		},
-		"include_paths": func(c *domain.LeoflowConfig) {
+		"include_paths": func(c *domain.DexaflowConfig) {
 			c.DbtGroups = map[string]*domain.DbtConfig{"a": {Project: "."}}
 			c.IncludePaths = []string{".", "<<EOF"}
 		},
 	}
-	generators := map[string]func(*domain.LeoflowConfig) error{
-		"generatedDockerfile": func(c *domain.LeoflowConfig) error {
+	generators := map[string]func(*domain.DexaflowConfig) error{
+		"generatedDockerfile": func(c *domain.DexaflowConfig) error {
 			_, err := generatedDockerfile(c, "dag.py")
 			return err
 		},
-		"ensureProjectDockerfile": func(c *domain.LeoflowConfig) error {
+		"ensureProjectDockerfile": func(c *domain.DexaflowConfig) error {
 			return ensureProjectDockerfile(devTestCmd(), t.TempDir(), c)
 		},
 	}
 	for gname, generate := range generators {
 		for field, poison := range poisons {
 			t.Run(gname+"/"+field, func(t *testing.T) {
-				cfg := &domain.LeoflowConfig{DagID: "d"}
+				cfg := &domain.DexaflowConfig{DagID: "d"}
 				cfg.ApplyDefaults()
 				poison(cfg)
 				err := generate(cfg)

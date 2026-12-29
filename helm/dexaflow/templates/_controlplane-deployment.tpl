@@ -7,7 +7,7 @@ only where the role demands (name suffix, component selector label, role env,
 served ports, and the scheduler's health probes on the metrics port since it
 serves no HTTP API).
 */}}
-{{- define "leoflow.controlPlaneDeployment" -}}
+{{- define "dexaflow.controlPlaneDeployment" -}}
 {{- /* One definition of where the OIDC config file lands, because three places
      have to agree on it: the volumeMount, the volume, and the DEXAFLOW_CONFIG
      env var the server resolves. A disagreement between them is not a render
@@ -25,24 +25,24 @@ serves no HTTP API).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "leoflow.roleName" (dict "ctx" .ctx "role" .role) }}
+  name: {{ include "dexaflow.roleName" (dict "ctx" .ctx "role" .role) }}
   namespace: {{ .ctx.Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" .ctx | nindent 4 }}
+    {{- include "dexaflow.labels" .ctx | nindent 4 }}
   annotations:
     # The install profile this release runs (#2323); a later upgrade keeps it.
-    dexaflow.dexadata.ai/profile: {{ include "leoflow.profile" .ctx }}
+    dexaflow.dexadata.ai/profile: {{ include "dexaflow.profile" .ctx }}
 spec:
   replicas: {{ .replicas }}
   {{- /* Update strategy (#868): an explicit value wins; otherwise default to
        Recreate when the logs PVC is ReadWriteOnce, because a RollingUpdate surges
        a second pod that Multi-Attach-deadlocks on the RWO volume (the rollout
        never converges). RWX or an ephemeral emptyDir tolerate RollingUpdate.
-       leoflow.deploymentStrategy is the explicit half: validated and TRIMMED, so
+       dexaflow.deploymentStrategy is the explicit half: validated and TRIMMED, so
        what renders here is what deployment.yaml's refusal judged. Rendering the
        raw value let `RollingUpdate ` past the refusal and into a spec the
        apiserver accepts once YAML drops the space (#905). */ -}}
-  {{- $strategy := include "leoflow.deploymentStrategy" .ctx }}
+  {{- $strategy := include "dexaflow.deploymentStrategy" .ctx }}
   {{- if not $strategy }}
     {{- $am := .ctx.Values.logs.persistence.accessMode }}
     {{- if and .ctx.Values.logs.persistence.enabled (or (eq $am "ReadWriteOnce") (eq $am "ReadWriteOncePod")) }}
@@ -55,11 +55,11 @@ spec:
     type: {{ $strategy }}
   selector:
     matchLabels:
-      {{- include "leoflow.roleSelectorLabels" (dict "ctx" .ctx "role" .role) | nindent 6 }}
+      {{- include "dexaflow.roleSelectorLabels" (dict "ctx" .ctx "role" .role) | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "leoflow.roleSelectorLabels" (dict "ctx" .ctx "role" .role) | nindent 8 }}
+        {{- include "dexaflow.roleSelectorLabels" (dict "ctx" .ctx "role" .role) | nindent 8 }}
       annotations:
         # #316: tie the podTemplate hash to the rendered Secret so `helm
         # upgrade` rolls the pod whenever a Secret-backed value
@@ -71,7 +71,7 @@ spec:
         # `*.existingSecret` are outside the chart's visibility and still
         # require a manual restart on rotation (callout in chart README).
         checksum/secret: {{ include (print .ctx.Template.BasePath "/secret.yaml") .ctx | sha256sum }}
-        {{- if include "leoflow.ssoConfigFile" .ctx }}
+        {{- if include "dexaflow.ssoConfigFile" .ctx }}
         # Same reason, for the other rendered object a pod's config depends on.
         # The OIDC tenant pin and role mappings live in a mounted ConfigMap (env
         # vars cannot carry a map), and a ConfigMap volume's projection is NOT
@@ -82,7 +82,7 @@ spec:
         # it has today rather than gaining a constant-valued one.
         checksum/oidc-config: {{ include (print .ctx.Template.BasePath "/oidc-config.yaml") .ctx | sha256sum }}
         {{- end }}
-        {{- with include "leoflow.installationID" .ctx }}
+        {{- with include "dexaflow.installationID" .ctx }}
         # A changed installation.id accepts a replaced database (ADR 0090
         # decision 3). The migration Job writes it into the ConfigMap the
         # pods read at start, and this rolls them so they do; a pod still
@@ -94,7 +94,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "leoflow.roleServiceAccountName" (dict "ctx" .ctx "role" .role) }}
+      serviceAccountName: {{ include "dexaflow.roleServiceAccountName" (dict "ctx" .ctx "role" .role) }}
       {{- if eq .role "api" }}
       # #537: the api role builds no Kubernetes client (no executor, no pod
       # informer, no token exchange) and its ServiceAccount is bound to no Role,
@@ -122,9 +122,9 @@ spec:
       # HA profile ships 60 alongside a 5s sleep). `with` omits the field for nil,
       # 0 and "" alike, so a default install's pod spec is unchanged and Kubernetes
       # applies its own 30s. An explicit 0 landing there is deliberate, not a
-      # dropped value: a literal 0 in the spec is SIGKILL with nothing drained —
+      # dropped value: a literal 0 in the spec is SIGKILL with nothing drained,
       # HTTP cut mid-request, the dispatch pool never settling, log streams never
-      # flushed — and it makes any preStop sleep unsatisfiable. The chart's 0 means
+      # flushed, and it makes any preStop sleep unsatisfiable. The chart's 0 means
       # "the Kubernetes default applies", and the render guard in deployment.yaml
       # reasons about that same 30 (#905).
       terminationGracePeriodSeconds: {{ . }}
@@ -137,7 +137,7 @@ spec:
         {{- toYaml .ctx.Values.podSecurityContext | nindent 8 }}
       containers:
         - name: leoflow-server
-          image: {{ include "leoflow.image" .ctx | quote }}
+          image: {{ include "dexaflow.image" .ctx | quote }}
           imagePullPolicy: {{ .ctx.Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .ctx.Values.securityContext | nindent 12 }}
@@ -154,7 +154,7 @@ spec:
             {{- end }}
           env:
             {{- if ne .role "all" }}
-            # ADR 0049 — select this process's role. Omitted for the "all"
+            # ADR 0049: select this process's role. Omitted for the "all"
             # Deployment so its rendered env is identical to the pre-split chart.
             - name: DEXAFLOW_SERVER_ROLE
               value: {{ .role | quote }}
@@ -167,22 +167,22 @@ spec:
             # DEXAFLOW_AGENT_ALLOW_INSECURE_SECRETS=true dev escape hatch at boot
             # (#58 / ADR 0014) so a Pro install cannot accidentally ship secrets
             # over a plaintext gRPC channel; (b) inject the gold PRO badge into
-            # the served SPA shell, mirroring Lite's silver LITE pill.
+            # the served SPA shell, mirroring Dexaflow Local's silver LOCAL pill.
             - name: DEXAFLOW_UI_EDITION
               value: "pro"
             # /readyz bounds its dependency checks at one second under the
             # kubelet's readiness timeout, so raising that timeout for a slow
             # database gives the server the same room (#1050).
             - name: DEXAFLOW_SERVER_PROBE_BUDGET
-              value: {{ include "leoflow.readinessProbeBudget" .ctx | quote }}
+              value: {{ include "dexaflow.readinessProbeBudget" .ctx | quote }}
             {{- $gml := (.ctx.Values.goMemLimit | default dict).enabled }}
-            {{- $gmlOn := eq (include "leoflow.profiled" (dict "ctx" .ctx "value" $gml "cluster" true)) "true" }}
-            {{- /* The cluster profile only turns it on where a memory limit exists; an explicit true without one fails in leoflow.goMemLimit. */}}
+            {{- $gmlOn := eq (include "dexaflow.profiled" (dict "ctx" .ctx "value" $gml "cluster" true)) "true" }}
+            {{- /* The cluster profile only turns it on where a memory limit exists; an explicit true without one fails in dexaflow.goMemLimit. */}}
             {{- if and $gmlOn (or (not (kindIs "invalid" $gml)) (dig "limits" "memory" "" (.ctx.Values.resources | default dict))) }}
             # Soft memory limit for the Go GC, a fraction of the container's
-            # hard limit (leoflow.goMemLimit). Omitted when off.
+            # hard limit (dexaflow.goMemLimit). Omitted when off.
             - name: GOMEMLIMIT
-              value: {{ include "leoflow.goMemLimit" .ctx | quote }}
+              value: {{ include "dexaflow.goMemLimit" .ctx | quote }}
             {{- end }}
             {{- with .ctx.Values.ui.autoRefreshIntervalSeconds }}
             # Omitted entirely when unset, so the server's own default decides.
@@ -264,12 +264,12 @@ spec:
             - name: DEXAFLOW_SERVER_GRPC_ADDR
               value: ":{{ .ctx.Values.ports.grpc }}"
             - name: DEXAFLOW_EXECUTOR_AGENT_CONTROL_PLANE_ADDR
-              value: {{ include "leoflow.agentControlPlaneAddr" .ctx | quote }}
+              value: {{ include "dexaflow.agentControlPlaneAddr" .ctx | quote }}
             # The namespace the control plane creates task pods + staging PVCs in.
             # MUST equal the namespace the executor Role/RoleBinding are granted in
-            # (rbac.yaml, also leoflow.taskNamespace) or every dispatch 403s (#480).
+            # (rbac.yaml, also dexaflow.taskNamespace) or every dispatch 403s (#480).
             - name: DEXAFLOW_EXECUTOR_TASK_NAMESPACE
-              value: {{ include "leoflow.taskNamespace" .ctx | quote }}
+              value: {{ include "dexaflow.taskNamespace" .ctx | quote }}
             {{- if .ctx.Values.config.cors.allowedOrigins }}
             # CORS origins the API accepts (server.cors.allowed_origins, #1144).
             # Comma-joined for the same reason as trusted_proxies below: the chart
@@ -304,7 +304,7 @@ spec:
             - name: DEXAFLOW_SERVER_PUBLIC_URL
               value: {{ . | quote }}
             {{- end }}
-            {{- $blockPrivate := include "leoflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.config.alerts).blockPrivateDestinations "cluster" true) }}
+            {{- $blockPrivate := include "dexaflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.config.alerts).blockPrivateDestinations "cluster" true) }}
             {{- if and $blockPrivate (not (has (toString $blockPrivate) (list "true" "false"))) }}
             {{- fail (printf "config.alerts.blockPrivateDestinations must be true or false (got %q)" (toString $blockPrivate)) }}
             {{- end }}
@@ -339,6 +339,19 @@ spec:
             - name: DEXAFLOW_AUTH_API_TOKENS_MAX_TTL
               value: {{ . | quote }}
             {{- end }}
+            {{- /* List page and request body caps (server.max_page_limit,
+                 server.max_request_body_bytes): on under the cluster profile,
+                 nothing rendered under legacy unless set. 0 renders nothing. */}}
+            {{- $pageCap := include "dexaflow.profiled" (dict "ctx" .ctx "value" .ctx.Values.config.maxPageLimit "cluster" 1000) }}
+            {{- if and $pageCap (ne $pageCap "0") }}
+            - name: DEXAFLOW_SERVER_MAX_PAGE_LIMIT
+              value: {{ $pageCap | quote }}
+            {{- end }}
+            {{- $bodyCap := include "dexaflow.profiled" (dict "ctx" .ctx "value" .ctx.Values.config.maxRequestBodyBytes "cluster" 33554432) }}
+            {{- if and $bodyCap (ne $bodyCap "0") }}
+            - name: DEXAFLOW_SERVER_MAX_REQUEST_BODY_BYTES
+              value: {{ $bodyCap | quote }}
+            {{- end }}
             {{- if .ctx.Values.config.poolsReadOnly }}
             # Tenant-facing pool API serves reads only (server.pools_read_only):
             # no tenant role, admin included, can create, resize or delete a pool.
@@ -360,7 +373,7 @@ spec:
             {{- if .ctx.Values.executor.defaults.resources.cpu }}
             # L0 per-cluster CPU default (ADR 0023). The server applies it as both
             # request and limit (#725). Guaranteed QoS needs the MEMORY default set
-            # too — cpu alone is Burstable, and the server WARNs at boot (#802).
+            # too: cpu alone is Burstable, and the server WARNs at boot (#802).
             - name: DEXAFLOW_EXECUTOR_DEFAULTS_RESOURCES_CPU
               value: {{ .ctx.Values.executor.defaults.resources.cpu | quote }}
             {{- end }}
@@ -416,13 +429,13 @@ spec:
                  maintenance shares the dispatch client. */}}
             {{- $kc := .ctx.Values.executor.kubeClient | default dict }}
             {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 200) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS" "exchangeQps" 0) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_BURST" "exchangeBurst" 0) }}
-            {{- $v := include "leoflow.profiled" (dict "ctx" $.ctx "value" (get $kc (index $k 1)) "cluster" (index $k 2)) }}
+            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (get $kc (index $k 1)) "cluster" (index $k 2)) }}
             {{- if and $v (or (ne $v "0") (eq (index $k 1) "maintenanceQps")) }}
             - name: {{ index $k 0 }}
               value: {{ $v | quote }}
             {{- end }}
             {{- end }}
-            {{- $pto := include "leoflow.profiled" (dict "ctx" .ctx "value" .ctx.Values.executor.pendingTimeoutSeconds "cluster" 900) }}
+            {{- $pto := include "dexaflow.profiled" (dict "ctx" .ctx "value" .ctx.Values.executor.pendingTimeoutSeconds "cluster" 900) }}
             {{- if and $pto (ne $pto "0") }}
             # Fail a task whose pod no node can take after this long (#1609).
             - name: DEXAFLOW_EXECUTOR_PENDING_TIMEOUT_SECONDS
@@ -439,8 +452,8 @@ spec:
                  while someone follows the attempt; legacy keeps always. The
                  Postgres datastore (ADR 0117) refuses always, since each NOTIFY
                  takes the commit lock, so it gets on_demand whatever the profile. */}}
-            {{- $publish := include "leoflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.logs.tail).publish "cluster" "on_demand") | default "always" }}
-            {{- if eq (include "leoflow.datastore" .ctx) "postgres" }}
+            {{- $publish := include "dexaflow.profiled" (dict "ctx" .ctx "value" (.ctx.Values.logs.tail).publish "cluster" "on_demand") | default "always" }}
+            {{- if eq (include "dexaflow.datastore" .ctx) "postgres" }}
             {{- if eq ((.ctx.Values.logs.tail).publish | default "" | toString) "always" }}
             {{- fail "logs.tail.publish: always is refused on the Postgres datastore (every NOTIFY takes the database commit lock); leave it unset or set on_demand, or set redis.* (ADR 0117)." }}
             {{- end }}
@@ -499,7 +512,7 @@ spec:
             {{- end }}
             {{- /* Leader write fencing by lease term (ADR 0106, #2329): on under the
                  cluster profile, nothing rendered under legacy unless set. */}}
-            {{- $fence := include "leoflow.profiled" (dict "ctx" .ctx "value" .ctx.Values.config.scheduler.leaseFencing "cluster" true) }}
+            {{- $fence := include "dexaflow.profiled" (dict "ctx" .ctx "value" .ctx.Values.config.scheduler.leaseFencing "cluster" true) }}
             {{- if $fence }}
             - name: DEXAFLOW_SCHEDULER_LEASE_FENCING
               value: {{ $fence | quote }}
@@ -510,7 +523,7 @@ spec:
                  16 workers. 0 renders nothing. */}}
             {{- $disp := .ctx.Values.config.scheduler.dispatch | default dict }}
             {{- range $k := list (list "DEXAFLOW_SCHEDULER_DISPATCH_BUFFER_SIZE" "bufferSize" 512) (list "DEXAFLOW_SCHEDULER_DISPATCH_WORKERS" "workers" 16) }}
-            {{- $v := include "leoflow.profiled" (dict "ctx" $.ctx "value" (get $disp (index $k 1)) "cluster" (index $k 2)) }}
+            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (get $disp (index $k 1)) "cluster" (index $k 2)) }}
             {{- if and $v (ne $v "0") }}
             - name: {{ index $k 0 }}
               value: {{ $v | quote }}
@@ -528,6 +541,18 @@ spec:
             {{- with .ctx.Values.database.agentMaxConns }}
             - name: DEXAFLOW_DATABASE_AGENT_MAX_CONNS
               value: {{ . | quote }}
+            {{- end }}
+            {{- with (.ctx.Values.retention).dagRunsDays }}
+            - name: DEXAFLOW_RETENTION_DAG_RUNS_DAYS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (.ctx.Values.retention).auditLogDays }}
+            - name: DEXAFLOW_RETENTION_AUDIT_LOG_DAYS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if (.ctx.Values.retention).dryRun }}
+            - name: DEXAFLOW_RETENTION_DRY_RUN
+              value: "true"
             {{- end }}
             {{- with .ctx.Values.database.statementTimeoutMs }}
             - name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS
@@ -633,7 +658,7 @@ spec:
             - name: DEXAFLOW_SERVER_GRPC_TLS_KEY
               value: /etc/dexaflow/grpc-tls/tls.key
             - name: DEXAFLOW_EXECUTOR_AGENT_TLS_CA_CONFIGMAP
-              value: {{ include "leoflow.agentTLS.caConfigMapName" .ctx | quote }}
+              value: {{ include "dexaflow.agentTLS.caConfigMapName" .ctx | quote }}
             {{- end }}
             {{- if $httpTLS }}
             # HTTPS on the API listener (#638), from httpTLS.secretName.
@@ -645,7 +670,7 @@ spec:
             {{- if .ctx.Values.taskSecret.name }}
             # Mount a Kubernetes Secret read-only into every task pod so a task can
             # read a credential (e.g. a GCP service-account key referenced by a
-            # connection's key_path) from the cluster's secret store — Dexaflow
+            # connection's key_path) from the cluster's secret store: Dexaflow
             # never stores the key itself (ADR 0035).
             - name: DEXAFLOW_EXECUTOR_TASK_SECRET_NAME
               value: {{ .ctx.Values.taskSecret.name | quote }}
@@ -663,7 +688,7 @@ spec:
             {{- if .ctx.Values.secrets.backend }}
             # External secrets backend (ADR 0060): a declared Connection/Variable is
             # resolved pod-side from the provider store under the pod's own keyless
-            # identity, instead of Dexaflow's vault. Operator-only — delivered to task
+            # identity, instead of Dexaflow's vault. Operator-only: delivered to task
             # pods as LEOFLOW_SECRETS_*, which an author's task env can never set.
             - name: DEXAFLOW_SECRETS_BACKEND
               value: {{ .ctx.Values.secrets.backend | quote }}
@@ -696,14 +721,14 @@ spec:
               value: {{ join "," .images | quote }}
             {{- end }}
             {{- end }}
-            {{- with include "leoflow.deniedTaskServiceAccounts" .ctx }}
+            {{- with include "dexaflow.deniedTaskServiceAccounts" .ctx }}
             # The control plane's own ServiceAccounts, which no DAG may run a
             # task as while tasks share the release namespace (their cloud
             # identity would follow the task).
             - name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_SERVICE_ACCOUNTS
               value: {{ . | quote }}
             {{- end }}
-            {{- with include "leoflow.deniedTaskLabels" .ctx }}
+            {{- with include "dexaflow.deniedTaskLabels" .ctx }}
             # The control plane's selector label, which no DAG may give a task
             # pod while tasks share the release namespace.
             - name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_DENIED_LABELS
@@ -723,7 +748,7 @@ spec:
             # The scope-by-declaration policy (ADR 0055 D9) is stamped alongside
             # them for a different reason: it is coupled to nothing, but it is the
             # knob that decides whether a task receives the whole tenant vault, and
-            # before #803 `extraEnv` was its only route — so values.yaml, the file
+            # before #803 `extraEnv` was its only route, so values.yaml, the file
             # an operator reads to find what is tunable, did not show it or its
             # default. It is deliberately NOT in deployment.yaml's $guarded list:
             # that list is for the variables the chart validates against each
@@ -754,7 +779,7 @@ spec:
             # The D6/D9/M4 pool bounds. Stamped only with the flag on: the server
             # reads none of them while warm pools are off (its boot validation
             # returns before they are looked at), so an OFF install keeps exactly
-            # the env it has today. Durations travel as strings — viper parses
+            # the env it has today. Durations travel as strings: viper parses
             # them, the same way it does the auth credential ceiling.
             - name: DEXAFLOW_EXECUTION_MIN_IDLE_WORKERS
               value: {{ .ctx.Values.execution.minIdleWorkers | quote }}
@@ -843,7 +868,7 @@ spec:
             # buildctl over kubectl exec. deployment.yaml has already refused
             # it next to a Cloud Build default.
             - name: DEXAFLOW_DEPLOY_DEFAULTS_REMOTE_BUILDER_BUILDKIT_NAMESPACE
-              value: {{ include "leoflow.builderNamespace" .ctx | quote }}
+              value: {{ include "dexaflow.builderNamespace" .ctx | quote }}
             - name: DEXAFLOW_DEPLOY_DEFAULTS_REMOTE_BUILDER_BUILDKIT_POD_SELECTOR
               value: {{ printf "app.kubernetes.io/instance=%s,app.kubernetes.io/component=builder" .ctx.Release.Name | quote }}
             {{- end }}
@@ -890,6 +915,12 @@ spec:
             - name: DEXAFLOW_EXECUTION_SOURCE_MODE_WARM_POOLS
               value: "true"
             {{- end }}
+            {{- if .ctx.Values.execution.sourceMode.packages }}
+            # Source packages: the DAG source with the files beside it, which
+            # the task pod's agent extracts (ADR 0125). Stamped only when on.
+            - name: DEXAFLOW_EXECUTION_SOURCE_MODE_PACKAGES
+              value: "true"
+            {{- end }}
             {{- end }}
             {{- $admission := (.ctx.Values.execution.admission | default dict) }}
             {{- $admissionWebhook := ($admission.webhook | default dict) }}
@@ -920,7 +951,7 @@ spec:
             - name: DEXAFLOW_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .ctx.Values.database.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.database.existingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: databaseUrl
             {{- /* Read replica (#2331): from readUrl, or from the existing
                  Secret's optional databaseReadUrl key. Only the roles that
@@ -929,7 +960,7 @@ spec:
             - name: DEXAFLOW_DATABASE_READ_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .ctx.Values.database.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.database.existingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: databaseReadUrl
                   optional: true
             {{- end }}
@@ -942,7 +973,7 @@ spec:
             - name: DEXAFLOW_DATABASE_INSTALLATION_ID
               valueFrom:
                 configMapKeyRef:
-                  name: {{ include "leoflow.installationConfigMapName" .ctx }}
+                  name: {{ include "dexaflow.installationConfigMapName" .ctx }}
                   key: installationId
                   optional: true
             # The release, so a pod waiting for its schema names the exact
@@ -967,7 +998,7 @@ spec:
             - name: DEXAFLOW_DATABASE_MIGRATE_ON_BOOT
               value: "true"
             {{- end }}
-            {{- $datastore := include "leoflow.datastore" .ctx }}
+            {{- $datastore := include "dexaflow.datastore" .ctx }}
             {{- if or .ctx.Values.datastore (eq $datastore "postgres") }}
             # ADR 0117: where XCom, the live tail and the sign-in counters live.
             - name: DEXAFLOW_DATASTORE
@@ -977,7 +1008,7 @@ spec:
             - name: DEXAFLOW_REDIS_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .ctx.Values.redis.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.redis.existingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: redisUrl
             {{- end }}
             {{- with .ctx.Values.redis.sentinel }}
@@ -1017,7 +1048,7 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- if .ctx.Values.redis.caConfigMap }}
-            # #312 — Verified TLS to managed Redis (Memorystore
+            # #312: Verified TLS to managed Redis (Memorystore
             # SERVER_AUTHENTICATION, ElastiCache in-transit, Azure Cache).
             # The CA bundle from the named ConfigMap is mounted read-only at
             # /etc/dexaflow/redis-ca/ca.crt and the server is told where to
@@ -1033,7 +1064,7 @@ spec:
             - name: DEXAFLOW_AUTH_JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ .ctx.Values.auth.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.auth.existingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: jwtSecret
             {{- if and .ctx.Values.auth.existingSecret .ctx.Values.auth.jwtPreviousSecrets }}
             {{- fail "auth.jwtPreviousSecrets is ignored when auth.existingSecret is set: put the previous secrets in the jwtPreviousSecrets key of that Secret instead" }}
@@ -1045,7 +1076,7 @@ spec:
             - name: DEXAFLOW_AUTH_JWT_PREVIOUS_SECRETS
               valueFrom:
                 secretKeyRef:
-                  name: {{ .ctx.Values.auth.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.auth.existingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: jwtPreviousSecrets
                   optional: true
             {{- end }}
@@ -1055,7 +1086,7 @@ spec:
             - name: DEXAFLOW_AUTH_SERVICE_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ .ctx.Values.auth.serviceTokenExistingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.auth.serviceTokenExistingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: serviceToken
             {{- end }}
             {{- if .ctx.Values.auth.oidc.enabled }}
@@ -1137,11 +1168,11 @@ spec:
                   # databaseUrl alone, and is deleted when that hook succeeds. A
                   # Deployment reading from it lands in CreateContainerConfigError,
                   # which is the exact outage #1142 was filed for.
-                  name: {{ .ctx.Values.auth.oidc.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.auth.oidc.existingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: oidcClientSecret
             {{- end }}
             {{- end }}
-            {{- if include "leoflow.policyOnlyConfigFile" .ctx }}
+            {{- if include "dexaflow.policyOnlyConfigFile" .ctx }}
             # executor.policy (ADR 0063, #1479) is read from the mounted config
             # file, the only route a dotted node label key or a toleration list
             # has. With single sign-on on, its block sets this variable instead.
@@ -1192,14 +1223,14 @@ spec:
             - name: DEXAFLOW_SECRET_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ .ctx.Values.secretKeyExistingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.secretKeyExistingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: secretKey
             {{- end }}
             {{- if or .ctx.Values.bootstrap.existingSecret .ctx.Values.bootstrap.password }}
             - name: DEXAFLOW_BOOTSTRAP_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .ctx.Values.bootstrap.existingSecret | default (include "leoflow.credentialsSecretName" .ctx) }}
+                  name: {{ .ctx.Values.bootstrap.existingSecret | default (include "dexaflow.credentialsSecretName" .ctx) }}
                   key: bootstrapPassword
             {{- end }}
             {{- if .ctx.Values.extraEnv }}
@@ -1211,7 +1242,7 @@ spec:
             # Rendered field by field rather than dumped with toYaml so `value` is
             # always quoted: a Kubernetes env value is a string, and a YAML number
             # or bool (which is what `--set extraEnv[0].value=4` produces) is
-            # rejected by the apiserver on apply — long after the render looked
+            # rejected by the apiserver on apply: long after the render looked
             # fine. name/value/valueFrom is the whole of an EnvVar, so nothing is
             # dropped by being explicit.
             #
@@ -1266,7 +1297,7 @@ spec:
               {{- end }}
             initialDelaySeconds: {{ .ctx.Values.probes.readiness.initialDelaySeconds }}
             periodSeconds: {{ .ctx.Values.probes.readiness.periodSeconds }}
-            timeoutSeconds: {{ include "leoflow.readinessTimeoutSeconds" .ctx }}
+            timeoutSeconds: {{ include "dexaflow.readinessTimeoutSeconds" .ctx }}
             failureThreshold: {{ .ctx.Values.probes.readiness.failureThreshold }}
           livenessProbe:
             httpGet:
@@ -1279,7 +1310,7 @@ spec:
             periodSeconds: {{ .ctx.Values.probes.liveness.periodSeconds }}
             timeoutSeconds: {{ .ctx.Values.probes.liveness.timeoutSeconds }}
             failureThreshold: {{ .ctx.Values.probes.liveness.failureThreshold }}
-          {{- /* leoflow.preStopSleepHookSupported holds the capability test and the
+          {{- /* dexaflow.preStopSleepHookSupported holds the capability test and the
                reasoning behind it: the native `sleep` action is gated on
                PodLifecycleSleepAction, and below 1.30 rendering the hook REJECTS
                the Deployment rather than being silently dropped, so the render is
@@ -1287,13 +1318,13 @@ spec:
                same helper, so what it warns about and what this renders can never
                disagree. No `exec` fallback: the image is distroless, so a command
                hook has no shell and no sleep binary to call. */ -}}
-          {{- $sleepHookSupported := eq (include "leoflow.preStopSleepHookSupported" .ctx) "true" }}
+          {{- $sleepHookSupported := eq (include "dexaflow.preStopSleepHookSupported" .ctx) "true" }}
           {{- if and (gt (int .ctx.Values.deployment.preStopSleepSeconds) 0) $sleepHookSupported }}
           # Endpoint removal is asynchronous. From the moment this replica starts
           # terminating, kube-proxy and every already-connected client still hold
           # it in their endpoint set for a propagation window, so task pods keep
           # OPENING new agent log streams against a control plane that is on its
-          # way out — and each one creates an empty log object for an attempt
+          # way out, and each one creates an empty log object for an attempt
           # whose lines then have nowhere to land. Sleeping here spends that
           # window before the process is signalled, so those streams land on a
           # replica that will still be alive to flush them. The sleep runs INSIDE
@@ -1319,7 +1350,7 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- if and .ctx.Values.agentTLS.enabled (ne .role "api") }}
-            # #726 — the private key is mounted only into the role that runs the
+            # #726: the private key is mounted only into the role that runs the
             # agent gRPC server. The api role never builds a gRPC server
             # (startAgentGRPC is reached only from the scheduler side), so mounting
             # tls.key into its internet-facing pod only widens the blast radius
@@ -1366,7 +1397,7 @@ spec:
               mountPath: /etc/dexaflow/admission-token
               readOnly: true
             {{- end }}
-            {{- if include "leoflow.ssoConfigFile" .ctx }}
+            {{- if include "dexaflow.ssoConfigFile" .ctx }}
             # The only server config FILE this chart mounts, and it holds only
             # the two OIDC maps no env var can carry (see the env block above).
             # Read-only: the server parses it once at boot and never writes it.
@@ -1384,14 +1415,14 @@ spec:
         - name: logs
           {{- if .ctx.Values.logs.persistence.enabled }}
           persistentVolumeClaim:
-            claimName: {{ include "leoflow.fullname" .ctx }}-logs
+            claimName: {{ include "dexaflow.fullname" .ctx }}-logs
           {{- else }}
           # Dev-only fallback: logs vanish on pod restart. Enable
           # `logs.persistence.enabled` for durable storage (#227).
           emptyDir: {}
           {{- end }}
         {{- if and .ctx.Values.agentTLS.enabled (ne .role "api") }}
-        # #726 — see the matching volumeMount guard above: the api role omits the
+        # #726: see the matching volumeMount guard above: the api role omits the
         # gRPC cert Secret volume entirely so tls.key never reaches its pod.
         - name: grpc-tls
           secret:
@@ -1399,7 +1430,7 @@ spec:
             # when auto-gen is active (#690). The helper resolves which; `required`
             # only trips in the impossible-by-guard case of neither (deployment.yaml
             # fails first with a clearer message).
-            secretName: {{ required "agentTLS: no server cert Secret resolved (set agentTLS.serverCertSecret, or keep agentTLS.autoGenerate=true)" (include "leoflow.agentTLS.serverCertSecretName" .ctx) }}
+            secretName: {{ required "agentTLS: no server cert Secret resolved (set agentTLS.serverCertSecret, or keep agentTLS.autoGenerate=true)" (include "dexaflow.agentTLS.serverCertSecretName" .ctx) }}
         {{- end }}
         {{- if $httpTLS }}
         - name: http-tls
@@ -1436,13 +1467,13 @@ spec:
               - key: token
                 path: token
         {{- end }}
-        {{- if include "leoflow.ssoConfigFile" .ctx }}
+        {{- if include "dexaflow.ssoConfigFile" .ctx }}
         # `items` pins the projection to the single key the server is pointed at,
         # so a future key added to this ConfigMap for some other purpose cannot
         # appear inside the directory DEXAFLOW_CONFIG resolves against.
         - name: oidc-config
           configMap:
-            name: {{ include "leoflow.oidcConfigMapName" .ctx }}
+            name: {{ include "dexaflow.oidcConfigMapName" .ctx }}
             items:
               - key: config.yaml
                 path: config.yaml
@@ -1461,7 +1492,7 @@ spec:
       {{- end }}
       {{- with .ctx.Values.topologySpreadConstraints }}
       # Spread the replicas: consolidation bin-packs both onto one node unless
-      # told otherwise, and two replicas on one node are one replica — a node
+      # told otherwise, and two replicas on one node are one replica: a node
       # failure takes the whole control plane, and the PDB (one of two must stay
       # up, both on the drained node) then blocks the eviction. A constraint that
       # omits labelSelector gets this Deployment's own selector, so a values file
@@ -1473,7 +1504,7 @@ spec:
             {{- toYaml .labelSelector | nindent 12 }}
             {{- else }}
             matchLabels:
-              {{- include "leoflow.roleSelectorLabels" (dict "ctx" $.ctx "role" $.role) | nindent 14 }}
+              {{- include "dexaflow.roleSelectorLabels" (dict "ctx" $.ctx "role" $.role) | nindent 14 }}
             {{- end }}
           {{- omit . "labelSelector" | toYaml | nindent 10 }}
         {{- end }}

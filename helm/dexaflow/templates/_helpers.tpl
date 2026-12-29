@@ -1,10 +1,10 @@
 {{/* Expand the name of the chart. */}}
-{{- define "leoflow.name" -}}
+{{- define "dexaflow.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/* Fully qualified app name. */}}
-{{- define "leoflow.fullname" -}}
+{{- define "dexaflow.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -17,32 +17,32 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "leoflow.chart" -}}
+{{- define "dexaflow.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "leoflow.labels" -}}
-helm.sh/chart: {{ include "leoflow.chart" . }}
-{{ include "leoflow.selectorLabels" . }}
+{{- define "dexaflow.labels" -}}
+helm.sh/chart: {{ include "dexaflow.chart" . }}
+{{ include "dexaflow.selectorLabels" . }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
-{{- define "leoflow.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "leoflow.name" . }}
+{{- define "dexaflow.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "dexaflow.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{/*
 Role-aware selector labels (ADR 0049). Takes a dict {ctx, role}. For the "all"
-role (the default, non-split monolith) this is EXACTLY leoflow.selectorLabels —
-no extra label — so the single Deployment's immutable selector is unchanged and
+role (the default, non-split monolith) this is EXACTLY dexaflow.selectorLabels:
+no extra label, so the single Deployment's immutable selector is unchanged and
 `helm upgrade` from a pre-split install does not trip "field is immutable". For
 the api/scheduler roles it adds app.kubernetes.io/component so each Deployment
 selects only its own pods and Services can target one role.
 */}}
-{{- define "leoflow.roleSelectorLabels" -}}
-{{ include "leoflow.selectorLabels" .ctx }}
+{{- define "dexaflow.roleSelectorLabels" -}}
+{{ include "dexaflow.selectorLabels" .ctx }}
 {{- if and .role (ne .role "all") }}
 app.kubernetes.io/component: {{ .role }}
 {{- end }}
@@ -51,12 +51,12 @@ app.kubernetes.io/component: {{ .role }}
 {{/*
 suffixRole appends "-<role>" to a base name. It truncates the BASE to 53 first,
 so even with a max-length base the result fits in 63 chars AND the "-api" /
-"-scheduler" suffix survives — without this, a ~62-char base truncates the suffix
+"-scheduler" suffix survives: without this, a ~62-char base truncates the suffix
 off and api and scheduler collapse to the same name (an install-time collision).
 An empty or "all" role returns the base unchanged (byte-identical to non-split).
 Takes {base, role}.
 */}}
-{{- define "leoflow.suffixRole" -}}
+{{- define "dexaflow.suffixRole" -}}
 {{- if and .role (ne .role "all") -}}
 {{- printf "%s-%s" (.base | trunc 53 | trimSuffix "-") .role | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -69,18 +69,18 @@ Role-suffixed resource name. "all" keeps the bare fullname (byte-identical to th
 non-split Deployment/Service names); api/scheduler get a "-api"/"-scheduler"
 suffix so the two Deployments, Services, SAs, etc. do not collide. Takes {ctx, role}.
 */}}
-{{- define "leoflow.roleName" -}}
-{{- include "leoflow.suffixRole" (dict "base" (include "leoflow.fullname" .ctx) "role" .role) -}}
+{{- define "dexaflow.roleName" -}}
+{{- include "dexaflow.suffixRole" (dict "base" (include "dexaflow.fullname" .ctx) "role" .role) -}}
 {{- end -}}
 
 {{/*
 Application name of the migration hook's pod: the chart name with a "-migrate"
-suffix. It is deliberately NOT leoflow.name.
+suffix. It is deliberately NOT dexaflow.name.
 
 A Service selector matches every pod whose labels CONTAIN its map, so the migrate
 Job's pod template used to be selected by the control-plane Service and by the
-PodDisruptionBudget: for the default "all" role, leoflow.roleSelectorLabels is
-exactly leoflow.selectorLabels, and the Job carried that same pair. A Job pod has
+PodDisruptionBudget: for the default "all" role, dexaflow.roleSelectorLabels is
+exactly dexaflow.selectorLabels, and the Job carried that same pair. A Job pod has
 no readinessProbe, so it is Ready the instant its container starts. `helm install`
 never showed it (no Service exists yet when the pre-install hook runs) and split
 mode never showed it either (api and scheduler add a component label the Job
@@ -91,8 +91,8 @@ What that cost, measured on k3s v1.33.6 (k3d) against the pre-fix chart with the
 held open:
 
   - Disruption accounting was wrong for the whole migration window. An integer
-    minAvailable budget reported currentHealthy=2 over ONE real replica — the
-    hook pod padded the count — so the budget permitted one more simultaneous
+    minAvailable budget reported currentHealthy=2 over ONE real replica: the
+    hook pod padded the count, so the budget permitted one more simultaneous
     eviction than it was sized for. A percentage-valued budget failed outright:
     DisruptionAllowed=False, "jobs.batch does not implement the scale
     subresource", disruptionsAllowed pinned at 0, every voluntary eviction
@@ -102,24 +102,24 @@ held open:
     slice with `ports: null`: all three Service ports use NAMED targetPorts and
     this pod declares no containerPort, so the EndpointSlice controller could
     resolve nothing and kube-proxy programmed nothing. Give any of those ports a
-    NUMERIC targetPort and the protection is gone — the same cluster then
+    NUMERIC targetPort and the protection is gone: the same cluster then
     black-holed 19 of 40 requests to the Service. Consumers that read
     EndpointSlices and resolve ports themselves (AWS Load Balancer Controller in
     IP-target mode, service meshes, Gateway API implementations) are not covered
     by it either, and no in-cluster CI here can settle that.
 
-Adding a component label alongside the shared pair does NOT fix this — a superset
+Adding a component label alongside the shared pair does NOT fix this: a superset
 still matches the selector. The pod has to differ on a key the selector CARRIES,
 which is why the name changes rather than being decorated. It is also the honest
 label: this pod runs a different image (leoflow-migrate) with a different
 lifetime, not a replica of the control plane.
 
-Suffixed through leoflow.suffixRole so a long nameOverride cannot produce a label
-value over the 63-char limit — this is a pre-install hook, so an invalid label is
+Suffixed through dexaflow.suffixRole so a long nameOverride cannot produce a label
+value over the 63-char limit: this is a pre-install hook, so an invalid label is
 a failed install, not a degraded one.
 */}}
-{{- define "leoflow.migrateName" -}}
-{{- include "leoflow.suffixRole" (dict "base" (include "leoflow.name" .) "role" "migrate") -}}
+{{- define "dexaflow.migrateName" -}}
+{{- include "dexaflow.suffixRole" (dict "base" (include "dexaflow.name" .) "role" "migrate") -}}
 {{- end -}}
 
 {{/*
@@ -138,17 +138,17 @@ creates and updates it; the chart never renders it, so `helm uninstall` leaves
 it in place and a reinstall against an emptied database reads as a replaced
 one. The control plane reads its id through DEXAFLOW_DATABASE_INSTALLATION_ID.
 */}}
-{{- define "leoflow.installationConfigMapName" -}}
-{{- printf "%s-installation" (include "leoflow.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- define "dexaflow.installationConfigMapName" -}}
+{{- printf "%s-installation" (include "dexaflow.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/* The migration Job's ServiceAccount, Role and RoleBinding name. */}}
-{{- define "leoflow.migrateServiceAccountName" -}}
-{{- printf "%s-migrate" (include "leoflow.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- define "dexaflow.migrateServiceAccountName" -}}
+{{- printf "%s-migrate" (include "dexaflow.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/* Hook annotations of the migration Job's RBAC: before the Job (weight 0). */}}
-{{- define "leoflow.migrateRBACHookAnnotations" -}}
+{{- define "dexaflow.migrateRBACHookAnnotations" -}}
 "helm.sh/hook": pre-install,pre-upgrade
 "helm.sh/hook-weight": "-5"
 "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
@@ -159,7 +159,7 @@ installation.id, refused unless it is a name the wrapper accepts: 1 to 128
 letters, digits, '.', '_' or '-', starting with a letter or digit
 (internal/migrator validInstallationID).
 */}}
-{{- define "leoflow.installationID" -}}
+{{- define "dexaflow.installationID" -}}
 {{- $id := (.Values.installation | default dict).id | default "" | toString -}}
 {{- if and $id (not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" $id)) -}}
 {{- fail (printf "installation.id %q is not 1 to 128 letters, digits, '.', '_' or '-', starting with a letter or digit" $id) -}}
@@ -167,15 +167,15 @@ letters, digits, '.', '_' or '-', starting with a letter or digit
 {{- $id -}}
 {{- end -}}
 
-{{- define "leoflow.migratePodLabels" -}}
-app.kubernetes.io/name: {{ include "leoflow.migrateName" . }}
+{{- define "dexaflow.migratePodLabels" -}}
+app.kubernetes.io/name: {{ include "dexaflow.migrateName" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: migrate
 {{- end -}}
 
-{{- define "leoflow.serviceAccountName" -}}
+{{- define "dexaflow.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
-{{- default (include "leoflow.fullname" .) .Values.serviceAccount.name -}}
+{{- default (include "dexaflow.fullname" .) .Values.serviceAccount.name -}}
 {{- else -}}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
@@ -183,20 +183,20 @@ app.kubernetes.io/component: migrate
 
 {{/*
 Role-aware ServiceAccount name (ADR 0049). Takes {ctx, role}. "all" keeps the
-existing leoflow.serviceAccountName (honoring serviceAccount.create/name), so the
+existing dexaflow.serviceAccountName (honoring serviceAccount.create/name), so the
 non-split chart is unchanged. api/scheduler each get their own SA named after the
 role, so the api can carry a RESTRICTED identity (no pod-create/apiserver RBAC)
-while the scheduler keeps the privileged one — the split's security payoff.
+while the scheduler keeps the privileged one: the split's security payoff.
 */}}
-{{- define "leoflow.roleServiceAccountName" -}}
+{{- define "dexaflow.roleServiceAccountName" -}}
 {{- if and .role (ne .role "all") -}}
 {{- /* Honor serviceAccount.name as the base (default fullname), then suffix by
-role. So `serviceAccount.name=X` yields X-api / X-scheduler — the names an
+role. So `serviceAccount.name=X` yields X-api / X-scheduler: the names an
 operator using create=false must pre-provision (IRSA / Workload Identity). */ -}}
-{{- $base := default (include "leoflow.fullname" .ctx) .ctx.Values.serviceAccount.name -}}
-{{- include "leoflow.suffixRole" (dict "base" $base "role" .role) -}}
+{{- $base := default (include "dexaflow.fullname" .ctx) .ctx.Values.serviceAccount.name -}}
+{{- include "dexaflow.suffixRole" (dict "base" $base "role" .role) -}}
 {{- else -}}
-{{- include "leoflow.serviceAccountName" .ctx -}}
+{{- include "dexaflow.serviceAccountName" .ctx -}}
 {{- end -}}
 {{- end -}}
 
@@ -208,16 +208,16 @@ Identity, Pod Identity). Empty when tasks run in a namespace of their own, where
 those names are other accounts. Operator additions from
 executor.defaults.executionAllowlist.deniedServiceAccounts are always kept.
 */}}
-{{- define "leoflow.deniedTaskServiceAccounts" -}}
+{{- define "dexaflow.deniedTaskServiceAccounts" -}}
 {{- $names := list -}}
-{{- if eq (include "leoflow.taskNamespace" .) .Release.Namespace -}}
-{{- $names = append $names (include "leoflow.serviceAccountName" .) -}}
+{{- if eq (include "dexaflow.taskNamespace" .) .Release.Namespace -}}
+{{- $names = append $names (include "dexaflow.serviceAccountName" .) -}}
 {{- if .Values.split.enabled -}}
-{{- $names = append $names (include "leoflow.roleServiceAccountName" (dict "ctx" . "role" "api")) -}}
-{{- $names = append $names (include "leoflow.roleServiceAccountName" (dict "ctx" . "role" "scheduler")) -}}
+{{- $names = append $names (include "dexaflow.roleServiceAccountName" (dict "ctx" . "role" "api")) -}}
+{{- $names = append $names (include "dexaflow.roleServiceAccountName" (dict "ctx" . "role" "scheduler")) -}}
 {{- end -}}
 {{- if .Values.migrations.enabled -}}
-{{- $names = append $names (include "leoflow.migrateServiceAccountName" .) -}}
+{{- $names = append $names (include "dexaflow.migrateServiceAccountName" .) -}}
 {{- end -}}
 {{- end -}}
 {{- $names = concat $names (.Values.executor.defaults.executionAllowlist.deniedServiceAccounts | default list) -}}
@@ -231,9 +231,9 @@ run in the release namespace: the instance label every control-plane selector
 selected as part of the control plane. Operator additions from
 executor.defaults.executionAllowlist.deniedLabels are always kept.
 */}}
-{{- define "leoflow.deniedTaskLabels" -}}
+{{- define "dexaflow.deniedTaskLabels" -}}
 {{- $labels := list -}}
-{{- if eq (include "leoflow.taskNamespace" .) .Release.Namespace -}}
+{{- if eq (include "dexaflow.taskNamespace" .) .Release.Namespace -}}
 {{- $labels = append $labels (printf "app.kubernetes.io/instance=%s" .Release.Name) -}}
 {{- end -}}
 {{- range (.Values.executor.defaults.executionAllowlist.deniedLabels | default list) -}}
@@ -253,8 +253,8 @@ cluster must not fight over a single object (and a `helm uninstall` of one must
 not revoke the other's permission). Kubernetes allows a 253-char DNS-subdomain
 name here, so neither half needs truncating.
 */}}
-{{- define "leoflow.tokenReviewName" -}}
-{{- printf "%s-%s-tokenreview" (include "leoflow.fullname" .) .Release.Namespace -}}
+{{- define "dexaflow.tokenReviewName" -}}
+{{- printf "%s-%s-tokenreview" (include "dexaflow.fullname" .) .Release.Namespace -}}
 {{- end -}}
 
 {{/*
@@ -262,12 +262,12 @@ Guaranteed replica floor of the Deployment a PodDisruptionBudget would protect:
 the smallest number of pods the chart promises to keep, not the largest it may
 scale to. Non-split: replicaCount, or autoscaling.minReplicas when the HPA owns
 the count (it never scales below that floor, and replicaCount is ignored). Split
-(ADR 0049): the active-active api Deployment's count — the scheduler is a single
+(ADR 0049): the active-active api Deployment's count, the scheduler is a single
 leader and is never covered by a PDB. The PDB auto mode keys on this value: a
 budget over a floor of one blocks every voluntary eviction of that pod (node
 drains and auto-upgrades stall), so it is only safe-by-default above one.
 */}}
-{{- define "leoflow.controlPlaneReplicaFloor" -}}
+{{- define "dexaflow.controlPlaneReplicaFloor" -}}
 {{- $floor := .Values.replicaCount -}}
 {{- if .Values.split.enabled -}}
 {{- $floor = .Values.split.api.replicaCount -}}
@@ -286,7 +286,7 @@ ignored the value, so a value file may carry any number left over from then:
 refuse everything but 1 and 2 rather than start that many schedulers on an
 upgrade. A third replica adds nothing a second does not, since only one leads.
 */}}
-{{- define "leoflow.splitSchedulerReplicas" -}}
+{{- define "dexaflow.splitSchedulerReplicas" -}}
 {{- $raw := ((.Values.split | default dict).scheduler | default dict).replicaCount -}}
 {{- if kindIs "invalid" $raw -}}
 1
@@ -306,9 +306,9 @@ when the HPA owns the count. Split (ADR 0049): the scheduler writes logs and
 every api replica reads them from the same volume, so the mounters are the api
 replicas (or their HPA ceiling) plus the scheduler replicas. Both the single-writer
 PVC render guard and the per-pod emptyDir warning key on this value, so a shape
-one of them misses is a shape both miss — there is one definition.
+one of them misses is a shape both miss: there is one definition.
 */}}
-{{- define "leoflow.logMounterCeiling" -}}
+{{- define "dexaflow.logMounterCeiling" -}}
 {{- $n := .Values.replicaCount -}}
 {{- if .Values.autoscaling.enabled -}}
 {{- $n = .Values.autoscaling.maxReplicas -}}
@@ -318,7 +318,7 @@ one of them misses is a shape both miss — there is one definition.
 {{- if .Values.autoscaling.enabled -}}
 {{- $api = .Values.autoscaling.maxReplicas -}}
 {{- end -}}
-{{- $n = add (int $api) (include "leoflow.splitSchedulerReplicas" . | int) -}}
+{{- $n = add (int $api) (include "dexaflow.splitSchedulerReplicas" . | int) -}}
 {{- end -}}
 {{- int $n -}}
 {{- end -}}
@@ -326,8 +326,8 @@ one of them misses is a shape both miss — there is one definition.
 {{/*
 Whether the PodDisruptionBudget renders. podDisruptionBudget.enabled is
 tri-state: an explicit true/false wins (true on a single replica is the
-operator's informed choice, and NOTES.txt says what it costs — via
-leoflow.pdbEnabledExplicit, so the warning follows every spelling this helper
+operator's informed choice, and NOTES.txt says what it costs: via
+dexaflow.pdbEnabledExplicit, so the warning follows every spelling this helper
 honours); unset (auto) renders the PDB exactly when the guaranteed replica floor
 is above one, i.e. when there is a second pod to keep serving while one is
 evicted.
@@ -336,14 +336,14 @@ The explicit half accepts the STRING spellings of the two booleans as well as
 real booleans, because a GitOps tool does not send booleans: Argo CD's
 `helm.parameters` and `helm --set-string` pass every override as a string, and a
 `kindIs "bool"` test alone read `"true"` as "not a bool" and fell through to
-auto — so an operator who asked for a budget on a single replica got none, with
+auto, so an operator who asked for a budget on a single replica got none, with
 no diagnostic anywhere (#905). Anything else non-empty is a `fail` rather than
 another silent fallback to auto: the whole failure mode here was a value that
 looked accepted and did nothing.
 */}}
-{{- define "leoflow.pdbEnabled" -}}
+{{- define "dexaflow.pdbEnabled" -}}
 {{- $enabled := .Values.podDisruptionBudget.enabled -}}
-{{- $auto := gt (include "leoflow.controlPlaneReplicaFloor" . | int) 1 -}}
+{{- $auto := gt (include "dexaflow.controlPlaneReplicaFloor" . | int) 1 -}}
 {{- if kindIs "bool" $enabled -}}
 {{- $enabled -}}
 {{- else if kindIs "invalid" $enabled -}}
@@ -367,7 +367,7 @@ the message is legible for every value that can reach here (#905). */ -}}
 {{- end -}}
 
 {{/*
-Whether podDisruptionBudget.enabled was set EXPLICITLY — "true" when it is, empty
+Whether podDisruptionBudget.enabled was set EXPLICITLY: "true" when it is, empty
 when the release is in auto mode. It reports the SPELLING, not the YAML type: a
 bool, or a non-empty value that lowercases to `true` or `false`, is explicit;
 unset, null and empty are auto.
@@ -376,17 +376,17 @@ NOTES.txt needs this and `kindIs "bool"` will not do. Both of its budget branche
 used to key on the value being a real bool, which was correct only while the
 helper above ignored the string spellings. Once it honoured them, a
 string-spelled `"true"` at a single replica rendered the budget and skipped the
-warning that says what the budget costs — drains hanging on the one pod,
-auto-upgrades stalling — so the Argo CD path this exists to serve got the trap
+warning that says what the budget costs: drains hanging on the one pod,
+auto-upgrades stalling, so the Argo CD path this exists to serve got the trap
 without the diagnostic, where before it got neither. The upgrade note has the
 mirror bug: it attributes the budget to auto-selection ("replica floor > 1") over
 a value the operator set by hand. One predicate, used by both branches (#905).
 
 It deliberately does NOT validate: an unparseable value is `fail`ed by
-leoflow.pdbEnabled, which every consumer of this predicate also renders, so
+dexaflow.pdbEnabled, which every consumer of this predicate also renders, so
 duplicating the refusal here would only risk the two disagreeing.
 */}}
-{{- define "leoflow.pdbEnabledExplicit" -}}
+{{- define "dexaflow.pdbEnabledExplicit" -}}
 {{- $enabled := .Values.podDisruptionBudget.enabled -}}
 {{- if kindIs "bool" $enabled -}}
 true
@@ -397,7 +397,7 @@ true
 {{- end -}}
 
 {{/*
-The EXPLICIT deployment.strategy, trimmed and stringified once — empty means the
+The EXPLICIT deployment.strategy, trimmed and stringified once: empty means the
 caller should auto-select. It is the one definition both the render
 (_controlplane-deployment.tpl) and the single-writer RollingUpdate refusal
 (deployment.yaml) read, so the value that is judged is the value that renders.
@@ -408,8 +408,8 @@ EXACTLY, which left two holes on the same key:
 
   - `rollingupdate` matched neither, so it skipped the refusal AND the
     auto-selection, rendered as-is, and the apiserver rejected the install after
-    a clean render — the defect class this chart refuses at render time.
-  - `RollingUpdate ` — one trailing space — skipped the refusal too, but YAML
+    a clean render: the defect class this chart refuses at render time.
+  - `RollingUpdate ` (one trailing space) skipped the refusal too, but YAML
     strips a trailing space from a plain scalar, so the apiserver ACCEPTED it.
     That is worse: the operator gets exactly the Multi-Attach deadlock the
     refusal exists to prevent, reached THROUGH the refusal.
@@ -421,21 +421,21 @@ ASSUMES the chart renders no surge knob. Deployment.spec.strategy.rollingUpdate
 (maxSurge / maxUnavailable) is deliberately absent, which is what makes
 "RollingUpdate over a single-writer volume" unconditionally a deadlock: the
 default maxSurge of 25% rounds up to one extra pod. A future PR that exposes
-maxSurge makes this guard WRONG — `maxSurge: 0` rolls a single-writer volume
-safely — and it must then gate the refusal on the surge being non-zero. The one
+maxSurge makes this guard WRONG: `maxSurge: 0` rolls a single-writer volume
+safely, and it must then gate the refusal on the surge being non-zero. The one
 shape where an operator legitimately wants the surge today is a node-pinned
 local volume, where both pods land on the same node and the volume is
 re-attachable there; that operator can patch spec.strategy on the rendered
 Deployment rather than have the chart weaken the guard for everyone.
 */}}
-{{- define "leoflow.deploymentStrategy" -}}
+{{- define "dexaflow.deploymentStrategy" -}}
 {{- $raw := .Values.deployment.strategy -}}
 {{- $strategy := "" -}}
 {{- if not (kindIs "invalid" $raw) -}}
 {{- $strategy = trim (toString $raw) -}}
 {{- end -}}
 {{- if not (has $strategy (list "" "RollingUpdate" "Recreate")) -}}
-{{- fail (printf "deployment.strategy=%q (kind %s) is not a Deployment update strategy: set RollingUpdate, Recreate, or \"\" to let the chart auto-select (Recreate over a single-writer logs PVC, RollingUpdate otherwise). The value is rendered verbatim into spec.strategy.type and compared exactly, so an unrecognized spelling used to bypass both the single-writer RollingUpdate refusal and the auto-selection: the apiserver then rejected the install, or — for a spelling it accepts after trimming, like a trailing space — accepted the surge onto a volume only one pod can hold. See #905." (toString $raw) (kindOf $raw)) -}}
+{{- fail (printf "deployment.strategy=%q (kind %s) is not a Deployment update strategy: set RollingUpdate, Recreate, or \"\" to let the chart auto-select (Recreate over a single-writer logs PVC, RollingUpdate otherwise). The value is rendered verbatim into spec.strategy.type and compared exactly, so an unrecognized spelling used to bypass both the single-writer RollingUpdate refusal and the auto-selection: the apiserver then rejected the install, or (for a spelling it accepts after trimming, like a trailing space) accepted the surge onto a volume only one pod can hold. See #905." (toString $raw) (kindOf $raw)) -}}
 {{- end -}}
 {{- $strategy -}}
 {{- end -}}
@@ -449,8 +449,8 @@ excluded from the compared state, and is not restored by self-heal, so an
 interrupted sync removes it permanently while the Application still reports
 Synced (#1142).
 */}}
-{{- define "leoflow.secretName" -}}
-{{- printf "%s-secrets" (include "leoflow.fullname" .) -}}
+{{- define "dexaflow.secretName" -}}
+{{- printf "%s-secrets" (include "dexaflow.fullname" .) -}}
 {{- end -}}
 
 {{/*
@@ -461,23 +461,23 @@ resources, so the live hook Secret carries no meta.helm.sh/release-name and
 adopting its name into the manifest would abort every `helm upgrade` from 0.4.6
 with an ownership conflict.
 */}}
-{{- define "leoflow.credentialsSecretName" -}}
-{{- printf "%s-credentials" (include "leoflow.fullname" .) -}}
+{{- define "dexaflow.credentialsSecretName" -}}
+{{- printf "%s-credentials" (include "dexaflow.fullname" .) -}}
 {{- end -}}
 
 {{/*
 agentTLS mode resolution (#690). Precedence, matching the three states the chart
 supports:
-  1. BYO      — serverCertSecret AND caConfigMap both set: the operator brings a
+  1. BYO: serverCertSecret AND caConfigMap both set: the operator brings a
                 cert-manager Certificate Secret + CA trust bundle. Use them verbatim.
-  2. auto-gen — otherwise, when agentTLS.autoGenerate is true: the chart renders a
+  2. auto-gen: otherwise, when agentTLS.autoGenerate is true: the chart renders a
                 stable self-signed CA + server cert (agent-tls-autogen.yaml) so a
                 fresh cluster needs no cert-manager and no pre-created Secret (#690).
-  3. none     — auto-gen off and nothing supplied: the deployment guard `fail`s.
-leoflow.agentTLS.autoGenerated returns "true" only in case 2, so every template
+  3. none: auto-gen off and nothing supplied: the deployment guard `fail`s.
+dexaflow.agentTLS.autoGenerated returns "true" only in case 2, so every template
 that must branch on auto-gen keys off one predicate.
 */}}
-{{- define "leoflow.agentTLS.autoGenerated" -}}
+{{- define "dexaflow.agentTLS.autoGenerated" -}}
 {{- if and .Values.agentTLS.enabled (not (and .Values.agentTLS.serverCertSecret .Values.agentTLS.caConfigMap)) .Values.agentTLS.autoGenerate -}}
 true
 {{- end -}}
@@ -490,9 +490,9 @@ chart-generated "<fullname>-agent-tls" (agent-tls-autogen.yaml renders it under
 this exact name). Keeping the name in one helper means the Deployment volume and
 the generator can never disagree.
 */}}
-{{- define "leoflow.agentTLS.serverCertSecretName" -}}
-{{- if eq (include "leoflow.agentTLS.autoGenerated" .) "true" -}}
-{{- printf "%s-agent-tls" (include "leoflow.fullname" .) -}}
+{{- define "dexaflow.agentTLS.serverCertSecretName" -}}
+{{- if eq (include "dexaflow.agentTLS.autoGenerated" .) "true" -}}
+{{- printf "%s-agent-tls" (include "dexaflow.fullname" .) -}}
 {{- else -}}
 {{- .Values.agentTLS.serverCertSecret -}}
 {{- end -}}
@@ -502,16 +502,16 @@ the generator can never disagree.
 Effective name of the ConfigMap (key ca.crt) task pods mount to verify the server
 cert. BYO: the operator-supplied caConfigMap; auto-gen: "<fullname>-agent-ca".
 */}}
-{{- define "leoflow.agentTLS.caConfigMapName" -}}
-{{- if eq (include "leoflow.agentTLS.autoGenerated" .) "true" -}}
-{{- printf "%s-agent-ca" (include "leoflow.fullname" .) -}}
+{{- define "dexaflow.agentTLS.caConfigMapName" -}}
+{{- if eq (include "dexaflow.agentTLS.autoGenerated" .) "true" -}}
+{{- printf "%s-agent-ca" (include "dexaflow.fullname" .) -}}
 {{- else -}}
 {{- .Values.agentTLS.caConfigMap -}}
 {{- end -}}
 {{- end -}}
 
 {{/* The image reference, defaulting the tag to the chart appVersion. */}}
-{{- define "leoflow.image" -}}
+{{- define "dexaflow.image" -}}
 {{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
 {{- printf "%s:%s" .Values.image.repository $tag -}}
 {{- end -}}
@@ -522,16 +522,16 @@ In-cluster gRPC address task pods dial, unless overridden. When split.enabled
 must dial "<fullname>-scheduler", not the bare fullname (which in split mode is
 the api Service and serves no gRPC).
 */}}
-{{- define "leoflow.agentControlPlaneAddr" -}}
+{{- define "dexaflow.agentControlPlaneAddr" -}}
 {{- if .Values.config.agentControlPlaneAddr -}}
 {{- .Values.config.agentControlPlaneAddr -}}
 {{- else -}}
-{{- $svc := include "leoflow.fullname" . -}}
+{{- $svc := include "dexaflow.fullname" . -}}
 {{- if .Values.split.enabled -}}
 {{- /* Use roleName (not a raw printf) so this DNS name matches the scheduler
-Service exactly, including its trunc-63 — a long release name would otherwise
+Service exactly, including its trunc-63: a long release name would otherwise
 diverge and agents would dial a name no Service answers to. */ -}}
-{{- $svc = include "leoflow.roleName" (dict "ctx" . "role" "scheduler") -}}
+{{- $svc = include "dexaflow.roleName" (dict "ctx" . "role" "scheduler") -}}
 {{- end -}}
 {{- printf "%s.%s.svc.cluster.local:%d" $svc .Release.Namespace (int .Values.ports.grpc) -}}
 {{- end -}}
@@ -544,7 +544,7 @@ in 1.29, and not present in the API types at all before that. Below 1.30 the
 apiserver nils the field and its own validation then rejects the empty
 `preStop: {}` it is left with ("must specify a handler type"), so rendering the
 hook onto an older cluster REJECTS the Deployment and hard-fails `helm install`
-— it is not silently dropped. The project's floor is 1.27, so this is a render
+it is not silently dropped. The project's floor is 1.27, so this is a render
 gate rather than a `kubeVersion` in Chart.yaml, which would refuse to install on
 1.27-1.29 outright; below 1.30 the install succeeds and keeps the pre-hook
 behavior instead (#918).
@@ -557,13 +557,13 @@ clusters get the hook.
 Note the limits of a semver test, both documented on
 `deployment.preStopSleepSeconds`: a `helm template | kubectl apply` pipeline on a
 helm 3 client defaults its capabilities to v1.20.0 and so omits the hook even
-against a modern cluster (safe direction — the sleep is an optimization, not a
+against a modern cluster (safe direction: the sleep is an optimization, not a
 correctness requirement); and this is a proxy for a feature gate, so a
 self-managed 1.30+ apiserver started with
 `--feature-gates=PodLifecycleSleepAction=false` renders the hook and rejects the
 Deployment, because nothing in discovery reports gate state.
 */}}
-{{- define "leoflow.preStopSleepHookSupported" -}}
+{{- define "dexaflow.preStopSleepHookSupported" -}}
 {{- if semverCompare ">=1.30.0-0" .Capabilities.KubeVersion.Version -}}
 true
 {{- end -}}
@@ -580,13 +580,13 @@ was about to answer and the operator gets a timeout with no log line naming the
 dependency instead of a 503 that names it (#1041).
 
 The chart renders the budget as the timeout minus one second
-(leoflow.readinessProbeBudget, #1050): a subtraction rather than a ratio, so the
+(dexaflow.readinessProbeBudget, #1050): a subtraction rather than a ratio, so the
 server always keeps one second of margin, and one value the operator sets, so
 raising the timeout for a slow metadatabase raises the budget with it. The
 floor of 3 keeps the budget at the 2s every earlier release used or more, so a
 timeout of 1 cannot render a budget of 0.
 */}}
-{{- define "leoflow.readinessTimeoutSeconds" -}}
+{{- define "dexaflow.readinessTimeoutSeconds" -}}
 {{- $min := 3 -}}
 {{- $raw := .Values.probes.readiness.timeoutSeconds -}}
 {{- $v := int $raw -}}
@@ -596,8 +596,8 @@ timeout of 1 cannot render a budget of 0.
 {{- $v -}}
 {{- end -}}
 
-{{- define "leoflow.readinessProbeBudget" -}}
-{{- printf "%ds" (sub (int (include "leoflow.readinessTimeoutSeconds" .)) 1) -}}
+{{- define "dexaflow.readinessProbeBudget" -}}
+{{- printf "%ds" (sub (int (include "dexaflow.readinessTimeoutSeconds" .)) 1) -}}
 {{- end -}}
 
 {{/*
@@ -607,7 +607,7 @@ This list is the only way through the 169.254.0.0/16 exception the task-pod
 policy always installs, and that exception is the one containment the policy's
 whole security story rests on. values.yaml documented the hatch as "one /32
 each, never the whole range" and nothing enforced it, so `169.254.0.0/16`
-rendered happily — and it does not merely widen the hatch, it removes the block:
+rendered happily, and it does not merely widen the hatch, it removes the block:
 egress rules are ADDITIVE. k8s.io/api networking/v1 (NetworkPolicySpec.Egress)
 defines outgoing traffic as allowed "if the traffic matches at least one egress
 rule across all of the NetworkPolicy objects whose podSelector matches the pod",
@@ -621,7 +621,7 @@ minAvailable/maxUnavailable pair): the alternative is a cluster that installs
 and is silently less contained than its own documentation claims.
 
 What is accepted, deliberately:
-  - an IPv4 address with /32, or an IPv6 address with /128 — "one host" is the
+  - an IPv4 address with /32, or an IPv6 address with /128: "one host" is the
     invariant, and it is the ONLY one enforced.
 
     Membership of 169.254.0.0/16 is deliberately NOT checked, and the honest
@@ -638,7 +638,7 @@ What is accepted, deliberately:
     either way" while naming that exact counterexample in a parenthesis. It was
     not; the render above disproves it.
   - IPv6 at all, because the allow-all rule is `0.0.0.0/0` and therefore matches
-    no IPv6 destination — this list is the only way to reach an IPv6 metadata
+    no IPv6 destination: this list is the only way to reach an IPv6 metadata
     endpoint (EKS Pod Identity serves one at fd00:ec2::23) while the policy is on.
   - surrounding whitespace, trimmed here and in what renders. A quoted
     " 169.254.169.254/32 " keeps its padding through YAML and renders a cidr the
@@ -647,7 +647,7 @@ What is accepted, deliberately:
     helm.parameters and `--set-string` pass every override as a string.
 
 What is refused, and why each one is not just the string the issue named:
-  - any prefix below the host width (/16, /24, /0, IPv6 /64) — the reported hole;
+  - any prefix below the host width (/16, /24, /0, IPv6 /64): the reported hole;
   - a prefix above it (/33) or a non-numeric one, which renders clean and is
     rejected by the apiserver after the install reports success;
   - a bare address with no prefix, same clean-render/failed-install shape;
@@ -657,7 +657,7 @@ What is refused, and why each one is not just the string the issue named:
     delivers. `range` over it used to die with "range can't iterate over
     169.254.169.254/32", naming neither the value nor the fix.
 
-An IPv4-mapped IPv6 literal is refused in BOTH of its spellings — the dotted
+An IPv4-mapped IPv6 literal is refused in BOTH of its spellings: the dotted
 `::ffff:169.254.169.254/128` and the hex `::ffff:a9fe:a9fe/128`. The dotted one
 fell out of the IPv6 shape check (no `.` in its class) and the hex one did not,
 so the same address was accepted or refused depending on how it was written.
@@ -671,7 +671,7 @@ that leaves every gate green while the protection is gone.
 Not evaluated when taskNetworkPolicy.enabled is false: nothing renders then, so
 there is no policy to reopen.
 */}}
-{{- define "leoflow.taskMetadataEgressPeers" -}}
+{{- define "dexaflow.taskMetadataEgressPeers" -}}
 {{- $why := "Every entry must name exactly ONE host, because NetworkPolicy egress rules are additive: k8s.io/api networking/v1 defines outgoing traffic as allowed if it matches at least one egress rule, so an allow rule here overrides the 169.254.0.0/16 entry in the allow-all rule's except-list and anything broader than a single host reopens the cloud-metadata range this policy exists to block. Accepted: an IPv4 address with /32 (GKE Workload Identity 169.254.169.254/32, EKS Pod Identity 169.254.170.23/32) or an IPv6 address with /128; surrounding whitespace is trimmed. To reach a wider range that is NOT the metadata range, use taskNetworkPolicy.extraEgress. See #958." -}}
 {{- $raw := .Values.taskNetworkPolicy.allowMetadataEgress -}}
 {{- if not (kindIs "slice" $raw) -}}
@@ -749,7 +749,7 @@ renders `minReplicas: 2` / `maxReplicas: 1`, which the apiserver rejects
 outright. The operator gets a failed install and a message about HPA field
 semantics, naming neither leoflow value nor the one they actually set.
 
-This is the class the chart already refuses everywhere else — a render that
+This is the class the chart already refuses everywhere else: a render that
 looks clean and then fails the install (#905's PDB and strategy guards, #1041's
 readiness floor). Refusing at render time puts the diagnosis in front of the
 person who typed the value, while they are still typing.
@@ -757,7 +757,7 @@ person who typed the value, while they are still typing.
 Setting max BELOW min is far likelier than the reverse, because 1 is the
 obvious value for someone shrinking a deployment and the min default is 2.
 */}}
-{{- define "leoflow.autoscalingBound" -}}
+{{- define "dexaflow.autoscalingBound" -}}
 {{- $which := .which -}}
 {{- $ctx := .ctx -}}
 {{- $rawMin := $ctx.Values.autoscaling.minReplicas -}}
@@ -765,9 +765,9 @@ obvious value for someone shrinking a deployment and the min default is 2.
 {{- /* Both bounds are validated and RENDERED through here, never raw.
        An earlier version validated `int $v` and rendered the raw value, so
        `minReplicas: 2.9` / `maxReplicas: 2.1` in a values file coerced to 2 and
-       2, passed the comparison, and then rendered 2.9 and 2 — the apiserver
+       2, passed the comparison, and then rendered 2.9 and 2: the apiserver
        rejects that, which is #947 straight back. The chart already learned this
-       once: leoflow.deploymentStrategy's own docstring says it judges the
+       once: dexaflow.deploymentStrategy's own docstring says it judges the
        validated value the template renders, "not the raw one". */ -}}
 {{- range $name, $raw := dict "minReplicas" $rawMin "maxReplicas" $rawMax -}}
 {{- if not (kindIs "int" $raw) -}}
@@ -784,13 +784,13 @@ obvious value for someone shrinking a deployment and the min default is 2.
 {{- fail (printf "autoscaling.minReplicas=%v, and a HorizontalPodAutoscaler minimum below 1 is rejected unless the HPAScaleToZero feature gate is on, which this chart does not assume. Set it to 1 or more. See #947." $rawMin) -}}
 {{- end -}}
 {{- if lt $max 1 -}}
-{{- fail (printf "autoscaling.maxReplicas=%v, and a HorizontalPodAutoscaler maximum below 1 is meaningless — the target would be scaled to nothing. Set it to at least autoscaling.minReplicas (%v). See #947." $rawMax $rawMin) -}}
+{{- fail (printf "autoscaling.maxReplicas=%v, and a HorizontalPodAutoscaler maximum below 1 is meaningless: the target would be scaled to nothing. Set it to at least autoscaling.minReplicas (%v). See #947." $rawMax $rawMin) -}}
 {{- end -}}
 {{- if gt $max 2147483647 -}}
 {{- fail (printf "autoscaling.maxReplicas=%v exceeds the int32 ceiling a HorizontalPodAutoscaler bound is stored in. See #947." $rawMax) -}}
 {{- end -}}
 {{- if lt $max $min -}}
-{{- fail (printf "autoscaling.maxReplicas=%v is below autoscaling.minReplicas=%v, and the apiserver rejects a HorizontalPodAutoscaler whose maximum is under its minimum. The two are independent values with independent defaults (min 2, max 6), so setting only one inverts them — this is what `--set autoscaling.maxReplicas=1` alone produces. Set both, or raise the maximum to at least %v. See #947." $rawMax $rawMin $min) -}}
+{{- fail (printf "autoscaling.maxReplicas=%v is below autoscaling.minReplicas=%v, and the apiserver rejects a HorizontalPodAutoscaler whose maximum is under its minimum. The two are independent values with independent defaults (min 2, max 6), so setting only one inverts them: this is what `--set autoscaling.maxReplicas=1` alone produces. Set both, or raise the maximum to at least %v. See #947." $rawMax $rawMin $min) -}}
 {{- end -}}
 {{- if eq $which "min" -}}{{- $min -}}{{- else -}}{{- $max -}}{{- end -}}
 {{- end -}}
@@ -809,15 +809,15 @@ Suffixed off fullname rather than roleName: the maps are identical for every
 role, so the split api and scheduler Deployments mount one object instead of two
 copies that could drift apart on a partial upgrade.
 */}}
-{{- define "leoflow.iapBackendConfigName" -}}
-{{- printf "%s-iap" (include "leoflow.fullname" .) -}}
+{{- define "dexaflow.iapBackendConfigName" -}}
+{{- printf "%s-iap" (include "dexaflow.fullname" .) -}}
 {{- end -}}
 
 {{/*
 Whether the chart puts IAP on the load balancer (ADR 0120): a BackendConfig
 and the gce Ingress class.
 */}}
-{{- define "leoflow.iapLoadBalancer" -}}
+{{- define "dexaflow.iapLoadBalancer" -}}
 {{- if and (or .Values.auth.iap.enabled .Values.auth.iap.loadBalancerOnly) .Values.auth.iap.backendConfig.create -}}true{{- end -}}
 {{- end -}}
 
@@ -825,21 +825,21 @@ and the gce Ingress class.
 Whether the server reads the chart's partial config file: the OIDC maps, or the
 IAP tenant pin (ADR 0120), neither of which an env var can carry.
 */}}
-{{- define "leoflow.ssoConfigFile" -}}
+{{- define "dexaflow.ssoConfigFile" -}}
 {{- if or .Values.auth.oidc.enabled .Values.auth.iap.enabled .Values.executor.policy -}}true{{- end -}}
 {{- end -}}
 
 {{/*
-leoflow.policyOnlyConfigFile: the server config file is mounted for
+dexaflow.policyOnlyConfigFile: the server config file is mounted for
 executor.policy alone (ADR 0063, #1479), so no sign-in block sets
 DEXAFLOW_CONFIG and the policy's own env entry has to.
 */}}
-{{- define "leoflow.policyOnlyConfigFile" -}}
+{{- define "dexaflow.policyOnlyConfigFile" -}}
 {{- if and .Values.executor.policy (not (or .Values.auth.oidc.enabled .Values.auth.iap.enabled)) -}}true{{- end -}}
 {{- end -}}
 
-{{- define "leoflow.oidcConfigMapName" -}}
-{{- printf "%s-oidc" (include "leoflow.fullname" .) -}}
+{{- define "dexaflow.oidcConfigMapName" -}}
+{{- printf "%s-oidc" (include "dexaflow.fullname" .) -}}
 {{- end -}}
 
 {{/*
@@ -857,7 +857,7 @@ a decimal suffix (k to E) or a decimal exponent (1e9, 2.5E8). Milli and
 smaller suffixes (m, u, n) and signs are refused, as is anything else: the
 render fails with the way out rather than shipping a guess.
 */}}
-{{- define "leoflow.goMemLimit" -}}
+{{- define "dexaflow.goMemLimit" -}}
 {{- $pct := (.Values.goMemLimit | default dict).percent -}}
 {{- if kindIs "invalid" $pct -}}{{- $pct = 80 -}}{{- end -}}
 {{- if not (regexMatch "^[0-9]+$" (toString $pct)) -}}
@@ -911,10 +911,10 @@ NetworkPolicy live in (#1682). Resolution order:
      must set taskNamespace explicitly before upgrading (see the upgrade guide).
   3. The release namespace.
 */}}
-{{- define "leoflow.taskNamespace" -}}
+{{- define "dexaflow.taskNamespace" -}}
 {{- $ns := .Values.taskNamespace | default "" | trim -}}
 {{- if and (not $ns) .Release.IsUpgrade -}}
-{{- $ns = include "leoflow.liveTaskNamespace" . -}}
+{{- $ns = include "dexaflow.liveTaskNamespace" . -}}
 {{- end -}}
 {{- default .Release.Namespace $ns -}}
 {{- end -}}
@@ -925,7 +925,7 @@ is no live Deployment of this release (fresh install, `helm template`, GitOps).
 Only Deployments labeled with this release's instance are read, so another
 release in the same namespace is never consulted.
 */}}
-{{- define "leoflow.liveTaskNamespace" -}}
+{{- define "dexaflow.liveTaskNamespace" -}}
 {{- $found := "" -}}
 {{- $list := lookup "apps/v1" "Deployment" .Release.Namespace "" | default dict -}}
 {{- range $d := ($list.items | default list) -}}
@@ -947,15 +947,15 @@ release in the same namespace is never consulted.
 Labels of the optional maintenance page (#1998). Its own application name, so
 no control-plane Service or PodDisruptionBudget selects its pods.
 */}}
-{{- define "leoflow.maintenanceSelectorLabels" -}}
-app.kubernetes.io/name: {{ include "leoflow.suffixRole" (dict "base" (include "leoflow.name" .) "role" "maintenance") }}
+{{- define "dexaflow.maintenanceSelectorLabels" -}}
+app.kubernetes.io/name: {{ include "dexaflow.suffixRole" (dict "base" (include "dexaflow.name" .) "role" "maintenance") }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: maintenance
 {{- end -}}
 
-{{- define "leoflow.maintenanceLabels" -}}
-helm.sh/chart: {{ include "leoflow.chart" . }}
-{{ include "leoflow.maintenanceSelectorLabels" . }}
+{{- define "dexaflow.maintenanceLabels" -}}
+helm.sh/chart: {{ include "dexaflow.chart" . }}
+{{ include "dexaflow.maintenanceSelectorLabels" . }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
@@ -980,14 +980,14 @@ charts before it. Resolution order:
 A value the profile governs is null in values.yaml; any value set, 0 or false
 included, wins over the profile.
 */}}
-{{- define "leoflow.profile" -}}
+{{- define "dexaflow.profile" -}}
 {{- $p := .Values.profile | default "" | toString | trim -}}
 {{- if and $p (not (has $p (list "cluster" "legacy"))) -}}
 {{- fail (printf "profile must be cluster, legacy or empty (got %q)" $p) -}}
 {{- end -}}
 {{- if not $p -}}
 {{- if .Release.IsUpgrade -}}
-{{- $p = include "leoflow.liveProfile" . | default "legacy" -}}
+{{- $p = include "dexaflow.liveProfile" . | default "legacy" -}}
 {{- else -}}
 {{- $p = "cluster" -}}
 {{- end -}}
@@ -999,7 +999,7 @@ included, wins over the profile.
 The profile annotation of this release's live control-plane Deployment, or ""
 when there is none or it predates profiles.
 */}}
-{{- define "leoflow.liveProfile" -}}
+{{- define "dexaflow.liveProfile" -}}
 {{- $found := "" -}}
 {{- $list := lookup "apps/v1" "Deployment" .Release.Namespace "" | default dict -}}
 {{- range $d := ($list.items | default list) -}}
@@ -1014,23 +1014,23 @@ when there is none or it predates profiles.
 {{/*
 A value the profile governs: the value when set (0 and false included), else
 the cluster default under the cluster profile, else "" (render nothing).
-Usage: include "leoflow.profiled" (dict "ctx" $ "value" .Values.x "cluster" 512)
+Usage: include "dexaflow.profiled" (dict "ctx" $ "value" .Values.x "cluster" 512)
 */}}
-{{- define "leoflow.profiled" -}}
+{{- define "dexaflow.profiled" -}}
 {{- if not (kindIs "invalid" .value) -}}
 {{- .value -}}
-{{- else if eq (include "leoflow.profile" .ctx) "cluster" -}}
+{{- else if eq (include "dexaflow.profile" .ctx) "cluster" -}}
 {{- .cluster -}}
 {{- end -}}
 {{- end -}}
 
 {{- /*
-leoflow.datastore is where XCom, the live tail and the sign-in counters live
+dexaflow.datastore is where XCom, the live tail and the sign-in counters live
 (ADR 0117): the `datastore` value when set, else `redis` when any `redis.*`
 is set, so an install that already runs on Redis keeps it across upgrades,
 else `postgres`, the default of a new install since 0.6.3 (#2736).
 */}}
-{{- define "leoflow.datastore" -}}
+{{- define "dexaflow.datastore" -}}
 {{- $set := .Values.datastore | default "" | toString -}}
 {{- if $set -}}
 {{- $set -}}

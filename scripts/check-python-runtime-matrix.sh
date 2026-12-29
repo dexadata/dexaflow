@@ -4,7 +4,7 @@
 #
 # The enforced one is the `python_version` enum in
 # internal/domain/schemas/leoflow-yaml-schema.json: it is embedded into the CLI
-# and `LeoflowConfig.Validate()` rejects anything else. (docs/api/ carries the
+# and `DexaflowConfig.Validate()` rejects anything else. (docs/api/ carries the
 # byte-equal canonical mirror of the same file; TestEmbeddedSchemasMatchDocs
 # already binds the two, so this gate reads the copy that actually ships in the
 # binary.) The other four are the
@@ -18,14 +18,14 @@
 # enum with no published leg is a `docker pull ... 404` inside the USER's build,
 # minutes after their compile started, naming an image they never typed. A
 # published leg missing from the enum is a `dexaflow compile` that refuses a
-# perfectly good image with "value must be one of" — and the user cannot fix
+# perfectly good image with "value must be one of", and the user cannot fix
 # either one, because both live in our repo.
 #
 # This is the same "two copies of a fact with nothing between them" shape as
 # check-lite-prepull-matches-compose.sh, and it takes the same two lessons from
 # it. The workflow is parsed as YAML, not grepped, so a commented-out matrix
 # cannot keep the gate green. And a missing file, a renamed job or an
-# unrecognized declaration is a FAIL, never a silent pass — a gate that stops
+# unrecognized declaration is a FAIL, never a silent pass: a gate that stops
 # gating after a file move is worse than no gate, because it still reports OK.
 #
 # The floor in runtime/python/pyproject.toml is checked too: the runtime helper
@@ -37,8 +37,8 @@
 # that second half is not optional. Reconciling only the set of versions leaves
 # the half a user acts on unguarded: move a deprecation from 3.10 to 3.11 in the
 # schema and every version still appears in every file, so the list arms stay
-# green while the support table in the configuration reference — the only place
-# a user learns the date — says the exact opposite of what the CLI enforces and
+# green while the support table in the configuration reference: the only place
+# a user learns the date: says the exact opposite of what the CLI enforces and
 # what the weekly watchdog asserts. The same date is hardcoded in release.yaml's
 # comment above the matrix, which is the copy a maintainer reads while editing
 # the matrix that publishes the leg, so it is reconciled too. A wrong date is
@@ -48,13 +48,13 @@
 # deprecation `reason` is printed VERBATIM to the user on compile, validate and
 # deploy, and it named a full base-image tag including the Debian suite. Move
 # the task base from one Debian release to the next and every arm above stays
-# green — the versions and the dates did not change — while that sentence now
+# green (the versions and the dates did not change) while that sentence now
 # describes an image nobody builds. A reader checks the Dockerfile the compiler
 # generated, sees a different suite, and dismisses the warning as stale tooling,
 # which retires the one mechanism there is for reaching them before the leg
 # stops being published. So the suite named in the schema and in the
 # configuration reference is reconciled against runtime/Dockerfile's stage-2
-# FROM — and the fix that failure recommends is to stop naming a suite at all,
+# FROM, and the fix that failure recommends is to stop naming a suite at all,
 # because `python:3.10-slim` is correct on every one of them.
 #
 # Usage: scripts/check-python-runtime-matrix.sh [--self-test]
@@ -97,7 +97,7 @@ def fail(msg):
 def read(rel):
 	path = os.path.join(root, rel)
 	if not os.path.exists(path):
-		fail(f"{rel} does not exist — this gate's scan target moved and it would otherwise report OK")
+		fail(f"{rel} does not exist: this gate's scan target moved and it would otherwise report OK")
 	with open(path) as fh:
 		text = fh.read()
 	if not text.strip():
@@ -114,7 +114,7 @@ schema = json.loads(read(schema_rel))
 py = ((schema.get("properties") or {}).get("python_version") or {})
 want = py.get("enum")
 if not want:
-	fail(f"{schema_rel} declares no python_version enum — the source of truth is gone")
+	fail(f"{schema_rel} declares no python_version enum: the source of truth is gone")
 if sorted(set(want)) != sorted(want) or len(want) != len(set(want)):
 	fail(f"{schema_rel}'s python_version enum repeats a value: {want}")
 for v in want:
@@ -125,7 +125,7 @@ default = py.get("default")
 if default not in want:
 	fail(f"{schema_rel}'s python_version default {default!r} is not in its own enum {want}")
 
-deprecations = py.get("x-leoflow-python-deprecations") or {}
+deprecations = py.get("x-dexaflow-python-deprecations") or {}
 for v in deprecations:
 	if v not in want:
 		fail(
@@ -145,7 +145,7 @@ if want != sorted_want:
 workflow = yaml.safe_load(read(workflow_rel)) or {}
 jobs = workflow.get("jobs") or {}
 if job_name not in jobs:
-	fail(f"{workflow_rel} has no `{job_name}` job — did it get renamed?")
+	fail(f"{workflow_rel} has no `{job_name}` job: did it get renamed?")
 matrix = (((jobs[job_name].get("strategy") or {}).get("matrix")) or {}).get("python")
 if not matrix:
 	fail(
@@ -185,7 +185,7 @@ for line in make_text.splitlines():
 			break
 if recipe is None:
 	fail(
-		f"{makefile_rel} has no `runtime-images` recipe with a `for v in ...` loop — did it get renamed?\n"
+		f"{makefile_rel} has no `runtime-images` recipe with a `for v in ...` loop: did it get renamed?\n"
 		"`make runtime-images` is how the base images are built outside CI; a gate that\n"
 		"cannot find it must not report OK."
 	)
@@ -212,7 +212,7 @@ if set(got) != wantset:
 pyproject_text = read(pyproject_rel)
 m = re.search(r"^\s*requires-python\s*=\s*[\"']>=\s*(3\.\d+)", pyproject_text, re.M)
 if not m:
-	fail(f"{pyproject_rel} declares no `requires-python = \">=3.<minor>\"` — did the key change shape?")
+	fail(f"{pyproject_rel} declares no `requires-python = \">=3.<minor>\"`: did the key change shape?")
 floor = m.group(1)
 oldest = sorted_want[0]
 if floor != oldest:
@@ -229,7 +229,7 @@ if floor != oldest:
 docs_text = read(docs_rel)
 rows = [ln for ln in docs_text.splitlines() if ln.startswith("|") and "`python_version`" in ln]
 if not rows:
-	fail(f"{docs_rel} has no table row naming `python_version` — did the reference move?")
+	fail(f"{docs_rel} has no table row naming `python_version`: did the reference move?")
 for row in rows:
 	got = VERSION_RE.findall(row)
 	if set(got) != wantset:
@@ -250,7 +250,7 @@ if set(got) != wantset:
 # on unguarded: move the deprecation from 3.10 to 3.11 in the schema and this
 # table keeps saying `3.11 | Supported (default)` / `3.10 | Deprecated` with a
 # green gate. The table is the only place a user learns the date, so a stale one
-# is worse than a missing one — it answers the question, wrongly.
+# is worse than a missing one: it answers the question, wrongly.
 
 
 def cells(row):
@@ -270,7 +270,7 @@ for ln in docs_text.splitlines():
 if header is None:
 	fail(
 		f"{docs_rel} has no Python-support table header of the shape\n"
-		"`| Line | Status | Upstream EOL | Published until |` — the status/date arm of this\n"
+		"`| Line | Status | Upstream EOL | Published until |`: the status/date arm of this\n"
 		"gate cannot locate its columns and must not report OK."
 	)
 # Index by name rather than position: a reordered column would otherwise be
@@ -294,15 +294,15 @@ for row in status_rows:
 			problems.append(
 				f"  {docs_rel}\n"
 				f"    status row for {version}: {c[1]!r}\n"
-				f"    schema:  {version} carries no x-leoflow-python-deprecations entry\n"
+				f"    schema:  {version} carries no x-dexaflow-python-deprecations entry\n"
 				"    A line the docs call deprecated and the schema does not is a line the CLI\n"
-				"    will never warn about — the user is told to move off something nothing enforces."
+				"    will never warn about: the user is told to move off something nothing enforces."
 			)
 		if re.search(r"\d{4}-\d{2}-\d{2}", c[until_col]):
 			problems.append(
 				f"  {docs_rel}\n"
 				f"    status row for {version} declares a removal date ({c[until_col]}) but the schema\n"
-				"    marks the line supported. Record it in x-leoflow-python-deprecations or drop it."
+				"    marks the line supported. Record it in x-dexaflow-python-deprecations or drop it."
 			)
 		continue
 	if not says_deprecated:
@@ -376,11 +376,11 @@ for version in want:
 # ── 8. the Debian suite named in prose vs the one stage 2 is built on ────────
 # The list arms above are blind to the suite: move the base image from one
 # Debian release to the next and every version still appears in every file, so
-# they all stay green while the schema's deprecation `reason` — which the CLI
-# prints VERBATIM on compile, validate and deploy — keeps naming the old one.
+# they all stay green while the schema's deprecation `reason`, which the CLI
+# prints VERBATIM on compile, validate and deploy: keeps naming the old one.
 # That is worse than a stale doc. A py3.10 author reads the warning, checks the
 # Dockerfile the compiler generated, finds a different suite, and files the
-# whole warning under stale tooling — which retires the one mechanism we have
+# whole warning under stale tooling, which retires the one mechanism we have
 # for reaching them before the leg stops being published.
 #
 # The fix a suite move should make is to stop naming a suite: `python:3.10-slim`
@@ -392,7 +392,7 @@ for version in want:
 # Only the two files a user reads as CURRENT truth are scanned. The docs/api
 # mirror of the schema needs no arm of its own: TestEmbeddedSchemasMatchDocs
 # binds it byte-for-byte to the copy embedded in the binary, which is the copy
-# read here. CHANGELOG.md is deliberately excluded — a released section naming
+# read here. CHANGELOG.md is deliberately excluded: a released section naming
 # the suite of its own era is a record, and correcting it would be falsifying
 # history rather than fixing drift.
 dockerfile_from = None
@@ -403,7 +403,7 @@ for line in dockerfile_text.splitlines():
 		break
 if dockerfile_from is None:
 	fail(
-		f"{dockerfile_rel} has no `FROM python:...-slim...` line — this gate cannot tell which\n"
+		f"{dockerfile_rel} has no `FROM python:...-slim...` line, this gate cannot tell which\n"
 		"Debian suite the task base is built on, so it cannot reconcile the suite named in the\n"
 		"schema's deprecation reason against it. Either restore the line or delete this arm\n"
 		"deliberately; a gate that stops gating after a refactor is worse than no gate."
@@ -449,6 +449,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -462,7 +464,7 @@ self_test() {
 	# with no image literal at all would pass that arm whether it worked or not.
 	_dep_json='{"3.10":{"eol":"2026-10-31","remove_after":"2026-12-31","replacement":"3.11","reason":"docker-library stops rebuilding python:3.10-slim-trixie after its EOL."}}'
 	_schema() { # <dir> <deprecations-json>
-		printf '{"properties":{"python_version":{"enum":["3.10","3.11"],"default":"3.11",\n "x-leoflow-python-deprecations":%s}}}\n' \
+		printf '{"properties":{"python_version":{"enum":["3.10","3.11"],"default":"3.11",\n "x-dexaflow-python-deprecations":%s}}}\n' \
 			"$2" >"$1/internal/domain/schemas/leoflow-yaml-schema.json"
 	}
 
@@ -479,7 +481,7 @@ self_test() {
 		} >"$1/.github/workflows/release.yaml"
 	}
 
-	_rows_default='| `3.10` | **Deprecated** | 2026-10-31 | 2026-12-31 |\n| `3.11` | Supported *(default)* | 2027-10-31 | — |\n'
+	_rows_default='| `3.10` | **Deprecated** | 2026-10-31 | 2026-12-31 |\n| `3.11` | Supported *(default)* | 2027-10-31 | - |\n'
 	_prose_default='**`3.10` is deprecated.** Upstream EOL 2026-10-31; published until 2026-12-31. Set `python_version` to `3.11`.\n'
 	_docs() { # <dir> <status-rows-printf-format> <prose-printf-format>
 		{
@@ -519,24 +521,7 @@ self_test() {
 		_docs "$d" "$_rows_default" "$_prose_default"
 	}
 
-	_case() { # <name> <want-rc> <want-substring> <mutator...>
-		local name="$1" want_rc="$2" want_msg="$3" rc=0 out d
-		shift 3
-		d="$tmp/case"
-		rm -rf "$d"
-		_mkroot "$d"
-		"$@" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	_drop_from_matrix() { _release "$1" 'jobs:\n  runtime-image:\n    strategy:\n      matrix:\n        python: ["3.10"]\n' "$_note_default"; }
@@ -559,7 +544,7 @@ self_test() {
 	_missing_schema() { rm -f "$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
 	_empty_enum() { printf '{"properties":{"python_version":{"default":"3.11"}}}\n' >"$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
 	_unlisted_deprecation() { _schema "$1" '{"3.9":{}}'; }
-	_deprecated_default() { printf '{"properties":{"python_version":{"enum":["3.10","3.11"],"default":"3.10","x-leoflow-python-deprecations":{"3.10":{}}}}}\n' >"$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
+	_deprecated_default() { printf '{"properties":{"python_version":{"enum":["3.10","3.11"],"default":"3.10","x-dexaflow-python-deprecations":{"3.10":{}}}}}\n' >"$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
 	_unsorted_enum() { printf '{"properties":{"python_version":{"enum":["3.11","3.10"],"default":"3.11"}}}\n' >"$1/internal/domain/schemas/leoflow-yaml-schema.json"; }
 
 	# ── the status/date arm: the half the list check cannot see ─────────────────
@@ -574,10 +559,10 @@ self_test() {
 		sed -i.bak 's/"default":"3.11"/"default":"3.10"/' "$1/internal/domain/schemas/leoflow-yaml-schema.json"
 		rm -f "$1/internal/domain/schemas/leoflow-yaml-schema.json.bak"
 	}
-	_docs_call_it_supported() { _docs "$1" '| `3.10` | Supported | 2026-10-31 | 2026-12-31 |\n| `3.11` | Supported *(default)* | 2027-10-31 | — |\n' "$_prose_default"; }
-	_docs_deprecate_a_supported_line() { _docs "$1" '| `3.10` | **Deprecated** | 2026-10-31 | 2026-12-31 |\n| `3.11` | **Deprecated** | 2027-10-31 | — |\n' "$_prose_default"; }
-	_docs_stale_eol() { _docs "$1" '| `3.10` | **Deprecated** | 2025-10-31 | 2026-12-31 |\n| `3.11` | Supported *(default)* | 2027-10-31 | — |\n' "$_prose_default"; }
-	_docs_stale_removal_date() { _docs "$1" '| `3.10` | **Deprecated** | 2026-10-31 | 2027-06-30 |\n| `3.11` | Supported *(default)* | 2027-10-31 | — |\n' "$_prose_default"; }
+	_docs_call_it_supported() { _docs "$1" '| `3.10` | Supported | 2026-10-31 | 2026-12-31 |\n| `3.11` | Supported *(default)* | 2027-10-31 | - |\n' "$_prose_default"; }
+	_docs_deprecate_a_supported_line() { _docs "$1" '| `3.10` | **Deprecated** | 2026-10-31 | 2026-12-31 |\n| `3.11` | **Deprecated** | 2027-10-31 | - |\n' "$_prose_default"; }
+	_docs_stale_eol() { _docs "$1" '| `3.10` | **Deprecated** | 2025-10-31 | 2026-12-31 |\n| `3.11` | Supported *(default)* | 2027-10-31 | - |\n' "$_prose_default"; }
+	_docs_stale_removal_date() { _docs "$1" '| `3.10` | **Deprecated** | 2026-10-31 | 2027-06-30 |\n| `3.11` | Supported *(default)* | 2027-10-31 | - |\n' "$_prose_default"; }
 	_docs_removal_date_on_supported_line() { _docs "$1" '| `3.10` | **Deprecated** | 2026-10-31 | 2026-12-31 |\n| `3.11` | Supported *(default)* | 2027-10-31 | 2028-01-01 |\n' "$_prose_default"; }
 	_docs_no_status_header() {
 		_docs "$1" "$_rows_default" "$_prose_default"
@@ -593,7 +578,7 @@ self_test() {
 	# ── the Debian-suite arm ───────────────────────────────────────────────────
 	# The motivating mutation is _schema_names_a_stale_suite: every version still
 	# appears in every file, every date still agrees, so every case above stays
-	# green — while the `reason` the CLI prints VERBATIM on compile/validate/deploy
+	# green, while the `reason` the CLI prints VERBATIM on compile/validate/deploy
 	# names a suite the base image has not been built on since the move. A reader
 	# checks their generated Dockerfile, sees a different suite, and files the
 	# whole warning under stale tooling.
@@ -615,7 +600,7 @@ self_test() {
 	_case "an agreeing build matrix passes"          0 "agrees everywhere" _agreeing_build_matrix
 	_case "a commented-out matrix is not a matrix"   1 "declares no \`strategy.matrix.python\`" _comment_out_matrix
 	_case "a renamed job fails loudly"               1 "did it get renamed?" _rename_job
-	# YAML turns an unquoted 3.10 into the float 3.1 — the typo this gate is for.
+	# YAML turns an unquoted 3.10 into the float 3.1: the typo this gate is for.
 	_case "an unquoted 3.10 is caught"               1 "matrix.python" _unquoted_matrix
 	_case "a stale Makefile loop"                    1 "runtime-images\` loop" _stale_makefile
 	_case "a commented-out Makefile loop"            1 "did it get renamed?" _commented_makefile_loop
@@ -632,7 +617,7 @@ self_test() {
 	_case "an out-of-order enum"                     1 "not in ascending order" _unsorted_enum
 	_case "the deprecation moves in the schema only" 1 "status row for 3.11" _deprecation_moves_in_schema_only
 	_case "the docs call a deprecated line supported" 1 "This table is where a user learns" _docs_call_it_supported
-	_case "the docs deprecate a supported line"      1 "carries no x-leoflow-python-deprecations entry" _docs_deprecate_a_supported_line
+	_case "the docs deprecate a supported line"      1 "carries no x-dexaflow-python-deprecations entry" _docs_deprecate_a_supported_line
 	_case "a stale Upstream EOL cell"                1 "schema eol: 2026-10-31" _docs_stale_eol
 	_case "a stale Published until cell"             1 "schema remove_after: 2026-12-31" _docs_stale_removal_date
 	_case "a removal date on a supported line"       1 "declares a removal date" _docs_removal_date_on_supported_line
@@ -648,7 +633,7 @@ self_test() {
 	_case "a stage-2 FROM with no suite"             1 "pins no Debian suite" _dockerfile_from_omits_the_suite
 	_case "no stage-2 python FROM at all"            1 "no \`FROM python:" _dockerfile_has_no_python_from
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

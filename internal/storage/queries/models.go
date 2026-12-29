@@ -241,6 +241,7 @@ type Dag struct {
 	NextRunAt            pgtype.Timestamptz `json:"next_run_at"`
 	ScheduleEpoch        int64              `json:"schedule_epoch"`
 	ScheduleTrackedSince pgtype.Timestamptz `json:"schedule_tracked_since"`
+	LastScheduledLogical pgtype.Timestamptz `json:"last_scheduled_logical"`
 }
 
 type DagFavorite struct {

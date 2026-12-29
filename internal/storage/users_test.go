@@ -80,7 +80,7 @@ func (b fakeBeginner) Begin(context.Context) (pgx.Tx, error) { return b.tx, nil 
 // TestCreateUserRollsBackWhenRoleAssignFails guards MEDIUM-1: the user insert and
 // the role grant must be one atomic transaction. If the grant fails after the
 // insert, the transaction must roll back (never commit) so no role-less account
-// is left behind — otherwise the (tenant_id, email) UNIQUE would make every retry
+// is left behind: otherwise the (tenant_id, email) UNIQUE would make every retry
 // 409 forever with no recovery.
 func TestCreateUserRollsBackWhenRoleAssignFails(t *testing.T) {
 	fc := &fakeConn{}

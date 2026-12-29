@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -29,7 +30,7 @@ type timeDeltaDTO struct {
 }
 
 // taskResponseDTO is the Airflow 3.2.1 TaskResponse. Dexaflow models a small
-// subset of operator attributes, so the rest are sensible defaults / null — the
+// subset of operator attributes, so the rest are sensible defaults / null: the
 // Tasks tab renders the task_id, operator, trigger rule, retries, and downstream
 // links from real data.
 type taskResponseDTO struct {
@@ -151,49 +152,89 @@ func toTaskResponse(spec domain.DAGSpec, t domain.TaskSpec) taskResponseDTO {
 		WeightRule:              "downstream",
 		UIColor:                 "#fff",
 		UIFgColor:               "#000",
-		TemplateFields:          []string{},
+		TemplateFields:          templateFieldsOf(t),
 		ExtraLinks:              []string{},
 		Params:                  json.RawMessage("{}"),
 	}
 }
 
-// renderedFieldsFor builds the rendered_fields object the Task Details / Rendered
-// Templates tab shows: the task's templatable operator fields. Dexaflow does not
-// render Jinja (#25), so these are the spec values — for a TaskFlow task that
-// means its entrypoint, env, and the upstream bindings it consumes (xcom_input).
-// Returns {} when the task is unknown.
+// Airflow's template_fields of the operators bash and python tasks compile
+// from: BashOperator's and PythonOperator's (which @task, @task.branch and
+// @task.short_circuit share), in Airflow's order.
+var (
+	bashTemplateFields   = []string{"bash_command", "env", "cwd"}
+	pythonTemplateFields = []string{"templates_dict", "op_args", "op_kwargs"}
+)
+
+// templateFieldsOf is a task's template_fields as /tasks lists them: the
+// fields renderedFieldsFor serves for a bash or python task. A provider
+// operator's class is not imported by the server, so its template_fields are
+// unknown and the list is empty, as it is for the other task types.
+func templateFieldsOf(t domain.TaskSpec) []string {
+	switch t.Type {
+	case domain.TaskTypeBash:
+		return slices.Clone(bashTemplateFields)
+	case domain.TaskTypePython:
+		return slices.Clone(pythonTemplateFields)
+	default:
+		return []string{}
+	}
+}
+
+// renderedFieldsFor builds the rendered_fields object the Rendered Templates
+// tab shows (#2894): the operator's template fields under Airflow's names,
+// from the spec of the version the task instance ran. A bash task shows
+// bash_command, env and cwd; a python task templates_dict, op_args and
+// op_kwargs (its literal call arguments, which Dexaflow binds by name, so
+// op_args stays empty); a captured provider operator its constructor
+// arguments. The values are the compiled ones: the runtime renders the
+// templates when the task runs, and the rendered values are not reported
+// back yet, so a Jinja expression shows as written. Spec keys that no
+// operator has (entrypoint, depends_on, retries) are left out. Returns {}
+// for an unknown task and for task types with no operator fields to show.
 func renderedFieldsFor(spec domain.DAGSpec, taskID string) json.RawMessage {
 	for _, t := range spec.Tasks {
 		if t.TaskID != taskID {
 			continue
 		}
-		// The task's resolved parameters, shown as the rendered fields. Only
-		// non-empty values are included so the panel stays clean.
-		fields := map[string]any{
-			"task_id":  t.TaskID,
-			"operator": operatorName(t),
-		}
-		putIf := func(k string, v any, ok bool) {
-			if ok {
-				fields[k] = v
+		var fields map[string]any
+		switch t.Type {
+		case domain.TaskTypeBash:
+			// The operator's own env and cwd (#2996) are its template fields;
+			// a bash task that set neither shows the task's environment.
+			var env, cwd any
+			switch {
+			case t.Bash != nil && t.Bash.Env != nil:
+				env = *t.Bash.Env
+			case len(t.Env) > 0:
+				env = t.Env
 			}
+			if t.Bash != nil && t.Bash.Cwd != "" {
+				cwd = t.Bash.Cwd
+			}
+			fields = map[string]any{"bash_command": t.Entrypoint, "env": env, "cwd": cwd}
+		case domain.TaskTypePython:
+			kwargs := make(map[string]any, len(t.CallArgs))
+			var templates any
+			for k, v := range t.CallArgs {
+				if k == "templates_dict" {
+					templates = v
+					continue
+				}
+				kwargs[k] = v
+			}
+			fields = map[string]any{"templates_dict": templates, "op_args": []any{}, "op_kwargs": kwargs}
+		case domain.TaskTypeAirflowOperator:
+			fields = t.OperatorArgs
+		default:
 		}
-		putIf("entrypoint", t.Entrypoint, t.Entrypoint != "")
-		putIf("env", t.Env, len(t.Env) > 0)
-		putIf("xcom_input", t.XComInput, len(t.XComInput) > 0)
-		putIf("depends_on", t.DependsOn, len(t.DependsOn) > 0)
-		putIf("trigger_rule", string(t.TriggerRule), t.TriggerRule != "")
-		putIf("retries", t.Retries, t.Retries != nil)
-		putIf("retry_delay_seconds", t.RetryDelaySeconds, t.RetryDelaySeconds != nil)
-		putIf("retry_exponential_backoff", t.RetryExponentialBackoff, t.RetryExponentialBackoff != 0)
-		putIf("max_retry_delay_seconds", t.MaxRetryDelaySeconds, t.MaxRetryDelaySeconds != nil)
-		putIf("execution_timeout_seconds", t.ExecutionTimeoutSeconds, t.ExecutionTimeoutSeconds != nil)
-		putIf("execution_mode", string(t.ExecutionMode), t.ExecutionMode != "")
-		putIf("resources", t.Resources, t.Resources != nil)
-		putIf("execution", t.Execution, t.Execution != nil)
+		if len(fields) == 0 {
+			break
+		}
 		if b, err := json.Marshal(fields); err == nil {
 			return b
 		}
+		break
 	}
 	return json.RawMessage("{}")
 }

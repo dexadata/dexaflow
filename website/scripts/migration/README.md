@@ -2,7 +2,7 @@
 
 Reusable converters that migrated `docs/*` into `website/content/` for the UX-first
 Hugo + Docsy IA (Phase F1). They read the live `docs/` tree (source of truth) and
-regenerate the bulk of `website/content/` deterministically — re-run them any time
+regenerate the bulk of `website/content/` deterministically: re-run them any time
 `docs/` changes upstream and you want to refresh the migrated pages.
 
 ## Files
@@ -11,7 +11,7 @@ regenerate the bulk of `website/content/` deterministically — re-run them any 
 |---|---|
 | `iamap.py` | Single source of truth for the IA: old-path → new-path/URL map, per-page front-matter (title/linkTitle/weight/description), section weights. |
 | `convert.py` | Pure text transforms: front-matter injection, `!!! type` admonitions → `{{% alert %}}`, `=== "x"` tabs → `{{< tabpane >}}`, image/link rewriting, MkDocs `{ .md-button }` → Bootstrap buttons. Mermaid fences left untouched. |
-| `build_site.py` | Orchestrator — migrates the 32 simple pages, `why-leoflow`, the 58 ADRs, and the 54 connection recipes. Emits `link-map.csv` + `unmapped-links.csv`. |
+| `build_site.py` | Orchestrator: migrates the 32 simple pages, `why-leoflow`, the 58 ADRs, and the 54 connection recipes. Emits `link-map.csv` + `unmapped-links.csv`. |
 | `build_connections_index.py` | Builds `connections/_index.md`: the converted provider-install explainer + matrix, plus a category-grouped quick-reference table. |
 | `test_convert.py` | Unit tests for every transform in `convert.py`. |
 | `link-map.csv` | `old docs path → new Hugo URL` for every migrated page + merge/split/landing. **Feeds the F4 redirect map.** |

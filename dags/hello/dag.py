@@ -1,4 +1,4 @@
-"""hello — a minimal starter DAG. Edit and save; `leoflow dev` hot-reloads."""
+"""hello: a minimal starter DAG. Edit and save; `leoflow dev` hot-reloads."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task

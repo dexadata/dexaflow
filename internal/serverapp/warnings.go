@@ -74,6 +74,9 @@ func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
 	for _, w := range platformDefaultWarnings(cfg.Executor.Defaults) {
 		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value, "missing_config_key", w.MissingKey)
 	}
+	for _, w := range schedulerDefaultWarnings(cfg) {
+		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
+	}
 	for _, w := range logPersistenceWarnings(cfg.Logs) {
 		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
 	}

@@ -12,8 +12,8 @@ import (
 // bound the process force-closes the transports and waits only briefly for the
 // handlers to return, while a log writer's final Put is bounded far longer, so
 // the process can legitimately exit with handlers still running. Abandoning one
-// is safe — a log object is written by a single atomic Put, so the stored object
-// stays at its previous flush rather than being truncated — but silent, and
+// is safe: a log object is written by a single atomic Put, so the stored object
+// stays at its previous flush rather than being truncated, but silent, and
 // this count is what makes it visible.
 //
 // The zero value is not usable; build one with NewInflightHandlers. It is safe

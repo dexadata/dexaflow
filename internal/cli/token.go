@@ -28,7 +28,7 @@ func newAuthCommand() *cobra.Command {
 
 // newCreateUserCommand builds `dexaflow auth create-user`: it creates an account
 // on the control plane via the admin-only POST /api/v2/users endpoint. It is the
-// long-promised counterpart to bootstrap (ADR 0008) — until now the only way to
+// long-promised counterpart to bootstrap (ADR 0008), until now the only way to
 // mint a user was the Lite bootstrap admin. Unlike create-token/login (which
 // exchange credentials for a token), this call is privileged, so it carries an
 // existing admin's bearer token, resolved with the same precedence as `deploy`:
@@ -63,7 +63,7 @@ func newCreateUserCommand() *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&token, "token", "", "admin "+serverTokenFlagHelp)
 	cmd.Flags().StringVar(&email, "email", "", "email of the user to create")
 	cmd.Flags().StringVar(&password, "password", "", "password for the new user (default: DEXAFLOW_PASSWORD or LEOFLOW_PASSWORD)")
@@ -148,7 +148,7 @@ func newCreateTokenCommand() *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&username, "username", "", "username (default: DEXAFLOW_USERNAME or LEOFLOW_USERNAME)")
 	cmd.Flags().StringVar(&password, "password", "", passwordFlagHelp)
 	cmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "read the password from stdin instead of --password (avoids ps/shell-history exposure)")

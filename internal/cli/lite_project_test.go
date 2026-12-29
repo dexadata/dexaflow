@@ -57,7 +57,7 @@ func TestResolveLiteProjectExplicitArg(t *testing.T) {
 // TestResolveLiteProjectNoArgReturnsWorkspace asserts the post-Phase-3
 // contract: no-arg resolve returns the configured workspace and ensures the
 // directory exists. Scaffolding now happens as a subdir inside runDev (not
-// at the workspace root) — see docs/dag-authoring.md (Workspace layout).
+// at the workspace root): see docs/dag-authoring.md (Workspace layout).
 func TestResolveLiteProjectNoArgReturnsWorkspace(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home) // no config -> defaultWorkspace falls back to $HOME/dexaflow
@@ -106,7 +106,7 @@ func TestDevBasePythonPrefersManaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Before the managed CPython exists, it must not return the managed path
-	// (it resolves a host python3 or reports none — never the absent managed one).
+	// (it resolves a host python3 or reports none: never the absent managed one).
 	noFetch := basePythonDeps{
 		managed: managed, lookPath: exec.LookPath, runVersion: pythonVersion,
 		ensureManaged: func(context.Context) (string, error) { return "", errors.New("no download in this test") },

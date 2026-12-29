@@ -8,7 +8,7 @@ from leoflow_runtime import __main__
 
 def test_dbt_profiles_dir_never_cwd(tmp_path, monkeypatch):
     """#882: with DBT_PROFILES_DIR unset, the profiles dir must NOT be the CWD (the
-    dbt project in the user's working tree) — profiles.yml carries the secret and
+    dbt project in the user's working tree): profiles.yml carries the secret and
     would clobber the repo's versioned file. It must be a private (0700) scratch."""
     monkeypatch.delenv("DBT_PROFILES_DIR", raising=False)
     monkeypatch.chdir(tmp_path)  # simulate running from the dbt project dir

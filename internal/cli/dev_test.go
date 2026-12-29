@@ -32,8 +32,8 @@ func devTestCmd() *cobra.Command {
 func TestDevBannerMarksEnvironment(t *testing.T) {
 	t.Parallel()
 	b := liteBanner("http://localhost:8080")
-	if !strings.Contains(b, "DEXAFLOW LITE") || strings.Contains(b, "LEOFLOW") {
-		t.Errorf("banner must shout DEXAFLOW LITE, got:\n%s", b)
+	if !strings.Contains(b, "DEXAFLOW LOCAL") || strings.Contains(b, "LEOFLOW") {
+		t.Errorf("banner must shout DEXAFLOW LOCAL, got:\n%s", b)
 	}
 	if !strings.Contains(b, "http://localhost:8080") {
 		t.Errorf("banner must show the UI url, got:\n%s", b)
@@ -123,7 +123,7 @@ func TestWorkspaceWatchPaths(t *testing.T) {
 				DagID:      "etl",
 				ConfigPath: filepath.Join("ws", "etl", "dexaflow.yaml"),
 				HasYAML:    true,
-				Config:     &domain.LeoflowConfig{DagSource: "dag.py"},
+				Config:     &domain.DexaflowConfig{DagSource: "dag.py"},
 			},
 		},
 	}
@@ -205,8 +205,8 @@ func TestNewDevCommandFlagDefaults(t *testing.T) {
 func TestDevPrintHelpers(t *testing.T) {
 	t.Parallel()
 	var b bytes.Buffer
-	devPrintf(&b, "x=%d", 7)
-	devPrintln(&b, "line")
+	termf(&b, "x=%d", 7)
+	termln(&b, "line")
 	if b.String() != "x=7line\n" {
 		t.Errorf("print helpers wrote %q", b.String())
 	}
@@ -217,7 +217,7 @@ func TestRunDevValidatesProject(t *testing.T) {
 	cmd := devTestCmd()
 	// A discoverable project (it has a dag.py) whose dexaflow.yaml is invalid: an
 	// unknown alert type the schema rejects. runDev validates every project up
-	// front — prepareWorkspace is its first step — so it must refuse before it
+	// front (prepareWorkspace is its first step) so it must refuse before it
 	// touches any infrastructure. This stays at the validation gate on purpose:
 	// letting runDev proceed would start Postgres and a companion server and hang
 	// the test, exactly the host-dependent boot that hid behind the #699 panic.
@@ -261,7 +261,7 @@ func TestDevWatchLoopExitsOnCancel(t *testing.T) {
 	cancel() // already canceled: the loop must do its initial pass then return nil
 
 	dir := t.TempDir()
-	ws := &WorkspaceSpec{Path: dir, RootCfg: &domain.LeoflowConfig{}}
+	ws := &WorkspaceSpec{Path: dir, RootCfg: &domain.DexaflowConfig{}}
 	ws.RootCfg.ApplyDefaults()
 	reloads := 0
 	reload := func() error { reloads++; return nil }
@@ -373,7 +373,7 @@ func TestServerEnvBuilders(t *testing.T) {
 	// gRPC/metrics derive from --port so two Lite instances coexist: a different
 	// --port must yield different gRPC/metrics ports (and OTel is off in Lite).
 	if !strings.Contains(sub, "LEOFLOW_OBSERVABILITY_OTEL_ENABLED=false") {
-		t.Error("Lite env should disable the OTLP exporter (no local collector)")
+		t.Error("Local env should disable the OTLP exporter (no local collector)")
 	}
 	alt := strings.Join(subprocessServerEnv(liteEnvParams{host: "127.0.0.1", port: 8090, adminHash: "", adminEmail: "", jwtSecret: ""}, "/bin/agent", "/proj", "/venv/py", "/h/venvs"), "\n")
 	for _, must := range []string{"LEOFLOW_SERVER_GRPC_ADDR=127.0.0.1:9101", "LEOFLOW_SERVER_METRICS_ADDR=127.0.0.1:9100", "AGENT_CONTROL_PLANE_ADDR=127.0.0.1:9101"} {
@@ -384,11 +384,11 @@ func TestServerEnvBuilders(t *testing.T) {
 	// Both carry the shared settings (isolated DB + LITE badge). The DSN
 	// itself is resolved at runtime (devDSNs() detects managed-socket vs
 	// docker-tcp + reads the persisted db-port), so assert the key prefix and
-	// the database name, not the full URL — otherwise the test couples to the
+	// the database name, not the full URL: otherwise the test couples to the
 	// caller's filesystem state and fails on CI runners that have a stale
 	// managed-socket fixture from a sibling test.
-	if !strings.Contains(clu, "LEOFLOW_DATABASE_URL=") || !strings.Contains(clu, "/"+devDBName) || !strings.Contains(clu, "LEOFLOW_UI_EDITION=lite") {
-		t.Error("clusterServerEnv missing shared settings (LEOFLOW_DATABASE_URL pointing at the dev DB + LITE badge)")
+	if !strings.Contains(clu, "LEOFLOW_DATABASE_URL=") || !strings.Contains(clu, "/"+devDBName) || !strings.Contains(clu, "LEOFLOW_UI_EDITION=local") {
+		t.Error("clusterServerEnv missing shared settings (LEOFLOW_DATABASE_URL pointing at the dev DB + LOCAL badge)")
 	}
 }
 
@@ -442,7 +442,7 @@ func TestSharedServerEnvAuthModes(t *testing.T) {
 	if strings.Contains(withAdmin, "LEOFLOW_AUTH_DEV_NO_AUTH") {
 		t.Error("with an admin hash, the dev no-auth bypass must be OFF")
 	}
-	for _, must := range []string{"LEOFLOW_BOOTSTRAP_PASSWORD_HASH=$2a$12$hash", "LEOFLOW_BOOTSTRAP_EMAIL=admin@leoflow.local", "LEOFLOW_UI_EDITION=lite"} {
+	for _, must := range []string{"LEOFLOW_BOOTSTRAP_PASSWORD_HASH=$2a$12$hash", "LEOFLOW_BOOTSTRAP_EMAIL=admin@leoflow.local", "LEOFLOW_UI_EDITION=local"} {
 		if !strings.Contains(withAdmin, must) {
 			t.Errorf("real-auth env missing %q", must)
 		}
@@ -502,7 +502,7 @@ func TestDevKubeconfigPath(t *testing.T) {
 func TestEnsureProjectDockerfile(t *testing.T) {
 	t.Parallel()
 	cmd := devTestCmd()
-	cfg := &domain.LeoflowConfig{DagID: "p", DagSource: "dag.py"}
+	cfg := &domain.DexaflowConfig{DagID: "p", DagSource: "dag.py"}
 
 	// Generates one when absent.
 	dir := t.TempDir()
@@ -535,7 +535,7 @@ func TestEnsureProjectDockerfile(t *testing.T) {
 func TestDevSubprocessSetupMissingAgent(t *testing.T) {
 	// The comment used to promise "no agent on PATH or ./bin" while only changing
 	// the working directory, so on any machine with leoflow installed the agent
-	// WAS on PATH and this test failed — green in CI, red for every developer who
+	// WAS on PATH and this test failed: green in CI, red for every developer who
 	// had run the installer. A test that is red locally for an unrelated reason
 	// trains people to ignore a red suite, which is how a real failure gets waved
 	// through. Isolate all three lookup locations, not one.
@@ -543,7 +543,7 @@ func TestDevSubprocessSetupMissingAgent(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // nothing on PATH
 	t.Setenv("HOME", t.TempDir()) // nothing in ~/.dexaflow/bin
 	cmd := devTestCmd()
-	ws := &WorkspaceSpec{Path: ".", RootCfg: &domain.LeoflowConfig{DagID: "p"}}
+	ws := &WorkspaceSpec{Path: ".", RootCfg: &domain.DexaflowConfig{DagID: "p"}}
 	ws.RootCfg.ApplyDefaults()
 	if _, _, err := devSubprocessSetup(context.Background(), cmd, ws, devOptions{}, t.TempDir()); err == nil {
 		t.Error("expected error when the agent binary is missing")
@@ -601,7 +601,7 @@ func TestDevClusterSetupStubbed(t *testing.T) {
 	}
 
 	home, dir := t.TempDir(), t.TempDir()
-	cfg := &domain.LeoflowConfig{DagID: "etl", DagSource: "dag.py"}
+	cfg := &domain.DexaflowConfig{DagID: "etl", DagSource: "dag.py"}
 	cfg.ApplyDefaults()
 	// Cluster mode requires a single-project workspace (v1 scope); build one
 	// with just the cfg above. The dir holds the project (Dockerfile is
@@ -657,7 +657,7 @@ func TestK3dImportStubbed(t *testing.T) {
 }
 
 // resolveBinary used to consult PATH before anything else, so `dexaflow lite` ran
-// whatever leoflow-server happened to be installed first — however old. A
+// whatever leoflow-server happened to be installed first: however old. A
 // validation run against v0.1.2-rc.1 spent its first boot exercising a
 // v0.1.0-rc.4 server that predated every feature under test, and only noticed
 // afterwards. The binaries are co-versioned (ADR 0028), so the one shipped
@@ -679,7 +679,7 @@ func TestResolveBinaryPrefersTheSiblingOverPATH(t *testing.T) {
 	writeFakeBinary(t, sibling)
 	t.Cleanup(func() { _ = os.Remove(sibling) })
 	// resolveBinary canonicalises through EvalSymlinks, and on macOS /var is a
-	// symlink to /private/var — compare canonical forms, not the raw strings.
+	// symlink to /private/var: compare canonical forms, not the raw strings.
 	if resolved, rerr := filepath.EvalSymlinks(sibling); rerr == nil {
 		sibling = resolved
 	}
@@ -689,7 +689,7 @@ func TestResolveBinaryPrefersTheSiblingOverPATH(t *testing.T) {
 		t.Fatalf("resolveBinary: %v", err)
 	}
 	if got != sibling {
-		t.Errorf("resolveBinary = %q, want the sibling %q — a stale copy on PATH must not win", got, sibling)
+		t.Errorf("resolveBinary = %q, want the sibling %q: a stale copy on PATH must not win", got, sibling)
 	}
 }
 
@@ -719,7 +719,7 @@ func TestResolveBinaryPrefersInstallDirOverPATH(t *testing.T) {
 	}
 }
 
-// PATH still works when nothing better exists — this must not become a
+// PATH still works when nothing better exists: this must not become a
 // regression for anyone relying on it.
 func TestResolveBinaryStillFallsBackToPATH(t *testing.T) {
 	name := "leoflow-pathonly-probe"
@@ -757,7 +757,7 @@ func TestResolveBinaryIgnoresDirectories(t *testing.T) {
 // reaching context.WithTimeout aborts ("cannot create context from nil parent")
 // and takes the whole internal/cli test binary down with it, hiding every other
 // test in the package. companionVersion is documented best-effort, so an
-// unresolvable binary simply yields "" — never a panic.
+// unresolvable binary simply yields "": never a panic.
 func TestCompanionVersionNilContextDoesNotPanic(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "leoflow-server")
@@ -773,13 +773,13 @@ func writeFakeBinary(t *testing.T, path string) {
 }
 
 // TestDevDockerfileCopiesDbtGroupProjects: the `dexaflow lite` cluster path had
-// the same #20 gap as the compile path — it layered only the DAG source, so a
+// the same #20 gap as the compile path: it layered only the DAG source, so a
 // hybrid DAG's dbt task groups ran against project directories that were not in
 // the image. The Lite subprocess loop reads from disk and never notices, which
 // is exactly why this went unseen: the gap only appears once something builds.
 func TestDevDockerfileCopiesDbtGroupProjects(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DbtGroups: map[string]*domain.DbtConfig{
+	cfg := &domain.DexaflowConfig{DbtGroups: map[string]*domain.DbtConfig{
 		"transform": {Project: "./transform"},
 		"marketing": {Project: "marketing"},
 	}}

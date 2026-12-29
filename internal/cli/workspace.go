@@ -20,12 +20,12 @@ type WorkspaceSpec struct {
 	// Projects is every DAG project discovered under Path. Empty when the
 	// workspace is empty (caller is expected to scaffold a starter then).
 	Projects []Project
-	// RootCfg is a synthesized LeoflowConfig representing the workspace as a
+	// RootCfg is a synthesized DexaflowConfig representing the workspace as a
 	// whole: the highest declared python_version and otherwise schema defaults.
 	// It carries no dependencies: Lite provisions one venv per DAG from each
 	// project's own `dependencies:` (ensureWorkspaceDagVenvs), so multi-DAG
 	// aware code paths iterate Projects instead.
-	RootCfg *domain.LeoflowConfig
+	RootCfg *domain.DexaflowConfig
 	// broken lists the dexaflow.yaml files discovery could not parse.
 	broken []brokenConfig
 }
@@ -59,7 +59,7 @@ func ResolveWorkspace(dir string) (*WorkspaceSpec, error) {
 	if err != nil {
 		return nil, err
 	}
-	root := &domain.LeoflowConfig{}
+	root := &domain.DexaflowConfig{}
 	root.ApplyDefaults()
 	if len(projects) > 0 {
 		if derr := validateDependencies(projects); derr != nil {
@@ -90,7 +90,7 @@ func (w *WorkspaceSpec) WatchedPaths() []string {
 		// Dbt != nil, and the two disagree in exactly one shape: a project
 		// carrying both, which compile now refuses. Watching only dbt_project.yml
 		// there meant the user read "delete dag.py", deleted it, and nothing
-		// reloaded — no watched path's mtime moved and the import-error banner is
+		// reloaded: no watched path's mtime moved and the import-error banner is
 		// only cleared by a successful reload. Watching a normally-absent path is
 		// already safe: projectMtimes skips what it cannot stat.
 		paths = append(paths, filepath.Join(p.Path, p.Config.DagSource))
@@ -136,7 +136,7 @@ func pipPackageName(spec string) string {
 }
 
 // highestPythonVersion returns the highest declared python_version across
-// projects (e.g. "3.12" beats "3.11", and "3.10" beats "3.9" — naive string
+// projects (e.g. "3.12" beats "3.11", and "3.10" beats "3.9": naive string
 // compare would get the second case wrong). Empty when no project has it
 // pinned to a non-default value (the caller keeps the schema default then).
 func highestPythonVersion(projects []Project) string {
@@ -157,7 +157,7 @@ func highestPythonVersion(projects []Project) string {
 // "3.11". Components are compared numerically (so "3.10" > "3.9", which naive
 // string comparison gets wrong since '1' < '9'). Non-numeric or malformed
 // components fall back to string compare so the function never panics on
-// bad input — caller filters to the schema-allowed set (the python_version enum
+// bad input: caller filters to the schema-allowed set (the python_version enum
 // in internal/domain/schemas/leoflow-yaml-schema.json, reachable as
 // domain.SupportedPythonVersions) before relying on the result. Naming the
 // versions here was a fourth copy of that list and had already gone stale.

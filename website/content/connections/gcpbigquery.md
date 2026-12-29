@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/gcpbigquery.html
 # --- end AUTO redirect aliases ---
@@ -10,7 +10,7 @@ description: Google BigQuery connection
 ---
 
 Run queries and load jobs against Google BigQuery from a managed Dexaflow
-Connection. BigQuery carries no host and no password — the project and dataset
+Connection. BigQuery carries no host and no password: the project and dataset
 location live in **Extra**, and auth is keyless (Workload Identity / ADC).
 
 ## Declare the provider
@@ -43,11 +43,11 @@ test `TestGcpbigqueryConnectionURIShapeIntegration` pins the scheme and the
 | Conn Type | yes | `gcpbigquery`. |
 | Extra | yes | JSON: `{"project":"my-proj","location":"EU"}`. |
 
-No Login/Password: credentials come from the runtime identity (see Security).
+No Login/Password: credentials come from the task's ambient identity (see Security).
 
 ## Example DAG (doc-only)
 
-The provider import goes **inside** the `@task` body — a top-level provider
+The provider import goes **inside** the `@task` body: a top-level provider
 import fails the compile.
 
 ```python
@@ -81,7 +81,7 @@ connectors:
 
 - **Keyless (Workload Identity / ADC).** No service-account key in the
   Connection. On Cluster/GKE the task pod runs as a Kubernetes SA bound to a GCP
-  service account (Workload Identity); on Lite (subprocess) the host's ADC is
+  service account (Workload Identity); on Dexaflow Local (subprocess) the host's ADC is
   used ([ADR 0035](/project/adrs/0035-cloud-connector-auth-keyless-first/)). The
   Connection carries only project + location.
 - **Never log the URI.** Even keyless, treat it as config, not output.
@@ -89,8 +89,8 @@ connectors:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- ADR 0035 — keyless-first cloud connector auth.
-- [google_cloud_platform.md](/connections/google_cloud_platform/) — the generic GCP connection and full keyless background.
-- [gcpcloudsql.md](/connections/gcpcloudsql/) — the other GCP data service in this batch.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- ADR 0035: keyless-first cloud connector auth.
+- [google_cloud_platform.md](/connections/google_cloud_platform/): the generic GCP connection and full keyless background.
+- [gcpcloudsql.md](/connections/gcpcloudsql/): the other GCP data service in this batch.

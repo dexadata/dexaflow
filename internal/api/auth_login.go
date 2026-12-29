@@ -50,7 +50,7 @@ const signInPageCSS = ` body{font-family:system-ui,sans-serif;background:#0f172a
 var loginPageTemplate = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dexaflow — Sign in</title>
+<title>Dexaflow: Sign in</title>
 <style>
 {{ .CSS }}</style></head><body>
 <form id="f" autocomplete="on">

@@ -317,7 +317,7 @@ jobs:
           # (0.0.1-prealpha.N) work too. Server publishes BOTH forms from
           # GoReleaser (one docker build, two manifest names), so any operator
           # pin against either convention resolves to the same digest. No
-          # `:latest` for pre-alpha tags — GoReleaser doesn't push `:latest`
+          # `:latest` for pre-alpha tags, GoReleaser doesn't push `:latest`
           # for leoflow-server either, so the two images stay in sync.
           tags: |
             type=ref,event=tag
@@ -375,8 +375,8 @@ jobs:
   # leoflow-server/leoflow-migrate.
   #
   # The matrix below is a COPY. The source of truth is the `python_version` enum
-  # in internal/domain/schemas/leoflow-yaml-schema.json — the list the CLI's
-  # Validate() actually enforces — and scripts/check-python-runtime-matrix.sh
+  # in internal/domain/schemas/leoflow-yaml-schema.json: the list the CLI's
+  # Validate() actually enforces, and scripts/check-python-runtime-matrix.sh
   # fails when the two disagree. Publishing a leg nobody can select, or letting an
   # author select a leg nobody publishes, both surface as a `docker pull` 404
   # inside the user's own build, which is the furthest point from the cause (#1031).
@@ -484,8 +484,8 @@ jobs:
   #
   # The matrix below is a COPY, as is the one of `runtime-image-build`. The
   # source of truth is the `python_version` enum
-  # in internal/domain/schemas/leoflow-yaml-schema.json — the list the CLI's
-  # Validate() actually enforces — and scripts/check-python-runtime-matrix.sh
+  # in internal/domain/schemas/leoflow-yaml-schema.json: the list the CLI's
+  # Validate() actually enforces, and scripts/check-python-runtime-matrix.sh
   # fails when either disagrees. Publishing a leg nobody can select, or letting an
   # author select a leg nobody publishes, both surface as a `docker pull` 404
   # inside the user's own build, which is the furthest point from the cause (#1031).
@@ -942,7 +942,7 @@ jobs:
   # ── Faithful install smoke: run the REAL `curl | sh` of the just-published
   # release in a clean container per distro and verify the binary plus the managed
   # CPython actually run. This catches install-path bugs (PATH, checksum, tar, the
-  # relocatable CPython, glibc/musl) — the class of failure that previously only
+  # relocatable CPython, glibc/musl): the class of failure that previously only
   # surfaced on real machines. GoReleaser publishes pre-releases (publicly
   # downloadable, so `curl | sh` works here); if ANY distro fails, the `gate` job
   # below retracts the release to a draft. Net effect: a release only survives if
@@ -1141,7 +1141,7 @@ jobs:
           LEOFLOW_VERSION: ${{ github.ref_name }} # pin to the just-pushed tag
         run: |
           # Fetch and run as two steps. `curl … | sh` under `shell: sh` (sh -e,
-          # no pipefail) reports the PIPELINE's status, which is sh's — and sh
+          # no pipefail) reports the PIPELINE's status, which is sh's, and sh
           # succeeds on empty input, so a failed fetch exits 0 and the step
           # passes. Verified: a 404 through that pipe gives exit 0.
           curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/install.sh" -o /tmp/install.sh
@@ -1190,7 +1190,7 @@ jobs:
           fi
 
   # ── Cold-start smoke (#96): the actual user flow we cannot reproduce in
-  # any other gate — install fresh, run `dexaflow setup`, boot `dexaflow lite`,
+  # any other gate: install fresh, run `dexaflow setup`, boot `dexaflow lite`,
   # wait for /readyz to respond. Catches the class of bug where the binary
   # is installed correctly but boot fails (Postgres race / connection bugs /
   # agent port collision / etc.).
@@ -1204,7 +1204,7 @@ jobs:
   # entirely AND exercises the postgres-retry fix (the race that motivated
   # this smoke in the first place: docker-compose health vs. TCP accept).
   # Runs on the GitHub-hosted ubuntu-26.04 runner so Docker is already
-  # available — no `container:` field needed.
+  # available: no `container:` field needed.
   # The managed path is gated on bare ubuntu:22.04, 24.04 and 26.04 by
   # lite-managed-pg-distros.yaml (#279, #2540).
   lite-cold-start-smoke:
@@ -1221,7 +1221,7 @@ jobs:
           LEOFLOW_VERSION: ${{ github.ref_name }}
         run: |
           # Fetch and run as two steps. `curl … | sh` under `shell: sh` (sh -e,
-          # no pipefail) reports the PIPELINE's status, which is sh's — and sh
+          # no pipefail) reports the PIPELINE's status, which is sh's, and sh
           # succeeds on empty input, so a failed fetch exits 0 and the step
           # passes. Verified: a 404 through that pipe gives exit 0.
           curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/install.sh" -o /tmp/install.sh
@@ -1241,7 +1241,7 @@ jobs:
       # thing this job gained that could retract a signed release on its own,
       # and a registry outage is not a fact about our code. On failure the pull
       # simply happens inside the boot budget instead, which is what used to
-      # happen anyway — the budget is now wide enough to absorb it.
+      # happen anyway: the budget is now wide enough to absorb it.
       #
       # (Three attempts help a 503 or a TLS reset. They do nothing for a Docker
       # Hub anonymous rate limit, whose window is hours; that is precisely why
@@ -1272,7 +1272,7 @@ jobs:
           # Background lite; capture stdout+stderr so we can dump on failure.
           dexaflow lite --postgres docker --port 8088 --host 127.0.0.1 >/tmp/lite.log 2>&1 &
           LITE_PID=$!
-          # 240s, not 60. What retracted v0.4.5-rc.1 was NOT the image pull —
+          # 240s, not 60. What retracted v0.4.5-rc.1 was NOT the image pull:
           # the log shows `postgres Pulled` and the container Healthy well
           # inside the minute. What was still running at the timeout is the
           # per-DAG venv: `pip install` of the task runtime sdist plus
@@ -1280,13 +1280,13 @@ jobs:
           # hatchling build. First-run boot legitimately contains that.
           #
           # ci.yaml's lite UI smoke budgets 180s (60 x sleep 3) for the same
-          # boot on the CHEAPER managed-Postgres path — and the venv install is
+          # boot on the CHEAPER managed-Postgres path, and the venv install is
           # on that path too, since ensureWorkspaceDagVenvs runs before
           # startDevServer. Its own comment says "its venv installs first", so
           # the repo already knew. This gate had 60s for the heavier path.
           #
           # It has bitten twice, not once: v0.4.5-rc.1 attempt 1 at 60s and
-          # v0.4.3 GA attempt 1 at 61s — two of nine first attempts. Across the
+          # v0.4.3 GA attempt 1 at 61s: two of nine first attempts. Across the
           # seven green releases the step ran 40-50s (mean 45.7, sigma 3.6), so
           # 60s was ~4 sigma out and the tail is a PyPI download.
           #
@@ -1310,15 +1310,15 @@ jobs:
             exit 1
           fi
           # Raising the ceiling would otherwise hide a boot that doubled, so the
-          # latency is still reported — as a warning, not a failure.
+          # latency is still reported: as a warning, not a failure.
           # 75s, derived rather than picked: 1.5x the slowest of the last seven
-          # green releases (40-50s, mean 45.7, sigma 3.6 — and those figures
+          # green releases (40-50s, mean 45.7, sigma 3.6, and those figures
           # INCLUDE the image pull the step above now removes, so the new
           # baseline is lower). The regression this exists to catch is one
           # heavyweight wheel entering the task-runtime dep tree, worth +20-40s;
           # a 90s threshold would not have spoken until boot nearly doubled.
           if [ "$took" -gt 75 ]; then
-            echo "::warning::lite cold-start took ${took}s — the last seven green releases ran 40-50s including an image pull this job no longer does. Investigate before it reaches the 240s ceiling."
+            echo "::warning::lite cold-start took ${took}s, the last seven green releases ran 40-50s including an image pull this job no longer does. Investigate before it reaches the 240s ceiling."
           fi
           echo "✓ /readyz responded in ${took}s"
           # Also to the summary, so the trend is readable across releases
@@ -1529,8 +1529,8 @@ jobs:
 
   # ── Verify the control-plane server image is cosign-signed (#772). GoReleaser
   # signs it keyless in the `release` job via docker_signs; this job proves the
-  # signature is actually there and verifiable, so an unsigned image — or one
-  # whose signing silently flaked past the retry wrapper — cannot ship. The
+  # signature is actually there and verifiable, so an unsigned image, or one
+  # whose signing silently flaked past the retry wrapper: cannot ship. The
   # `gate` job below retracts the release to a draft if this fails.
   #
   # Keyless verification pins BOTH the OIDC issuer (GitHub's token provider) and
@@ -1623,6 +1623,13 @@ jobs:
           REPO_IMAGE: ${{ github.repository_owner }}/dexaflow-cli
           TAG: ${{ github.ref_name }}
         run: bash scripts/release-check-public.sh "$REPO_IMAGE" "$TAG"
+      # The same for every package a release publishes, the engine and the
+      # charts included: visibility belongs to the package, not the tag.
+      - name: Every release package is public (warns on an rc, fails a GA)
+        env:
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/release-check-public.sh --packages "$TAG" "$OWNER"
 
   # ── Release gate: if any of the smoke jobs OR the migrate-image build
   # failed, retract the release to a draft so a pinned `curl | sh` stops
@@ -1717,7 +1724,7 @@ jobs:
           # has no way to know that from here (#979, observed on v0.4.5-rc.1).
           # Most smoke jobs install with `curl … install.sh | sh`, which downloads
           # from the PUBLIC release-asset URL. A draft's assets are not served
-          # there, so every re-run of a retracted release fails on the download —
+          # there, so every re-run of a retracted release fails on the download:
           # the failure looks identical to the original one, and the obvious next
           # move (cut a new tag) is the expensive one, since tags are immutable
           # (ADR 0033). Re-publish FIRST, then re-run.
@@ -1737,7 +1744,7 @@ jobs:
           \`\`\`
 
           \`scripts/cut-release.sh\` does this for you when it is driving the
-          cut — it re-publishes before classifying the failure. This summary is
+          cut: it re-publishes before classifying the failure. This summary is
           for the case where nobody is running it.
 
           **If the failure was real**, leave it drafted and cut the next tag.
@@ -1753,7 +1760,7 @@ jobs:
           # Idempotently ensure the release is published. On the first green run this
           # is a no-op (the release job already published it). On a green RE-RUN after
           # an earlier run retracted the release to a draft (e.g. a transient cosign
-          # download flake failed a smoke job), this un-drafts it — closing the gap
+          # download flake failed a smoke job), this un-drafts it: closing the gap
           # where a passing re-run left the release stuck as a draft, needing a manual
           # `gh release edit --draft=false`. --draft=false leaves the prerelease flag
           # untouched, so an rc stays a pre-release.

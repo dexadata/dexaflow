@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/telegram.html
 # --- end AUTO redirect aliases ---
@@ -27,7 +27,7 @@ connectors:
 telegram://:<bot_token>@
 ```
 
-There is **no host** — the token (token-only shape, like Slack) lives in
+There is **no host**: the token (token-only shape, like Slack) lives in
 Password and is percent-escaped. The chat/channel id is supplied per
 message by the operator, or carried in `Extra`.
 
@@ -81,7 +81,7 @@ connections:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestTelegramConnectionURIShapeIntegration` — chain-of-custody delivery test.
-- [Slack connection](/connections/slack/) — the same token-in-password shape.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestTelegramConnectionURIShapeIntegration`: chain-of-custody delivery test.
+- [Slack connection](/connections/slack/): the same token-in-password shape.

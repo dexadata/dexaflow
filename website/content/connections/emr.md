@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/emr.html
 # --- end AUTO redirect aliases ---
@@ -10,7 +10,7 @@ description: Amazon EMR connection
 ---
 
 Submit and monitor Amazon EMR steps / job runs from a managed Dexaflow
-Connection. EMR carries no host and no password — only the AWS region lives in
+Connection. EMR carries no host and no password: only the AWS region lives in
 **Extra**, and auth is keyless IAM.
 
 ## Declare the provider
@@ -48,7 +48,7 @@ No Login/Password: EMR auth is **keyless IAM only** in this connector
 
 ## Example DAG (doc-only)
 
-The provider import goes **inside** the `@task` body — a top-level provider
+The provider import goes **inside** the `@task` body: a top-level provider
 import fails the compile.
 
 ```python
@@ -90,7 +90,7 @@ connectors:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- ADR 0035 — keyless-first cloud connector auth.
-- [athena.md](/connections/athena/), [redshift.md](/connections/redshift/) — the other AWS data services in this batch.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- ADR 0035: keyless-first cloud connector auth.
+- [athena.md](/connections/athena/), [redshift.md](/connections/redshift/): the other AWS data services in this batch.

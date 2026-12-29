@@ -19,7 +19,7 @@ dexaflow admin runs list [flags]
       --dag string            limit to a single DAG id (default: all DAGs)
   -h, --help                  help for list
       --older-than duration   only runs whose start time is older than this (e.g. 2h)
-      --server string         control plane base URL (default: config server_url)
+      --server string         control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --state string          filter by run state: queued, running, success, or failed
       --token string          JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
 ```

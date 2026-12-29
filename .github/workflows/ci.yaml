@@ -13,7 +13,13 @@ on:
   push:
     branches: [main, "release-*"]
   pull_request:
-    branches: [main, "release-*"]
+    # engine-next: the integration branch of experimental work until the
+    # 1.0.0 GA (ADR 0133). Its pull requests get the same checks; pushes to
+    # it run nothing, so it costs the Actions queue only per pull request.
+    branches: [main, "release-*", engine-next]
+  # The weekly sync of main into engine-next dispatches a full run on it
+  # (ADR 0133), since pushes there run nothing.
+  workflow_dispatch: {}
   # Kept so the merge queue (#1569) can be switched back on in the ruleset
   # without a workflow change: a required check has to report on merge_group
   # too. No job reads the pull_request payload unguarded.
@@ -99,7 +105,7 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
       # Plugins are pinned: protoc-gen-go to the go.mod version, protoc-gen-go-grpc
-      # to v1.6.2 — these MUST match the versions the committed code was generated
+      # to v1.6.2: these MUST match the versions the committed code was generated
       # with, or this check reports false drift.
       - name: Install protoc-gen plugins
         run: |
@@ -150,7 +156,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   # The MCP server (ADR 0050) is exercised end-to-end against the REAL binary:
   # the test builds leoflow-mcp and drives it over the actual MCP protocol
-  # (stdio) — catching wiring/transport bugs the in-process handler tests miss.
+  # (stdio): catching wiring/transport bugs the in-process handler tests miss.
   # Hermetic (the control plane is an httptest server), so it runs in CI.
   # ─────────────────────────────────────────────────────────────────────
   mcp-e2e:
@@ -394,6 +400,12 @@ jobs:
         with:
           dockerfile: scripts/chaos/Dockerfile
           failure-threshold: warning
+      - name: hadolint engine/Dockerfile
+        if: ${{ !cancelled() }}
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: engine/Dockerfile
+          failure-threshold: warning
 
   # ─────────────────────────────────────────────────────────────────────
   # Integration tests (//go:build integration) against real Postgres + Redis.
@@ -406,7 +418,10 @@ jobs:
   integration:
     name: Integration tests
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # 30, not 20: green merge queue runs took 14 to 20 minutes on 2026-12-26
+    # (51939110867 needed 20m00s), and two were cancelled at the 20 minute
+    # limit with every finished package passing (51921856144, 51941705217).
+    timeout-minutes: 30
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:18
@@ -597,11 +612,11 @@ jobs:
 
   # ─────────────────────────────────────────────────────────────────────
   # Genuine binary-only install gate (#587). A built binary, a clean HOME, NO
-  # repo on any path, and — deliberately — NO `PYTHONPATH` env. Every other
+  # repo on any path, and (deliberately) NO `PYTHONPATH` env. Every other
   # e2e job presets `PYTHONPATH: parser`, which masks the real "download the
   # release and run it" path: `dexaflow compile` must resolve the embedded
   # parser from the binary's own ~/.leoflow/pysrc extraction, and the binary
-  # must extract the runtime sources the Lite venv builds from. No Postgres —
+  # must extract the runtime sources the Lite venv builds from. No Postgres:
   # the bug was in resolution + extraction, not runtime state. ~15 s.
   # ─────────────────────────────────────────────────────────────────────
   binary-only-install:
@@ -684,6 +699,9 @@ jobs:
       - name: Branching and short-circuit (#2347)
         if: ${{ !cancelled() }}
         run: bash test/e2e/lite-branch.sh
+      - name: BashOperator return value and arguments (#2996)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-bash-operator.sh
       - name: Task groups built by a helper (#2338)
         if: ${{ !cancelled() }}
         run: bash test/e2e/lite-task-groups.sh
@@ -697,7 +715,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   # Headless SPA crash smoke (test/e2e/ui-smoke.js): boots Lite (managed PG, no
   # Docker), drives the embedded Airflow UI with a real browser, and fails on
-  # any uncaught React error. The Go tests cannot see the React layer — the
+  # any uncaught React error. The Go tests cannot see the React layer: the
   # connector config page once shipped broken (catalog omitted standard_fields
   # keys the SPA reads) and only a browser caught it. This guards that whole class
   # plus the logs render contract. ~4 min (chromium + relocatable PG download).
@@ -799,7 +817,7 @@ jobs:
       # Cache the browser so the common path stops depending on a download at
       # all, and give the step its own ceiling. A STEP timeout marks the step
       # and the job `failure`; the job-level timeout-minutes marks them
-      # `cancelled`, and since #975 a cancelled run is not a green run — so an
+      # `cancelled`, and since #975 a cancelled run is not a green run, so an
       # over-budget job silently stops a release cut while saying nothing about
       # why. That is what happened on the v0.4.5-rc.2 cut: this step took 539s
       # against its usual 24s, leaving the smoke below it only 209s of the
@@ -808,12 +826,12 @@ jobs:
       # constant key would freeze on today's chromium revision: actions/cache
       # never overwrites an existing key, so the next Playwright bump would
       # restore the wrong browser, download the right one at full cost, and
-      # then refuse to save it — the cache degrades to a pure restore cost and
+      # then refuse to save it: the cache degrades to a pure restore cost and
       # never self-heals until a human edits the key.
       #
       # Pinning also closes an inconsistency: every action here is SHA-pinned
       # and the repo runs govulncheck, CodeQL, gitleaks and Trivy, while this
-      # step installed whatever `latest` resolved to — a package whose
+      # step installed whatever `latest` resolved to: a package whose
       # postinstall downloads a browser binary.
       - name: Cache the Playwright browser
         id: pw-cache
@@ -889,7 +907,7 @@ jobs:
           #
           # 180s is 4x the measured node run. An earlier draft used 600s on the
           # reasoning that it "cannot false-kill because the job wall arrives
-          # first" — which is exactly why it could never fire either: those are
+          # first", which is exactly why it could never fire either: those are
           # the same property. This step's own instrumentation settled it on the
           # first run: node takes 45s, and it starts around t+334s of a 900s
           # job, so anything above ~560s is unreachable.
@@ -931,7 +949,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────
   # Full pod-per-task e2e on a real k3d cluster (test/e2e/e2e.sh): builds the
   # base + DAG images, runs the control plane on the runner, triggers a DAG, and
-  # asserts every task reaches success — including a provider SENSOR
+  # asserts every task reaches success: including a provider SENSOR
   # (type=airflow_operator, ADR 0040) that runs in its own pod and resolves a
   # managed Connection. This is the operator chain's end-to-end gate. On Linux the
   # pods reach the host control plane via host.k3d.internal (k3d injects it into
@@ -960,10 +978,10 @@ jobs:
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       # The control plane runs on the runner; k3d pods dial it via host.k3d.internal
-      # (Linux only — Docker Desktop uses host.docker.internal, the e2e default).
+      # (Linux only: Docker Desktop uses host.docker.internal, the e2e default).
       LEOFLOW_E2E_HOST_ADDR: host.k3d.internal
       # leoflow compile spawns `python3 -m leoflow_parser`; the parser ships under
-      # parser/ and needs no install — just PYTHONPATH (the airflow-free shim).
+      # parser/ and needs no install: just PYTHONPATH (the airflow-free shim).
       PYTHONPATH: parser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -992,26 +1010,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        if: steps.gate.outputs.run == 'true'
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        if: steps.gate.outputs.run == 'true'
-        run: make build
+        uses: ./.github/actions/k3d-e2e
       - name: Run the k3d operator e2e
         if: steps.gate.outputs.run == 'true'
         env:
@@ -1036,7 +1035,7 @@ jobs:
   # Postgres/Redis and drives a run that must flow across them via the DB (the api
   # accepts the trigger; the SEPARATE scheduler dispatches the task pods). Also
   # asserts socket-level role isolation. A DEDICATED job with its OWN fresh
-  # datastores — deliberately not sharing the operator-e2e DB, so the split
+  # datastores: deliberately not sharing the operator-e2e DB, so the split
   # scheduler is not handed leftover queued task instances from another run's
   # cluster (which would ImagePullBackOff and add noise/flakiness). ~8 min.
   # ─────────────────────────────────────────────────────────────────────
@@ -1104,26 +1103,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        if: steps.gate.outputs.run == 'true'
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        if: steps.gate.outputs.run == 'true'
-        run: make build
+        uses: ./.github/actions/k3d-e2e
       - name: Run the k3d two-process split e2e (ADR 0049)
         if: steps.gate.outputs.run == 'true'
         run: bash test/e2e/split-two-process.sh
@@ -1132,7 +1112,7 @@ jobs:
   # project to one pod per model; dbt-mixing-e2e.sh proves a subdir project (#401);
   # dbt-connection-e2e.sh proves the managed-connection in-pod profile generation
   # (adversarial: a deliberately-broken baked profiles.yml, regenerated from the
-  # connection). All three use a LOCAL postgres warehouse — no cloud credentials.
+  # connection). All three use a LOCAL postgres warehouse: no cloud credentials.
   # The cloud adapters (snowflake/bigquery/databricks) are still hand-validated in
   # the RC soak; a gated credentialed strategy is tracked in #574.
   e2e-dbt:
@@ -1186,25 +1166,16 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate + dbt
+        uses: ./.github/actions/k3d-e2e
+      - name: Install dbt
         if: steps.gate.outputs.run == 'true'
         run: |
           set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
           # Pinned to 1.9.* to match the adapter version every other dbt install
           # in the repo pins (the three dbt e2e images and the adapter-contracts
           # legs); this step was the one that pinned nothing at all.
           #
-          # Unpinned it does NOT take a 2.0 pre-release — pip excludes
+          # Unpinned it does NOT take a 2.0 pre-release: pip excludes
           # pre-releases by default, and 2.0 has no stable release. It takes
           # dbt-core 1.12.x, whose own requirement on
           # dbt-core-experimental-parser is pre-release-bounded (>=2.0.0b1), and
@@ -1216,12 +1187,6 @@ jobs:
           # The pin lives in test/e2e/constraints-dbt.txt, shared with every
           # other dbt install of the tests (#957).
           pip install --quiet -c test/e2e/constraints-dbt.txt dbt-core "dbt-postgres==1.9.*"
-      - name: Apply migrations
-        if: steps.gate.outputs.run == 'true'
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        if: steps.gate.outputs.run == 'true'
-        run: make build
       - name: Run the dbt e2e (postgres warehouse)
         if: steps.gate.outputs.run == 'true'
         run: bash test/e2e/dbt-e2e.sh
@@ -1233,8 +1198,8 @@ jobs:
         run: bash test/e2e/dbt-connection-e2e.sh
 
   # dbt-adapter-contracts (#574): the profiles.yml Dexaflow emits for each cloud
-  # warehouse must be accepted by that warehouse's REAL dbt adapter — right field
-  # names, alias resolution, required fields, auth-mode wiring — validated by
+  # warehouse must be accepted by that warehouse's REAL dbt adapter: right field
+  # names, alias resolution, required fields, auth-mode wiring: validated by
   # constructing the adapter's own Credentials from our emitted profile (no live
   # query, no credentials). One adapter per leg (they pin conflicting deps).
   # A live-query gate needs real warehouse secrets and is maintainer-owned.
@@ -1340,26 +1305,7 @@ jobs:
             bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
           fi
       - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        if: steps.gate.outputs.run == 'true'
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        if: steps.gate.outputs.run == 'true'
-        run: make build
+        uses: ./.github/actions/k3d-e2e
       - name: Run the k3d deploy e2e (warm pools ${{ matrix.warm_pools }})
         if: steps.gate.outputs.run == 'true'
         env:
@@ -1665,15 +1611,15 @@ jobs:
         run: bash scripts/check-no-tool-context.sh
 
   # ─────────────────────────────────────────────────────────────────────
-  # Python parser tests — matrix across every Python the host detector
+  # Python parser tests: matrix across every Python the host detector
   # claims to support (`internal/setup/detect.go` pythonCandidates). If a
-  # new minor is added to that list, add it here too — otherwise the
+  # new minor is added to that list, add it here too: otherwise the
   # detector promises compatibility we never verified, which is exactly
   # the silent-regression risk #220 (F2) flagged. Only 3.11/3.12/3.13 are
   # generally available today; bump as 3.14+ ship and stabilise.
   #
   # This is the HOST interpreter that parses a dag.py, not the interpreter
-  # inside the published task base image — a different list on purpose, checked
+  # inside the published task base image: a different list on purpose, checked
   # by a different thing (the base-image list is the schema enum, gated by
   # scripts/check-python-runtime-matrix.sh). #1031 read the two as one.
   python-parser:
@@ -1790,14 +1736,14 @@ jobs:
   # runtime-authoring-contract (#17): the names a user's dag.py imports at its
   # top must resolve inside the TASK image, not only at parse time. runner.py
   # re-imports the DAG module for every python task, so `from leoflow import
-  # dbt_group` runs again in the pod — and `leoflow` existed only in the
+  # dbt_group` runs again in the pod, and `leoflow` existed only in the
   # parser's compile-time shim, so the hybrid shape the docs teach (ADR 0043)
   # compiled green and then died on its own first line, in Lite and in Pro.
   #
   # python-runtime above installs no Airflow on purpose, so that file skips
   # there. This leg installs the Task SDK at the version runtime/Dockerfile
-  # pins — read from the Dockerfile, not repeated here, so the two cannot drift
-  # — and installs the runtime with a real `pip install` rather than PYTHONPATH,
+  # pins: read from the Dockerfile, not repeated here, so the two cannot drift
+  # and installs the runtime with a real `pip install` rather than PYTHONPATH,
   # because the package was silently dropped from the wheel once already
   # (hatchling resolved the repo's root-anchored /leoflow ignore against its own
   # root). The explicit import step runs BEFORE pytest so this job cannot go
@@ -1847,7 +1793,7 @@ jobs:
           for pkg in ("dexaflow", "leoflow", "leoflow_runtime"):
               d = site / pkg
               if not (d / "__init__.py").is_file():
-                  sys.exit(f"{pkg} is not in the installed wheel — go:embed/hatchling dropped it")
+                  sys.exit(f"{pkg} is not in the installed wheel: go:embed/hatchling dropped it")
               bad += [str(f.relative_to(site)) for f in d.rglob("*")
                       if f.is_file() and f.suffix != ".py" and "__pycache__" not in f.parts]
           if bad:

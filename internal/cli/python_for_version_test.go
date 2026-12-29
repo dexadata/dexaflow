@@ -102,7 +102,7 @@ func TestResolvePythonForVersion(t *testing.T) {
 			t.Fatalf("err = %v, want nil", err)
 		}
 		if got != "/usr/bin/python3.13" {
-			t.Errorf("path = %q, want the host python3.13 — the managed 3.11 must not win a 3.13 request", got)
+			t.Errorf("path = %q, want the host python3.13: the managed 3.11 must not win a 3.13 request", got)
 		}
 	})
 
@@ -141,7 +141,7 @@ func TestResolvePythonForVersion(t *testing.T) {
 
 	t.Run("bare python3 is accepted when it reports the requested minor", func(t *testing.T) {
 		// Distros where only `python3` exists and it happens to be the right
-		// minor must still work — the version, not the binary name, decides.
+		// minor must still work: the version, not the binary name, decides.
 		lookPath := func(name string) (string, error) {
 			if name == "python3" {
 				return "/usr/bin/python3", nil
@@ -274,7 +274,7 @@ func writeFakeDagVenv(t *testing.T, home, dagID, builtOn string) (dir, py string
 // mismatch branch observable without depending on which Pythons the test machine
 // carries: the error can only be reached by (a) noticing the venv's minor
 // disagrees, and (b) going back out to resolve a base for the declared one. A
-// build that skipped the check would return the existing venv and no error —
+// build that skipped the check would return the existing venv and no error:
 // the stub interpreter satisfies every other gate.
 //
 // The venv must SURVIVE the failure. Resolution runs before the discard, so an
@@ -306,7 +306,7 @@ func TestDagVenvRebuiltWhenDeclaredMinorChanges(t *testing.T) {
 // TestDagVenvKeptWhenDeclaredMinorMatches is the upgrade case for every project
 // that exists today: ApplyDefaults fills python_version with "3.11", so almost
 // every venv built by the previous release now runs through the version-aware
-// path. A venv already on the declared minor must be left exactly as it was —
+// path. A venv already on the declared minor must be left exactly as it was:
 // no rebuild, no reinstall, and no interpreter resolution at all.
 func TestDagVenvKeptWhenDeclaredMinorMatches(t *testing.T) {
 	t.Parallel()
@@ -335,7 +335,7 @@ func TestDagVenvKeptWhenDeclaredMinorMatches(t *testing.T) {
 // TestDagVenvKeptWhenPyvenvCfgUnreadable pins the deliberate non-decision: a
 // venv whose pyvenv.cfg is missing (an older layout, a truncated write) is left
 // alone rather than rebuilt, because "unknown" read as "wrong" would mean a full
-// reinstall on every single boot — a worse failure than the skew.
+// reinstall on every single boot: a worse failure than the skew.
 func TestDagVenvKeptWhenPyvenvCfgUnreadable(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -386,7 +386,7 @@ func TestInstallHintNeverOffersSetup(t *testing.T) {
 // caught in the first cut of #1092: ApplyDefaults fills python_version with
 // "3.11" for every config that omits it, and discovery defaults EVERY project,
 // so enforcing the field unconditionally turned a working `dexaflow lite` into a
-// hard refusal on any host without a 3.11 — over a value the CLI invented and
+// hard refusal on any host without a 3.11: over a value the CLI invented and
 // then attributed to the user ("this project declares python_version 3.11").
 //
 // Nothing is inconsistent in that case: the task image is py3.11 because the
@@ -396,7 +396,7 @@ func TestDevEnforcedPythonVersion(t *testing.T) {
 	cmd := devTestCmd()
 
 	t.Run("a defaulted version is not enforced", func(t *testing.T) {
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults() // fills "3.11" and marks it defaulted
 		if !cfg.PythonVersionDefaulted {
 			t.Fatal("ApplyDefaults must mark an unset python_version as defaulted")
@@ -407,20 +407,20 @@ func TestDevEnforcedPythonVersion(t *testing.T) {
 	})
 
 	t.Run("a declared version IS enforced", func(t *testing.T) {
-		cfg := &domain.LeoflowConfig{DagID: "d", PythonVersion: "3.13"}
+		cfg := &domain.DexaflowConfig{DagID: "d", PythonVersion: "3.13"}
 		cfg.ApplyDefaults()
 		if cfg.PythonVersionDefaulted {
 			t.Fatal("a declared python_version must not be marked defaulted")
 		}
 		if got := devEnforcedPythonVersion(cmd, cfg); got != "3.13" {
-			t.Errorf("enforced %q, want \"3.13\" — this is the #1092 case", got)
+			t.Errorf("enforced %q, want \"3.13\": this is the #1092 case", got)
 		}
 	})
 
 	t.Run("an explicit base_image makes the field inert", func(t *testing.T) {
 		// resolveBaseImage returns base_image and never consults python_version,
 		// so there is nothing for the venv to be skewed against.
-		cfg := &domain.LeoflowConfig{DagID: "d", PythonVersion: "3.13"}
+		cfg := &domain.DexaflowConfig{DagID: "d", PythonVersion: "3.13"}
 		cfg.BaseImage = "ghcr.io/acme/custom:1"
 		cfg.ApplyDefaults()
 		if got := devEnforcedPythonVersion(cmd, cfg); got != "" {
@@ -441,7 +441,7 @@ func TestDevEnforcedPythonVersion(t *testing.T) {
 		if deprecated == "" {
 			t.Skip("no deprecated python version in the schema today")
 		}
-		cfg := &domain.LeoflowConfig{DagID: "d", PythonVersion: deprecated}
+		cfg := &domain.DexaflowConfig{DagID: "d", PythonVersion: deprecated}
 		cfg.ApplyDefaults()
 		out := &bytes.Buffer{}
 		c := devTestCmd()

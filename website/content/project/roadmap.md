@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /roadmap-to-release.html
 # --- end AUTO redirect aliases ---
@@ -61,26 +61,26 @@ For what actually shipped and what is current, see the
 [ADRs](/project/adrs/).
 {{% /alert %}}
 
-**Goal:** a stable MVP — a clean Airflow-3.2-compatible orchestrator that runs a
-real DAG end to end, with no fancy features — before v0.1.
+**Goal:** a stable MVP, a clean Airflow-3.2-compatible orchestrator that runs a
+real DAG end to end, with no fancy features: before v0.1.
 
 This consolidates the open work after the audit + reverse analysis
 (`docs/reverse-analysis-mvp.md`, which captured and evaluated the real Airflow
 3.2.1 task logs, XCom, lifecycle, and API and mapped each to Dexaflow).
 
-## Release phases — Alpha · Beta · GA
+## Release phases: Alpha · Beta · GA
 
-The product **proves itself in Lite first**; Cluster matures behind it.
+The product **proves itself in Dexaflow Local first**; Cluster matures behind it.
 
 ```mermaid
 flowchart LR
-  A["Alpha: Lite<br/>(now)"] --> B["Beta: Cluster track"] --> G["GA: hardened"]
+  A["Alpha: Local<br/>(now)"] --> B["Beta: Cluster track"] --> G["GA: hardened"]
 ```
 
-### 🟡 Alpha — Developer experience (current focus)
+### 🟡 Alpha: Developer experience (current focus)
 A data engineer can author, run, and iterate on DAGs locally with confidence.
 
-- `dexaflow lite` (isolated k3d/subprocess), `dexaflow lite provision`, `dexaflow db`, hot reload, LITE marker.
+- `dexaflow local` (isolated k3d/subprocess), `dexaflow local provision`, `dexaflow db`, hot reload, LOCAL marker.
 - DAG authoring + binding/overrides (ADR 0023), guardrails, embedded migrations.
 - Documentation site, examples, the `dags/` convention.
 - **Exit:** the dev loop is reliable end-to-end; the authoring model is documented and tested.
@@ -90,7 +90,7 @@ Run real workloads on a real cluster, deployed via CI.
 
 - Publish images + binaries: `leoflow-server`/`-agent`/`-migrate` + per-OS CLI (#48, #61).
 - TLS on the agent channel (#58); keyless cloud auth / workload identity (#56)
-  — control-plane → cloud-provider authentication.
+  control-plane → cloud-provider authentication.
 - GCP connector (#77): a user-facing `google_cloud_platform` Connection
   supporting both a service-account key and keyless Workload Identity (builds
   on #56).
@@ -98,7 +98,7 @@ Run real workloads on a real cluster, deployed via CI.
 - Self-contained dev: migrations via library (#60, done), single binary (#61), "runs liso" embedded deps (#62).
 - **Exit:** Helm install + CI deploy on a real cluster with auth + TLS.
 
-### 🟢 GA — Hardened
+### 🟢 GA: Hardened
 - Load/scale tests, SLOs, upgrade runbooks, doc versioning (`mike`).
 - OpenSSF best-practices badge; supply-chain (ADR 0014) green.
 - **Exit:** production-ready, documented, supported.
@@ -106,7 +106,7 @@ Run real workloads on a real cluster, deployed via CI.
 > *(Historical note: at the time of writing this was the Alpha phase. The
 > phase framing was later removed by ADR 0037 and the `v0.x` line shipped.)*
 
-## ✅ Done (this cycle) — the MVP happy path works
+## ✅ Done (this cycle): the MVP happy path works
 
 End-to-end on the local k3d cluster, verified live: a 3-task Python DAG
 (`extract → transform → load`) passing **XCom** (`{rows:100} → doubled:200`),
@@ -121,34 +121,34 @@ log levels · #45 Admin Variables+Connections (ADR 0019) · #46 undispatchable
 visibility · #47 executor status / Cluster Activity=Home · #49 Code=Python · #50
 no eternal-running · #51 TaskFlow value passing · #52 graceful logs.
 
-## 🔴 Pre-release must-do (small, stability) — historical, superseded
+## 🔴 Pre-release must-do (small, stability): historical, superseded
 
 *The items below were the pre-v0.1 stability checklist. They have since been
 resolved or superseded as the `v0.x` line shipped; see the release notes for
 the current state.*
 
-1. **Test DB isolation** — integration tests run against the *demo* Postgres,
+1. **Test DB isolation**: integration tests run against the *demo* Postgres,
    polluting the live demo (ghost dags → wrong home stats). Point
    `go test -tags integration` at a dedicated throwaway DB (compose service /
    ephemeral container), never the running demo. *(Found while QA'ing the demo.)*
-2. **XCom cleared on retry/clear** — Airflow purges XCom on retry for
+2. **XCom cleared on retry/clear**: Airflow purges XCom on retry for
    idempotency; we rely on Redis TTL. Purge the key on `ResetForRetry` / clear.
-3. **Task-instance property defaults** — the TI details panel looks sparse:
+3. **Task-instance property defaults**: the TI details panel looks sparse:
    `queue`, `priority_weight`, `hostname`, `executor`, `dag_version` come back
    null. Fill sensible defaults (queue `default`, priority_weight `1`), populate
    `hostname`/`executor`/`dag_version` from what the agent/dispatcher already
-   knows. *(rendered_fields stays empty until Jinja — post-1.0.)*
+   knows. *(rendered_fields stays empty until Jinja: post-1.0.)*
 4. **Publish the leoflow-migrate image** (#48) to ghcr so `helm install` migrates
    out of the box (image-build infra already in `deploy/Dockerfile.migrate`).
-5. **Decide Bash/HTTP-operator XCom** — only Python `@task` XCom is wired. Either
+5. **Decide Bash/HTTP-operator XCom**: only Python `@task` XCom is wired. Either
    document "Python tasks for XCom" as the MVP contract, or add operator XCom.
 
 ## 🟡 Polish (nice before release, not blocking)
 
-- **Task lifecycle audit events** (#52) — per-task Audit Log is empty (we only
+- **Task lifecycle audit events** (#52): per-task Audit Log is empty (we only
   record dag.version.register). Emit audit on task transitions; needs RunState to
   carry the run_id string + audit metadata.
-- **Orphan-run UX** — runs from a previous backend/dir surface missing logs;
+- **Orphan-run UX**: runs from a previous backend/dir surface missing logs;
   graceful "No logs available" now (#52), but consider hiding/expiring orphans.
 - Real `monitor/health` component heartbeats beyond the scheduler (#33 partial).
 

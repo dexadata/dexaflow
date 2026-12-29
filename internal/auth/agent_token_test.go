@@ -92,7 +92,7 @@ func warmWorkerIdentity() AgentIdentity {
 
 // TestWarmWorkerTokenRoundTrip: a warm-worker identity is minted with the worker
 // id as Subject, a scope=warm-worker claim, and dag_version_id, then verifies back
-// to the SAME identity — Scope, DagVersionID, WorkerID preserved and NO task
+// to the SAME identity: Scope, DagVersionID, WorkerID preserved and NO task
 // claims (TaskInstanceID/RunID/TaskID/TryNumber empty).
 func TestWarmWorkerTokenRoundTrip(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
@@ -121,7 +121,7 @@ func TestWarmWorkerTokenRoundTrip(t *testing.T) {
 }
 
 // TestTaskTokenScopeIsEmpty: a task identity round-trips with Scope=="" exactly as
-// before this field existed — the byte-compatibility guard for existing tokens.
+// before this field existed: the byte-compatibility guard for existing tokens.
 func TestTaskTokenScopeIsEmpty(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
 	token, err := a.IssueAgentToken(agentIdentity(), time.Hour)

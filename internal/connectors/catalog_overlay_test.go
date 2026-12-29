@@ -13,15 +13,15 @@ func mustConn(t *testing.T, ct string) Connector {
 	return Connector{}
 }
 
-// TestDBTAuthOverlayMergesLeoflowFields pins the leoflow field overlay: the
+// TestDBTAuthOverlayMergesDexaflowFields pins the leoflow field overlay: the
 // generated catalog carries only what Airflow's provider introspection emits,
 // but leoflow's dbt profile mapping accepts auth fields Airflow does not
-// describe — Snowflake's key-pair passphrase, BigQuery's keyless `method`
+// describe: Snowflake's key-pair passphrase, BigQuery's keyless `method`
 // selector, and Databricks' OAuth-M2M service-principal fields. Without a
 // labeled form field a user must hand-type these into the raw `extra` JSON box
 // (#587 follow-up). The overlay adds them; this asserts they surface AND that
 // the generated fields are preserved (overlay augments, never replaces).
-func TestDBTAuthOverlayMergesLeoflowFields(t *testing.T) {
+func TestDBTAuthOverlayMergesDexaflowFields(t *testing.T) {
 	// Snowflake: the encrypted-key passphrase, added next to the generated
 	// private_key_content / private_key_file fields.
 	sf := mustConn(t, "snowflake")
@@ -44,7 +44,7 @@ func TestDBTAuthOverlayMergesLeoflowFields(t *testing.T) {
 	}
 
 	// Databricks: Airflow ships an empty form for it, so the overlay supplies
-	// the whole dbt-auth field set — including a labeled host + PAT.
+	// the whole dbt-auth field set: including a labeled host + PAT.
 	db := mustConn(t, "databricks")
 	for _, k := range []string{"http_path", "client_id", "client_secret", "auth_type"} {
 		if _, ok := db.ExtraFields[k]; !ok {

@@ -11,10 +11,10 @@ package cli
 // `rm -rf ~/dexaflow/foo` is enough to deregister.
 //
 // Contract:
-//   - DAGs in "current" but NOT in "lastSeen" are newly added — not deleted.
+//   - DAGs in "current" but NOT in "lastSeen" are newly added: not deleted.
 //     This protects the first watcher tick of a fresh Lite from trying to
 //     wipe everything it just discovered.
-//   - DAGs in "lastSeen" but NOT in "current" are the removed set — for each,
+//   - DAGs in "lastSeen" but NOT in "current" are the removed set: for each,
 //     deleteDag is called.
 //   - On deleteDag success the DAG is dropped from the returned newSeen.
 //   - On deleteDag failure the DAG STAYS in newSeen (so the next tick retries)
@@ -39,7 +39,7 @@ func removeMissingDags(
 		}
 		if err := deleteDag(id); err != nil {
 			logf("✗ failed to remove dag %q from registry: %v", id, err)
-			// Keep in seen so the next tick retries — silent give-up would
+			// Keep in seen so the next tick retries: silent give-up would
 			// hide a permission or auth problem.
 			newSeen[id] = struct{}{}
 			continue

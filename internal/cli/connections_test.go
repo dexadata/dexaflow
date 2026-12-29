@@ -16,7 +16,7 @@ import (
 )
 
 // runWithStdin runs the root command with the given stdin, capturing stdout and
-// stderr — the stdin-fed counterpart to run(), for --password-stdin/--value-stdin.
+// stderr: the stdin-fed counterpart to run(), for --password-stdin/--value-stdin.
 func runWithStdin(t *testing.T, stdin string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	return runWithStdinDeps(t, nil, stdin, args...)
@@ -394,7 +394,7 @@ func TestPrintConnectionListNeverShowsSecrets(t *testing.T) {
 			t.Errorf("table missing %q; got:\n%s", want, out)
 		}
 	}
-	// The extra column must not be rendered at all — no secrets in the table.
+	// The extra column must not be rendered at all: no secrets in the table.
 	if strings.Contains(out, "token") {
 		t.Errorf("table leaked the extra field: %q", out)
 	}

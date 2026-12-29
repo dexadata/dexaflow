@@ -31,16 +31,16 @@ type fakeClient struct {
 	terminateAt agentv1.TaskState // state for which ReportState returns should_terminate
 	getSpecErr  error
 	pushErr     error
-	// fetchXComErr, when set, makes every FetchXCom fail with it — the
+	// fetchXComErr, when set, makes every FetchXCom fail with it: the
 	// environment-build failure path that is NOT a clean NotFound miss.
 	fetchXComErr error
 	// reportFailCode + reportFailTimes make the first reportFailTimes ReportState
-	// calls fail with that gRPC code, then succeed — to exercise the report retry.
+	// calls fail with that gRPC code, then succeed: to exercise the report retry.
 	reportFailCode  codes.Code
 	reportFailTimes int
 	reportAttempts  int
 	// failReportState, when set, makes ReportState fail for that state only (e.g.
-	// fail the terminal SUCCESS report but let the earlier RUNNING report land) —
+	// fail the terminal SUCCESS report but let the earlier RUNNING report land):
 	// used to prove the outcome record is durable even when its report is lost.
 	failReportState agentv1.TaskState
 	// failReportCode is the code failReportState fails with; Internal when
@@ -478,8 +478,8 @@ func TestBuildEnvStampsDataInterval(t *testing.T) {
 
 func TestBuildEnvDerivesDsTsFromLogicalDate(t *testing.T) {
 	// The runtime's standalone context exposes ds/ts (LEOFLOW_DS / LEOFLOW_TS). The
-	// agent derives both from the DagRun's logical_date the server sends — ts is the
-	// RFC3339 value, ds its UTC date — so date-filtering operators see a real value
+	// agent derives both from the DagRun's logical_date the server sends: ts is the
+	// RFC3339 value, ds its UTC date, so date-filtering operators see a real value
 	// instead of "".
 	client := &fakeClient{spec: &agentv1.TaskSpec{
 		Operator: "airflow_operator", LogicalDate: "2026-06-13T08:30:00Z",
@@ -501,7 +501,7 @@ func TestBuildEnvDerivesDsTsFromLogicalDate(t *testing.T) {
 func TestBuildEnvDeliversXComByTaskForOperators(t *testing.T) {
 	// For a captured operator (ADR 0040), the agent fetches each upstream's
 	// return_value and delivers them as the LEOFLOW_UPSTREAM_XCOM map so the
-	// runtime's ti.xcom_pull('compile') resolves it — chained operators like
+	// runtime's ti.xcom_pull('compile') resolves it: chained operators like
 	// Airflow. A missing upstream is omitted (pulls as None).
 	client := &fakeClient{
 		spec: &agentv1.TaskSpec{
@@ -735,7 +735,7 @@ func envValue(env []string, key string) string {
 
 func TestRunnerPushesCustomXComs(t *testing.T) {
 	// The runtime writes the operator's custom-keyed ti.xcom_push values to PushesPath;
-	// the agent stores each as its own XCom (multi-key XCom — visible in the XCom tab).
+	// the agent stores each as its own XCom (multi-key XCom: visible in the XCom tab).
 	pushes := filepath.Join(t.TempDir(), "pushes.json")
 	if err := os.WriteFile(pushes, []byte(`{"row_count":42,"summary":{"ok":true}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -902,7 +902,7 @@ func TestRunnerStoppedTaskThatExitsZeroFails(t *testing.T) {
 
 // TestRunnerStopsOnReportStateTerminate covers the #474 kill switch on the
 // report path: when the control plane answers a state report with
-// should_terminate (the reporting attempt no longer matches the live row — a
+// should_terminate (the reporting attempt no longer matches the live row: a
 // reaper settled it, or a retry moved past it), the agent must abort rather than
 // keep running abandoned work. The very first report is RUNNING, so a terminate
 // there stops the task before the user process ever runs.
@@ -1032,7 +1032,7 @@ func TestRunnerFanInCollectsUpstreamsIntoJSONArray(t *testing.T) {
 
 func TestRunnerFanInAbsentUpstreamGetsNull(t *testing.T) {
 	// A missing upstream contributes `null` so the function still receives the
-	// right element count — matches Airflow's "missing XCom resolves to None"
+	// right element count: matches Airflow's "missing XCom resolves to None"
 	// semantics without dropping the index.
 	client := &fakeClient{
 		spec: &agentv1.TaskSpec{
@@ -1044,7 +1044,7 @@ func TestRunnerFanInAbsentUpstreamGetsNull(t *testing.T) {
 		xcom: map[string]*agentv1.FetchXComResponse{
 			"a": {Value: []byte(`1`)},
 			"c": {Value: []byte(`3`)},
-			// b is missing — agent should emit null in slot 1.
+			// b is missing: agent should emit null in slot 1.
 		},
 	}
 	cmd := &fakeCmd{}
@@ -1086,7 +1086,7 @@ func TestRunnerPropagatesGetSpecError(t *testing.T) {
 
 // TestRunnerReschedule verifies a reschedule-mode sensor that signaled reschedule
 // (sentinel exit + a reschedule-time file the runtime wrote) is reported as
-// up_for_reschedule with reschedule_at — NOT failed — so the scheduler re-dispatches
+// up_for_reschedule with reschedule_at (NOT failed) so the scheduler re-dispatches
 // it later without consuming retry budget (ADR 0040 Phase B, #380).
 func TestRunnerReschedule(t *testing.T) {
 	rp := filepath.Join(t.TempDir(), "reschedule.txt")
@@ -1129,7 +1129,7 @@ func TestRunnerReschedule(t *testing.T) {
 // TestRunnerExit75WithoutRescheduleFileIsNormalFailure pins #386: exit 75
 // (EX_TEMPFAIL) is the reschedule sentinel, but the reschedule FILE is the real
 // signal. A user task that exits 75 without writing the file is an ordinary
-// failure — it must not be hijacked into the reschedule path nor reported as
+// failure: it must not be hijacked into the reschedule path nor reported as
 // up_for_reschedule, and the error must read as a normal exit, not "reschedule".
 func TestRunnerExit75WithoutRescheduleFileIsNormalFailure(t *testing.T) {
 	client := &fakeClient{spec: &agentv1.TaskSpec{Operator: "python", Entrypoint: "dag:t"}}

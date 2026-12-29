@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /etl-staging-case-study.html
 # --- end AUTO redirect aliases ---
@@ -10,7 +10,7 @@ description: A worked 1 GB ETL that shares data between tasks through the per-ru
 ---
 
 A worked, **measured** end-to-end pipeline: generate ~1 GB, process it with DuckDB,
-and load the result into an external Postgres — all on `dexaflow lite` running real
+and load the result into an external Postgres, all on `dexaflow local` running real
 pods on a single-node k3d cluster (a "pseudo-cluster" on a laptop). Every number
 below was measured on that setup.
 
@@ -21,7 +21,7 @@ cross-pod data sharing · an **external load** through a managed **Connection**
 re-run** with staged-data reuse (ADR 0020) · per-deployment **version** tracing.
 {{% /alert %}}
 
-![The etl_duckdb pipeline in the dev UI — extract → transform → load](/assets/screenshots/etl-graph.png)
+![The etl_duckdb pipeline in the dev UI: extract → transform → load](/assets/screenshots/etl-graph.png)
 
 ## The pipeline
 
@@ -110,18 +110,18 @@ Single-node k3d on a 10-core laptop, **real pods**, `--executor=k8s`:
 |---|---|---|---|
 | **extract** | 70,000,000 rows → `raw.parquet` (**1,056 MB**) | 7.7 s | 8.9 s |
 | **transform** | 70M rows → 50 groups → `agg.parquet` | 0.3 s | 1.1 s |
-| **load** | agg → 50 rows into external Postgres | — | 0.8 s |
+| **load** | agg → 50 rows into external Postgres | - | 0.8 s |
 | **whole run** | including pod scheduling | | **~21–25 s** |
 
-The run detail makes the timing concrete — **~22 s for ~1 GB end to end** on a
+The run detail makes the timing concrete: **~22 s for ~1 GB end to end** on a
 laptop pseudo-cluster, with per-task durations:
 
 ![Run detail: Duration 00:00:21.998; extract 8.68s, transform 1.15s, load 0.74s](/assets/screenshots/etl-timing.png)
 
 DuckDB is vectorized, multi-threaded, and out-of-core, so ~1 GB of Parquet is
-written in seconds and aggregated in a fraction of a second — within a
+written in seconds and aggregated in a fraction of a second: within a
 memory-modest pod. The 1.1 GB lives on `/staging`, written by `extract` and read
-by `transform` and `load` — **three pods, one disk**, verified physically:
+by `transform` and `load`: **three pods, one disk**, verified physically:
 
 ```text
 $ ls -la /staging      # mounted from the run's PVC
@@ -133,17 +133,17 @@ $ ls -la /staging      # mounted from the run's PVC
 ## The staging volume lifecycle (ADR 0022)
 
 The per-run PVC is tracked in the metadatabase (`staging_volumes`: `state`,
-`created_at`, `deleted_at`, `delete_reason`) — auditable: *when* and *why* each
+`created_at`, `deleted_at`, `delete_reason`): auditable: *when* and *why* each
 disk was reclaimed.
 
 | Run outcome | Volume |
 |---|---|
-| **Success** | deleted **immediately** at run end — `delete_reason = run_succeeded` |
-| **Failure** | **kept for 24 h** after terminal (`ttl_expired` after) — so a fix-and-re-run reuses the upstream data |
-| Run row gone | reclaimed once older than the TTL — `orphaned` |
+| **Success** | deleted **immediately** at run end: `delete_reason = run_succeeded` |
+| **Failure** | **kept for 24 h** after terminal (`ttl_expired` after), so a fix-and-re-run reuses the upstream data |
+| Run row gone | reclaimed once older than the TTL: `orphaned` |
 
-A GC sweep that cannot resolve a volume's run **never deletes a fresh volume** —
-only ones older than the TTL — so an active run's pods are never stranded.
+A GC sweep that cannot resolve a volume's run **never deletes a fresh volume**:
+only ones older than the TTL, so an active run's pods are never stranded.
 
 ## Clear + re-run reuses staged data (ADR 0020)
 
@@ -154,7 +154,7 @@ was **kept**. After fixing the external dependency, **clearing only `load`** :
 - `load` re-ran alone, **re-attached the same PVC** and read the existing
   `agg.parquet` (no 1 GB regeneration), and loaded successfully.
 
-The task instances make it visible — `load` is on **try 2**, `extract` and
+The task instances make it visible: `load` is on **try 2**, `extract` and
 `transform` stayed on **try 1** (never re-executed):
 
 ![Run detail after clearing load: load try 2, extract/transform try 1, all success](/assets/screenshots/etl-rerun.png)
@@ -169,8 +169,8 @@ ADR 0020 and ADR 0086 have the reasoning.
 ## The external load uses a managed Connection
 
 The `load` target is a **Dexaflow Connection** (`etl_target`), created in
-Admin → Connections, encrypted at rest (ADR 0019; on Lite read
-[what that protects](/author-dags/variables-connections/#encryption-at-rest-on-lite)) and **injected into the pod as
+Admin → Connections, encrypted at rest (ADR 0019; on Dexaflow Local read
+[what that protects](/author-dags/variables-connections/#encryption-at-rest-on-dexaflow-local)) and **injected into the pod as
 `AIRFLOW_CONN_ETL_TARGET` over an authenticated gRPC pull** (ADR 0021), so the
 secret never appears in the pod spec. The task log confirms it:
 
@@ -191,5 +191,5 @@ Each run is traceable to the exact **deployment** that produced it: the
 
 `import duckdb` / `import psycopg2` go **inside** the task functions, not at module
 top level. The DAG **parser** imports the module to extract structure and does not
-have the task image's dependencies — a top-level heavy import fails parsing (and
+have the task image's dependencies: a top-level heavy import fails parsing (and
 lights the [Import Errors banner](/contribute/local-dev-loop/#when-a-dag-is-broken)).

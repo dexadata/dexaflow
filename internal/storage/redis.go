@@ -22,7 +22,7 @@ type Redis struct {
 
 // redisOptions parses a redis URL into client options. When caPath is
 // non-empty, the PEM CA bundle at that path is loaded and installed as the
-// TLSConfig.RootCAs the client uses to verify the server cert — required to
+// TLSConfig.RootCAs the client uses to verify the server cert: required to
 // reach managed Redis (Memorystore SERVER_AUTHENTICATION, ElastiCache
 // in-transit, Azure Cache) whose server cert is signed by a per-instance CA
 // that is not in the container's system roots (#312). Empty caPath leaves

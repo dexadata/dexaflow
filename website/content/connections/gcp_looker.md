@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/gcp_looker.html
 # --- end AUTO redirect aliases ---
@@ -11,7 +11,7 @@ description: Google Looker connection
 
 Run Looker queries and trigger PDTs from a task via a managed Dexaflow Connection and the
 Google provider's `LookerHook`. The conn_type is `gcp_looker`. A connection has **no
-password** — the API3 `client_id` and `client_secret` live in **Extra**.
+password**: the API3 `client_id` and `client_secret` live in **Extra**.
 
 > The conn_type has an underscore, so the delivered URI scheme is normalized to
 > `gcp-looker` (Airflow does the same).
@@ -29,7 +29,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `gcp_looker_default`. |
+| Conn Id | - | e.g. `gcp_looker_default`. |
 | Host | host | The Looker instance base URL, e.g. `https://my.looker.com`. |
 | Extra | extra | e.g. `{"client_id": "x", "client_secret": "y"}` (API3 credentials). Encrypted at rest (ADR 0019). |
 
@@ -39,7 +39,7 @@ scheme is pinned by `TestGCPLookerConnectionURIShapeIntegration`.
 ## Example DAG (copy-paste)
 
 Docs-only recipe (needs a real Looker instance). The hook is imported **inside** the
-task — a top-level provider import fails the compile (see
+task: a top-level provider import fails the compile (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)).
 
 ```python
@@ -80,15 +80,15 @@ connectors:
 
 1. **Admin → Connections → +**, type `gcp_looker`. Set the instance URL in Host and the
    API3 `client_id` / `client_secret` in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `looker_pdt`.
+2. `dexaflow local path/to/this/dag` → trigger `looker_pdt`.
 
 ## Security notes
 
 - **Scope the API3 credentials** to a dedicated service account and rotate them
   regularly; the Extra is encrypted at rest and never echoed back.
-- **Never `print()` the URI** — it carries the API3 secret.
+- **Never `print()` the URI**: it carries the API3 secret.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

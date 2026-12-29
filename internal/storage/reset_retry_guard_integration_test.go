@@ -34,7 +34,7 @@ func TestResetForRetryGuardsSourceState(t *testing.T) {
 		t.Fatalf("MaterializeTasks: %v", err)
 	}
 
-	// The TI is live (running) — NOT parked in up_for_retry. A reset here is the
+	// The TI is live (running): NOT parked in up_for_retry. A reset here is the
 	// stale-decision case and must be a no-op.
 	if err := sched.ApplyTransition(ctx, runUUID, "t", domain.TaskStateRunning); err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestResetForRetryGuardsSourceState(t *testing.T) {
 		t.Fatalf("a running TI must survive ResetForRetry, got %+v", tis)
 	}
 
-	// Now legitimately parked in up_for_retry — the reset must fire.
+	// Now legitimately parked in up_for_retry: the reset must fire.
 	if err := sched.ApplyTransition(ctx, runUUID, "t", domain.TaskStateUpForRetry); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestResetForRetryGuardsSourceState(t *testing.T) {
 
 // TestClearTaskInstancesResetsAnyState guards the OTHER side of the audit-#13
 // split: the admin "clear task" action (ClearTaskInstances, onlyFailed=false)
-// must still reset a TI from any state — it uses the deliberately-unguarded
+// must still reset a TI from any state: it uses the deliberately-unguarded
 // ResetTaskInstanceToNone primitive, NOT the up_for_retry-guarded retry query.
 // This locks that adding the retry guard did not silently no-op clear-task on a
 // succeeded (or otherwise non-up_for_retry) task.
@@ -88,7 +88,7 @@ func TestClearTaskInstancesResetsAnyState(t *testing.T) {
 	if err := sched.MaterializeTasks(ctx, runUUID, tasks); err != nil {
 		t.Fatalf("MaterializeTasks: %v", err)
 	}
-	// A succeeded task — NOT up_for_retry. The guarded retry query would no-op
+	// A succeeded task: NOT up_for_retry. The guarded retry query would no-op
 	// here; the admin clear primitive must not.
 	if err := sched.ApplyTransition(ctx, runUUID, "t", domain.TaskStateSuccess); err != nil {
 		t.Fatal(err)

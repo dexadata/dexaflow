@@ -10,7 +10,7 @@ GOVULNCHECK_VERSION   ?= v1.8.0
 MIGRATE_VERSION       ?= v4.20.1
 SQLC_VERSION          ?= v1.31.1
 # Go Report Card checkers (the site + its CLI were retired in 2026; we run the
-# same checks with maintained tools via scripts/reportcard.sh — see ADR 0012).
+# same checks with maintained tools via scripts/reportcard.sh: see ADR 0012).
 GOCYCLO_VERSION       ?= v0.6.0
 INEFFASSIGN_VERSION   ?= v0.2.0
 MISSPELL_VERSION      ?= v0.3.4
@@ -82,7 +82,7 @@ build: ## Build all binaries into ./bin
 	@for b in "" -server -agent -mcp; do ln -sf "dexaflow$$b" "$(BIN_DIR)/leoflow$$b"; done
 
 .PHONY: chaos-dogfood
-chaos-dogfood: ## Pre-Lima gate (#231) — Phase 1: run all suites on the host + emit a green/red report
+chaos-dogfood: ## Pre-Lima gate (#231), Phase 1: run all suites on the host + emit a green/red report
 	@bash scripts/chaos/run.sh
 
 CHAOS_IMAGE          ?= leoflow-chaos:local
@@ -90,7 +90,7 @@ CHAOS_GO_VERSION     ?= 1.26.12
 CHAOS_LINT_VERSION   ?= v2.12.2
 
 .PHONY: chaos-dogfood-docker
-chaos-dogfood-docker: ## Pre-Lima gate (#231) — Phase 2a: same harness inside a clean Docker container (no host contamination by construction)
+chaos-dogfood-docker: ## Pre-Lima gate (#231), Phase 2a: same harness inside a clean Docker container (no host contamination by construction)
 	@command -v docker >/dev/null || { echo "docker is required for the dockerized harness"; exit 2; }
 	@echo "building $(CHAOS_IMAGE) (go $(CHAOS_GO_VERSION), golangci-lint $(CHAOS_LINT_VERSION))"
 	@docker build \
@@ -142,7 +142,9 @@ rebrand-ui: ## Rewrite the embedded SPA's Docs/GitHub nav links from Airflow (or
 	done
 	@echo "rebranded nav Docs/GitHub links to Dexaflow (templated provider docs left pointing at Airflow)"
 	@python3 scripts/relabel-ui-health.py $(UI_ASSETS_DIR)/i18n/locales
+	@python3 scripts/relabel-ui-dag-gaps.py $(UI_ASSETS_DIR)/i18n/locales
 	@python3 scripts/relabel-ui-dag-delete.py $(UI_ASSETS_DIR)/i18n/locales
+	@python3 scripts/relabel-ui-reparse.py $(UI_ASSETS_DIR)/i18n/locales
 
 .PHONY: e2e-lite
 e2e-lite: ## End-to-end Lite happy path (setup -> control plane -> login); needs local Postgres+Redis (DESTRUCTIVE: resets leoflow_dev)
@@ -358,7 +360,7 @@ pkg-client: ## Regenerate the typed /api/v2 client in pkg/client from the OpenAP
 .PHONY: pkg-client-check
 pkg-client-check: pkg-client ## Anti-drift: regenerate pkg/client in place and fail if it changed
 	@git diff --exit-code -- pkg/client/client.gen.go || \
-		{ echo "pkg/client/client.gen.go is out of date — run 'make pkg-client' and commit"; exit 1; }
+		{ echo "pkg/client/client.gen.go is out of date: run 'make pkg-client' and commit"; exit 1; }
 
 .PHONY: gen-connectors
 gen-connectors: ## Regenerate internal/connectors/catalog.json from the pinned providers (ADR 0039)

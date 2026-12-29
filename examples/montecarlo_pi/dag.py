@@ -1,4 +1,4 @@
-"""montecarlo_pi — estimate pi with parallel Monte-Carlo workers, then combine."""
+"""montecarlo_pi: estimate pi with parallel Monte-Carlo workers, then combine."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task

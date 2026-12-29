@@ -24,6 +24,9 @@ type fakeDagRepo struct {
 	gotPaused   *bool
 	gotFilter   domain.DagFilter
 	cleared     []string
+	resets      []*bool
+	// keepsSchedule is the dag_clear_keeps_schedule the fake clears under.
+	keepsSchedule bool
 }
 
 func (f *fakeDagRepo) ListDags(context.Context, string, int, int) ([]domain.DAG, int, error) {
@@ -156,14 +159,18 @@ func (f *fakeDagRepo) DeleteDag(_ context.Context, _, dagID string) error {
 	return ErrNotFound
 }
 
-func (f *fakeDagRepo) ClearDagHistory(_ context.Context, _, dagID string) error {
+func (f *fakeDagRepo) ClearDagHistory(_ context.Context, _, dagID string, resetSchedule *bool) (bool, error) {
 	for _, d := range f.dags {
 		if d.DagID == dagID {
 			f.cleared = append(f.cleared, dagID) // keeps the DAG, records the clear
-			return nil
+			f.resets = append(f.resets, resetSchedule)
+			if resetSchedule != nil {
+				return !*resetSchedule, nil
+			}
+			return f.keepsSchedule, nil
 		}
 	}
-	return ErrNotFound
+	return false, ErrNotFound
 }
 
 type fakeRunRepo struct {
@@ -331,7 +338,7 @@ func (f *fakeTaskRepo) ListTaskInstancesWithFilter(_ context.Context, _, _, _ st
 }
 
 // ListTaskInstanceAttempts returns the same TIs as ListTaskInstances filtered
-// to the requested task — the fake has no history awareness; integration
+// to the requested task: the fake has no history awareness; integration
 // tests cover the multi-attempt UNION (see internal/storage TestLimaBug3).
 func (f *fakeTaskRepo) ListTaskInstanceAttempts(_ context.Context, _, _, _, taskID string) ([]domain.TaskInstance, error) {
 	out := make([]domain.TaskInstance, 0, len(f.tis))
@@ -538,7 +545,7 @@ func TestMarkTaskInstanceState(t *testing.T) {
 	}
 	// dry_run must NOT apply (the recorded state stays from the prior call).
 	tasks.setState = ""
-	rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract/dry_run", `{"new_state":"failed"}`)
+	rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract/dry_run", `{"new_state":"success"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("dry_run = %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -548,6 +555,8 @@ func TestMarkTaskInstanceState(t *testing.T) {
 	// Both answers are a TaskInstanceCollectionResponse, as Airflow declares for
 	// the PATCH and its dry_run: the Mark-as dialog of the 3.3 UI reads
 	// task_instances.length from the preview and crashed on a bare instance.
+	// The preview lists each affected instance in its CURRENT state (failed
+	// here), as Airflow 3.3 does: the dialog already names the target state.
 	assertMarkCollection(t, rec.Body.Bytes(), "failed")
 	rec = authGet(srv, http.MethodPatch, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract", `{"new_state":"success"}`)
 	if rec.Code != http.StatusOK {
@@ -1017,7 +1026,7 @@ func TestTaskInstancesWildcardRunReturnsEmpty(t *testing.T) {
 
 func TestDagRunsWildcardReturnsEmptyCollection(t *testing.T) {
 	// The UI home polls /api/v2/dags/~/dagRuns (all DAGs). It must degrade to an
-	// empty collection (200), not 404 — "~" is not a real DAG.
+	// empty collection (200), not 404: "~" is not a real DAG.
 	rec := authGet(authedServer(), http.MethodGet, "/api/v2/dags/~/dagRuns", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("~/dagRuns = %d, want 200", rec.Code)
@@ -1059,7 +1068,7 @@ func TestTaskInstancesAndClear(t *testing.T) {
 // TestClearAcceptsAirflowTupleTaskIDs is a CONTRACT test against the REAL Airflow
 // 3.2 UI payload: the SPA sends task_ids as [task_id, map_index] tuples (captured
 // from the bundle as task_ids:[[...]]), not plain strings. The clear endpoint must
-// accept that shape. The prior []string DTO 400'd on it — and the older tests used
+// accept that shape. The prior []string DTO 400'd on it, and the older tests used
 // our own invented `["extract"]` shape, so they never caught the mismatch (issue
 // #98). This test posts the real shape, so it fails if the contract breaks again.
 func TestClearAcceptsAirflowTupleTaskIDs(t *testing.T) {
@@ -1086,7 +1095,7 @@ func TestClearAcceptsAirflowTupleTaskIDs(t *testing.T) {
 // catch-all only knew "tries"/"tries/{n}", so "-1/tries" fell through to
 // strconv.Atoi and 400'd with the misleading "map_index must be an integer".
 // This asserts the real URL shape works and that a genuinely unknown action gets
-// a clear 404 — never that misleading 400.
+// a clear 404: never that misleading 400.
 func TestTaskInstanceActionMapIndexSubresources(t *testing.T) {
 	srv := authedServer()
 	base := "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract"
@@ -1116,7 +1125,7 @@ func TestTaskInstanceActionMapIndexSubresources(t *testing.T) {
 //
 // `gone` is what distinguishes the scenario from the mechanism, and the
 // distinction is the whole of #1071. These cases used to run with a healthy
-// request context and assert 499 purely from the error's chain — which is also
+// request context and assert 499 purely from the error's chain, which is also
 // what a pgconn connect timeout looks like, so a database outage was reported to
 // the tenant as their own disconnect. A client that went away has a done
 // context; a dead database does not.
@@ -1327,7 +1336,7 @@ func clearSrv(t *testing.T) (*gin.Engine, *fakeTaskRepo) {
 //
 // Before this, the two were one boolean: re-opening a run always re-bound it to
 // the DAG's current version, so there was no way to re-run a task against the
-// image that produced it — "clear last week's task" always ran today's code.
+// image that produced it: "clear last week's task" always ran today's code.
 // Apache Airflow separates them the same way and calls the second
 // `run_on_latest_version`.
 func TestClearRunOnLatestVersion(t *testing.T) {

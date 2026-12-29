@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/hiveserver2.html
 # --- end AUTO redirect aliases ---
@@ -26,7 +26,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `hiveserver2_default`. |
+| Conn Id | - | e.g. `hiveserver2_default`. |
 | Host | host | The HiveServer2 host, e.g. `hive.example.com`. |
 | Port | port | Default `10000`. |
 | Login | login | The Hive user. |
@@ -39,7 +39,7 @@ The host:port + user + password round-trip (reserved characters) is pinned by
 ## Example DAG (copy-paste)
 
 Docs-only recipe (needs a real Hive cluster). The hook is imported **inside** the
-task — a top-level provider import fails the compile (see
+task: a top-level provider import fails the compile (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)).
 
 ```python
@@ -80,14 +80,14 @@ connectors:
 
 1. **Admin → Connections → +**, type `hiveserver2`. Set Host, Port, Login, Password,
    and the default Schema.
-2. `dexaflow lite path/to/this/dag` → trigger `hive_query`.
+2. `dexaflow local path/to/this/dag` → trigger `hive_query`.
 
 ## Security notes
 
 - **Least privilege**: the Hive user should be scoped to the tables it reads.
-- **Never `print()` the URI** — it carries the password.
+- **Never `print()` the URI**: it carries the password.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

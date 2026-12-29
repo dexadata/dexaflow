@@ -90,6 +90,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [type Option](<#Option>)
   - [func WithCipher\(c secrets.Cipher\) Option](<#WithCipher>)
   - [func WithCiphertextFormat\(f secrets.Format\) Option](<#WithCiphertextFormat>)
+  - [func WithClearKeepsSchedule\(keep bool\) Option](<#WithClearKeepsSchedule>)
   - [func WithDagsArePausedAtCreation\(paused bool\) Option](<#WithDagsArePausedAtCreation>)
   - [func WithExternalSecretCoverage\(c externalSecretCoverage\) Option](<#WithExternalSecretCoverage>)
   - [func WithSingleTenant\(single bool\) Option](<#WithSingleTenant>)
@@ -140,6 +141,8 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*ReadRouted\) LatestRunsForDags\(ctx context.Context, tenant string, dagIDs \[\]string, perDag int\) \(map\[string\]\[\]domain.DagRun, error\)](<#ReadRouted.LatestRunsForDags>)
   - [func \(r \*ReadRouted\) ListAuditLogs\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogs>)
   - [func \(r \*ReadRouted\) ListAuditLogsAfter\(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogsAfter>)
+  - [func \(r \*ReadRouted\) ListAuditLogsFiltered\(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogsFiltered>)
+  - [func \(r \*ReadRouted\) ListAuditLogsFilteredAfter\(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#ReadRouted.ListAuditLogsFilteredAfter>)
   - [func \(r \*ReadRouted\) ListDagRuns\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.DagRun, int, error\)](<#ReadRouted.ListDagRuns>)
   - [func \(r \*ReadRouted\) ListDagRunsAfter\(ctx context.Context, tenant, dagID string, states \[\]string, after domain.PageCursor, limit int\) \(\[\]domain.DagRun, int, error\)](<#ReadRouted.ListDagRunsAfter>)
   - [func \(r \*ReadRouted\) ListDagRunsPage\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.DagRun, error\)](<#ReadRouted.ListDagRunsPage>)
@@ -182,8 +185,9 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) AlertEndpoint\(ctx context.Context, tenantID, connID string\) \(endpointURL string, headers map\[string\]string, err error\)](<#Repository.AlertEndpoint>)
   - [func \(r \*Repository\) BootstrapAdmin\(ctx context.Context, tenant, email, password string\) \(bool, error\)](<#Repository.BootstrapAdmin>)
   - [func \(r \*Repository\) BootstrapAdminHash\(ctx context.Context, tenant, email, hash string\) \(bool, error\)](<#Repository.BootstrapAdminHash>)
-  - [func \(r \*Repository\) ClearDagHistory\(ctx context.Context, tenant, dagID string\) error](<#Repository.ClearDagHistory>)
+  - [func \(r \*Repository\) ClearDagHistory\(ctx context.Context, tenant, dagID string, resetSchedule \*bool\) \(kept bool, err error\)](<#Repository.ClearDagHistory>)
   - [func \(r \*Repository\) ClearImportError\(ctx context.Context, tenant, filename string\) error](<#Repository.ClearImportError>)
+  - [func \(r \*Repository\) ClearKeepsSchedule\(\) bool](<#Repository.ClearKeepsSchedule>)
   - [func \(r \*Repository\) ClearTaskInstances\(ctx context.Context, tenant, dagID, runID string, taskIDs \[\]string, onlyFailed bool, opts domain.ClearOptions\) \(int, error\)](<#Repository.ClearTaskInstances>)
   - [func \(r \*Repository\) ConvergeVariableEncryption\(ctx context.Context\) \(VariableSweepResult, error\)](<#Repository.ConvergeVariableEncryption>)
   - [func \(r \*Repository\) CreateAPIToken\(ctx context.Context, tenant, userID, name, hash string, scopes, dagIDs \[\]string, expiresAt time.Time\) \(auth.APIToken, error\)](<#Repository.CreateAPIToken>)
@@ -204,6 +208,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) DeleteDagRun\(ctx context.Context, tenant, dagID, runID string\) error](<#Repository.DeleteDagRun>)
   - [func \(r \*Repository\) DeleteExpiredCLIDeviceAuthorizations\(ctx context.Context\) \(int64, error\)](<#Repository.DeleteExpiredCLIDeviceAuthorizations>)
   - [func \(r \*Repository\) DeletePool\(ctx context.Context, tenant, name string\) error](<#Repository.DeletePool>)
+  - [func \(r \*Repository\) DeleteTaskInstance\(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex int\) error](<#Repository.DeleteTaskInstance>)
   - [func \(r \*Repository\) DeleteVariable\(ctx context.Context, tenant, key string\) error](<#Repository.DeleteVariable>)
   - [func \(r \*Repository\) EnsureIssuerUser\(ctx context.Context, tenant, email, provider, subject string, roles \[\]string\) \(found \*auth.User, ok bool, err error\)](<#Repository.EnsureIssuerUser>)
   - [func \(r \*Repository\) EnsureTenant\(ctx context.Context, name, displayName string, defaultPoolSlots int, limits domain.TenantLimitsUpdate\) \(created bool, err error\)](<#Repository.EnsureTenant>)
@@ -229,6 +234,8 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) ListAPITokens\(ctx context.Context, tenant, ownerID string, limit, offset int\) \(\[\]auth.APIToken, int, error\)](<#Repository.ListAPITokens>)
   - [func \(r \*Repository\) ListAuditLogs\(ctx context.Context, tenant, dagID string, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogs>)
   - [func \(r \*Repository\) ListAuditLogsAfter\(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogsAfter>)
+  - [func \(r \*Repository\) ListAuditLogsFiltered\(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogsFiltered>)
+  - [func \(r \*Repository\) ListAuditLogsFilteredAfter\(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int\) \(\[\]domain.AuditLogEntry, int, error\)](<#Repository.ListAuditLogsFilteredAfter>)
   - [func \(r \*Repository\) ListConnections\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.Connection, int, error\)](<#Repository.ListConnections>)
   - [func \(r \*Repository\) ListConnectionsFiltered\(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int\) \(conns \[\]domain.Connection, total int, err error\)](<#Repository.ListConnectionsFiltered>)
   - [func \(r \*Repository\) ListDagCallbackTries\(ctx context.Context, tenant, dagID, runID string\) \(\[\]domain.DagCallbackTry, error\)](<#Repository.ListDagCallbackTries>)
@@ -444,6 +451,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [type XComReader](<#XComReader>)
   - [func NewXComReader\(pg \*Postgres, backend xcom.Backend\) \*XComReader](<#NewXComReader>)
   - [func \(r \*XComReader\) GetXCom\(ctx context.Context, tenant, dagID, runID, taskID, key string\) \(xcom.Entry, error\)](<#XComReader.GetXCom>)
+  - [func \(r \*XComReader\) ListTenantXComEntries\(ctx context.Context, tenant string, filter domain.XComListFilter\) \(\[\]domain.XComListEntry, int, error\)](<#XComReader.ListTenantXComEntries>)
   - [func \(r \*XComReader\) ListXComEntries\(ctx context.Context, tenant, dagID, runID, taskID string\) \(\[\]domain.XComEntryMeta, error\)](<#XComReader.ListXComEntries>)
 - [type XComValueDeleter](<#XComValueDeleter>)
 
@@ -583,7 +591,7 @@ func AttachRedisObservability(ctx context.Context, r *Redis, m RedisMetrics, int
 
 AttachRedisObservability registers the metrics hook and starts a goroutine that scrapes the pool stats every interval. The returned function cancels the scraper goroutine; the caller defers it \(typically the datastore cleanup chain\). Lite \(Redis nil\) is a no\-op.
 
-The scraper is a closure so the "last seen cumulative timeouts" counter \(used to compute per\-scrape DELTAS for the Prometheus counter, since go\-redis exposes Timeouts as a cumulative value\) is goroutine\-local — no shared mutable state.
+The scraper is a closure so the "last seen cumulative timeouts" counter \(used to compute per\-scrape DELTAS for the Prometheus counter, since go\-redis exposes Timeouts as a cumulative value\) is goroutine\-local: no shared mutable state.
 
 <a name="ConnectSession"></a>
 ## func [ConnectSession](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/application_name.go#L87>)
@@ -880,7 +888,7 @@ func (s *ExecutionStore) ApplyWarmOutcome(ctx context.Context, o agentrpc.WarmOu
 ApplyWarmOutcome applies an outcome a warm worker held because its report did not land \(ADR 0116, section 5\). It reads the attempt inside the worker token's tenant and applies the outcome only when the attempt is bound to the pod the stream registered with, under the token's WorkerID and pool, on the same try and epoch, and the row is running or carries an unconfirmed provisional infra mark of exactly that attempt. Only then does it run the outcome's Judge \(a branch task's decision against its spec\), dropping an outcome whose task is gone. A running row takes it as its report would have; a marked row through the over\-mark writes. A row already in the outcome's terminal state for that attempt counts as applied \(an earlier copy, or the report itself, landed\). Anything else is dropped and logged. Only a store error is returned, and the worker keeps the outcome then. It implements agentrpc.WarmOutcomeStore.
 
 <a name="ExecutionStore.BindWarmAttempt"></a>
-### func \(\*ExecutionStore\) [BindWarmAttempt](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L482>)
+### func \(\*ExecutionStore\) [BindWarmAttempt](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L485>)
 
 ```go
 func (s *ExecutionStore) BindWarmAttempt(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int, workerPod, workerIdentity string) error
@@ -911,7 +919,7 @@ func (s *ExecutionStore) DeleteTaskState(ctx context.Context, id auth.AgentIdent
 DeleteTaskState deletes one key for the live attempt the credential names. A missing key is not an error.
 
 <a name="ExecutionStore.FailPendingTask"></a>
-### func \(\*ExecutionStore\) [FailPendingTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L579>)
+### func \(\*ExecutionStore\) [FailPendingTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L582>)
 
 ```go
 func (s *ExecutionStore) FailPendingTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string, infra bool) (execution.PendingSettle, error)
@@ -920,7 +928,7 @@ func (s *ExecutionStore) FailPendingTask(ctx context.Context, taskInstanceID str
 FailPendingTask fails an attempt that has not started yet, from a bound on its Pending pod \(\#1609\), guarded like FailTask but on the states before running, and as infra when infra is set. It reports whether it settled the attempt, found it started \(running since the reconciler's snapshot\), or found it gone \(superseded or settled already\). It implements execution.PendingOutcomeReporter.
 
 <a name="ExecutionStore.FailTask"></a>
-### func \(\*ExecutionStore\) [FailTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L541>)
+### func \(\*ExecutionStore\) [FailTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L544>)
 
 ```go
 func (s *ExecutionStore) FailTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
@@ -929,7 +937,7 @@ func (s *ExecutionStore) FailTask(ctx context.Context, taskInstanceID string, tr
 FailTask marks a task instance failed by its ID, guarded by the attempt \(try\_number and attempt\_epoch, from the pod's labels\) and the active states so it never clobbers a different attempt or a terminal row. It implements part of execution.OutcomeReporter for the pod reconciler \(ADR 0052\).
 
 <a name="ExecutionStore.FailTaskFinal"></a>
-### func \(\*ExecutionStore\) [FailTaskFinal](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L559>)
+### func \(\*ExecutionStore\) [FailTaskFinal](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L562>)
 
 ```go
 func (s *ExecutionStore) FailTaskFinal(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
@@ -938,7 +946,7 @@ func (s *ExecutionStore) FailTaskFinal(ctx context.Context, taskInstanceID strin
 FailTaskFinal is FailTask for a recovered final failure \(the record's Final, AirflowFailException or a sensor's AirflowSensorTimeout\): the same guarded write, which also spends the retry budget, as on Airflow. It implements execution.FinalFailureReporter.
 
 <a name="ExecutionStore.FailTaskInfra"></a>
-### func \(\*ExecutionStore\) [FailTaskInfra](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L614>)
+### func \(\*ExecutionStore\) [FailTaskInfra](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L617>)
 
 ```go
 func (s *ExecutionStore) FailTaskInfra(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, reason string) error
@@ -956,7 +964,7 @@ func (s *ExecutionStore) GetTaskState(ctx context.Context, id auth.AgentIdentity
 GetTaskState reads one unexpired key of the task instance the credential names. found is false when the key is absent or expired.
 
 <a name="ExecutionStore.IsTaskInstanceLive"></a>
-### func \(\*ExecutionStore\) [IsTaskInstanceLive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L523>)
+### func \(\*ExecutionStore\) [IsTaskInstanceLive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L526>)
 
 ```go
 func (s *ExecutionStore) IsTaskInstanceLive(ctx context.Context, id auth.AgentIdentity) (bool, error)
@@ -976,16 +984,16 @@ func (s *ExecutionStore) OnPool(pg *Postgres) *ExecutionStore
 OnPool returns a copy of s that runs its queries on pg's pool and keeps everything else, the spec cache and the observers included, so moving the agent handlers to their own pool \(database.agent\_max\_conns, \#1624\) loses no metric.
 
 <a name="ExecutionStore.RecordHeartbeat"></a>
-### func \(\*ExecutionStore\) [RecordHeartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L438>)
+### func \(\*ExecutionStore\) [RecordHeartbeat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L441>)
 
 ```go
 func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdentity) error
 ```
 
-RecordHeartbeat stamps last\_heartbeat\_at on the agent's TI so the scheduler's heartbeat reaper \(\#128\) can tell a live task from one whose agent has gone silent. The SQL guard skips terminal rows — a late heartbeat after a terminal report is a no\-op, not a regression.
+RecordHeartbeat stamps last\_heartbeat\_at on the agent's TI so the scheduler's heartbeat reaper \(\#128\) can tell a live task from one whose agent has gone silent. The SQL guard skips terminal rows: a late heartbeat after a terminal report is a no\-op, not a regression.
 
 <a name="ExecutionStore.ReportBranchSuccess"></a>
-### func \(\*ExecutionStore\) [ReportBranchSuccess](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L399>)
+### func \(\*ExecutionStore\) [ReportBranchSuccess](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L402>)
 
 ```go
 func (s *ExecutionStore) ReportBranchSuccess(ctx context.Context, id auth.AgentIdentity, decision domain.BranchDecision) error
@@ -994,7 +1002,7 @@ func (s *ExecutionStore) ReportBranchSuccess(ctx context.Context, id auth.AgentI
 ReportBranchSuccess records a branch task's success with its decision \(ADR 0064 D1\), in the same attempt\-guarded write as ReportState, so the decision lands exactly when the success does. The caller has checked the decision against the task's spec. It implements agentrpc.BranchReporter.
 
 <a name="ExecutionStore.ReportFinalFailure"></a>
-### func \(\*ExecutionStore\) [ReportFinalFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L315>)
+### func \(\*ExecutionStore\) [ReportFinalFailure](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L318>)
 
 ```go
 func (s *ExecutionStore) ReportFinalFailure(ctx context.Context, id auth.AgentIdentity, exitCode int, errMsg string) error
@@ -1003,7 +1011,7 @@ func (s *ExecutionStore) ReportFinalFailure(ctx context.Context, id auth.AgentId
 ReportFinalFailure records a FAILED report whose task asked to fail without a retry \(AirflowFailException, or a sensor's AirflowSensorTimeout\): the attempt\-guarded write of ReportState that also spends the retry budget, so the planner does not move the task to up\_for\_retry, as on Airflow. A clear restores the budget. It implements agentrpc.FinalFailureReporter.
 
 <a name="ExecutionStore.ReportState"></a>
-### func \(\*ExecutionStore\) [ReportState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L306>)
+### func \(\*ExecutionStore\) [ReportState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L309>)
 
 ```go
 func (s *ExecutionStore) ReportState(ctx context.Context, id auth.AgentIdentity, state domain.TaskState, exitCode int, errMsg string) error
@@ -1012,16 +1020,16 @@ func (s *ExecutionStore) ReportState(ctx context.Context, id auth.AgentIdentity,
 ReportState records a state transition reported by the agent, persisting the exit code and error message and stamping started/ended/duration timestamps.
 
 <a name="ExecutionStore.RequeueForRedispatch"></a>
-### func \(\*ExecutionStore\) [RequeueForRedispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L759>)
+### func \(\*ExecutionStore\) [RequeueForRedispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L762>)
 
 ```go
 func (s *ExecutionStore) RequeueForRedispatch(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int) error
 ```
 
-RequeueForRedispatch re\-places a reclaimed warm assignment \(ADR 0058 N1d\-c, H2\): an attempt that a warm worker was handed but demonstrably will not run \(its stream ended holding an unacked lease, or it acked started=false\) sits \`queued\` having never run. This moves it back to \`scheduled\` so the planner re\-admits and re\-dispatches it, rather than leaving it stuck until the 3\-minute dispatch\-lost reaper. Guarded to state='queued' and bounded to the exact attempt \(runID, taskID, tryNumber\): zero rows is the guard working \(the TI is running or settled, or the attempt moved on\), a benign no\-op, not an error. It bumps neither try\_number nor infra\_attempts — the attempt never ran, this is a re\-offer of the same attempt.
+RequeueForRedispatch re\-places a reclaimed warm assignment \(ADR 0058 N1d\-c, H2\): an attempt that a warm worker was handed but demonstrably will not run \(its stream ended holding an unacked lease, or it acked started=false\) sits \`queued\` having never run. This moves it back to \`scheduled\` so the planner re\-admits and re\-dispatches it, rather than leaving it stuck until the 3\-minute dispatch\-lost reaper. Guarded to state='queued' and bounded to the exact attempt \(runID, taskID, tryNumber\): zero rows is the guard working \(the TI is running or settled, or the attempt moved on\), a benign no\-op, not an error. It bumps neither try\_number nor infra\_attempts: the attempt never ran, this is a re\-offer of the same attempt.
 
 <a name="ExecutionStore.Reschedule"></a>
-### func \(\*ExecutionStore\) [Reschedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L412>)
+### func \(\*ExecutionStore\) [Reschedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L415>)
 
 ```go
 func (s *ExecutionStore) Reschedule(ctx context.Context, id auth.AgentIdentity, at time.Time) error
@@ -1030,7 +1038,7 @@ func (s *ExecutionStore) Reschedule(ctx context.Context, id auth.AgentIdentity, 
 Reschedule parks an active task instance in up\_for\_reschedule with its next\-poke time, so the scheduler re\-dispatches it once reschedule\_at passes \(\#380\). Used by the agent's reschedule path. It is guarded on the attempt \(try\_number and attempt epoch, ADR 0051 amendment\) and the active states, so a poke from a superseded attempt or onto a settled row does not apply and returns agentrpc.ErrStaleReport.
 
 <a name="ExecutionStore.RescheduleTask"></a>
-### func \(\*ExecutionStore\) [RescheduleTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L736>)
+### func \(\*ExecutionStore\) [RescheduleTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L739>)
 
 ```go
 func (s *ExecutionStore) RescheduleTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, at time.Time) error
@@ -1039,7 +1047,7 @@ func (s *ExecutionStore) RescheduleTask(ctx context.Context, taskInstanceID stri
 RescheduleTask parks a task instance in up\_for\_reschedule with the recovered next\-poke time, guarded by the attempt and the active states, consuming no retry budget \(ADR 0052\). Used by the reconciler when a reschedule report was lost.
 
 <a name="ExecutionStore.ResolveTask"></a>
-### func \(\*ExecutionStore\) [ResolveTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L833>)
+### func \(\*ExecutionStore\) [ResolveTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L836>)
 
 ```go
 func (s *ExecutionStore) ResolveTask(ctx context.Context, runID, taskID string) (dispatch.Resolved, error)
@@ -1066,7 +1074,7 @@ func (s *ExecutionStore) SetTaskState(ctx context.Context, id auth.AgentIdentity
 SetTaskState writes one key for the live attempt the credential names. expiresAt nil never expires.
 
 <a name="ExecutionStore.SettledRuns"></a>
-### func \(\*ExecutionStore\) [SettledRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L926>)
+### func \(\*ExecutionStore\) [SettledRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L930>)
 
 ```go
 func (s *ExecutionStore) SettledRuns(ctx context.Context, refs []execution.RunRef) (map[execution.RunRef]bool, error)
@@ -1075,7 +1083,7 @@ func (s *ExecutionStore) SettledRuns(ctx context.Context, refs []execution.RunRe
 SettledRuns reports which of the given \(tenant, run\) pairs are settled: run in success or failed and no task instance outside success, failed, skipped and upstream\_failed. It serves the reconciler's settled\-run pod collection. A pair that is not two UUIDs, names no such run, or names a run of another tenant is left out, so its pods are never collected early.
 
 <a name="ExecutionStore.SkipTaskIfActive"></a>
-### func \(\*ExecutionStore\) [SkipTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L659>)
+### func \(\*ExecutionStore\) [SkipTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L662>)
 
 ```go
 func (s *ExecutionStore) SkipTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
@@ -1084,7 +1092,7 @@ func (s *ExecutionStore) SkipTaskIfActive(ctx context.Context, taskInstanceID st
 SkipTaskIfActive settles a task skipped from its durable outcome record \(\#2347\), guarded like SucceedTaskIfActive. It implements execution.SkipOutcomeReporter.
 
 <a name="ExecutionStore.SucceedBranchTaskIfActive"></a>
-### func \(\*ExecutionStore\) [SucceedBranchTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L679>)
+### func \(\*ExecutionStore\) [SucceedBranchTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L682>)
 
 ```go
 func (s *ExecutionStore) SucceedBranchTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int, decision domain.BranchDecision) (bool, error)
@@ -1093,16 +1101,16 @@ func (s *ExecutionStore) SucceedBranchTaskIfActive(ctx context.Context, taskInst
 SucceedBranchTaskIfActive settles a branch task succeeded from its durable outcome record together with the decision the record carries \(ADR 0064 D6\), guarded like SucceedTaskIfActive. It implements execution.BranchOutcomeReporter.
 
 <a name="ExecutionStore.SucceedTask"></a>
-### func \(\*ExecutionStore\) [SucceedTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L631>)
+### func \(\*ExecutionStore\) [SucceedTask](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L634>)
 
 ```go
 func (s *ExecutionStore) SucceedTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) error
 ```
 
-SucceedTask marks a task instance succeeded by its ID — recovering a success whose report was lost \(ADR 0052\) — guarded by the attempt and the active states. A settle on an already\-terminal or superseded row is a no\-op.
+SucceedTask marks a task instance succeeded by its ID: recovering a success whose report was lost \(ADR 0052\): guarded by the attempt and the active states. A settle on an already\-terminal or superseded row is a no\-op.
 
 <a name="ExecutionStore.SucceedTaskIfActive"></a>
-### func \(\*ExecutionStore\) [SucceedTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L640>)
+### func \(\*ExecutionStore\) [SucceedTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L643>)
 
 ```go
 func (s *ExecutionStore) SucceedTaskIfActive(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (bool, error)
@@ -1111,7 +1119,7 @@ func (s *ExecutionStore) SucceedTaskIfActive(ctx context.Context, taskInstanceID
 SucceedTaskIfActive is SucceedTask reporting whether it changed the row. A false with no error means the attempt was not active: already terminal, superseded, or marked by a reaper meanwhile. It implements part of execution.InfraOverrideReporter.
 
 <a name="ExecutionStore.SucceedTaskOverInfraMark"></a>
-### func \(\*ExecutionStore\) [SucceedTaskOverInfraMark](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L707>)
+### func \(\*ExecutionStore\) [SucceedTaskOverInfraMark](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L710>)
 
 ```go
 func (s *ExecutionStore) SucceedTaskOverInfraMark(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) (execution.InfraOverride, bool, error)
@@ -1333,7 +1341,7 @@ type Option func(*repoConfig)
 ```
 
 <a name="WithCipher"></a>
-### func [WithCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L40>)
+### func [WithCipher](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L42>)
 
 ```go
 func WithCipher(c secrets.Cipher) Option
@@ -1342,7 +1350,7 @@ func WithCipher(c secrets.Cipher) Option
 WithCipher sets the encryption cipher used for connection secrets \(ADR 0019\) and sealed Variable values \(\#507\). Without it, connection writes fail rather than storing plaintext.
 
 <a name="WithCiphertextFormat"></a>
-### func [WithCiphertextFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L48>)
+### func [WithCiphertextFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L50>)
 
 ```go
 func WithCiphertextFormat(f secrets.Format) Option
@@ -1350,8 +1358,17 @@ func WithCiphertextFormat(f secrets.Format) Option
 
 WithCiphertextFormat sets the format secrets are written in and the boot sweep converges them to \(\#2808\): v2, bound to their row, or v1, bound to nothing, which an operator sets before rolling back below the release that reads v2. Without it, v2.
 
+<a name="WithClearKeepsSchedule"></a>
+### func [WithClearKeepsSchedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L81>)
+
+```go
+func WithClearKeepsSchedule(keep bool) Option
+```
+
+WithClearKeepsSchedule sets whether a DAG history clear keeps the schedule's place by default \(the server's dag\_clear\_keeps\_schedule, \#2872\): the scheduler then continues after the newest cleared run instead of starting over. A request's reset\_schedule overrides it. Without it, a clear starts the schedule over, as before.
+
 <a name="WithDagsArePausedAtCreation"></a>
-### func [WithDagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L70>)
+### func [WithDagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L72>)
 
 ```go
 func WithDagsArePausedAtCreation(paused bool) Option
@@ -1360,7 +1377,7 @@ func WithDagsArePausedAtCreation(paused bool) Option
 WithDagsArePausedAtCreation sets whether a DAG registered for the first time starts paused when its spec has no is\_paused\_upon\_creation \(the server's dags\_are\_paused\_at\_creation, \#1705\). It never affects a DAG that exists. Without it, new DAGs are registered active.
 
 <a name="WithExternalSecretCoverage"></a>
-### func [WithExternalSecretCoverage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L62>)
+### func [WithExternalSecretCoverage](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L64>)
 
 ```go
 func WithExternalSecretCoverage(c externalSecretCoverage) Option
@@ -1369,7 +1386,7 @@ func WithExternalSecretCoverage(c externalSecretCoverage) Option
 WithExternalSecretCoverage sets the operator\-configured external\-backend coverage used by the D6 registration check \(ADR 0060 B1\). Without it, the check is the pre\-0060 vault\-existence check \(a declared name must exist in the vault\). It must be wired from operator/Helm config, never from a DAG.
 
 <a name="WithSingleTenant"></a>
-### func [WithSingleTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L77>)
+### func [WithSingleTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L88>)
 
 ```go
 func WithSingleTenant(single bool) Option
@@ -1378,7 +1395,7 @@ func WithSingleTenant(single bool) Option
 WithSingleTenant sets whether EnsureTenant refuses to create a second tenant \(tenancy.mode single, \#2762\). It never affects a tenant that exists, nor a database that already holds several. Without it, tenants are created freely.
 
 <a name="WithVariableEncryption"></a>
-### func [WithVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L54>)
+### func [WithVariableEncryption](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L56>)
 
 ```go
 func WithVariableEncryption(m VariableEncryption) Option
@@ -1387,7 +1404,7 @@ func WithVariableEncryption(m VariableEncryption) Option
 WithVariableEncryption sets how Variable values are written and which way the boot sweep converges them. The default is off.
 
 <a name="WithXComBackend"></a>
-### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L84>)
+### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L95>)
 
 ```go
 func WithXComBackend(b XComValueDeleter) Option
@@ -1837,13 +1854,31 @@ func (r *ReadRouted) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 ListAuditLogs reads from the replica.
 
 <a name="ReadRouted.ListAuditLogsAfter"></a>
-### func \(\*ReadRouted\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L206>)
+### func \(\*ReadRouted\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L228>)
 
 ```go
 func (r *ReadRouted) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
 ```
 
 ListAuditLogsAfter reads from the replica.
+
+<a name="ReadRouted.ListAuditLogsFiltered"></a>
+### func \(\*ReadRouted\) [ListAuditLogsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L206>)
+
+```go
+func (r *ReadRouted) ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsFiltered reads from the replica.
+
+<a name="ReadRouted.ListAuditLogsFilteredAfter"></a>
+### func \(\*ReadRouted\) [ListAuditLogsFilteredAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L217>)
+
+```go
+func (r *ReadRouted) ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsFilteredAfter reads from the replica.
 
 <a name="ReadRouted.ListDagRuns"></a>
 ### func \(\*ReadRouted\) [ListDagRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L101>)
@@ -1927,7 +1962,7 @@ func (r *ReadRouted) ListTaskInstancesWithFilter(ctx context.Context, tenant, da
 ListTaskInstancesWithFilter reads from the replica.
 
 <a name="ReadRouted.SetFallbackObserver"></a>
-### func \(\*ReadRouted\) [SetFallbackObserver](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L291>)
+### func \(\*ReadRouted\) [SetFallbackObserver](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/read_routed.go#L313>)
 
 ```go
 func (r *ReadRouted) SetFallbackObserver(f func(reason string, err error))
@@ -2221,7 +2256,7 @@ func (r ReencryptResult) Clean() bool
 Clean reports whether the pass moved everything it found: nothing skipped and nothing unreadable. Only a clean pass completes a rotation.
 
 <a name="Repository"></a>
-## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L31-L57>)
+## type [Repository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L31-L61>)
 
 Repository implements the API resource and auth user\-store interfaces over Postgres using the sqlc\-generated query set.
 
@@ -2232,7 +2267,7 @@ type Repository struct {
 ```
 
 <a name="NewRepository"></a>
-### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L108>)
+### func [NewRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L112>)
 
 ```go
 func NewRepository(pg *Postgres, opts ...Option) *Repository
@@ -2241,7 +2276,7 @@ func NewRepository(pg *Postgres, opts ...Option) *Repository
 NewRepository builds a Repository backed by the given Postgres connection, configured by opts. Every option is optional here: tools and tests that need none of them get the zero behavior each option documents. The server builds its repository through NewServerRepository, which also checks that the dependencies it must decide were given.
 
 <a name="NewServerRepository"></a>
-### func [NewServerRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L104>)
+### func [NewServerRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L115>)
 
 ```go
 func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error)
@@ -2295,22 +2330,31 @@ func (r *Repository) BootstrapAdminHash(ctx context.Context, tenant, email, hash
 BootstrapAdminHash provisions the Lite admin from a precomputed bcrypt hash \(so the plaintext never reaches the control plane\). It RECONCILES: if the admin already exists, its password is reset to this hash. The Lite config \(admin\_password\_hash\) is the source of truth, so the password the setup printed always logs in, even against a pre\-existing or stale database, without anyone having to wipe Docker volumes. The only sanctioned way to change the password, \`reset\-password\`, also writes the config, so the two never drift. Every path also grants the admin role of the admin's own tenant, idempotently: a new admin is created and granted in one transaction, and an existing admin without the role \(left by a crash between the two steps in an older release, \#513\) gets it back. Returns true only when the admin was newly created \(false when an existing one was reconciled\). See internal/serverapp bootstrapAdmin.
 
 <a name="Repository.ClearDagHistory"></a>
-### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L354>)
+### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L357>)
 
 ```go
-func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string) error
+func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) (kept bool, err error)
 ```
 
-ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running.
+ClearDagHistory deletes a DAG's runs \(cascading task instances and XCom index rows\) while keeping the DAG and its versions registered, the safe "clear" the UI trash maps to \(ADR 0020\), and the stored XCom values of those runs. Returns ErrNotFound when the DAG is absent, and ErrConflict while a task instance of the DAG is running. resetSchedule decides whether the schedule starts over \(true\) or keeps its place after the newest cleared run \(false, \#2872\); nil leaves it to dag\_clear\_keeps\_schedule \(WithClearKeepsSchedule\). It reports whether the schedule kept its place.
 
 <a name="Repository.ClearImportError"></a>
-### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L665>)
+### func \(\*Repository\) [ClearImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L737>)
 
 ```go
 func (r *Repository) ClearImportError(ctx context.Context, tenant, filename string) error
 ```
 
 ClearImportError removes any recorded error for a file \(a good re\-import\).
+
+<a name="Repository.ClearKeepsSchedule"></a>
+### func \(\*Repository\) [ClearKeepsSchedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L126>)
+
+```go
+func (r *Repository) ClearKeepsSchedule() bool
+```
+
+ClearKeepsSchedule reports the setting WithClearKeepsSchedule gave.
 
 <a name="Repository.ClearTaskInstances"></a>
 ### func \(\*Repository\) [ClearTaskInstances](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L455>)
@@ -2431,7 +2475,7 @@ func (r *Repository) DagStats(ctx context.Context, tenant string) (domain.DagSta
 DagStats returns the home dashboard's DAG counters: the total active DAG count plus how many DAGs have a latest run in the failed/running/queued state.
 
 <a name="Repository.DagsArePausedAtCreation"></a>
-### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L119>)
+### func \(\*Repository\) [DagsArePausedAtCreation](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L123>)
 
 ```go
 func (r *Repository) DagsArePausedAtCreation() bool
@@ -2500,7 +2544,18 @@ DeleteExpiredCLIDeviceAuthorizations forgets the device sign\-ins that expired m
 func (r *Repository) DeletePool(ctx context.Context, tenant, name string) error
 ```
 
-DeletePool removes a pool. It returns domain.ErrNotFound when none matched and domain.ErrConflict when the target is the implicit default pool — Airflow parity: the fallback pool the gate resolves to must never be deleted.
+DeletePool removes a pool. It returns domain.ErrNotFound when none matched and domain.ErrConflict when the target is the implicit default pool: Airflow parity: the fallback pool the gate resolves to must never be deleted.
+
+<a name="Repository.DeleteTaskInstance"></a>
+### func \(\*Repository\) [DeleteTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_instance_delete.go#L24>)
+
+```go
+func (r *Repository) DeleteTaskInstance(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex int) error
+```
+
+DeleteTaskInstance removes one task instance \(one map index\) of a run, the Delete Task Instance action of the UI \(\#2909\). Its attempt history, state store and usage rows go with it. When it was the task's last map index in the run, the task's XCom goes too, index and stored values.
+
+Airflow deletes the row whatever the run is doing and lets its scheduler create a missing task instance again. Here only a finished run \(success or failed\) gives one up, with domain.ErrConflict otherwise: a queued or running run that lost a task instance would never schedule that task, nor the tasks downstream of it. A clear of the run brings the deleted task back \(restoreDeletedTaskInstances\), as Airflow's does.
 
 <a name="Repository.DeleteVariable"></a>
 ### func \(\*Repository\) [DeleteVariable](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L355>)
@@ -2725,13 +2780,31 @@ func (r *Repository) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 ListAuditLogs returns a page of audit\-log entries for the tenant, newest first, optionally filtered to a single DAG \(dagID == "" means no filter\).
 
 <a name="Repository.ListAuditLogsAfter"></a>
-### func \(\*Repository\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L330>)
+### func \(\*Repository\) [ListAuditLogsAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L367>)
 
 ```go
 func (r *Repository) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
 ```
 
 ListAuditLogsAfter returns up to limit of the tenant's audit entries strictly before the cursor, newest first, optionally filtered to one DAG, and the number of entries matching the filter: the cursor's Total when it carries one, else a COUNT. It is the keyset form of ListAuditLogs; the cursor key is the entry id.
+
+<a name="Repository.ListAuditLogsFiltered"></a>
+### func \(\*Repository\) [ListAuditLogsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L293>)
+
+```go
+func (r *Repository) ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsFiltered is ListAuditLogs with every filter of Airflow's event log list.
+
+<a name="Repository.ListAuditLogsFilteredAfter"></a>
+### func \(\*Repository\) [ListAuditLogsFilteredAfter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_audit.go#L373>)
+
+```go
+func (r *Repository) ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
+```
+
+ListAuditLogsFilteredAfter is ListAuditLogsAfter with every filter of Airflow's event log list.
 
 <a name="Repository.ListConnections"></a>
 ### func \(\*Repository\) [ListConnections](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_secrets.go#L536>)
@@ -2752,7 +2825,7 @@ func (r *Repository) ListConnectionsFiltered(ctx context.Context, tenant, patter
 ListConnectionsFiltered returns a page of connections \(no passwords\) matching patterns and the total.
 
 <a name="Repository.ListDagCallbackTries"></a>
-### func \(\*Repository\) [ListDagCallbackTries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/dag_callbacks.go#L253>)
+### func \(\*Repository\) [ListDagCallbackTries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/dag_callbacks.go#L254>)
 
 ```go
 func (r *Repository) ListDagCallbackTries(ctx context.Context, tenant, dagID, runID string) ([]domain.DagCallbackTry, error)
@@ -2860,7 +2933,7 @@ func (r *Repository) ListDbtManifests(ctx context.Context, tenant, dagID, versio
 ListDbtManifests returns the dbt manifests stored with a version of the tenant's DAG, the current one when version is empty, without their bodies. An empty list when the version has none \(pushed before \#570, or no dbt\).
 
 <a name="Repository.ListImportErrors"></a>
-### func \(\*Repository\) [ListImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L599>)
+### func \(\*Repository\) [ListImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L671>)
 
 ```go
 func (r *Repository) ListImportErrors(ctx context.Context, tenant string) ([]domain.ImportError, error)
@@ -2869,7 +2942,7 @@ func (r *Repository) ListImportErrors(ctx context.Context, tenant string) ([]dom
 ListImportErrors returns the tenant's DAG parse/compile errors, newest first.
 
 <a name="Repository.ListImportErrorsFiltered"></a>
-### func \(\*Repository\) [ListImportErrorsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L618>)
+### func \(\*Repository\) [ListImportErrorsFiltered](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L690>)
 
 ```go
 func (r *Repository) ListImportErrorsFiltered(ctx context.Context, tenant, filename, bundleName string, limit, offset int) (errs []domain.ImportError, total int, err error)
@@ -3143,7 +3216,7 @@ func (r *Repository) RemoveFavorite(ctx context.Context, tenant, userID, dagID s
 RemoveFavorite clears a DAG's favorite mark for the user \(idempotent\).
 
 <a name="Repository.ResumeTenant"></a>
-### func \(\*Repository\) [ResumeTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L93>)
+### func \(\*Repository\) [ResumeTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L94>)
 
 ```go
 func (r *Repository) ResumeTenant(ctx context.Context, tenant string) error
@@ -3268,7 +3341,7 @@ func (r *Repository) SetCurrentDagVersionAs(ctx context.Context, tenant string, 
 SetCurrentDagVersionAs is SetCurrentDagVersion for req, whose RequireDigest, while warn or enforce, the audit entry records with whether the target's image is pinned by digest \(\#1703\).
 
 <a name="Repository.SetDagRunNote"></a>
-### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L763>)
+### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L768>)
 
 ```go
 func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
@@ -3277,7 +3350,7 @@ func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID str
 SetDagRunNote stores a user's note on a run, from the UI's note editor \(\#2755\); a nil note clears it.
 
 <a name="Repository.SetDagRunState"></a>
-### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L683>)
+### func \(\*Repository\) [SetDagRunState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L688>)
 
 ```go
 func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, state string) error
@@ -3286,7 +3359,7 @@ func (r *Repository) SetDagRunState(ctx context.Context, tenant, dagID, runID, s
 SetDagRunState sets a DAG run's state directly, backing the UI's mark run success/failed actions. Terminal states stamp ended\_at; re\-opening to a non\-terminal state clears it. started\_at is preserved. A terminal state is a verdict on the run's work too: in the same transaction its unfinished task instances are settled as Airflow 3 does, so a running attempt is told to stop and no task is left waiting forever \(\#2425\).
 
 <a name="Repository.SetImportError"></a>
-### func \(\*Repository\) [SetImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L651>)
+### func \(\*Repository\) [SetImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L723>)
 
 ```go
 func (r *Repository) SetImportError(ctx context.Context, tenant string, e domain.ImportError) error
@@ -3322,7 +3395,7 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 SetPool creates or updates a pool \(its slot cap and description\). The is\_default flag is not writable through this path: only the seed migration marks the implicit default pool.
 
 <a name="Repository.SetTaskInstanceNote"></a>
-### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L784>)
+### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L789>)
 
 ```go
 func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
@@ -3331,7 +3404,7 @@ func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, run
 SetTaskInstanceNote stores a user's note on a task instance, from the UI's note editor \(\#2755\): on the map index given, or on every map index of the task when mapIndex is nil. A nil note clears it. A task the run does not have is domain.ErrNotFound.
 
 <a name="Repository.SetTaskInstanceState"></a>
-### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L744>)
+### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L749>)
 
 ```go
 func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
@@ -3385,7 +3458,7 @@ func (r *Repository) SingleTenant() bool
 SingleTenant reports whether the repository refuses to create a second tenant \(WithSingleTenant\).
 
 <a name="Repository.SuspendTenant"></a>
-### func \(\*Repository\) [SuspendTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L72>)
+### func \(\*Repository\) [SuspendTenant](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L73>)
 
 ```go
 func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.TenantSuspension) error
@@ -3394,7 +3467,7 @@ func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.
 SuspendTenant suspends the tenant, or changes the mode or reason of its suspension \(\#2181\). From then on no new run is created for it, manual or scheduled; its DAGs keep their own paused flag. Under stop it also fails the tenant's queued and running task instances; the scheduler repeats that on every tick, so an attempt dispatched while this call ran is stopped too. An unknown tenant is ErrNotFound and a suspension the engine cannot apply is ErrValidation.
 
 <a name="Repository.TaskInstancesForRuns"></a>
-### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L812>)
+### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L817>)
 
 ```go
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
@@ -3423,7 +3496,7 @@ func (r *Repository) TenantHasDefaultPool(ctx context.Context, tenant string) (b
 TenantHasDefaultPool reports whether the tenant has its default pool.
 
 <a name="Repository.TenantLimits"></a>
-### func \(\*Repository\) [TenantLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L18>)
+### func \(\*Repository\) [TenantLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L19>)
 
 ```go
 func (r *Repository) TenantLimits(ctx context.Context, tenant string) (domain.TenantLimits, error)
@@ -3441,7 +3514,7 @@ func (r *Repository) TenantRolePermissions(ctx context.Context, tenant string) (
 TenantRolePermissions lists a tenant's built\-in role grants as "role:action:resource", so a caller can compare two tenants' ladders.
 
 <a name="Repository.TenantSuspension"></a>
-### func \(\*Repository\) [TenantSuspension](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L56>)
+### func \(\*Repository\) [TenantSuspension](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/tenant_limits.go#L57>)
 
 ```go
 func (r *Repository) TenantSuspension(ctx context.Context, tenant string) (domain.TenantSuspension, error)
@@ -3501,7 +3574,7 @@ func (r *Repository) UserEmailInUse(ctx context.Context, tenant, email string) (
 UserEmailInUse reports whether any user of the tenant holds this address, compared case\-insensitively, whatever way it signs in. OIDC just\-in\-time provisioning asks it before inserting so an address that already belongs to an account is refused by name instead of colliding on the exact\-text \(tenant, email\) unique constraint, or slipping past it in another case.
 
 <a name="Repository.XComValues"></a>
-### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L124>)
+### func \(\*Repository\) [XComValues](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository_options.go#L135>)
 
 ```go
 func (r *Repository) XComValues() XComValueDeleter
@@ -3788,7 +3861,7 @@ func (s *SchedulerStore) ActiveRuns(ctx context.Context) ([]scheduler.RunState, 
 ActiveRuns loads every active dag run and projects it into the scheduler's RunState \(topology \+ per\-task state\), the read side of a scheduler tick. A run of a paused DAG is included and marked Held \(\#1705\).
 
 <a name="SchedulerStore.ActiveWarmTargets"></a>
-### func \(\*SchedulerStore\) [ActiveWarmTargets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_warm.go#L132>)
+### func \(\*SchedulerStore\) [ActiveWarmTargets](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_warm.go#L136>)
 
 ```go
 func (s *SchedulerStore) ActiveWarmTargets(ctx context.Context) ([]execution.WarmTarget, error)
@@ -3821,7 +3894,7 @@ ApplyTransitions moves every listed task of a run that is still in the from stat
 func (s *SchedulerStore) ClaimAlertAttempt(ctx context.Context, runID string, maxAttempts int, backoff time.Duration) (int, error)
 ```
 
-ClaimAlertAttempt atomically claims one on\-failure send attempt for a run \(\#431\). The UPDATE consumes an attempt and sets the next\-attempt time, but only while the episode is undelivered, within budget, and past its backoff — see the query for why each predicate exists. pgx.ErrNoRows means the claim was refused on one of those grounds: not an error, just a lost claim, so report won=false.
+ClaimAlertAttempt atomically claims one on\-failure send attempt for a run \(\#431\). The UPDATE consumes an attempt and sets the next\-attempt time, but only while the episode is undelivered, within budget, and past its backoff: see the query for why each predicate exists. pgx.ErrNoRows means the claim was refused on one of those grounds: not an error, just a lost claim, so report won=false.
 
 Claiming an attempt is NOT the same as recording delivery; that is MarkRunAlertDelivered. Conflating the two is what made a failed send a permanently lost page. Returns the attempt number won \(0 when the claim was refused\), which the caller passes back to MarkRunAlertDelivered so a superseded send cannot stamp.
 
@@ -4075,7 +4148,7 @@ MarkQueued moves a task from the scheduled slot this tick planned to queued afte
 func (s *SchedulerStore) MarkRunAlertDelivered(ctx context.Context, runID string, attempt int) error
 ```
 
-MarkRunAlertDelivered stamps a run's on\-failure alert as delivered, for the attempt the caller won. The attempt is part of the predicate so a stamp from a send that an operator clear has since superseded matches no row — see the query.
+MarkRunAlertDelivered stamps a run's on\-failure alert as delivered, for the attempt the caller won. The attempt is part of the predicate so a stamp from a send that an operator clear has since superseded matches no row: see the query.
 
 <a name="SchedulerStore.MarkStagingDeleted"></a>
 ### func \(\*SchedulerStore\) [MarkStagingDeleted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1020>)
@@ -4111,7 +4184,7 @@ MarkTaskCredentialCeiling fails one running TI whose attempt outlived auth.max\_
 func (s *SchedulerStore) MarkTaskDispatchFailed(ctx context.Context, runID, taskID, reason string) error
 ```
 
-MarkTaskDispatchFailed transitions a TI to \`failed\` after its asynchronous dispatch failed inside the BufferedDispatcher worker \(\#127\). The SQL guard only targets scheduled/queued rows, so a TI that already moved to running or terminal between the worker accepting the request and the dispatch failing is left alone \(defense in depth — the agent's late progress report wins over the dispatcher's "I failed" claim\).
+MarkTaskDispatchFailed transitions a TI to \`failed\` after its asynchronous dispatch failed inside the BufferedDispatcher worker \(\#127\). The SQL guard only targets scheduled/queued rows, so a TI that already moved to running or terminal between the worker accepting the request and the dispatch failing is left alone \(defense in depth: the agent's late progress report wins over the dispatcher's "I failed" claim\).
 
 <a name="SchedulerStore.MarkTaskDispatchLost"></a>
 ### func \(\*SchedulerStore\) [MarkTaskDispatchLost](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1328>)
@@ -4174,7 +4247,7 @@ PollExternalWaits sets, in one statement, when each deferred wait is looked at n
 func (s *SchedulerStore) PoolBudgets(ctx context.Context) (map[string]int, error)
 ```
 
-PoolBudgets returns every named pool's slot cap keyed by scheduler.PoolKey\(tenantID, name\) — the cross\-DAG admission budget the pool gate enforces \(ADR 0053 Stage 3\). The scheduler calls it once per tick, and only on the Pro path; Lite never loads pool budgets.
+PoolBudgets returns every named pool's slot cap keyed by scheduler.PoolKey\(tenantID, name\): the cross\-DAG admission budget the pool gate enforces \(ADR 0053 Stage 3\). The scheduler calls it once per tick, and only on the Pro path; Lite never loads pool budgets.
 
 <a name="SchedulerStore.ReadViewChanges"></a>
 ### func \(\*SchedulerStore\) [ReadViewChanges](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_view.go#L90>)
@@ -4228,7 +4301,7 @@ RecordDispatchUnavailable re\-offers a task whose pod create failed because the 
 func (s *SchedulerStore) RecordStagingVolume(ctx context.Context, tenantID, dagID, runID, pvcName, size string) error
 ```
 
-RecordStagingVolume records a per\-run staging volume as active, keyed by PVC name \(idempotent — called per task as the PVC is ensured\). ADR 0022.
+RecordStagingVolume records a per\-run staging volume as active, keyed by PVC name \(idempotent: called per task as the PVC is ensured\). ADR 0022.
 
 <a name="SchedulerStore.RedispatchReschedule"></a>
 ### func \(\*SchedulerStore\) [RedispatchReschedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L810>)
@@ -4255,7 +4328,7 @@ RequeueDispatch re\-offers a task whose buffered dispatch failed in the worker: 
 func (s *SchedulerStore) ResetForInfraReplace(ctx context.Context, runID, taskID string) (bool, error)
 ```
 
-ResetForInfraReplace returns a task instance failed by a reaper as infra \(last\_failure\_kind='infra'\) to 'none' so the scheduler re\-runs it, bumping infra\_attempts instead of try\_number — an infrastructure fault must not consume the user's retry budget \(ADR 0051 Phase 1\). It uses the failed\+infra\-guarded query so a late terminal report or a non\-infra failure at state='failed' cannot be re\-placed off\-budget. The bool reports whether the guarded update fired \(exactly one row\): a false means the TI was no longer a failed\-infra candidate, so the caller must not record a re\-placement it did not perform.
+ResetForInfraReplace returns a task instance failed by a reaper as infra \(last\_failure\_kind='infra'\) to 'none' so the scheduler re\-runs it, bumping infra\_attempts instead of try\_number: an infrastructure fault must not consume the user's retry budget \(ADR 0051 Phase 1\). It uses the failed\+infra\-guarded query so a late terminal report or a non\-infra failure at state='failed' cannot be re\-placed off\-budget. The bool reports whether the guarded update fired \(exactly one row\): a false means the TI was no longer a failed\-infra candidate, so the caller must not record a re\-placement it did not perform.
 
 <a name="SchedulerStore.ResetForRetry"></a>
 ### func \(\*SchedulerStore\) [ResetForRetry](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L616>)
@@ -4819,6 +4892,15 @@ func (r *XComReader) GetXCom(ctx context.Context, tenant, dagID, runID, taskID, 
 
 GetXCom returns the XCom entry for the named value, or domain.ErrNotFound when it is absent or expired \(in the index or in Redis\).
 
+<a name="XComReader.ListTenantXComEntries"></a>
+### func \(\*XComReader\) [ListTenantXComEntries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L128>)
+
+```go
+func (r *XComReader) ListTenantXComEntries(ctx context.Context, tenant string, filter domain.XComListFilter) ([]domain.XComListEntry, int, error)
+```
+
+ListTenantXComEntries returns the live XCom entries of the tenant's active DAGs that filter selects \(metadata only, no values\), with the number of entries it selects in all, for the XComs page.
+
 <a name="XComReader.ListXComEntries"></a>
 ### func \(\*XComReader\) [ListXComEntries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L107>)
 
@@ -4829,7 +4911,7 @@ func (r *XComReader) ListXComEntries(ctx context.Context, tenant, dagID, runID, 
 ListXComEntries returns the metadata of every non\-expired XCom pushed by a task instance \(keys and timestamps, no values\), for the XCom list view.
 
 <a name="XComValueDeleter"></a>
-## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L61-L63>)
+## type [XComValueDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repository.go#L65-L67>)
 
 XComValueDeleter deletes a stored XCom value by its backend key. xcom.Backend satisfies it \(Redis in production, xcom\_store under Lite\).
 

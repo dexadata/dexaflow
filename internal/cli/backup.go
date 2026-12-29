@@ -18,8 +18,12 @@ const backupManifestVersion = 1
 // safe (omitempty); removing or repurposing them requires bumping
 // backupManifestVersion.
 type backupManifest struct {
-	ManifestVersion int       `json:"manifest_version"`
-	LeoflowVersion  string    `json:"leoflow_version"`
+	ManifestVersion int    `json:"manifest_version"`
+	DexaflowVersion string `json:"dexaflow_version,omitempty"`
+	// LegacyVersion is the key archives from before the rename carry the
+	// version under. It is only read: unmarshalManifest moves it into
+	// DexaflowVersion, so a new archive never writes it.
+	LegacyVersion   string    `json:"leoflow_version,omitempty"`
 	SchemaVersion   uint      `json:"schema_version"`
 	PostgresVersion string    `json:"postgres_version,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
@@ -31,10 +35,10 @@ type backupManifest struct {
 
 // newBackupManifest stamps the current binary's view of the world into a
 // manifest ready to write into the archive.
-func newBackupManifest(leoflowVersion string, schemaVersion uint, postgresVersion string) backupManifest {
+func newBackupManifest(version string, schemaVersion uint, postgresVersion string) backupManifest {
 	return backupManifest{
 		ManifestVersion: backupManifestVersion,
-		LeoflowVersion:  leoflowVersion,
+		DexaflowVersion: version,
 		SchemaVersion:   schemaVersion,
 		PostgresVersion: postgresVersion,
 		CreatedAt:       time.Now().UTC().Truncate(time.Second),
@@ -42,7 +46,7 @@ func newBackupManifest(leoflowVersion string, schemaVersion uint, postgresVersio
 }
 
 // marshalManifest serializes the manifest with indentation for human
-// inspection — the file inside the archive is small enough that pretty
+// inspection: the file inside the archive is small enough that pretty
 // printing wins over compactness, and operators do read it when triaging.
 func marshalManifest(m backupManifest) ([]byte, error) {
 	return json.MarshalIndent(m, "", "  ")
@@ -56,7 +60,7 @@ func marshalManifest(m backupManifest) ([]byte, error) {
 //     binary embeds means the user grabbed an archive from a newer install
 //     and is trying to load it into an older one. Restoring would leave the
 //     DB with rows the binary cannot read. Refuse loudly, mirror the upgrade
-//     drift detector in #136. Force does NOT silence this — corruption is
+//     drift detector in #136. Force does NOT silence this: corruption is
 //     not opt-in.
 //  2. **Destructive overwrite**: if ~/.dexaflow already holds an install,
 //     restoring would clobber the user's existing data. Refuse unless the
@@ -97,5 +101,9 @@ func unmarshalManifest(data []byte) (backupManifest, error) {
 		return backupManifest{}, fmt.Errorf("backup manifest_version %d is newer than this binary supports (%d); upgrade dexaflow",
 			m.ManifestVersion, backupManifestVersion)
 	}
+	if m.DexaflowVersion == "" {
+		m.DexaflowVersion = m.LegacyVersion
+	}
+	m.LegacyVersion = ""
 	return m, nil
 }

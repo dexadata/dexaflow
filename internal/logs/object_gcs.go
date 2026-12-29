@@ -19,7 +19,7 @@ import (
 // file is a discouraged escape hatch for local development and clusters without
 // an identity broker.
 //
-// Unlike the S3 backend, GCS needs no region, endpoint, or path-style toggle —
+// Unlike the S3 backend, GCS needs no region, endpoint, or path-style toggle:
 // the native SDK addresses the global storage.googleapis.com API and locates the
 // bucket by name. This is why GCS is a first-class provider here rather than an
 // S3-interop endpoint: the interop endpoint requires HMAC keys and cannot use
@@ -28,7 +28,7 @@ type GCSConfig struct {
 	// Bucket is the target bucket. Required.
 	Bucket string
 	// CredentialsFile is a path to a service-account JSON key. Empty (recommended)
-	// uses Application Default Credentials — GKE Workload Identity keyless.
+	// uses Application Default Credentials: GKE Workload Identity keyless.
 	CredentialsFile string
 }
 

@@ -270,7 +270,7 @@ func (k *KubernetesWarmPods) DeleteWarmPod(ctx context.Context, name string) err
 // EnsureWarmAnchor ensures the per-dag-version GC-anchor ConfigMap exists and
 // returns its UID (ADR 0058 D11). The anchor owns the version's warm pods via an
 // ownerReference, so on control-plane loss / namespace teardown the pods are
-// cascade-GC'd — the orphan class the reconciler-as-deleter cannot cover. It is
+// cascade-GC'd: the orphan class the reconciler-as-deleter cannot cover. It is
 // create-then-read and idempotent: an AlreadyExists (a prior tick, or another
 // leader) is success, and the UID is read back with a GET so every pod created
 // this tick is stamped with the SAME owner UID. The anchor carries no data (empty
@@ -305,7 +305,7 @@ func (k *KubernetesWarmPods) EnsureWarmAnchor(ctx context.Context, dagVersionID 
 // DeleteWarmAnchor deletes the per-dag-version GC-anchor ConfigMap (ADR 0058 D11),
 // tolerating NotFound (already gone / never created). The reconciler calls this
 // ONLY for a fully-drained inactive version (zero live pods), so the cascade the
-// ownerReference sets up is a no-op — it can never kill a live warm attempt.
+// ownerReference sets up is a no-op: it can never kill a live warm attempt.
 func (k *KubernetesWarmPods) DeleteWarmAnchor(ctx context.Context, dagVersionID string) error {
 	name := warmAnchorName(dagVersionID)
 	if err := k.clientset.CoreV1().ConfigMaps(k.namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {

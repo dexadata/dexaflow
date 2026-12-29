@@ -10,7 +10,7 @@ import (
 // container: no privilege escalation, every capability dropped, a seccomp
 // profile, and a non-root user. The first three cost an ordinary task nothing
 // and are applied unconditionally; the fourth reaches BuildPod through
-// req.PodSecurity — on by default now that the shipped task images carry numeric
+// req.PodSecurity: on by default now that the shipped task images carry numeric
 // non-root UIDs (runtime/Dockerfile: USER 65532:65532), and paired with a
 // pod-level fsGroup so the non-root user can write its mounted volumes.
 //
@@ -20,8 +20,8 @@ import (
 
 // wantNonRootFSGroup mirrors the GID the task base image runs as
 // (runtime/Dockerfile: USER 65532:65532). BuildPod carries it as the pod's
-// fsGroup for a non-root task so the kubelet makes mounted volumes — the per-run
-// staging PVC above all (ADR 0022) — group-writable by that user.
+// fsGroup for a non-root task so the kubelet makes mounted volumes: the per-run
+// staging PVC above all (ADR 0022): group-writable by that user.
 const wantNonRootFSGroup int64 = 65532
 
 func TestBuildPodAppliesUnconditionalHardening(t *testing.T) {
@@ -31,7 +31,7 @@ func TestBuildPodAppliesUnconditionalHardening(t *testing.T) {
 	}
 	sc := pod.Spec.Containers[0].SecurityContext
 	if sc == nil {
-		t.Fatal("container SecurityContext is nil — PSA restricted rejects the pod outright")
+		t.Fatal("container SecurityContext is nil: PSA restricted rejects the pod outright")
 		return // unreachable; makes the non-nil invariant explicit to staticcheck (SA5011)
 	}
 	if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation {
@@ -73,7 +73,7 @@ func TestBuildPodLeavesRootFilesystemWritableByDefault(t *testing.T) {
 
 // BuildPod is pure: it sets runAsNonRoot only when the request asks for it and
 // never invents it. Whether a task runs non-root by default is a config/Helm
-// decision — on by default now — that reaches BuildPod through req.PodSecurity,
+// decision (on by default now) that reaches BuildPod through req.PodSecurity,
 // so a request that leaves it unset must still produce a pod without
 // runAsNonRoot (and, being potentially root, without an fsGroup to fix up).
 func TestBuildPodLeavesRunAsNonRootUnsetWhenNotRequested(t *testing.T) {
@@ -112,7 +112,7 @@ func TestBuildPodHonorsRunAsNonRootAndSetsFSGroup(t *testing.T) {
 }
 
 // A task that may run as root writes its volumes as root, so there is nothing
-// for an fsGroup to fix. BuildPod leaves the pod SecurityContext unset — keeping
+// for an fsGroup to fix. BuildPod leaves the pod SecurityContext unset: keeping
 // the spec byte-identical to before this feature and skipping the kubelet's
 // recursive volume chown.
 func TestBuildPodOmitsFSGroupWhenNotNonRoot(t *testing.T) {

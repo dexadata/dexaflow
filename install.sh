@@ -18,7 +18,7 @@ set -eu
 REPO="dexadata/dexaflow"
 
 # Choose where to put the binaries. Prefer a directory ALREADY on PATH so the
-# user needs no `source`/new shell — the common "command not found" trap. Order:
+# user needs no `source`/new shell: the common "command not found" trap. Order:
 # an explicit override; /usr/local/bin when writable (root); ~/.local/bin when
 # it is already on PATH; otherwise the managed ~/.dexaflow/bin (we then edit the
 # profile). ON_PATH=1 means no profile edit is needed.
@@ -159,7 +159,7 @@ if [ -z "$version" ]; then
 	version=$(fetch "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
 		| grep '"tag_name"' | head -1 | sed 's/.*: *"//; s/".*//')
 	# No stable yet (the pre-alpha phase): fall back to the highest published
-	# pre-release. Don't trust the list order (a retracted draft reorders it) —
+	# pre-release. Don't trust the list order (a retracted draft reorders it):
 	# take the highest tag with sort -V over the non-draft list.
 	if [ -z "$version" ]; then
 		version=$(fetch "https://api.github.com/repos/${REPO}/releases?per_page=50" \
@@ -277,7 +277,7 @@ else
 	# where stdin is the piped script, not a TTY. With no terminal (CI) or
 	# LEOFLOW_NONINTERACTIVE=1, fall back to non-interactive defaults.
 	#
-	# Probe by actually OPENING /dev/tty in a subshell — a `[ -r /dev/tty ]` test
+	# Probe by actually OPENING /dev/tty in a subshell: a `[ -r /dev/tty ]` test
 	# passes on the device node's permissions even in a CI container that has no
 	# controlling terminal, where the `</dev/tty` redirect then fails ("No such
 	# device or address") and aborts the installer.
@@ -289,13 +289,13 @@ else
 fi
 
 printf '\n'
-info "Dexaflow Lite is installed."
+info "Dexaflow Local is installed."
 if [ -n "${PATH_PROFILE:-}" ]; then
 	info "next steps:"
 	printf '    1) reload your shell:  source %s   (or open a new terminal)\n' "$PATH_PROFILE"
-	printf '    2) start Dexaflow:      %s lite\n' "$name"
+	printf '    2) start Dexaflow:      %s local\n' "$name"
 else
-	info "next: ${name} lite"
+	info "next: ${name} local"
 fi
-printf '    %s lite scaffolds a starter DAG (if needed), prints the URL + login,\n' "$name"
+printf '    %s local scaffolds a starter DAG (if needed), prints the URL + login,\n' "$name"
 printf '    and hot-reloads on save. Add --host 0.0.0.0 to reach it from your network.\n'

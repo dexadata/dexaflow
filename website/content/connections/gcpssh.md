@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/gcpssh.html
 # --- end AUTO redirect aliases ---
@@ -82,14 +82,14 @@ connectors:
 - **Prefer keys / IAP over passwords**: production Compute Engine SSH normally
   uses OS Login or an SSH key plus Identity-Aware Proxy; pass those in Extra.
   The password field is for environments that still rely on it.
-- **Secrets in logs**: never `print()` the URI — it carries the password.
+- **Secrets in logs**: never `print()` the URI, it carries the password.
   Log the host + login only.
 - **gRPC channel (agent ↔ control plane)**: secrets are served only over an
   authenticated channel (ADR 0021); Cluster must run with TLS.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- #67 — connectors umbrella.
-- #138 — the chain-of-custody contract test this page documents.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- #67: connectors umbrella.
+- #138: the chain-of-custody contract test this page documents.

@@ -93,3 +93,11 @@ def test_a_project_under_the_interpreter_prefix_is_still_checked(monkeypatch, tm
     monkeypatch.setattr("sys.prefix", str(tmp_path))
     _compile(monkeypatch, project, {})
     assert "helpers.py" in capsys.readouterr().err
+
+
+def test_a_source_package_carries_the_imports(monkeypatch, tmp_path, capsys):
+    # ADR 0125: a source mode deploy that sends the project as a source
+    # package ships its local modules, so there is nothing to warn about.
+    monkeypatch.setenv("DEXAFLOW_SOURCE_PACKAGE_COMPILE", "1")
+    _compile(monkeypatch, _project(tmp_path), {})
+    assert "include_paths" not in capsys.readouterr().err

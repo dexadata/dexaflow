@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /staging-volume.html
 # --- end AUTO redirect aliases ---
@@ -15,17 +15,17 @@ companion to the ADR.
 
 An opt-in, Dexaflow-managed **ReadWriteMany (RWX) volume scoped to a single DAG
 run**, mounted at `/staging` in every task pod of that run. It is the place for
-**large intermediate data** between a run's tasks — the gap XCom (≤256KB) and
+**large intermediate data** between a run's tasks: the gap XCom (≤256KB) and
 object storage (durable, cross-run) don't fill.
 
 - **Opt-in** via `dexaflow.yaml` → compiled into the immutable `dag.json`.
 - **Atomic/isolated per run**: one PVC per run, deterministic name; runs and DAGs
   never collide.
-- **Re-run safe**: the PVC's lifecycle is tied to the *run*, not the pod — it
+- **Re-run safe**: the PVC's lifecycle is tied to the *run*, not the pod, it
   survives retries and clear+re-run, so upstream outputs are still there.
 - **GC'd** after the run is terminal **plus a 24h TTL**.
 
-It is **not** durable, cross-run, or cross-DAG storage — use object storage
+It is **not** durable, cross-run, or cross-DAG storage: use object storage
 (S3/GCS via a Connection) for that.
 
 ## Configuration
@@ -41,7 +41,14 @@ staging:
 Tasks read/write under `$DEXAFLOW_STAGING_DIR` (= `/staging`), shared across the
 run's tasks.
 
-## Example — an ETL on a shared staging volume
+In Dexaflow Local with the subprocess executor there is no volume: the run's tasks share a
+directory on the host instead, `dexaflow-staging/<claim name>` in the system
+temporary directory, created `0700` on the run's first task and named in
+`$DEXAFLOW_STAGING_DIR` the same way. It is removed when the PVC would be: as soon
+as the run succeeds, 24 hours after it fails. `size` and `storage_class` do not
+apply to it.
+
+## Example: an ETL on a shared staging volume
 
 Each task runs in **its own pod**; all pods of the **same run** mount **one** RWX
 volume at `/staging`. XCom carries the small *path*; the volume carries the large
@@ -62,7 +69,7 @@ flowchart TB
     end
     E --> T --> L
   end
-  DISK[("Staging volume · RWX<br/>/staging — one PVC for the whole run")]
+  DISK[("Staging volume · RWX<br/>/staging: one PVC for the whole run")]
   PE -. mounts .- DISK
   PT -. mounts .- DISK
   PL -. mounts .- DISK
@@ -85,7 +92,7 @@ staging:
 {{% tab header="dag.py" %}}
 
 ```python
-"""etl_staging — pass large data via the shared /staging volume, not XCom."""
+"""etl_staging: pass large data via the shared /staging volume, not XCom."""
 import json, os
 from airflow.sdk import DAG, task
 
@@ -146,7 +153,7 @@ PVC lifetime:        |-------------------------------------------------| run + 2
 ```
 
 A clear+re-run reuses the deterministically-named PVC, so data written by
-already-successful upstream tasks is not lost — the re-executed task finds its
+already-successful upstream tasks is not lost: the re-executed task finds its
 inputs and does not fail. The 24h TTL after a terminal state is the safety margin
 for a re-run shortly after a failure.
 
@@ -154,7 +161,7 @@ for a re-run shortly after a failure.
 
 - A cluster **RWX StorageClass** (NFS / EFS / CephFS / Filestore). If
   `staging.enabled` is set and no RWX class is available, dispatch **fails fast**
-  with a clear error — it never silently degrades.
+  with a clear error: it never silently degrades.
 - The volume is a shared filesystem, **not transactional**. "Atomic per DAG" means
   isolation per run, not ACID. Tasks should write atomically
   (write-temp-then-rename).
@@ -171,6 +178,6 @@ for a re-run shortly after a failure.
 
 Airflow offers `airflow.io.ObjectStoragePath` (fsspec + a Connection) for object
 storage and a custom XCom backend for large values, but has **no first-class
-ephemeral shared volume** — PVCs are wired manually via pod templates with no
+ephemeral shared volume**: PVCs are wired manually via pod templates with no
 managed lifecycle or isolation. The managed per-run volume here is a Dexaflow
 value-add.

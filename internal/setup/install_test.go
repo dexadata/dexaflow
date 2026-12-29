@@ -198,8 +198,8 @@ func TestEnsurePythonBranches(t *testing.T) {
 
 // TestEnsurePythonFailedDownloadKeepsExistingInstall locks the crash-safety
 // invariant of #754: EnsurePython runs fetchVerify (download + checksum) BEFORE
-// os.RemoveAll of the managed tree, so a download that errors — the network is
-// down, the mirror 500s, the checksum drifts — must leave a working managed
+// os.RemoveAll of the managed tree, so a download that errors: the network is
+// down, the mirror 500s, the checksum drifts: must leave a working managed
 // interpreter untouched on disk rather than destroying it and leaving nothing.
 //
 // The setup is the realistic upgrade case: a complete managed install of an
@@ -359,7 +359,7 @@ func TestExtractEntryHandlesTypeChange(t *testing.T) {
 		if err := extractTarGz(first, dest); err != nil {
 			t.Fatalf("first extract: %v", err)
 		}
-		// Second layout: python/foo is now a regular file — a type change.
+		// Second layout: python/foo is now a regular file, a type change.
 		second, _ := makeTarGz(t, map[string]string{"python/foo": "iam a file now"})
 		if err := extractTarGz(second, dest); err != nil {
 			t.Fatalf("re-extract over a directory must not fail EISDIR: %v", err)

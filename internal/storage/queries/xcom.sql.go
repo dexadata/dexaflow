@@ -11,6 +11,28 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countTaskInstancesOfTask = `-- name: CountTaskInstancesOfTask :one
+SELECT count(*) FROM task_instances
+WHERE tenant_id = $1 AND dag_run_id = $2
+  AND task_id = $3 AND type = 'task'
+`
+
+type CountTaskInstancesOfTaskParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskID   string      `json:"task_id"`
+}
+
+// The map indexes of one task a run still holds, so a delete removes the
+// task's XCom only with its last task instance (the XCom index has no map
+// index).
+func (q *Queries) CountTaskInstancesOfTask(ctx context.Context, arg CountTaskInstancesOfTaskParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countTaskInstancesOfTask, arg.TenantID, arg.DagRunID, arg.TaskID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteExpiredXComIndex = `-- name: DeleteExpiredXComIndex :exec
 DELETE FROM xcom_index WHERE expires_at <= now()
 `
@@ -18,6 +40,35 @@ DELETE FROM xcom_index WHERE expires_at <= now()
 func (q *Queries) DeleteExpiredXComIndex(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteExpiredXComIndex)
 	return err
+}
+
+const deleteTaskInstanceOfRun = `-- name: DeleteTaskInstanceOfRun :one
+DELETE FROM task_instances
+WHERE tenant_id = $1 AND dag_run_id = $2
+  AND task_id = $3 AND map_index = $4 AND type = 'task'
+RETURNING state
+`
+
+type DeleteTaskInstanceOfRunParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskID   string      `json:"task_id"`
+	MapIndex int32       `json:"map_index"`
+}
+
+// Deletes one task instance (one map index) of a run and returns the state it
+// had. Its history, state store and usage rows go with it by cascade. The DAG
+// callback attempt is no task instance of the DAG's and is never deleted here.
+func (q *Queries) DeleteTaskInstanceOfRun(ctx context.Context, arg DeleteTaskInstanceOfRunParams) (TaskState, error) {
+	row := q.db.QueryRow(ctx, deleteTaskInstanceOfRun,
+		arg.TenantID,
+		arg.DagRunID,
+		arg.TaskID,
+		arg.MapIndex,
+	)
+	var state TaskState
+	err := row.Scan(&state)
+	return state, err
 }
 
 const deleteXComIndexForTasks = `-- name: DeleteXComIndexForTasks :many
@@ -243,6 +294,33 @@ func (q *Queries) LockDagRunForDelete(ctx context.Context, arg LockDagRunForDele
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockDagRunStateForTaskDelete = `-- name: LockDagRunStateForTaskDelete :one
+SELECT id, state FROM dag_runs
+WHERE tenant_id = $1 AND dag_id = $2 AND run_id = $3
+FOR UPDATE
+`
+
+type LockDagRunStateForTaskDeleteParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagID    pgtype.UUID `json:"dag_id"`
+	RunID    string      `json:"run_id"`
+}
+
+type LockDagRunStateForTaskDeleteRow struct {
+	ID    pgtype.UUID `json:"id"`
+	State DagRunState `json:"state"`
+}
+
+// Locks the run a task instance delete removes a task instance from, in the
+// order a run delete takes it (run, then children), and reads its state: a
+// task instance is deleted only from a finished run (#2909).
+func (q *Queries) LockDagRunStateForTaskDelete(ctx context.Context, arg LockDagRunStateForTaskDeleteParams) (LockDagRunStateForTaskDeleteRow, error) {
+	row := q.db.QueryRow(ctx, lockDagRunStateForTaskDelete, arg.TenantID, arg.DagID, arg.RunID)
+	var i LockDagRunStateForTaskDeleteRow
+	err := row.Scan(&i.ID, &i.State)
+	return i, err
 }
 
 const recordXCom = `-- name: RecordXCom :exec

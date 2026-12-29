@@ -1,4 +1,4 @@
-"""etl_duckdb — a real ETL that stages ~1GB on the per-run /staging volume.
+"""etl_duckdb: a real ETL that stages ~1GB on the per-run /staging volume.
 
 extract    generates ~1GB of synthetic sales data with DuckDB → /staging/raw.parquet
 transform  aggregates it (DuckDB, out-of-core) → /staging/agg.parquet
@@ -15,7 +15,7 @@ import time
 from airflow.sdk import DAG, task
 
 # NOTE: heavy/task-only deps (duckdb) are imported INSIDE the tasks, not at module
-# top level — the DAG parser imports this file to extract structure and does not
+# top level: the DAG parser imports this file to extract structure and does not
 # have the task image's dependencies. Top-level `import duckdb` breaks parsing.
 
 STAGING = os.environ.get("LEOFLOW_STAGING_DIR", "/staging")
@@ -87,7 +87,7 @@ def load(meta: dict) -> None:
     ).fetchall()
 
     # Real "L": load the aggregate into an EXTERNAL postgres. Prefer the managed
-    # Dexaflow Connection — the agent injects it as AIRFLOW_CONN_ETL_TARGET over a
+    # Dexaflow Connection: the agent injects it as AIRFLOW_CONN_ETL_TARGET over a
     # secure gRPC pull (never in the pod spec; visible in Admin → Connections,
     # encrypted at rest). Fall back to a direct DSN for local runs.
     managed = os.environ.get("AIRFLOW_CONN_ETL_TARGET")
@@ -112,7 +112,7 @@ def load(meta: dict) -> None:
     print(f"load: loaded {loaded} rows into EXTERNAL postgres warehouse.category_revenue via {dsn.split('@')[-1]}")
     print(f"load: top categories by revenue: {rows[:3]}")
     # Physical proof: every staged file is on the shared /staging volume (raw written
-    # by extract, agg by transform, output by load — three different pods, one disk).
+    # by extract, agg by transform, output by load: three different pods, one disk).
     print("load: /staging contents (physical proof before GC reclaims the volume):")
     for name in sorted(os.listdir(STAGING)):
         path = f"{STAGING}/{name}"

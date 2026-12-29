@@ -7,14 +7,14 @@ import (
 
 // BackendConfig is the operator-supplied external-secrets backend configuration,
 // read pod-side from the LEOFLOW_SECRETS_* env the control plane injects (operator
-// only — the dispatch filter keeps an author's task env from setting LEOFLOW_
+// only: the dispatch filter keeps an author's task env from setting LEOFLOW_
 // keys, #828). It is never author-influenced.
 type BackendConfig struct {
 	// Class is the provider backend class the in-pod resolver subprocess
 	// instantiates (e.g. the Airflow AWS SecretsManagerBackend).
 	Class string
 	// Kwargs is the raw backend kwargs JSON, passed to the subprocess on stdin
-	// (never argv/env — a shared PID namespace makes those task-readable).
+	// (never argv/env: a shared PID namespace makes those task-readable).
 	Kwargs json.RawMessage
 	// Routing is the declaration-scope predicate (Covers) + name→provider-id
 	// mapping (SecretID), derived from the kwargs prefixes.

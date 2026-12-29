@@ -9,23 +9,24 @@
 #
 # This script is the regression guard: it builds the CLI, scaffolds a subdir
 # DAG project, runs `dexaflow compile`, and asserts the resulting dag.json
-# carries the source verbatim. No Postgres, no Redis, no agent — just the
+# carries the source verbatim. No Postgres, no Redis, no agent: just the
 # parser→spec contract that multi-DAG depends on. Fast (~3-5 s in CI), so it
 # runs on every PR.
 #
 # Run from the repo root:  bash test/e2e/lite-multidag.sh
 set -euo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
 HOME_DIR="$(mktemp -d)"
 WS="$HOME_DIR/ws"
 
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; exit 1; }
 cleanup() { rm -rf "$HOME_DIR"; }
 trap cleanup EXIT
 
-echo "==> building leoflow"
-go build -o "$HOME_DIR/leoflow" ./cmd/dexaflow
+echo "==> building dexaflow"
+go build -o "$HOME_DIR/dexaflow" ./cmd/dexaflow
 
 echo "==> scaffolding a multi-DAG workspace (one DAG in a subdir)"
 mkdir -p "$WS/hello"
@@ -49,7 +50,7 @@ EOF
 
 echo "==> compiling the subdir DAG"
 OUT="$HOME_DIR/hello.json"
-"$HOME_DIR/leoflow" compile "$WS/hello" --output "$OUT" >"$HOME_DIR/compile.log" 2>&1 \
+"$HOME_DIR/dexaflow" compile "$WS/hello" --output "$OUT" >"$HOME_DIR/compile.log" 2>&1 \
   || fail "dexaflow compile failed:\n$(cat "$HOME_DIR/compile.log")"
 [ -s "$OUT" ] || fail "compile produced an empty dag.json"
 pass "compile produced a non-empty dag.json"
@@ -60,7 +61,7 @@ pass "compile produced a non-empty dag.json"
 # task spec and writes it to a per-TI temp dir, so the spawned agent's
 # `python -m leoflow_runtime dag:<task>` finds the module. An empty Source
 # means materialize is a no-op and the agent's CWD is the workspace root,
-# where `import dag` resolves to nothing — the Lima failure mode.
+# where `import dag` resolves to nothing: the Lima failure mode.
 # ──────────────────────────────────────────────────────────────────────────
 echo "==> contract: dag.json.source carries the DAG source"
 SOURCE_LEN=$(python3 -c "import json; print(len(json.load(open('$OUT')).get('source', '')))")
@@ -89,7 +90,7 @@ def s2() -> str:
 with DAG("second", schedule=None):
     s2()
 EOF
-"$HOME_DIR/leoflow" compile "$WS/second" --output "$HOME_DIR/second.json" >"$HOME_DIR/compile-2.log" 2>&1 \
+"$HOME_DIR/dexaflow" compile "$WS/second" --output "$HOME_DIR/second.json" >"$HOME_DIR/compile-2.log" 2>&1 \
   || fail "second subdir compile failed:\n$(cat "$HOME_DIR/compile-2.log")"
 SECOND_LEN=$(python3 -c "import json; print(len(json.load(open('$HOME_DIR/second.json')).get('source', '')))")
 [ "$SECOND_LEN" -gt 50 ] || fail "second dag.json.source is empty"

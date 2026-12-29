@@ -120,8 +120,8 @@ func TestGCStagingClaims(t *testing.T) {
 			t.Errorf("%s delete reason = %q, want %q", pvc, store.deleted[pvc], want)
 		}
 	}
-	// Kept — crucially s-orphan-fresh: an unresolved run-state must NEVER delete a
-	// freshly-created volume (an active run's pods would be stranded — prod safety).
+	// Kept: crucially s-orphan-fresh: an unresolved run-state must NEVER delete a
+	// freshly-created volume (an active run's pods would be stranded: prod safety).
 	for _, pvc := range []string{"s-failed-new", "s-running", "s-orphan-fresh"} {
 		if !exists(pvc) {
 			t.Errorf("%s should be kept", pvc)

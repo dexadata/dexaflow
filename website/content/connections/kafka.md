@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/kafka.html
 # --- end AUTO redirect aliases ---
@@ -25,7 +25,7 @@ connectors:
 ## Fields the UI asks for
 
 A Kafka connection is **all Extra**: the entire confluent-kafka client config goes
-into the Extra JSON. There is no host/login — the brokers and security live in the
+into the Extra JSON. There is no host/login: the brokers and security live in the
 config dict.
 
 | Field | Value |
@@ -80,15 +80,15 @@ connectors:
 ### Run it
 
 1. **Admin → Connections → +**, type `kafka`. Put the client config in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `kafka_produce`.
+2. `dexaflow local path/to/this/dag` → trigger `kafka_produce`.
 
 ## Security notes
 
-- The SASL password sits inside the Extra config — it is encrypted at rest. Prefer
+- The SASL password sits inside the Extra config: it is encrypted at rest. Prefer
   `SASL_SSL` over plaintext.
-- **Never `print()` the Extra** — it carries the SASL credentials.
+- **Never `print()` the Extra**: it carries the SASL credentials.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

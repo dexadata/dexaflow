@@ -26,7 +26,7 @@ dexaflow runs logs <dag_id> [run_id [task_id]] [flags]
 ```
   -f, --follow          with a task_id, keep streaming its new log lines; without one, follow the run to its end
   -h, --help            help for logs
-      --server string   control plane base URL (default: config server_url)
+      --server string   control plane base URL, over --target (default: the target --target or DEXAFLOW_TARGET names, then DEXAFLOW_SERVER_URL, then the workspace's default target, then server_url from the config file)
       --token string    JWT bearer token (default: DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then the session saved for the server)
       --try int         attempt number to read, with a task_id (default: the task's latest attempt)
 ```

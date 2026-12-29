@@ -47,7 +47,7 @@ func waitFor(t *testing.T, cond func() bool) bool {
 // TestPodInformer_SeesAddAndDelete verifies the cache reflects the live pod set
 // through the initial LIST and subsequent watch events, applies the same
 // SanitizeLabel transform BuildPod/TaskPodPresence use (so a raw run-id lookup hits
-// the sanitized label), and treats only Pending/Running as active — the identical
+// the sanitized label), and treats only Pending/Running as active: the identical
 // predicate to TaskPodPresence. A Succeeded pod is not active.
 func TestPodInformer_SeesAddAndDelete(t *testing.T) {
 	// Uppercase/underscore run-id proves the lookup sanitizes before matching.
@@ -93,7 +93,7 @@ func TestPodInformer_SeesAddAndDelete(t *testing.T) {
 // TestPodInformer_BeforeSync_ReturnsFalse locks the safety gate: until the cache
 // has synced, CachedPodActive returns false so every candidate falls through to
 // the live TaskPodPresence read (today's behavior). A cold cache is never wrong,
-// only "no speedup yet" — leader-failover safe.
+// only "no speedup yet": leader-failover safe.
 func TestPodInformer_BeforeSync_ReturnsFalse(t *testing.T) {
 	cs := fake.NewClientset(informerPod("p-run", "r1", "t1", corev1.PodRunning))
 	pi := NewPodInformer(cs, "leoflow")
@@ -107,7 +107,7 @@ func TestPodInformer_BeforeSync_ReturnsFalse(t *testing.T) {
 }
 
 // TestPodInformer_SnapshotTaskPods returns the managed pod set from the cache once
-// synced — the reconciler's read replacement for its 30s LIST.
+// synced: the reconciler's read replacement for its 30s LIST.
 func TestPodInformer_SnapshotTaskPods(t *testing.T) {
 	cs := fake.NewClientset(
 		informerPod("p-a", "r1", "t1", corev1.PodRunning),

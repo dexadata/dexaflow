@@ -31,14 +31,14 @@ Not a helm hook, unlike secret.yaml: the migration Job has no use for OIDC confi
 so this only has to exist before the Deployment's pods start, which the normal
 manifest ordering already guarantees.
 */}}
-{{- if include "leoflow.ssoConfigFile" . -}}
+{{- if include "dexaflow.ssoConfigFile" . -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "leoflow.oidcConfigMapName" . }}
+  name: {{ include "dexaflow.oidcConfigMapName" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 data:
   config.yaml: |
     # Rendered by the leoflow chart. Partial on purpose: every other server

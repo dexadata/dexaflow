@@ -27,6 +27,12 @@ type DeployDefaults struct {
 	// when deploy.defaults.source_mode is on; it is never set by hand, so
 	// it cannot drift from the image the server runs.
 	SourceModeImage string `json:"source_mode_image" mapstructure:"-"`
+	// SourceModePackages says the server runs source packages (ADR 0125):
+	// a source-mode deploy may send the DAG source with the local modules
+	// and data files beside it. The server fills it from
+	// execution.source_mode.packages; false, or absent from an older
+	// server, means a source-mode deploy carries dag.py alone.
+	SourceModePackages bool `json:"source_mode_packages" mapstructure:"-"`
 	// RemoteBuilder replaces build.remote_builder for projects, targets and
 	// workspaces that set none (ADR 0083, #1890); nil advertises none. The
 	// server fills it from deploy.defaults.remote_builder.
@@ -101,7 +107,7 @@ const maxServiceAccountName = 253
 // IsEmpty reports whether d sets no deploy setting (CIOIDC is not one).
 func (d DeployDefaults) IsEmpty() bool {
 	return d.Registry == "" && len(d.Platforms) == 0 && d.BaseImage == "" && d.SourceModeImage == "" &&
-		d.RemoteBuilder == nil && d.TaskServiceAccount == "" && d.WarmPools == nil
+		d.RemoteBuilder == nil && d.TaskServiceAccount == "" && d.WarmPools == nil && !d.SourceModePackages
 }
 
 // Validate refuses a value a deploy could not use, naming the field under

@@ -545,7 +545,7 @@ func TestVerifyExtractGroups(t *testing.T) {
 
 // TestVerifyGroupOverage: an Azure Entra group-overage token omits the groups
 // claim and points to it under _claim_names. It must fail closed (ErrGroupOverage),
-// not be silently treated as "no groups" — which would demote a heavily-grouped,
+// not be silently treated as "no groups", which would demote a heavily-grouped,
 // often-privileged user to default-deny with no signal.
 func TestVerifyGroupOverage(t *testing.T) {
 	f := newFakeIDP(t)

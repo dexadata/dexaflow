@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://leoflow.io/schemas/dag.json/v1.0",
+  "$id": "https://dexaflow.dexadata.ai/schemas/dag.json/v1.0",
   "title": "Dexaflow DAG Specification",
   "description": "Canonical serialized representation of a DAG, consumed by the Dexaflow Control Plane.",
   "type": "object",
@@ -180,13 +180,18 @@
       "uniqueItems": true,
       "description": "Managed connection ids this DAG declares (ADR 0045, ADR 0055). A task receives a connection only if declared; tasks may narrow further. Distinct from connectors: (pip provider packages, ADR 0038). Absent (empty) declares none."
     },
+    "param_order": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "The names of params in the order the DAG declares them, so the trigger form lists them in that order. Written by the compiler for two or more params. A name params does not have is ignored; a param it leaves out is listed after, by name. Absent means name order (back-compatible)."
+    },
     "params": {
       "type": "object",
       "description": "Author-declared DAG-run parameters (Airflow's params=), keyed by name. Each provides a default merged into a run's conf and an optional JSON Schema validated against the trigger-time value. Absent declares none (back-compatible).",
       "additionalProperties": {
         "type": "object",
         "properties": {
-          "default": { "description": "Default value merged into a run's conf when the trigger omits this key. Absent means the param is required — the trigger must supply it." },
+          "default": { "description": "Default value merged into a run's conf when the trigger omits this key. Absent means the param is required: the trigger must supply it." },
           "schema": {
             "type": "object",
             "description": "JSON Schema the trigger-time conf value is validated against; {} means no constraints."
@@ -219,6 +224,18 @@
     "source": {
       "type": "string",
       "description": "Original dag.py source, captured at compile time for the UI Code view."
+    },
+    "source_package": {
+      "type": "object",
+      "description": "Source mode only (ADR 0125): the DAG source with the local modules and data files beside it, a gzip compressed tar of regular files, base64 encoded. The server checks it at register and the task pod's agent extracts it before the task starts.",
+      "required": ["format", "entry", "sha256", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"type": "string", "const": "tar+gzip/v1"},
+        "entry": {"type": "string", "pattern": "^[A-Za-z0-9._+=@-]+\\.py$", "description": "The DAG source's file at the package root; its content is source."},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "description": "Hex SHA-256 of the decoded package bytes."},
+        "data": {"type": "string", "description": "The package, base64 (standard encoding)."}
+      }
     }
   },
   "$defs": {
@@ -459,6 +476,23 @@
           "type": "boolean",
           "description": "For type=airflow_operator: the operator set deferrable=True and compat.deferrable: synchronous compiled it to run in its pod instead (deferrable=False, and mode=reschedule for a sensor) (#2444)."
         },
+        "do_xcom_push": {
+          "type": "boolean",
+          "description": "Airflow's do_xcom_push (#2996). Absent means true; false keeps the task's return value out of the XCom store. The parser writes it only when false."
+        },
+        "bash": {
+          "type": "object",
+          "description": "What Airflow's BashOperator does around its command (#2996), on a type=bash task or the type=python task a @task.bash function compiles to. With it, the last line the command writes (stdout and stderr, trailing whitespace removed) is the task's return value, and an exit code in skip_on_exit_code skips the task. A bash task without it (EmptyOperator, ExternalTaskMarker) pushes nothing and fails on every non-zero exit.",
+          "required": ["skip_on_exit_code"],
+          "additionalProperties": false,
+          "properties": {
+            "skip_on_exit_code": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 255 }, "description": "The exit codes that leave the task skipped; empty for none. Airflow's default is [99]." },
+            "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The operator's env. Present, it replaces the task's environment (only the AIRFLOW_CTX_ variables stay), unless append_env. {} runs the command with no inherited variable. Values may be templates." },
+            "append_env": { "type": "boolean", "description": "env is added to the task's environment instead of replacing it." },
+            "cwd": { "type": "string", "minLength": 1, "description": "The directory the command runs in; it must exist. May be a template. Absent: where every task of the image runs." },
+            "output_processor": { "type": "string", "minLength": 1, "description": "The module (DAG file) whose task sets output_processor. After a successful command the runtime imports it and passes the last line through the callable; the result is the return value." }
+          }
+        },
         "on_failure_callback": {
           "type": "boolean",
           "description": "Marks that the task declares an Airflow on_failure_callback (#424); the runtime runs it in the task process on the final failure. The callable itself is not carried: a @task reads it off its entrypoint, an operator off its task in the module its entrypoint names (#484)."
@@ -666,21 +700,21 @@
             },
             "resource_claims": {
               "type": "array",
-              "description": "Pod-level ResourceClaims for Dynamic Resource Allocation (DRA, GA in Kubernetes 1.34) — e.g. a GPU from a claim template. Each entry is a Kubernetes PodResourceClaim; a container consumes one via resources.claims.",
+              "description": "Pod-level ResourceClaims for Dynamic Resource Allocation (DRA, GA in Kubernetes 1.34), e.g. a GPU from a claim template. Each entry is a Kubernetes PodResourceClaim; a container consumes one via resources.claims.",
               "items": {
                 "type": "object"
               }
             },
             "labels": {
               "type": "object",
-              "description": "Operator-declared pod labels merged onto the task pod. Keys under the leoflow.io/ prefix are reserved for Dexaflow and rejected.",
+              "description": "Operator-declared pod labels merged onto the task pod. Keys under the leoflow.io/ prefix (the prefix of the labels Dexaflow sets on its own pods, kept from before the rename) are reserved for Dexaflow and rejected.",
               "additionalProperties": {
                 "type": "string"
               }
             },
             "annotations": {
               "type": "object",
-              "description": "Operator-declared pod annotations merged onto the task pod. Keys under the leoflow.io/ prefix are reserved for Dexaflow and rejected.",
+              "description": "Operator-declared pod annotations merged onto the task pod. Keys under the leoflow.io/ prefix (the prefix of the labels Dexaflow sets on its own pods, kept from before the rename) are reserved for Dexaflow and rejected.",
               "additionalProperties": {
                 "type": "string"
               }

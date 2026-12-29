@@ -13,8 +13,8 @@ import (
 )
 
 // capturingBatchResolver records exactly which refs the chain asks it to resolve,
-// so a test can assert that the dexaflow.yaml declaration — not the vault contents,
-// not the whole backend — is the scope authority for the external request.
+// so a test can assert that the dexaflow.yaml declaration: not the vault contents,
+// not the whole backend: is the scope authority for the external request.
 type capturingBatchResolver struct {
 	hits map[secretsource.Ref]string
 	got  []secretsource.Ref
@@ -58,15 +58,15 @@ func effectiveDeclared(taskLevel, dagLevel []string) []string {
 	return dagLevel
 }
 
-// TestSecretsFromRealLeoflowYAML is the integration seam ADR 0060 was otherwise
+// TestSecretsFromRealDexaflowYAML is the integration seam ADR 0060 was otherwise
 // missing: an author's real dexaflow.yaml, parsed by the domain loader, driving the
 // pod-side external resolver. The per-layer unit tests each cover one side (yaml
 // parsing; the resolver chain given a hand-built TaskSpec). This joins them: the
-// connections/variables an author writes — narrowed per task — must be exactly
+// connections/variables an author writes (narrowed per task) must be exactly
 // what the external backend is asked for, and the resolved values must override
 // the vault in the task env. If the yaml->declaration->resolver-request wiring
 // ever drifts (a renamed field, a dropped narrowing), this fails.
-func TestSecretsFromRealLeoflowYAML(t *testing.T) {
+func TestSecretsFromRealDexaflowYAML(t *testing.T) {
 	const y = `
 dag_id: sales_etl
 schedule: "@daily"
@@ -85,7 +85,7 @@ tasks:
     # no narrowing -> inherits the full DAG-level declaration
     retries: 2
 `
-	var cfg domain.LeoflowConfig
+	var cfg domain.DexaflowConfig
 	if err := yaml.Unmarshal([]byte(y), &cfg); err != nil {
 		t.Fatalf("parse dexaflow.yaml: %v", err)
 	}
@@ -129,7 +129,7 @@ tasks:
 			t.Fatalf("secretsEnv: %v", err)
 		}
 
-		// The resolver was asked for EXACTLY the narrowed declaration — not crm or
+		// The resolver was asked for EXACTLY the narrowed declaration: not crm or
 		// feature_flag (declared at the DAG level but narrowed out of this task),
 		// and not driven by what the vault or backend happen to hold.
 		want := sortedRefs([]secretsource.Ref{

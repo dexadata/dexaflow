@@ -43,7 +43,7 @@ func devGetJSON(serverURL, pathQuery, token string, out any) error {
 }
 
 // reconcileStartup deregisters, at Lite boot, every DAG the control plane still
-// has registered that is absent from the current workspace (#404) — the stale
+// has registered that is absent from the current workspace (#404): the stale
 // ghosts left by a reused metadata DB or a previous workspace. It reuses the
 // watcher's set-diff primitive (removeMissingDags), so a deregister failure
 // retries on later ticks. The fetch's failure is non-fatal and fail-safe: with
@@ -57,7 +57,7 @@ func reconcileStartup(
 	logf func(format string, args ...any),
 ) map[string]struct{} {
 	if fetchErr != nil {
-		logf("⚠ could not list registered DAGs to reconcile (%v) — skipping stale-DAG cleanup this boot", fetchErr)
+		logf("⚠ could not list registered DAGs to reconcile (%v): skipping stale-DAG cleanup this boot", fetchErr)
 		return workspace
 	}
 	return removeMissingDags(registered, workspace, deleteDag, logf)
@@ -112,7 +112,7 @@ func fetchImportErrorFiles(serverURL, token string) ([]string, error) {
 // importErrorStale reports whether an import error for filename is stale and
 // should be cleared on boot (#404): its file is outside the current workspace (a
 // previous workspace's error) OR no longer exists (a removed broken DAG). A
-// current broken DAG — file present, under the workspace — is NOT stale: its
+// current broken DAG (file present, under the workspace) is NOT stale: its
 // error is real and the per-reload compile owns it.
 func importErrorStale(filename, workspaceRoot string) bool {
 	clean := filepath.Clean(filename)
@@ -137,7 +137,7 @@ func reconcileImportErrors(
 	logf func(format string, args ...any),
 ) {
 	if fetchErr != nil {
-		logf("⚠ could not list import errors to reconcile (%v) — skipping stale-error cleanup this boot", fetchErr)
+		logf("⚠ could not list import errors to reconcile (%v): skipping stale-error cleanup this boot", fetchErr)
 		return
 	}
 	for _, f := range files {
@@ -157,7 +157,7 @@ func reconcileImportErrors(
 // clear stale import errors (a previous workspace's, or a removed file), so Lite
 // self-heals to match the workspace instead of showing un-removable ghosts (#404).
 // It returns the DAG-ID set the watcher seeds its per-tick diff from. Each step is
-// independently fail-safe — a failed list fetch skips that step, never wiping.
+// independently fail-safe: a failed list fetch skips that step, never wiping.
 func makeBootReconcile(
 	mintToken func() string,
 	uiURL, workspaceRoot string,

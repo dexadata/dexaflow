@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func minIdleCfg(n int, staging bool) *LeoflowConfig {
-	c := &LeoflowConfig{SchemaVersion: "1.0", DagID: "sales", MinIdleWorkers: n}
+func minIdleCfg(n int, staging bool) *DexaflowConfig {
+	c := &DexaflowConfig{SchemaVersion: "1.0", DagID: "sales", MinIdleWorkers: n}
 	if staging {
 		c.Staging = &StagingConfig{Enabled: true}
 	}
@@ -40,10 +40,10 @@ func TestAuthoringSchemaAcceptsMinIdleWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile schemas: %v", err)
 	}
-	if verr := validateAgainst(s.leoflow, map[string]any{"dag_id": "sales", "min_idle_workers": 2}); verr != nil {
+	if verr := validateAgainst(s.dexaflow, map[string]any{"dag_id": "sales", "min_idle_workers": 2}); verr != nil {
 		t.Errorf("authoring schema refused min_idle_workers: 2: %v", verr)
 	}
-	if verr := validateAgainst(s.leoflow, map[string]any{"dag_id": "sales", "min_idle_workers": "2"}); verr == nil {
+	if verr := validateAgainst(s.dexaflow, map[string]any{"dag_id": "sales", "min_idle_workers": "2"}); verr == nil {
 		t.Error("authoring schema accepted min_idle_workers: \"2\"")
 	}
 }

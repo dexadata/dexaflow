@@ -5,7 +5,7 @@ This is the single source of truth for `internal/connectors/catalog.json`: it as
 Airflow's OWN serializer (`HookMetaService.hook_meta_data()`, the exact code path
 behind `/ui/connections/hook_meta`) for the connection-form metadata, and
 `ProvidersManager` for the pip package each conn_type comes from. The output is the
-precise shape the embedded Airflow 3.2 SPA renders via its FlexibleForm component —
+precise shape the embedded Airflow 3.2 SPA renders via its FlexibleForm component:
 so we never hand-translate WTForms widgets and never drift from upstream.
 
 Run it in an environment with apache-airflow + the target providers installed:
@@ -16,7 +16,7 @@ Run it in an environment with apache-airflow + the target providers installed:
     python scripts/gen_connectors.py            # writes internal/connectors/catalog.json
     python scripts/gen_connectors.py /tmp/x.json # or an explicit path
 
-The catalog grows by installing more providers and re-running — the script
+The catalog grows by installing more providers and re-running: the script
 introspects whatever is present. Core conn types with no provider package
 (generic, email) are emitted with pip_package=null: usable in the form dropdown,
 but not resolvable by the `connectors:` sugar.
@@ -39,7 +39,7 @@ DEFAULT_OUT = os.path.join(
 
 
 # Dexaflow-native connection types absent from the Airflow providers introspection.
-# duckdb is an embedded, file-based warehouse — the zero-server backend for local dbt
+# duckdb is an embedded, file-based warehouse: the zero-server backend for local dbt
 # development (ADR 0042/0043). Kept here so a catalog regeneration preserves it.
 _NATIVE_CONNECTIONS: list[dict] = [
     {

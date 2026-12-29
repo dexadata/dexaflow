@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -92,16 +94,36 @@ const DefaultUIAutoRefreshIntervalSeconds = 5
 // autoRefreshIntervalSecs is the SPA's polling cadence for DAG / DagRun /
 // task-instance state refresh (non-positive values fall back to the
 // production default).
-func registerUI(r gin.IRouter, tokenTTLSecs int, ui UIDeps, pools bool, session sessionCookieSpec) {
+func registerUI(r gin.IRouter, a AuthDeps, ui UIDeps, pools bool, session sessionCookieSpec) {
 	r.GET("/ui/config", uiConfigHandler(ui))
 	r.GET("/ui/auth/me", uiMeHandler())
 	r.GET("/ui/auth/menus", uiMenusHandler(pools))
-	r.POST("/ui/auth/token", uiTokenHandler(tokenTTLSecs, session))
+	r.POST("/ui/auth/token", uiTokenHandler(uiTokenMinter{
+		renewer:     a.TokenRenewer,
+		ttlSecs:     a.TokenTTLSecs,
+		maxLifetime: time.Duration(a.TokenMaxLifetimeSecs) * time.Second,
+		devNoAuth:   a.DevNoAuth,
+	}, session))
 }
 
+// uiTokenMinter is what POST /ui/auth/token needs to hand out a token of its
+// own: the renewer that re-mints a still-valid user token (as
+// /api/v2/auth/token/renew does), the access token TTL and the session
+// ceiling, and whether authentication is off.
+type uiTokenMinter struct {
+	renewer     TokenRenewer
+	ttlSecs     int
+	maxLifetime time.Duration
+	devNoAuth   bool
+}
+
+// uiTokenRefusalNoAuth is the answer of the Generate Token dialog when
+// authentication is off: there is no token to hand out, and none is needed.
+const uiTokenRefusalNoAuth = "authentication is off on this server (dexaflow local), so API and CLI calls need no token"
+
 // uiConfigHandler returns the UI ConfigResponse (Airflow 3.2.1 shape). It keeps
-// every spec-required field present; values stay minimal for the MVP (Phase 5.3
-// tunes them). theme is the operator's Chakra theme (#1289), or null when none
+// every spec-required field present, with Dexaflow's values where it has one and
+// the spec's defaults otherwise. theme is the operator's Chakra theme (#1289), or null when none
 // is configured: required-but-nullable in the spec, read as "no custom
 // theme". is_db_isolation_mode is intentionally absent: it is not
 // part of the 3.2.1 ConfigResponse.
@@ -158,16 +180,32 @@ func themeOrNull(theme json.RawMessage) any {
 	return theme
 }
 
-// uiTokenHandler implements POST /ui/auth/token: it re-mints a bearer token for
-// an already-authenticated principal. Per the 3.2.1 spec the body carries no
-// credentials (only an optional token_type), so this is NOT the login endpoint,
-// credential login is the simple-auth-manager POST /auth/token. Without a
-// valid bearer or session cookie it returns 401. The response is GenerateTokenResponse
-// (access_token, token_type, expires_in_seconds). See docs/ui-compatibility.md.
-func uiTokenHandler(tokenTTLSecs int, session sessionCookieSpec) gin.HandlerFunc {
+// uiTokenHandler implements POST /ui/auth/token, the Generate Token dialog: it
+// mints a new bearer token for an already-authenticated principal, as Airflow
+// mints a new JWT. Per the spec the body carries no credentials (only an
+// optional token_type, echoed back), so this is NOT the login endpoint:
+// credential login is POST /auth/token. The new token is the renewal of the
+// caller's own (the session cookie or the bearer), so it is a different token
+// from the session, with the access token TTL, and refused past the session
+// ceiling like any renewal; the session cookie is left as it is. Without a
+// valid bearer or session cookie it answers 401, and with authentication off
+// 409, since no token exists or is needed. Without a renewer wired (tests) it
+// hands back the caller's own token with its remaining lifetime. The response
+// is GenerateTokenResponse (access_token, token_type, expires_in_seconds).
+// See docs/ui-compatibility.md.
+func uiTokenHandler(m uiTokenMinter, session sessionCookieSpec) gin.HandlerFunc {
+	ttl := time.Duration(m.ttlSecs) * time.Second
 	return func(c *gin.Context) {
+		if m.devNoAuth {
+			AbortProblem(c, http.StatusConflict, "conflict", uiTokenRefusalNoAuth)
+			return
+		}
 		if _, ok := UserFromContext(c); !ok {
 			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "no authenticated user")
+			return
+		}
+		tokenType, ok := uiTokenType(c)
+		if !ok {
 			return
 		}
 		var token string
@@ -181,22 +219,70 @@ func uiTokenHandler(tokenTTLSecs int, session sessionCookieSpec) gin.HandlerFunc
 			AbortProblem(c, http.StatusUnauthorized, "unauthorized", "no bearer token")
 			return
 		}
-		expiresIn := tokenTTLSecs
-		var claims jwt.RegisteredClaims
-		if _, _, err := jwt.NewParser().ParseUnverified(token, &claims); err == nil && claims.ExpiresAt != nil {
-			rem := int(time.Until(claims.ExpiresAt.Time).Seconds())
-			if rem >= 0 {
-				expiresIn = rem
-			} else {
-				expiresIn = 0
+		if m.renewer != nil {
+			minted, ok := m.mint(c, token, ttl)
+			if !ok {
+				return
 			}
+			token = minted
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"access_token":       token,
-			"token_type":         "bearer",
-			"expires_in_seconds": expiresIn,
+			"token_type":         tokenType,
+			"expires_in_seconds": remainingSecs(token, m.ttlSecs),
 		})
 	}
+}
+
+// remainingSecs is the time left before token expires, read from its own exp
+// claim (a renewal near the session ceiling ends before a full TTL), or
+// fallback when the token carries none.
+func remainingSecs(token string, fallback int) int {
+	var claims jwt.RegisteredClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(token, &claims); err == nil && claims.ExpiresAt != nil {
+		return max(int(time.Until(claims.ExpiresAt.Time).Seconds()), 0)
+	}
+	return fallback
+}
+
+// uiTokenType reads the Generate Token body: an optional token_type, api (the
+// default) or cli. It answers 422 itself for anything else.
+func uiTokenType(c *gin.Context) (string, bool) {
+	var body struct {
+		TokenType string `json:"token_type"`
+	}
+	if c.Request.ContentLength != 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			AbortProblem(c, http.StatusUnprocessableEntity, "unprocessable entity", "the body must be a JSON object with an optional token_type, api or cli")
+			return "", false
+		}
+	}
+	switch body.TokenType {
+	case "":
+		return "api", true
+	case "api", "cli":
+		return body.TokenType, true
+	}
+	AbortProblem(c, http.StatusUnprocessableEntity, "unprocessable entity", "token_type must be api or cli")
+	return "", false
+}
+
+// mint renews token into a new one, answering the refusal itself when the
+// session cannot give one: 503 when the store could not judge it, 401 when it
+// is invalid or past the session ceiling.
+func (m uiTokenMinter) mint(c *gin.Context, token string, ttl time.Duration) (string, bool) {
+	minted, ok, err := m.renewer.RenewUserToken(c.Request.Context(), token, ttl, m.maxLifetime)
+	switch {
+	case err != nil && authUnavailable(err):
+		abortAuthUnavailable(c, err)
+	case err != nil:
+		abortAuth(c, http.StatusUnauthorized, tokenRefusalReason(err), "unauthorized", "a token cannot be made from this session; log in again", err)
+	case !ok:
+		abortAuth(c, http.StatusUnauthorized, reasonSessionLifetime, "unauthorized", "session lifetime exceeded; log in again", nil)
+	default:
+		return minted, true
+	}
+	return "", false
 }
 
 // uiMeHandler returns the authenticated user (AuthenticatedMeResponse).
@@ -257,7 +343,7 @@ func uiNoRoute(uiSrv UIServer, authn auth.Authenticator, devNoAuth bool, session
 			// Gate the SPA shell: an unauthenticated visitor must NOT see the
 			// app rendered behind the login screen. Without this, the SPA shell
 			// loads, mounts the authenticated layout, and fires its data calls
-			// (which 401) before redirecting — flashing the whole UI and lighting
+			// (which 401) before redirecting: flashing the whole UI and lighting
 			// the log with 401s. Redirecting here keeps the shell off-screen until
 			// there is a valid session. Skipped under dev no-auth.
 			//

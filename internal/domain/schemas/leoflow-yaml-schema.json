@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://leoflow.io/schemas/leoflow.yaml/v1.0",
+  "$id": "https://dexaflow.dexadata.ai/schemas/dexaflow.yaml/v1.0",
   "title": "Dexaflow Project Configuration",
-  "description": "Developer-facing configuration. Consumed by 'leoflow compile' to build a container image and generate dag.json.",
+  "description": "Developer-facing configuration. Consumed by 'dexaflow compile' to build a container image and generate dag.json.",
   "type": "object",
   "required": ["dag_id"],
   "additionalProperties": false,
@@ -25,10 +25,10 @@
 
     "python_version": {
       "type": "string",
-      "description": "Python line of the published task base image (ghcr.io/dexadata/dexaflow-runtime:py<version>). This enum is the single source of truth for which base images the release publishes; scripts/check-python-runtime-matrix.sh fails when the release matrix, the Makefile, runtime/Dockerfile or the configuration reference disagree with it. A line that was retired after its upstream EOL is listed in x-leoflow-python-retired so the CLI can say why it is refused.",
+      "description": "Python line of the published task base image (ghcr.io/dexadata/dexaflow-runtime:py<version>). This enum is the single source of truth for which base images the release publishes; scripts/check-python-runtime-matrix.sh fails when the release matrix, the Makefile, runtime/Dockerfile or the configuration reference disagree with it. A line that was retired after its upstream EOL is listed in x-dexaflow-python-retired so the CLI can say why it is refused.",
       "enum": ["3.11", "3.12", "3.13"],
       "default": "3.11",
-      "x-leoflow-python-retired": {
+      "x-dexaflow-python-retired": {
         "3.10": {
           "eol": "2026-10-31",
           "remove_after": "2026-10-31",
@@ -39,7 +39,7 @@
     },
     "base_image": {
       "type": "string",
-      "description": "Override the image the DAG is built FROM. Default: the published Dexaflow task base for python_version (ghcr.io/dexadata/dexaflow-runtime:py<python_version>, pinned to the CLI's release tag). Setting this makes python_version unused for the FROM, so a pin to a deprecated py<line> tag is not fixed by changing python_version — repoint this field. Pinning also freezes the interpreter and OS packages at whatever the base carried the day you pinned it (ADR 0003)."
+      "description": "Override the image the DAG is built FROM. Default: the published Dexaflow task base for python_version (ghcr.io/dexadata/dexaflow-runtime:py<python_version>, pinned to the CLI's release tag). Setting this makes python_version unused for the FROM, so a pin to a deprecated py<line> tag is not fixed by changing python_version: repoint this field. Pinning also freezes the interpreter and OS packages at whatever the base carried the day you pinned it (ADR 0003)."
     },
     "dependencies": {
       "type": "array",
@@ -276,7 +276,7 @@
 
     "alerts": {
       "type": "object",
-      "description": "Native on-failure alerting (#424). The scheduler fires these rules when a DagRun reaches the terminal failed state — in Go, with no task pod.",
+      "description": "Native on-failure alerting (#424). The scheduler fires these rules when a DagRun reaches the terminal failed state, in Go, with no task pod.",
       "properties": {
         "on_failure": {
           "type": "array",
@@ -285,7 +285,7 @@
             "type": "object",
             "properties": {
               "type": { "type": "string", "enum": ["slack", "google_chat", "teams", "discord", "webhook"], "description": "Channel: slack, google_chat, teams (Workflows webhook) or discord incoming webhook, or webhook (generic HTTP POST)." },
-              "conn": { "type": "string", "minLength": 1, "description": "Managed Dexaflow connection id holding the endpoint and its secret. Required — no literal URLs/tokens in leoflow.yaml." },
+              "conn": { "type": "string", "minLength": 1, "description": "Managed Dexaflow connection id holding the endpoint and its secret. Required: no literal URLs/tokens in dexaflow.yaml." },
               "message": { "type": "string", "description": "Optional notification body, templated with run context ({{dag}}, {{run_id}}, {{task}})." }
             },
             "required": ["type", "conn"],
@@ -393,8 +393,8 @@
               "topology_spread_constraints": { "type": "array", "description": "Spread task pods across failure domains; Kubernetes TopologySpreadConstraint entries." },
               "affinity": { "type": "object", "description": "Node/pod affinity and anti-affinity; a Kubernetes Affinity object." },
               "resource_claims": { "type": "array", "description": "Pod-level ResourceClaims for Dynamic Resource Allocation (DRA, GA in Kubernetes 1.34)." },
-              "labels": { "type": "object", "additionalProperties": { "type": "string" }, "propertyNames": { "not": { "pattern": "^leoflow\\.io/" } }, "description": "Pod labels merged onto the task pod. Keys under the leoflow.io/ prefix are reserved for Dexaflow and rejected." },
-              "annotations": { "type": "object", "additionalProperties": { "type": "string" }, "propertyNames": { "not": { "pattern": "^leoflow\\.io/" } }, "description": "Pod annotations merged onto the task pod. Keys under the leoflow.io/ prefix are reserved for Dexaflow and rejected." }
+              "labels": { "type": "object", "additionalProperties": { "type": "string" }, "propertyNames": { "not": { "pattern": "^leoflow\\.io/" } }, "description": "Pod labels merged onto the task pod. Keys under the leoflow.io/ prefix (the prefix of the labels Dexaflow sets on its own pods, kept from before the rename) are reserved for Dexaflow and rejected." },
+              "annotations": { "type": "object", "additionalProperties": { "type": "string" }, "propertyNames": { "not": { "pattern": "^leoflow\\.io/" } }, "description": "Pod annotations merged onto the task pod. Keys under the leoflow.io/ prefix (the prefix of the labels Dexaflow sets on its own pods, kept from before the rename) are reserved for Dexaflow and rejected." }
             },
             "additionalProperties": false
           }

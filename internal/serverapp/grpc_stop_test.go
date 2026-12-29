@@ -40,7 +40,7 @@ func (p *promptStopper) GracefulStop() {}
 func (p *promptStopper) Stop()         { p.stops.Add(1) }
 
 // deadStopper models the worst case: handlers that do not return even after the
-// forced Stop cancels their stream contexts — a log writer's final Put, whose
+// forced Stop cancels their stream contexts: a log writer's final Put, whose
 // own timeout (30s) outlives the post-force wait, is exactly that. Neither stop
 // unblocks GracefulStop; the test releases it on cleanup so nothing leaks.
 type deadStopper struct {
@@ -59,8 +59,8 @@ func (d *deadStopper) GracefulStop() { <-d.release }
 func (d *deadStopper) Stop()         { d.stops.Add(1) }
 
 // TestStopGRPCWithinReportsInflightHandlersOnGiveUp: abandoning a handler is
-// SAFE — a log object is written by a single atomic Put, so an abandoned one
-// leaves the object at its previous flush rather than truncated — but it must
+// SAFE: a log object is written by a single atomic Put, so an abandoned one
+// leaves the object at its previous flush rather than truncated, but it must
 // not be SILENT. Each Put is bounded at 30s while the post-force wait is 5s, so
 // the process can legitimately exit with handlers still running, and the count
 // is the only evidence of how much log tail that cost.
@@ -160,7 +160,7 @@ func (b *blockingAgentService) cleanedUp() bool {
 
 // TestStopGRPCWithinRealServerRunsHandlerCleanup drives a real grpc.Server with
 // a stream a client holds open. The forced Stop must both complete within the
-// bound and let the handler's deferred cleanup run before returning — that is
+// bound and let the handler's deferred cleanup run before returning: that is
 // what turns "SIGKILL with the flush skipped" into "flushed, then exit".
 func TestStopGRPCWithinRealServerRunsHandlerCleanup(t *testing.T) {
 	var lc net.ListenConfig

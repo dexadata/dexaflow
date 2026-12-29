@@ -6,8 +6,8 @@ import (
 )
 
 // TestHTTPAPITaskTypeRejected pins the ADR 0047/0048 removal (#512): the native
-// inline http_api task type no longer exists, so a spec declaring it — the only
-// way it can now arrive is a hand-written dag.json — is REJECTED at validation
+// inline http_api task type no longer exists, so a spec declaring it: the only
+// way it can now arrive is a hand-written dag.json: is REJECTED at validation
 // (the structural guard: the SSRF path is gone because the type cannot be
 // registered, not merely warned about). HttpOperator runs in a pod as
 // airflow_operator instead.

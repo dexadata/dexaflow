@@ -25,7 +25,7 @@ func TestTCPDSNsTrackThePort(t *testing.T) {
 }
 
 // TestTCPDSNsDefaultPortMatchesConsts pins the invariant that the default-port
-// (5432) DSNs equal the documented consts — so nothing regressed when the port
+// (5432) DSNs equal the documented consts, so nothing regressed when the port
 // became dynamic.
 func TestTCPDSNsDefaultPortMatchesConsts(t *testing.T) {
 	t.Parallel()
@@ -36,7 +36,7 @@ func TestTCPDSNsDefaultPortMatchesConsts(t *testing.T) {
 }
 
 // TestSocketDSNsUseTheSocket: with a managed socket dir, every DSN connects over
-// that Unix socket (host=<dir>) and never over TCP localhost — so a foreign
+// that Unix socket (host=<dir>) and never over TCP localhost, so a foreign
 // Postgres bound to 5432 can never be reached or mistaken for ours.
 func TestSocketDSNsUseTheSocket(t *testing.T) {
 	t.Parallel()

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# #526 Layer-1: validate the Pro split's two claims that k3d/kindnet CANNOT test —
-# real NetworkPolicy ENFORCEMENT and a real ReadWriteMany shared-logs PVC — on a
+# #526 Layer-1: validate the Pro split's two claims that k3d/kindnet CANNOT test,
+# real NetworkPolicy ENFORCEMENT and a real ReadWriteMany shared-logs PVC: on a
 # kind cluster with a real CNI (Calico) and an NFS RWX StorageClass. Intended as a
 # CI job (ubuntu-latest). Destructive; creates + deletes its own cluster.
 #
@@ -71,7 +71,7 @@ for _ in $(seq 1 40); do
   sleep 3
 done
 kubectl -n kube-system delete pvc rwx-probe --wait=false >/dev/null 2>&1 || true
-[ "$bound" = 1 ] || { echo "FAIL: nfs-rwx did not bind a probe PVC — NFS provisioning broken"; kubectl -n kube-system describe pvc rwx-probe 2>/dev/null | tail -25; kubectl -n kube-system logs deploy/csi-nfs-controller -c nfs 2>/dev/null | tail -20; exit 1; }
+[ "$bound" = 1 ] || { echo "FAIL: nfs-rwx did not bind a probe PVC, NFS provisioning broken"; kubectl -n kube-system describe pvc rwx-probe 2>/dev/null | tail -25; kubectl -n kube-system logs deploy/csi-nfs-controller -c nfs 2>/dev/null | tail -20; exit 1; }
 pass "cluster ready: Calico (netpol enforcing) + nfs-rwx StorageClass provisions RWX"
 
 # ── leoflow images + datastores + TLS fixture (mirrors helm-ci.yaml) ────────────
@@ -142,27 +142,27 @@ else fail "allowed pod could NOT reach api :8080 (netpol too strict / misrendere
 # real 200 means the netpol let it through. Anything that is not 200 == blocked.
 code="$(kubectl -n "$NS" exec probe-denied -- curl -s -m 8 -o /dev/null -w '%{http_code}' "http://${API_SVC}:8080/readyz" 2>/dev/null || true)"
 if [ "$code" != "200" ]; then
-  pass "non-matching pod is BLOCKED from api :8080 (http_code=${code:-none}) — Calico enforces the netpol (kindnet would NOT)"
-else fail "non-matching pod reached api :8080 (200) — netpol NOT enforced"; fi
+  pass "non-matching pod is BLOCKED from api :8080 (http_code=${code:-none}), Calico enforces the netpol (kindnet would NOT)"
+else fail "non-matching pod reached api :8080 (200), netpol NOT enforced"; fi
 
 # ── #1067: the metrics port, on the one CNI in this repo that can prove it ────
 #
 # The old default left the metrics port out of every ingress rule, and an
-# Ingress-typed policy denies what it does not match — so `networkPolicy.enabled`
+# Ingress-typed policy denies what it does not match, so `networkPolicy.enabled`
 # plus `metrics.serviceMonitor.enabled` produced a scrape target that was
 # created and never answered. That was a claim about YAML until now: kindnet
 # enforces no NetworkPolicy at all, so every other e2e in this repo would have
 # passed either way.
 #
 # The install above sets `ingressFrom` scoped to a label, which is exactly the
-# configuration the first attempt at this fix did NOT repair — folding the
+# configuration the first attempt at this fix did NOT repair: folding the
 # metrics port into the API's rule left the careful operator broken. Asserting
 # it HERE is what proves the separate rule is independent of ingressFrom.
 log "assert: the metrics port is reachable under an enforced netpol (#1067)"
 code="$(kubectl -n "$NS" exec probe-allowed -- curl -s -m 8 -o /dev/null -w '%{http_code}' "http://${API_SVC}:9090/metrics" 2>/dev/null || true)"
 if [ "$code" = "200" ]; then
-  pass "metrics :9090 answers with ingressFrom narrowed — the scrape survives an enforced policy"
-else fail "metrics :9090 did NOT answer (http_code=${code:-none}) — a Prometheus target would be created and never respond (#1067)"; fi
+  pass "metrics :9090 answers with ingressFrom narrowed, the scrape survives an enforced policy"
+else fail "metrics :9090 did NOT answer (http_code=${code:-none}), a Prometheus target would be created and never respond (#1067)"; fi
 
 # And the default really is narrowable: with metricsFrom pointing elsewhere the
 # port closes, so the value does what it claims rather than being decorative.
@@ -173,7 +173,7 @@ sleep 3
 code="$(kubectl -n "$NS" exec probe-allowed -- curl -s -m 8 -o /dev/null -w '%{http_code}' "http://${API_SVC}:9090/metrics" 2>/dev/null || true)"
 if [ "$code" != "200" ]; then
   pass "metrics :9090 is BLOCKED once metricsFrom names another namespace (http_code=${code:-none})"
-else fail "metrics :9090 still answered after narrowing metricsFrom — the value is decorative"; fi
+else fail "metrics :9090 still answered after narrowing metricsFrom, the value is decorative"; fi
 
 # ── Multi-node: RWX from two nodes, and a drain held by the PDB ─────────────────
 #

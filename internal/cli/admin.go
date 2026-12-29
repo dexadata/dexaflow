@@ -15,7 +15,7 @@ import (
 // newAdminCommand groups the operator commands for a running control plane:
 // health checks, DAG pausing, draining, and run inspection. Unlike the
 // authoring loop (init → compile → push → deploy), these operate a deployed Pro
-// install over the typed /api/v2 client — the "operate what is already running"
+// install over the typed /api/v2 client: the "operate what is already running"
 // verbs. The tree is deliberately extensible: tasks, connections, and variables
 // slot in as further subcommands without reshaping it.
 func newAdminCommand() *cobra.Command {
@@ -48,7 +48,7 @@ type adminFlags struct {
 // precedence: the explicit flag, then DEXAFLOW_TOKEN or LEOFLOW_TOKEN, then
 // the persisted config written by `dexaflow auth login` (pickTokenFor).
 func addAdminFlags(cmd *cobra.Command, f *adminFlags) {
-	cmd.Flags().StringVar(&f.serverURL, "server", "", "control plane base URL (default: config server_url)")
+	cmd.Flags().StringVar(&f.serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&f.token, "token", "", serverTokenFlagHelp)
 }
 

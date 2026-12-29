@@ -26,7 +26,7 @@ func (f *fakeLiveness) IsTaskInstanceLive(_ context.Context, _ auth.AgentIdentit
 	return f.live, f.err
 }
 
-// livenessEvent captures one RecordSecretLivenessDenial call — identity + kind +
+// livenessEvent captures one RecordSecretLivenessDenial call: identity + kind +
 // mode, never secret names or values.
 type livenessEvent struct {
 	tenant, dagID, runID, taskID, kind, mode string
@@ -44,7 +44,7 @@ func (f *fakeLivenessAuditor) RecordSecretLivenessDenial(_ context.Context, tena
 
 // TestSecretLivenessObserveDeliversWhenNotLive is the observe-mode contract and
 // the strongest guard against a pipeline-breaking bug: a NOT-live TI does NOT
-// deny in observe mode — the secrets are still delivered — and the
+// deny in observe mode (the secrets are still delivered) and the
 // would-have-denied is recorded on the audit surface. Observe mode must never
 // change behavior.
 func TestSecretLivenessObserveDeliversWhenNotLive(t *testing.T) {

@@ -26,7 +26,7 @@ func TestManagedPGConfLinesQuotesDataDir(t *testing.T) {
 
 // TestCheckSocketPathLen fails loud (clear message) when the Unix socket path
 // would exceed the OS limit (~108), instead of letting Postgres emit a cryptic
-// "socket path too long" — e.g. a deeply nested HOME (service accounts).
+// "socket path too long": e.g. a deeply nested HOME (service accounts).
 func TestCheckSocketPathLen(t *testing.T) {
 	t.Parallel()
 	if err := checkSocketPathLen("/home/u/.leoflow/pgdata"); err != nil {

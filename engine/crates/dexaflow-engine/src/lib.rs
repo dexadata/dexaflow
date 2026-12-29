@@ -5,11 +5,14 @@
 //! whole binary behind a function that takes its arguments and its output
 //! streams, so every path is tested without starting a process.
 //!
-//! It reports its version, and runs the stream mode the agent starts for a
-//! `stream` task ([`stream`]).
+//! The engine reports its version, runs the stream mode the agent starts for
+//! a `stream` task ([`stream`]), and runs the `bash` pilot (issue #2943),
+//! which the agent calls only when its experimental flag is on.
 
+use std::ffi::OsString;
 use std::io::Write;
 
+pub mod bash;
 pub mod stream;
 
 /// The version this binary reports.
@@ -29,7 +32,9 @@ pub const EXIT_OK: u8 = 0;
 /// treats it like any other failed task; 2 is the conventional usage error.
 pub const EXIT_USAGE: u8 = 2;
 
-const USAGE: &str = "usage: dexaflow-engine --version | stream";
+/// The usage line every usage error prints.
+pub const USAGE: &str =
+    "usage: dexaflow-engine --version | stream | bash <command> [--fallback <program> <arg>...]";
 
 /// Runs one invocation of the engine and returns its exit code.
 ///
@@ -70,9 +75,101 @@ where
     }
 }
 
+/// Exit code of a `bash` task whose template needs the Python runtime when
+/// the agent passed no fallback. Nothing ran.
+pub const EXIT_UNSUPPORTED: u8 = 3;
+
+/// What the binary does once its arguments are read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// Exit with this code.
+    Exit(u8),
+    /// Replace the engine process with this program and its arguments.
+    Exec(Vec<OsString>),
+}
+
+/// Reads one invocation and returns what the binary does next. `bash` plans a
+/// Bash task from the environment lookup `env`; every other invocation is
+/// [`run`], whose arguments must be UTF-8.
+///
+/// # Errors
+///
+/// Returns the error of a failed write to `stdout` or `stderr`.
+pub fn dispatch(
+    args: &[OsString],
+    env: impl Fn(&str) -> Option<String>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> std::io::Result<Step> {
+    if let Some((sub, rest)) = args.split_first()
+        && sub == "bash"
+    {
+        let parsed = match bash::parse_args(rest) {
+            Ok(parsed) => parsed,
+            Err(why) => return usage_error(stderr, &why),
+        };
+        let mark = env(BASH_OUTPUT_MARKER_ENV).as_deref() == Some("1");
+        return match bash::plan(&parsed, &bash::Context::from_env(env)) {
+            bash::Plan::Exec { argv, notice } => {
+                // The fallback (the Python runtime) writes its own marker.
+                let mark = mark && argv.first().is_some_and(|program| program == "bash");
+                exec_after(stdout, stderr, notice, mark, argv)
+            }
+            bash::Plan::Refuse(why) => refuse(stderr, &why),
+        };
+    }
+    let text: Option<Vec<&str>> = args.iter().map(|a| a.to_str()).collect();
+    match text {
+        Some(text) => run(text, stdout, stderr).map(Step::Exit),
+        None => usage_error(stderr, "an argument is not UTF-8"),
+    }
+}
+
+/// The variable the agent sets when it keeps the last line of a Bash task's
+/// output as the task's return value (#2996).
+pub const BASH_OUTPUT_MARKER_ENV: &str = "DEXAFLOW_BASH_OUTPUT_MARKER";
+
+/// The line written to stdout and stderr right before bash replaces the
+/// engine, so the agent counts only bash's own lines after it. The agent
+/// (`internal/agent/bash.go`) and the Python runtime use the same bytes.
+pub const BASH_OUTPUT_MARKER: &str = "\x1fdexaflow:bash-output-starts";
+
+fn exec_after(
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+    notice: Option<String>,
+    mark: bool,
+    argv: Vec<OsString>,
+) -> std::io::Result<Step> {
+    if let Some(line) = notice {
+        writeln!(stdout, "{line}")?;
+    }
+    if mark {
+        writeln!(stdout, "{BASH_OUTPUT_MARKER}")?;
+        writeln!(stderr, "{BASH_OUTPUT_MARKER}")?;
+        stderr.flush()?;
+    }
+    stdout.flush()?;
+    Ok(Step::Exec(argv))
+}
+
+fn usage_error(stderr: &mut dyn Write, why: &str) -> std::io::Result<Step> {
+    writeln!(stderr, "{why}")?;
+    writeln!(stderr, "{USAGE}")?;
+    Ok(Step::Exit(EXIT_USAGE))
+}
+
+fn refuse(stderr: &mut dyn Write, why: &bash::Unsupported) -> std::io::Result<Step> {
+    writeln!(
+        stderr,
+        "[dexaflow] the template needs the Python runtime: {why}"
+    )?;
+    Ok(Step::Exit(EXIT_UNSUPPORTED))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{EXIT_OK, EXIT_USAGE, VERSION, run};
+    use super::{EXIT_OK, EXIT_USAGE, USAGE, VERSION, run};
 
     fn call(args: &[&str]) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -102,7 +199,7 @@ mod tests {
         let (code, out, err) = call(&[]);
         assert_eq!(code, EXIT_USAGE);
         assert_eq!(out, "");
-        assert_eq!(err, "usage: dexaflow-engine --version | stream\n");
+        assert_eq!(err, format!("{USAGE}\n"));
     }
 
     #[test]
@@ -110,10 +207,7 @@ mod tests {
         let (code, out, err) = call(&["run"]);
         assert_eq!(code, EXIT_USAGE);
         assert_eq!(out, "");
-        assert_eq!(
-            err,
-            "unknown argument: run\nusage: dexaflow-engine --version | stream\n"
-        );
+        assert_eq!(err, format!("unknown argument: run\n{USAGE}\n"));
     }
 
     #[test]
@@ -121,10 +215,7 @@ mod tests {
         let (code, out, err) = call(&["--version", "--json"]);
         assert_eq!(code, EXIT_USAGE);
         assert_eq!(out, "");
-        assert_eq!(
-            err,
-            "unknown argument: --json\nusage: dexaflow-engine --version | stream\n"
-        );
+        assert_eq!(err, format!("unknown argument: --json\n{USAGE}\n"));
     }
 
     #[test]

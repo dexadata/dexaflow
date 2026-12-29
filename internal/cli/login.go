@@ -23,7 +23,7 @@ import (
 // JWT at a control plane (typically Pro) and persists the token (and server URL)
 // to the config file, so subsequent `push`/`deploy` calls need no auth flags.
 // This is what makes the pipeline-less Lite->Pro loop fluid (login once, deploy
-// many) — ADR 0041. It is distinct from `docker login` (registry auth), which
+// many): ADR 0041. It is distinct from `docker login` (registry auth), which
 // Dexaflow never handles. It is a sibling of `auth create-token`, which prints a
 // token for CI rather than persisting an interactive session.
 func newLoginCommand() *cobra.Command {
@@ -75,7 +75,7 @@ func newLoginCommand() *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&serverURL, "server", "", "control plane base URL, over --target (default: the target in use, then server_url from the config file)")
+	cmd.Flags().StringVar(&serverURL, "server", "", serverFlagHelp)
 	cmd.Flags().StringVar(&f.username, "username", "", "username, signs in with a password (default: DEXAFLOW_USERNAME or LEOFLOW_USERNAME)")
 	cmd.Flags().StringVar(&f.password, "password", "", passwordFlagHelp)
 	cmd.Flags().BoolVar(&f.passwordStdin, "password-stdin", false, "read the password from stdin instead of --password (avoids ps/shell-history exposure)")
@@ -162,26 +162,26 @@ func chooseLoginMethod(cmd *cobra.Command, serverURL string, f loginFlags) (logi
 		if !serverMethods(cmdContext(cmd), serverURL).SSO {
 			return methodPassword, fmt.Errorf("%s does not offer single sign-on; sign in with --username and a password", serverURL)
 		}
-		devPrintf(out, "Signing in with single sign-on (--sso)\n")
+		termf(out, "Signing in with single sign-on (--sso)\n")
 		return methodBrowser, nil
 	}
 	if f.username != "" || f.password != "" || f.passwordStdin {
-		devPrintf(out, "Signing in with a password (a username or password was given; "+
+		termf(out, "Signing in with a password (a username or password was given; "+
 			"where the server uses single sign-on, only break-glass accounts have a password)\n")
 		return methodPassword, nil
 	}
 	m := serverMethods(cmdContext(cmd), serverURL)
 	if !m.SSO {
-		devPrintf(out, "Signing in with a password (the server does not offer single sign-on)\n")
+		termf(out, "Signing in with a password (the server does not offer single sign-on)\n")
 		return methodPassword, nil
 	}
 	d := cmdDeps(cmd)
 	if headless, why := d.sessionHeadless(); headless && m.Device && d.outputIsTerminal(out) {
-		devPrintf(out, "Signing in with single sign-on on another device (the server offers it and this session has no browser: %s; "+
+		termf(out, "Signing in with single sign-on on another device (the server offers it and this session has no browser: %s; "+
 			"pass --sso to use a browser on this machine)\n", why)
 		return methodDevice, nil
 	}
-	devPrintf(out, "Signing in with single sign-on (the server offers it and no username or password was given)\n")
+	termf(out, "Signing in with single sign-on (the server offers it and no username or password was given)\n")
 	return methodBrowser, nil
 }
 
@@ -200,7 +200,7 @@ func chooseDevice(cmd *cobra.Command, serverURL string) (loginMethod, error) {
 	if !m.SSO || !m.Device {
 		return methodPassword, fmt.Errorf("%s does not serve the device sign-in; sign in with --sso and a browser, or use an API token", serverURL)
 	}
-	devPrintf(cmd.OutOrStdout(), "Signing in with single sign-on on another device (--device)\n")
+	termf(cmd.OutOrStdout(), "Signing in with single sign-on on another device (--device)\n")
 	return methodDevice, nil
 }
 
@@ -270,7 +270,7 @@ func sessionConfigPath(cmd *cobra.Command) (string, error) {
 }
 
 // resolveCredentials fills missing username/password by prompting when the
-// session is interactive — the password is read hidden so it never lands in
+// session is interactive: the password is read hidden so it never lands in
 // shell history. In a non-interactive session (CI) the values must come from
 // flags/env, so a missing one is a loud error rather than a hang on a prompt.
 func resolveCredentials(cmd *cobra.Command, username, password string) (user, pass string, err error) {
@@ -315,7 +315,7 @@ func hintEmailUsername(username string, err error) error {
 		err, auth.DefaultAdminEmail, auth.LegacyAdminEmail)
 }
 
-// readPasswordStdin reads one line — the password — from r. It backs the
+// readPasswordStdin reads one line (the password) from r. It backs the
 // --password-stdin flag: the CI-safe way to supply a credential without it
 // appearing on argv (visible in `ps` and the shell history) or in an env var. The
 // trailing newline is stripped.
@@ -325,7 +325,7 @@ func readPasswordStdin(r io.Reader) (string, error) {
 	if sc.Scan() {
 		// Treat an empty first line the same as empty stdin: --password-stdin must
 		// never yield a silent empty password (echo '' | ... would otherwise pass
-		// "" downstream). A password is not trimmed — only a truly empty line fails.
+		// "" downstream). A password is not trimmed: only a truly empty line fails.
 		if line := sc.Text(); line != "" {
 			return line, nil
 		}
@@ -340,7 +340,7 @@ func readPasswordStdin(r io.Reader) (string, error) {
 // resolvePassword applies the auth commands' credential-source precedence:
 // --password-stdin (read a line from stdin) wins; otherwise the --password flag
 // or its LEOFLOW_PASSWORD default is used. An explicit --password together with
-// --password-stdin is a conflict — but an env-var default is not, so only a flag
+// --password-stdin is a conflict, but an env-var default is not, so only a flag
 // the user actually set counts. When neither is given the value is returned empty
 // and the caller decides whether to prompt (interactive) or error (CI).
 // passwordFlagHelp is the help of --password. The flag has no default on
@@ -370,7 +370,7 @@ func resolvePassword(cmd *cobra.Command, passwordFlag string, stdin bool) (strin
 }
 
 func promptValue(in io.Reader, out io.Writer, label string) (string, error) {
-	devPrintf(out, "%s", label)
+	termf(out, "%s", label)
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && err != io.EOF {
 		return "", err
@@ -383,9 +383,9 @@ func promptValue(in io.Reader, out io.Writer, label string) (string, error) {
 // plain line read so the value can still be supplied non-interactively.
 func promptPassword(in io.Reader, out io.Writer) (string, error) {
 	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		devPrintf(out, "Password: ")
+		termf(out, "Password: ")
 		secret, err := term.ReadPassword(int(f.Fd()))
-		devPrintf(out, "\n") // ReadPassword swallows the user's newline
+		termf(out, "\n") // ReadPassword swallows the user's newline
 		if err != nil {
 			return "", err
 		}

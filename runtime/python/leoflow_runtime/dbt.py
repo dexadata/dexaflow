@@ -115,7 +115,7 @@ def _snowflake(_parts, ct, login, password, path, extra):
     # Auth: key-pair (service account) is Snowflake's guidance for automation and
     # is preferred when a private key is present; otherwise fall back to a password.
     # The Airflow snowflake provider carries the key in Extra as private_key_content
-    # (inline PEM) / private_key_file (path) — accept those, plus the dbt-native
+    # (inline PEM) / private_key_file (path): accept those, plus the dbt-native
     # aliases. These (and private_key_passphrase) ride the connection's free-form
     # extra pass-through, so they need no catalog field. The two forms are mutually
     # exclusive in the adapter, and password/token are dropped for key-pair.
@@ -141,8 +141,8 @@ def _snowflake(_parts, ct, login, password, path, extra):
 def _bigquery(_parts, ct, _login, _password, path, extra):
     project = _eget(extra, ct, "project")
     dataset = path or _eget(extra, ct, "dataset")
-    # Keyless: method=oauth uses Application Default Credentials — the pod's
-    # identity via GKE Workload Identity on Pro — so no key file is shipped.
+    # Keyless: method=oauth uses Application Default Credentials, the pod's
+    # identity via GKE Workload Identity on Pro, so no key file is shipped.
     # `method` is a leoflow dbt-mapping selector carried in the free-form extra
     # (not a catalog field). dataset is required by the adapter; project is
     # optional (defers to the ADC environment project when absent).
@@ -195,7 +195,7 @@ def _databricks(parts, ct, _login, password, path, extra):
 
 
 def _duckdb(_parts, ct, _login, _password, path, extra):
-    # duckdb is an embedded, file-based warehouse — no host or credentials. The DB
+    # duckdb is an embedded, file-based warehouse: no host or credentials. The DB
     # file comes from the `path` extra or the URI path (empty means in-memory). Ideal
     # for zero-server local development.
     if path and not path.startswith("/"):
@@ -246,12 +246,12 @@ def write_dbt_profile(
     if not uri:
         msg = f"dbt connection {conn_id!r} was not delivered to the task ({key} is unset)"
         # Backend-aware hint (#1): when an external secrets backend is configured, a
-        # missing declared connection is most often the pod identity/permissions —
+        # missing declared connection is most often the pod identity/permissions:
         # the provider backend reports an auth failure as a miss, so it falls through
         # silently. Point at that instead of leaving a bare "unset".
         if env.get("LEOFLOW_SECRETS_BACKEND"):
             msg += (
-                "; an external secrets backend is configured — if this connection "
+                "; an external secrets backend is configured: if this connection "
                 "should come from it, check the task pod's ServiceAccount and the "
                 "backend's read permissions (an auth failure surfaces as a miss)"
             )

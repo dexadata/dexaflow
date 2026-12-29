@@ -9,7 +9,7 @@ import (
 // guardInsecureSecretsForEdition refuses the dev-only insecure-secrets escape
 // hatch when the chart marks the deployment as the Pro edition (#58, Pro alpha
 // blocker). The flag is a deliberate dev convenience for Lite that lets the
-// control plane ship secrets over a plaintext gRPC channel — fine on
+// control plane ship secrets over a plaintext gRPC channel: fine on
 // localhost, never inside a real cluster.
 //
 // The Helm chart sets LEOFLOW_UI_EDITION=pro on every Pro install; Lite
@@ -42,7 +42,7 @@ func guardEditionSecurity(edition string, allowInsecure bool, grpcTLSCert, grpcT
 // guardTLSForEdition refuses boot when a Pro deployment has no TLS on the agent
 // gRPC channel (#281). Without it the control plane boots and looks healthy, but
 // guardSecretChannel then rejects every secrets RPC to a task pod
-// ("refusing to send secrets over an insecure channel") — tasks queue/fail with
+// ("refusing to send secrets over an insecure channel"): tasks queue/fail with
 // no obvious cause. An operator who overrides agentTLS.enabled=false hits exactly
 // this. Fail loudly at boot instead. Lite (edition=lite) and the unmarked default
 // keep the plaintext dev loop.

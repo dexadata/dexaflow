@@ -21,7 +21,7 @@ func scheduleParseable(expr, tz string) bool {
 // the current time. due is false when nothing is due yet or the expression is
 // unparseable.
 //
-// A DAG that has never run fires its most recent slot at or before now — i.e. it
+// A DAG that has never run fires its most recent slot at or before now: i.e. it
 // starts scheduling from registration (catchup=False semantics), without
 // backfilling older slots. A DAG that has run advances to the next slot after its
 // last logical date once that slot has arrived.
