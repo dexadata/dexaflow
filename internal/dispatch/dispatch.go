@@ -358,6 +358,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 	if err != nil {
 		return execution.Rejected, fmt.Errorf("resolving task %s: %w", task.TaskID, err)
 	}
+	// Name the attempt this dispatch claimed, so a failure reported after it
+	// returns cannot fail an attempt a clear started since (WithAttemptClaim).
+	RecordClaimedAttemptEpoch(ctx, r.AttemptEpoch)
 	sourceMode, refused := d.refuseBeforeToken(runID, dagID, task, r)
 	if refused != nil {
 		return execution.Refused, refused

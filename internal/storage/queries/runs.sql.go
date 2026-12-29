@@ -935,17 +935,21 @@ SELECT dispatch_attempts FROM task_instances
 WHERE dag_run_id = $1
   AND task_id = $2
   AND state IN ('scheduled', 'queued')
+  AND ($3::int IS NULL OR attempt_epoch = $3::int)
 `
 
 type DispatchAttemptsForActiveParams struct {
-	DagRunID pgtype.UUID `json:"dag_run_id"`
-	TaskID   string      `json:"task_id"`
+	DagRunID     pgtype.UUID `json:"dag_run_id"`
+	TaskID       string      `json:"task_id"`
+	AttemptEpoch *int32      `json:"attempt_epoch"`
 }
 
 // The consecutive dispatch-failure count of a task still waiting to run
-// (scheduled or queued); no row means it has moved on.
+// (scheduled or queued); no row means it has moved on. attempt_epoch, when
+// set, is the epoch a failed buffered dispatch claimed: a row a clear moved to
+// a newer attempt reads as moved on, so the late failure touches nothing.
 func (q *Queries) DispatchAttemptsForActive(ctx context.Context, arg DispatchAttemptsForActiveParams) (int32, error) {
-	row := q.db.QueryRow(ctx, dispatchAttemptsForActive, arg.DagRunID, arg.TaskID)
+	row := q.db.QueryRow(ctx, dispatchAttemptsForActive, arg.DagRunID, arg.TaskID, arg.AttemptEpoch)
 	var dispatch_attempts int32
 	err := row.Scan(&dispatch_attempts)
 	return dispatch_attempts, err
@@ -1118,12 +1122,14 @@ SET state = 'failed', ended_at = now(), error_message = $3,
     next_dispatch_at = NULL,
     max_tries = LEAST(max_tries, try_number)
 WHERE dag_run_id = $1 AND task_id = $2 AND state IN ('scheduled', 'queued')
+  AND ($4::int IS NULL OR attempt_epoch = $4::int)
 `
 
 type FailDispatchRefusedParams struct {
 	DagRunID     pgtype.UUID `json:"dag_run_id"`
 	TaskID       string      `json:"task_id"`
 	ErrorMessage *string     `json:"error_message"`
+	AttemptEpoch *int32      `json:"attempt_epoch"`
 }
 
 // A dispatch the executor refused (ADR 0066 section 3: the task is larger than
@@ -1134,9 +1140,16 @@ type FailDispatchRefusedParams struct {
 // clear restores the budget from the task as usual (#1131), so an operator who
 // fixes the DAG or the unit can run it again. Guarded to the dispatch states:
 // the sync path refuses a scheduled task, the buffered path a scheduled or
-// queued one, and a row that moved on is left alone.
+// queued one, and a row that moved on is left alone. attempt_epoch, when set,
+// pins the refusal to the attempt the dispatch claimed, as in
+// MarkTaskDispatchFailed.
 func (q *Queries) FailDispatchRefused(ctx context.Context, arg FailDispatchRefusedParams) error {
-	_, err := q.db.Exec(ctx, failDispatchRefused, arg.DagRunID, arg.TaskID, arg.ErrorMessage)
+	_, err := q.db.Exec(ctx, failDispatchRefused,
+		arg.DagRunID,
+		arg.TaskID,
+		arg.ErrorMessage,
+		arg.AttemptEpoch,
+	)
 	return err
 }
 
@@ -3915,7 +3928,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Local (ADR 0052 amendment, part 2).
+    -- once on Lite (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     error_message = 'agent_lost: no heartbeat within the threshold — see #128'
 WHERE id = $2
@@ -3993,12 +4006,14 @@ SET state = 'failed',
 WHERE dag_run_id = $1
   AND task_id = $2
   AND state IN ('scheduled', 'queued')
+  AND ($4::int IS NULL OR attempt_epoch = $4::int)
 `
 
 type MarkTaskDispatchFailedParams struct {
 	DagRunID     pgtype.UUID `json:"dag_run_id"`
 	TaskID       string      `json:"task_id"`
 	ErrorMessage *string     `json:"error_message"`
+	AttemptEpoch *int32      `json:"attempt_epoch"`
 }
 
 // Fails a TI whose asynchronous dispatch (BufferedDispatcher worker) errored
@@ -4008,8 +4023,17 @@ type MarkTaskDispatchFailedParams struct {
 // the dispatch failing is left alone (defense in depth).
 // The failure is dispatch_failed, which is terminal: the retry budget is
 // spent as in FailDispatchExhausted, so the planner does not retry it.
+// attempt_epoch, when set, is the epoch the failed dispatch claimed: an
+// operator's clear may have started a new attempt (a newer epoch) before the
+// worker reported, and that attempt is left alone. NULL (the dispatch failed
+// before its claim, or the caller is not a worker) keeps the state guard only.
 func (q *Queries) MarkTaskDispatchFailed(ctx context.Context, arg MarkTaskDispatchFailedParams) error {
-	_, err := q.db.Exec(ctx, markTaskDispatchFailed, arg.DagRunID, arg.TaskID, arg.ErrorMessage)
+	_, err := q.db.Exec(ctx, markTaskDispatchFailed,
+		arg.DagRunID,
+		arg.TaskID,
+		arg.ErrorMessage,
+		arg.AttemptEpoch,
+	)
 	return err
 }
 
@@ -4019,7 +4043,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Local (ADR 0052 amendment, part 2).
+    -- once on Lite (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     error_message = 'dispatch_lost: scheduler crashed before dispatch landed; will be retried by the run reaper'
 WHERE id = $2
@@ -4116,7 +4140,7 @@ SET state = 'failed',
     ended_at = now(),
     last_failure_kind = 'infra',
     -- Provisional on Kubernetes (the reconciler confirms it), confirmed at
-    -- once on Local (ADR 0052 amendment, part 2).
+    -- once on Lite (ADR 0052 amendment, part 2).
     infra_confirmed_at = CASE WHEN $1::bool THEN NULL ELSE now() END,
     -- error_message overrides the default reason; the warm-worker-lost reaper
     -- passes one naming an OOM kill (#1218). It keeps the pod_lost: prefix the
