@@ -2367,6 +2367,22 @@ of the spec, so the first deploy of each DAG with such a task from the 0.6.5
 CLI registers a new version. A DAG registered before keeps the old names
 until it is redeployed.
 
+## Upgrading to 0.6.5: an image prefix stops at the next path segment
+
+An `executor.defaults.execution_allowlist.images` entry that ends in `*` in
+the middle of a path component, such as `ghcr.io/acme*`, no longer admits an
+image under another repository whose name starts the same:
+`ghcr.io/acme-evil/x` is refused, while `ghcr.io/acme/app` and
+`ghcr.io/acme-tools:v1` still pass. The same holds for the per tenant lists.
+An entry that ends in `/*`, `:*` or `@*`, an exact reference and the lone `*`
+match as before.
+
+Boot has warned about such an entry since 0.6.4. If it is in your list, check
+that every image you run is still admitted before you upgrade: a DAG version
+whose image the list now refuses fails at register, and its tasks are refused
+at dispatch. The fix is to list the repository it lives in, such as
+`ghcr.io/acme-tools/*`.
+
 ## Upgrading to 0.6.5: boot names the legacy defaults
 
 Nothing changes in behavior. A Kubernetes server now logs one warning per
