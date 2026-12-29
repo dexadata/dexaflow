@@ -1,6 +1,0 @@
-kind: Fixed
-body: |-
-  **The chart's cluster profile caps list pages at 1000 rows and JSON request bodies at 32 MiB.** Before, one list request could ask for a whole table and hold it in the API's memory. A larger `limit` is served as 1000 rows, paged by `total_entries` and the links as on Airflow; set `config.maxPageLimit` or `config.maxRequestBodyBytes` to change either, `0` for no cap. The `legacy` profile renders neither. The chart also gains `retention.dagRunsDays`, `retention.auditLogDays` and `retention.dryRun`, which render nothing unless set.
-
-  **Boot names the defaults a Kubernetes server runs without the chart's cluster profile.** A release installed before 0.5.10 keeps the `legacy` profile on every upgrade, so it ran without lease fencing, with synchronous dispatch, with no pending timeout for task pods and, in a multi-tenant install, without the alert egress guard, and nothing said so. The server now logs one warning per value, naming the key and `profile: cluster`. An upgraded install that keeps permissive secret scoping, where a DAG that declares nothing receives every secret of its tenant, is now a warning too instead of an info line. The warnings change no behavior.
-time: 2026-12-29T12:30:00.000000+00:00

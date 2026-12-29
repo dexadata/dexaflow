@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-  **A parser error names the dag.py line** (#3084). When `dag.py` raised an exception while it was imported, such as a `ValueError` from the DAG's own code, `dexaflow compile` and `dexaflow deploy` led with only `ValueError: <message>`. The summary now ends with the DAG file and the line of its deepest frame there, as in `ValueError: bad start_date (dag.py, line 4)`. A compile refusal already named its line and is unchanged.
-time: 2026-12-29T15:20:00.000000+00:00

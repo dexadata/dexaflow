@@ -1,3 +1,0 @@
-kind: Fixed
-body: '**The Audit Log tabs of a run and a task instance list only their entries** (#2911): `GET /api/v2/eventLogs` reads Airflow''s filters (`run_id`, `task_id`, `try_number`, `map_index`, `owner`, `event`, `included_events`, `excluded_events`, `before`, `after` and the pattern and prefix searches), where it read only `dag_id`, so a run''s tab listed every entry of its DAG. Dexaflow keeps its event names; an Airflow event name in a filter (`trigger_dag_run`, `patch_dag`, ...) also matches the Dexaflow events of the same action, listed on the audit log page.'
-time: 2026-12-26T22:00:00.000000+00:00
