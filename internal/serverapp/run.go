@@ -289,7 +289,7 @@ func Run(ctx context.Context, opts Options) error {
 	// Start the scheduler-role components (agent gRPC, janitors, scheduler loop +
 	// dispatch). In the api role this starts nothing and returns a nil health handle
 	// + no-op stop; in "all"/"scheduler" it is the pre-0049 wiring unchanged.
-	schedulerHealth, podDispatch, stopScheduler, serr := startSchedulerSide(ctx, cfg, pg, repo, execStore, authn, xcomSvc, logSink, logTailer, allowInsecureSecrets, servesScheduler, opts.AdmissionHooks, tel.Logger, tel.Metrics)
+	schedulerHealth, podDispatch, stopScheduler, serr := startSchedulerSide(ctx, cfg, pg, repo, execStore, authn, serverXCom{svc: xcomSvc, backend: xcomBackend, embedded: opts.XComBackend != nil}, logSink, logTailer, allowInsecureSecrets, servesScheduler, opts.AdmissionHooks, tel.Logger, tel.Metrics)
 	if serr != nil {
 		return serr
 	}

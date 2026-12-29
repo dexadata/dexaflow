@@ -273,10 +273,11 @@ type DatabaseSection struct {
 	SchedulerMaxConns int `mapstructure:"scheduler_max_conns"`
 	// AgentMaxConns, when positive, gives the agent gRPC handlers' execution
 	// store (heartbeats, state reports, reschedules and the attempt liveness
-	// check) a pool of their own with this many connections; XCom, connection
-	// and secret reads stay on the main pool. API traffic that saturates the
-	// main pool then cannot block a heartbeat write while the reapers judge
-	// liveness from last_heartbeat_at (#1624). Only a process that serves the
+	// check) and their XCom pushes and reads a pool of their own with this
+	// many connections; connection and secret reads stay on the main pool. API
+	// traffic that saturates the main pool then cannot block a heartbeat write
+	// while the reapers judge liveness from last_heartbeat_at (#1624), nor a
+	// task's XCom. Only a process that serves the
 	// agent endpoint (a scheduler role) opens it. 0 (the default) keeps them
 	// on the main pool.
 	AgentMaxConns int `mapstructure:"agent_max_conns"`
