@@ -30,7 +30,13 @@ We welcome pull requests. To make the review process fast and pleasant:
 
 #### 1. Discuss First (for non-trivial changes)
 
-Open an issue or comment on an existing one before starting work on anything beyond a small bug fix. This avoids duplicate effort and misaligned designs.
+Every pull request works on an issue that was assigned to its author first:
+
+- **Take an issue before starting.** Comment on it to say you want to work on it; a maintainer assigns it to you. An issue already assigned to someone is being worked on, and a pull request for it may be closed. If there is no issue for what you want to change, open one first.
+- **Name the issue in the description** (`Fixes #123`). The "Linked issue claimed by the author" check verifies that the issue is open and assigned to you; after you are assigned, edit the description or push to re-run it.
+- **Trivial documentation fixes** (a typo, a broken link) need no issue: add a line `Trivial: <reason>` to the description. It works only when the pull request changes documentation alone.
+
+This avoids duplicate effort and misaligned designs. Maintainers and collaborators are exempt from the check, and assign to themselves the issues they are working on, so the unassigned ones are the ones open for help.
 
 #### 2. Follow the Engineering Standards
 
