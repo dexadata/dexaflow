@@ -7,8 +7,8 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-func regCfg(url, name string) *domain.LeoflowConfig {
-	c := &domain.LeoflowConfig{DagID: "d"}
+func regCfg(url, name string) *domain.DexaflowConfig {
+	c := &domain.DexaflowConfig{DagID: "d"}
 	c.ApplyDefaults()
 	c.Registry.URL = url
 	c.Registry.ImageName = name

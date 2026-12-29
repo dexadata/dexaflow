@@ -30,7 +30,7 @@ var ErrInvalidBuildDockerfile = errors.New("invalid build.dockerfile")
 // Both failures are silent at compile: the path is a string until dbt is invoked
 // inside a pod, where it surfaces as "project directory does not exist" with no
 // indication that dexaflow.yaml was the cause.
-func (c *LeoflowConfig) validateDbtProject() error {
+func (c *DexaflowConfig) validateDbtProject() error {
 	// Both fields feed the same filepath.Join chain: project is joined onto the
 	// DAG directory, then manifest is joined onto that result. Validating only
 	// project would leave half the defect in place.
@@ -90,7 +90,7 @@ func containedRelativePath(field, value string) error {
 // refused here as in include_paths and dbt.project. A symlink that leads out of
 // the project is lexically clean, so `compile --build` resolves the path again
 // against the real project directory before it builds.
-func (c *LeoflowConfig) validateBuildDockerfile() error {
+func (c *DexaflowConfig) validateBuildDockerfile() error {
 	if c.Build == nil {
 		return nil
 	}

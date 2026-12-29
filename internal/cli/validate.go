@@ -111,7 +111,7 @@ behind.`,
 // A dbt project has no dag.py to import: the dbt project is the DAG (ADR 0042)
 // and its manifest is already checked for existence above. Running `dbt parse`
 // here would need dbt on the host, which is the same trade, so it is not done.
-func checkDagParses(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, parserCmd string) error {
+func checkDagParses(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, parserCmd string) error {
 	if cfg.Dbt != nil {
 		_, werr := fmt.Fprintln(cmd.ErrOrStderr(),
 			"note: --parse has no dag.py to import in a dbt project; the dbt project is checked by compile")
@@ -151,7 +151,7 @@ func checkDagParses(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, p
 // compile from its dbt manifest, which needs dbt on the host. Here each group
 // is checked against dexaflow.yaml with compile's own message, then stands in
 // as a single task so the rest of the graph is still validated.
-func validateParsedDAG(path, source string, cfg *domain.LeoflowConfig) error {
+func validateParsedDAG(path, source string, cfg *domain.DexaflowConfig) error {
 	spec, err := readDAGFile(path)
 	if err != nil {
 		return err
@@ -212,7 +212,7 @@ const validateParseImage = "validate.invalid/dexaflow-validate:parse"
 // It is a separate function from devEnforcedPythonVersion only because that one
 // prints to the dev banner; the decision is deliberately identical, and a test
 // runs both over the same configs so the two cannot drift silently.
-func validateEnforcedPythonVersion(cfg *domain.LeoflowConfig) string {
+func validateEnforcedPythonVersion(cfg *domain.DexaflowConfig) string {
 	if cfg == nil || cfg.PythonVersionDefaulted || cfg.BaseImage != "" {
 		return ""
 	}
@@ -227,7 +227,7 @@ func validateEnforcedPythonVersion(cfg *domain.LeoflowConfig) string {
 // dag.py). The check is best-effort: when no Python interpreter is reachable
 // (managed or system), we warn instead of failing, because a fresh install that
 // has not yet run `dexaflow setup` should still be able to lint its dexaflow.yaml.
-func checkDagPythonSyntax(cmd *cobra.Command, dagPath string, cfg *domain.LeoflowConfig) error {
+func checkDagPythonSyntax(cmd *cobra.Command, dagPath string, cfg *domain.DexaflowConfig) error {
 	// A declared python_version is the author's statement about the interpreter
 	// their DAG runs on, and the cluster honors it through the task base image.
 	// Linting under a different minor produces the WRONG answer in the more
@@ -242,7 +242,7 @@ func checkDagPythonSyntax(cmd *cobra.Command, dagPath string, cfg *domain.Leoflo
 	// interpreter is a hard error (validate must not lint under 3.9 a DAG that
 	// will run under 3.11), while no interpreter at all is a soft skip so a fresh
 	// install that has not run `dexaflow setup` can still lint its dexaflow.yaml.
-	py, err := resolvePython3(cmd.Context(), leoflowManagedPython(), exec.LookPath, pythonVersion)
+	py, err := resolvePython3(cmd.Context(), dexaflowManagedPython(), exec.LookPath, pythonVersion)
 	if err != nil {
 		return err
 	}
@@ -315,10 +315,10 @@ func checkDagSyntaxUnder(cmd *cobra.Command, dagPath, wantVersion string) error 
 		return verr
 	}
 	ctx := cmd.Context()
-	if py, rerr := resolvePythonFor(ctx, want, leoflowManagedPython(), exec.LookPath, pythonVersion); rerr == nil && py != "" {
+	if py, rerr := resolvePythonFor(ctx, want, dexaflowManagedPython(), exec.LookPath, pythonVersion); rerr == nil && py != "" {
 		return runPyCompile(cmd, py, dagPath)
 	}
-	py, rerr := resolvePython3(ctx, leoflowManagedPython(), exec.LookPath, pythonVersion)
+	py, rerr := resolvePython3(ctx, dexaflowManagedPython(), exec.LookPath, pythonVersion)
 	if rerr != nil || py == "" {
 		return warnSyntaxCheckSkipped(cmd, wantVersion, want, "")
 	}

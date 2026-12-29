@@ -423,7 +423,7 @@ before rolling back.
 ### Defaults
 
 Every field in `dexaflow.yaml` is optional. Zero-valued fields are filled by
-`LeoflowConfig.ApplyDefaults()` (`internal/domain/config.go`) from the values
+`DexaflowConfig.ApplyDefaults()` (`internal/domain/config.go`) from the values
 declared in [`dexaflow-yaml-schema.json`](https://github.com/dexadata/dexaflow/blob/main/docs/api/dexaflow-yaml-schema.json).
 Defaults are hardcoded for v1; making them workspace-configurable is a v2
 roadmap item.
@@ -1902,6 +1902,9 @@ when debugging a task; do not set them yourself.
 | `DEXAFLOW_ENGINE_BINARY` | `dexaflow-engine` | Experimental. The Dexa Engine program the agent starts when `DEXAFLOW_ENGINE_BASH` is on: a path, or a name looked up on `PATH`. Only `DEXAFLOW_ENGINE_BINARY` is read. |
 | `DEXAFLOW_TASK_STATE_SOCKET` | _(empty)_ | Set by the agent on every task it runs, never by an operator: the Unix socket the Python runtime sends `context["task_state_store"]` requests to. The agent forwards each with the attempt's credential, which the task never sees ([ADR 0124](/project/adrs/0124-task-state-store/)). |
 | `DEXAFLOW_LOG_EVENTS` | _(empty)_ | Set to `1` by the agent on every task it runs, never by an operator: the Python runtime then writes each logging record and the task's error as one structured line, which the control plane stores with its level, logger, source and traceback for the log viewer. |
+| `DEXAFLOW_BASH_OUTPUT_MARKER` | _(empty)_ | Set to `1` by the agent, never by an operator, on a BashOperator or `@task.bash` task when the Python runtime or the Dexa Engine runs the command: each writes a marker line right before bash replaces it, so their own lines are not taken for the command's last line, and a failure before the command is not taken for its exit code (#2996). |
+| `DEXAFLOW_BASH_SPEC` | _(empty)_ | Set by the agent, never by an operator, on a BashOperator or `@task.bash` task the Python runtime runs: the operator's `env`, `append_env` and `cwd` as JSON, which the runtime renders and applies before it runs bash (#2996). |
+| `DEXAFLOW_BASH_OUTPUT_PATH` | _(empty)_ | Set by the agent, never by an operator, on the Python runtime step that runs a bash task's `output_processor` after its command succeeded: the file holding the command's last line of output (#2996). |
 | `DEXAFLOW_SOURCE_PACKAGE` | _(empty)_ | Set by the Kubernetes executor on a source-mode task pod whose version carries a source package, never by an operator: the projected file holding the package, base64 encoded. The agent checks it against `DEXAFLOW_SOURCE_PACKAGE_SHA256`, extracts it under `$TMPDIR` and runs the task from there ([ADR 0125](/project/adrs/0125-source-mode-packages/)). |
 | `DEXAFLOW_SOURCE_PACKAGE_SHA256` | _(empty)_ | Set by the Kubernetes executor beside `DEXAFLOW_SOURCE_PACKAGE`, never by an operator: the hex SHA-256 the decoded package must have. It lives in the container's environment so a later patch of the pod's annotation cannot change it. |
 | `DEXAFLOW_TASK_STOP_GRACE_SECONDS` | `10` | Read by the agent: the seconds a task it stops (pod deletion or preemption, `execution_timeout`, mark failed, a clear) gets between SIGTERM and the SIGKILL of its process group, so an operator's `on_kill` can cancel its external job. The executor sets it on a task pod that declares `termination_grace_period_seconds`, to that value less 20 s; `0` kills at once; capped at 40 ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)). |

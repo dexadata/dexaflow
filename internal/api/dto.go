@@ -135,7 +135,7 @@ func toDagRunDTO(r domain.DagRun) dagRunDTO {
 		Note:              strPtrOrNil(r.Note),
 		DagVersions:       []any{},
 		Duration:          dur,
-		TriggeredBy:       triggeredBy(r.RunType),
+		TriggeredBy:       triggeredBy(r),
 	}
 	if r.Version != "" {
 		// The SPA's clear dialog renders its "Run with latest bundle version"
@@ -264,8 +264,9 @@ func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
 		ExecutorConfig:   "{}",
 		RenderedMapIndex: renderedMapIndex(ti.MapIndex),
 		// Airflow returns rendered_fields as an object; the task Details tab calls
-		// Object.keys on it, so it must never be null/absent. We do not render
-		// templates yet (#25), so emit an empty object.
+		// Object.keys on it, so it must never be null/absent. The single task
+		// instance endpoint fills it from the run's spec (renderedFieldsFor);
+		// the listings carry an empty object.
 		RenderedFields: json.RawMessage("{}"),
 		Note:           strPtrOrNil(ti.Note),
 		ScheduledWhen:  ti.ScheduledAt,
@@ -335,20 +336,24 @@ func asAirflowShowsIt(ti domain.TaskInstance) domain.TaskInstance {
 	return ti
 }
 
-// triggeredBy is Airflow's triggered_by for a run of runType (#2868). A manual
-// run reads rest_api: the API does not record whether the request came from
-// the UI, the CLI or a TriggerDagRunOperator. An unknown type reads null.
-func triggeredBy(runType string) *string {
+// triggeredBy is Airflow's triggered_by for run (#2868). A run a
+// TriggerDagRunOperator created reads operator. Any other manual run reads
+// rest_api: the API does not record whether the request came from the UI or
+// the CLI. An unknown type reads null.
+func triggeredBy(run domain.DagRun) *string {
 	var v string
-	switch runType {
+	switch run.RunType {
+	case "manual":
+		v = "rest_api"
+		if run.TriggeredByTaskID != "" {
+			v = "operator"
+		}
 	case "scheduled":
 		v = "timetable"
 	case "backfill":
 		v = "backfill"
 	case "dataset", "asset_triggered":
 		v = "asset"
-	case "manual":
-		v = "rest_api"
 	default:
 		return nil
 	}

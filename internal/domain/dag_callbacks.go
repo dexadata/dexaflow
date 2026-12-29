@@ -95,7 +95,7 @@ func (c *CallbacksConfig) Scope() (*DagCallbackScope, error) {
 }
 
 // validateCallbacks checks the callbacks: block's deadlines.
-func (c *LeoflowConfig) validateCallbacks() error {
+func (c *DexaflowConfig) validateCallbacks() error {
 	if c.Callbacks == nil {
 		return nil
 	}

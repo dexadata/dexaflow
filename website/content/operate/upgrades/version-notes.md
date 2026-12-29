@@ -2269,3 +2269,20 @@ to move:
 
 The names that keep the old spelling on purpose are listed in
 [Names from before the rename](/reference/configuration/#names-from-before-the-rename).
+
+## Upgrading to 0.6.5: an absolute sqlite or duckdb path reads back whole
+
+Nothing to change on upgrade. A connection whose schema is an absolute file
+path (a sqlite or duckdb connection with `/var/lib/app/warehouse.db` in its
+Schema) is now delivered as `sqlite:////var/lib/app/warehouse.db`, with four
+slashes. With three, Airflow's `Connection.from_uri` read the schema back as
+the relative `var/lib/app/warehouse.db`, so a task that read `conn.schema`
+through a hook opened, or created, a file under its working directory. The
+value comes from the server, so the fix holds once the server runs 0.6.5.
+
+`urlparse(uri).path`, the reading of the [sqlite guide](/connections/sqlite/),
+now returns `//var/lib/app/warehouse.db`, which `sqlite3.connect` and
+`duckdb.connect` open as the same file. A bash task that strips `sqlite://`
+by hand gets the same path with a leading `//`. The dbt profile mapper and
+the dbt lineage reader already read every form. A schema without a leading
+slash is delivered as before.

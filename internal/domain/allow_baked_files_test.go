@@ -23,12 +23,12 @@ func TestBakedFileAllowed(t *testing.T) {
 		{"", ".env", false},
 		{".", ".env", false},
 	} {
-		cfg := &LeoflowConfig{AllowBakedFiles: []string{tc.entry}}
+		cfg := &DexaflowConfig{AllowBakedFiles: []string{tc.entry}}
 		if got := cfg.BakedFileAllowed(tc.rel); got != tc.want {
 			t.Errorf("entry %q, path %q: allowed = %v, want %v", tc.entry, tc.rel, got, tc.want)
 		}
 	}
-	var nilCfg *LeoflowConfig
+	var nilCfg *DexaflowConfig
 	if nilCfg.BakedFileAllowed(".env") {
 		t.Error("a nil config allowed a path")
 	}
@@ -56,7 +56,7 @@ func TestValidateAllowBakedFiles(t *testing.T) {
 		{"", false},
 		{".", false},
 	} {
-		err := (&LeoflowConfig{AllowBakedFiles: []string{tc.entry}}).ValidateAllowBakedFiles()
+		err := (&DexaflowConfig{AllowBakedFiles: []string{tc.entry}}).ValidateAllowBakedFiles()
 		if (err == nil) != tc.ok {
 			t.Errorf("entry %q: err = %v, want ok %v", tc.entry, err, tc.ok)
 		}

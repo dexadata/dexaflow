@@ -13,12 +13,22 @@
       ],
       "entrypoint": "seq 1 1000 | awk '{s+=$1} END {print \"sum 1..1000 =\", s}'",
       "task_id": "crunch",
-      "type": "bash"
+      "type": "bash",
+      "bash": {
+        "skip_on_exit_code": [
+          99
+        ]
+      }
     },
     {
       "entrypoint": "echo 'preparing workspace' && mkdir -p /tmp/bashpipe && echo ok",
       "task_id": "prepare",
-      "type": "bash"
+      "type": "bash",
+      "bash": {
+        "skip_on_exit_code": [
+          99
+        ]
+      }
     }
   ]
 }

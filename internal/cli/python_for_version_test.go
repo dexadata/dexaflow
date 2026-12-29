@@ -396,7 +396,7 @@ func TestDevEnforcedPythonVersion(t *testing.T) {
 	cmd := devTestCmd()
 
 	t.Run("a defaulted version is not enforced", func(t *testing.T) {
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults() // fills "3.11" and marks it defaulted
 		if !cfg.PythonVersionDefaulted {
 			t.Fatal("ApplyDefaults must mark an unset python_version as defaulted")
@@ -407,7 +407,7 @@ func TestDevEnforcedPythonVersion(t *testing.T) {
 	})
 
 	t.Run("a declared version IS enforced", func(t *testing.T) {
-		cfg := &domain.LeoflowConfig{DagID: "d", PythonVersion: "3.13"}
+		cfg := &domain.DexaflowConfig{DagID: "d", PythonVersion: "3.13"}
 		cfg.ApplyDefaults()
 		if cfg.PythonVersionDefaulted {
 			t.Fatal("a declared python_version must not be marked defaulted")
@@ -420,7 +420,7 @@ func TestDevEnforcedPythonVersion(t *testing.T) {
 	t.Run("an explicit base_image makes the field inert", func(t *testing.T) {
 		// resolveBaseImage returns base_image and never consults python_version,
 		// so there is nothing for the venv to be skewed against.
-		cfg := &domain.LeoflowConfig{DagID: "d", PythonVersion: "3.13"}
+		cfg := &domain.DexaflowConfig{DagID: "d", PythonVersion: "3.13"}
 		cfg.BaseImage = "ghcr.io/acme/custom:1"
 		cfg.ApplyDefaults()
 		if got := devEnforcedPythonVersion(cmd, cfg); got != "" {
@@ -441,7 +441,7 @@ func TestDevEnforcedPythonVersion(t *testing.T) {
 		if deprecated == "" {
 			t.Skip("no deprecated python version in the schema today")
 		}
-		cfg := &domain.LeoflowConfig{DagID: "d", PythonVersion: deprecated}
+		cfg := &domain.DexaflowConfig{DagID: "d", PythonVersion: deprecated}
 		cfg.ApplyDefaults()
 		out := &bytes.Buffer{}
 		c := devTestCmd()

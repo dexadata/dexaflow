@@ -18,7 +18,7 @@ func opSpec(class string) *domain.DAGSpec {
 func TestValidateOperatorProvidersDeclaredViaDependencies(t *testing.T) {
 	t.Parallel()
 	spec := opSpec("airflow.providers.snowflake.operators.snowflake.SQLExecuteQueryOperator")
-	cfg := &domain.LeoflowConfig{Dependencies: []string{"apache-airflow-providers-snowflake"}}
+	cfg := &domain.DexaflowConfig{Dependencies: []string{"apache-airflow-providers-snowflake"}}
 	if err := validateOperatorProviders(spec, cfg); err != nil {
 		t.Errorf("expected no error when the provider is in dependencies, got %v", err)
 	}
@@ -29,7 +29,7 @@ func TestValidateOperatorProvidersDeclaredViaDependencies(t *testing.T) {
 func TestValidateOperatorProvidersDeclaredViaConnectors(t *testing.T) {
 	t.Parallel()
 	spec := opSpec("airflow.providers.postgres.operators.postgres.SQLExecuteQueryOperator")
-	cfg := &domain.LeoflowConfig{Connectors: []string{"postgres"}}
+	cfg := &domain.DexaflowConfig{Connectors: []string{"postgres"}}
 	if err := validateOperatorProviders(spec, cfg); err != nil {
 		t.Errorf("expected no error when the provider is a declared connector, got %v", err)
 	}
@@ -40,7 +40,7 @@ func TestValidateOperatorProvidersDeclaredViaConnectors(t *testing.T) {
 func TestValidateOperatorProvidersMultiSegment(t *testing.T) {
 	t.Parallel()
 	spec := opSpec("airflow.providers.cncf.kubernetes.operators.pod.KubernetesPodOperator")
-	cfg := &domain.LeoflowConfig{Dependencies: []string{"apache-airflow-providers-cncf-kubernetes"}}
+	cfg := &domain.DexaflowConfig{Dependencies: []string{"apache-airflow-providers-cncf-kubernetes"}}
 	if err := validateOperatorProviders(spec, cfg); err != nil {
 		t.Errorf("expected no error for a declared dotted provider, got %v", err)
 	}
@@ -51,7 +51,7 @@ func TestValidateOperatorProvidersMultiSegment(t *testing.T) {
 func TestValidateOperatorProvidersBundledIsImplicit(t *testing.T) {
 	t.Parallel()
 	spec := opSpec("airflow.providers.standard.operators.trigger_dagrun.TriggerDagRunOperator")
-	if err := validateOperatorProviders(spec, &domain.LeoflowConfig{}); err != nil {
+	if err := validateOperatorProviders(spec, &domain.DexaflowConfig{}); err != nil {
 		t.Errorf("expected no error for a base-bundled provider, got %v", err)
 	}
 }
@@ -61,7 +61,7 @@ func TestValidateOperatorProvidersBundledIsImplicit(t *testing.T) {
 func TestValidateOperatorProvidersUndeclaredIsLoudReject(t *testing.T) {
 	t.Parallel()
 	spec := opSpec("airflow.providers.snowflake.operators.snowflake.SQLExecuteQueryOperator")
-	err := validateOperatorProviders(spec, &domain.LeoflowConfig{})
+	err := validateOperatorProviders(spec, &domain.DexaflowConfig{})
 	if err == nil {
 		t.Fatal("expected a compile error for an undeclared provider, got nil")
 	}

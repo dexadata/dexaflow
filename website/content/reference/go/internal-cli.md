@@ -70,7 +70,7 @@ type Project struct {
     // Config is the resolved, default-filled config for the project. Always
     // non-nil; when HasYAML is false the struct holds the schema defaults
     // plus DagID set to the subdir basename.
-    Config *domain.LeoflowConfig
+    Config *domain.DexaflowConfig
 }
 ```
 
@@ -81,7 +81,7 @@ type Project struct {
 func DiscoverProjects(workspace string) ([]Project, error)
 ```
 
-DiscoverProjects walks workspace and returns every directory containing a dag.py file \(the project marker\). Each project's config is the dexaflow.yaml in the same dir, loaded via loadProjectConfig so schema defaults apply, or, when no yaml exists, a synthesized LeoflowConfig with DagID set to the subdir basename and every other field at its schema default.
+DiscoverProjects walks workspace and returns every directory containing a dag.py file \(the project marker\). Each project's config is the dexaflow.yaml in the same dir, loaded via loadProjectConfig so schema defaults apply, or, when no yaml exists, a synthesized DexaflowConfig with DagID set to the subdir basename and every other field at its schema default.
 
 The walk caps at MaxWorkspaceDepth from the workspace root and skips both defaultExcludeDirs and any directory whose name begins with a dot. The workspace root itself counts as depth 0, a root\-level dag.py \+ dexaflow.yaml is still recognized as a project for backward compatibility with the single\-DAG layout \(recommended new layout is one project per subdir; see docs/dag\-authoring.md\).
 
@@ -99,12 +99,12 @@ type WorkspaceSpec struct {
     // Projects is every DAG project discovered under Path. Empty when the
     // workspace is empty (caller is expected to scaffold a starter then).
     Projects []Project
-    // RootCfg is a synthesized LeoflowConfig representing the workspace as a
+    // RootCfg is a synthesized DexaflowConfig representing the workspace as a
     // whole: the highest declared python_version and otherwise schema defaults.
     // It carries no dependencies: Lite provisions one venv per DAG from each
     // project's own `dependencies:` (ensureWorkspaceDagVenvs), so multi-DAG
     // aware code paths iterate Projects instead.
-    RootCfg *domain.LeoflowConfig
+    RootCfg *domain.DexaflowConfig
     // contains filtered or unexported fields
 }
 ```

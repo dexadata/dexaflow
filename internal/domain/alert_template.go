@@ -31,7 +31,7 @@ var placeholderRe = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
 // that was supposed to explain an outage, which is the worst moment to find it.
 //
 // The check runs at compile, while the author is still looking at the file.
-func (c *LeoflowConfig) validateAlertTemplates() error {
+func (c *DexaflowConfig) validateAlertTemplates() error {
 	if c.Alerts == nil {
 		return nil
 	}

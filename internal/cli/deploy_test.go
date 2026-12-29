@@ -290,8 +290,8 @@ func TestResolveServerTokenFallsBackToEnv(t *testing.T) {
 
 func TestDeployImageRef(t *testing.T) {
 	t.Parallel()
-	base := func(strategy string) *domain.LeoflowConfig {
-		return &domain.LeoflowConfig{Registry: &domain.RegistryConfig{
+	base := func(strategy string) *domain.DexaflowConfig {
+		return &domain.DexaflowConfig{Registry: &domain.RegistryConfig{
 			URL: "ghcr.io/org", ImageName: "etl", TagStrategy: strategy,
 		}}
 	}
@@ -349,7 +349,7 @@ func TestRequireRegistryRejectsUnconfigured(t *testing.T) {
 	t.Parallel()
 	// ApplyDefaults instantiates Registry but leaves URL empty — deploy must
 	// still reject it, loudly and actionably (ADR 0041).
-	cfg := &domain.LeoflowConfig{}
+	cfg := &domain.DexaflowConfig{}
 	cfg.ApplyDefaults()
 
 	err := requireRegistry(cfg)
@@ -370,7 +370,7 @@ func TestRequireRegistryRejectsUnconfigured(t *testing.T) {
 // tells every user to run docker login for ghcr.io.
 func TestRequireRegistryNamesTheRegistryLogins(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{}
+	cfg := &domain.DexaflowConfig{}
 	cfg.ApplyDefaults()
 	err := requireRegistry(cfg)
 	if err == nil {
@@ -395,7 +395,7 @@ func TestRequireRegistryNamesTheRegistryLogins(t *testing.T) {
 
 func TestRequireRegistryRejectsMissingImageName(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/org"}}
+	cfg := &domain.DexaflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/org"}}
 	if err := requireRegistry(cfg); err == nil {
 		t.Error("expected requireRegistry to reject a registry URL with no image_name")
 	}
@@ -403,7 +403,7 @@ func TestRequireRegistryRejectsMissingImageName(t *testing.T) {
 
 func TestRequireRegistryAcceptsConfigured(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/org", ImageName: "etl"}}
+	cfg := &domain.DexaflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/org", ImageName: "etl"}}
 	if err := requireRegistry(cfg); err != nil {
 		t.Errorf("requireRegistry on a configured registry: %v", err)
 	}

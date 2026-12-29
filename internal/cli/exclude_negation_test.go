@@ -35,7 +35,7 @@ func TestExcludePathsNegationIsDroppedAndSaidSo(t *testing.T) {
 	t.Run("the author is told, by name", func(t *testing.T) {
 		var w bytes.Buffer
 		dir := t.TempDir()
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		cfg.ExcludePaths = append(cfg.ExcludePaths, "!keep.txt", "!also/kept")
 		if _, _, err := ensureDockerignore(&w, dir, cfg, false); err != nil {
@@ -54,7 +54,7 @@ func TestExcludePathsNegationIsDroppedAndSaidSo(t *testing.T) {
 		// every build is a warning nobody reads.
 		var w bytes.Buffer
 		dir := t.TempDir()
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		if _, _, err := ensureDockerignore(&w, dir, cfg, false); err != nil {
 			t.Fatal(err)
@@ -69,7 +69,7 @@ func TestExcludePathsNegationIsDroppedAndSaidSo(t *testing.T) {
 		// comment. Warning about it would be noise.
 		var w bytes.Buffer
 		dir := t.TempDir()
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		cfg.ExcludePaths = append(cfg.ExcludePaths, "# just a note")
 		if _, _, err := ensureDockerignore(&w, dir, cfg, false); err != nil {

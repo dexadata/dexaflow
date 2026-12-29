@@ -47,7 +47,7 @@ func supportedPythonLine(t *testing.T) string {
 }
 
 // warn runs the warning and returns what a terminal would show.
-func warn(cfg *domain.LeoflowConfig) string {
+func warn(cfg *domain.DexaflowConfig) string {
 	var out strings.Builder
 	warnDeprecatedPython(&out, cfg)
 	return out.String()
@@ -85,7 +85,7 @@ func mustContainNone(t *testing.T, got string, unwanted ...string) {
 func TestWarnDeprecatedPythonDefaultPath(t *testing.T) {
 	t.Parallel()
 	d := deprecatedPythonLine(t)
-	got := warn(&domain.LeoflowConfig{PythonVersion: d.Version})
+	got := warn(&domain.DexaflowConfig{PythonVersion: d.Version})
 	mustContainAll(t, got,
 		"warning:",
 		"python_version "+d.Version+" is deprecated",
@@ -128,7 +128,7 @@ func TestWarnDeprecatedPythonPinnedBaseImageNamesBaseImage(t *testing.T) {
 			// python_version is set to a SUPPORTED line, as it is in a real file
 			// that pins base_image: reporting "python_version 3.10 is deprecated"
 			// to this author describes a file they do not have.
-			got := warn(&domain.LeoflowConfig{PythonVersion: supported, BaseImage: tc.pinned})
+			got := warn(&domain.DexaflowConfig{PythonVersion: supported, BaseImage: tc.pinned})
 			mustContainAll(t, got,
 				"warning: base_image "+tc.pinned+" pins Python "+d.Version,
 				d.RemoveAfter,
@@ -153,7 +153,7 @@ func TestWarnDeprecatedPythonDigestPinnedBase(t *testing.T) {
 	d := deprecatedPythonLine(t)
 	const digest = "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	pinned := publishedBaseRepo + ":py" + d.Version + "-v0.4.5" + digest
-	got := warn(&domain.LeoflowConfig{BaseImage: pinned})
+	got := warn(&domain.DexaflowConfig{BaseImage: pinned})
 	mustContainAll(t, got,
 		"warning: base_image "+pinned+" pins Python "+d.Version,
 		"Fix: repoint base_image to "+publishedBaseRepo+":py"+d.Replacement+"-v0.4.5",
@@ -171,7 +171,7 @@ func TestWarnDeprecatedPythonSilentOnDigestOnlyPin(t *testing.T) {
 	t.Parallel()
 	d := deprecatedPythonLine(t)
 	ref := publishedBaseRepo + "@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	if got := warn(&domain.LeoflowConfig{PythonVersion: d.Version, BaseImage: ref}); got != "" {
+	if got := warn(&domain.DexaflowConfig{PythonVersion: d.Version, BaseImage: ref}); got != "" {
 		t.Fatalf("a digest-only pin produced a warning:\n%s", got)
 	}
 }
@@ -181,7 +181,7 @@ func TestWarnDeprecatedPythonSilentOnPortedForeignRegistry(t *testing.T) {
 	t.Parallel()
 	d := deprecatedPythonLine(t)
 	ref := "registry.example.com:5000/team/base:py" + d.Version
-	if got := warn(&domain.LeoflowConfig{BaseImage: ref}); got != "" {
+	if got := warn(&domain.DexaflowConfig{BaseImage: ref}); got != "" {
 		t.Fatalf("a foreign registry with a port produced a warning:\n%s", got)
 	}
 }
@@ -208,7 +208,7 @@ func TestSplitImageRef(t *testing.T) {
 
 func TestWarnDeprecatedPythonSilentOnSupported(t *testing.T) {
 	t.Parallel()
-	if got := warn(&domain.LeoflowConfig{PythonVersion: supportedPythonLine(t)}); got != "" {
+	if got := warn(&domain.DexaflowConfig{PythonVersion: supportedPythonLine(t)}); got != "" {
 		t.Fatalf("a supported python_version produced a warning:\n%s", got)
 	}
 }
@@ -219,7 +219,7 @@ func TestWarnDeprecatedPythonSilentOnSupported(t *testing.T) {
 func TestWarnDeprecatedPythonSilentOnForeignBaseImage(t *testing.T) {
 	t.Parallel()
 	d := deprecatedPythonLine(t)
-	cfg := &domain.LeoflowConfig{PythonVersion: d.Version, BaseImage: "registry.example.com/team/base:2026-09"}
+	cfg := &domain.DexaflowConfig{PythonVersion: d.Version, BaseImage: "registry.example.com/team/base:2026-09"}
 	if got := warn(cfg); got != "" {
 		t.Fatalf("an unrelated base_image produced a warning:\n%s", got)
 	}
@@ -228,14 +228,14 @@ func TestWarnDeprecatedPythonSilentOnForeignBaseImage(t *testing.T) {
 func TestWarnDeprecatedPythonSilentOnSupportedPin(t *testing.T) {
 	t.Parallel()
 	ref := publishedBaseRepo + ":py" + supportedPythonLine(t)
-	if got := warn(&domain.LeoflowConfig{BaseImage: ref}); got != "" {
+	if got := warn(&domain.DexaflowConfig{BaseImage: ref}); got != "" {
 		t.Fatalf("a pin to a supported line produced a warning:\n%s", got)
 	}
 }
 
 func TestWarnDeprecatedPythonNilAndEmpty(t *testing.T) {
 	t.Parallel()
-	if got := warn(nil) + warn(&domain.LeoflowConfig{}); got != "" {
+	if got := warn(nil) + warn(&domain.DexaflowConfig{}); got != "" {
 		t.Fatalf("nil/empty config produced a warning:\n%s", got)
 	}
 }
@@ -246,7 +246,7 @@ func TestWarnDeprecatedPythonNilAndEmpty(t *testing.T) {
 func TestWarnDeprecatedPythonRespectsItsDeclaredWidth(t *testing.T) {
 	t.Parallel()
 	d := deprecatedPythonLine(t)
-	for name, cfg := range map[string]*domain.LeoflowConfig{
+	for name, cfg := range map[string]*domain.DexaflowConfig{
 		"python_version": {PythonVersion: d.Version},
 		"base_image":     {BaseImage: publishedBaseRepo + ":py" + d.Version + "-v0.4.5"},
 	} {
@@ -310,17 +310,17 @@ func TestRemindDeprecatedPythonAfterBuild(t *testing.T) {
 	t.Parallel()
 	d := deprecatedPythonLine(t)
 	var out strings.Builder
-	remindDeprecatedPythonAfterBuild(&out, &domain.LeoflowConfig{PythonVersion: d.Version})
+	remindDeprecatedPythonAfterBuild(&out, &domain.DexaflowConfig{PythonVersion: d.Version})
 	mustContainAll(t, out.String(), "warning:", d.Version, fieldPythonVersion, d.RemoveAfter)
 
 	out.Reset()
 	pinned := publishedBaseRepo + ":py" + d.Version + "-v0.4.5"
-	remindDeprecatedPythonAfterBuild(&out, &domain.LeoflowConfig{PythonVersion: supportedPythonLine(t), BaseImage: pinned})
+	remindDeprecatedPythonAfterBuild(&out, &domain.DexaflowConfig{PythonVersion: supportedPythonLine(t), BaseImage: pinned})
 	mustContainAll(t, out.String(), "warning:", d.Version, fieldBaseImage, d.RemoveAfter)
 	mustContainNone(t, out.String(), fieldPythonVersion)
 
 	out.Reset()
-	remindDeprecatedPythonAfterBuild(&out, &domain.LeoflowConfig{PythonVersion: supportedPythonLine(t)})
+	remindDeprecatedPythonAfterBuild(&out, &domain.DexaflowConfig{PythonVersion: supportedPythonLine(t)})
 	if out.String() != "" {
 		t.Fatalf("a supported line produced a post-build reminder:\n%s", out.String())
 	}
@@ -417,7 +417,7 @@ func TestWarnRetiredPythonPinnedBaseImage(t *testing.T) {
 		t.Skip("3.10 is not recorded as retired")
 	}
 	pinned := publishedBaseRepo + ":py3.10-v0.5.7"
-	got := warn(&domain.LeoflowConfig{PythonVersion: r.Replacement, BaseImage: pinned})
+	got := warn(&domain.DexaflowConfig{PythonVersion: r.Replacement, BaseImage: pinned})
 	mustContainAll(t, got,
 		"warning: base_image "+pinned+" pins Python 3.10, which is no longer published",
 		r.RemoveAfter,
@@ -426,6 +426,6 @@ func TestWarnRetiredPythonPinnedBaseImage(t *testing.T) {
 	mustContainNone(t, got, "deprecated")
 
 	var reminder strings.Builder
-	remindDeprecatedPythonAfterBuild(&reminder, &domain.LeoflowConfig{PythonVersion: r.Replacement, BaseImage: pinned})
+	remindDeprecatedPythonAfterBuild(&reminder, &domain.DexaflowConfig{PythonVersion: r.Replacement, BaseImage: pinned})
 	mustContainAll(t, reminder.String(), "warning: built on the retired Python 3.10 line, selected by base_image")
 }

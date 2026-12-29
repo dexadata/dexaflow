@@ -417,6 +417,23 @@
           "type": "boolean",
           "description": "For type=airflow_operator: the operator set deferrable=True and compat.deferrable: synchronous compiled it to run in its pod instead (deferrable=False, and mode=reschedule for a sensor) (#2444)."
         },
+        "do_xcom_push": {
+          "type": "boolean",
+          "description": "Airflow's do_xcom_push (#2996). Absent means true; false keeps the task's return value out of the XCom store. The parser writes it only when false."
+        },
+        "bash": {
+          "type": "object",
+          "description": "What Airflow's BashOperator does around its command (#2996), on a type=bash task or the type=python task a @task.bash function compiles to. With it, the last line the command writes (stdout and stderr, trailing whitespace removed) is the task's return value, and an exit code in skip_on_exit_code skips the task. A bash task without it (EmptyOperator, ExternalTaskMarker) pushes nothing and fails on every non-zero exit.",
+          "required": ["skip_on_exit_code"],
+          "additionalProperties": false,
+          "properties": {
+            "skip_on_exit_code": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 255 }, "description": "The exit codes that leave the task skipped; empty for none. Airflow's default is [99]." },
+            "env": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The operator's env. Present, it replaces the task's environment (only the AIRFLOW_CTX_ variables stay), unless append_env. {} runs the command with no inherited variable. Values may be templates." },
+            "append_env": { "type": "boolean", "description": "env is added to the task's environment instead of replacing it." },
+            "cwd": { "type": "string", "minLength": 1, "description": "The directory the command runs in; it must exist. May be a template. Absent: where every task of the image runs." },
+            "output_processor": { "type": "string", "minLength": 1, "description": "The module (DAG file) whose task sets output_processor. After a successful command the runtime imports it and passes the last line through the callable; the result is the return value." }
+          }
+        },
         "on_failure_callback": {
           "type": "boolean",
           "description": "Marks that the task declares an Airflow on_failure_callback (#424); the runtime runs it in the task process on the final failure. The callable itself is not carried: a @task reads it off its entrypoint, an operator off its task in the module its entrypoint names (#484)."

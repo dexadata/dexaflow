@@ -162,6 +162,26 @@ func TestRoundTripsWhereAirflowDoes(t *testing.T) {
 	}
 }
 
+// TestDeliveredURIReadsLikeAirflows is the property a task relies on, stated
+// against Airflow instead of against our own reading: for every golden
+// connection, what the Task SDK's from_uri reads from the URI Dexaflow
+// delivers is what it reads from the URI Airflow itself writes. Where the
+// bytes differ (a schema's `/` kept as written), no field may differ. An
+// absolute sqlite or duckdb schema used to come back without its leading
+// slash, so `conn.schema` named a relative file.
+func TestDeliveredURIReadsLikeAirflows(t *testing.T) {
+	for _, tc := range loadConnURIGolden(t) {
+		t.Run(tc.Name, func(t *testing.T) {
+			assertSameConn(t, tc.DexaflowParsed.toFields(), tc.Parsed.toFields())
+			got, err := Parse("x", Format(tc.Conn.toFields()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertSameConn(t, got, tc.Parsed.toFields())
+		})
+	}
+}
+
 // TestParseAcceptsJSON pins Airflow's JSON form of
 // AIRFLOW_CONN_<ID> (accepted by Airflow since 2.3), which Lite used to refuse.
 func TestParseAcceptsJSON(t *testing.T) {

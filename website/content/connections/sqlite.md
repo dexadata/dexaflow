@@ -16,17 +16,25 @@ file on disk. This page documents what makes the connector different.
 ## URI shape
 
 ```
-sqlite:///<absolute file path>
+sqlite:////<absolute file path>
 ```
 
-Three slashes total: two for the `scheme://` separator and one for the
-leading `/` of an absolute path. Examples:
+Four slashes: two for the `scheme://` separator, one that starts the URI's
+path, and the leading `/` of the absolute path. The path's own `/` are not
+percent-escaped. Examples:
 
 | File path | URI |
 |---|---|
-| `/var/lib/leoflow/warehouse.db` | `sqlite:///var/lib/leoflow/warehouse.db` |
-| `/tmp/demo.db` | `sqlite:///tmp/demo.db` |
-| (relative path — avoid) | `sqlite://warehouse.db` ← parses, but `urlparse(...).path` returns `""` for the host-less 2-slash form. Use an absolute path. |
+| `/var/lib/leoflow/warehouse.db` | `sqlite:////var/lib/leoflow/warehouse.db` |
+| `/tmp/demo.db` | `sqlite:////tmp/demo.db` |
+
+This is the form SQLAlchemy uses for an absolute path, and the one Airflow's
+`Connection.from_uri` reads back as the absolute path: a task that reads
+`conn.schema` through a hook gets `/var/lib/leoflow/warehouse.db`.
+`urlparse(uri).path` returns `//var/lib/leoflow/warehouse.db`, which
+`sqlite3.connect` opens as the same file. Before 0.6.5 the URI had three
+slashes, and `from_uri` read the schema back as the relative
+`var/lib/leoflow/warehouse.db`.
 
 The control plane builds this URI from the Connection's **Schema** field
 (which is, by sqlite convention, the file path). There is no host, port,

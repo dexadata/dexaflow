@@ -56,13 +56,13 @@ type Project struct {
 	// Config is the resolved, default-filled config for the project. Always
 	// non-nil; when HasYAML is false the struct holds the schema defaults
 	// plus DagID set to the subdir basename.
-	Config *domain.LeoflowConfig
+	Config *domain.DexaflowConfig
 }
 
 // DiscoverProjects walks workspace and returns every directory containing a
 // dag.py file (the project marker). Each project's config is the dexaflow.yaml
 // in the same dir, loaded via loadProjectConfig so schema defaults apply,
-// or, when no yaml exists, a synthesized LeoflowConfig with DagID set to the
+// or, when no yaml exists, a synthesized DexaflowConfig with DagID set to the
 // subdir basename and every other field at its schema default.
 //
 // The walk caps at MaxWorkspaceDepth from the workspace root and skips both
@@ -187,7 +187,7 @@ func projectAt(path string) (Project, bool) {
 			// config falls back to defaults + DagID = basename. The compile
 			// step surfaces the parse error to the user — discovery should
 			// not hide the project.
-			fallback := &domain.LeoflowConfig{DagID: filepath.Base(path)}
+			fallback := &domain.DexaflowConfig{DagID: filepath.Base(path)}
 			fallback.ApplyDefaults()
 			return Project{
 				Path:       path,
@@ -210,7 +210,7 @@ func projectAt(path string) (Project, bool) {
 			Config:     cfg,
 		}, true
 	}
-	cfg := &domain.LeoflowConfig{DagID: filepath.Base(path)}
+	cfg := &domain.DexaflowConfig{DagID: filepath.Base(path)}
 	cfg.ApplyDefaults()
 	return Project{
 		Path:       path,

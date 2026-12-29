@@ -693,6 +693,9 @@ jobs:
       - name: Branching and short-circuit (#2347)
         if: ${{ !cancelled() }}
         run: bash test/e2e/lite-branch.sh
+      - name: BashOperator return value and arguments (#2996)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-bash-operator.sh
       - name: Task groups built by a helper (#2338)
         if: ${{ !cancelled() }}
         run: bash test/e2e/lite-task-groups.sh

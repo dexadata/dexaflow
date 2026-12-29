@@ -15,7 +15,7 @@ import (
 // min_idle_workers in dir, else the cluster's. Both are reported only: the
 // server applies them, so nothing is written into dag.json. Empty when the
 // cluster advertises neither, or cluster is nil.
-func clusterExecutionLines(dir string, cfg *domain.LeoflowConfig, cluster *defaultsLayer) string {
+func clusterExecutionLines(dir string, cfg *domain.DexaflowConfig, cluster *defaultsLayer) string {
 	if cluster == nil {
 		return ""
 	}

@@ -95,7 +95,7 @@ func TestExpandDbtGroupWithoutConfigIsActionable(t *testing.T) {
 	}
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
-	err := expandDbtGroupsInFile(cmd, dir, out, &domain.LeoflowConfig{DagID: "d"}, false)
+	err := expandDbtGroupsInFile(cmd, dir, out, &domain.DexaflowConfig{DagID: "d"}, false)
 	if err == nil || !strings.Contains(err.Error(), "analytics") {
 		t.Fatalf("want an actionable error naming the group, got: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestExpandDbtGroupsNoOp(t *testing.T) {
 	}
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
-	if err := expandDbtGroupsInFile(cmd, dir, out, &domain.LeoflowConfig{DagID: "d"}, false); err != nil {
+	if err := expandDbtGroupsInFile(cmd, dir, out, &domain.DexaflowConfig{DagID: "d"}, false); err != nil {
 		t.Fatalf("no-op expansion errored: %v", err)
 	}
 	data, _ := os.ReadFile(out)
@@ -147,7 +147,7 @@ func TestExpandDbtGroupsWithManagedConnection(t *testing.T) {
 	if werr := os.WriteFile(filepath.Join(dir, "proj", "manifest.json"), manifest, 0o600); werr != nil {
 		t.Fatal(werr)
 	}
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "d",
 		DbtGroups: map[string]*domain.DbtConfig{
 			"g": {Project: "proj", Manifest: "manifest.json", Granularity: "node", Connection: "warehouse_pg"},
@@ -198,7 +198,7 @@ func TestExpandDbtGroupsInFile(t *testing.T) {
 	if werr := os.WriteFile(filepath.Join(dir, "analytics", "manifest.json"), manifest, 0o600); werr != nil {
 		t.Fatal(werr)
 	}
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "sales",
 		DbtGroups: map[string]*domain.DbtConfig{
 			"analytics": {Project: "analytics", Manifest: "manifest.json", Granularity: "node"},
@@ -308,7 +308,7 @@ func TestExpandDbtGroupsWarnsOnFolderCollision(t *testing.T) {
 	if werr := os.WriteFile(filepath.Join(dir, "analytics", "manifest.json"), []byte(manifest), 0o600); werr != nil {
 		t.Fatal(werr)
 	}
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "sales",
 		DbtGroups: map[string]*domain.DbtConfig{
 			"analytics": {Project: "analytics", Manifest: "manifest.json", Granularity: "folder"},
@@ -422,7 +422,7 @@ func TestExpandDbtGroupsKeepsTheDagsConnections(t *testing.T) {
 	if werr := os.WriteFile(filepath.Join(dir, "analytics", "dbt_project.yml"), []byte("name: shop\nprofile: shop\n"), 0o600); werr != nil {
 		t.Fatal(werr)
 	}
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID:       "sales",
 		Connections: []string{"warehouse_pg", "reporting"},
 		DbtGroups: map[string]*domain.DbtConfig{

@@ -185,7 +185,7 @@ func runSetup(cmd *cobra.Command, workspaceFlag string, dryRun bool) error {
 	if err != nil {
 		return fmt.Errorf("resolving home directory: %w", err)
 	}
-	leoflowHome := stateDirIn(homeDir)
+	dexaflowHome := stateDirIn(homeDir)
 
 	r := setup.Detect(setup.Probe{
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
@@ -208,25 +208,25 @@ func runSetup(cmd *cobra.Command, workspaceFlag string, dryRun bool) error {
 	// Prompt only on first setup. On a re-run the config already exists and is not
 	// rewritten, so re-asking would silently discard the answers — instead keep the
 	// recorded settings (and point at reset-password to change the admin).
-	firstRun := !liteConfigExists(leoflowHome)
+	firstRun := !liteConfigExists(dexaflowHome)
 	var lc liteSettings
 	if firstRun {
 		interactive := isInteractive(os.Stdin) && !dryRun
 		lc = gatherLiteConfig(interactive, bufio.NewReader(os.Stdin), out, def)
 	} else {
-		lc = loadManifestSettings(leoflowHome, def)
+		lc = loadManifestSettings(dexaflowHome, def)
 		termln(out, "\n  already configured (~/.dexaflow/config.yaml); keeping your settings.\n  change the admin with `dexaflow lite reset-password`.")
 	}
 
 	termf(out, "\n  workspace  %s\n  executor   %s\n  port       %d\n  admin      %s\n", lc.Workspace, lc.Executor, lc.Port, lc.AdminEmail)
-	printSetupPythonPlan(out, r, setup.ManagedPythonInstalled(leoflowHome))
+	printSetupPythonPlan(out, r, setup.ManagedPythonInstalled(dexaflowHome))
 
 	if dryRun {
 		termln(out, "\n  (dry run: nothing downloaded or written)")
 		return nil
 	}
 
-	generated, perr := provisionLite(cmd, out, leoflowHome, r, lc)
+	generated, perr := provisionLite(cmd, out, dexaflowHome, r, lc)
 	if perr != nil {
 		return perr
 	}
@@ -262,12 +262,12 @@ func printSetupPythonPlan(out io.Writer, r setup.Report, managedInstalled bool) 
 // sources, and (on first setup) generate the admin password, store only its hash,
 // and write the config. It returns the generated plaintext password (empty on a
 // re-run, where the existing config is left intact).
-func provisionLite(cmd *cobra.Command, out io.Writer, leoflowHome string, r setup.Report, lc liteSettings) (string, error) {
-	if mkErr := os.MkdirAll(leoflowHome, 0o750); mkErr != nil {
-		return "", fmt.Errorf("creating %s: %w", leoflowHome, mkErr)
+func provisionLite(cmd *cobra.Command, out io.Writer, dexaflowHome string, r setup.Report, lc liteSettings) (string, error) {
+	if mkErr := os.MkdirAll(dexaflowHome, 0o750); mkErr != nil {
+		return "", fmt.Errorf("creating %s: %w", dexaflowHome, mkErr)
 	}
 	pyPath, pyErr := setup.EnsurePython(cmd.Context(), setup.EnsureOpts{
-		Home: leoflowHome, GOOS: r.OS, GOARCH: r.Arch, Libc: r.Libc,
+		Home: dexaflowHome, GOOS: r.OS, GOARCH: r.Arch, Libc: r.Libc,
 		LookPath: exec.LookPath, Stat: os.Stat,
 		Logf: func(format string, a ...any) {
 			termf(out, "  "+format+"\n", a...)
@@ -277,7 +277,7 @@ func provisionLite(cmd *cobra.Command, out io.Writer, leoflowHome string, r setu
 		return "", fmt.Errorf("ensuring Python: %w", pyErr)
 	}
 
-	pysrcDir := filepath.Join(leoflowHome, "pysrc")
+	pysrcDir := filepath.Join(dexaflowHome, "pysrc")
 	if exErr := setup.ExtractFS(dexaflow.PythonSources(), pysrcDir); exErr != nil {
 		return "", fmt.Errorf("extracting embedded Python sources: %w", exErr)
 	}
@@ -286,7 +286,7 @@ func provisionLite(cmd *cobra.Command, out io.Writer, leoflowHome string, r setu
 	// Fetch the Monaco editor bundle for the Lite web editor (ADR 0025).
 	// Best-effort: an offline install still succeeds; the editor page shows a
 	// `dexaflow setup` hint until the bundle is present.
-	if _, mErr := setup.EnsureMonaco(cmd.Context(), nil, leoflowHome, func(format string, a ...any) {
+	if _, mErr := setup.EnsureMonaco(cmd.Context(), nil, dexaflowHome, func(format string, a ...any) {
 		termf(out, "  "+format+"\n", a...)
 	}); mErr != nil {
 		termf(out, "  WARNING: editor assets not fetched (%v); the web editor will be unavailable until you re-run setup with network.\n", mErr)
@@ -300,7 +300,7 @@ func provisionLite(cmd *cobra.Command, out io.Writer, leoflowHome string, r setu
 
 	// On first setup, generate the admin password, store ONLY its hash, and return
 	// the plaintext for the one-time display. A re-run leaves the config untouched.
-	generated, gerr := writeFirstLiteConfig(leoflowHome, parserCmd, lc)
+	generated, gerr := writeFirstLiteConfig(dexaflowHome, parserCmd, lc)
 	if gerr != nil {
 		return "", gerr
 	}
@@ -308,7 +308,7 @@ func provisionLite(cmd *cobra.Command, out io.Writer, leoflowHome string, r setu
 	if wsErr := os.MkdirAll(lc.Workspace, 0o750); wsErr != nil {
 		return "", fmt.Errorf("creating workspace %s: %w", lc.Workspace, wsErr)
 	}
-	if wErr := writeSetupManifest(leoflowHome, setupManifest{
+	if wErr := writeSetupManifest(dexaflowHome, setupManifest{
 		Python: pyPath, Workspace: lc.Workspace, Tier: r.Tier.String(),
 		OS: r.OS, Arch: r.Arch, Executor: lc.Executor, Port: lc.Port,
 		AdminEmail: lc.AdminEmail, ParserCmd: parserCmd, UpdatedAt: time.Now().UTC(),
@@ -327,16 +327,16 @@ func provisionLite(cmd *cobra.Command, out io.Writer, leoflowHome string, r setu
 // kept the datastore), those rows do not open under it; they are not touched,
 // and `dexaflow lite` reports them as Stranded and names
 // `dexaflow lite migrate-key`, which recovers them.
-func writeFirstLiteConfig(leoflowHome, parserCmd string, lc liteSettings) (string, error) {
-	if mkErr := os.MkdirAll(leoflowHome, 0o700); mkErr != nil {
-		return "", fmt.Errorf("creating %s: %w", leoflowHome, mkErr)
+func writeFirstLiteConfig(dexaflowHome, parserCmd string, lc liteSettings) (string, error) {
+	if mkErr := os.MkdirAll(dexaflowHome, 0o700); mkErr != nil {
+		return "", fmt.Errorf("creating %s: %w", dexaflowHome, mkErr)
 	}
-	release, lerr := lockConfigDir(leoflowHome, configLockExclusive, false)
+	release, lerr := lockConfigDir(dexaflowHome, configLockExclusive, false)
 	if lerr != nil {
 		return "", lerr
 	}
 	defer release()
-	if liteConfigExists(leoflowHome) {
+	if liteConfigExists(dexaflowHome) {
 		return "", nil
 	}
 	pw, hash, herr := generateAdminCredential()
@@ -358,7 +358,7 @@ func writeFirstLiteConfig(leoflowHome, parserCmd string, lc liteSettings) (strin
 		return "", kerr
 	}
 	sec := liteFileSecrets{jwtSecret: jwtSecret, secretKey: key}
-	if wErr := writeLiteConfig(leoflowHome, parserCmd, lc, hash, sec); wErr != nil {
+	if wErr := writeLiteConfig(dexaflowHome, parserCmd, lc, hash, sec); wErr != nil {
 		return "", fmt.Errorf("writing config: %w", wErr)
 	}
 	return pw, nil
@@ -410,15 +410,15 @@ func printSetupSummary(out io.Writer, lc liteSettings, generatedPassword string)
 }
 
 // liteConfigExists reports whether ~/.dexaflow/config.yaml is already present.
-func liteConfigExists(leoflowHome string) bool {
-	_, err := os.Stat(filepath.Join(leoflowHome, "config.yaml"))
+func liteConfigExists(dexaflowHome string) bool {
+	_, err := os.Stat(filepath.Join(dexaflowHome, "config.yaml"))
 	return err == nil
 }
 
 // loadManifestSettings reads the previously-recorded Lite settings from
 // setup.json (used on a re-run so prompts are not repeated), falling back to def.
-func loadManifestSettings(leoflowHome string, def liteSettings) liteSettings {
-	data, err := os.ReadFile(filepath.Join(leoflowHome, "setup.json"))
+func loadManifestSettings(dexaflowHome string, def liteSettings) liteSettings {
+	data, err := os.ReadFile(filepath.Join(dexaflowHome, "setup.json"))
 	if err != nil {
 		return def
 	}
@@ -451,7 +451,7 @@ func loadManifestSettings(leoflowHome string, def liteSettings) liteSettings {
 // The secrets travel as one struct because they must move together: every one
 // of them is the only copy of something, and a rewrite that carries two of the
 // three forward silently destroys the third.
-func writeLiteConfig(leoflowHome, parserCmd string, lc liteSettings, adminHash string, sec liteFileSecrets) error {
+func writeLiteConfig(dexaflowHome, parserCmd string, lc liteSettings, adminHash string, sec liteFileSecrets) error {
 	var b strings.Builder
 	_, _ = fmt.Fprintf(&b, "# Written by `dexaflow setup` (Dexaflow Lite).\n")
 	_, _ = fmt.Fprintf(&b, "parser_cmd: %q\n", parserCmd)
@@ -470,7 +470,7 @@ func writeLiteConfig(leoflowHome, parserCmd string, lc liteSettings, adminHash s
 	if sec.secretKeyPrevious != "" {
 		_, _ = fmt.Fprintf(&b, "secret_key_previous: %q\n", sec.secretKeyPrevious)
 	}
-	return atomicfile.Write(filepath.Join(leoflowHome, "config.yaml"), []byte(b.String()))
+	return atomicfile.Write(filepath.Join(dexaflowHome, "config.yaml"), []byte(b.String()))
 }
 
 // generateSecretKey returns a fresh per-install connection-encryption key (32
@@ -498,12 +498,12 @@ func generateJWTSecret() (string, error) {
 }
 
 // writeSetupManifest persists the provisioning manifest to ~/.dexaflow/setup.json.
-func writeSetupManifest(leoflowHome string, m setupManifest) error {
+func writeSetupManifest(dexaflowHome string, m setupManifest) error {
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshaling manifest: %w", err)
 	}
-	return os.WriteFile(filepath.Join(leoflowHome, "setup.json"), data, 0o600)
+	return os.WriteFile(filepath.Join(dexaflowHome, "setup.json"), data, 0o600)
 }
 
 // libcSuffix renders " (musl)" / " (glibc)" or nothing for platforms without a

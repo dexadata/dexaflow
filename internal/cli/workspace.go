@@ -20,12 +20,12 @@ type WorkspaceSpec struct {
 	// Projects is every DAG project discovered under Path. Empty when the
 	// workspace is empty (caller is expected to scaffold a starter then).
 	Projects []Project
-	// RootCfg is a synthesized LeoflowConfig representing the workspace as a
+	// RootCfg is a synthesized DexaflowConfig representing the workspace as a
 	// whole: the highest declared python_version and otherwise schema defaults.
 	// It carries no dependencies: Lite provisions one venv per DAG from each
 	// project's own `dependencies:` (ensureWorkspaceDagVenvs), so multi-DAG
 	// aware code paths iterate Projects instead.
-	RootCfg *domain.LeoflowConfig
+	RootCfg *domain.DexaflowConfig
 	// broken lists the dexaflow.yaml files discovery could not parse.
 	broken []brokenConfig
 }
@@ -59,7 +59,7 @@ func ResolveWorkspace(dir string) (*WorkspaceSpec, error) {
 	if err != nil {
 		return nil, err
 	}
-	root := &domain.LeoflowConfig{}
+	root := &domain.DexaflowConfig{}
 	root.ApplyDefaults()
 	if len(projects) > 0 {
 		if derr := validateDependencies(projects); derr != nil {

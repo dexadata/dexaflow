@@ -535,7 +535,7 @@ func ciTarget(cmd *cobra.Command) (string, error) {
 // ciDaemonReason says why the image of the project at dir needs a real
 // build, which only the remote builder or a container daemon does; "" when
 // a daemonless path applies.
-func ciDaemonReason(dir string, cfg *domain.LeoflowConfig) string {
+func ciDaemonReason(dir string, cfg *domain.DexaflowConfig) string {
 	dockerfile := "Dockerfile"
 	if cfg.Build != nil && cfg.Build.Dockerfile != "" {
 		dockerfile = cfg.Build.Dockerfile

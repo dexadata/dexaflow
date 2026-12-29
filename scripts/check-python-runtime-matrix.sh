@@ -4,7 +4,7 @@
 #
 # The enforced one is the `python_version` enum in
 # internal/domain/schemas/leoflow-yaml-schema.json: it is embedded into the CLI
-# and `LeoflowConfig.Validate()` rejects anything else. (docs/api/ carries the
+# and `DexaflowConfig.Validate()` rejects anything else. (docs/api/ carries the
 # byte-equal canonical mirror of the same file; TestEmbeddedSchemasMatchDocs
 # already binds the two, so this gate reads the copy that actually ships in the
 # binary.) The other four are the
