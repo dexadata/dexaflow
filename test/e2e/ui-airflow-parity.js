@@ -138,7 +138,8 @@ function paritySteps({ page, url, token }) {
         const nodes = {};
         const walk = (ns) => ns.forEach((n) => { nodes[n.id] = n; walk(n.children || []); });
         walk(graph.nodes);
-        const want = { 'stage.probe': 'BashSensor', route: 'BranchPythonOperator', 'stats.t1': 'PythonOperator' };
+        // A TaskFlow task shows its decorator, as Airflow's custom_operator_name (#2912).
+        const want = { 'stage.probe': 'BashSensor', route: '@task.branch', 'stats.t1': '@task' };
         for (const [id, op] of Object.entries(want)) {
           if (nodes[id]?.operator !== op) throw new Error(`graph node ${id} operator = ${JSON.stringify(nodes[id]?.operator)}, want ${op}`);
         }
