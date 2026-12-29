@@ -200,11 +200,19 @@ func renderedFieldsFor(spec domain.DAGSpec, taskID string) json.RawMessage {
 		var fields map[string]any
 		switch t.Type {
 		case domain.TaskTypeBash:
-			var env any
-			if len(t.Env) > 0 {
+			// The operator's own env and cwd (#2996) are its template fields;
+			// a bash task that set neither shows the task's environment.
+			var env, cwd any
+			switch {
+			case t.Bash != nil && t.Bash.Env != nil:
+				env = *t.Bash.Env
+			case len(t.Env) > 0:
 				env = t.Env
 			}
-			fields = map[string]any{"bash_command": t.Entrypoint, "env": env, "cwd": nil}
+			if t.Bash != nil && t.Bash.Cwd != "" {
+				cwd = t.Bash.Cwd
+			}
+			fields = map[string]any{"bash_command": t.Entrypoint, "env": env, "cwd": cwd}
 		case domain.TaskTypePython:
 			kwargs := make(map[string]any, len(t.CallArgs))
 			var templates any
