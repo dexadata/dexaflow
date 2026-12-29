@@ -16,7 +16,7 @@
     "permissionDenied": "Не удалось выполнить пробный запуск, так как у пользователя нет разрешения на создание Backfill.",
     "reprocessBehavior": "Поведение повторной обработки",
     "run": "Запустить Backfill",
-    "scheduleNotBackfillable": "Расписание этого Dag-а не поддерживает Backfill",
+    "scheduleNotBackfillable": "Dexaflow пока не выполняет дозаполнения: запустите выполнение для каждой прошлой даты или задайте catchup=True в Dag",
     "schedulerPriorityHint": "Запуски Backfill обрабатываются после обычных запусков в каждом цикле планировщика. Запуски Backfill могут дольше оставаться в очереди при наличии других обычных запусков.",
     "selectDescription": "Запустить этот Dag для диапазона дат",
     "selectLabel": "Backfill",

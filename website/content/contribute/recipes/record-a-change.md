@@ -56,6 +56,8 @@ flowchart LR
 
 - **Do not edit `CHANGELOG.md` dated sections** (`## [X.Y.Z] - <date>`).
   They are published release notes, copied between branches verbatim.
+  The sections of the 0.1 to 0.4 series are in `docs/changelog/`, one file
+  per series, and are not edited either.
 - **Do not delete or rename a merged fragment yourself.** The cut deletes it
   when it ships, and after a patch release the sync pull request deletes it
   from `main`. A fragment renamed or reworded on one side of a cherry-pick is

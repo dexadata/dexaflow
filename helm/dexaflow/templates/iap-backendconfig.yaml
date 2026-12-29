@@ -5,14 +5,14 @@ GKE Ingress creates has IAP on and checks /readyz instead of /, which answers
 a redirect to the sign-in page. Without oauthclientCredentials IAP uses the
 Google-managed OAuth client.
 */ -}}
-{{- if include "leoflow.iapLoadBalancer" . }}
+{{- if include "dexaflow.iapLoadBalancer" . }}
 apiVersion: cloud.google.com/v1
 kind: BackendConfig
 metadata:
-  name: {{ include "leoflow.iapBackendConfigName" . }}
+  name: {{ include "dexaflow.iapBackendConfigName" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 spec:
   iap:
     enabled: true

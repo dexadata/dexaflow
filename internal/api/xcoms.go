@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -115,5 +116,83 @@ func serveXComEntries(c *gin.Context, reader XComReader) {
 			RunAfter:        e.Timestamp,
 		})
 	}
+	c.JSON(http.StatusOK, out)
+}
+
+// TenantXComLister lists the XCom entries of a tenant across DAGs, runs and
+// tasks, for the XComs page (#2915). The storage XCom reader implements it.
+type TenantXComLister interface {
+	ListTenantXComEntries(ctx context.Context, tenant string, filter domain.XComListFilter) ([]domain.XComListEntry, int, error)
+}
+
+// anyXComWildcard reports whether the XCom list names "~" (Airflow's "every
+// one") for the dag, the run or the task.
+func anyXComWildcard(c *gin.Context) bool {
+	return c.Param("dag_id") == "~" || c.Param("dag_run_id") == "~" || c.Param("task_id") == "~"
+}
+
+// wildcardOrName is "" (every one) for "~", else the name itself.
+func wildcardOrName(name string) string {
+	if name == "~" {
+		return ""
+	}
+	return name
+}
+
+// serveTenantXComEntries answers GET .../xcomEntries with "~" for the dag, the
+// run or the task, as Airflow 3.3 does: every live entry those name, with
+// Airflow's xcom_key, *_pattern, limit and offset filters, ordered by dag,
+// task, run and key. Before, a "~" was read as a literal name and the XComs
+// page showed nothing.
+func serveTenantXComEntries(c *gin.Context, lister TenantXComLister) {
+	limit, offset := pagination(c)
+	if mi := c.Query("map_index"); mi != "" {
+		n, err := strconv.Atoi(mi)
+		if err != nil || n < -1 {
+			AbortProblem(c, http.StatusBadRequest, "bad request", "map_index must be an integer of -1 or more")
+			return
+		}
+		if n != -1 {
+			// Dexaflow XComs are unmapped: every entry has map_index -1.
+			c.JSON(http.StatusOK, xcomEntryCollectionDTO{XComEntries: []xcomEntryMetaDTO{}, TotalEntries: 0})
+			return
+		}
+	}
+	entries, total, err := lister.ListTenantXComEntries(c.Request.Context(), tenantOf(c), domain.XComListFilter{
+		DagID:         wildcardOrName(c.Param("dag_id")),
+		RunID:         wildcardOrName(c.Param("dag_run_id")),
+		TaskID:        wildcardOrName(c.Param("task_id")),
+		Key:           c.Query("xcom_key"),
+		KeyPattern:    c.Query("xcom_key_pattern"),
+		DagIDPattern:  c.Query("dag_display_name_pattern"),
+		RunIDPattern:  c.Query("run_id_pattern"),
+		TaskIDPattern: c.Query("task_id_pattern"),
+		Limit:         limit,
+		Offset:        offset,
+	})
+	if err != nil {
+		handleRepoError(c, err)
+		return
+	}
+	out := xcomEntryCollectionDTO{XComEntries: make([]xcomEntryMetaDTO, 0, len(entries)), TotalEntries: total}
+	for _, e := range entries {
+		runAfter := e.Timestamp
+		if e.LogicalDate != nil {
+			runAfter = *e.LogicalDate
+		}
+		out.XComEntries = append(out.XComEntries, xcomEntryMetaDTO{
+			Key:             e.Key,
+			Timestamp:       e.Timestamp,
+			LogicalDate:     e.LogicalDate,
+			MapIndex:        e.MapIndex,
+			TaskID:          e.TaskID,
+			DagID:           e.DagID,
+			RunID:           e.RunID,
+			DagDisplayName:  e.DagID,
+			TaskDisplayName: e.TaskID,
+			RunAfter:        runAfter,
+		})
+	}
+	setPaginationLinks(c, total, limit, offset)
 	c.JSON(http.StatusOK, out)
 }

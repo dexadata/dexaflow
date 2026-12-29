@@ -251,5 +251,8 @@
       "never": "만료 없음"
     },
     "title": "태스크 상태 저장소"
+  },
+  "dagDetails": {
+    "bundleVersion": "번들 버전"
   }
 }

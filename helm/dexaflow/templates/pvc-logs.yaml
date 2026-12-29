@@ -14,10 +14,10 @@ Filestore) so every replica can read+write the same volume.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "leoflow.fullname" . }}-logs
+  name: {{ include "dexaflow.fullname" . }}-logs
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
 spec:
   accessModes:
     - {{ .Values.logs.persistence.accessMode | quote }}

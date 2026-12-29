@@ -251,5 +251,8 @@
       "never": "永不"
     },
     "title": "任務儲存區"
+  },
+  "dagDetails": {
+    "bundleVersion": "套件包版本"
   }
 }

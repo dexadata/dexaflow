@@ -108,8 +108,7 @@ func buildClusterLayer(cmd *cobra.Command) *defaultsLayer {
 func readClusterLayer(ctx context.Context, warn io.Writer, serverURL, token string) *defaultsLayer {
 	l, err := clusterLayer(ctx, serverURL, token)
 	if err != nil {
-		//nolint:errcheck // advisory: the deploy goes on with its local settings
-		fmt.Fprintf(warn, "warning: ignoring the deploy defaults of %s: %v; deploying with the local settings only\n", serverURL, err)
+		termf(warn, "warning: ignoring the deploy defaults of %s: %v; deploying with the local settings only\n", serverURL, err)
 		return nil
 	}
 	return l

@@ -251,5 +251,8 @@
       "never": "Mai"
     },
     "title": "Magatzem de tasca"
+  },
+  "dagDetails": {
+    "bundleVersion": "Versió de la col·lecció"
   }
 }

@@ -160,5 +160,8 @@
   "taskGroups": {
     "collapseAll": "Collassa tutti i gruppi di task",
     "expandAll": "Espandi tutti i gruppi di task"
+  },
+  "dagDetails": {
+    "bundleVersion": "Versione del Bundle"
   }
 }

@@ -187,6 +187,18 @@ message TaskSpec {
     repeated BranchGroup branch_groups = 40;          // For a branch task only: every task group of the DAG with its root tasks (#2349). A branch callable may return a group id, as in Airflow; the runtime follows the group's roots. Empty from a control plane that predates the field, or when the DAG has no group: a group id is then refused as unknown.
     string airflow_run_id = 41;                       // The DagRun's Airflow run_id (manual__..., scheduled__...), the value /api/v2/ returns as dag_run_id (#2839). Stamped as LEOFLOW_RUN_ID -> context run_id and {{ run_id }}. run_id above stays the internal id the attempt identity uses. Empty from a control plane that predates the field; the agent then stamps run_id.
     string owner = 42;                                // The DAG's owner (dag.json owner), stamped as AIRFLOW_CTX_DAG_OWNER (#2905). Empty from a control plane that predates the field, or for a DAG with no owner: the agent then stamps Airflow's default owner, airflow.
+    bool no_xcom_push = 43;                           // The task set do_xcom_push=False (#2996): the agent does not store its return value. False, the default, pushes it, as every control plane that predates the field asked.
+    BashSpec bash = 44;                               // Set only for a task that runs a BashOperator command, a bash task or a @task.bash one (#2996): the agent keeps the last line of output as the return value and skips on the listed exit codes. Unset (every other task, or a control plane that predates the field) keeps the plain bash behavior.
+}
+
+// BashSpec is what Airflow's BashOperator does around its command (#2996).
+message BashSpec {
+    repeated int32 skip_on_exit_code = 1;             // The exit codes that leave the task skipped; empty for none.
+    bool has_env = 2;                                 // The operator set env. With it, env replaces the task's environment (only AIRFLOW_CTX_ variables stay), unless append_env; an empty env is still an env.
+    map<string, string> env = 3;                      // The operator's env; values may be templates.
+    bool append_env = 4;                              // env is added to the task's environment instead of replacing it.
+    string cwd = 5;                                   // The directory the command runs in; may be a template. Empty: the task's usual directory.
+    string output_processor_module = 6;               // The module whose task sets output_processor; empty for none. The runtime passes the last line through it after a successful command.
 }
 
 // BranchSpec is a branch task's dag.json `branch` property (ADR 0064 D3).

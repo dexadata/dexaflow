@@ -20,10 +20,10 @@ to a 404. */ -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "leoflow.fullname" . }}
+  name: {{ include "dexaflow.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
   {{- $annotations := dict -}}
   {{- /* #1998: with no ready server pod ingress-nginx answers from the
   default backend; 502 and 504 (a pod lost mid-request) are sent there too.
@@ -31,12 +31,12 @@ metadata:
   (#1099) still reach the client while a pod answers. */ -}}
   {{- if .Values.ingress.maintenancePage.enabled -}}
     {{- $_ := set $annotations "nginx.ingress.kubernetes.io/custom-http-errors" "502,504" -}}
-    {{- $_ := set $annotations "nginx.ingress.kubernetes.io/default-backend" (include "leoflow.suffixRole" (dict "base" (include "leoflow.fullname" .) "role" "maintenance")) -}}
+    {{- $_ := set $annotations "nginx.ingress.kubernetes.io/default-backend" (include "dexaflow.suffixRole" (dict "base" (include "dexaflow.fullname" .) "role" "maintenance")) -}}
   {{- end -}}
   {{- /* ADR 0120: IAP through a BackendConfig works only on the GKE Ingress
   controller. With no class chosen, ask for it, so a cluster whose default
   class is another controller does not serve the app without IAP. */ -}}
-  {{- if and (include "leoflow.iapLoadBalancer" .) (not .Values.ingress.className) -}}
+  {{- if and (include "dexaflow.iapLoadBalancer" .) (not .Values.ingress.className) -}}
     {{- $_ := set $annotations "kubernetes.io/ingress.class" "gce" -}}
   {{- end -}}
   {{- with .Values.ingress.annotations -}}
@@ -66,7 +66,7 @@ spec:
               service:
                 # ADR 0049: in split mode the HTTP API lives on the api Service
                 # ("<fullname>-api"); the bare fullname Service does not exist.
-                name: {{ include "leoflow.roleName" (dict "ctx" $ "role" (ternary "api" "all" $.Values.split.enabled)) }}
+                name: {{ include "dexaflow.roleName" (dict "ctx" $ "role" (ternary "api" "all" $.Values.split.enabled)) }}
                 port:
                   name: http
           {{- end }}

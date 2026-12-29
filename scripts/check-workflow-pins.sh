@@ -164,6 +164,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -187,23 +189,7 @@ self_test() {
 	}
 	_mkroot() { mkdir -p "$1/.github/workflows"; _makefile "$1" v1.8.0; _good_steps "$1"; }
 
-	_case() { # <name> <want-rc> <want-substring> <mutator>
-		local name="$1" want_rc="$2" want_msg="$3" rc=0 out d
-		d="$tmp/case"
-		rm -rf "$d"
-		_mkroot "$d"
-		"$4" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	_tag_ref() { _wf "$1" "      - uses: actions/setup-go@v7" "      - uses: lycheeverse/lychee-action@v2.9.0 # v2.9.0"; }
@@ -266,7 +252,7 @@ self_test() {
 	_case "composite actions are scanned too"         1 "action.yaml:5" _composite_action
 	_case "no workflows fails, not passes"            1 "scan target moved" _no_workflows
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

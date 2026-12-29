@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dexadata/dexaflow/internal/connuri"
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
@@ -145,16 +146,28 @@ func TestAirflowConnURISchemeUnderscoreNormalized(t *testing.T) {
 }
 
 // TestAirflowConnURISQLitePath pins the sqlite contract: the Schema field
-// carries the database file path, and the builder renders the 3-slash form
-// `sqlite:///<absolute path>` whether the operator typed the path with or
-// without a leading slash, with the path's `/` left as written. Airflow's
-// get_uri would write `sqlite:///%2Fvar...`, which breaks the
-// urlparse(uri).path reading the sqlite guide documents (schemaPath).
+// carries the database file path, the path's `/` are left as written, and
+// the Task SDK's from_uri reads back exactly the schema that was stored. An
+// absolute path gets the URI's own `/` in front of its leading one
+// (`sqlite:////var/...`, the SQLAlchemy form of an absolute path): written
+// with three slashes, from_uri read `var/lib/...`, a relative file. Airflow's
+// get_uri writes `sqlite:///%2Fvar...`, which breaks the urlparse(uri).path
+// reading the sqlite guide documents (schemaPath).
 func TestAirflowConnURISQLitePath(t *testing.T) {
-	for _, schema := range []string{"/var/lib/leoflow/warehouse.db", "var/lib/leoflow/warehouse.db"} {
+	for schema, want := range map[string]string{
+		"/var/lib/leoflow/warehouse.db": "sqlite:////var/lib/leoflow/warehouse.db",
+		"var/lib/leoflow/warehouse.db":  "sqlite:///var/lib/leoflow/warehouse.db",
+	} {
 		got := airflowConnURI(domain.Connection{ConnID: "sqlite_target", ConnType: "sqlite", Schema: schema})
-		if want := "sqlite:///var/lib/leoflow/warehouse.db"; got != want {
+		if got != want {
 			t.Errorf("schema %q: uri = %q, want %q", schema, got, want)
+		}
+		f, err := connuri.Parse("sqlite_target", got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Schema != schema {
+			t.Errorf("schema %q reads back as %q", schema, f.Schema)
 		}
 	}
 }

@@ -164,6 +164,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -182,24 +184,7 @@ self_test() {
 		_ci "$d" v2.12.2 '${{ env.GOLANGCI_LINT_VERSION }}'
 	}
 
-	_case() { # <name> <want-rc> <want-substring> <mutator...>
-		local name="$1" want_rc="$2" want_msg="$3" rc=0 out d
-		shift 3
-		d="$tmp/case"
-		rm -rf "$d"
-		_mkroot "$d"
-		"$@" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	_ci_bumped_alone() { _ci "$1" v2.13.0 '${{ env.GOLANGCI_LINT_VERSION }}'; }
@@ -231,7 +216,7 @@ self_test() {
 	_case "an empty CI scan fails, not passes"      1 "no workflow declares a golangci-lint version" _no_ci_copy
 	_case "prose about an old version is fine"      0 "agrees everywhere" _prose_naming_an_old_version_is_fine
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

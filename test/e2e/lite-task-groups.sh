@@ -14,15 +14,17 @@
 # Run from the repo root:  PYTHONPATH=parser bash test/e2e/lite-task-groups.sh
 set -euo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+LITE_FAIL_TAIL=80
+
 PORT=18097
-DB_URL="${LEOFLOW_E2E_DB_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
+DB_URL="$(lite_db_url)"
 BASE="http://127.0.0.1:${PORT}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
 WS="$TMP/ws"
 LITE_PID=""
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %b\n' "$1"; [ -n "${2:-}" ] && tail -80 "$2"; cleanup; exit 1; }
 cleanup() {
   [ -n "$LITE_PID" ] && kill "$LITE_PID" 2>/dev/null || true
   chmod -R u+w "$TMP" 2>/dev/null || true
@@ -31,21 +33,19 @@ cleanup() {
 trap cleanup EXIT
 
 export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
-export LEOFLOW_DATABASE_URL="$DB_URL"
-export LEOFLOW_LOGS_DIR="$TMP/logs"
+export DEXAFLOW_DATABASE_URL="$DB_URL"
+export DEXAFLOW_LOGS_DIR="$TMP/logs"
 # Isolate HOME so Lite reads no ~/.dexaflow/config.yaml admin hash and falls back
 # to no-auth loopback, so the API is reachable without a token.
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 
 echo "==> building binaries"
-go build -o "$TMP/leoflow" ./cmd/dexaflow
-go build -o "$TMP/leoflow-server" ./cmd/dexaflow-server
-go build -o "$TMP/leoflow-agent" ./cmd/dexaflow-agent
+lite_build "$TMP"
 export PATH="$TMP:$PATH"
 
 echo "==> resetting the database (migrated, empty)"
-"$TMP/leoflow" db reset --yes >/dev/null
+"$TMP/dexaflow" db reset --yes >/dev/null
 
 echo "==> workspace: a DAG whose task groups are built by a helper"
 mkdir -p "$WS/tables"
@@ -98,7 +98,7 @@ with DAG("tables", schedule=None):
 PY
 
 start_lite() { # $1=logfile
-  "$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
+  "$TMP/dexaflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
   LITE_PID=$!
   disown "$LITE_PID" 2>/dev/null || true
   for _ in $(seq 1 "${LITE_READY_TRIES:-300}"); do

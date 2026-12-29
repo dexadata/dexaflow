@@ -50,6 +50,38 @@ func TestLeakScanTargetStillSeesARealLeak(t *testing.T) {
 	}
 }
 
+func TestLeakScanTargetIgnoresTheRequestID(t *testing.T) {
+	// The request id the server generated in an observed failure: 32 random hex
+	// digits that happened to contain 22021, the SQLSTATE the scan looks for, on
+	// a 500 body that was entirely correct.
+	const requestID = "0732e321329f1a422021e587c0a1b2c3"
+	body := `{"type":"about:blank","title":"internal","status":500,` +
+		`"detail":"registering version: internal error",` +
+		`"instance":"/api/v2/dags/d/versions","request_id":"` + requestID + `"}`
+
+	if scrubbed := leakScanTarget(body); strings.Contains(scrubbed, "22021") {
+		t.Errorf("scrubbed body still trips on the request id, so a correct 500 fails the scan: %s", scrubbed)
+	}
+}
+
+func TestLeakScanTargetScrubsOnlyTheRequestIDValue(t *testing.T) {
+	// The request id is scrubbed by its field, not by its shape: the same
+	// digits composed into the detail are still a leak.
+	body := `{"title":"internal","status":500,` +
+		`"detail":"upserting dag: ERROR: invalid byte sequence (SQLSTATE 22021)",` +
+		`"request_id":"0732e321329f1a422021e587c0a1b2c3"}`
+
+	scrubbed := leakScanTarget(body)
+	for _, leak := range []string{"22021", "SQLSTATE", "ERROR:"} {
+		if !strings.Contains(scrubbed, leak) {
+			t.Errorf("scrubbing the request id hid a real leak (%q) from the scan: %s", leak, scrubbed)
+		}
+	}
+	if strings.Contains(scrubbed, "0732e321329f1a422021e587c0a1b2c3") {
+		t.Errorf("the request id survived the scrub: %s", scrubbed)
+	}
+}
+
 // TestPgLeaksCoversTheKnownPgInternals guards the other direction. Deleting a
 // token from pgLeaks makes every test above easier and silently weakens the
 // integration assertion that consumes it, so the floor is pinned here.

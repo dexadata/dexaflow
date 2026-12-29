@@ -4,8 +4,8 @@ The golden file is the contract connuri.Format and connuri.Parse are
 held to: every entry records what Airflow's own Connection.get_uri writes for a
 connection, and what Connection.from_uri reads back from that URI. It also
 records dexaflow_uri, the URI Dexaflow writes: Airflow's, except that a `/` in
-the schema stays as written and an absolute schema gets no second slash
-(connuri.schemaPath), and what from_uri reads from it.
+the schema stays as written (connuri.schemaPath), and what from_uri reads
+from it, which must be what it reads from Airflow's own URI.
 
     pip install "apache-airflow-task-sdk==$(awk -F= '/^ARG AIRFLOW_TASK_SDK_VERSION=/{print $2; exit}' runtime/Dockerfile)"
     python internal/connuri/testdata/gen_conn_uri_golden.py
@@ -95,8 +95,7 @@ def main() -> None:
         dexaflow_uri = uri
         schema = entry["conn"]["schema"]
         if schema and "/" in schema:
-            lead = "" if schema.startswith("/") else "/"
-            dexaflow_uri = uri.replace("/" + quote(schema, safe=""), lead + quote(schema, safe="/"), 1)
+            dexaflow_uri = uri.replace("/" + quote(schema, safe=""), "/" + quote(schema, safe="/"), 1)
         dexaflow_parsed = fields(Connection.from_uri(dexaflow_uri, conn_id="x"))
         out.append({"name": entry["name"], "conn": entry["conn"], "uri": uri,
                     "flat_extra": flat, "parsed": parsed,

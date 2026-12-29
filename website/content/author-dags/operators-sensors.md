@@ -78,7 +78,7 @@ flowchart TB
 | `python` | `python -m leoflow_runtime <module:callable>` | a `@task` / `PythonOperator` callable |
 | `airflow_operator` | `python -m leoflow_runtime --operator <dotted.class>` | a captured provider operator/sensor (ADR 0040) |
 | `bash` (plain) | `bash -c <cmd>` | a shell command, no Python needed |
-| `bash` (templated) | `python -m leoflow_runtime --bash <cmd>` | shell command after Jinja rendering |
+| `bash` (templated) | `python -m leoflow_runtime --bash <cmd>` | shell command after Jinja rendering (the command, an `env` value or `cwd`) |
 | ~~`http_api`~~ | *(removed — ADR 0047/0048; HttpOperator now runs in a pod as `airflow_operator`)* | — |
 
 Only classes the shim actually captured carry the `__leoflow_operator_class__`
@@ -431,7 +431,7 @@ changing existing behaviour:
 | Connections / Variables (`AIRFLOW_CONN/VAR_*`) | ✅ | ✅ (env) | ✅ |
 | Run context (`ds`, `ts`, `data_interval`, `run_id`) | ✅ | ✅ via `{{ }}` + env | ✅ |
 | `params` (#148) | ✅ | ✅ via `{{ }}` | ✅ |
-| XCom chaining (`ti.xcom_pull`) | ✅ | n/a (shell) | ✅ |
+| XCom chaining (`ti.xcom_pull`) | ✅ | ✅ the last line of output is the return value | ✅ |
 | Multi-key `ti.xcom_push` | ✅ | n/a | ✅ |
 | Operator extra-links | n/a | n/a | ✅ |
 
@@ -459,6 +459,35 @@ value from an untrusted `conf` cannot inject shell — write interpolations unqu
 > value through the environment (`$AIRFLOW_VAR_*`, `$AIRFLOW_CONN_*`, an env kwarg)
 > instead of rendering it into the command string. Trusted, author-written
 > template structure is fine; untrusted interpolated values are the hazard.
+
+### BashOperator and @task.bash
+
+A `BashOperator`, and a `@task.bash` function, behave as Airflow's operator
+does around its command
+([#2996](https://github.com/dexadata/dexaflow/issues/2996)):
+
+| Argument | On Dexaflow |
+|---|---|
+| return value | The command's stderr goes to its stdout, one stream, as on Airflow, so its log lines show at the info level in the order it wrote them. The last line, with its trailing whitespace removed, is the task's `return_value` XCom: `bash_task.output`, `ti.xcom_pull(task_ids="bash_task")` and `{{ ti.xcom_pull(...) }}` downstream get it. A command that prints nothing pushes the empty string. A failed or skipped task pushes nothing. For `@task.bash` it is the last line of the command, not of the function's own prints. |
+| `do_xcom_push=False` | No return value is stored, on this and on every other task kind. |
+| `skip_on_exit_code` | Default `99`: a command that exits 99 leaves the task skipped. An int, any container of ints, or `None` (every non-zero exit fails). A listed code skips even when it is 0, as on Airflow. |
+| `env` | Replaces the task's environment, as on Airflow: only the `AIRFLOW_CTX_*` variables stay (once the task has them, [#2905](https://github.com/dexadata/dexaflow/issues/2905)), so `PATH`, the `AIRFLOW_CONN_*` and `AIRFLOW_VAR_*` variables and the `env:` of `dexaflow.yaml` are not inherited. `env={}` runs with none of them. Values may be templates; they are rendered but not shell quoted. An upstream task's output cannot be a value: use `{{ ti.xcom_pull(...) }}` in it. The values are stored in dag.json like the command, so a secret belongs in a connection or a variable read by a template; `env={**os.environ, ...}`, which would store the compiling machine's environment, is refused: pass your own variables with `append_env=True`. |
+| `append_env=True` | Adds `env` to the task's environment instead. Without `env` it changes nothing, as on Airflow. |
+| `cwd` | The directory the command runs in; it may be a template. A relative path starts from the task's own directory. One that does not exist, or is not a directory, fails the task with Airflow's message, and that failure, like a template that does not render, never skips: only the command's own exit code is matched against `skip_on_exit_code`. Without it the command runs where every task of the image runs (Airflow uses a fresh temporary directory). |
+| `output_processor` | Transforms the last line before the push. The runtime imports the DAG file after the command succeeds and calls it, so it needs the Python runtime in the image; an error in it fails the task. |
+| `output_encoding` | Only UTF-8 (and its aliases): Dexaflow reads task output as UTF-8, and bytes that are not are kept as `\xNN`, as Airflow's `errors="backslashreplace"` does. Another codec is refused at compile. |
+
+Each of these may come from the DAG's `default_args`, as on Airflow. A value
+Dexaflow cannot carry (an `env` value that is not a string, a `cwd` that is
+not a string) is refused at compile with the argument's name. EmptyOperator and
+ExternalTaskMarker run `true` and push nothing.
+
+The agent keeps the last line from the stream it already reads, so a plain
+command still needs no Python. A dag.json compiled before #2996 has no `bash`
+entry: its bash tasks keep the earlier behavior (no return value, and exit 99
+fails) until the DAG is compiled again. A templated command, or a `@task.bash`
+function, in an image whose runtime predates the agent pushes no return value
+and does not skip, and its log says so.
 
 ### LatestOnlyOperator, answered by the scheduler
 

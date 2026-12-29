@@ -8,6 +8,17 @@ shipped broken in `v0.0.1-prealpha.21`, for instance). See
 [ADR 0033](../../docs/adr/0033-release-flow-rc-tags-and-e2e-gates.md) for the
 gate-and-release policy these tests implement.
 
+## Shared helpers
+
+`lib.sh` holds the helpers of the k3d scripts (`k3d_import`, `unpause_dag`,
+`admin_token`, ...). `lib-lite.sh` sources it and adds the start every
+`lite-*.sh` script repeated: `pass` and `fail`, `lite_db_url`, `lite_build`
+(the `dexaflow`, `dexaflow-server` and `dexaflow-agent` binaries) and
+`e2e_knob`, which reads a test setting as `DEXAFLOW_E2E_<NAME>` or, from
+before the rename, `LEOFLOW_E2E_<NAME>`. The k3d jobs of the workflows set up
+Go, Python, k3d, kubectl, the migrations and the binaries with the
+`.github/actions/k3d-e2e` composite action.
+
 ## Scripts
 
 | Script | What it gates | Runtime | Where it runs |

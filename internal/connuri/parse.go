@@ -29,9 +29,9 @@ const connExtraKey = "__extra__"
 //   - userinfo, host and schema are percent-decoded; a decoded host with a `/`
 //     in it is read from the raw authority, as Airflow does;
 //   - the path becomes the schema with ONE leading slash removed, so an
-//     absolute sqlite path survives only when its own slash was encoded
-//     (`sqlite:///%2Ftmp%2Fdb`), which is how Airflow and Format
-//     write it;
+//     absolute sqlite path survives when its own slash is encoded
+//     (`sqlite:///%2Ftmp%2Fdb`, as Airflow writes it) or doubled
+//     (`sqlite:////tmp/db`, as Format writes it);
 //   - `__extra__` carries the JSON blob; any other query parameters become the
 //     extra as a JSON object of strings, the form Airflow writes for a flat
 //     extra (`postgres://db/?sslmode=require`).
