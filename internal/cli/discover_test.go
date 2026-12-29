@@ -68,6 +68,13 @@ func TestDiscoverProjects_TableDriven(t *testing.T) {
 			want: want{projects: []string{"shopdbt"}, dagIDs: []string{"shopdbt"}},
 		},
 		{
+			name: "streams-only project (dexaflow.yaml with streams:, no dag.py) is discovered",
+			files: map[string]string{
+				"lake/dexaflow.yaml": "dag_id: lake_load\nstreams:\n  orders:\n    source: {connection: pg, table: t}\n    sink: {connection: s3, path: o/}\n",
+			},
+			want: want{projects: []string{"lake"}, dagIDs: []string{"lake_load"}},
+		},
+		{
 			name: "dexaflow.yaml without dag.py and without a dbt: block is NOT a project",
 			files: map[string]string{
 				"notaproj/dexaflow.yaml": "dag_id: notaproj\n",
