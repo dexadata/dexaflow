@@ -391,6 +391,10 @@ dependencies = [
 [[package]]
 name = "dexaflow-engine"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "dexaflow-engine-commit"
