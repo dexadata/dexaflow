@@ -769,7 +769,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once": a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L457>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L463>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -778,7 +778,7 @@ func IsReservedMetadataKey(key string) bool
 IsReservedMetadataKey reports whether a label or annotation key falls under ReservedMetadataPrefix and therefore may only be set by Dexaflow itself.
 
 <a name="LegacyOperatorName"></a>
-## func [LegacyOperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L106>)
+## func [LegacyOperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L126>)
 
 ```go
 func LegacyOperatorName(stored string) string
@@ -1740,7 +1740,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L479>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L485>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -2471,7 +2471,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L409-L446>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L415-L452>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2958,7 +2958,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L396-L404>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L402-L410>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -3061,7 +3061,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L382-L392>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L388-L398>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3399,7 +3399,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L261-L379>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L261-L385>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3502,6 +3502,12 @@ type TaskSpec struct {
     // airflow_operator task (ADR 0040), e.g.
     // "airflow.providers.snowflake.operators.snowflake.SQLExecuteQueryOperator".
     OperatorClass string `json:"operator_class,omitempty"`
+    // OperatorDisplayName is the name Airflow shows for a task whose type
+    // names another class (#2912): a TaskFlow decorator ("@task",
+    // "@task.branch", ...) or "EmptyOperator", which runs as a bash no-op.
+    // Display only: OperatorName and AirflowClass read it, nothing that runs
+    // the task does. A name outside operatorDisplayClasses is ignored.
+    OperatorDisplayName string `json:"operator_name,omitempty"`
     // OperatorArgs are the operator's constructor kwargs captured at compile time.
     // The agent serializes them as the env var LEOFLOW_OPERATOR_ARGS; the runtime
     // instantiates the operator with them.
@@ -3537,7 +3543,7 @@ AirflowClass is the Airflow operator or sensor a task stands for, as the module 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L463>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L469>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3546,13 +3552,13 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.OperatorName"></a>
-### func \(TaskSpec\) [OperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L97>)
+### func \(TaskSpec\) [OperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L114>)
 
 ```go
 func (t TaskSpec) OperatorName() string
 ```
 
-OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
+OperatorName is the operator the UI shows for a task, as Airflow does: the decorator name of a TaskFlow task \("@task"\), else the short class \(BigQueryInsertJobOperator, ExternalTaskSensor, EmptyOperator\).
 
 <a name="TaskSpec.PushesReturnValue"></a>
 ### func \(TaskSpec\) [PushesReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/bash_spec.go#L47>)
@@ -3564,7 +3570,7 @@ func (t TaskSpec) PushesReturnValue() bool
 PushesReturnValue reports whether the task's return value becomes its return\_value XCom: Airflow's do\_xcom\_push, true unless the task set it false.
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L473>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L479>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
