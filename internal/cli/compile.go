@@ -323,7 +323,7 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 // runParserCompile compiles a dag.py project: the parser writes dag.json,
 // the dbt groups and streams it places are expanded, and the shared overlay,
 // validation and build tail follow.
-func runParserCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig, image string) error {
+func runParserCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig, image string) error {
 	command, err := resolveParserCommand(cmd, o.parserCmd)
 	if err != nil {
 		return err

@@ -9,8 +9,8 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-func streamsOnly() *domain.LeoflowConfig {
-	return &domain.LeoflowConfig{
+func streamsOnly() *domain.DexaflowConfig {
+	return &domain.DexaflowConfig{
 		DagID:       "lake_load",
 		Owner:       "data",
 		Description: "loads",
@@ -109,7 +109,7 @@ func TestCompileDefaults(t *testing.T) {
 }
 
 func TestCompileRefusals(t *testing.T) {
-	if _, err := Compile(t.TempDir(), &domain.LeoflowConfig{DagID: "d"}, Meta{}); err == nil {
+	if _, err := Compile(t.TempDir(), &domain.DexaflowConfig{DagID: "d"}, Meta{}); err == nil {
 		t.Error("a project with no streams compiled")
 	}
 	cfg := streamsOnly()
@@ -129,7 +129,7 @@ func placeholder(id, group string, deps ...string) domain.TaskSpec {
 }
 
 func TestExpandMixedProject(t *testing.T) {
-	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
+	cfg := &domain.DexaflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
 	spec := &domain.DAGSpec{
 		SchemaVersion: "1.0",
 		DagID:         "m",
@@ -184,7 +184,7 @@ func TestExpandMixedProject(t *testing.T) {
 // A stream placed inside a dag.py task group keeps the group's prefix and
 // nests its own group under it; the parser records the stream's name.
 func TestExpandInsideTaskGroup(t *testing.T) {
-	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
+	cfg := &domain.DexaflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
 	p := placeholder("load.orders", "load")
 	p.Stream = &domain.TaskStream{Name: "orders"}
 	spec := &domain.DAGSpec{SchemaVersion: "1.0", DagID: "m", Tasks: []domain.TaskSpec{p}, TaskGroups: []domain.TaskGroupSpec{{GroupID: "load"}}}
@@ -222,7 +222,7 @@ func TestExpandRefusals(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			cfg := &domain.LeoflowConfig{DagID: "m", Streams: tc.streams}
+			cfg := &domain.DexaflowConfig{DagID: "m", Streams: tc.streams}
 			err := Expand(t.TempDir(), cfg, &domain.DAGSpec{Tasks: tc.tasks})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
@@ -231,7 +231,7 @@ func TestExpandRefusals(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "streams", "orders.sql"), " ")
-	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
+	cfg := &domain.DexaflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
 	if err := Expand(dir, cfg, &domain.DAGSpec{Tasks: []domain.TaskSpec{placeholder("orders", "")}}); err == nil {
 		t.Fatal("an empty SQL file expanded")
 	}
@@ -261,7 +261,7 @@ func TestExpandCarriesThePlaceholdersSchedulingAttributes(t *testing.T) {
 	p.TriggerRule = domain.TriggerRule("all_done")
 	p.Retries, p.RetryDelaySeconds, p.MaxRetryDelaySeconds, p.ExecutionTimeoutSeconds = &retries, &delay, &maxDelay, &timeout
 	p.RetryExponentialBackoff = 2
-	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
+	cfg := &domain.DexaflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
 	spec := &domain.DAGSpec{Tasks: []domain.TaskSpec{{TaskID: "extract", Type: domain.TaskTypeBash, Entrypoint: "true"}, p}}
 	if err := Expand(t.TempDir(), cfg, spec); err != nil {
 		t.Fatal(err)
@@ -321,7 +321,7 @@ func TestExpandActiveRuns(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": tc.s}}
+			cfg := &domain.DexaflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": tc.s}}
 			spec := &domain.DAGSpec{MaxActiveRuns: tc.runs, Tasks: []domain.TaskSpec{placeholder("orders", "")}}
 			err := Expand(t.TempDir(), cfg, spec)
 			if tc.refuse != "" {
@@ -340,7 +340,7 @@ func TestExpandActiveRuns(t *testing.T) {
 	}
 	// A DAG with no stream keeps the limit it had.
 	spec := &domain.DAGSpec{Tasks: []domain.TaskSpec{{TaskID: "a", Type: domain.TaskTypeBash}}}
-	if err := Expand(t.TempDir(), &domain.LeoflowConfig{DagID: "m"}, spec); err != nil || spec.MaxActiveRuns != 0 {
+	if err := Expand(t.TempDir(), &domain.DexaflowConfig{DagID: "m"}, spec); err != nil || spec.MaxActiveRuns != 0 {
 		t.Fatalf("a DAG with no stream changed: %d %v", spec.MaxActiveRuns, err)
 	}
 }
@@ -348,7 +348,7 @@ func TestExpandActiveRuns(t *testing.T) {
 // A streams-only DAG with an incremental stream and more than one active
 // run is refused the same way.
 func TestCompileRefusesConcurrentIncrementalRuns(t *testing.T) {
-	cfg := &domain.LeoflowConfig{DagID: "d", DAG: &domain.DAGConfig{MaxActiveRuns: 2},
+	cfg := &domain.DexaflowConfig{DagID: "d", DAG: &domain.DAGConfig{MaxActiveRuns: 2},
 		Streams: map[string]*domain.StreamConfig{"orders": incremental()}}
 	if _, err := Compile(t.TempDir(), cfg, Meta{}); err == nil || !strings.Contains(err.Error(), "orders") {
 		t.Fatalf("want a refusal naming the stream, got %v", err)
@@ -429,7 +429,7 @@ func TestParquetSinkClassTable(t *testing.T) {
 func TestExpandCarriesDependsOnPast(t *testing.T) {
 	p := placeholder("orders", "")
 	p.DependsOnPast, p.WaitForDownstream, p.IgnoreFirstDependsOnPast = true, true, true
-	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
+	cfg := &domain.DexaflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": stream()}}
 	spec := &domain.DAGSpec{Tasks: []domain.TaskSpec{p}}
 	if err := Expand(t.TempDir(), cfg, spec); err != nil {
 		t.Fatal(err)

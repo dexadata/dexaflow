@@ -28,7 +28,7 @@ type Meta struct {
 // Compile builds the dag.json of a project whose whole DAG is its streams:
 // the dag: block of dexaflow.yaml and one task group per stream, in name
 // order, the streams independent of each other. No Python runs.
-func Compile(dir string, cfg *domain.LeoflowConfig, meta Meta) (domain.DAGSpec, error) {
+func Compile(dir string, cfg *domain.DexaflowConfig, meta Meta) (domain.DAGSpec, error) {
 	if len(cfg.Streams) == 0 {
 		return domain.DAGSpec{}, errors.New("the project declares no streams")
 	}
@@ -114,7 +114,7 @@ func HasPlaceholders(spec *domain.DAGSpec) bool {
 // plan or the commit the same way. The stream's connections join the DAG's
 // declared set. Every declared stream must be placed exactly once and every
 // placed stream declared, so a stream never silently drops out of a DAG.
-func Expand(dir string, cfg *domain.LeoflowConfig, spec *domain.DAGSpec) error {
+func Expand(dir string, cfg *domain.DexaflowConfig, spec *domain.DAGSpec) error {
 	placed := map[string]string{} // stream name -> placeholder task id
 	out := make([]domain.TaskSpec, 0, len(spec.Tasks)+2*len(cfg.Streams))
 	plans := map[string]string{}   // placeholder id -> plan task id

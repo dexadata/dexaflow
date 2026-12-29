@@ -34,14 +34,14 @@ func experimentalEngineOn() bool {
 // isStreamsOnly reports whether the project's whole DAG is its streams: it
 // declares streams, no dbt: block and has no DAG file. Such a project
 // compiles with no Python parser (#2948).
-func isStreamsOnly(dir string, cfg *domain.LeoflowConfig) bool {
+func isStreamsOnly(dir string, cfg *domain.DexaflowConfig) bool {
 	return len(cfg.Streams) > 0 && cfg.Dbt == nil && !regularFileExists(dagSourcePath(dir, cfg))
 }
 
 // checkStreamsProject runs the project checks streams add: the experimental
 // switch, and a dag: block only where no DAG file or dbt: block declares
 // the DAG fields.
-func checkStreamsProject(dir string, cfg *domain.LeoflowConfig) error {
+func checkStreamsProject(dir string, cfg *domain.DexaflowConfig) error {
 	if len(cfg.Streams) > 0 && !experimentalEngineOn() {
 		return fmt.Errorf("%s declares streams, which run on Dexa Engine, an experimental runtime (ADR 0126); "+
 			"set %s=1 to compile them (the server needs the same setting to accept them)",
@@ -62,7 +62,7 @@ func checkStreamsProject(dir string, cfg *domain.LeoflowConfig) error {
 // built in Go from dexaflow.yaml, with no parser, then takes the same
 // overlay, validation and build tail as every compile. The Code view shows
 // the project file, which is the whole DAG.
-func runStreamsCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.LeoflowConfig, image string) error {
+func runStreamsCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig, image string) error {
 	if ierr := checkImageFlags(cmd, o, image); ierr != nil {
 		return ierr
 	}
@@ -93,7 +93,7 @@ func runStreamsCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *do
 // dag.py with the streams' tasks (streams.Expand), and prints to w what a
 // placeholder sets that its tasks cannot honor. It leaves the file untouched
 // when the project declares no stream and the DAG places none.
-func expandStreamsInFile(w io.Writer, dir, output string, cfg *domain.LeoflowConfig) error {
+func expandStreamsInFile(w io.Writer, dir, output string, cfg *domain.DexaflowConfig) error {
 	data, err := os.ReadFile(output) //nolint:gosec // G304: operator-supplied output path.
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", output, err)
@@ -119,7 +119,7 @@ func expandStreamsInFile(w io.Writer, dir, output string, cfg *domain.LeoflowCon
 // checkStreamsResolve is what `dexaflow validate` checks of the streams with
 // no parser: every stream's SQL resolves, and a streams-only project builds
 // a dag.json that validates.
-func checkStreamsResolve(dir string, cfg *domain.LeoflowConfig) error {
+func checkStreamsResolve(dir string, cfg *domain.DexaflowConfig) error {
 	if len(cfg.Streams) == 0 {
 		return nil
 	}

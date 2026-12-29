@@ -70,7 +70,7 @@ type StreamSinkConfig struct {
 // StreamNames returns the names of the declared streams in sorted order, so
 // every walk over the map, and every error it reports, is the same from one
 // compile to the next.
-func (c *LeoflowConfig) StreamNames() []string {
+func (c *DexaflowConfig) StreamNames() []string {
 	return slices.Sorted(maps.Keys(c.Streams))
 }
 
@@ -78,7 +78,7 @@ func (c *LeoflowConfig) StreamNames() []string {
 // transform form, a sql_file inside the project, a key for merge only, a
 // safety lag only with a cursor. Each error names the field as
 // streams.<name>.<field>.
-func (c *LeoflowConfig) validateStreams() error {
+func (c *DexaflowConfig) validateStreams() error {
 	for _, name := range c.StreamNames() {
 		s := c.Streams[name]
 		if s == nil {
@@ -136,7 +136,7 @@ type DAGConfig struct {
 // validateDAGFields refuses a dag.start_date that is not a date or a
 // timestamp, so the error names the dexaflow.yaml field instead of the
 // compiled dag.json.
-func (c *LeoflowConfig) validateDAGFields() error {
+func (c *DexaflowConfig) validateDAGFields() error {
 	if c.DAG == nil || c.DAG.StartDate == "" {
 		return nil
 	}

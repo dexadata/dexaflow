@@ -110,7 +110,7 @@ var _ = domain.Connection{}
 func TestDeclaredConnectionNamesIncludesStreams(t *testing.T) {
 	t.Parallel()
 	ws := &WorkspaceSpec{Projects: []Project{
-		{Config: &domain.LeoflowConfig{
+		{Config: &domain.DexaflowConfig{
 			Connections: []string{"api"},
 			Streams: map[string]*domain.StreamConfig{
 				"orders":    {Source: domain.StreamSourceConfig{Connection: "warehouse_pg"}, Sink: domain.StreamSinkConfig{Connection: "lake"}},

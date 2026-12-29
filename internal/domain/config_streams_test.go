@@ -13,8 +13,8 @@ func validStream() *StreamConfig {
 	}
 }
 
-func streamsConfig(s *StreamConfig) *LeoflowConfig {
-	return &LeoflowConfig{DagID: "orders", Streams: map[string]*StreamConfig{"orders": s}}
+func streamsConfig(s *StreamConfig) *DexaflowConfig {
+	return &DexaflowConfig{DagID: "orders", Streams: map[string]*StreamConfig{"orders": s}}
 }
 
 func TestStreamConfigValidates(t *testing.T) {
@@ -111,14 +111,14 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 }
 
 func TestStreamConfigRefusesBadName(t *testing.T) {
-	c := &LeoflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"a.b": validStream()}}
+	c := &DexaflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"a.b": validStream()}}
 	if err := c.Validate(); err == nil {
 		t.Fatal("a stream name with a dot must be refused: it is a task group id")
 	}
 }
 
 func TestStreamConfigRefusesNilEntry(t *testing.T) {
-	c := &LeoflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"orders": nil}}
+	c := &DexaflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"orders": nil}}
 	err := c.validateStreams()
 	if !errors.Is(err, ErrInvalidStream) || !strings.Contains(err.Error(), "streams.orders") {
 		t.Fatalf("want ErrInvalidStream naming streams.orders, got %v", err)
@@ -128,7 +128,7 @@ func TestStreamConfigRefusesNilEntry(t *testing.T) {
 // Several bad streams always report the same one, the first by name.
 func TestStreamConfigReportsFirstBadStreamByName(t *testing.T) {
 	bad := func() *StreamConfig { s := validStream(); s.Mode = StreamModeMerge; return s }
-	c := &LeoflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"zeta": bad(), "alpha": bad(), "mid": validStream()}}
+	c := &DexaflowConfig{DagID: "d", Streams: map[string]*StreamConfig{"zeta": bad(), "alpha": bad(), "mid": validStream()}}
 	for range 20 {
 		if err := c.validateStreams(); err == nil || !strings.Contains(err.Error(), "streams.alpha.") {
 			t.Fatalf("want streams.alpha first, got %v", err)
@@ -139,7 +139,7 @@ func TestStreamConfigReportsFirstBadStreamByName(t *testing.T) {
 func TestDAGBlockValidates(t *testing.T) {
 	sched := "@daily"
 	off := false
-	c := &LeoflowConfig{DagID: "d", DAG: &DAGConfig{Schedule: &sched, StartDate: "2026-01-31", Catchup: &off, MaxActiveRuns: 2}}
+	c := &DexaflowConfig{DagID: "d", DAG: &DAGConfig{Schedule: &sched, StartDate: "2026-01-31", Catchup: &off, MaxActiveRuns: 2}}
 	if err := c.Validate(); err != nil {
 		t.Fatalf("valid dag: block rejected: %v", err)
 	}
@@ -147,11 +147,11 @@ func TestDAGBlockValidates(t *testing.T) {
 
 func TestDAGBlockRefusals(t *testing.T) {
 	cases := map[string]struct {
-		c    *LeoflowConfig
+		c    *DexaflowConfig
 		want string
 	}{
-		"bad start_date": {&LeoflowConfig{DagID: "d", DAG: &DAGConfig{StartDate: "yesterday"}}, "dag.start_date"},
-		"zero runs":      {&LeoflowConfig{DagID: "d", DAG: &DAGConfig{MaxActiveRuns: -1}}, "/dag/max_active_runs"},
+		"bad start_date": {&DexaflowConfig{DagID: "d", DAG: &DAGConfig{StartDate: "yesterday"}}, "dag.start_date"},
+		"zero runs":      {&DexaflowConfig{DagID: "d", DAG: &DAGConfig{MaxActiveRuns: -1}}, "/dag/max_active_runs"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -183,7 +183,7 @@ func TestNormalizeStartDate(t *testing.T) {
 }
 
 func TestStreamNamesSorted(t *testing.T) {
-	c := &LeoflowConfig{Streams: map[string]*StreamConfig{"b": nil, "a": nil, "c": nil}}
+	c := &DexaflowConfig{Streams: map[string]*StreamConfig{"b": nil, "a": nil, "c": nil}}
 	if got := strings.Join(c.StreamNames(), ","); got != "a,b,c" {
 		t.Fatalf("StreamNames = %s", got)
 	}
