@@ -2317,9 +2317,28 @@ A script that reads a list in one request with `limit` above 1000 now gets
 the first 1000 rows: page with `offset`, or set `config.maxPageLimit` to the
 size it needs. `0` keeps the server default, no cap. A release on the `legacy`
 profile renders neither cap, as before; boot now names the legacy defaults it
-runs with (next section).
+runs with (see "boot names the legacy defaults" below).
 
 The chart also has `retention.dagRunsDays`, `retention.auditLogDays` and
 `retention.dryRun` for the retention janitor, which needed `extraEnv` before.
 They render nothing unless set, so nothing is deleted on upgrade. See
 [Data retention](/operate/data-retention/).
+
+## Upgrading to 0.6.5: boot names the legacy defaults
+
+Nothing changes in behavior. A Kubernetes server now logs one warning per
+value it runs with that the chart's `cluster` profile replaces:
+`scheduler.lease_fencing` off, `scheduler.dispatch.buffer_size` 0
+(synchronous dispatch), `executor.pending_timeout_seconds` 0 and, in a
+multi-tenant install, `scheduler.alerts.block_private_destinations` off. A
+release installed before 0.5.10 keeps the `legacy` profile on every upgrade,
+so it gets these warnings until its values name `profile: cluster`, or set
+each value on its own. Read [the 0.5.10 profile notes](#upgrading-to-0510-the-install-profile)
+before switching: the switch changes dispatch, the Kubernetes client limits
+and GOMEMLIMIT together.
+
+An install whose `auth.secret_scoping` is unset and resolves to `permissive`
+(it had DAGs when it reached 0.6.2) now logs a warning instead of an info
+line: a DAG that declares no variables or connections receives every secret
+of its tenant. Declare what each DAG uses, then set `auth.secretScoping:
+enforce`.
