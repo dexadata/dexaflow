@@ -92,12 +92,16 @@ NOTIFY queue in `dexaflow_log_tail_notify_queue_usage`
 What moves from Redis to Postgres also moves onto its connections and its
 primary:
 
-- **XCom goes through the main pool** (`database.max_open_conns`), next to
-  the API and the UI; the agent pool (`database.agent_max_conns`) does not
-  carry it. A push holds one connection for one short transaction, a read for
-  one query. When XCom is busy, size the main pool for the XCom calls at the
-  same time on top of the API's, and watch
-  [DexaflowDatabasePoolCanceledAcquires](/operate/runbooks/database-pool-canceled-acquires/).
+- **XCom from tasks goes through the agent pool** (`database.agent_max_conns`)
+  when it is set, next to heartbeats and state reports; without it, through
+  the main pool (`database.max_open_conns`), next to the API and the UI. The
+  UI and the API read XCom on the main pool either way. A push holds one
+  connection for one short transaction, a read for one query. Since 0.6.5 the
+  agent pool carries the pushes, so size it for the XCom calls at the same
+  time on top of the heartbeats: `8` serves a few hundred running tasks that
+  push XCom. Watch
+  [DexaflowDatabasePoolCanceledAcquires](/operate/runbooks/database-pool-canceled-acquires/)
+  for both pools.
 - **Each server process holds one more connection**, the listening connection
   of the live tail. The connection estimate in the chart's install notes
   counts it, and so does the error the server logs when Postgres has no free

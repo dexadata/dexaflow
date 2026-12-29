@@ -2151,6 +2151,10 @@ WHERE state = 'running'
 -- the dispatch failing is left alone (defense in depth).
 -- The failure is dispatch_failed, which is terminal: the retry budget is
 -- spent as in FailDispatchExhausted, so the planner does not retry it.
+-- attempt_epoch, when set, is the epoch the failed dispatch claimed: an
+-- operator's clear may have started a new attempt (a newer epoch) before the
+-- worker reported, and that attempt is left alone. NULL (the dispatch failed
+-- before its claim, or the caller is not a worker) keeps the state guard only.
 UPDATE task_instances
 SET state = 'failed',
     ended_at = now(),
@@ -2158,7 +2162,8 @@ SET state = 'failed',
     max_tries = LEAST(max_tries, try_number)
 WHERE dag_run_id = $1
   AND task_id = $2
-  AND state IN ('scheduled', 'queued');
+  AND state IN ('scheduled', 'queued')
+  AND (sqlc.narg(attempt_epoch)::int IS NULL OR attempt_epoch = sqlc.narg(attempt_epoch)::int);
 
 -- name: MarkTaskAgentLost :execrows
 -- Fails a TI whose agent went silent. The WHERE state='running' guard
@@ -2430,11 +2435,14 @@ WHERE dag_run_id = sqlc.arg(dag_run_id)
 
 -- name: DispatchAttemptsForActive :one
 -- The consecutive dispatch-failure count of a task still waiting to run
--- (scheduled or queued); no row means it has moved on.
+-- (scheduled or queued); no row means it has moved on. attempt_epoch, when
+-- set, is the epoch a failed buffered dispatch claimed: a row a clear moved to
+-- a newer attempt reads as moved on, so the late failure touches nothing.
 SELECT dispatch_attempts FROM task_instances
 WHERE dag_run_id = sqlc.arg(dag_run_id)
   AND task_id = sqlc.arg(task_id)
-  AND state IN ('scheduled', 'queued');
+  AND state IN ('scheduled', 'queued')
+  AND (sqlc.narg(attempt_epoch)::int IS NULL OR attempt_epoch = sqlc.narg(attempt_epoch)::int);
 
 -- name: RequeueForRedispatch :execrows
 -- Re-place a reclaimed warm assignment (ADR 0058 N1d-c, H2): a warm worker was
@@ -2500,12 +2508,15 @@ WHERE dag_run_id = $1 AND task_id = $2 AND state = 'scheduled';
 -- clear restores the budget from the task as usual (#1131), so an operator who
 -- fixes the DAG or the unit can run it again. Guarded to the dispatch states:
 -- the sync path refuses a scheduled task, the buffered path a scheduled or
--- queued one, and a row that moved on is left alone.
+-- queued one, and a row that moved on is left alone. attempt_epoch, when set,
+-- pins the refusal to the attempt the dispatch claimed, as in
+-- MarkTaskDispatchFailed.
 UPDATE task_instances
 SET state = 'failed', ended_at = now(), error_message = $3,
     next_dispatch_at = NULL,
     max_tries = LEAST(max_tries, try_number)
-WHERE dag_run_id = $1 AND task_id = $2 AND state IN ('scheduled', 'queued');
+WHERE dag_run_id = $1 AND task_id = $2 AND state IN ('scheduled', 'queued')
+  AND (sqlc.narg(attempt_epoch)::int IS NULL OR attempt_epoch = sqlc.narg(attempt_epoch)::int);
 
 -- name: ListSettledRunIDs :many
 -- Of the given (tenant, run) pairs, the settled runs: run in success or failed

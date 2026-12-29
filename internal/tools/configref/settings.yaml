@@ -298,13 +298,15 @@ settings:
   database.agent_max_conns:
     edition: both
     description: >-
-      Size of a dedicated pool for the writes that prove a running task alive:
-      heartbeats, state reports and reschedules (`database.agent_max_conns`; Helm
+      Size of a dedicated pool for the agent handlers: the writes that prove a
+      running task alive (heartbeats, state reports and reschedules) and, since
+      0.6.5, the task's XCom pushes and reads (`database.agent_max_conns`; Helm
       `database.agentMaxConns`), so API traffic that holds every main pool connection
       cannot block a heartbeat while the reapers, on the scheduler pool, judge agents
-      silent ([#1624](https://github.com/dexadata/dexaflow/issues/1624)). Set it
-      together with `DEXAFLOW_DATABASE_SCHEDULER_MAX_CONNS`; `4` serves a few hundred
-      running tasks. It is opened in addition to the main pool, only by a process that
+      silent ([#1624](https://github.com/dexadata/dexaflow/issues/1624)), nor a
+      task's XCom. Set it together with `DEXAFLOW_DATABASE_SCHEDULER_MAX_CONNS`; `4`
+      serves a few hundred running tasks, `8` when they push XCom on the Postgres
+      datastore. It is opened in addition to the main pool, only by a process that
       runs the scheduler. `0` keeps them on the main pool.
   database.statement_timeout_ms:
     edition: both
@@ -316,8 +318,10 @@ settings:
       advisory lock), the health checks, the scheduler pool or migrations. Deleting
       a DAG, clearing its history and the XCom janitor lift it with `SET LOCAL statement_timeout
       = 0` for their own transaction, since their cost grows with the data they
-      cascade over. Without `DEXAFLOW_DATABASE_SCHEDULER_MAX_CONNS` the scheduler
-      shares the main pool, and with it this timeout, so set both together. The
+      cascade over. Without `DEXAFLOW_DATABASE_SCHEDULER_MAX_CONNS` or
+      `DEXAFLOW_SCHEDULER_LEASE_FENCING` (whose fenced pool is the scheduler's own) the
+      scheduler shares the main pool, and with it this timeout: boot warns, so set
+      one of them too. The
       server applies it with `SET` as each connection opens, not as a startup parameter,
       so it also works through PgBouncer in session mode (no `ignore_startup_parameters`
       entry needed); in transaction mode a session `SET` does not stay on one server

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/dexadata/dexaflow/internal/dispatch"
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/execution"
 	"github.com/dexadata/dexaflow/internal/scheduler"
@@ -765,7 +766,9 @@ func (s *SchedulerStore) DispatchAttempts(ctx context.Context, runID, taskID str
 	if err != nil {
 		return 0, false, err
 	}
-	n, err := s.q.DispatchAttemptsForActive(ctx, queries.DispatchAttemptsForActiveParams{DagRunID: rid, TaskID: taskID})
+	n, err := s.q.DispatchAttemptsForActive(ctx, queries.DispatchAttemptsForActiveParams{
+		DagRunID: rid, TaskID: taskID, AttemptEpoch: claimedEpochArg(ctx),
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, nil
 	}
@@ -802,6 +805,7 @@ func (s *SchedulerStore) FailDispatchRefused(ctx context.Context, runID, taskID,
 		DagRunID:     rid,
 		TaskID:       taskID,
 		ErrorMessage: &reason,
+		AttemptEpoch: claimedEpochArg(ctx),
 	})
 }
 
@@ -1193,7 +1197,23 @@ func (s *SchedulerStore) MarkTaskDispatchFailed(ctx context.Context, runID, task
 		DagRunID:     rid,
 		TaskID:       taskID,
 		ErrorMessage: &reason,
+		AttemptEpoch: claimedEpochArg(ctx),
 	})
+}
+
+// claimedEpochArg is the attempt epoch the failed dispatch running in ctx
+// claimed (dispatch.WithAttemptClaim), or nil when none did. The buffered
+// worker reports after its dispatch returned, and an operator's clear may have
+// started a new attempt by then: DispatchAttempts, MarkTaskDispatchFailed and
+// FailDispatchRefused match the claimed epoch, so the late report leaves the
+// new attempt alone. Nil keeps the state guard alone, as for the sync path.
+func claimedEpochArg(ctx context.Context) *int32 {
+	n, ok := dispatch.ClaimedAttemptEpoch(ctx)
+	if !ok {
+		return nil
+	}
+	e := int32(n) //nolint:gosec // attempt epochs are small counters stored as int4
+	return &e
 }
 
 // MarkTaskAgentLost transitions one TI to `failed` with the agent_lost

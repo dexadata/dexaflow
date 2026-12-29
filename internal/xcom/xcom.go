@@ -121,6 +121,12 @@ func NewService(backend Backend, index Index, ttl time.Duration) *Service {
 	return &Service{backend: backend, index: index, ttl: ttl, now: time.Now}
 }
 
+// WithStores returns a service over backend and index that keeps s's TTL, so
+// values stored through either expire alike.
+func (s *Service) WithStores(backend Backend, index Index) *Service {
+	return &Service{backend: backend, index: index, ttl: s.ttl, now: s.now}
+}
+
 // Push validates the payload (size, then schema if non-nil) and stores it,
 // recording its metadata in the index: in one transaction when the backend
 // is an IndexedPusher and the index a TxIndex, else the value first and the

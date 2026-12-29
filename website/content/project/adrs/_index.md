@@ -140,6 +140,7 @@ this page.
 - [ADR 0128: a stream reads one consistent view of its source and maps types by a written table, so splits and retries agree on the data](/project/adrs/0128-stream-read-consistency-and-types/) (Accepted)
 - [ADR 0129: one connector contract in Arrow batches with a conformance kit, so sources and sinks are added without changing the engine](/project/adrs/0129-connector-contract-and-conformance/) (Accepted)
 - [ADR 0132: the Lite edition is called Local, and every Lite name keeps working](/project/adrs/0132-the-lite-edition-is-called-local/) (Accepted)
+- [ADR 0133: 1.0.0 promises a declared set of stable surfaces, the 1.x line takes only fixes in patches, and 0.6.5 is the last release with features before it](/project/adrs/0133-the-1.0-contract-and-the-road-to-it/) (Accepted)
 
 ## Template
 

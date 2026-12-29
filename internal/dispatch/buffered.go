@@ -283,7 +283,11 @@ func (b *BufferedDispatcher) worker() {
 func (b *BufferedDispatcher) dispatchOne(req dispatchRequest) {
 	ctx, span := startDispatchSpan(req.ctx, req.runID, req.dagID, req.task.TaskID)
 	defer span.End()
-	req.ctx = ctx
+	// Every report this worker makes after the inner dispatch (failure,
+	// re-offer, panic) carries the attempt epoch the dispatch claimed: an
+	// operator's clear can start a new attempt meanwhile, and storage matches
+	// the report to the claimed one so the new attempt is left alone.
+	req.ctx = WithAttemptClaim(ctx)
 	defer func() {
 		if rec := recover(); rec != nil {
 			span.SetStatus(codes.Error, "dispatch worker panic")
