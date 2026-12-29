@@ -1099,14 +1099,7 @@
           ],
           "pattern": "^-?[0-9]+$"
         },
-        "statementTimeoutMs": {
-          "type": [
-            "integer",
-            "string",
-            "null"
-          ],
-          "pattern": "^-?[0-9]+$"
-        },
+        "statementTimeoutMs": {},
         "connMaxLifetimeJitterMs": {
           "type": [
             "integer",
