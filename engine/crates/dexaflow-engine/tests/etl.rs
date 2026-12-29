@@ -9,6 +9,8 @@
 
 #![allow(clippy::panic, clippy::unwrap_used, reason = "test fixtures")]
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -203,6 +205,18 @@ impl Attempt<'_> {
         serde_json::from_slice(&std::fs::read(result).unwrap()).unwrap()
     }
 
+    /// Runs the attempt to its end with the extra variables `env`.
+    fn ok_with(&self, env: &[(&str, &str)]) {
+        let (mut cmd, _, _) = self.command();
+        // No parent: the task's span is a root, sampled by the default
+        // sampler. A TRACEPARENT inherited from the runner could say not
+        // sampled, and the children would follow it.
+        cmd.env_remove("TRACEPARENT").envs(env.iter().copied());
+        let out = cmd.output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{stderr}");
+    }
+
     /// Starts the attempt and kills it with SIGKILL at once.
     fn killed(&self) {
         let (mut cmd, result, _) = self.command();
@@ -356,4 +370,42 @@ fn a_data_task_without_its_plan_value_is_a_contract_error() {
         "{stderr}"
     );
     assert!(!Path::new(&fx.lake().join("raw/orders/metadata")).exists());
+}
+
+#[test]
+fn a_traced_data_task_exports_a_client_span_per_split_under_its_own() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    let plan = attempt(&fx, "r1", "plan", "replace").ok();
+    let (endpoint, bodies) = common::collector();
+    let mut data = attempt(&fx, "r1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    data.ok_with(&[
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint),
+        ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf"),
+    ]);
+    let mut all = Vec::new();
+    while let Ok((_, body)) = bodies.recv_timeout(std::time::Duration::from_secs(2)) {
+        all.extend(body);
+    }
+    for name in [
+        "engine.data",
+        "source.open",
+        "sink.stage",
+        "source.read",
+        "db.system.name",
+        "postgresql",
+        "server.address",
+        "dexaflow.rows",
+        "dexaflow.split",
+    ] {
+        assert!(
+            common::contains(&all, name.as_bytes()),
+            "{name} not exported"
+        );
+    }
+    assert!(
+        !common::contains(&all, b"hunter2"),
+        "no credential in a span"
+    );
 }

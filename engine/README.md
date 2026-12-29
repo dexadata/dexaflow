@@ -71,6 +71,43 @@ agent's real process runner next to today's path. Both look for the binary in
 `DEXAFLOW_ENGINE_CONTRACT_BINARY`, then in `engine/target/`, and skip without
 one; with the variable set, a missing binary fails them. The `check` job of
 `.github/workflows/engine.yaml` runs both against its release build.
+### `dexaflow-engine stream`
+
+Runs one task of a stream (ADR 0126, ADR 0127). The agent writes the task
+file, the connections file and names the result file
+(`DEXAFLOW_STREAM_TASK_FILE`, `DEXAFLOW_STREAM_CONNECTIONS_FILE`,
+`DEXAFLOW_STREAM_RESULT_FILE`); the task file carries the return values of
+the task's upstream tasks, so plan, data and commit chain through return
+values only:
+
+- **plan** reads the sink's head, plans the source and returns the
+  generation, the expected head and the source's plan with its splits.
+- **data** reads every split of that plan into attempt scoped staging and
+  returns its done marker with the rows, files and bytes.
+- **commit** publishes exactly the markers of its upstream data tasks in one
+  atomic step and returns `applied` or `already_applied`.
+
+Today a stream reads Postgres (`postgres`) into Parquet on a local directory
+(`fs`, with `extra.path`). Exit codes: 0 done, 1 failed, 3 contract error, 4 a
+connector or feature this build lacks.
+
+Every line on stderr is a JSON object with the attempt's keys (`tenant_id`,
+`dag_id`, `run_id`, `task_id`, `try_number`, plus `stream` and `role`). The
+rows and bytes go to `DEXAFLOW_TASK_METRICS_PATH` when it is set.
+
+Traces follow the contract of every component outside the server: the span
+`engine.<role>` joins the trace `TRACEPARENT` names (a root without it) and
+goes over OTLP/HTTP (protobuf) to the endpoint of
+`OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, with
+the other standard `OTEL_*` variables. Its children are `source.plan`,
+`source.open` and one `source.read` per split (client spans with the
+`db.*` and `server.*` attributes), `sink.read_cursor`, `sink.stage` and
+`sink.publish`. Without an endpoint nothing is exported and no exporter
+thread starts. The agent passes the trace and exporter variables to the
+engine but not `OTEL_EXPORTER_OTLP_*HEADERS`, which usually hold a token.
+`tests/etl.rs` runs the binary against `DEXAFLOW_ENGINE_TEST_PG`, and
+`test/e2e/lite-stream.sh` runs a stream on Local with a killed data task.
+
 The conformance kit of a connector runs against a real server. For the
 Postgres source, point `DEXAFLOW_ENGINE_TEST_PG` at a server where the user
 may create schemas and roles (a superuser of a throwaway instance); without

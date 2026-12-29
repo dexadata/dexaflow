@@ -41,6 +41,9 @@ exceptions = [
     # webpki-roots: the Mozilla set of root certificates, the trust anchors of
     # TLS to a source. CDLA-Permissive-2.0 is a permissive data license.
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    # webpki-root-certs: the same Mozilla set as certificates, the fallback of
+    # rustls-platform-verifier, through reqwest, the OTLP exporter's client.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
 ]
 
 [bans]

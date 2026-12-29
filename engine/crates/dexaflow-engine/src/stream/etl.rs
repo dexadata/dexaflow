@@ -24,13 +24,17 @@ use dexaflow_engine_core::{
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_postgres::{
-    ConnectionLimits, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSource,
-    contract::Mode as PgMode, sql::TableRef,
+    ConnectionLimits, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession, PostgresSource,
+    contract::Mode as PgMode, contract::Split, sql::TableRef,
 };
 use futures::{StreamExt, TryStreamExt};
 use object_store::ObjectStore;
 use object_store::path::Path as StorePath;
+use opentelemetry::trace::{SpanKind, TraceContextExt};
+use opentelemetry::{Context, KeyValue};
 use serde_json::json;
+
+use crate::telemetry;
 
 use super::report::{Counts, Log};
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
@@ -86,6 +90,7 @@ pub async fn run(
     inv: &Invocation,
     log: &mut Log<'_>,
     stop: impl std::future::Future<Output = ()> + Send,
+    cx: &Context,
 ) -> Result<Finished, RunError> {
     let spec = &inv.stream;
     let mode = load_mode(spec)?;
@@ -94,10 +99,53 @@ pub async fn run(
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     match spec.role {
-        Role::Plan => plan(inv, &source, &sink, mode, log).await,
-        Role::Data => data(inv, &source, &sink, stream, log, stop).await,
-        Role::Commit => commit(inv, &sink, stream, log).await,
+        Role::Plan => plan(inv, &source, &sink, mode, log, cx).await,
+        Role::Data => data(inv, &source, &sink, stream, log, stop, cx).await,
+        Role::Commit => commit(inv, &sink, stream, log, cx).await,
     }
+}
+
+/// The client attributes of a span to the source database, by the stable
+/// database and server semantic conventions. No credential.
+fn db_attributes(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
+    let mut attrs = vec![
+        KeyValue::new("db.system.name", "postgresql"),
+        KeyValue::new("db.operation.name", operation),
+        KeyValue::new(
+            "db.namespace",
+            conn.database
+                .clone()
+                .unwrap_or_else(|| "postgres".to_owned()),
+        ),
+    ];
+    if let Some(host) = &conn.host {
+        attrs.push(KeyValue::new("server.address", host.clone()));
+    }
+    attrs.push(KeyValue::new(
+        "server.port",
+        i64::from(conn.port.unwrap_or(5432)),
+    ));
+    attrs
+}
+
+/// A count as a span attribute value.
+fn count(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// Runs `f` inside the span `name`, a child of `cx`, and ends the span with
+/// its result.
+async fn traced<T, E: std::fmt::Display>(
+    cx: &Context,
+    name: &'static str,
+    kind: SpanKind,
+    attrs: Vec<KeyValue>,
+    f: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    let span = telemetry::start(cx, name, kind, attrs);
+    let r = f.await;
+    telemetry::end(&span, &r, Vec::new());
+    r
 }
 
 /// The tenant of a run outside a multi tenant install is `default`, as the
@@ -229,10 +277,18 @@ async fn plan(
     sink: &ParquetSink,
     mode: LoadMode,
     log: &mut Log<'_>,
+    cx: &Context,
 ) -> Result<Finished, RunError> {
     let spec = &inv.stream;
     // The sink's head is the truth every plan starts from (ADR 0127 item 8).
-    let head = sink.read_cursor().await?;
+    let head = traced(
+        cx,
+        "sink.read_cursor",
+        SpanKind::Client,
+        Vec::new(),
+        sink.read_cursor(),
+    )
+    .await?;
     let expected = Expected::Replaces(head.map(|h| h.commit_id));
     let request = PlanRequest {
         table: table_of(spec)?,
@@ -244,11 +300,20 @@ async fn plan(
         split_key: None,
         query: spec.source.query.clone(),
     };
-    let planned = source
-        .plan(&request)
-        .await
-        .map_err(|e| RunError::Failed(Error::store(e)))?;
+    let planned = traced(
+        cx,
+        "source.plan",
+        SpanKind::Client,
+        db_attributes(inv.source_connection(), "plan"),
+        source.plan(&request),
+    )
+    .await
+    .map_err(|e| RunError::Failed(Error::store(e)))?;
     let estimate = planned.estimate();
+    cx.span().set_attribute(KeyValue::new(
+        "dexaflow.splits",
+        count(planned.splits().len() as u64),
+    ));
     let _ = log.info(
         "stream planned",
         &[
@@ -295,6 +360,7 @@ async fn data(
     stream: StreamRef,
     log: &mut Log<'_>,
     stop: impl std::future::Future<Output = ()> + Send,
+    cx: &Context,
 ) -> Result<Finished, RunError> {
     let up = upstream(inv)?;
     let planned: PgPlan = serde_json::from_value(up.plan.source.clone())
@@ -309,26 +375,35 @@ async fn data(
         )?,
         schema: planned.schema.arrow_schema(),
     };
-    let session = source
-        .open(&planned)
-        .await
-        .map_err(|e| RunError::Failed(Error::store(e)))?;
+    let conn = inv.source_connection();
+    let session = traced(
+        cx,
+        "source.open",
+        SpanKind::Client,
+        db_attributes(conn, "open"),
+        source.open(&planned),
+    )
+    .await
+    .map_err(|e| RunError::Failed(Error::store(e)))?;
     let width = planned.connections().max(1);
     let rows = std::sync::atomic::AtomicU64::new(0);
     let bytes = std::sync::atomic::AtomicU64::new(0);
+    let stage = telemetry::start(cx, "sink.stage", SpanKind::Internal, Vec::new());
     let marker = {
         let session = &session;
-        let batches = futures::stream::iter(planned.splits())
-            .map(|split| async move { session.read(split).await.map_err(Error::store) })
+        let stage = &stage;
+        let batches = futures::stream::iter(planned.splits().iter().enumerate())
+            .map(|(i, split)| read_split(session, split, i, conn, stage))
             .buffer_unordered(width)
-            .map_ok(|reader| reader.map_err(Error::store))
             .try_flatten_unordered(width)
             .inspect_ok(|b: &RecordBatch| {
                 use std::sync::atomic::Ordering::Relaxed;
                 rows.fetch_add(b.num_rows() as u64, Relaxed);
                 bytes.fetch_add(b.get_array_memory_size() as u64, Relaxed);
             });
-        run_data_task(sink, &task, batches, stop, &NoObserver).await
+        let r = run_data_task(sink, &task, batches, stop, &NoObserver).await;
+        telemetry::end(stage, &r, Vec::new());
+        r
     };
     // The session is closed whatever the read did, so a snapshot it holds
     // is released before the task exits.
@@ -355,6 +430,10 @@ async fn data(
         }
         Err(e) => fields.push(("source_cost_error", json!(e.to_string()))),
     }
+    cx.span()
+        .set_attribute(KeyValue::new("dexaflow.rows_read", count(rows)));
+    cx.span()
+        .set_attribute(KeyValue::new("dexaflow.files", count(files)));
     let _ = log.info("stream data staged", &fields);
     Ok(Finished {
         output: Output::Data(DataOutput {
@@ -379,6 +458,7 @@ async fn commit(
     sink: &ParquetSink,
     stream: StreamRef,
     log: &mut Log<'_>,
+    cx: &Context,
 ) -> Result<Finished, RunError> {
     let up = upstream(inv)?;
     if up.data.is_empty() {
@@ -396,11 +476,23 @@ async fn commit(
         expected: up.plan.expected.clone(),
         cursor_to: up.plan.cursor_to.clone(),
     };
-    let report = run_commit_task(sink, plan, &markers, &AssumeLive, &NoObserver).await?;
+    let report = traced(
+        cx,
+        "sink.publish",
+        SpanKind::Client,
+        vec![KeyValue::new(
+            "dexaflow.markers",
+            count(markers.len() as u64),
+        )],
+        run_commit_task(sink, plan, &markers, &AssumeLive, &NoObserver),
+    )
+    .await?;
     let outcome = match report.outcome {
         CommitOutcome::Applied => "applied",
         CommitOutcome::AlreadyApplied => "already_applied",
     };
+    cx.span()
+        .set_attribute(KeyValue::new("dexaflow.commit.outcome", outcome));
     let _ = log.info(
         "stream committed",
         &[
@@ -422,4 +514,63 @@ async fn commit(
         }),
         counts: Counts::default(),
     })
+}
+
+/// Starts reading split `i` in a client span, a child of `stage`, open from
+/// the COPY's start to its last batch.
+async fn read_split<'a>(
+    session: &'a PostgresSession,
+    split: &'a Split,
+    i: usize,
+    conn: &Connection,
+    stage: &Context,
+) -> Result<futures::stream::BoxStream<'a, Result<RecordBatch, Error>>, Error> {
+    let mut attrs = db_attributes(conn, "copy");
+    attrs.push(KeyValue::new("dexaflow.split", count(i as u64)));
+    let span = telemetry::start(stage, "source.read", SpanKind::Client, attrs);
+    match session.read(split).await {
+        Ok(reader) => Ok(split_stream(reader, span)),
+        Err(e) => {
+            telemetry::fail(&span, &e);
+            span.span().end();
+            Err(Error::store(e))
+        }
+    }
+}
+
+/// The batches of one split, as [`Error`]s, with the split's span: the rows
+/// it read on success, the error otherwise, ended at the stream's end.
+fn split_stream<'a, S, E>(
+    reader: S,
+    span: Context,
+) -> futures::stream::BoxStream<'a, Result<RecordBatch, Error>>
+where
+    S: futures::Stream<Item = Result<RecordBatch, E>> + Send + 'a,
+    E: std::error::Error + Send + Sync + 'static,
+{
+    let rows = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let done = Arc::clone(&rows);
+    let at_end = span.clone();
+    reader
+        .map(move |item| {
+            match &item {
+                Ok(b) => {
+                    rows.fetch_add(b.num_rows() as u64, std::sync::atomic::Ordering::Relaxed);
+                }
+                Err(e) => telemetry::fail(&span, e),
+            }
+            item.map_err(Error::store)
+        })
+        .chain(
+            futures::stream::once(async move {
+                let s = at_end.span();
+                s.set_attribute(KeyValue::new(
+                    "dexaflow.rows",
+                    count(done.load(std::sync::atomic::Ordering::Relaxed)),
+                ));
+                s.end();
+            })
+            .filter_map(|()| async { None }),
+        )
+        .boxed()
 }

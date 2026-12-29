@@ -19,6 +19,8 @@ use std::io::Write;
 
 use crate::EXIT_OK;
 
+use opentelemetry::trace::{SpanKind, TraceContextExt};
+use opentelemetry::{Context, KeyValue};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -157,6 +159,18 @@ pub enum Role {
     Data,
     /// Publishes the staged files in the sink's atomic step.
     Commit,
+}
+
+impl Role {
+    /// The name of the task's span: `engine.<role>`.
+    #[must_use]
+    pub const fn span_name(self) -> &'static str {
+        match self {
+            Self::Plan => "engine.plan",
+            Self::Data => "engine.data",
+            Self::Commit => "engine.commit",
+        }
+    }
 }
 
 impl fmt::Display for Role {
@@ -521,15 +535,69 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
             ("attempt_epoch", Value::from(inv.task.attempt_epoch)),
         ],
     )?;
+    let telemetry = match crate::telemetry::Telemetry::init(env) {
+        Ok(t) => t,
+        Err(e) => {
+            log.line(
+                "WARN",
+                "tracing is off for this task",
+                &[("error", Value::from(e))],
+            )?;
+            crate::telemetry::Telemetry::off()
+        }
+    };
+    let cx = crate::telemetry::start(
+        &crate::telemetry::parent(env),
+        inv.stream.role.span_name(),
+        SpanKind::Internal,
+        span_attributes(&inv),
+    );
+    let code = execute(env, &inv, &mut log, &cx);
+    if let Ok(code) = &code {
+        cx.span()
+            .set_attribute(KeyValue::new("process.exit.code", i64::from(*code)));
+    }
+    cx.span().end();
+    drop(cx);
+    telemetry.shutdown();
+    code
+}
+
+/// The attributes of the task's span: the attempt keys under `dexaflow.*`.
+fn span_attributes(inv: &Invocation) -> Vec<KeyValue> {
+    vec![
+        KeyValue::new("dexaflow.tenant_id", inv.task.tenant_id.clone()),
+        KeyValue::new("dexaflow.dag_id", inv.task.dag_id.clone()),
+        KeyValue::new("dexaflow.run_id", inv.task.run_id.clone()),
+        KeyValue::new("dexaflow.task_id", inv.task.task_id.clone()),
+        KeyValue::new("dexaflow.try_number", i64::from(inv.task.try_number)),
+        KeyValue::new(
+            "dexaflow.attempt_epoch",
+            i64::try_from(inv.task.attempt_epoch).unwrap_or(i64::MAX),
+        ),
+        KeyValue::new("dexaflow.stream", inv.stream.name.clone()),
+        KeyValue::new("dexaflow.stream.role", inv.stream.role.to_string()),
+    ]
+}
+
+/// Runs the task under `cx` and returns its exit code.
+fn execute(
+    env: &dyn Fn(&str) -> Option<String>,
+    inv: &Invocation,
+    log: &mut report::Log<'_>,
+    cx: &Context,
+) -> std::io::Result<u8> {
+    let fail = |log: &mut report::Log<'_>, msg: String| -> std::io::Result<u8> {
+        crate::telemetry::fail(cx, &msg);
+        log.error("stream task failed", &msg)?;
+        Ok(EXIT_FAILED)
+    };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
     {
         Ok(rt) => rt,
-        Err(e) => {
-            log.error("stream task failed", &format!("starting the runtime: {e}"))?;
-            return Ok(EXIT_FAILED);
-        }
+        Err(e) => return fail(log, format!("starting the runtime: {e}")),
     };
     let started = std::time::Instant::now();
     let result = runtime.block_on(async {
@@ -541,7 +609,7 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
                 Err(_) => std::future::pending::<()>().await,
             }
         };
-        etl::run(&inv, &mut log, stop).await
+        etl::run(inv, log, stop, cx).await
     });
     let seconds = started.elapsed().as_secs_f64();
     match result {
@@ -553,21 +621,22 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
                     &[("error", Value::from(e.to_string()))],
                 )?;
             }
+            cx.span().set_attribute(KeyValue::new(
+                "dexaflow.rows_written",
+                i64::try_from(done.counts.rows_written).unwrap_or(i64::MAX),
+            ));
+            cx.span().set_attribute(KeyValue::new(
+                "dexaflow.bytes_written",
+                i64::try_from(done.counts.bytes_written).unwrap_or(i64::MAX),
+            ));
             let body = match serde_json::to_string(&done.output) {
                 Ok(b) => b,
-                Err(e) => {
-                    log.error("stream task failed", &format!("encoding the result: {e}"))?;
-                    return Ok(EXIT_FAILED);
-                }
+                Err(e) => return fail(log, format!("encoding the result: {e}")),
             };
             if let Some(path) = env(RESULT_FILE_ENV).filter(|p| !p.is_empty())
                 && let Err(e) = std::fs::write(&path, body)
             {
-                log.error(
-                    "stream task failed",
-                    &format!("writing the result file: {e}"),
-                )?;
-                return Ok(EXIT_FAILED);
+                return fail(log, format!("writing the result file: {e}"));
             }
             log.info(
                 "stream task succeeded",
@@ -581,6 +650,7 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
                 etl::RunError::Contract(_) => EXIT_CONTRACT,
                 etl::RunError::Failed(_) => EXIT_FAILED,
             };
+            crate::telemetry::fail(cx, &e);
             log.line(
                 "ERROR",
                 "stream task failed",
