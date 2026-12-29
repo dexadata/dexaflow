@@ -2349,6 +2349,24 @@ after the tick moved on. A clear in that window starts a new attempt, and the
 late report used to fail it as `dispatch_failed`, spending its retries. The
 report now names the attempt it belongs to, so it leaves the new one alone.
 
+## Upgrading to 0.6.5: TaskFlow tasks and EmptyOperator keep their Airflow name
+
+A 0.6.5 CLI writes `operator_name` on a task compiled from a TaskFlow
+decorator (`@task`, `@task.branch`, `@task.short_circuit`, `@task.bash`,
+`@task.sensor`) or from `EmptyOperator`, so the graph, the task list and
+`GET /api/v2/dags/{dag_id}/tasks` show `@task` and `EmptyOperator`, with the
+`class_ref` Airflow serves for them, instead of `PythonOperator` and
+`BashOperator` ([#2912](https://github.com/dexadata/dexaflow/issues/2912)).
+The field is display only: the task runs as before. Task instances created
+from then on store the same name in `operator`.
+
+A registration before 0.6.5 refuses the unknown field, so deploy a DAG
+compiled with a 0.6.5 CLI only once every replica runs 0.6.5, and before a
+rollback below 0.6.5 redeploy such DAGs with the older CLI. The field is part
+of the spec, so the first deploy of each DAG with such a task from the 0.6.5
+CLI registers a new version. A DAG registered before keeps the old names
+until it is redeployed.
+
 ## Upgrading to 0.6.5: boot names the legacy defaults
 
 Nothing changes in behavior. A Kubernetes server now logs one warning per

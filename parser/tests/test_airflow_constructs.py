@@ -57,7 +57,8 @@ def test_empty_operator_compiles_to_a_bash_task_running_true(monkeypatch, tmp_pa
         with DAG("g"):
             EmptyOperator(task_id="start") >> work() >> EmptyOperator(task_id="end")
     """)
-    assert _task(spec, "start") == {"task_id": "start", "type": "bash", "entrypoint": "true"}
+    assert _task(spec, "start") == {"task_id": "start", "type": "bash", "entrypoint": "true",
+                                     "operator_name": "EmptyOperator"}
     assert _task(spec, "end")["entrypoint"] == "true"
     assert _edges(spec) == {("start", "work"), ("work", "end")}
 

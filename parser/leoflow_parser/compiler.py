@@ -1812,6 +1812,9 @@ def _map_task(task, source: str, dag=None, synchronous_deferrable: bool = False)
         # The callable cannot travel in operator_args, so the runtime imports
         # this module on the final failed attempt and reads it off the task (#484).
         entry["entrypoint"] = f"{Path(source).stem}:{task.task_id}"
+    display = _operator_display_name(task)
+    if display:
+        entry["operator_name"] = display
     return entry
 
 
@@ -2739,6 +2742,27 @@ def _is_empty_operator(task) -> bool:
     if getattr(type(task), "__leoflow_operator_class__", None):
         return False
     return "EmptyOperator" in _class_names(task)
+
+
+# The operator names Airflow shows for a task whose compiled type would name
+# another class (#2912): the TaskFlow decorators' custom_operator_name, and
+# EmptyOperator, which runs as a bash no-op. The server serves each with the
+# class Airflow does, so a name outside this set is never emitted.
+_OPERATOR_DISPLAY_NAMES = frozenset({
+    "@task", "@task.branch", "@task.short_circuit", "@task.bash", "@task.sensor",
+})
+
+
+def _operator_display_name(task) -> str | None:
+    """The name Airflow shows for ``task`` when it is not the class Dexaflow
+    compiles it to, or None. Only EmptyOperator itself counts: Airflow shows a
+    subclass under its own name, which has no class Dexaflow can serve."""
+    custom = getattr(task, "custom_operator_name", None)
+    if isinstance(custom, str) and custom in _OPERATOR_DISPLAY_NAMES:
+        return custom
+    if _is_empty_operator(task) and type(task).__name__ == "EmptyOperator":
+        return "EmptyOperator"
+    return None
 
 
 def _is_task_bash(task) -> bool:
