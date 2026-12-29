@@ -38,11 +38,11 @@ type pythonVersionSchema struct {
 	// The key is spelled by the JSON Schema document, not by us: `x-` is the
 	// conventional prefix for a vendor extension keyword, and a validator must be
 	// free to ignore it.
-	Deprecations map[string]PythonDeprecation `json:"x-leoflow-python-deprecations"` //nolint:tagliatelle // JSON Schema vendor-extension keyword; the name is fixed by the schema document
+	Deprecations map[string]PythonDeprecation `json:"x-dexaflow-python-deprecations"` //nolint:tagliatelle // JSON Schema vendor-extension keyword; the name is fixed by the schema document
 	// Retired lines are no longer in the enum and no longer published. The
 	// record stays so the CLI can explain the refusal instead of printing a
 	// bare "value must be one of".
-	Retired map[string]PythonDeprecation `json:"x-leoflow-python-retired"` //nolint:tagliatelle // JSON Schema vendor-extension keyword; the name is fixed by the schema document
+	Retired map[string]PythonDeprecation `json:"x-dexaflow-python-retired"` //nolint:tagliatelle // JSON Schema vendor-extension keyword; the name is fixed by the schema document
 }
 
 // pythonSupport is parsed once. A malformed schema is a build-time defect, not a

@@ -93,6 +93,23 @@ func TestWriteParseDuckdbProfile(t *testing.T) {
 	if !strings.Contains(string(data), "duckdb") || !strings.Contains(string(data), "shop") {
 		t.Errorf("temp profile = %s, want a duckdb profile under 'shop'", data)
 	}
+	if !strings.Contains(string(data), filepath.Join(proj, "dexaflow_local.duckdb")) {
+		t.Errorf("temp profile = %s, want the project's dexaflow_local.duckdb", data)
+	}
+
+	// A project whose earlier runs created leoflow_local.duckdb keeps it.
+	if werr := os.WriteFile(filepath.Join(proj, "leoflow_local.duckdb"), nil, 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	again := writeParseDuckdbProfile(dir, c)
+	defer func() { _ = os.RemoveAll(again) }()
+	data, err = os.ReadFile(filepath.Join(again, "profiles.yml"))
+	if err != nil {
+		t.Fatalf("temp profiles.yml missing: %v", err)
+	}
+	if !strings.Contains(string(data), filepath.Join(proj, "leoflow_local.duckdb")) {
+		t.Errorf("temp profile = %s, want the existing leoflow_local.duckdb kept", data)
+	}
 }
 
 // TestLoadDbtManifestBaked covers the pre-built-manifest path (Pro/CI) and its error;

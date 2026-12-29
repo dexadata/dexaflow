@@ -19,22 +19,31 @@ func TestWorkspaceDirFromConfig(t *testing.T) {
 			t.Errorf("got=%q err=%v, want /tmp/my-ws", got, err)
 		}
 	})
-	t.Run("missing workspace falls back to the default ~/leoflow-projects path", func(t *testing.T) {
+	// The fallback is the workspace `dexaflow lite` itself uses when config.yaml
+	// names none (defaultWorkspaceIn), so the restored projects land where Lite
+	// looks for them. It used to be ~/leoflow-projects, a directory nothing
+	// else reads.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	want := defaultWorkspaceIn(home)
+	t.Run("missing workspace falls back to the workspace Lite uses", func(t *testing.T) {
 		got, err := workspaceDirFromConfig([]byte("admin_email: a@b\n"))
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
-		if !strings.HasSuffix(got, "leoflow-projects") {
-			t.Errorf("got=%q, want a path ending in leoflow-projects", got)
+		if got != want {
+			t.Errorf("got=%q, want %q", got, want)
 		}
 	})
-	t.Run("empty config also falls back to the default", func(t *testing.T) {
+	t.Run("empty config also falls back to the workspace Lite uses", func(t *testing.T) {
 		got, err := workspaceDirFromConfig(nil)
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
-		if !strings.HasSuffix(got, "leoflow-projects") {
-			t.Errorf("got=%q, want a path ending in leoflow-projects", got)
+		if got != want {
+			t.Errorf("got=%q, want %q", got, want)
 		}
 	})
 }
@@ -81,7 +90,7 @@ func TestLiteHomeHasDatastore(t *testing.T) {
 }
 
 // TestDefaultBackupOutputPath_IsDeterministicAndUTC pins the format of the
-// default --output filename: `leoflow-backup-<UTC timestamp>.tar.gz` in the
+// default --output filename: `dexaflow-backup-<UTC timestamp>.tar.gz` in the
 // cwd. The timestamp shape (2006-01-02T150405Z) is the contract — operators
 // pipe these filenames into rsync/scp loops and parsers; a regression to
 // local time or a different separator would silently break automations.
@@ -89,7 +98,7 @@ func TestDefaultBackupOutputPath_IsDeterministicAndUTC(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 5, 28, 14, 30, 45, 0, time.UTC)
 	got := defaultBackupOutputPath(now)
-	want := "leoflow-backup-2026-05-28T143045Z.tar.gz"
+	want := "dexaflow-backup-2026-05-28T143045Z.tar.gz"
 	// filepath.Join may add a leading "./" on some platforms; check the base.
 	if filepath.Base(got) != want {
 		t.Errorf("defaultBackupOutputPath(2026-05-28T14:30:45Z) base = %q, want %q",
@@ -290,7 +299,7 @@ func TestUnmarshalManifest_RejectsPreV1(t *testing.T) {
 
 // TestUnmarshalManifest_RejectsFutureVersion: an archive from a NEWER binary
 // (a future format the current restore does not understand) is refused with
-// a clear "upgrade leoflow" hint — the inverse of the schema-drift guard in
+// a clear "upgrade dexaflow" hint, the inverse of the schema-drift guard in
 // the migration path (#136).
 func TestUnmarshalManifest_RejectsFutureVersion(t *testing.T) {
 	t.Parallel()
@@ -364,5 +373,34 @@ func TestDecideRestoreSafe(t *testing.T) {
 				t.Errorf("decideRestoreSafe err = %v, want substring %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestManifestVersionKey: a new archive names the version under
+// dexaflow_version and no longer writes leoflow_version, and an archive from
+// before the rename (leoflow_version only) still reports the version that
+// took it.
+func TestManifestVersionKey(t *testing.T) {
+	t.Parallel()
+	data, err := marshalManifest(newBackupManifest("v0.6.5", 80, ""))
+	if err != nil {
+		t.Fatalf("marshalManifest: %v", err)
+	}
+	if !strings.Contains(string(data), `"dexaflow_version": "v0.6.5"`) || strings.Contains(string(data), "leoflow_version") {
+		t.Errorf("manifest = %s, want dexaflow_version only", data)
+	}
+	old, err := unmarshalManifest([]byte(`{"manifest_version":1,"leoflow_version":"v0.5.9","schema_version":40}`))
+	if err != nil {
+		t.Fatalf("unmarshalManifest(old): %v", err)
+	}
+	if old.DexaflowVersion != "v0.5.9" {
+		t.Errorf("old archive version = %q, want v0.5.9", old.DexaflowVersion)
+	}
+	both, err := unmarshalManifest([]byte(`{"manifest_version":1,"dexaflow_version":"v0.6.5","leoflow_version":"v0.5.9","schema_version":80}`))
+	if err != nil {
+		t.Fatalf("unmarshalManifest(both): %v", err)
+	}
+	if both.DexaflowVersion != "v0.6.5" {
+		t.Errorf("version = %q, want dexaflow_version to win", both.DexaflowVersion)
 	}
 }

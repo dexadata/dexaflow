@@ -66,6 +66,10 @@ type Options struct {
 	// step that writes a default duckdb profiles.yml — a zero-config local warehouse,
 	// no server and no connection needed (L4). Ignored on the Pro/image path.
 	Local bool
+	// LocalDuckDB is the file name of that default duckdb, relative to the
+	// project. Empty means DefaultLocalDuckDB; the CLI passes
+	// LocalDuckDBFileFor so a project keeps the file its earlier runs created.
+	LocalDuckDB string
 	// DagConnections are the connection ids declared at the top level of
 	// dexaflow.yaml. They are stamped onto each task ALONGSIDE Connection, not
 	// instead of it: declaredConnections (internal/storage) returns the task's
@@ -284,7 +288,10 @@ func decorateCommands(tasks []domain.TaskSpec, opts Options) {
 		prefix = profileCmd + " && "
 	case opts.Local && opts.Profile != "":
 		// Zero-config local warehouse: a default duckdb, no connection needed (L4).
-		db := "leoflow_local.duckdb"
+		db := opts.LocalDuckDB
+		if db == "" {
+			db = DefaultLocalDuckDB
+		}
 		if opts.ProjectDir != "" && opts.ProjectDir != "." {
 			db = filepath.Join(opts.ProjectDir, db)
 		}

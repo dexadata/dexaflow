@@ -30,6 +30,7 @@ on:
     tags: ["v*-rc.*"]
     paths:
       - helm/dexaflow/**
+      - docs/api/dexaflow-yaml-schema.json
       - docs/api/leoflow-yaml-schema.json
       - internal/domain/schemas/**
       - internal/cli/*.go

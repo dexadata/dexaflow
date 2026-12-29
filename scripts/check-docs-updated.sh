@@ -41,7 +41,7 @@ set -euo pipefail
 
 DOCS_DIR="website/content"
 # Paths whose change implies something an operator or author can see.
-SURFACE_RE='^(helm/dexaflow/values\.yaml|docs/api/leoflow-yaml-schema\.json|internal/domain/schemas/.+|internal/cli/[a-z0-9_]+\.go|internal/config/[a-z0-9_]+\.go|internal/api/openapi\.yaml|migrations/[0-9]+_[a-z0-9_]+\.up\.sql)$'
+SURFACE_RE='^(helm/dexaflow/values\.yaml|docs/api/(dexaflow|leoflow)-yaml-schema\.json|internal/domain/schemas/.+|internal/cli/[a-z0-9_]+\.go|internal/config/[a-z0-9_]+\.go|internal/api/openapi\.yaml|migrations/[0-9]+_[a-z0-9_]+\.up\.sql)$'
 # Changelog fragments (changie) and the kinds that announce a visible change.
 FRAGMENT_RE='^\.changes/unreleased/[^/]+\.ya?ml$'
 FRAGMENT_KINDS_RE='^(Breaking|Upgrade|Added|Changed|Deprecated|Removed)$'
@@ -168,7 +168,7 @@ self_test() {
 	[ "$rc" -ne 0 ] || { echo "self-test FAIL: chart value with no docs accepted" >&2; return 1; }
 
 	# The authoring schema is surface too.
-	printf 'docs/api/leoflow-yaml-schema.json\n' > "$tmp/d"
+	printf 'docs/api/dexaflow-yaml-schema.json\n' > "$tmp/d"
 	rc=0; check X "$tmp/d" >/dev/null 2>&1 || rc=$?
 	[ "$rc" -ne 0 ] || { echo "self-test FAIL: schema change with no docs accepted" >&2; return 1; }
 

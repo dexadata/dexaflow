@@ -19,7 +19,7 @@ below names the file that settles it.
   compile time, and `parser/leoflow_parser/compiler.py` decides what it reads
   from what is there.
 - [ ] **The authoring schema allows it.** `dexaflow.yaml` is validated against
-  `docs/api/leoflow-yaml-schema.json` (embedded in the binary from
+  `docs/api/dexaflow-yaml-schema.json` (embedded in the binary from
   `internal/domain/schemas/`, kept equal by `TestEmbeddedSchemasMatchDocs`).
 - [ ] **The compiled DAG carries it.** `dag.json` follows
   `docs/api/dag-schema.json`, and the control plane reads it into

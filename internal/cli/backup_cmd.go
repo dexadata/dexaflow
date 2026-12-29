@@ -42,7 +42,7 @@ func newBackupCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&output, "output", "o", "",
-		"path for the archive (default: leoflow-backup-<timestamp>.tar.gz in the cwd)")
+		"path for the archive (default: dexaflow-backup-<timestamp>.tar.gz in the cwd)")
 	return cmd
 }
 
@@ -86,7 +86,7 @@ func runBackup(cmd *cobra.Command, output string) error {
 
 	noteForeignDatabaseURL(out, "the backup holds Lite's own database, not that one")
 	termf(out, "▸ snapshotting datastore via pg_dump …\n")
-	dumpPath := filepath.Join(os.TempDir(), fmt.Sprintf("leoflow-backup-dump-%d.sql", os.Getpid()))
+	dumpPath := filepath.Join(os.TempDir(), fmt.Sprintf("dexaflow-backup-dump-%d.sql", os.Getpid()))
 	defer func() { _ = os.Remove(dumpPath) }() //nolint:errcheck // temp file cleanup; the dump path is ours
 	if derr := runPgDump(cmd, dexaflowHome, dumpPath); derr != nil {
 		return derr
@@ -107,12 +107,12 @@ func runBackup(cmd *cobra.Command, output string) error {
 }
 
 // defaultBackupOutputPath builds the default --output path for `dexaflow lite
-// backup` — `leoflow-backup-<UTC timestamp>.tar.gz` in the current directory.
+// backup`: `dexaflow-backup-<UTC timestamp>.tar.gz` in the current directory.
 // Extracted from runBackup so the format is unit-testable (operators script
 // against it; a regression to local time or a different separator would
 // silently break automations).
 func defaultBackupOutputPath(now time.Time) string {
-	return filepath.Join(".", "leoflow-backup-"+now.UTC().Format("2006-01-02T150405Z")+".tar.gz")
+	return filepath.Join(".", "dexaflow-backup-"+now.UTC().Format("2006-01-02T150405Z")+".tar.gz")
 }
 
 // detectPostgresVersion reads the managed PG version string via `postgres

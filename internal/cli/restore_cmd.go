@@ -287,8 +287,9 @@ func liteHomeHasDatastore(dexaflowHome string) bool {
 }
 
 // workspaceDirFromConfig reads the workspace path out of a config.yaml
-// blob, defaulting to ~/leoflow-projects when the file does not say. The
-// helper is split so it can be tested without writing to disk.
+// blob, defaulting to the workspace `dexaflow lite` uses when the file does
+// not say (defaultWorkspaceIn), so the restored projects land where Lite looks
+// for them. The helper is split so it can be tested without writing to disk.
 func workspaceDirFromConfig(configData []byte) (string, error) {
 	if len(configData) == 0 {
 		return defaultWorkspaceDir(), nil
@@ -308,9 +309,9 @@ func workspaceDirFromConfig(configData []byte) (string, error) {
 func defaultWorkspaceDir() string {
 	h, err := os.UserHomeDir()
 	if err != nil {
-		return "leoflow-projects"
+		return "dexaflow"
 	}
-	return filepath.Join(h, "leoflow-projects")
+	return defaultWorkspaceIn(h)
 }
 
 // restoreWorkspaceTree creates the workspace dir and writes every captured
