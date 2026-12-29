@@ -105,15 +105,15 @@ func (r *Runner) buildEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string
 		// decodes this and instantiates the captured provider operator with it.
 		env = append(env, "LEOFLOW_OPERATOR_ARGS="+opArgs)
 	}
-	return r.finishEnv(ctx, spec, env)
+	return r.finishEnv(ctx, spec, env, fetcher)
 }
 
 // finishEnv adds what depends on the runtime that runs the task: the
 // secrets, the output paths and the branch files for the Python runtime and
 // bash, the contract files for the engine.
-func (r *Runner) finishEnv(ctx context.Context, spec *agentv1.TaskSpec, env []string) ([]string, error) {
+func (r *Runner) finishEnv(ctx context.Context, spec *agentv1.TaskSpec, env []string, fetcher xcomFetcher) ([]string, error) {
 	if spec.GetOperator() == streamOperator {
-		return r.engineEnv(ctx, spec, env)
+		return r.engineEnv(ctx, spec, env, fetcher)
 	}
 	secretEnv, err := r.secretsEnv(ctx, spec)
 	if err != nil {
@@ -135,10 +135,17 @@ func (r *Runner) finishEnv(ctx context.Context, spec *agentv1.TaskSpec, env []st
 // engineEnv finishes the environment of a stream task, which the engine
 // runtime runs (ADR 0126 item 3): the connections it declares go in a private
 // file as typed fields instead of AIRFLOW_CONN_* values, no variable is
-// exported, and the engine starts from an allow list (engineEnvAllowed). The directory of the contract files is removed once the engine
-// exits (removeStreamFiles).
-func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []string) ([]string, error) {
+// exported, and the engine starts from an allow list (engineEnvAllowed). The
+// return values of the task's upstreams go in the task file, which is how a
+// stream's plan, data and commit tasks hand each other the generation and the
+// done markers (ADR 0127 items 2 and 4). The directory of the contract files
+// is removed once the engine exits (removeStreamFiles).
+func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []string, fetcher xcomFetcher) ([]string, error) {
 	_, conns, err := r.resolveSecrets(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	upstream, err := streamUpstream(ctx, fetcher, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +157,7 @@ func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []st
 	if root == "" {
 		root = r.TmpDir
 	}
-	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, root, r.ReturnPath)
+	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, upstream, root, r.ReturnPath)
 	r.streamDir = dir
 	if err != nil {
 		r.removeStreamFiles()

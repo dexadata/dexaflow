@@ -418,10 +418,50 @@ func TestBuildEnvLeavesOtherTasksAlone(t *testing.T) {
 	}
 }
 
-func keysOf(m map[string]typedConnection) []string {
+func keysOf[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
 	}
 	return out
+}
+
+// A commit task gets the recorded return values of the tasks it depends on,
+// and of their ancestors, in the task file's upstream map (ADR 0127 items 2
+// and 4): the data tasks' markers and the plan's generation. An upstream with
+// no value, or one that is not JSON, is left out; the engine names what it
+// lacks.
+func TestStreamTaskFileCarriesTheUpstreamReturnValues(t *testing.T) {
+	spec := streamSpec()
+	spec.TaskId = "orders.commit"
+	spec.StreamJson = strings.Replace(spec.GetStreamJson(), `"role":"data"`, `"role":"commit"`, 1)
+	spec.DependsOn = []string{"orders.data", "orders.data_1"}
+	spec.XcomAncestors = []string{"orders.plan", "prepare"}
+	client := streamClient(spec)
+	client.xcom = map[string]*agentv1.FetchXComResponse{
+		"orders.plan":   {Value: []byte(`{"dexaflow_stream":"plan","stream":"orders"}`)},
+		"orders.data":   {Value: []byte(`{"dexaflow_stream":"data","marker":"m"}`)},
+		"orders.data_1": {Value: []byte(`not json`)},
+	}
+	cmd := &engineCmd{writeResult: true, result: `{"dexaflow_stream":"commit"}`}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	r.ReturnPath = filepath.Join(t.TempDir(), "return_value.json")
+	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var task struct {
+		Upstream map[string]json.RawMessage `json:"upstream"`
+	}
+	if err := json.Unmarshal(cmd.taskFile, &task); err != nil {
+		t.Fatalf("task file %s: %v", cmd.taskFile, err)
+	}
+	if len(task.Upstream) != 2 {
+		t.Fatalf("upstream = %v, want orders.plan and orders.data only", keysOf(task.Upstream))
+	}
+	if string(task.Upstream["orders.plan"]) != `{"dexaflow_stream":"plan","stream":"orders"}` ||
+		string(task.Upstream["orders.data"]) != `{"dexaflow_stream":"data","marker":"m"}` {
+		t.Errorf("upstream = %s", cmd.taskFile)
+	}
 }
