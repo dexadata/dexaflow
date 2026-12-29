@@ -220,7 +220,7 @@ func checkDagIDFree(root, dir, dagID string) error {
 // before writing anything, when any of them already exists.
 func writeScaffold(dir, dagID string, force bool) error {
 	files := map[string]string{
-		projectConfigFile: fmt.Sprintf(leoflowTemplate, dagID),
+		projectConfigFile: fmt.Sprintf(dexaflowTemplate, dagID),
 		"dag.py":          fmt.Sprintf(dagTemplate, dagID, dagID),
 		".gitignore":      gitignoreTemplate,
 	}

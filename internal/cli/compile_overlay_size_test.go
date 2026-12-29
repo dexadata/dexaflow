@@ -18,7 +18,7 @@ func intPtr(n int) *int { return &n }
 func TestOverlayProjectSizeSetsPoolSlots(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID:    "proj",
 		Defaults: &domain.ConfigDefaults{Size: intPtr(2)},
 		Tasks:    map[string]*domain.TaskConfig{"transform": {Size: intPtr(4)}},
@@ -52,7 +52,7 @@ func TestOverlayProjectDagPyPoolSlotsBeatsDefaultSize(t *testing.T) {
 	if werr := os.WriteFile(path, data, 0o600); werr != nil {
 		t.Fatal(werr)
 	}
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID:    "proj",
 		Defaults: &domain.ConfigDefaults{Size: intPtr(2)},
 		Tasks:    map[string]*domain.TaskConfig{"transform": {Size: intPtr(5)}},
@@ -75,7 +75,7 @@ func TestOverlayProjectDagPyPoolSlotsBeatsDefaultSize(t *testing.T) {
 func TestOverlayProjectNoSizeLeavesPoolSlotsUnset(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "proj",
 		Tasks: map[string]*domain.TaskConfig{"transform": {Retries: intPtr(1)}},
 	}
@@ -95,7 +95,7 @@ func TestOverlayProjectNoSizeLeavesPoolSlotsUnset(t *testing.T) {
 func TestOverlayProjectSizeOneIsOmitted(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID:    "proj",
 		Defaults: &domain.ConfigDefaults{Size: intPtr(1)},
 		Tasks:    map[string]*domain.TaskConfig{"transform": {Size: intPtr(1)}},
@@ -110,7 +110,7 @@ func TestOverlayProjectSizeOneIsOmitted(t *testing.T) {
 	}
 
 	path = writeDagJSON(t)
-	cfg = &domain.LeoflowConfig{
+	cfg = &domain.DexaflowConfig{
 		DagID:    "proj",
 		Defaults: &domain.ConfigDefaults{Size: intPtr(4)},
 		Tasks:    map[string]*domain.TaskConfig{"transform": {Size: intPtr(1)}},

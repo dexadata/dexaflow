@@ -12,7 +12,7 @@ import (
 // unmarshals, validates against the schema for its two values only, and
 // reaches the JSON the CLI hands the parser.
 func TestCompatDeferrableConfig(t *testing.T) {
-	var c LeoflowConfig
+	var c DexaflowConfig
 	if err := yaml.Unmarshal([]byte("dag_id: sales\ncompat:\n  deferrable: synchronous\n"), &c); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}

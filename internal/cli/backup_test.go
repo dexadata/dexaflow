@@ -105,12 +105,12 @@ func TestDefaultBackupOutputPath_IsDeterministicAndUTC(t *testing.T) {
 // asserted here so the walker cannot regress to leaking VCS history.
 func TestArchiveRoundTrip(t *testing.T) {
 	t.Parallel()
-	leoflowHome := t.TempDir()
-	if err := os.WriteFile(filepath.Join(leoflowHome, "config.yaml"),
+	dexaflowHome := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dexaflowHome, "config.yaml"),
 		[]byte("workspace: /tmp/x\nadmin_email: a@b\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(leoflowHome, "setup.json"),
+	if err := os.WriteFile(filepath.Join(dexaflowHome, "setup.json"),
 		[]byte(`{"workspace":"/tmp/x"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 	}
 
 	out := filepath.Join(t.TempDir(), "backup.tar.gz")
-	if werr := writeBackupArchive(out, leoflowHome, workspace, dumpPath, manifestBytes); werr != nil {
+	if werr := writeBackupArchive(out, dexaflowHome, workspace, dumpPath, manifestBytes); werr != nil {
 		t.Fatalf("writeBackupArchive: %v", werr)
 	}
 
@@ -156,7 +156,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readBackupArchive: %v", err)
 	}
-	if got.Manifest.LeoflowVersion != "v0.0.1-prealpha.99" || got.Manifest.SchemaVersion != 17 {
+	if got.Manifest.DexaflowVersion != "v0.0.1-prealpha.99" || got.Manifest.SchemaVersion != 17 {
 		t.Errorf("manifest round-trip: got %+v", got.Manifest)
 	}
 	if !strings.Contains(string(got.Config), "workspace: /tmp/x") {
@@ -271,7 +271,7 @@ func TestManifestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unmarshalManifest: %v", err)
 	}
-	if got.LeoflowVersion != m.LeoflowVersion || got.SchemaVersion != m.SchemaVersion {
+	if got.DexaflowVersion != m.DexaflowVersion || got.SchemaVersion != m.SchemaVersion {
 		t.Errorf("round-trip mismatch: got %+v, want %+v", got, m)
 	}
 }

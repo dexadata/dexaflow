@@ -27,22 +27,22 @@ func TestNewlineInADockerfileValueIsRefused(t *testing.T) {
 		name      string
 		field     string
 		dagSource string
-		mutate    func(*domain.LeoflowConfig)
+		mutate    func(*domain.DexaflowConfig)
 	}{
 		{
 			name:   "base_image lands in FROM verbatim",
 			field:  "base_image",
-			mutate: func(c *domain.LeoflowConfig) { c.BaseImage = "python:3.11-slim" + inject },
+			mutate: func(c *domain.DexaflowConfig) { c.BaseImage = "python:3.11-slim" + inject },
 		},
 		{
 			name:   "dbt.project lands in COPY",
 			field:  "dbt.project",
-			mutate: func(c *domain.LeoflowConfig) { c.Dbt = &domain.DbtConfig{Project: "analytics" + inject} },
+			mutate: func(c *domain.DexaflowConfig) { c.Dbt = &domain.DbtConfig{Project: "analytics" + inject} },
 		},
 		{
 			name:  "a dbt group's project lands in COPY",
 			field: "dbt_groups",
-			mutate: func(c *domain.LeoflowConfig) {
+			mutate: func(c *domain.DexaflowConfig) {
 				c.DbtGroups = map[string]*domain.DbtConfig{"g": {Project: "analytics" + inject}}
 			},
 		},
@@ -50,17 +50,17 @@ func TestNewlineInADockerfileValueIsRefused(t *testing.T) {
 			name:      "the dag_source basename lands in COPY",
 			field:     "dag_source",
 			dagSource: "dag.py" + inject,
-			mutate:    func(_ *domain.LeoflowConfig) {},
+			mutate:    func(_ *domain.DexaflowConfig) {},
 		},
 		{
 			name:   "an include_paths entry lands in COPY",
 			field:  "include_paths",
-			mutate: func(c *domain.LeoflowConfig) { c.IncludePaths = []string{".", "helpers" + inject} },
+			mutate: func(c *domain.DexaflowConfig) { c.IncludePaths = []string{".", "helpers" + inject} },
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &domain.LeoflowConfig{DagID: "d"}
+			cfg := &domain.DexaflowConfig{DagID: "d"}
 			cfg.ApplyDefaults()
 			tc.mutate(cfg)
 			src := tc.dagSource
@@ -82,7 +82,7 @@ func TestNewlineInADockerfileValueIsRefused(t *testing.T) {
 // and a CRLF file edited on Windows is the likeliest way it arrives.
 func TestCarriageReturnInADockerfileValueIsRefused(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.BaseImage = "python:3.11-slim\rRUN echo surprise"
 	if df, err := generatedDockerfile(cfg, "dag.py"); err == nil {
@@ -96,7 +96,7 @@ func TestCarriageReturnInADockerfileValueIsRefused(t *testing.T) {
 // the fix, and the JSON form is the only quoting COPY understands.
 func TestWhitespaceInACopyOperandIsQuoted(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	df, err := generatedDockerfile(cfg, "my dag.py")
 	if err != nil {
@@ -120,7 +120,7 @@ func TestWhitespaceInACopyOperandIsQuoted(t *testing.T) {
 // would be churn with a real chance of breaking them.
 func TestOrdinaryCopyLinesKeepTheShellForm(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	df, err := generatedDockerfile(cfg, "dag.py")
 	if err != nil {
@@ -144,7 +144,7 @@ func TestFromRefusesALineBreakIndependentlyOfWhitespace(t *testing.T) {
 		"alpine\vAS\vevil", // vertical tab: a BuildKit word separator
 		"alpine\fAS\fevil", // form feed: likewise
 	} {
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		cfg.BaseImage = bad
 		df, err := generatedDockerfile(cfg, "dag.py")
@@ -161,7 +161,7 @@ func TestFromRefusesALineBreakIndependentlyOfWhitespace(t *testing.T) {
 func TestCopyRefusesTheOtherWordSeparators(t *testing.T) {
 	t.Parallel()
 	for _, bad := range []string{"a\vb.py", "a\fb.py"} {
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		if df, err := generatedDockerfile(cfg, bad); err == nil {
 			t.Errorf("dag_source %q was accepted:\n%s", bad, df)
@@ -182,7 +182,7 @@ func TestCopyRefusesTheOtherWordSeparators(t *testing.T) {
 func TestCopyRefusesWhatTheOperandLexerRewrites(t *testing.T) {
 	t.Parallel()
 	for _, bad := range []string{`d'a't.py`, `an\alytics.py`, `a"b.py`, `$HOME.py`} {
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		df, err := generatedDockerfile(cfg, bad)
 		if err == nil {
@@ -200,7 +200,7 @@ func TestCopyRefusesWhatTheOperandLexerRewrites(t *testing.T) {
 // Naming the entry is the whole point of validating it here.
 func TestCopyRefusesAFlagLookalikePath(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.IncludePaths = []string{".", "--from=alpine"}
 	df, err := generatedDockerfile(cfg, "dag.py")
@@ -217,7 +217,7 @@ func TestCopyRefusesAFlagLookalikePath(t *testing.T) {
 // green, because every other test's payload also carried a newline.
 func TestFromRefusesWhitespaceEvenWithoutALineBreak(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.BaseImage = "alpine AS builder"
 	if df, err := generatedDockerfile(cfg, "dag.py"); err == nil {
@@ -256,7 +256,7 @@ func TestGlobCharacterClassIsNotDisturbed(t *testing.T) {
 // prefix.
 func TestNewlineInAnExcludePathIsRefused(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.ExcludePaths = []string{"foo\n!secrets.env"}
 
@@ -286,7 +286,7 @@ func TestNewlineInAnExcludePathIsRefused(t *testing.T) {
 // instead of being told what was wrong with their yaml.
 func TestALeadingNewlineIsRefusedRatherThanTrimmed(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.IncludePaths = []string{".", "\nhelpers"}
 	df, err := generatedDockerfile(cfg, "dag.py")
@@ -303,7 +303,7 @@ func TestALeadingNewlineIsRefusedRatherThanTrimmed(t *testing.T) {
 // case: dropping `[` from the trigger set left the suite green.
 func TestALeadingBracketPathIsQuoted(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	df, err := generatedDockerfile(cfg, "[archive].py")
 	if err != nil {
@@ -325,7 +325,7 @@ func TestALeadingBracketPathIsQuoted(t *testing.T) {
 // image.
 func TestNewlineInADbtProjectCannotReachTheDockerignore(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.DbtGroups = map[string]*domain.DbtConfig{
 		"a": {Project: "."},
@@ -350,7 +350,7 @@ func TestNewlineInADbtProjectCannotReachTheDockerignore(t *testing.T) {
 // from the same config.
 func TestTheDockerignoreIsGuardedEvenWithAProjectDockerfile(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.Dbt = &domain.DbtConfig{Project: "p\n!secrets.env\nq"}
 	dir := t.TempDir()
@@ -370,7 +370,7 @@ func TestTheDockerignoreIsGuardedEvenWithAProjectDockerfile(t *testing.T) {
 // a JSON form that does not parse.
 func TestATabbedPathSurvivesAsValidJSON(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	df, err := generatedDockerfile(cfg, "a\tb.py")
 	if err != nil {
@@ -400,7 +400,7 @@ func TestATabbedPathSurvivesAsValidJSON(t *testing.T) {
 func TestAHeredocLookalikePathIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, bad := range []string{"<<EOF", "1<<EOF"} {
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		cfg.IncludePaths = []string{".", bad}
 		if df, err := generatedDockerfile(cfg, "dag.py"); err == nil {
@@ -417,14 +417,14 @@ func TestAHeredocLookalikePathIsRefused(t *testing.T) {
 func TestTheGuardRunsBeforeTheTransformThatHidesIt(t *testing.T) {
 	t.Parallel()
 	t.Run("dag_source", func(t *testing.T) {
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		if df, err := generatedDockerfile(cfg, "x\nRUN evil/dag.py"); err == nil {
 			t.Errorf("filepath.Base hid the newline instead of it being refused:\n%s", df)
 		}
 	})
 	t.Run("dbt.project", func(t *testing.T) {
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		cfg.Dbt = &domain.DbtConfig{Project: "evil\nstuff/.."}
 		if df, err := generatedDockerfile(cfg, "dag.py"); err == nil {
@@ -440,7 +440,7 @@ func TestTheGuardRunsBeforeTheTransformThatHidesIt(t *testing.T) {
 // drift.
 func TestADotGroupDoesNotLetASiblingSkipValidation(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.DbtGroups = map[string]*domain.DbtConfig{
 		"a": {Project: "."},
@@ -460,7 +460,7 @@ func TestADotGroupDoesNotLetASiblingSkipValidation(t *testing.T) {
 // silently accepted where its sibling is named.
 func TestADbtGroupProjectIsGuardedBeforeCleanToo(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.DbtGroups = map[string]*domain.DbtConfig{"b": {Project: "evil\nstuff/.."}}
 	df, err := generatedDockerfile(cfg, "dag.py")
@@ -476,7 +476,7 @@ func TestADbtGroupProjectIsGuardedBeforeCleanToo(t *testing.T) {
 // composes it into "<dir>/logs".
 func TestACleanCollapsingGroupPathIsRefusedByTheDockerignoreToo(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.DbtGroups = map[string]*domain.DbtConfig{"b": {Project: "evil\nstuff/.."}}
 	cleanup, _, err := ensureDockerignore(io.Discard, t.TempDir(), cfg, false)
@@ -497,7 +497,7 @@ func TestACleanCollapsingGroupPathIsRefusedByTheDockerignoreToo(t *testing.T) {
 // with a /logs suffix that appears nowhere in their yaml.
 func TestADbtProjectErrorNamesTheDbtFieldNotExcludePaths(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.Dbt = &domain.DbtConfig{Project: "p\n!secrets.env\nq"}
 	_, _, err := ensureDockerignore(io.Discard, t.TempDir(), cfg, true)
@@ -519,7 +519,7 @@ func TestADbtProjectErrorNamesTheDbtFieldNotExcludePaths(t *testing.T) {
 // unterminated heredoc.
 func TestTheHeredocRefusalExplainsAHeredoc(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.IncludePaths = []string{".", "<<EOF"}
 	_, err := generatedDockerfile(cfg, "dag.py")
@@ -543,7 +543,7 @@ func TestFromRefusesWhatTheOperandLexerRewrites(t *testing.T) {
 		if _, err := fromOperand("base_image", bad); err == nil {
 			t.Errorf("fromOperand accepted %q, which the FROM lexer rewrites", bad)
 		}
-		cfg := &domain.LeoflowConfig{DagID: "d"}
+		cfg := &domain.DexaflowConfig{DagID: "d"}
 		cfg.ApplyDefaults()
 		cfg.BaseImage = bad
 		if df, err := generatedDockerfile(cfg, "dag.py"); err == nil {

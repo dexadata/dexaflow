@@ -11,10 +11,10 @@ import (
 
 // bakedEnvProject is a dbt project at ".", whose generated Dockerfile copies
 // the whole context, so its .env and .aws ship in the image.
-func bakedEnvProject(t *testing.T, allow ...string) (dir string, cfg *domain.LeoflowConfig) {
+func bakedEnvProject(t *testing.T, allow ...string) (dir string, cfg *domain.DexaflowConfig) {
 	t.Helper()
 	dir = writeCtx(t, map[string]string{".env": "API_URL=https://example.test", ".aws/config": "[default]", "dag.py": "x"})
-	cfg = &domain.LeoflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}, AllowBakedFiles: allow}
+	cfg = &domain.DexaflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}, AllowBakedFiles: allow}
 	cfg.ApplyDefaults()
 	return dir, cfg
 }
@@ -61,7 +61,7 @@ func TestAllowBakedFilesMatchesTheReportedPath(t *testing.T) {
 	}
 
 	nested := writeCtx(t, map[string]string{"dbt/.env": "A=1", "dag.py": "x"})
-	ncfg := &domain.LeoflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "dbt"}, AllowBakedFiles: []string{".env"}}
+	ncfg := &domain.DexaflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "dbt"}, AllowBakedFiles: []string{".env"}}
 	ncfg.ApplyDefaults()
 	var nout bytes.Buffer
 	if _, _, err := ensureDockerignore(&nout, nested, ncfg, false); err != nil {
@@ -92,7 +92,7 @@ func TestSecretWarningNamesTheWayToKeepTheFile(t *testing.T) {
 // file as baked does not silence the warning that it is uploaded.
 func TestAllowBakedFilesLeavesTheUploadWarning(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{AllowBakedFiles: []string{".env", "dbt/.env", ".aws"}}
+	cfg := &domain.DexaflowConfig{AllowBakedFiles: []string{".env", "dbt/.env", ".aws"}}
 	var w strings.Builder
 	warnUploadedSecrets(&w, []build.LayerFile{{Path: ".env", Source: "x"}, {Path: "dbt/.env", Source: "y"}, {Path: ".aws", Dir: true}}, cfg)
 	for _, p := range []string{".env", "dbt/.env", ".aws"} {

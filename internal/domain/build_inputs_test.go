@@ -7,8 +7,8 @@ import (
 	yaml "go.yaml.in/yaml/v3"
 )
 
-func buildInputsCfg(b *BuildConfig) *LeoflowConfig {
-	c := &LeoflowConfig{SchemaVersion: "1.0", DagID: "sales", Build: b}
+func buildInputsCfg(b *BuildConfig) *DexaflowConfig {
+	c := &DexaflowConfig{SchemaVersion: "1.0", DagID: "sales", Build: b}
 	c.ApplyDefaults()
 	return c
 }

@@ -79,7 +79,7 @@ func TestInitCreatesValidProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg domain.LeoflowConfig
+	var cfg domain.DexaflowConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)
 	}

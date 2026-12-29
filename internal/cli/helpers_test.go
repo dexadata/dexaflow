@@ -9,7 +9,7 @@ import (
 )
 
 // TestLoadProjectConfigAppliesDefaults verifies that loading a minimal
-// dexaflow.yaml fills in every schema default via LeoflowConfig.ApplyDefaults().
+// dexaflow.yaml fills in every schema default via DexaflowConfig.ApplyDefaults().
 // This is what lets a yaml that only declares `dag_id` still produce a working
 // build (python 3.11, dag.py source, default exclude paths, etc.) and is the
 // foundation for the multi-DAG workspace contract (a subdir without a yaml

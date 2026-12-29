@@ -195,10 +195,10 @@ func resolveBindHost(host, adminHash string) string {
 // the workspace it edits (the watched project dir) and the directory holding the
 // Monaco bundle that `dexaflow setup` fetched. Both executors get it: the editor
 // is orthogonal to execution.
-func liteEditorEnv(workspaceDir, leoflowRoot string) []string {
+func liteEditorEnv(workspaceDir, dexaflowRoot string) []string {
 	return []string{
 		"LEOFLOW_UI_WORKSPACE=" + workspaceDir,
-		"LEOFLOW_UI_MONACO_DIR=" + setup.MonacoDir(leoflowRoot),
+		"LEOFLOW_UI_MONACO_DIR=" + setup.MonacoDir(dexaflowRoot),
 	}
 }
 

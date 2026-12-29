@@ -202,7 +202,7 @@ type sourceModeScan struct {
 // packages to install, build steps, and the files the task would need
 // besides the DAG source. cfg is the project's own config, read before any
 // default fills it in.
-func scanSourceMode(dir string, cfg *domain.LeoflowConfig) sourceModeScan {
+func scanSourceMode(dir string, cfg *domain.DexaflowConfig) sourceModeScan {
 	needs := configNeeds(cfg)
 	needs = append(needs, fileNeeds(dir)...)
 	source := filepath.ToSlash(filepath.Clean(cfg.DagSource))
@@ -338,7 +338,7 @@ func (s sourceModeScan) warning(source string) string {
 const maxExtrasShown = 10
 
 // configNeeds lists the dexaflow.yaml keys that need an image build.
-func configNeeds(cfg *domain.LeoflowConfig) []string {
+func configNeeds(cfg *domain.DexaflowConfig) []string {
 	var needs []string
 	keys := []struct {
 		set  bool
@@ -377,7 +377,7 @@ func fileNeeds(dir string) []string {
 // projectFiles lists, as sorted slash paths relative to dir, the files of
 // the project the label walker keeps (exclude_paths, the .dockerignore and
 // its other skip rules honored), without reading them.
-func projectFiles(dir string, cfg *domain.LeoflowConfig) ([]string, error) {
+func projectFiles(dir string, cfg *domain.DexaflowConfig) ([]string, error) {
 	w, err := newContentWalker(dir, cfg, deployOutput(dir), false, sha256.New())
 	if err != nil {
 		return nil, err
@@ -402,7 +402,7 @@ func projectFiles(dir string, cfg *domain.LeoflowConfig) ([]string, error) {
 // their slash), and the other files a build would have copied (extras). The DAG source, the project's config, the
 // build files fileNeeds names, Python test files and an empty top-level
 // __init__.py are neither.
-func classifyProjectFiles(dir string, cfg *domain.LeoflowConfig, files []string) (mods, pkgs, extras []string) {
+func classifyProjectFiles(dir string, cfg *domain.DexaflowConfig, files []string) (mods, pkgs, extras []string) {
 	source := filepath.ToSlash(filepath.Clean(cfg.DagSource))
 	seenPkg := map[string]bool{}
 	for _, f := range files {
@@ -482,7 +482,7 @@ func checkSourceModeSpec(output, image string, packaged bool) error {
 // package is always a new version. A symbolic link is refused rather than
 // followed. A package over domain.MaxSourceModeBytes encoded is refused with
 // the size, before anything is sent.
-func embedSourcePackage(output, dir string, cfg *domain.LeoflowConfig) error {
+func embedSourcePackage(output, dir string, cfg *domain.DexaflowConfig) error {
 	files, err := sourcePackageFiles(dir, cfg, output)
 	if err != nil {
 		return err
@@ -517,7 +517,7 @@ func embedSourcePackage(output, dir string, cfg *domain.LeoflowConfig) error {
 
 // sourcePackageFiles reads the files embedSourcePackage packs, refusing a
 // symbolic link anywhere on a file's path inside the project.
-func sourcePackageFiles(dir string, cfg *domain.LeoflowConfig, output string) ([]sourcepkg.File, error) {
+func sourcePackageFiles(dir string, cfg *domain.DexaflowConfig, output string) ([]sourcepkg.File, error) {
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return nil, fmt.Errorf("resolving %s: %w", dir, err)

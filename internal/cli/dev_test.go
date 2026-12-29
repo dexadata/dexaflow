@@ -123,7 +123,7 @@ func TestWorkspaceWatchPaths(t *testing.T) {
 				DagID:      "etl",
 				ConfigPath: filepath.Join("ws", "etl", "dexaflow.yaml"),
 				HasYAML:    true,
-				Config:     &domain.LeoflowConfig{DagSource: "dag.py"},
+				Config:     &domain.DexaflowConfig{DagSource: "dag.py"},
 			},
 		},
 	}
@@ -261,7 +261,7 @@ func TestDevWatchLoopExitsOnCancel(t *testing.T) {
 	cancel() // already canceled: the loop must do its initial pass then return nil
 
 	dir := t.TempDir()
-	ws := &WorkspaceSpec{Path: dir, RootCfg: &domain.LeoflowConfig{}}
+	ws := &WorkspaceSpec{Path: dir, RootCfg: &domain.DexaflowConfig{}}
 	ws.RootCfg.ApplyDefaults()
 	reloads := 0
 	reload := func() error { reloads++; return nil }
@@ -502,7 +502,7 @@ func TestDevKubeconfigPath(t *testing.T) {
 func TestEnsureProjectDockerfile(t *testing.T) {
 	t.Parallel()
 	cmd := devTestCmd()
-	cfg := &domain.LeoflowConfig{DagID: "p", DagSource: "dag.py"}
+	cfg := &domain.DexaflowConfig{DagID: "p", DagSource: "dag.py"}
 
 	// Generates one when absent.
 	dir := t.TempDir()
@@ -543,7 +543,7 @@ func TestDevSubprocessSetupMissingAgent(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // nothing on PATH
 	t.Setenv("HOME", t.TempDir()) // nothing in ~/.dexaflow/bin
 	cmd := devTestCmd()
-	ws := &WorkspaceSpec{Path: ".", RootCfg: &domain.LeoflowConfig{DagID: "p"}}
+	ws := &WorkspaceSpec{Path: ".", RootCfg: &domain.DexaflowConfig{DagID: "p"}}
 	ws.RootCfg.ApplyDefaults()
 	if _, _, err := devSubprocessSetup(context.Background(), cmd, ws, devOptions{}, t.TempDir()); err == nil {
 		t.Error("expected error when the agent binary is missing")
@@ -601,7 +601,7 @@ func TestDevClusterSetupStubbed(t *testing.T) {
 	}
 
 	home, dir := t.TempDir(), t.TempDir()
-	cfg := &domain.LeoflowConfig{DagID: "etl", DagSource: "dag.py"}
+	cfg := &domain.DexaflowConfig{DagID: "etl", DagSource: "dag.py"}
 	cfg.ApplyDefaults()
 	// Cluster mode requires a single-project workspace (v1 scope); build one
 	// with just the cfg above. The dir holds the project (Dockerfile is
@@ -779,7 +779,7 @@ func writeFakeBinary(t *testing.T, path string) {
 // is exactly why this went unseen: the gap only appears once something builds.
 func TestDevDockerfileCopiesDbtGroupProjects(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DbtGroups: map[string]*domain.DbtConfig{
+	cfg := &domain.DexaflowConfig{DbtGroups: map[string]*domain.DbtConfig{
 		"transform": {Project: "./transform"},
 		"marketing": {Project: "marketing"},
 	}}

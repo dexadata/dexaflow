@@ -75,7 +75,7 @@ type wheelPlan struct {
 // without a daemon (ADR 0078) and resolves the dependencies for every
 // platform when it can; otherwise it returns nil and why not, for the
 // builder line.
-func planWheels(ctx context.Context, u *uvTool, cfg *domain.LeoflowConfig, deps []string, reader baseReader, base build.Pinned, platforms []string) (plan *wheelPlan, why string) {
+func planWheels(ctx context.Context, u *uvTool, cfg *domain.DexaflowConfig, deps []string, reader baseReader, base build.Pinned, platforms []string) (plan *wheelPlan, why string) {
 	if why := wheelBlocker(ctx, cfg, deps, platforms); why != "" {
 		return nil, why
 	}
@@ -106,13 +106,13 @@ func planWheels(ctx context.Context, u *uvTool, cfg *domain.LeoflowConfig, deps 
 // anything is read: a platform with no wheel tag, system packages, a
 // dependency that is not a plain requirement by name. The operating system
 // is cliDeps.hostOS, so the tests of this package can stand on another one.
-func wheelBlocker(ctx context.Context, cfg *domain.LeoflowConfig, deps []string, platforms []string) string {
+func wheelBlocker(ctx context.Context, cfg *domain.DexaflowConfig, deps []string, platforms []string) string {
 	return wheelBlockerOn(depsFrom(ctx).hostOS, cfg, deps, platforms)
 }
 
 // wheelBlockerOn is wheelBlocker for a CLI running on goos, such as the
 // Linux runner of a pipeline that `ci init` writes from another machine.
-func wheelBlockerOn(goos string, cfg *domain.LeoflowConfig, deps []string, platforms []string) string {
+func wheelBlockerOn(goos string, cfg *domain.DexaflowConfig, deps []string, platforms []string) string {
 	if goos == "windows" {
 		return "the dependency layer does not run on Windows yet"
 	}
@@ -149,7 +149,7 @@ func normalizedPlatforms(platforms []string) []string {
 
 // resolve reads the base image for one platform, checks that it is a
 // Dexaflow runtime base, and resolves the dependencies for it.
-func (p *wheelPlan) resolve(ctx context.Context, cfg *domain.LeoflowConfig, deps []string, platform string) (wp wheelPlatform, why string) {
+func (p *wheelPlan) resolve(ctx context.Context, cfg *domain.DexaflowConfig, deps []string, platform string) (wp wheelPlatform, why string) {
 	bi, err := p.reader.Base(ctx, p.base, platform)
 	if err != nil {
 		return wheelPlatform{}, fmt.Sprintf("the base image could not be read for %s (%v)", platform, unwrapped(err))
@@ -238,7 +238,7 @@ func resolvedVersion(resolved []resolvedDist, name string) string {
 
 // runtimeBaseBlocker says why bi is not a runtime base the dependency layer
 // can install into, or "".
-func runtimeBaseBlocker(cfg *domain.LeoflowConfig, bi build.BaseImage) string {
+func runtimeBaseBlocker(cfg *domain.DexaflowConfig, bi build.BaseImage) string {
 	if bi.Python == "" || !bi.SitePackages {
 		return "the base image is not a Dexaflow runtime base (its config sets no PYTHON_VERSION, or it has no " +
 			"/usr/local/lib/pythonX.Y/site-packages)"

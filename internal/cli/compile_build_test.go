@@ -13,7 +13,7 @@ import (
 // is used verbatim, overriding the python_version-derived default.
 func TestResolveBaseImageExplicitWins(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{BaseImage: "ghcr.io/acme/base:custom", PythonVersion: "3.12"}
+	cfg := &domain.DexaflowConfig{BaseImage: "ghcr.io/acme/base:custom", PythonVersion: "3.12"}
 	if got := resolveBaseImage(cfg); got != "ghcr.io/acme/base:custom" {
 		t.Errorf("resolveBaseImage() = %q, want the explicit base_image", got)
 	}
@@ -25,7 +25,7 @@ func TestResolveBaseImageExplicitWins(t *testing.T) {
 // anywhere — no locally-built leoflow-base needed.
 func TestResolveBaseImageDefaultsToPublishedBase(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{PythonVersion: "3.11"}
+	cfg := &domain.DexaflowConfig{PythonVersion: "3.11"}
 	if got := resolveBaseImage(cfg); got != "ghcr.io/dexadata/dexaflow-runtime:py3.11" {
 		t.Errorf("resolveBaseImage() = %q, want ghcr.io/dexadata/dexaflow-runtime:py3.11", got)
 	}
@@ -35,7 +35,7 @@ func TestResolveBaseImageDefaultsToPublishedBase(t *testing.T) {
 // config so a caller can always pin an explicit tag.
 func TestResolveBuildImageFlagWins(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/acme", ImageName: "etl"}}
+	cfg := &domain.DexaflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/acme", ImageName: "etl"}}
 	if got := resolveBuildImage("myreg/explicit:v1", cfg, "abc123", gitRevision{}); got != "myreg/explicit:v1" {
 		t.Errorf("resolveBuildImage() = %q, want the explicit flag value", got)
 	}
@@ -45,7 +45,7 @@ func TestResolveBuildImageFlagWins(t *testing.T) {
 // registry block (url/image_name:version) when no --image flag is given.
 func TestResolveBuildImageFromRegistry(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/acme", ImageName: "etl"}}
+	cfg := &domain.DexaflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/acme", ImageName: "etl"}}
 	if got := resolveBuildImage("", cfg, "v1.2.3", gitRevision{}); got != "ghcr.io/acme/etl:v1.2.3" {
 		t.Errorf("resolveBuildImage() = %q, want ghcr.io/acme/etl:v1.2.3", got)
 	}
@@ -55,7 +55,7 @@ func TestResolveBuildImageFromRegistry(t *testing.T) {
 // complete registry block the resolver returns "" so the caller can error.
 func TestResolveBuildImageEmptyWhenNothing(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/acme"}}
+	cfg := &domain.DexaflowConfig{Registry: &domain.RegistryConfig{URL: "ghcr.io/acme"}}
 	if got := resolveBuildImage("", cfg, "v1", gitRevision{}); got != "" {
 		t.Errorf("resolveBuildImage() = %q, want empty (image_name missing)", got)
 	}
@@ -66,7 +66,7 @@ func TestResolveBuildImageEmptyWhenNothing(t *testing.T) {
 // expanded), then the DAG source COPY with PYTHONPATH.
 func TestGeneratedDockerfileLayers(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		PythonVersion:  "3.11",
 		SystemPackages: []string{"git"},
 		Connectors:     []string{"postgres"},
@@ -100,7 +100,7 @@ func TestGeneratedDockerfileLayers(t *testing.T) {
 // /home/leoflow, so the project must land at /home/leoflow/<project>.
 func TestGeneratedDockerfileDbtCopiesProject(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		PythonVersion: "3.11",
 		Dependencies:  []string{"dbt-duckdb==1.8.0"},
 		Dbt:           &domain.DbtConfig{Project: "analytics"},
@@ -131,7 +131,7 @@ func TestGeneratedDockerfileDbtCopiesProject(t *testing.T) {
 // --project-dir, so `dbt --project-dir ./transform` resolves inside the image.
 func TestGeneratedDockerfileDbtProjectPathCleaned(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{PythonVersion: "3.11", Dbt: &domain.DbtConfig{Project: "./transform"}}
+	cfg := &domain.DexaflowConfig{PythonVersion: "3.11", Dbt: &domain.DbtConfig{Project: "./transform"}}
 	df, err := generatedDockerfile(cfg, "dag.py")
 	if err != nil {
 		t.Fatalf("generatedDockerfile() error = %v", err)
@@ -150,7 +150,7 @@ func TestEnsureDockerfileDbtUsesExisting(t *testing.T) {
 	if err := os.WriteFile(existing, []byte("FROM ghcr.io/acme/dbt:custom\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &domain.LeoflowConfig{PythonVersion: "3.11", Dbt: &domain.DbtConfig{Project: "analytics"}}
+	cfg := &domain.DexaflowConfig{PythonVersion: "3.11", Dbt: &domain.DbtConfig{Project: "analytics"}}
 	path, cleanup, err := ensureDockerfile(dir, "Dockerfile", cfg, "dag.py")
 	if err != nil {
 		t.Fatalf("ensureDockerfile() error = %v", err)
@@ -166,7 +166,7 @@ func TestEnsureDockerfileDbtUsesExisting(t *testing.T) {
 // silently producing an image that ModuleNotFoundErrors at run time.
 func TestGeneratedDockerfileUnknownConnectorErrors(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{PythonVersion: "3.11", Connectors: []string{"nope_not_a_connector"}}
+	cfg := &domain.DexaflowConfig{PythonVersion: "3.11", Connectors: []string{"nope_not_a_connector"}}
 	if _, err := generatedDockerfile(cfg, "dag.py"); err == nil {
 		t.Fatal("generatedDockerfile() expected an error for an unknown connector, got nil")
 	}
@@ -181,7 +181,7 @@ func TestEnsureDockerfileUsesExisting(t *testing.T) {
 	if err := os.WriteFile(existing, []byte("FROM scratch\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &domain.LeoflowConfig{PythonVersion: "3.11"}
+	cfg := &domain.DexaflowConfig{PythonVersion: "3.11"}
 	path, cleanup, err := ensureDockerfile(dir, "Dockerfile", cfg, "dag.py")
 	if err != nil {
 		t.Fatalf("ensureDockerfile() error = %v", err)
@@ -201,7 +201,7 @@ func TestEnsureDockerfileUsesExisting(t *testing.T) {
 func TestEnsureDockerfileGeneratesWhenAbsent(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	cfg := &domain.LeoflowConfig{PythonVersion: "3.11", Dependencies: []string{"pandas==2.2.0"}}
+	cfg := &domain.DexaflowConfig{PythonVersion: "3.11", Dependencies: []string{"pandas==2.2.0"}}
 	path, cleanup, err := ensureDockerfile(dir, "Dockerfile", cfg, "dag.py")
 	if err != nil {
 		t.Fatalf("ensureDockerfile() error = %v", err)
@@ -224,7 +224,7 @@ func TestEnsureDockerfileGeneratesWhenAbsent(t *testing.T) {
 // keeping the COPYed project root-owned/read-only (#852).
 func TestGeneratedDockerfileInstallsAsRoot(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		PythonVersion: "3.11",
 		Dependencies:  []string{"dbt-postgres==1.9.0"},
 		Dbt:           &domain.DbtConfig{Project: "analytics"},
@@ -257,7 +257,7 @@ func TestGeneratedDockerfileInstallsAsRoot(t *testing.T) {
 // stays on the base's non-root USER.
 func TestGeneratedDockerfileNoDepsNoRootSwitch(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{PythonVersion: "3.11"}
+	cfg := &domain.DexaflowConfig{PythonVersion: "3.11"}
 	df, err := generatedDockerfile(cfg, "dag.py")
 	if err != nil {
 		t.Fatalf("generatedDockerfile() error = %v", err)
@@ -278,7 +278,7 @@ func TestGeneratedDockerfileNoDepsNoRootSwitch(t *testing.T) {
 // only appears once there is an image).
 func TestGeneratedDockerfileMixedCopiesDagSourceAndEveryGroupProject(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		PythonVersion: "3.11",
 		Dependencies:  []string{"dbt-postgres==1.9.0"},
 		DbtGroups: map[string]*domain.DbtConfig{
@@ -324,7 +324,7 @@ func TestGeneratedDockerfileMixedCopiesDagSourceAndEveryGroupProject(t *testing.
 // Dockerfile per compile — a cache-thrashing, unreproducible image.
 func TestGeneratedDockerfileMixedGroupCopiesAreDeterministic(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		PythonVersion: "3.11",
 		DbtGroups: map[string]*domain.DbtConfig{
 			"zulu": {Project: "zulu"}, "alpha": {Project: "alpha"},
@@ -353,7 +353,7 @@ func TestGeneratedDockerfileMixedGroupCopiesAreDeterministic(t *testing.T) {
 // separate one would be redundant.
 func TestGeneratedDockerfileMixedGroupProjectDotEmitsOneCopy(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		PythonVersion: "3.11",
 		DbtGroups:     map[string]*domain.DbtConfig{"transform": {Project: "."}},
 	}
@@ -377,7 +377,7 @@ func TestGeneratedDockerfileMixedGroupProjectDotEmitsOneCopy(t *testing.T) {
 // A duplicate COPY is a wasted layer and a diff that looks like a bug.
 func TestGeneratedDockerfileMixedDeduplicatesSharedProjectDir(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		PythonVersion: "3.11",
 		DbtGroups: map[string]*domain.DbtConfig{
 			"staging": {Project: "./warehouse"},
@@ -412,7 +412,7 @@ func TestBuildAndDeployAgreeOnTheImageTag(t *testing.T) {
 	)
 	rev := gitRevision{sha: sha}
 	for _, strategy := range []string{"git_sha", "git-sha", "version", "", "something-unknown"} {
-		cfg := &domain.LeoflowConfig{Registry: &domain.RegistryConfig{
+		cfg := &domain.DexaflowConfig{Registry: &domain.RegistryConfig{
 			URL: "us-central1-docker.pkg.dev/p/repo", ImageName: "gcp-probe", TagStrategy: strategy,
 		}}
 		built := resolveBuildImage("", cfg, version, rev)
@@ -425,7 +425,7 @@ func TestBuildAndDeployAgreeOnTheImageTag(t *testing.T) {
 
 	// And the strategy must actually be honored, not merely agreed upon: two
 	// paths that both ignore tag_strategy would satisfy the loop above.
-	cfg := &domain.LeoflowConfig{Registry: &domain.RegistryConfig{
+	cfg := &domain.DexaflowConfig{Registry: &domain.RegistryConfig{
 		URL: "r.io/p", ImageName: "img", TagStrategy: "git_sha",
 	}}
 	if got := resolveBuildImage("", cfg, version, rev); got != "r.io/p/img:"+sha {

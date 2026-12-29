@@ -78,8 +78,8 @@ func TestDAGSpecDeclaredSecretsAbsentIsEmpty(t *testing.T) {
 // dexaflow.yaml may declare variables/connections per-DAG and per-task; the
 // author-facing config validates against the dexaflow.yaml schema (the source
 // keys the compiler carries into dag.json).
-func TestLeoflowConfigValidateAcceptsDeclaredSecrets(t *testing.T) {
-	cfg := validLeoflowConfig()
+func TestDexaflowConfigValidateAcceptsDeclaredSecrets(t *testing.T) {
+	cfg := validDexaflowConfig()
 	cfg.Connections = []string{"warehouse"}
 	cfg.Variables = []string{"greeting"}
 	cfg.Tasks = map[string]*TaskConfig{

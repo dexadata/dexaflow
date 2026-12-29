@@ -56,7 +56,7 @@ func loadPythonSupport() (pythonVersionSchema, error) {
 			PythonVersion pythonVersionSchema `json:"python_version"`
 		} `json:"properties"`
 	}
-	if err := json.Unmarshal(leoflowSchemaJSON, &doc); err != nil {
+	if err := json.Unmarshal(dexaflowSchemaJSON, &doc); err != nil {
 		return pythonVersionSchema{}, fmt.Errorf("parsing dexaflow.yaml schema: %w", err)
 	}
 	p := doc.Properties.PythonVersion

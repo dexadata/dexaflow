@@ -62,7 +62,7 @@ func configPathForKeys(cmd *cobra.Command) string {
 // The returned keyState is what that scan found; the caller removes
 // config.yaml.pre-restore only when it is clean (ADR 0065 section 8).
 func acquireLiteKeyBoot(ctx context.Context, cmd *cobra.Command, out io.Writer, o *devOptions) (*liteKeyLock, keyState, error) {
-	stateDir, err := leoflowHome()
+	stateDir, err := dexaflowHome()
 	if err != nil {
 		return nil, keyState{}, err
 	}
@@ -229,7 +229,7 @@ func resolveServerBin(ctx context.Context, cmd *cobra.Command, explicit string) 
 
 // removePreRestoreAfterBoot is removePreRestore for this user's ~/.dexaflow.
 func removePreRestoreAfterBoot(out io.Writer, st keyState) {
-	if dir, err := leoflowHome(); err == nil {
+	if dir, err := dexaflowHome(); err == nil {
 		removePreRestore(out, dir, st, bootHasUnscannedDatastore(dir))
 	}
 }
