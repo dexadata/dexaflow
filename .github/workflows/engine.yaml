@@ -88,7 +88,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    # A pull request that changes most of the workspace mutates most of it.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: engine
@@ -132,6 +133,15 @@ jobs:
           have deny 0.22.3 || cargo install --locked cargo-deny@0.22.3
           have mutants 27.1.0 || cargo install --locked cargo-mutants@27.1.0
 
+      - name: Install the Iceberg readers the kill injection suite checks against
+        run: |
+          # Two independent readers of the table the Parquet sink publishes
+          # (ADR 0127 consequences). The suite reads it back with both when
+          # DEXAFLOW_ICEBERG_READERS names this interpreter.
+          python3 -m venv "$RUNNER_TEMP/readers"
+          "$RUNNER_TEMP/readers/bin/pip" install --quiet duckdb==2.0.1 'pyiceberg[pyarrow]==0.12.0'
+          echo "DEXAFLOW_ICEBERG_READERS=$RUNNER_TEMP/readers/bin/python" >> "$GITHUB_ENV"
+
       - name: Format
         run: cargo fmt --all -- --check
 
@@ -142,11 +152,21 @@ jobs:
         run: cargo llvm-cov --workspace --locked --fail-under-lines "$COVERAGE_FLOOR"
 
       - name: Mutation testing
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
-          # Every mutant of the workspace while it is small. When a full run
-          # stops fitting a pull request, this becomes `--in-diff` here and
-          # the full run moves to a schedule, as the Go side did (ADR 0101).
-          cargo mutants --workspace
+          # A pull request and the merge queue mutate the lines they change;
+          # a push, the weekly run and a manual run mutate the whole
+          # workspace, as the Go side splits it (ADR 0101). Three builds at
+          # once fit the runner's four cores.
+          if [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "merge_group" ]; then
+            git diff --relative "$BASE...$HEAD" > "$RUNNER_TEMP/engine.diff"
+            cargo mutants --workspace --jobs 3 --in-diff "$RUNNER_TEMP/engine.diff"
+          else
+            cargo mutants --workspace --jobs 3
+          fi
 
       - name: Dependency policy (advisories, licenses, sources)
         run: cargo deny check
