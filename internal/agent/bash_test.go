@@ -258,7 +258,7 @@ func TestBashTaskEnvReachesTheProcess(t *testing.T) {
 }
 
 func TestBashTaskCwd(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	spec := bashSpec("pwd")
 	spec.Bash.Cwd = dir
 	client, _, err := runBash(t, spec)
@@ -506,7 +506,7 @@ func TestStderrAndStdoutAreOnePipe(t *testing.T) {
 // A relative cwd is resolved from the task's own directory, as the runtime's
 // chdir resolves it, not from the agent's.
 func TestARelativeCwdIsTheTasksDirectory(t *testing.T) {
-	root := t.TempDir()
+	root := realTempDir(t)
 	if err := os.Mkdir(filepath.Join(root, "data"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -621,4 +621,16 @@ func TestLastLineMatchesPython(t *testing.T) {
 	if _, err := l.value(); err == nil {
 		t.Error("a line cut in pieces is not the line")
 	}
+}
+
+// realTempDir is t.TempDir with symbolic links resolved. `pwd` in a process
+// started there prints the physical path, and on macOS the temporary
+// directory sits under /var, a link to /private/var.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
