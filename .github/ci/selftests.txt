@@ -58,6 +58,7 @@ scripts/lint-new-text.sh
 scripts/manifest-diff.sh
 scripts/merge-queue-pr.sh
 scripts/mutation.sh
+scripts/pr-issue-claim.sh
 scripts/prev-chart-version.sh
 scripts/python-eol-warn.sh
 scripts/rc-smoke.sh
