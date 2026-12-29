@@ -339,6 +339,19 @@ spec:
             - name: DEXAFLOW_AUTH_API_TOKENS_MAX_TTL
               value: {{ . | quote }}
             {{- end }}
+            {{- /* List page and request body caps (server.max_page_limit,
+                 server.max_request_body_bytes): on under the cluster profile,
+                 nothing rendered under legacy unless set. 0 renders nothing. */}}
+            {{- $pageCap := include "dexaflow.profiled" (dict "ctx" .ctx "value" .ctx.Values.config.maxPageLimit "cluster" 1000) }}
+            {{- if and $pageCap (ne $pageCap "0") }}
+            - name: DEXAFLOW_SERVER_MAX_PAGE_LIMIT
+              value: {{ $pageCap | quote }}
+            {{- end }}
+            {{- $bodyCap := include "dexaflow.profiled" (dict "ctx" .ctx "value" .ctx.Values.config.maxRequestBodyBytes "cluster" 33554432) }}
+            {{- if and $bodyCap (ne $bodyCap "0") }}
+            - name: DEXAFLOW_SERVER_MAX_REQUEST_BODY_BYTES
+              value: {{ $bodyCap | quote }}
+            {{- end }}
             {{- if .ctx.Values.config.poolsReadOnly }}
             # Tenant-facing pool API serves reads only (server.pools_read_only):
             # no tenant role, admin included, can create, resize or delete a pool.
@@ -528,6 +541,18 @@ spec:
             {{- with .ctx.Values.database.agentMaxConns }}
             - name: DEXAFLOW_DATABASE_AGENT_MAX_CONNS
               value: {{ . | quote }}
+            {{- end }}
+            {{- with (.ctx.Values.retention).dagRunsDays }}
+            - name: DEXAFLOW_RETENTION_DAG_RUNS_DAYS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with (.ctx.Values.retention).auditLogDays }}
+            - name: DEXAFLOW_RETENTION_AUDIT_LOG_DAYS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if (.ctx.Values.retention).dryRun }}
+            - name: DEXAFLOW_RETENTION_DRY_RUN
+              value: "true"
             {{- end }}
             {{- with .ctx.Values.database.statementTimeoutMs }}
             - name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS

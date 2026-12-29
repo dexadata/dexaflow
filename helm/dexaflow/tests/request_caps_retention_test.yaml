@@ -1,0 +1,84 @@
+suite: list page and request body caps under the cluster profile, retention values
+# The cluster profile caps a list page at 1000 rows and a JSON request body at
+# 32 MiB; legacy renders neither, and a set value wins, 0 included. Retention
+# renders only what is set, so nothing is deleted by default.
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: dexaflow
+  namespace: dexaflow
+set:
+  database.url: postgres://h/d
+  auth.jwtSecret: s
+tests:
+  - it: a fresh install caps the list page and the request body
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SERVER_MAX_PAGE_LIMIT, value: "1000"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SERVER_MAX_REQUEST_BODY_BYTES, value: "33554432"}
+
+  - it: the legacy profile renders neither cap
+    template: deployment.yaml
+    set:
+      profile: legacy
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SERVER_MAX_PAGE_LIMIT}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SERVER_MAX_REQUEST_BODY_BYTES}
+          any: true
+
+  - it: a set value wins over the profile, and 0 keeps the server default
+    template: deployment.yaml
+    set:
+      config.maxPageLimit: 250
+      config.maxRequestBodyBytes: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SERVER_MAX_PAGE_LIMIT, value: "250"}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SERVER_MAX_REQUEST_BODY_BYTES}
+          any: true
+
+  - it: retention renders nothing by default
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_RETENTION_DAG_RUNS_DAYS}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_RETENTION_AUDIT_LOG_DAYS}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_RETENTION_DRY_RUN}
+          any: true
+
+  - it: retention renders the windows and the dry run that are set
+    template: deployment.yaml
+    set:
+      retention.dagRunsDays: 90
+      retention.auditLogDays: 365
+      retention.dryRun: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_RETENTION_DAG_RUNS_DAYS, value: "90"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_RETENTION_AUDIT_LOG_DAYS, value: "365"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_RETENTION_DRY_RUN, value: "true"}

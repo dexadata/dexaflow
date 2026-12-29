@@ -1167,6 +1167,7 @@ render nothing, as in earlier charts.
 | `executor.kubeClient.qps` / `burst` | `50` / `100` | not rendered (client-go's 5 / 10) |
 | `executor.kubeClient.maintenanceQps` / `maintenanceBurst` | `20` / `40` (a client of its own) | not rendered (shares the dispatch client) |
 | `goMemLimit.enabled` | on, at `goMemLimit.percent` of `resources.limits.memory`, when a limit is set | off |
+| `config.maxPageLimit` / `config.maxRequestBodyBytes` (0.6.5) | `1000` / `33554432` (32 MiB) | not rendered (no cap) |
 
 A fresh install gets `cluster`. An upgrade keeps the profile of the live
 release, read from the `dexaflow.dexadata.ai/profile` annotation on its
@@ -2300,3 +2301,44 @@ now returns `//var/lib/app/warehouse.db`, which `sqlite3.connect` and
 by hand gets the same path with a leading `//`. The dbt profile mapper and
 the dbt lineage reader already read every form. A schema without a leading
 slash is delivered as before.
+
+## Upgrading to 0.6.5: the cluster profile caps list pages and request bodies
+
+A fresh install, and an upgrade of a release on the `cluster` profile, now
+serve at most 1000 rows per list request (`config.maxPageLimit`,
+`server.max_page_limit`, Airflow's `[api] maximum_page_limit`) and answer 413
+to a JSON request body over 32 MiB (`config.maxRequestBodyBytes`,
+`server.max_request_body_bytes`). Before, one request could ask for a whole
+table and hold it in the API's memory. A larger `limit` is served as 1000
+rows; the response's `total_entries` and links page through the rest, as on
+Airflow, whose default cap is 100. The UI asks for at most 100.
+
+A script that reads a list in one request with `limit` above 1000 now gets
+the first 1000 rows: page with `offset`, or set `config.maxPageLimit` to the
+size it needs. `0` keeps the server default, no cap. A release on the `legacy`
+profile renders neither cap, as before; boot now names the legacy defaults it
+runs with (see "boot names the legacy defaults" below).
+
+The chart also has `retention.dagRunsDays`, `retention.auditLogDays` and
+`retention.dryRun` for the retention janitor, which needed `extraEnv` before.
+They render nothing unless set, so nothing is deleted on upgrade. See
+[Data retention](/operate/data-retention/).
+
+## Upgrading to 0.6.5: boot names the legacy defaults
+
+Nothing changes in behavior. A Kubernetes server now logs one warning per
+value it runs with that the chart's `cluster` profile replaces:
+`scheduler.lease_fencing` off, `scheduler.dispatch.buffer_size` 0
+(synchronous dispatch), `executor.pending_timeout_seconds` 0 and, in a
+multi-tenant install, `scheduler.alerts.block_private_destinations` off. A
+release installed before 0.5.10 keeps the `legacy` profile on every upgrade,
+so it gets these warnings until its values name `profile: cluster`, or set
+each value on its own. Read [the 0.5.10 profile notes](#upgrading-to-0510-the-install-profile)
+before switching: the switch changes dispatch, the Kubernetes client limits
+and GOMEMLIMIT together.
+
+An install whose `auth.secret_scoping` is unset and resolves to `permissive`
+(it had DAGs when it reached 0.6.2) now logs a warning instead of an info
+line: a DAG that declares no variables or connections receives every secret
+of its tenant. Declare what each DAG uses, then set `auth.secretScoping:
+enforce`.

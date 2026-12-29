@@ -320,6 +320,10 @@ config:
     allowedCIDRs: []
   # -- Mostly for multi-tenant installs. Make the tenant-facing pool API (`/api/v2/pools`) read-only (`server.pools_read_only`). Create, resize and delete answer 403 for every role, tenant `admin` included; list and get keep working. Turn it on when one engine serves many tenants and the platform operator sizes each tenant's pools, so no tenant can raise its own slot budget. It also makes a task naming a pool its tenant has not defined draw on `default_pool` instead of running unlimited. False (the default) renders nothing and keeps pools writable under `write:pool`.
   poolsReadOnly: false
+  # -- (int) Largest `limit` a list endpoint serves (`server.max_page_limit`, Airflow's `[api] maximum_page_limit`); a larger `limit` is served as this many rows, and the response's total and links let a client page through the rest. Unset (null): 1000 under the cluster profile, no cap under legacy. 0 renders nothing and keeps the server default, no cap, where one request can ask for a whole table.
+  maxPageLimit: null
+  # -- (int) Largest JSON request body in bytes (`server.max_request_body_bytes`); a larger one answers 413 before it is read. File uploads have their own limit, `server.max_upload_body_bytes`, through `extraEnv`. Unset (null): 33554432 (32 MiB) under the cluster profile, no limit under legacy. 0 renders nothing and keeps the server default, no limit.
+  maxRequestBodyBytes: null
   # -- Start a DAG paused when it is registered for the first time (`dags_are_paused_at_creation`, Airflow's setting of the same name), so its schedule creates no run until someone unpauses it. A DAG's own `is_paused_upon_creation` wins over it. Applies only on creation: a redeploy never pauses or unpauses an existing DAG. Set `false` to register new DAGs active, as releases before 0.5.4 did. Rendered as `DEXAFLOW_DAGS_ARE_PAUSED_AT_CREATION`.
   dagsArePausedAtCreation: true
   # -- gRPC address task pods dial back to reach the control plane. Defaults to the in-cluster Service DNS on `ports.grpc` when empty. Override for cross-cluster or external task pods.
@@ -403,6 +407,19 @@ database:
   statementTimeoutMs: 0
   # -- Random extra lifetime, in milliseconds, added to each pooled connection so replicas started together do not all reconnect at once. 0 (default) adds none.
   connMaxLifetimeJitterMs: 0
+
+# Retention janitor (`retention.*`): deletes settled runs and old audit
+# entries on the scheduler leader, in small batches. Everything here is off by
+# default, as on the server: nothing is deleted until a window is set. See the
+# data retention page of the operator docs for a starting configuration (90
+# days of runs, 365 of audit, a dry run first).
+retention:
+  # -- (int) Delete settled runs that ended more than this many days ago, with their task instances, attempt history and XCom (`retention.dag_runs_days`). The newest run of each DAG is always kept. Null or 0 (default) renders nothing: runs are kept forever.
+  dagRunsDays: null
+  # -- (int) Delete audit log entries older than this many days (`retention.audit_log_days`). Null or 0 (default) renders nothing: the audit log is kept forever.
+  auditLogDays: null
+  # -- Count what the janitor would delete and delete nothing (`retention.dry_run`), logged and exported as `dexaflow_retention_rows_eligible`. Turn it on for the first rollout of a window. False (default) renders nothing.
+  dryRun: false
 
 # -- Where XCom, the live log tail and the sign-in rate limits live (ADR 0117): `redis` (needs `redis.*`), `postgres` (Postgres alone, no Redis needed), or empty, which means `redis` when any `redis.*` is set and `postgres` otherwise, so a new install runs without Redis and an install that already has Redis keeps it on upgrade (0.6.3). With `postgres` and `redis.*` still set, Redis only serves XCom reads of values pushed before the move: remove `redis.*` once the XCom TTL (7 days) has passed. See the datastore page of the operator docs.
 datastore: ""
