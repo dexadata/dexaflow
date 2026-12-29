@@ -2344,7 +2344,7 @@ line: a DAG that declares no variables or connections receives every secret
 of its tenant. Declare what each DAG uses, then set `auth.secretScoping:
 enforce`.
 
-## Upgrading to 0.6.5: usage events can carry what a task measured
+## Upgrading to 1.1: usage events can carry what a task measured
 
 Migration `077_task_outcome_metrics` creates the `task_attempt_metrics`
 table and adds six nullable columns to `usage_events` (`rows_read`,
@@ -2353,13 +2353,13 @@ table and adds six nullable columns to `usage_events` (`rows_read`,
 usage event trigger now copies an attempt's metrics into its event
 ([#2942](https://github.com/dexadata/dexaflow/issues/2942),
 [usage events](/operate/usage-events/#what-an-event-is)). Every attempt run
-by a 0.6.5 agent now carries the CPU seconds and peak memory of its process,
+by a 1.1 agent now carries the CPU seconds and peak memory of its process,
 Python and Bash included; rows and bytes come only from a process that
 reports them. A consumer that reads events with a closed schema should allow
-the six optional keys. 0.6.4 neither reads nor
+the six optional keys. 1.0 neither reads nor
 writes the new table or columns, so a rollback keeps working; the down
-migration restores the 0.6.4 trigger and drops both, losing only the
-measurements. The agent of a DAG image built before 0.6.5 sends no metrics,
-and a 0.6.4 server ignores the ones a newer agent sends. If the migration is
+migration restores the 1.0 trigger and drops both, losing only the
+measurements. The agent of a DAG image built before 1.1 sends no metrics,
+and a 1.0 server ignores the ones a newer agent sends. If the migration is
 interrupted, follow the 077 row of
 [An interrupted migration](#an-interrupted-migration).
