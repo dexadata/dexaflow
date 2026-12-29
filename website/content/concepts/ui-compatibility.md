@@ -386,6 +386,12 @@ What the 3.3 UI reads that the 3.2 UI did not, and what Dexaflow serves for it:
   declares them, as Airflow does: the compiler records it as `param_order` in
   `dag.json`. A DAG compiled by an earlier CLI lists them by name, and the first
   deploy of a DAG with two or more params from this CLI registers a new version.
+- **Operator names.** A TaskFlow task shows its decorator (`@task`,
+  `@task.branch`, `@task.short_circuit`, `@task.bash`, `@task.sensor`) and an
+  `EmptyOperator` shows `EmptyOperator`, with the `class_ref` Airflow serves,
+  as in Airflow: the compiler records the name as `operator_name` in
+  `dag.json` (#2912). A DAG compiled by an earlier CLI shows `PythonOperator`
+  and `BashOperator`, and a subclass of `EmptyOperator` shows `BashOperator`.
 - **Clear Dag history dialog.** The DAG's trash action keeps the UI's delete
   dialog, patched to say "Are you sure you want to delete the run history of
   `<dag>`?" with a "Clear Dag history" button (`scripts/relabel-ui-dag-delete.py`).

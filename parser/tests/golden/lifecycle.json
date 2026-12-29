@@ -10,7 +10,8 @@
     {
       "entrypoint": "dag:extract",
       "task_id": "extract",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     },
     {
       "depends_on": [
@@ -23,7 +24,8 @@
         "result": [
           "transform"
         ]
-      }
+      },
+      "operator_name": "@task"
     },
     {
       "depends_on": [
@@ -36,7 +38,8 @@
         "data": [
           "extract"
         ]
-      }
+      },
+      "operator_name": "@task"
     }
   ]
 }

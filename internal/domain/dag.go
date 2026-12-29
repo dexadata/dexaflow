@@ -356,6 +356,12 @@ type TaskSpec struct {
 	// airflow_operator task (ADR 0040), e.g.
 	// "airflow.providers.snowflake.operators.snowflake.SQLExecuteQueryOperator".
 	OperatorClass string `json:"operator_class,omitempty"`
+	// OperatorDisplayName is the name Airflow shows for a task whose type
+	// names another class (#2912): a TaskFlow decorator ("@task",
+	// "@task.branch", ...) or "EmptyOperator", which runs as a bash no-op.
+	// Display only: OperatorName and AirflowClass read it, nothing that runs
+	// the task does. A name outside operatorDisplayClasses is ignored.
+	OperatorDisplayName string `json:"operator_name,omitempty"`
 	// OperatorArgs are the operator's constructor kwargs captured at compile time.
 	// The agent serializes them as the env var LEOFLOW_OPERATOR_ARGS; the runtime
 	// instantiates the operator with them.

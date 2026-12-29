@@ -58,3 +58,35 @@ func TestLegacyOperatorName(t *testing.T) {
 		}
 	}
 }
+
+// A task compiled from a TaskFlow decorator or an EmptyOperator carries the
+// name Airflow shows for it (#2912). The operator name and the class_ref
+// must name the same thing Airflow does, so a decorated task shows "@task"
+// with the decorator's class, and an EmptyOperator its own class rather than
+// the BashOperator it runs as.
+func TestOperatorDisplayNameNamesTheClassAirflowServes(t *testing.T) {
+	const std = "airflow.providers.standard."
+	cases := []struct {
+		task                TaskSpec
+		name, module, class string
+	}{
+		{TaskSpec{Type: TaskTypeBash, OperatorDisplayName: "EmptyOperator"}, "EmptyOperator", std + "operators.empty", "EmptyOperator"},
+		{TaskSpec{Type: TaskTypePython, OperatorDisplayName: "@task"}, "@task", std + "decorators.python", "_PythonDecoratedOperator"},
+		{TaskSpec{Type: TaskTypePython, Branch: &BranchSpec{Kind: BranchKindBranch}, OperatorDisplayName: "@task.branch"}, "@task.branch", std + "decorators.branch_python", "_BranchPythonDecoratedOperator"},
+		{TaskSpec{Type: TaskTypePython, Branch: &BranchSpec{Kind: BranchKindShortCircuit}, OperatorDisplayName: "@task.short_circuit"}, "@task.short_circuit", std + "decorators.short_circuit", "_ShortCircuitDecoratedOperator"},
+		{TaskSpec{Type: TaskTypePython, OperatorDisplayName: "@task.bash"}, "@task.bash", std + "decorators.bash", "_BashDecoratedOperator"},
+		{TaskSpec{Type: TaskTypePython, OperatorDisplayName: "@task.sensor"}, "@task.sensor", std + "decorators.sensor", "DecoratedSensorOperator"},
+		// No name, or one Dexaflow does not know: the compiled class, as before.
+		{TaskSpec{Type: TaskTypeBash}, "BashOperator", std + "operators.bash", "BashOperator"},
+		{TaskSpec{Type: TaskTypePython, OperatorDisplayName: "@task.unknown"}, "PythonOperator", std + "operators.python", "PythonOperator"},
+	}
+	for _, tc := range cases {
+		if got := tc.task.OperatorName(); got != tc.name {
+			t.Errorf("OperatorName(%q) = %q, want %q", tc.task.OperatorDisplayName, got, tc.name)
+		}
+		module, class := tc.task.AirflowClass()
+		if module != tc.module || class != tc.class {
+			t.Errorf("AirflowClass(%q) = %s.%s, want %s.%s", tc.task.OperatorDisplayName, module, class, tc.module, tc.class)
+		}
+	}
+}

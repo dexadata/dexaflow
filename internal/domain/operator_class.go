@@ -12,6 +12,9 @@ import "strings"
 // or a captured class with no module); class is then the best name there is,
 // the task type itself when nothing else is known.
 func (t TaskSpec) AirflowClass() (module, class string) {
+	if c, ok := operatorDisplayClasses[t.OperatorDisplayName]; ok {
+		return c.module, c.class
+	}
 	switch t.Type {
 	case TaskTypeAirflowOperator:
 		if t.OperatorClass != "" {
@@ -44,6 +47,19 @@ func (t TaskSpec) AirflowClass() (module, class string) {
 	default:
 	}
 	return "", string(t.Type)
+}
+
+// operatorDisplayClasses maps each operator name a compiled task may carry
+// (TaskSpec.OperatorDisplayName, #2912) to the class Airflow serves as its
+// class_ref: the decorated operator behind a TaskFlow decorator, and
+// EmptyOperator.
+var operatorDisplayClasses = map[string]struct{ module, class string }{
+	"EmptyOperator":       {"airflow.providers.standard.operators.empty", "EmptyOperator"},
+	"@task":               {"airflow.providers.standard.decorators.python", "_PythonDecoratedOperator"},
+	"@task.branch":        {"airflow.providers.standard.decorators.branch_python", "_BranchPythonDecoratedOperator"},
+	"@task.short_circuit": {"airflow.providers.standard.decorators.short_circuit", "_ShortCircuitDecoratedOperator"},
+	"@task.bash":          {"airflow.providers.standard.decorators.bash", "_BashDecoratedOperator"},
+	"@task.sensor":        {"airflow.providers.standard.decorators.sensor", "DecoratedSensorOperator"},
 }
 
 // pythonClass is the standard python operator a python task was compiled
@@ -92,9 +108,13 @@ func (t TaskSpec) timeSensorClass() (module, class string, ok bool) {
 	return "", "", false
 }
 
-// OperatorName is the short operator class the UI shows for a task, as
-// Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
+// OperatorName is the operator the UI shows for a task, as Airflow does: the
+// decorator name of a TaskFlow task ("@task"), else the short class
+// (BigQueryInsertJobOperator, ExternalTaskSensor, EmptyOperator).
 func (t TaskSpec) OperatorName() string {
+	if _, ok := operatorDisplayClasses[t.OperatorDisplayName]; ok {
+		return t.OperatorDisplayName
+	}
 	_, class := t.AirflowClass()
 	return class
 }

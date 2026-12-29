@@ -18,12 +18,14 @@
         "user_id": [
           "pick_user"
         ]
-      }
+      },
+      "operator_name": "@task"
     },
     {
       "entrypoint": "dag:pick_user",
       "task_id": "pick_user",
-      "type": "python"
+      "type": "python",
+      "operator_name": "@task"
     }
   ]
 }
