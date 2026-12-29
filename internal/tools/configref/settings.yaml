@@ -318,8 +318,11 @@ settings:
       advisory lock), the health checks, the scheduler pool or migrations. Deleting
       a DAG, clearing its history and the XCom janitor lift it with `SET LOCAL statement_timeout
       = 0` for their own transaction, since their cost grows with the data they
-      cascade over. Without `DEXAFLOW_DATABASE_SCHEDULER_MAX_CONNS` the scheduler
-      shares the main pool, and with it this timeout, so set both together. The
+      cascade over. Without `DEXAFLOW_DATABASE_SCHEDULER_MAX_CONNS` or
+      `DEXAFLOW_SCHEDULER_LEASE_FENCING` (whose fenced pool is the scheduler's own) the
+      scheduler shares the main pool, and with it this timeout: boot warns, so set
+      one of them too. The Helm chart's cluster profile sets `30000` where the
+      scheduler has a pool of its own, since 0.6.5. The
       server applies it with `SET` as each connection opens, not as a startup parameter,
       so it also works through PgBouncer in session mode (no `ignore_startup_parameters`
       entry needed); in transaction mode a session `SET` does not stay on one server

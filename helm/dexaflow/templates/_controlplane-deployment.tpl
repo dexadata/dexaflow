@@ -554,9 +554,20 @@ spec:
             - name: DEXAFLOW_RETENTION_DRY_RUN
               value: "true"
             {{- end }}
-            {{- with .ctx.Values.database.statementTimeoutMs }}
+            {{- /* The main pool's statement timeout (#3045 follow-up): 30 s under the
+                 cluster profile, but only where the scheduler has a pool of its
+                 own and so never carries it, which lease fencing ($fence, on in
+                 the profile) and schedulerMaxConns each open. Nothing under
+                 legacy unless set; a set value wins, and 0 renders nothing. */}}
+            {{- $stmt := .ctx.Values.database.statementTimeoutMs }}
+            {{- if kindIs "invalid" $stmt }}
+            {{- if and (eq (include "dexaflow.profile" .ctx) "cluster") (or (eq (toString $fence) "true") (gt (int (.ctx.Values.database.schedulerMaxConns | default 0)) 0)) }}
+            {{- $stmt = 30000 }}
+            {{- end }}
+            {{- end }}
+            {{- if and (not (kindIs "invalid" $stmt)) (ne (toString $stmt) "0") }}
             - name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS
-              value: {{ . | quote }}
+              value: {{ $stmt | quote }}
             {{- end }}
             {{- with .ctx.Values.database.connMaxLifetimeJitterMs }}
             - name: DEXAFLOW_DATABASE_CONN_MAX_LIFETIME_JITTER_MS
