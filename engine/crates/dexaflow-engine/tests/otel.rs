@@ -32,7 +32,7 @@ fn a_failed_task_exports_its_span_in_the_agents_trace_with_the_error() {
     .unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(
         &conns,
-        r#"{"connections":{"pg":{"conn_type":"postgres","host":"db","secret":"hunter2"},"lake":{"conn_type":"aws"}}}"#,
+        r#"{"connections":{"pg":{"conn_type":"postgres","host":"db","secret":"hunter2"},"lake":{"conn_type":"wasb"}}}"#,
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let out = Command::new(env!("CARGO_BIN_EXE_dexaflow-engine"))
@@ -74,7 +74,7 @@ fn a_failed_task_exports_its_span_in_the_agents_trace_with_the_error() {
         assert!(contains(&body, key.as_bytes()), "attribute {key}");
     }
     assert!(
-        contains(&body, b"no sink connector for conn_type aws"),
+        contains(&body, b"no sink connector for conn_type wasb"),
         "the error is the span's status message"
     );
     assert!(contains(&body, b"dexaflow-engine"), "service.name");
@@ -95,7 +95,7 @@ fn without_an_endpoint_nothing_is_exported_and_the_task_runs_as_before() {
     .unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(
         &conns,
-        r#"{"connections":{"pg":{"conn_type":"postgres","host":"db"},"lake":{"conn_type":"aws"}}}"#,
+        r#"{"connections":{"pg":{"conn_type":"postgres","host":"db"},"lake":{"conn_type":"wasb"}}}"#,
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let started = std::time::Instant::now();
@@ -133,7 +133,7 @@ fn a_parent_that_is_not_sampled_exports_nothing() {
     .unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(
         &conns,
-        r#"{"connections":{"pg":{"conn_type":"postgres","host":"db"},"lake":{"conn_type":"aws"}}}"#,
+        r#"{"connections":{"pg":{"conn_type":"postgres","host":"db"},"lake":{"conn_type":"wasb"}}}"#,
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let out = Command::new(env!("CARGO_BIN_EXE_dexaflow-engine"))

@@ -93,9 +93,17 @@ jobs:
     # The conformance kit of the Postgres source reads a real server (ADR
     # 0129 item 7); its tests fail under CI when this server is missing. The
     # kit connects in plain text; its TLS test reaches the same server as
-    # localhost, with the root the first step makes.
+    # localhost, with the root the first step makes. The stream tests also
+    # publish to an S3 bucket: LocalStack, the mirror image ci.yaml uses.
+    services:
+      localstack:
+        image: mirror.gcr.io/localstack/localstack:4
+        env:
+          SERVICES: s3
+        ports: [4566:4566]
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
+      DEXAFLOW_ENGINE_TEST_S3: http://test:test@127.0.0.1:4566/engine-lake
     defaults:
       run:
         working-directory: engine
@@ -136,6 +144,15 @@ jobs:
             sleep 2
           done
           docker logs engine-pg
+          exit 1
+
+      - name: Create the S3 bucket of the stream tests
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" --user test:test \
+              -X PUT http://127.0.0.1:4566/engine-lake; then exit 0; fi
+            sleep 2
+          done
           exit 1
 
       - name: Install the pinned toolchain

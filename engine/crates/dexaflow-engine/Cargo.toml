@@ -16,7 +16,7 @@ dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
 dexaflow-source-postgres = { path = "../source-postgres", version = "0.0.0" }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
-object_store = { version = "0.14.3", default-features = false, features = ["fs", "tokio"] }
+object_store = { version = "0.14.3", default-features = false, features = ["aws", "fs", "gcp", "tokio"] }
 opentelemetry = { version = "0.33.1", default-features = false, features = ["trace"] }
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "reqwest-rustls", "trace"] }
 opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace"] }
@@ -26,6 +26,7 @@ tokio = { version = "1.55.0", features = ["rt-multi-thread", "signal", "macros",
 
 [dev-dependencies]
 tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime"] }
+url = "2.5.9"
 
 [lints]
 workspace = true

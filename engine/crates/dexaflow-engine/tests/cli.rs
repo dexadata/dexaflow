@@ -71,7 +71,7 @@ fn stream_reads_the_files_the_agent_names() {
     .unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(
         &conns,
-        r#"{"connections":{"pg":{"conn_type":"postgres","host":"db","secret":"hunter2"},"lake":{"conn_type":"aws"}}}"#,
+        r#"{"connections":{"pg":{"conn_type":"postgres","host":"db","secret":"hunter2"},"lake":{"conn_type":"wasb"}}}"#,
     )
     .unwrap_or_else(|e| panic!("{e}"));
     let out = Command::new(env!("CARGO_BIN_EXE_dexaflow-engine"))
@@ -85,7 +85,7 @@ fn stream_reads_the_files_the_agent_names() {
     assert_eq!(out.status.code(), Some(4), "{stderr}");
     assert!(stderr.contains(r#""stream":"orders""#), "{stderr}");
     assert!(
-        stderr.contains("no sink connector for conn_type aws"),
+        stderr.contains("no sink connector for conn_type wasb"),
         "{stderr}"
     );
     assert!(!stderr.contains("hunter2"), "{stderr}");

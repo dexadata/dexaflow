@@ -60,6 +60,9 @@ struct Fixture {
     dir: PathBuf,
     schema: String,
     conn: String,
+    /// A bucket sink instead of the local directory: its connection, and
+    /// the store and root the test reads the table through.
+    remote: Option<(Value, Arc<dyn ObjectStore>, StorePath, String)>,
 }
 
 impl Fixture {
@@ -86,6 +89,7 @@ impl Fixture {
             dir,
             schema,
             conn: conn.to_owned(),
+            remote: None,
         }
     }
 
@@ -105,7 +109,10 @@ impl Fixture {
                 "secret": f.get("password").cloned().unwrap_or_default(),
                 "extras": {"sslmode": "disable"}
             },
-            "lake": {"conn_type": "fs", "extras": {"path": self.lake().to_string_lossy()}}
+            "lake": self.remote.as_ref().map_or_else(
+                || json!({"conn_type": "fs", "extras": {"path": self.lake().to_string_lossy()}}),
+                |(c, _, _, _)| c.clone(),
+            )
         }})
     }
 
@@ -118,6 +125,14 @@ impl Fixture {
     }
 
     fn sink(&self) -> ParquetSink {
+        if let Some((_, store, root, location)) = &self.remote {
+            return ParquetSink::new(
+                Arc::clone(store),
+                StorePath::from(format!("{root}/raw/orders")),
+                &format!("{location}/raw/orders"),
+                WriterOptions::default(),
+            );
+        }
         let dir = self.lake().join("raw/orders");
         let store: Arc<dyn ObjectStore> = Arc::new(object_store::local::LocalFileSystem::new());
         ParquetSink::new(
@@ -408,4 +423,117 @@ fn a_traced_data_task_exports_a_client_span_per_split_under_its_own() {
         !common::contains(&all, b"hunter2"),
         "no credential in a span"
     );
+}
+
+/// The S3 compatible store of `DEXAFLOW_ENGINE_TEST_S3`
+/// (`http://key:secret@host:port/bucket`), optional locally and required
+/// under CI like the Postgres server.
+fn bucket_env(name: &str) -> Option<url::Url> {
+    match std::env::var(name) {
+        Ok(v) if !v.is_empty() => Some(url::Url::parse(&v).unwrap()),
+        _ => {
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "{name} is required under CI"
+            );
+            None
+        }
+    }
+}
+
+/// The replace stream of the first test, with its kill and reruns, on a
+/// bucket sink.
+fn kill_retry_rerun_on(fx: &Fixture) {
+    let plan = attempt(fx, "run1", "plan", "replace").ok();
+    let mut data = attempt(fx, "run1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    data.killed();
+    data.try_number = 2;
+    data.epoch = 2;
+    let staged = data.ok();
+    assert_eq!(staged["rows"], ROWS);
+    assert_eq!(fx.visible_rows(), 0, "nothing is visible before the commit");
+    let mut commit = attempt(fx, "run1", "commit", "replace");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+    let done = commit.ok();
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+    commit.try_number = 2;
+    commit.epoch = 2;
+    let again = commit.ok();
+    assert_eq!(again["outcome"], "already_applied", "{again}");
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+#[test]
+fn a_stream_publishes_once_to_an_s3_bucket() {
+    let Some(conn) = pg() else { return };
+    let Some(url) = bucket_env("DEXAFLOW_ENGINE_TEST_S3") else {
+        return;
+    };
+    let mut fx = Fixture::new(&conn);
+    let bucket = url.path().trim_matches('/').to_owned();
+    let endpoint = format!("{}://{}", url.scheme(), url.host_str().unwrap())
+        + &url.port().map_or_else(String::new, |p| format!(":{p}"));
+    let prefix = fx.schema.clone();
+    let store = object_store::aws::AmazonS3Builder::new()
+        .with_bucket_name(&bucket)
+        .with_endpoint(&endpoint)
+        .with_allow_http(true)
+        .with_region("us-east-1")
+        .with_access_key_id(url.username())
+        .with_secret_access_key(url.password().unwrap())
+        .build()
+        .unwrap();
+    fx.remote = Some((
+        json!({
+            "conn_type": "aws",
+            "user": url.username(),
+            "secret": url.password().unwrap(),
+            "extras": {
+                "path": format!("s3://{bucket}/{prefix}"),
+                "endpoint_url": endpoint,
+                "region_name": "us-east-1",
+            }
+        }),
+        Arc::new(store),
+        StorePath::from(prefix.as_str()),
+        format!("s3://{bucket}/{prefix}"),
+    ));
+    kill_retry_rerun_on(&fx);
+}
+
+#[test]
+fn a_stream_publishes_once_to_a_gcs_bucket() {
+    // A real bucket: the emulators do not serve the XML multipart upload
+    // the writer uses. The test reads the bucket with the machine's
+    // application default credentials, and the engine gets the same key
+    // through the connection's key_path, or none on GKE, where the metadata
+    // server answers for the pod.
+    let Ok(url) = std::env::var("DEXAFLOW_ENGINE_TEST_GCS") else {
+        return;
+    };
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    let rest = url.trim_start_matches("gs://");
+    let (bucket, base) = rest.split_once('/').unwrap_or((rest, ""));
+    let prefix = format!("{}/{}", base.trim_matches('/'), fx.schema)
+        .trim_start_matches('/')
+        .to_owned();
+    let key = std::env::var("DEXAFLOW_ENGINE_TEST_GCS_KEY").ok();
+    let mut builder = object_store::gcp::GoogleCloudStorageBuilder::new().with_bucket_name(bucket);
+    if let Some(k) = &key {
+        builder = builder.with_service_account_path(k);
+    }
+    let mut extras = json!({"path": format!("gs://{bucket}/{prefix}")});
+    if let Some(k) = &key {
+        extras["key_path"] = json!(k);
+    }
+    fx.remote = Some((
+        json!({"conn_type": "google_cloud_platform", "extras": extras}),
+        Arc::new(builder.build().unwrap()),
+        StorePath::from(prefix.as_str()),
+        format!("gs://{bucket}/{prefix}"),
+    ));
+    kill_retry_rerun_on(&fx);
 }

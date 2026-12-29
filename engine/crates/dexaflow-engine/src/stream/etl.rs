@@ -28,8 +28,6 @@ use dexaflow_source_postgres::{
     contract::Mode as PgMode, contract::Split, sql::TableRef,
 };
 use futures::{StreamExt, TryStreamExt};
-use object_store::ObjectStore;
-use object_store::path::Path as StorePath;
 use opentelemetry::trace::{SpanKind, TraceContextExt};
 use opentelemetry::{Context, KeyValue};
 use serde_json::json;
@@ -69,9 +67,6 @@ impl From<Error> for RunError {
 
 /// The connection types of the Postgres source.
 const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
-
-/// The connection types of a sink on a local file system.
-const FILE_TYPES: &[&str] = &["fs", "file"];
 
 /// What a finished task reports: its return value and its counts.
 pub struct Finished {
@@ -206,47 +201,11 @@ fn postgres_source(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSourc
 /// roots the sink at its `path` extra (or its host) joined with the
 /// stream's `sink.path`.
 fn parquet_sink(spec: &StreamSpec, conn: &Connection) -> Result<ParquetSink, RunError> {
-    if !FILE_TYPES.contains(&conn.conn_type.as_str()) {
-        return Err(RunError::Unsupported(format!(
-            "no sink connector for conn_type {} in this build (supported: {})",
-            conn.conn_type,
-            FILE_TYPES.join(", ")
-        )));
-    }
-    let base = conn
-        .extras
-        .get("path")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned)
-        .or_else(|| conn.host.clone())
-        .filter(|p| p.starts_with('/'))
-        .ok_or_else(|| {
-            RunError::Contract(format!(
-                "connection {}: a file sink needs an absolute directory in its path extra",
-                spec.sink.conn_id
-            ))
-        })?;
-    let dir = std::path::Path::new(&base).join(spec.sink.path.trim_matches('/'));
-    if dir
-        .components()
-        .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err(RunError::Contract(format!(
-            "sink.path {:?} leaves the connection's directory",
-            spec.sink.path
-        )));
-    }
-    let location = dir.to_string_lossy().into_owned();
-    let store: Arc<dyn ObjectStore> = Arc::new(object_store::local::LocalFileSystem::new());
-    // The store is rooted at `/`, so the sink's root is the directory
-    // without its leading slash. No canonicalization: the directory need not
-    // exist before the first write creates it.
-    let root = StorePath::parse(location.trim_start_matches('/'))
-        .map_err(|e| RunError::Contract(format!("sink.path {:?}: {e}", spec.sink.path)))?;
+    let opened = super::store::open(spec, conn)?;
     Ok(ParquetSink::new(
-        store,
-        root,
-        &location,
+        opened.store,
+        opened.root,
+        &opened.location,
         WriterOptions::default(),
     ))
 }

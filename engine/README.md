@@ -88,8 +88,15 @@ values only:
   atomic step and returns `applied` or `already_applied`.
 
 Today a stream reads Postgres (`postgres`) into Parquet on a local directory
-(`fs`, with `extra.path`). Exit codes: 0 done, 1 failed, 3 contract error, 4 a
-connector or feature this build lacks.
+(`fs`, with `extra.path`), a Google Cloud Storage bucket
+(`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
+bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
+from the connection first (`keyfile_dict` or `key_path` for GCS; the login and
+password, `aws_session_token`, `region_name` and `endpoint_url` for S3), else
+from the pod's workload identity: the metadata server on GKE, the web identity
+token of EKS, the container credentials endpoint or the instance metadata.
+`src/stream/store.rs` has the details. Exit codes: 0 done, 1 failed, 3
+contract error, 4 a connector or feature this build lacks.
 
 Every line on stderr is a JSON object with the attempt's keys (`tenant_id`,
 `dag_id`, `run_id`, `task_id`, `try_number`, plus `stream` and `role`). The
@@ -105,7 +112,11 @@ the other standard `OTEL_*` variables. Its children are `source.plan`,
 `sink.publish`. Without an endpoint nothing is exported and no exporter
 thread starts. The agent passes the trace and exporter variables to the
 engine but not `OTEL_EXPORTER_OTLP_*HEADERS`, which usually hold a token.
-`tests/etl.rs` runs the binary against `DEXAFLOW_ENGINE_TEST_PG`, and
+`tests/etl.rs` runs the binary against `DEXAFLOW_ENGINE_TEST_PG`, with an S3
+bucket at `DEXAFLOW_ENGINE_TEST_S3` (`http://key:secret@host:port/bucket`, CI
+runs LocalStack) and a real GCS bucket at `DEXAFLOW_ENGINE_TEST_GCS`
+(`gs://bucket/prefix`, optional, as the emulators lack the XML multipart
+upload the writer uses), and
 `test/e2e/lite-stream.sh` runs a stream on Local with a killed data task.
 
 The conformance kit of a connector runs against a real server. For the

@@ -349,7 +349,9 @@ fn run_reports_a_contract_error_on_stderr_with_its_exit_code() {
 #[test]
 fn run_names_the_stream_and_the_connector_it_lacks_and_no_secret() {
     let scratch = Scratch::new();
-    let conns = connections_json().replace(r#""sslmode":"require""#, r#""sslmode":"verify-full""#);
+    let conns = connections_json()
+        .replace(r#""sslmode":"require""#, r#""sslmode":"verify-full""#)
+        .replace(r#""conn_type":"aws""#, r#""conn_type":"wasb""#);
     let env = env_of(&scratch, &task_json(STREAM), &conns);
     let (code, err) = run_with(&env);
     assert_eq!(code, EXIT_UNSUPPORTED, "{err}");
@@ -368,14 +370,14 @@ fn run_names_the_stream_and_the_connector_it_lacks_and_no_secret() {
     assert_eq!(started["run_id"], "r");
     assert_eq!(started["tenant_id"], "t1");
     assert_eq!(started["source_conn_type"], "postgres");
-    assert_eq!(started["sink_conn_type"], "aws");
+    assert_eq!(started["sink_conn_type"], "wasb");
     let failed = &lines[lines.len() - 1];
     assert_eq!(failed["level"], "ERROR");
     assert_eq!(failed["exit_code"], 4);
     assert!(
         failed["error"]
             .as_str()
-            .is_some_and(|e| e.contains("no sink connector for conn_type aws")),
+            .is_some_and(|e| e.contains("no sink connector for conn_type wasb")),
         "{err}"
     );
     assert!(!err.contains(SECRET), "{err}");

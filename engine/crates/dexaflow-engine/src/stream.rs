@@ -667,6 +667,7 @@ fn execute(
 
 pub mod etl;
 pub mod report;
+pub mod store;
 pub mod values;
 
 #[cfg(test)]
