@@ -174,6 +174,19 @@ a missing entry fails in Lite first; with a project Dockerfile, which Lite does
 not read, a Lite task sees the whole project. Task and DAG callbacks import
 the DAG again and see the same files.
 
+Two differences remain. Lite does not apply `exclude_paths` to those files, so
+a file the image leaves out (`helpers/local.env` under an `exclude_paths`
+pattern) is still readable in Lite. And Lite links the files rather than
+copying them, so a task that writes into `helpers/` or `sql/` changes the
+project on disk, where in a pod those files are read only and the write fails.
+Write a task's output to the staging directory, a temporary file or object
+storage, never beside `dag.py`.
+
+The directory that holds `dag.py` comes first on `PYTHONPATH`, in the image
+and in Lite, so a process the task starts (`python scripts/report.py` in a
+`BashOperator`, a `subprocess` call) imports the project's modules as the task
+does.
+
 A Lite task with the subprocess executor also runs with the environment of
 the shell that started `dexaflow lite`, which a task pod does not have: a
 credential exported in that shell reaches the task in Lite only. Give tasks

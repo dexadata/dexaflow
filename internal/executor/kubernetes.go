@@ -824,12 +824,26 @@ const maxStopGrace = maxDeadlineGraceTerm - stopGraceReserve
 // stopGraceReserve, within [0, maxStopGrace]. A pod that declares none gets
 // the kubelet's default grace, which the agent's own default already fits.
 func stopGraceEnv(req Request) []corev1.EnvVar {
-	g := req.Execution.TerminationGracePeriodSeconds
-	if g == nil {
+	stop, ok := stopGraceSeconds(req)
+	if !ok {
 		return nil
 	}
-	stop := min(max(*g-stopGraceReserve, 0), maxStopGrace)
-	return []corev1.EnvVar{{Name: "DEXAFLOW_TASK_STOP_GRACE_SECONDS", Value: strconv.FormatInt(stop, 10)}}
+	return []corev1.EnvVar{{Name: stopGraceEnvName, Value: strconv.FormatInt(stop, 10)}}
+}
+
+// stopGraceEnvName is the variable the agent reads its stop grace from
+// (agent.TaskStopGraceEnv, which this package does not import).
+const stopGraceEnvName = "DEXAFLOW_TASK_STOP_GRACE_SECONDS"
+
+// stopGraceSeconds is the stop grace of stopGraceEnv, and false when the DAG
+// declares no termination grace. The pod and the Lite agent both take it from
+// here.
+func stopGraceSeconds(req Request) (int64, bool) {
+	g := req.Execution.TerminationGracePeriodSeconds
+	if g == nil {
+		return 0, false
+	}
+	return min(max(*g-stopGraceReserve, 0), maxStopGrace), true
 }
 
 func podEnv(req Request) []corev1.EnvVar {

@@ -269,6 +269,12 @@ func (d *Dispatcher) SetSecretsBackend(class, kwargs string) {
 	d.secretsBackend, d.secretsBackendKwargs = class, kwargs
 }
 
+// SecretsBackend returns the external secrets backend SetSecretsBackend
+// configured: the provider class and its kwargs JSON, both empty when off.
+func (d *Dispatcher) SecretsBackend() (class, kwargs string) {
+	return d.secretsBackend, d.secretsBackendKwargs
+}
+
 // SetDefaultTaskServiceAccount sets the ServiceAccount task pods run as when a
 // DAG's task does not specify execution.service_account. Empty leaves pods on the
 // namespace default SA (today's behavior). Wiring the chart's task ServiceAccount

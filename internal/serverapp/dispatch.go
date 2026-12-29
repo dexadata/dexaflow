@@ -135,6 +135,12 @@ func setupDispatch(ctx context.Context, cfg *config.ServerConfig, sched *schedul
 func configureSubprocessDispatcher(dispatcher *dispatch.Dispatcher, cfg *config.ServerConfig, warmPools *agentrpc.WorkerRegistry) {
 	dispatcher.SetPlatformDefaults(platformDefaults(cfg.Executor.Defaults))
 	setWarmPlacer(dispatcher, warmPools)
+	// The external secrets backend (ADR 0060) as on the pod path: registration
+	// accepts a DAG whose declared secrets only the backend holds, so a Lite
+	// task must get the backend too. The agent inherits the server's
+	// environment, which covered a backend set there but not one read from the
+	// config file.
+	dispatcher.SetSecretsBackend(cfg.Secrets.Backend, secretsKwargsJSON(cfg.Secrets))
 }
 
 // taskSecretAlias is the second path the task Secret is mounted at: the
@@ -234,6 +240,11 @@ func resolveAgentControlAddr(cfg *config.ServerConfig) string {
 func setupSubprocessDispatch(ctx context.Context, cfg *config.ServerConfig, sched *scheduler.Scheduler, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, warmPools *agentrpc.WorkerRegistry, store *storage.SchedulerStore, logSink logs.Sink, logger *slog.Logger, metrics *observability.Metrics, hooks []admission.Hook) (bool, io.Closer) {
 	subExec := executor.NewSubprocessExecutor(cfg.Executor.AgentPath, logger)
 	subExec.SetWorkDir(cfg.Executor.SubprocessWorkDir)
+	// A run with staging enabled shares a directory between its tasks (ADR
+	// 0022), recorded and freed on the staging volume lifecycle.
+	if store != nil {
+		subExec.SetStagingStore(store)
+	}
 	dispatcher := dispatch.NewDispatcher(subExec, execStore, authn, resolveAgentControlAddr(cfg), attemptTokenTTL)
 	configureSubprocessDispatcher(dispatcher, cfg, warmPools)
 	applyAdmission(dispatcher, hooks, cfg, metrics, logger)
@@ -245,6 +256,7 @@ func setupSubprocessDispatch(ctx context.Context, cfg *config.ServerConfig, sche
 	}
 	reaper := newLiteReaper(store, subExec, sched, markers, metrics, logger, cfg.Auth.MaxAttemptCredentialLifetime)
 	startLiteMaintenance(ctx, reaper, sched.IsLeading, logger)
+	startLiteStagingGC(ctx, subExec, sched.IsLeading, logger)
 	logger.Warn("subprocess dispatch enabled (dev only; user code runs unsandboxed)")
 	if len(cfg.Executor.Policy) > 0 {
 		// The policy sets task pod fields; the subprocess executor runs none.
