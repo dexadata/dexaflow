@@ -81,7 +81,7 @@ connectors:
 
 1. **Admin → Connections → +**, type `dbt_cloud`. Set the account id in Login and the
    API token in Password.
-2. `dexaflow lite path/to/this/dag` → trigger `dbt_cloud_run`.
+2. `dexaflow local path/to/this/dag` → trigger `dbt_cloud_run`.
 
 ## Security notes
 

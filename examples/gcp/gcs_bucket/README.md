@@ -21,8 +21,8 @@ directly — the path Dexaflow runs standalone in the task pod.
 ## Run
 
 ```bash
-# Lite (local): host ADC via `gcloud auth application-default login`
-dexaflow lite --executor=subprocess examples/gcp_gcs_bucket
+# Local: host ADC via `gcloud auth application-default login`
+dexaflow local --executor=subprocess examples/gcp_gcs_bucket
 ```
 
 The DAG creates the bucket, lists it (empty), then deletes it — leaving nothing behind.

@@ -29,11 +29,11 @@ Dexaflow is a GitOps-first, container-native workflow orchestrator.
 * [dexaflow completion](/reference/cli/dexaflow_completion/)	 - Generate the autocompletion script for the specified shell
 * [dexaflow connections](/reference/cli/dexaflow_connections/)	 - Manage control-plane connections.
 * [dexaflow dags](/reference/cli/dexaflow_dags/)	 - Manage registered DAGs.
-* [dexaflow db](/reference/cli/dexaflow_db/)	 - Manage the local Lite database (schema name leoflow_dev for upgrade safety).
+* [dexaflow db](/reference/cli/dexaflow_db/)	 - Manage the Local database (schema name leoflow_dev for upgrade safety).
 * [dexaflow deploy](/reference/cli/dexaflow_deploy/)	 - Build, push, and register a DAG to a control plane (Cluster).
 * [dexaflow doctor](/reference/cli/dexaflow_doctor/)	 - Report host platform, dependencies, and the achievable operating tier.
 * [dexaflow init](/reference/cli/dexaflow_init/)	 - Scaffold a new DAG project (dexaflow.yaml + dag.py).
-* [dexaflow lite](/reference/cli/dexaflow_lite/)	 - Run Dexaflow Lite locally with hot reload.
+* [dexaflow local](/reference/cli/dexaflow_local/)	 - Run Dexaflow Local with hot reload.
 * [dexaflow new](/reference/cli/dexaflow_new/)	 - Scaffold a new DAG under the workspace's dags/ folder.
 * [dexaflow promote](/reference/cli/dexaflow_promote/)	 - Register on one target the exact version another target runs (same digest, no build).
 * [dexaflow push](/reference/cli/dexaflow_push/)	 - Register a compiled dag.json with the control plane.

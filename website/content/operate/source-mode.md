@@ -275,7 +275,7 @@ The Kubernetes executor puts the source in the task pod's
 `leoflow.io/dag-source` annotation and projects that annotation into the task
 container as a read-only `dag.py` through a downward API volume at
 `/opt/leoflow/source`. The container's working directory is that volume, so
-the Python runtime imports `dag` from it, as Lite does from its work
+the Python runtime imports `dag` from it, as Dexaflow Local does from its work
 directory.
 
 There is no new Kubernetes object, no new RBAC and nothing to clean up: the
@@ -454,7 +454,7 @@ source package".
 
 Making a package version current again (a rollback) works while its image
 is the runtime image or one of `previous_images`. The local server of
-`dexaflow lite` runs tasks in the project directory and never advertises
+`dexaflow local` runs tasks in the project directory and never advertises
 packages.
 
 Package versions always run on dedicated pods: warm workers do not receive

@@ -24,7 +24,7 @@ Everything on this page is disposable by design:
 For a real deployment, follow the [Helm chart](/operate/helm-chart/) page with
 managed datastores, and [Deploy your first Cluster DAG](/operate/first-cluster-dag/)
 against a real registry. If all you want is the authoring loop (write a DAG,
-run it, look at the result), [Lite](/get-started/quickstart/) needs no cluster
+run it, look at the result), [Local](/get-started/quickstart/) needs no cluster
 at all.
 {{% /alert %}}
 

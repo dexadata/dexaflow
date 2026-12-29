@@ -406,7 +406,7 @@ func awaitShutdown(ctx context.Context, errCh <-chan error, logger *slog.Logger,
 // showLiteBadge reports whether the served UI shows the silver LITE badge: the
 // Lite edition, or the legacy dev auth bypass.
 func showLiteBadge(cfg *config.ServerConfig) bool {
-	return cfg.UI.Edition == "lite" || cfg.Auth.DevNoAuth
+	return cfg.LocalEdition() || cfg.Auth.DevNoAuth
 }
 
 // showProBadge reports whether the served UI shows the gold edition badge: the
@@ -425,7 +425,7 @@ func liteEditorFS(cfg *config.ServerConfig, logger *slog.Logger) api.WorkspaceFS
 	}
 	fs, err := workspace.New(cfg.UI.Workspace)
 	if err != nil {
-		logger.Warn("Lite editor disabled: invalid workspace", "workspace", cfg.UI.Workspace, "error", err)
+		logger.Warn("Local editor disabled: invalid workspace", "workspace", cfg.UI.Workspace, "error", err)
 		return nil
 	}
 	return fs

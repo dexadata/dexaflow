@@ -1927,7 +1927,7 @@ type StaleQueuedCandidate = execution.StaleQueuedCandidate
 ```
 
 <a name="SubprocessExecutor"></a>
-## type [SubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L108-L130>)
+## type [SubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L109-L131>)
 
 SubprocessExecutor runs the agent as a host subprocess with no isolation. It is for dev mode only and logs a prominent warning on construction.
 
@@ -1938,7 +1938,7 @@ type SubprocessExecutor struct {
 ```
 
 <a name="NewSubprocessExecutor"></a>
-### func [NewSubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L136>)
+### func [NewSubprocessExecutor](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L150>)
 
 ```go
 func NewSubprocessExecutor(agentPath string, logger *slog.Logger) *SubprocessExecutor
@@ -1956,7 +1956,7 @@ func (e *SubprocessExecutor) AttemptProcessAlive(_ context.Context, runID, taskI
 AttemptProcessAlive reports whether the agent spawned for the \(run, task, try\) attempt is alive, by the PID this executor recorded when it spawned it, or, when that agent is gone, whether any process of the task group the agent recorded is still running \(an agent killed outright leaves its task behind, \#916\). No record of either means nothing is known for the attempt: \(false, nil\). A record that cannot be read, or a PID whose liveness cannot be probed, is an error so the caller defers, and so is a record directory another user could have tampered with \(see checkPIDDir\). A recorded PID that the OS reuses for an unrelated process reads alive; that only defers a reap, it never authorizes one.
 
 <a name="SubprocessExecutor.Execute"></a>
-### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L415>)
+### func \(\*SubprocessExecutor\) [Execute](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L429>)
 
 ```go
 func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposition, error)
@@ -1967,7 +1967,7 @@ Execute launches the agent subprocess and returns once it has started, like the 
 A subprocess dispatch failure is always Rejected: a Lite executor talks to no apiserver, so its errors are never cluster backpressure — this preserves today's "every Lite error is permanent" behavior across the typed seam \(ADR 0051 Phase 4\). Success is Dispatched \(the agent reports its terminal state over gRPC\).
 
 <a name="SubprocessExecutor.GCStagingDirs"></a>
-### func \(\*SubprocessExecutor\) [GCStagingDirs](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L349>)
+### func \(\*SubprocessExecutor\) [GCStagingDirs](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L363>)
 
 ```go
 func (e *SubprocessExecutor) GCStagingDirs(ctx context.Context, ttl time.Duration) error
@@ -1985,7 +1985,7 @@ func (e *SubprocessExecutor) SetPIDDir(dir string)
 SetPIDDir sets the directory the executor records each spawned agent's PID in, one file per \(run, task, try\) attempt. The record lives on disk, not in memory, because the agent is detached and outlives a control\-plane restart: the restarted server must still be able to tell that an attempt's agent is alive. Empty restores the default under the system temp directory.
 
 <a name="SubprocessExecutor.SetStagingRoot"></a>
-### func \(\*SubprocessExecutor\) [SetStagingRoot](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L175>)
+### func \(\*SubprocessExecutor\) [SetStagingRoot](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L189>)
 
 ```go
 func (e *SubprocessExecutor) SetStagingRoot(dir string)
@@ -1994,7 +1994,7 @@ func (e *SubprocessExecutor) SetStagingRoot(dir string)
 SetStagingRoot sets the directory under which each run with staging enabled gets its staging directory. The default is dexaflow\-staging in the system temporary directory.
 
 <a name="SubprocessExecutor.SetStagingStore"></a>
-### func \(\*SubprocessExecutor\) [SetStagingStore](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L181>)
+### func \(\*SubprocessExecutor\) [SetStagingStore](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L195>)
 
 ```go
 func (e *SubprocessExecutor) SetStagingStore(s StagingStore)
@@ -2003,7 +2003,7 @@ func (e *SubprocessExecutor) SetStagingStore(s StagingStore)
 SetStagingStore records each run's staging directory in the metadatabase, as the Kubernetes executor records the run's PVC, so GCStagingDirs frees it on the same lifecycle \(ADR 0022\). Without one, nothing is recorded and the GC does nothing.
 
 <a name="SubprocessExecutor.SetWorkDir"></a>
-### func \(\*SubprocessExecutor\) [SetWorkDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L170>)
+### func \(\*SubprocessExecutor\) [SetWorkDir](<https://github.com/dexadata/dexaflow/blob/main/internal/executor/subprocess.go#L184>)
 
 ```go
 func (e *SubprocessExecutor) SetWorkDir(dir string)

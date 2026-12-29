@@ -25,8 +25,8 @@ free-tier.
 ## Run
 
 ```bash
-# Lite (local): host ADC via `gcloud auth application-default login`
-dexaflow lite --executor=subprocess examples/gcp/bigquery_chain
+# Local: host ADC via `gcloud auth application-default login`
+dexaflow local --executor=subprocess examples/gcp/bigquery_chain
 ```
 
 `second_job`'s query embeds the real job id produced by `first_job`, proving the

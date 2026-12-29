@@ -1614,7 +1614,7 @@ upgrade. Two changes in PostgreSQL 18 can matter to the database you run:
 
 New Lite installs start on PostgreSQL 18. An existing Lite install keeps its
 PostgreSQL 16 datastore until you run `dexaflow lite postgres upgrade`; see
-[moving the Lite datastore from PostgreSQL 16 to 18](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
+[moving the Lite datastore from PostgreSQL 16 to 18](/operate/upgrades/#local-moving-the-datastore-from-postgresql-16-to-18).
 
 ## Upgrading to 0.6.1: a skipped schedule slot is a failed run
 
@@ -2035,7 +2035,7 @@ Plan one anyway:
   `pg_dump` and restore, during a window with the control plane scaled to
   zero. Take a [backup](/operate/backup-restore/#cluster-helm) first.
 - **Lite**: an install from before 0.6.1 still runs 16; move it with
-  [`dexaflow lite postgres upgrade`](/operate/upgrades/#lite-moving-the-datastore-from-postgresql-16-to-18).
+  [`dexaflow lite postgres upgrade`](/operate/upgrades/#local-moving-the-datastore-from-postgresql-16-to-18).
 - **`make dev-up`** (contributors): `docker-compose.yml` moves its Postgres
   from 17 to 18, on a new volume; its comment says how to carry the old data
   over.
@@ -2246,6 +2246,20 @@ tables. Rolling back straight to 0.6.2 or earlier, skipping 0.6.3, loses the
 XCom values 0.6.4 pushed, since those releases read `xcom_store` only: a task
 whose upstream ran on 0.6.4 fails its XCom read until that upstream is cleared
 and runs again.
+## Upgrading to 0.6.5: the Lite edition is called Local
+
+Nothing to change on upgrade. The installable edition is called **Dexaflow
+Local** and its command is `dexaflow local`
+([ADR 0132](/project/adrs/0132-the-lite-edition-is-called-local/), #2870).
+Every Lite name keeps working with no warning: `dexaflow lite` and
+`dexaflow dev` run the same command, the `lite_executor` and `lite_port` keys
+of `~/.dexaflow/config.yaml` are read (`local_executor` and `local_port` win
+when both are set, and `dexaflow setup` writes the new keys only into a fresh
+file), `ui.edition: lite` means `local`, and `DEXAFLOW_LITE_VENVS_ROOT` is
+read after `DEXAFLOW_LOCAL_VENVS_ROOT`. The UI pill reads LOCAL and the page
+title Dexaflow Local. The database, the k3d cluster and the directories under
+`~/.dexaflow` keep their names, so an existing install starts on its data as
+before. A Cluster control plane is not affected.
 
 ## Upgrading to 0.6.5: files that still said Leoflow
 
@@ -2253,18 +2267,18 @@ A few files and names that users see were still written under the old name.
 0.6.5 writes the Dexaflow name and keeps reading the old one, so nothing needs
 to move:
 
-- `dexaflow lite backup` writes `dexaflow-backup-<time>.tar.gz` with the
-  version under `dexaflow_version` in `MANIFEST.json`. `dexaflow lite restore`
+- `dexaflow local backup` writes `dexaflow-backup-<time>.tar.gz` with the
+  version under `dexaflow_version` in `MANIFEST.json`. `dexaflow local restore`
   reads archives of earlier releases, which carry `leoflow_version`.
-- The zero-config dbt warehouse of a Lite project is `dexaflow_local.duckdb`. A
+- The zero-config dbt warehouse of a Local project is `dexaflow_local.duckdb`. A
   project that already has `leoflow_local.duckdb` keeps using it.
-- The Lite banner offers `dexaflow.local`, or `leoflow.local` when only that
+- The Local banner offers `dexaflow.local`, or `leoflow.local` when only that
   name resolves on the machine.
 - The authoring schema is published as `docs/api/dexaflow-yaml-schema.json`,
   and `docs/api/leoflow-yaml-schema.json` stays as an identical copy. Both
   schemas now carry a `$id` under `https://dexaflow.dexadata.ai/schemas/`.
-- `dexaflow lite restore` of an archive whose `config.yaml` names no workspace
-  restores the projects into the workspace Lite reads (`~/dexaflow`, or
+- `dexaflow local restore` of an archive whose `config.yaml` names no workspace
+  restores the projects into the workspace Dexaflow Local reads (`~/dexaflow`, or
   `~/leoflow` when only that exists), not into `~/leoflow-projects`.
 
 The names that keep the old spelling on purpose are listed in

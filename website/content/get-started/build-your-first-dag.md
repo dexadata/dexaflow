@@ -13,9 +13,9 @@ You do not need to understand every concept up front; follow the steps in order
 and it will work. The explanations come as you go.
 
 {{% alert title="Before you start" color="info" %}}
-Finish the [Quickstart](/get-started/quickstart/) first. You need **Dexaflow Lite
+Finish the [Quickstart](/get-started/quickstart/) first. You need **Dexaflow Local
 installed** and the `dexaflow` command on your `PATH` (`dexaflow version` should
-print a version). If `dexaflow lite` is still running from the Quickstart, press
+print a version). If `dexaflow local` is still running from the Quickstart, press
 **Ctrl-C** to stop it — you will start it again in step 5.
 {{% /alert %}}
 
@@ -37,7 +37,7 @@ Created DAG "taskflow_sales" in dags/taskflow_sales
 
 Next steps:
   dexaflow validate dags/taskflow_sales
-  dexaflow lite                     # run every DAG of the workspace locally
+  dexaflow local                     # run every DAG of the workspace locally
   dexaflow target add dev https://<control-plane>   # where deploys go
   dexaflow deploy taskflow_sales
 ```
@@ -151,17 +151,17 @@ runner without them.
 
 ## 5 · Run it
 
-Start Lite from the workspace root:
+Start Dexaflow Local from the workspace root:
 
 ```bash
-dexaflow lite
+dexaflow local
 ```
 
-With no argument, Lite runs every DAG of the workspace it finds from the current
+With no argument, Dexaflow Local runs every DAG of the workspace it finds from the current
 folder. It brings up its datastore, registers the DAGs, and prints where to go:
 
 ```
-✓ Dexaflow Lite is ready
+✓ Dexaflow Local is ready
     open:    http://127.0.0.1:8088
     login:   admin@dexaflow.local
     project: /path/to/sales-dags
@@ -170,7 +170,7 @@ folder. It brings up its datastore, registers the DAGs, and prints where to go:
 Leave it running — it **hot-reloads** every time you save `dag.py`.
 
 Open **http://127.0.0.1:8088**, log in (the password is the one Quickstart printed;
-`dexaflow lite reset-password` resets it), and `taskflow_sales` is in the **Dags**
+`dexaflow local reset-password` resets it), and `taskflow_sales` is in the **Dags**
 list.
 
 ![The Dags list with taskflow_sales](/assets/screenshots/dev-dags.png)
@@ -213,7 +213,7 @@ XCom, and you wrote none of the plumbing.
 ## 8 · Break it on purpose
 
 One last thing worth seeing, because you *will* hit it for real: what a mistake
-looks like. With `dexaflow lite` still running, add a deliberately broken import to
+looks like. With `dexaflow local` still running, add a deliberately broken import to
 the top of `dag.py` and save:
 
 ```python
@@ -231,7 +231,7 @@ Click it for the full traceback:
 ![The import-error detail with the traceback](/assets/screenshots/dev-import-error-detail.png)
 
 Delete the bad line, save, and the banner clears as the DAG reloads. Press
-**Ctrl-C** in the terminal to stop Lite when you are done.
+**Ctrl-C** in the terminal to stop Dexaflow Local when you are done.
 
 ## What you learned
 
@@ -240,14 +240,14 @@ Delete the bad line, save, and the banner clears as the DAG reloads. Press
 - Tasks are `@task` functions; **returning a value and passing it to another task**
   moves data over XCom with no boilerplate.
 - The **call graph is the dependency graph** — `load(transform(extract()))`.
-- `dexaflow validate` catches problems before you run; `dexaflow lite` runs it and
+- `dexaflow validate` catches problems before you run; `dexaflow local` runs it and
   **hot-reloads** so authoring is a tight edit-save-watch loop.
 
 ## Next
 
 - [DAG authoring](/author-dags/dag-authoring/) — the full dialect, the override
   layers, and everything `dexaflow.yaml` can express.
-- [The Lite web editor](/author-dags/lite-web-editor/) — edit `dag.py` in the
+- [The Local web editor](/author-dags/local-web-editor/), edit `dag.py` in the
   browser instead of a local editor.
 - [Examples](/author-dags/examples/) — more runnable DAGs, including this one, to
   copy and adapt.

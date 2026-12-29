@@ -22,7 +22,7 @@ variables:
 # Keyless on Pro/GKE: run the task pod as a Kubernetes ServiceAccount bound to a
 # GCP service account via Workload Identity, so credentials come from the
 # metadata server (no key). Create/annotate the KSA per the README, or drop this
-# block and use key mode (keyfile_dict) / host ADC on Lite subprocess.
+# block and use key mode (keyfile_dict) / host ADC on Dexaflow Local subprocess.
 tasks:
   gcs_roundtrip:
     execution:

@@ -58,12 +58,12 @@ If you use `PostgresHook`, import it **inside** your `@task` function (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)) —
 a top-level provider import fails the compile.
 
-## Lite vs Cluster caveats
+## Local vs Cluster caveats
 
-- **Lite (`--executor subprocess`)** runs the task on the host. The Connection
+- **Local (`--executor subprocess`)** runs the task on the host. The Connection
   URI's `host` resolves against the host's name lookup — `localhost` works
   for a host-bound Docker container; `host.docker.internal` is unnecessary.
-- **Lite (`--executor k8s`)** runs the task in a pod inside the k3d cluster
+- **Local (`--executor k8s`)** runs the task in a pod inside the k3d cluster
   (the Kubernetes executor).
   Use `host.k3d.internal` to reach a host-bound port.
 - **Cluster (Kubernetes)** runs the task in a pod in your cluster. The target
@@ -78,7 +78,7 @@ a top-level provider import fails the compile.
   password. If you must trace, log the host + port + login only.
 - **gRPC channel (agent ↔ control plane)**: Connections are only served
   over an authenticated channel; without TLS, the server refuses to send
-  secrets by default (see #58 + ADR 0021). Lite enables this for local
+  secrets by default (see #58 + ADR 0021). Local enables this for local
   use; Cluster must run with TLS.
 
 ## Troubleshooting

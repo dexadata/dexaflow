@@ -54,9 +54,9 @@ No key in the Connection. Credentials come from Application Default Credentials:
 - **Cluster (GKE):** **Workload Identity**: the task pod runs as a Kubernetes SA
   bound to a GCP service account; no key ever touches the cluster. See the
   chart's task-ServiceAccount knob and issue #56.
-- **Lite (subprocess):** your host ADC (`gcloud auth application-default login`
+- **Local (subprocess):** your host ADC (`gcloud auth application-default login`
   or `GOOGLE_APPLICATION_CREDENTIALS`).
-- **Lite (k3d):** no metadata server → keyless unavailable; use key mode.
+- **Local (k3d):** no metadata server → keyless unavailable; use key mode.
 
 ### Key from a Kubernetes Secret (`key_path`) — preferred when not keyless
 The key lives in a **Kubernetes Secret**, mounted read-only into every task pod;
@@ -92,9 +92,9 @@ When a **dbt** task uses this connection, Dexaflow generates the BigQuery
 Set **`method: oauth`** in Extra to get the keyless profile; otherwise the mapper
 expects `keyfile_dict`. Prefer keyless — it ships no downloadable key.
 
-## Lite vs Cluster
+## Local vs Cluster
 
-| | Lite (subprocess) | Lite (k3d) | Cluster (GKE) |
+| | Local (subprocess) | Local (k3d) | Cluster (GKE) |
 |---|---|---|---|
 | Keyless (ADC) | ✅ host ADC | ❌ (no metadata server) | ✅ Workload Identity |
 | `key_path` (K8s Secret) | ✅ (mount a file) | ✅ (k3d Secret) | ✅ (chart `taskSecret`) |

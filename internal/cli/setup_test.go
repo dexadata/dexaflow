@@ -116,8 +116,8 @@ func TestWriteLiteConfig(t *testing.T) {
 	}
 	s := string(data)
 	for _, want := range []string{
-		"parser_cmd:", "leoflow_parser", "workspace: \"/ws\"", "lite_executor: \"subprocess\"",
-		"lite_port: 8088", "admin_email: \"admin@leoflow.local\"", "admin_password_hash:",
+		"parser_cmd:", "leoflow_parser", "workspace: \"/ws\"", "local_executor: \"subprocess\"",
+		"local_port: 8088", "admin_email: \"admin@leoflow.local\"", "admin_password_hash:",
 		// Per-install JWT secret rotates on every fresh install (#121); the marker
 		// must be persisted so the lite runner can pick it up.
 		"jwt_secret: \"deadbeef-jwt-secret\"",
@@ -224,8 +224,8 @@ func TestGatherLiteConfig(t *testing.T) {
 	t.Run("interactive header names the product", func(t *testing.T) {
 		var out strings.Builder
 		gatherLiteConfig(true, bufio.NewReader(strings.NewReader("\n\n\n\n")), &out, def)
-		if !strings.Contains(out.String(), "Dexaflow Lite setup") || strings.Contains(out.String(), "Leoflow") {
-			t.Errorf("setup header must say Dexaflow Lite setup, got:\n%s", out.String())
+		if !strings.Contains(out.String(), "Dexaflow Local setup") || strings.Contains(out.String(), "Leoflow") {
+			t.Errorf("setup header must say Dexaflow Local setup, got:\n%s", out.String())
 		}
 	})
 

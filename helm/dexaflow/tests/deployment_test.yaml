@@ -26,7 +26,7 @@ tests:
       auth.jwtSecret: jwt
     asserts:
       - failedTemplate:
-          errorMessage: "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Lite-only)."
+          errorMessage: "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Local-only)."
 
   - it: runs on the Postgres datastore when redis.url and redis.existingSecret are both empty (#2736)
     template: deployment.yaml
@@ -357,7 +357,7 @@ tests:
       agentTLS.enabled: false
     asserts:
       - failedTemplate:
-          errorMessage: "agentTLS.enabled=false is not a supported configuration: this chart always deploys the Pro edition (DEXAFLOW_UI_EDITION=pro) and the Pro control plane refuses to boot without a gRPC cert/key, so disabling TLS yields a CrashLoopBackOff (\"the Pro edition requires TLS on the agent gRPC channel\"), not a plaintext deployment. Provision a cert (cert-manager) and set agentTLS.serverCertSecret + agentTLS.caConfigMap. For a plaintext local loop use the Lite dev server (`leoflow dev lite`), not this chart."
+          errorMessage: "agentTLS.enabled=false is not a supported configuration: this chart always deploys the Pro edition (DEXAFLOW_UI_EDITION=pro) and the Pro control plane refuses to boot without a gRPC cert/key, so disabling TLS yields a CrashLoopBackOff (\"the Pro edition requires TLS on the agent gRPC channel\"), not a plaintext deployment. Provision a cert (cert-manager) and set agentTLS.serverCertSecret + agentTLS.caConfigMap. For a plaintext local loop use `dexaflow local`, not this chart."
 
   # Nulling the whole map (`--set agentTLS=null`) used to render a raw
   # "nil pointer evaluating interface {}.enabled" instead of the guard message.
@@ -371,7 +371,7 @@ tests:
       agentTLS: null
     asserts:
       - failedTemplate:
-          errorMessage: "agentTLS.enabled=false is not a supported configuration: this chart always deploys the Pro edition (DEXAFLOW_UI_EDITION=pro) and the Pro control plane refuses to boot without a gRPC cert/key, so disabling TLS yields a CrashLoopBackOff (\"the Pro edition requires TLS on the agent gRPC channel\"), not a plaintext deployment. Provision a cert (cert-manager) and set agentTLS.serverCertSecret + agentTLS.caConfigMap. For a plaintext local loop use the Lite dev server (`leoflow dev lite`), not this chart."
+          errorMessage: "agentTLS.enabled=false is not a supported configuration: this chart always deploys the Pro edition (DEXAFLOW_UI_EDITION=pro) and the Pro control plane refuses to boot without a gRPC cert/key, so disabling TLS yields a CrashLoopBackOff (\"the Pro edition requires TLS on the agent gRPC channel\"), not a plaintext deployment. Provision a cert (cert-manager) and set agentTLS.serverCertSecret + agentTLS.caConfigMap. For a plaintext local loop use `dexaflow local`, not this chart."
 
   # #280/#690: with autoGenerate OFF and no CA supplied, agentTLS.enabled would
   # silently ship a control plane whose task pods can't verify the server cert →

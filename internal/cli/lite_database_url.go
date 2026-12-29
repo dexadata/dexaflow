@@ -72,10 +72,10 @@ func foreignDatabaseURL(getenv func(string) string, lite dbTarget) error {
 		}
 		set, err := parseDBTarget(value)
 		if err != nil {
-			return fmt.Errorf("%s is set but does not parse as a Postgres URL, so it cannot be told apart from Lite's own database (%s)", name, lite)
+			return fmt.Errorf("%s is set but does not parse as a Postgres URL, so it cannot be told apart from Dexaflow Local's own database (%s)", name, lite)
 		}
 		if !set.sameAs(lite) {
-			return fmt.Errorf("%s is set and points at %s, but Lite only uses its own database (%s)", name, set, lite)
+			return fmt.Errorf("%s is set and points at %s, but Dexaflow Local only uses its own database (%s)", name, set, lite)
 		}
 	}
 	return nil

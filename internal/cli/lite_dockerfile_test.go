@@ -65,7 +65,7 @@ func TestDeployIgnoresTheDockerfileLiteLeft(t *testing.T) {
 	if len(calls) == 0 || !strings.Contains(calls[0], generatedDockerfileName) {
 		t.Errorf("builder calls = %q, want a build from %s", calls, generatedDockerfileName)
 	}
-	if !strings.Contains(errOut, "dexaflow lite") || !strings.Contains(errOut, "build.dockerfile") {
+	if !strings.Contains(errOut, "dexaflow local") || !strings.Contains(errOut, "build.dockerfile") {
 		t.Errorf("stderr does not say the Lite Dockerfile was ignored:\n%s", errOut)
 	}
 }

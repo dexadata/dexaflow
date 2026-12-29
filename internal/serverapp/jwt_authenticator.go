@@ -12,7 +12,7 @@ import (
 // when no user row backs it: there it can only be forged.
 func newJWTAuthenticator(cfg *config.ServerConfig, store auth.UserStore) *auth.JWTAuthenticator {
 	authn := auth.NewJWTAuthenticator(store, cfg.Auth.JWT.Secret, time.Duration(cfg.Auth.JWT.TokenTTLSeconds)*time.Second)
-	if cfg.UI.Edition != config.EditionLite {
+	if !cfg.LocalEdition() {
 		authn.RefuseDevSubject()
 	}
 	// A session that began with single sign-on renews under its own ceiling

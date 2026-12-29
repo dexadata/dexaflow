@@ -27,13 +27,13 @@ CI-bypassing request cannot sneak an invalid artifact past compile-time checks.
 ### 1. A configured registry
 
 Cluster has no single-node image-import path: Kubernetes pulls images from a
-registry, so a Cluster deploy needs one, full stop (Lite runs locally and needs
+registry, so a Cluster deploy needs one, full stop (Dexaflow Local runs locally and needs
 none). With no registry from any source, deploy fails immediately:
 
 ```
 error: deploy requires a container registry, but none is configured.
   A cluster deploy pushes the DAG image to a registry your cluster can pull from
-  (Lite runs locally and needs none). Set one, for one DAG or for all:
+  (Dexaflow Local runs locally and needs none). Set one, for one DAG or for all:
 
       dexaflow.yaml:              registry: {url: ghcr.io/<your-org>}
       dexaflow.workspace.yaml:    defaults: {registry: ghcr.io/<your-org>}

@@ -32,8 +32,8 @@ func devTestCmd() *cobra.Command {
 func TestDevBannerMarksEnvironment(t *testing.T) {
 	t.Parallel()
 	b := liteBanner("http://localhost:8080")
-	if !strings.Contains(b, "DEXAFLOW LITE") || strings.Contains(b, "LEOFLOW") {
-		t.Errorf("banner must shout DEXAFLOW LITE, got:\n%s", b)
+	if !strings.Contains(b, "DEXAFLOW LOCAL") || strings.Contains(b, "LEOFLOW") {
+		t.Errorf("banner must shout DEXAFLOW LOCAL, got:\n%s", b)
 	}
 	if !strings.Contains(b, "http://localhost:8080") {
 		t.Errorf("banner must show the UI url, got:\n%s", b)
@@ -373,7 +373,7 @@ func TestServerEnvBuilders(t *testing.T) {
 	// gRPC/metrics derive from --port so two Lite instances coexist: a different
 	// --port must yield different gRPC/metrics ports (and OTel is off in Lite).
 	if !strings.Contains(sub, "LEOFLOW_OBSERVABILITY_OTEL_ENABLED=false") {
-		t.Error("Lite env should disable the OTLP exporter (no local collector)")
+		t.Error("Local env should disable the OTLP exporter (no local collector)")
 	}
 	alt := strings.Join(subprocessServerEnv(liteEnvParams{host: "127.0.0.1", port: 8090, adminHash: "", adminEmail: "", jwtSecret: ""}, "/bin/agent", "/proj", "/venv/py", "/h/venvs"), "\n")
 	for _, must := range []string{"LEOFLOW_SERVER_GRPC_ADDR=127.0.0.1:9101", "LEOFLOW_SERVER_METRICS_ADDR=127.0.0.1:9100", "AGENT_CONTROL_PLANE_ADDR=127.0.0.1:9101"} {
@@ -387,8 +387,8 @@ func TestServerEnvBuilders(t *testing.T) {
 	// the database name, not the full URL — otherwise the test couples to the
 	// caller's filesystem state and fails on CI runners that have a stale
 	// managed-socket fixture from a sibling test.
-	if !strings.Contains(clu, "LEOFLOW_DATABASE_URL=") || !strings.Contains(clu, "/"+devDBName) || !strings.Contains(clu, "LEOFLOW_UI_EDITION=lite") {
-		t.Error("clusterServerEnv missing shared settings (LEOFLOW_DATABASE_URL pointing at the dev DB + LITE badge)")
+	if !strings.Contains(clu, "LEOFLOW_DATABASE_URL=") || !strings.Contains(clu, "/"+devDBName) || !strings.Contains(clu, "LEOFLOW_UI_EDITION=local") {
+		t.Error("clusterServerEnv missing shared settings (LEOFLOW_DATABASE_URL pointing at the dev DB + LOCAL badge)")
 	}
 }
 
@@ -442,7 +442,7 @@ func TestSharedServerEnvAuthModes(t *testing.T) {
 	if strings.Contains(withAdmin, "LEOFLOW_AUTH_DEV_NO_AUTH") {
 		t.Error("with an admin hash, the dev no-auth bypass must be OFF")
 	}
-	for _, must := range []string{"LEOFLOW_BOOTSTRAP_PASSWORD_HASH=$2a$12$hash", "LEOFLOW_BOOTSTRAP_EMAIL=admin@leoflow.local", "LEOFLOW_UI_EDITION=lite"} {
+	for _, must := range []string{"LEOFLOW_BOOTSTRAP_PASSWORD_HASH=$2a$12$hash", "LEOFLOW_BOOTSTRAP_EMAIL=admin@leoflow.local", "LEOFLOW_UI_EDITION=local"} {
 		if !strings.Contains(withAdmin, must) {
 			t.Errorf("real-auth env missing %q", must)
 		}

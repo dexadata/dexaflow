@@ -22,7 +22,7 @@ How to work on Dexaflow itself.
   <a class="lf-card" href="/contribute/local-dev-loop/">
     <span class="lf-card__icon"><i class="fa-solid fa-arrows-rotate"></i></span>
     <span class="lf-card__title">The local dev loop</span>
-    <span class="lf-card__desc">The <code>dexaflow lite</code> hot-reload loop for DAGs, and <code>make lite-redeploy</code> for Go changes.</span>
+    <span class="lf-card__desc">The <code>dexaflow local</code> hot-reload loop for DAGs, and <code>make lite-redeploy</code> for Go changes.</span>
     <span class="lf-card__more">Set up your loop →</span>
   </a>
   <a class="lf-card" href="/contribute/recipes/">

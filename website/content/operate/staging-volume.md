@@ -41,7 +41,7 @@ staging:
 Tasks read/write under `$DEXAFLOW_STAGING_DIR` (= `/staging`), shared across the
 run's tasks.
 
-In Lite with the subprocess executor there is no volume: the run's tasks share a
+In Dexaflow Local with the subprocess executor there is no volume: the run's tasks share a
 directory on the host instead, `dexaflow-staging/<claim name>` in the system
 temporary directory, created `0700` on the run's first task and named in
 `$DEXAFLOW_STAGING_DIR` the same way. It is removed when the PVC would be: as soon

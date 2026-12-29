@@ -26,7 +26,7 @@ type recoveryHint struct {
 }
 
 func newRecoveryHint(cfg *config.ServerConfig) recoveryHint {
-	return recoveryHint{lite: cfg.UI.Edition == "lite", helm: cfg.Helm}
+	return recoveryHint{lite: cfg.LocalEdition(), helm: cfg.Helm}
 }
 
 // forClass is the action for one of the storage.SchemaReason classes.
@@ -51,9 +51,9 @@ func (h recoveryHint) forClass(class string) string {
 func (h recoveryHint) migrate() string {
 	switch {
 	case h.lite:
-		return "run `dexaflow db migrate`, or restart `dexaflow lite`, which applies them before it starts the server"
+		return "run `dexaflow db migrate`, or restart `dexaflow local`, which applies them before it starts the server"
 	case h.helm.Release == "":
-		return "on Helm, `" + h.helmUpgrade() + "` runs the migration Job again; on Lite, `dexaflow db migrate`"
+		return "on Helm, `" + h.helmUpgrade() + "` runs the migration Job again; on Local, `dexaflow db migrate`"
 	case !h.helm.MigrationsEnabled:
 		image := h.helm.MigrateImage
 		if image == "" {

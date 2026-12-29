@@ -70,17 +70,17 @@ This consolidates the open work after the audit + reverse analysis
 
 ## Release phases — Alpha · Beta · GA
 
-The product **proves itself in Lite first**; Cluster matures behind it.
+The product **proves itself in Dexaflow Local first**; Cluster matures behind it.
 
 ```mermaid
 flowchart LR
-  A["Alpha: Lite<br/>(now)"] --> B["Beta: Cluster track"] --> G["GA: hardened"]
+  A["Alpha: Local<br/>(now)"] --> B["Beta: Cluster track"] --> G["GA: hardened"]
 ```
 
 ### 🟡 Alpha — Developer experience (current focus)
 A data engineer can author, run, and iterate on DAGs locally with confidence.
 
-- `dexaflow lite` (isolated k3d/subprocess), `dexaflow lite provision`, `dexaflow db`, hot reload, LITE marker.
+- `dexaflow local` (isolated k3d/subprocess), `dexaflow local provision`, `dexaflow db`, hot reload, LOCAL marker.
 - DAG authoring + binding/overrides (ADR 0023), guardrails, embedded migrations.
 - Documentation site, examples, the `dags/` convention.
 - **Exit:** the dev loop is reliable end-to-end; the authoring model is documented and tested.

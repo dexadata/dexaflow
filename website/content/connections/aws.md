@@ -101,7 +101,7 @@ connectors:
 1. Create the Connection in **Admin → Connections → +**, type `aws`. Either leave
    the keys blank (keyless, with a role on the pod) or fill Access Key / Secret
    Key. Set `region_name` in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `s3_load`.
+2. `dexaflow local path/to/this/dag` → trigger `s3_load`.
 3. The task log reports the put; verify the object in your bucket.
 
 ## Security notes

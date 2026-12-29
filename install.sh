@@ -289,13 +289,13 @@ else
 fi
 
 printf '\n'
-info "Dexaflow Lite is installed."
+info "Dexaflow Local is installed."
 if [ -n "${PATH_PROFILE:-}" ]; then
 	info "next steps:"
 	printf '    1) reload your shell:  source %s   (or open a new terminal)\n' "$PATH_PROFILE"
-	printf '    2) start Dexaflow:      %s lite\n' "$name"
+	printf '    2) start Dexaflow:      %s local\n' "$name"
 else
-	info "next: ${name} lite"
+	info "next: ${name} local"
 fi
-printf '    %s lite scaffolds a starter DAG (if needed), prints the URL + login,\n' "$name"
+printf '    %s local scaffolds a starter DAG (if needed), prints the URL + login,\n' "$name"
 printf '    and hot-reloads on save. Add --host 0.0.0.0 to reach it from your network.\n'

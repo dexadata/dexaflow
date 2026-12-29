@@ -167,7 +167,7 @@ deployment:
 #   karpenter.sh/do-not-disrupt: "true"
 
 # ─── The usual Pro prerequisites (external datastores, secrets) ─────────────
-# External datastores are mandatory for Pro (the embedded ones are Lite-only). For
+# External datastores are mandatory for Pro (the embedded ones are Local-only). For
 # HA these should themselves be highly available (managed Postgres with failover,
 # managed Redis with replicas): the control plane is only as available as the
 # stores it leader-elects on.

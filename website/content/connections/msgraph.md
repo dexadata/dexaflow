@@ -79,7 +79,7 @@ connectors:
 
 1. **Admin → Connections → +**, type `msgraph`. Set the client id in Login, the client
    secret in Password, and the tenant id / api_version in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `msgraph_users`.
+2. `dexaflow local path/to/this/dag` → trigger `msgraph_users`.
 
 ## Security notes
 

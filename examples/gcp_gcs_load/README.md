@@ -54,10 +54,10 @@ No key in the Connection — credentials come from the ambient identity.
 3. Create the Connection `google_cloud_default` with **empty key fields** (just
    `project`/`scopes` if you want). Run the DAG — no key touches the cluster.
 
-### Lite (local — subprocess executor)
+### Local (subprocess executor)
 ```bash
 gcloud auth application-default login        # or export GOOGLE_APPLICATION_CREDENTIALS=/path/key.json
-dexaflow lite --executor=subprocess dags/gcp_gcs_load
+dexaflow local --executor=subprocess dags/gcp_gcs_load
 ```
 The subprocess inherits your host ADC. (The **k3d** executor has no metadata
 server, so keyless isn't available there — use key mode under k3d.)
@@ -76,7 +76,7 @@ server, so keyless isn't available there — use key mode under k3d.)
    { "keyfile_dict": { ...service account JSON... }, "project": "my-project" }
    ```
    (The JSON is encrypted at rest — ADR 0019.)
-3. Run the DAG. Works on Lite (subprocess or k3d) and Pro alike.
+3. Run the DAG. Works on Dexaflow Local (subprocess or k3d) and Pro alike.
 
 ## Key from a Kubernetes Secret (`key_path`) — preferred when not keyless
 
@@ -105,6 +105,6 @@ Then the Connection's Extra: `{ "key_secret_name": "dexaflow-gcp-key", "project"
 # Pro: add a registry: block to dexaflow.yaml (see ../README.md), then
 #      dexaflow deploy dags/gcp_gcs_load --trigger
 #      dexaflow admin dags unpause gcp_gcs_load   # new DAGs start paused; the run waits until this
-# Lite: dexaflow lite --executor=subprocess dags/gcp_gcs_load
+# Local: dexaflow local --executor=subprocess dags/gcp_gcs_load
 ```
 The task log prints the resolved auth mode and `gcs roundtrip ok: gs://<bucket>/leoflow/gcp_gcs_load.txt`.

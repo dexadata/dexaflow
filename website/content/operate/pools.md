@@ -22,7 +22,7 @@ runs of one DAG.
 
 ## When pools are on
 
-Pools are on by default in the cluster edition and off in Lite.
+Pools are on by default in the cluster edition and off in Dexaflow Local.
 `scheduler.pools.enabled` (`DEXAFLOW_SCHEDULER_POOLS_ENABLED`) turns them on or
 off on any edition; unset, it follows `ui.edition`
 ([ADR 0097](/project/adrs/0097-cluster-edition-name-and-pools-switch/)). The

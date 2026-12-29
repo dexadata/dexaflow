@@ -20,12 +20,12 @@ question, and a setting or a flag belongs to exactly one of them.
 
 | Layer | Question it answers | Today |
 |---|---|---|
-| **[Executor](/reference/glossary/)** | Where does a task's pod run? | Kubernetes in the Cluster edition (one pod per attempt, or a warm pod); in Lite, a k3d pod or a host subprocess |
+| **[Executor](/reference/glossary/)** | Where does a task's pod run? | Kubernetes in the Cluster edition (one pod per attempt, or a warm pod); in Dexaflow Local, a k3d pod or a host subprocess |
 | **[Runtime](/reference/glossary/)** | What executes the task inside the pod? | The Python runtime, started by the agent; a plain `bash` command needs none |
 | **[Task kind](/reference/glossary/)** | What does the task do? | `python`, `bash`, `airflow_operator`, and the kinds the scheduler settles with no pod (`latest_only`, `time_branch`, `time_wait`, `external_wait`, `trigger_dag_run`) |
 
 - The **executor** is chosen by the edition and shaped by the `executor.*`
-  and `execution.*` settings and Lite's `--executor` flag. It decides where
+  and `execution.*` settings and Dexaflow Local's `--executor` flag. It decides where
   the pod runs and how it is built (namespace, resources, placement, warm
   pools), never what runs inside it.
 - The **runtime** is the process the agent starts inside the pod. The Python
@@ -120,7 +120,7 @@ recorded in the audit log (`dag.pause` or `dag.unpause`), as a pause from the
 UI is. A DAG that
 is deleted (`dexaflow dags delete --deregister`) and deployed again is created
 again, so it comes back paused.
-`dexaflow lite` registers new DAGs active, so a DAG you run locally keeps its
+`dexaflow local` registers new DAGs active, so a DAG you run locally keeps its
 schedule from the first save.
 
 ### Why queue manual triggers instead of refusing them?
@@ -184,7 +184,7 @@ reaching for a generic "pack tasks together" switch (there isn't one — see bel
 
 | Situation | Lever | What it does |
 |---|---|---|
-| **Iterating on DAG logic locally** | `dexaflow lite --executor subprocess` | Runs tasks as host processes — **no pods, no image build** — the fast inner loop. (`--executor auto`, the default, uses a real k3d pod-per-task when Docker is present, for fidelity.) Dev-only, unsandboxed. |
+| **Iterating on DAG logic locally** | `dexaflow local --executor subprocess` | Runs tasks as host processes, **no pods, no image build**, the fast inner loop. (`--executor auto`, the default, uses a real k3d pod-per-task when Docker is present, for fidelity.) Dev-only, unsandboxed. |
 | **A dbt project with many models** | [`dbt_group()`](/author-dags/dbt/) with `granularity: level` or `folder` | Packs the project's models into **grouped tasks** (each group is one `dbt build` = one pod) that dbt orchestrates internally, so *N* models needn't be *N* pods. The default `granularity: node` is one pod per model. |
 | **Amortizing cold start across attempts** | [Warm worker pools](/operate/warm-pools/) (Cluster, operator-set) | Reuse **one pod across many attempts of the same DAG version** ([ADR 0058](/project/adrs/0058-warm-worker-pools/)). An operator knob, not a DAG attribute, by design; it never groups *different* tasks. |
 

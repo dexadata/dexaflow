@@ -78,7 +78,7 @@ connectors:
 
 1. **Admin → Connections → +**, type `powerbi`. Set the client id in Login, the client
    secret in Password, and the tenant id in Extra.
-2. `dexaflow lite path/to/this/dag` → trigger `powerbi_refresh`.
+2. `dexaflow local path/to/this/dag` → trigger `powerbi_refresh`.
 
 ## Security notes
 
