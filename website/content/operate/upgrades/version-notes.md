@@ -2324,6 +2324,31 @@ The chart also has `retention.dagRunsDays`, `retention.auditLogDays` and
 They render nothing unless set, so nothing is deleted on upgrade. See
 [Data retention](/operate/data-retention/).
 
+## Upgrading to 0.6.5: boot warns about a timeout the scheduler shares
+
+Nothing changes in behavior. A server with `database.statement_timeout_ms` set
+whose scheduler shares the main pool (no `scheduler.lease_fencing`, no
+`database.scheduler_max_conns`) now logs a warning at boot: the scheduler's
+tick and reaper queries are cancelled at the same bound as the API's. Set
+`database.schedulerMaxConns` or turn lease fencing on.
+
+## Upgrading to 0.6.5: task XCom moves to the agent pool
+
+Nothing changes unless `database.agentMaxConns` is set. Then the agent
+handlers' XCom pushes and reads run on that pool, next to heartbeats and
+state reports, instead of on the main pool, so API traffic that holds every
+main pool connection cannot block a task's XCom. The UI and the API still
+read XCom on the main pool. Size the agent pool for the pushes at the same
+time: `8` serves a few hundred running tasks that push XCom on the Postgres
+datastore. See [Sizing the database](/operate/datastore/#sizing-the-database-for-the-postgres-profile).
+
+## Upgrading to 0.6.5: a late dispatch failure spares a cleared task
+
+Nothing to do. With buffered dispatch, a worker reports a failed pod create
+after the tick moved on. A clear in that window starts a new attempt, and the
+late report used to fail it as `dispatch_failed`, spending its retries. The
+report now names the attempt it belongs to, so it leaves the new one alone.
+
 ## Upgrading to 0.6.5: boot names the legacy defaults
 
 Nothing changes in behavior. A Kubernetes server now logs one warning per
