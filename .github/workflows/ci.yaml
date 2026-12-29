@@ -13,7 +13,10 @@ on:
   push:
     branches: [main, "release-*"]
   pull_request:
-    branches: [main, "release-*"]
+    # engine-next: the integration branch of experimental work until the
+    # 1.0.0 GA (ADR 0133). Its pull requests get the same checks; pushes to
+    # it run nothing, so it costs the Actions queue only per pull request.
+    branches: [main, "release-*", engine-next]
   # Kept so the merge queue (#1569) can be switched back on in the ruleset
   # without a workflow change: a required check has to report on merge_group
   # too. No job reads the pull_request payload unguarded.
