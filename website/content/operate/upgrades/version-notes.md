@@ -2267,18 +2267,18 @@ A few files and names that users see were still written under the old name.
 0.6.5 writes the Dexaflow name and keeps reading the old one, so nothing needs
 to move:
 
-- `dexaflow lite backup` writes `dexaflow-backup-<time>.tar.gz` with the
-  version under `dexaflow_version` in `MANIFEST.json`. `dexaflow lite restore`
+- `dexaflow local backup` writes `dexaflow-backup-<time>.tar.gz` with the
+  version under `dexaflow_version` in `MANIFEST.json`. `dexaflow local restore`
   reads archives of earlier releases, which carry `leoflow_version`.
-- The zero-config dbt warehouse of a Lite project is `dexaflow_local.duckdb`. A
+- The zero-config dbt warehouse of a Local project is `dexaflow_local.duckdb`. A
   project that already has `leoflow_local.duckdb` keeps using it.
-- The Lite banner offers `dexaflow.local`, or `leoflow.local` when only that
+- The Local banner offers `dexaflow.local`, or `leoflow.local` when only that
   name resolves on the machine.
 - The authoring schema is published as `docs/api/dexaflow-yaml-schema.json`,
   and `docs/api/leoflow-yaml-schema.json` stays as an identical copy. Both
   schemas now carry a `$id` under `https://dexaflow.dexadata.ai/schemas/`.
-- `dexaflow lite restore` of an archive whose `config.yaml` names no workspace
-  restores the projects into the workspace Lite reads (`~/dexaflow`, or
+- `dexaflow local restore` of an archive whose `config.yaml` names no workspace
+  restores the projects into the workspace Dexaflow Local reads (`~/dexaflow`, or
   `~/leoflow` when only that exists), not into `~/leoflow-projects`.
 
 The names that keep the old spelling on purpose are listed in

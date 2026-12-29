@@ -1972,16 +1972,16 @@ files name the latter in `parser_cmd`). Also kept, for the same reason:
 - the `leoflow.io/` key prefix that a DAG may not use in `execution.labels` and
   `execution.annotations`, because it is the prefix of the labels Dexaflow sets
   on its own pods;
-- the Lite datastore's Docker Compose project and volume (`leoflow-<hash>`),
-  which is how `dexaflow lite` finds the database it created before.
+- the Local datastore's Docker Compose project and volume (`leoflow-<hash>`),
+  which is how `dexaflow local` finds the database it created before.
 
 Some files a release writes were renamed in 0.6.5, and the old names keep
 working:
 
 | Current | Before 0.6.5 | What happens to the old one |
 |---|---|---|
-| `dexaflow-backup-<time>.tar.gz`, manifest key `dexaflow_version` | `leoflow-backup-<time>.tar.gz`, `leoflow_version` | `dexaflow lite restore` reads archives of either name and either key. |
+| `dexaflow-backup-<time>.tar.gz`, manifest key `dexaflow_version` | `leoflow-backup-<time>.tar.gz`, `leoflow_version` | `dexaflow local restore` reads archives of either name and either key. |
 | `dexaflow_local.duckdb` (the zero-config dbt warehouse in the project) | `leoflow_local.duckdb` | A project that has the old file keeps using it, so its tables stay where dbt reads them. |
-| `dexaflow.local` (the friendly host the Lite banner offers) | `leoflow.local` | When only `leoflow.local` resolves on the machine, the banner offers it. |
+| `dexaflow.local` (the friendly host the Local banner offers) | `leoflow.local` | When only `leoflow.local` resolves on the machine, the banner offers it. |
 | `docs/api/dexaflow-yaml-schema.json` | `docs/api/leoflow-yaml-schema.json` | Kept as an identical copy, so editor settings that point at it keep resolving. |
 | `x-dexaflow-python-retired` and `x-dexaflow-python-deprecations` in that schema | `x-leoflow-python-*` | Not kept: only Dexaflow's own tools read them. |
