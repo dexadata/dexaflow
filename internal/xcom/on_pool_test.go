@@ -2,6 +2,7 @@ package xcom
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -15,8 +16,11 @@ func (poolStub) Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	return pgconn.CommandTag{}, nil
 }
 func (poolStub) QueryRow(context.Context, string, ...any) pgx.Row        { return nil }
-func (poolStub) Query(context.Context, string, ...any) (pgx.Rows, error) { return nil, nil }
-func (poolStub) Begin(context.Context) (pgx.Tx, error)                   { return nil, nil }
+func (poolStub) Query(context.Context, string, ...any) (pgx.Rows, error) { return nil, errStub }
+func (poolStub) Begin(context.Context) (pgx.Tx, error)                   { return nil, errStub }
+
+// errStub answers every call a test never makes.
+var errStub = errors.New("poolStub: not a database")
 
 // TestOnPoolMovesOnlyThePostgresStore: the agent handlers' XCom moves to the
 // agent pool (Redis review R-06) by rebuilding the Postgres store over that

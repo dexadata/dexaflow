@@ -2329,7 +2329,7 @@ They render nothing unless set, so nothing is deleted on upgrade. See
 Nothing changes in behavior. A server with `database.statement_timeout_ms` set
 whose scheduler shares the main pool (no `scheduler.lease_fencing`, no
 `database.scheduler_max_conns`) now logs a warning at boot: the scheduler's
-tick and reaper queries are cancelled at the same bound as the API's. Set
+tick and reaper queries are canceled at the same bound as the API's. Set
 `database.schedulerMaxConns` or turn lease fencing on.
 
 ## Upgrading to 0.6.5: task XCom moves to the agent pool

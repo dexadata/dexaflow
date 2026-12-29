@@ -4,5 +4,5 @@ body: |-
 
   **With `database.agentMaxConns` set, the agent handlers' XCom pushes and reads run on the agent pool.** Before, they shared the main pool with the API and the UI, so API traffic could block a task's XCom. Size the agent pool for them: `8` serves a few hundred running tasks that push XCom.
 
-  **Boot warns when `database.statement_timeout_ms` is set while the scheduler shares the main pool** (no lease fencing, no `database.schedulerMaxConns`), since its tick and reaper queries are then cancelled at the API's bound.
+  **Boot warns when `database.statement_timeout_ms` is set while the scheduler shares the main pool** (no lease fencing, no `database.schedulerMaxConns`), since its tick and reaper queries are then canceled at the API's bound.
 time: 2026-12-29T13:20:00.000000+00:00

@@ -8,7 +8,7 @@ import (
 
 // A statement timeout bounds the main pool, so a scheduler that shares it (no
 // lease fencing, no scheduler_max_conns) has its tick and reaper queries
-// cancelled at the API's bound. Boot names that; a scheduler on a pool of its
+// canceled at the API's bound. Boot names that; a scheduler on a pool of its
 // own, or a process that runs no scheduler, is quiet.
 func TestStatementTimeoutWarningWhenTheSchedulerSharesTheMainPool(t *testing.T) {
 	t.Parallel()
