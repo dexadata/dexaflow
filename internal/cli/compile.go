@@ -1157,7 +1157,7 @@ func parserErrorSummaryAt(stderr, source string) string {
 	want := cleanAbs(source)
 	line := ""
 	for _, raw := range strings.Split(stderr, "\n") {
-		if m := pythonFrameRe.FindStringSubmatch(strings.TrimSpace(raw)); m != nil && cleanAbs(m[1]) == want {
+		if m := pythonFrameRe.FindStringSubmatch(strings.TrimSpace(raw)); len(m) == 3 && cleanAbs(m[1]) == want {
 			line = m[2]
 		}
 	}
