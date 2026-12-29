@@ -49,6 +49,17 @@ The table is generated from the collectors the server registers: run
 `make gen-metrics-reference` after adding or changing a metric, and
 `go test ./internal/tools/metricsref/` fails while the page is stale.
 
+Next to these families, every role also serves the Go runtime and process
+families of the Prometheus client (`go_goroutines`, `go_memstats_*`, `go_gc_*`,
+`process_resident_memory_bytes`, `process_open_fds` and the rest), from 0.6.5.
+They are not doubled under a `leoflow_*` name.
+
+Duration histograms set buckets that reach the range of what they measure:
+`dexaflow_task_duration_seconds` from 5 s to 6 h, the cold start and Pending
+families from 0.5 s to 10 min, pod creation and dispatch latency from 10 ms to
+1 min. Before 0.6.5 they used the client default, 5 ms to 10 s, so a quantile
+over them read the top bucket for any task longer than 10 s.
+
 <!-- BEGIN GENERATED metricsref -->
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
@@ -136,3 +147,27 @@ The table is generated from the collectors the server registers: run
 | `dexaflow_xcom_swept_rows_total` | counter | _(none)_ | Expired XCom values the Postgres XCom sweep removed. |
 | `dexaflow_xcom_table_bytes` | gauge | `table` | Bytes on disk of the Postgres XCom tables, indexes and TOAST included: xcom_values (all partitions) and xcom_store (values of earlier releases). Sampled after each XCom sweep. |
 <!-- END GENERATED metricsref -->
+
+## Coming from Airflow metrics
+
+Airflow publishes StatsD or OpenTelemetry metrics with the DAG and task in the
+metric name. Dexaflow puts them in labels. The table maps the Airflow metrics
+dashboards and alerts use most to the family and query that answer the same
+question.
+
+| Airflow metric | Dexaflow | Query |
+|---|---|---|
+| `dagrun.schedule_delay.<dag_id>` | `dexaflow_scheduler_schedule_delay_seconds` | `histogram_quantile(0.99, sum by (le) (rate(dexaflow_scheduler_schedule_delay_seconds_bucket[10m])))`. No `dag_id` label. |
+| `ti.finish.<dag_id>.<task_id>.<state>` | `dexaflow_task_state_transitions_total` | `sum by (dag_id, to_state) (increase(dexaflow_task_state_transitions_total{to_state=~"success\|failed"}[1h]))`. By DAG, not by task. |
+| `ti_failures` | `dexaflow_task_state_transitions_total` | `sum(increase(dexaflow_task_state_transitions_total{to_state="failed"}[1h]))` |
+| `ti_successes` | `dexaflow_task_state_transitions_total` | `sum(increase(dexaflow_task_state_transitions_total{to_state="success"}[1h]))` |
+| `dag.<dag_id>.<task_id>.duration` | `dexaflow_task_duration_seconds` | `histogram_quantile(0.95, sum by (le, dag_id, task_id) (rate(dexaflow_task_duration_seconds_bucket[1h])))` |
+| `ti.retries` (per task in Airflow 3 OTel) | `dexaflow_task_retries_total` | `sum by (dag_id, task_id) (increase(dexaflow_task_retries_total[1h]))` |
+| `scheduler_heartbeat`, `scheduler.scheduler_loop_duration` | `dexaflow_scheduler_loop_duration_seconds` | `rate(dexaflow_scheduler_loop_duration_seconds_count[5m]) == 0` for a stalled loop; the `DexaflowNoSchedulerLeader` alert covers a missing leader. |
+| `executor.queued_tasks` | `dexaflow_task_oldest_waiting_seconds`, `dexaflow_dispatch_queue_depth` | `max by (tenant) (dexaflow_task_oldest_waiting_seconds{state="queued"})` |
+| `dag.<dag_id>.<task_id>.queued_duration` | `dexaflow_task_queue_wait_seconds` | `histogram_quantile(0.99, sum by (le, tenant) (rate(dexaflow_task_queue_wait_seconds_bucket[10m])))`. By tenant, not by task. |
+| `pool.open_slots.<pool>` and the other pool gauges | none yet | Tracked in #3060. |
+| `dagrun.duration.success.<dag_id>`, `dagrun.duration.failed.<dag_id>` | none yet | Tracked in #3060. The run's duration is in the API (`/api/v2/dags/{dag_id}/dagRuns`). |
+| `dag_processing.import_errors` | none yet | A failed compile or register fails the deploy and is listed at `/api/v2/importErrors`. A metric is tracked in #3060. |
+| `triggerer.*`, deferred and rescheduled task counts | none yet | Tracked in #3060. |
+| `dag_processing.*` parse times | none | DAGs are compiled once at deploy, not parsed on a loop, so there is nothing to time. |

@@ -2512,6 +2512,15 @@
                 "boolean",
                 "null"
               ]
+            },
+            "sampleRatio": {},
+            "skipProbeSpans": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
             }
           },
           "additionalProperties": false
@@ -3056,6 +3065,14 @@
         "null"
       ],
       "properties": {
+        "dropLegacyNames": {
+          "type": [
+            "boolean",
+            "string",
+            "null"
+          ],
+          "pattern": "^(true|false)$"
+        },
         "serviceMonitor": {
           "type": [
             "object",

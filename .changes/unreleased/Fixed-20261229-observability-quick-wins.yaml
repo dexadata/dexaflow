@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  Metrics and tracing fixes. The task, cold start, Pending, pod creation and dispatch duration histograms have buckets that reach their range instead of stopping at 10 s (#3053). Every role serves the Go runtime and process metrics (#3050). The API request span is a server span with the stable HTTP attribute names and a 5xx marks it failed (#3054). Tracing on with no endpoint now warns at boot that spans go to `localhost:4317` (#3051). The chart's `observability.logFormat: console` gives readable logs instead of JSON (#3055), and the chart gains `observability.otel.sampleRatio`, `observability.otel.skipProbeSpans` and `metrics.dropLegacyNames` (#3056). The metrics reference maps Airflow's metrics to Dexaflow's (#3059), and a new Tracing page says what is traced (#3067).
+time: 2026-12-29T13:30:00.000000+00:00

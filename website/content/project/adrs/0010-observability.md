@@ -12,6 +12,13 @@ description: "ADR 0010: Observability Stack from Day One"
 **Status:** Accepted
 **Date:** 2026-05-21
 
+> **Implementation status (0.6.5).** Metrics and structured logs ship as
+> described. Tracing is narrower than the sections below: the control plane
+> traces API requests, scheduler ticks and dispatches, no trace context reaches
+> the agent, and log lines carry no `trace_id`. What is traced today is on the
+> [Tracing](/operate/tracing/) page; the rest is tracked in #3062, #3063 and
+> #3066.
+
 ## Context
 
 One of Leoflow's stated differentiators is **native observability**, which Airflow famously lacks. This must be backed by actual implementation from the first commit, not bolted on later.

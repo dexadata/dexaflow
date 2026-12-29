@@ -295,7 +295,7 @@ var serverDefaults = map[string]any{
 	"lineage.namespace":                  "dexaflow",
 	"lineage.timeout":                    "5s",
 	"observability.otel.enabled":         false,
-	"observability.otel.endpoint":        "localhost:4317",
+	"observability.otel.endpoint":        DefaultOTelEndpoint,
 	"observability.log_level":            "info",
 	"observability.log_format":           "json",
 	"ui.instance_name":                   "Dexaflow",

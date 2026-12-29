@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"runtime"
 	"testing"
 
 	"go.opentelemetry.io/otel"
@@ -103,4 +104,31 @@ func TestSetupOTelEnabledWithEmptyEndpointRefuses(t *testing.T) {
 // test in the same package.
 func resetGlobalTracerProvider() {
 	otel.SetTracerProvider(noop.NewTracerProvider())
+}
+
+// The control plane's own memory, GC and goroutines are on /metrics, so an
+// out of memory kill or a goroutine leak shows before the kubelet acts.
+func TestSetupRegistersRuntimeCollectors(t *testing.T) {
+	tel, shutdown, err := Setup(context.Background(), Config{ServiceName: "dexaflow-test"})
+	if err != nil {
+		t.Fatalf("Setup() error = %v", err)
+	}
+	defer shutdown()
+	mfs, err := tel.Registry.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	have := map[string]bool{}
+	for _, mf := range mfs {
+		have[mf.GetName()] = true
+	}
+	want := []string{"go_goroutines", "go_memstats_heap_inuse_bytes"}
+	if runtime.GOOS == "linux" {
+		want = append(want, "process_resident_memory_bytes", "process_open_fds")
+	}
+	for _, name := range want {
+		if !have[name] {
+			t.Errorf("family %s not gathered", name)
+		}
+	}
 }

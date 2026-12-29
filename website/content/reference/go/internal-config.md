@@ -324,6 +324,12 @@ const (
 )
 ```
 
+<a name="DefaultOTelEndpoint"></a>DefaultOTelEndpoint is the default of observability.otel.endpoint, the OTLP/gRPC port of a collector in the same pod. An empty value from the environment does not override it, so tracing turned on with no endpoint exports here; boot warns about it \(\#3051\).
+
+```go
+const DefaultOTelEndpoint = "localhost:4317"
+```
+
 <a name="DefaultSessionCookieName"></a>DefaultSessionCookieName is the browser session cookie's name when auth.session\_cookie\_name is unset: the name every earlier release used.
 
 ```go
@@ -421,7 +427,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L791>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L797>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -1775,7 +1781,7 @@ type OIDCSection struct {
 ```
 
 <a name="OTelSection"></a>
-## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L484-L495>)
+## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L490-L501>)
 
 OTelSection configures OpenTelemetry export.
 
@@ -2336,7 +2342,7 @@ type ServerConfig struct {
 ```
 
 <a name="LoadServer"></a>
-### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L499>)
+### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L505>)
 
 ```go
 func LoadServer(configFile string, flags *pflag.FlagSet) (*ServerConfig, error)
@@ -2440,7 +2446,7 @@ func (c *ServerConfig) SourcePackagesOn() bool
 SourcePackagesOn reports whether this server runs source packages: the packages setting is on \(PackagesOn\) and tasks run in pods. The subprocess executor of a local install runs the agent on the host, in the project directory, which never reads a package, so it neither advertises nor takes one \(ADR 0125\).
 
 <a name="ServerConfig.Validate"></a>
-### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L703>)
+### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L709>)
 
 ```go
 func (c *ServerConfig) Validate() error

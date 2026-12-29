@@ -1,11 +1,13 @@
 package api
 
 import (
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -28,8 +30,14 @@ func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc {
 			route = "unmatched"
 		}
 		// The attributes go in at start so a sampler can decide on the route.
+		// A server span with the stable HTTP semantic convention names, so a
+		// tracing backend builds its service map and error rate from it
+		// (#3054). http.method and http.status_code are the names from before
+		// and stay until the defaults release.
 		ctx, span := tracer.Start(c.Request.Context(), c.Request.Method+" "+route,
+			trace.WithSpanKind(trace.SpanKindServer),
 			trace.WithAttributes(
+				attribute.String("http.request.method", c.Request.Method),
 				attribute.String("http.method", c.Request.Method),
 				attribute.String("http.route", route),
 			))
@@ -38,7 +46,14 @@ func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc {
 		c.Next()
 
 		status := c.Writer.Status()
-		span.SetAttributes(attribute.Int("http.status_code", status))
+		span.SetAttributes(
+			attribute.Int("http.response.status_code", status),
+			attribute.Int("http.status_code", status),
+		)
+		// Only a server error fails a server span; a 4xx is the client's.
+		if status >= http.StatusInternalServerError {
+			span.SetStatus(codes.Error, http.StatusText(status))
+		}
 		// A refusal answered with a redirect (the trusted-issuer handoff sends a
 		// refused browser to the external sign-in) is recorded under the status
 		// it stands for, so the route's 4xx/5xx rate and alerts still see it and
