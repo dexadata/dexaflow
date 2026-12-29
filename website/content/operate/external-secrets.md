@@ -312,6 +312,11 @@ wider range that is **not** the metadata range, use
   **off by default**; enable it with `secrets.backend` after validating keyless
   end-to-end on your cluster (see
   [Validate the native resolver on a real cluster]({{< relref "external-secrets-cluster-validation" >}})).
+- **Local with the subprocess executor** gives its tasks the same
+  `secrets.backend` and `secrets.backend_kwargs` a task pod gets, whether the
+  server read them from its environment or from its config file. The resolver
+  then authenticates as the host user (the credentials of the shell that
+  started Local), not as a pod's ServiceAccount.
 
 ## Scoping — which pod sees which secret
 

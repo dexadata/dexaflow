@@ -25,6 +25,7 @@ Package dispatch launches pod\-path task instances: it resolves a task's executi
 - [type Dispatcher](<#Dispatcher>)
   - [func NewDispatcher\(exec execution.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration\) \*Dispatcher](<#NewDispatcher>)
   - [func \(d \*Dispatcher\) Dispatch\(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec\) \(execution.Disposition, error\)](<#Dispatcher.Dispatch>)
+  - [func \(d \*Dispatcher\) SecretsBackend\(\) \(class, kwargs string\)](<#Dispatcher.SecretsBackend>)
   - [func \(d \*Dispatcher\) SetAdmission\(hooks \[\]admission.Hook, opts AdmissionOptions\)](<#Dispatcher.SetAdmission>)
   - [func \(d \*Dispatcher\) SetAgentTLSCAConfigMap\(name string\)](<#Dispatcher.SetAgentTLSCAConfigMap>)
   - [func \(d \*Dispatcher\) SetAgentTokenTransport\(transport, audience string, expirationSeconds int64\)](<#Dispatcher.SetAgentTokenTransport>)
@@ -224,7 +225,7 @@ type Dispatcher struct {
 ```
 
 <a name="NewDispatcher"></a>
-### func [NewDispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L282>)
+### func [NewDispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L288>)
 
 ```go
 func NewDispatcher(exec execution.Executor, resolver Resolver, issuer TokenIssuer, controlAddr string, tokenTTL time.Duration) *Dispatcher
@@ -233,13 +234,22 @@ func NewDispatcher(exec execution.Executor, resolver Resolver, issuer TokenIssue
 NewDispatcher builds a Dispatcher that launches tasks via exec, resolves their context with resolver, mints tokens with issuer \(valid for tokenTTL\), and tells the agent to reach the control plane at controlAddr.
 
 <a name="Dispatcher.Dispatch"></a>
-### func \(\*Dispatcher\) [Dispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L350>)
+### func \(\*Dispatcher\) [Dispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L356>)
 
 ```go
 func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
 ```
 
 Dispatch resolves the task, mints its agent token, and executes it. The executor classifies its own dispatch outcome and returns it as an execution.Disposition \(ADR 0051 Phase 4\). A dispatcher\-INTERNAL failure that happens BEFORE Execute \(task resolve, token mint\) is permanent and so returns execution.Rejected: those bare errors classified as permanent before this change, so Rejected preserves the behavior exactly.
+
+<a name="Dispatcher.SecretsBackend"></a>
+### func \(\*Dispatcher\) [SecretsBackend](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L274>)
+
+```go
+func (d *Dispatcher) SecretsBackend() (class, kwargs string)
+```
+
+SecretsBackend returns the external secrets backend SetSecretsBackend configured: the provider class and its kwargs JSON, both empty when off.
 
 <a name="Dispatcher.SetAdmission"></a>
 ### func \(\*Dispatcher\) [SetAdmission](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/admission.go#L94>)
@@ -251,7 +261,7 @@ func (d *Dispatcher) SetAdmission(hooks []admission.Hook, opts AdmissionOptions)
 SetAdmission installs the admission hooks, called in order for every attempt after the built\-in refusals and before the agent token is minted \(ADR 0100\). No hooks leave dispatch exactly as it was.
 
 <a name="Dispatcher.SetAgentTLSCAConfigMap"></a>
-### func \(\*Dispatcher\) [SetAgentTLSCAConfigMap](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L314>)
+### func \(\*Dispatcher\) [SetAgentTLSCAConfigMap](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L320>)
 
 ```go
 func (d *Dispatcher) SetAgentTLSCAConfigMap(name string)
@@ -260,7 +270,7 @@ func (d *Dispatcher) SetAgentTLSCAConfigMap(name string)
 SetAgentTLSCAConfigMap configures the CA ConfigMap mounted into task pods so agents verify the control plane's gRPC TLS cert \(issue \#58\). Empty = the agent stays on the insecure channel \(dev\).
 
 <a name="Dispatcher.SetAgentTokenTransport"></a>
-### func \(\*Dispatcher\) [SetAgentTokenTransport](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L340>)
+### func \(\*Dispatcher\) [SetAgentTokenTransport](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L346>)
 
 ```go
 func (d *Dispatcher) SetAgentTokenTransport(transport, audience string, expirationSeconds int64)
@@ -278,7 +288,7 @@ func (d *Dispatcher) SetAttemptLifetimeCeiling(ceiling time.Duration)
 SetAttemptLifetimeCeiling wires the operator's attempt credential ceiling \(auth.max\_attempt\_credential\_lifetime\) into every dispatched request, where the Kubernetes executor floors the pod's ActiveDeadlineSeconds with it when the task declares no execution timeout. A non\-positive value is "no ceiling" and applies no floor; the subprocess executor ignores it.
 
 <a name="Dispatcher.SetDefaultTaskServiceAccount"></a>
-### func \(\*Dispatcher\) [SetDefaultTaskServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L277>)
+### func \(\*Dispatcher\) [SetDefaultTaskServiceAccount](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L283>)
 
 ```go
 func (d *Dispatcher) SetDefaultTaskServiceAccount(name string)
@@ -305,7 +315,7 @@ func (d *Dispatcher) SetLeaderTerm(term func() int64)
 SetLeaderTerm gives the dispatcher the scheduler lease term to stamp on each task pod it creates \(ADR 0106, point 5\).
 
 <a name="Dispatcher.SetPlatformDefaults"></a>
-### func \(\*Dispatcher\) [SetPlatformDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L332>)
+### func \(\*Dispatcher\) [SetPlatformDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L338>)
 
 ```go
 func (d *Dispatcher) SetPlatformDefaults(p PlatformDefaults)
@@ -323,7 +333,7 @@ func (d *Dispatcher) SetSecretsBackend(class, kwargs string)
 SetSecretsBackend configures the operator's external secrets backend \(ADR 0060\): the provider class the in\-pod resolver drives and its raw kwargs JSON, delivered to the pod as operator\-owned LEOFLOW\_SECRETS\_\* env. Empty leaves external secrets off \(the chain stays vault\-only\).
 
 <a name="Dispatcher.SetSourceModeImage"></a>
-### func \(\*Dispatcher\) [SetSourceModeImage](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L295>)
+### func \(\*Dispatcher\) [SetSourceModeImage](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L301>)
 
 ```go
 func (d *Dispatcher) SetSourceModeImage(image string, previous ...string)
@@ -332,7 +342,7 @@ func (d *Dispatcher) SetSourceModeImage(image string, previous ...string)
 SetSourceModeImage turns Pro source mode on for versions on image, or on one of previous \(ADR 0067 §3\); "" leaves it off, today's behavior. Lite does not set it: the subprocess executor always runs from the source.
 
 <a name="Dispatcher.SetSourceModeWarm"></a>
-### func \(\*Dispatcher\) [SetSourceModeWarm](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L303>)
+### func \(\*Dispatcher\) [SetSourceModeWarm](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L309>)
 
 ```go
 func (d *Dispatcher) SetSourceModeWarm(on bool)
@@ -341,7 +351,7 @@ func (d *Dispatcher) SetSourceModeWarm(on bool)
 SetSourceModeWarm lets source\-mode attempts run on warm workers, which receive the version's dag.py with each assignment \(ADR 0095\). Off, the default, keeps every source\-mode attempt on a dedicated pod.
 
 <a name="Dispatcher.SetSourcePackages"></a>
-### func \(\*Dispatcher\) [SetSourcePackages](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L309>)
+### func \(\*Dispatcher\) [SetSourcePackages](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L315>)
 
 ```go
 func (d *Dispatcher) SetSourcePackages(on bool)
@@ -350,7 +360,7 @@ func (d *Dispatcher) SetSourcePackages(on bool)
 SetSourcePackages lets source\-mode attempts carry their version's source package \(ADR 0125\). Off, the default, refuses an attempt of a version that carries one, since the runtime image may hold an agent that cannot extract it and would run the task without its files.
 
 <a name="Dispatcher.SetTaskSecret"></a>
-### func \(\*Dispatcher\) [SetTaskSecret](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L320>)
+### func \(\*Dispatcher\) [SetTaskSecret](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L326>)
 
 ```go
 func (d *Dispatcher) SetTaskSecret(name, mountPath string)
@@ -359,7 +369,7 @@ func (d *Dispatcher) SetTaskSecret(name, mountPath string)
 SetTaskSecret configures a Kubernetes Secret mounted read\-only into every task pod at mountPath, so tasks can read a credential \(e.g. a GCP service\-account key referenced by a connection's key\_path\) from the cluster's secret store rather than from Dexaflow \(ADR 0035\). Empty name = nothing mounted.
 
 <a name="Dispatcher.SetTaskSecretAlias"></a>
-### func \(\*Dispatcher\) [SetTaskSecretAlias](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L328>)
+### func \(\*Dispatcher\) [SetTaskSecretAlias](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L334>)
 
 ```go
 func (d *Dispatcher) SetTaskSecretAlias(path string)
@@ -377,7 +387,7 @@ func (d *Dispatcher) SetUnitMisfitRecorder(r UnitMisfitRecorder)
 SetUnitMisfitRecorder wires the counter for tolerated unit misfits.
 
 <a name="Dispatcher.SetWarmPlacer"></a>
-### func \(\*Dispatcher\) [SetWarmPlacer](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L290>)
+### func \(\*Dispatcher\) [SetWarmPlacer](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L296>)
 
 ```go
 func (d *Dispatcher) SetWarmPlacer(p WarmPlacer)
@@ -386,7 +396,7 @@ func (d *Dispatcher) SetWarmPlacer(p WarmPlacer)
 SetWarmPlacer wires the warm\-worker placement seam \(ADR 0058 N1b1\-place\). With a placer set, Dispatch tries to place an admitted attempt on a free warm worker of its dag\_version and only falls back to a dedicated pod on a warm miss. Leave it unset \(nil\) — the default — to keep dedicated pod\-per\-task, today's behavior.
 
 <a name="Dispatcher.WarmPolicy"></a>
-### func \(\*Dispatcher\) [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L602>)
+### func \(\*Dispatcher\) [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L608>)
 
 ```go
 func (d *Dispatcher) WarmPolicy() domain.WarmPolicy

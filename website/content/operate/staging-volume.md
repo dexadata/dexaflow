@@ -41,6 +41,13 @@ staging:
 Tasks read/write under `$DEXAFLOW_STAGING_DIR` (= `/staging`), shared across the
 run's tasks.
 
+In Dexaflow Local with the subprocess executor there is no volume: the run's tasks share a
+directory on the host instead, `dexaflow-staging/<claim name>` in the system
+temporary directory, created `0700` on the run's first task and named in
+`$DEXAFLOW_STAGING_DIR` the same way. It is removed when the PVC would be: as soon
+as the run succeeds, 24 hours after it fails. `size` and `storage_class` do not
+apply to it.
+
 ## Example — an ETL on a shared staging volume
 
 Each task runs in **its own pod**; all pods of the **same run** mount **one** RWX

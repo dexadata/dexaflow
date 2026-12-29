@@ -2517,8 +2517,9 @@ environment:
       Read by the agent: the seconds a task it stops (pod deletion or
       preemption, `execution_timeout`, mark failed, a clear) gets between
       SIGTERM and the SIGKILL of its process group, so an operator's `on_kill`
-      can cancel its external job. The executor sets it on a task pod that
-      declares `termination_grace_period_seconds`, to that value less 20 s;
+      can cancel its external job. The executor sets it on a task pod, and
+      the Local subprocess executor on its agent, when the task declares
+      `termination_grace_period_seconds`, to that value less 20 s;
       `0` kills at once; capped at 40
       ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)).
   - name: CONTROL_PLANE_ADDR

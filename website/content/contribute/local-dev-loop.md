@@ -160,7 +160,8 @@ only the engine that hosts the local k3d cluster — never an executor.
 | Isolation | **none** (shared host venv) | real pods (limits, RBAC) |
 | Cluster fidelity | low | **high** (identical path to prod) |
 | Moving parts that can break | few (just the venv) | more (cluster, scheduler, registry, PVC) |
-| Shared `/staging` volume (ADR 0022) | **not provided** (`DEXAFLOW_STAGING_DIR` unset; tasks have direct host-disk access instead) | **yes** — per-run PVC at `/staging`, `DEXAFLOW_STAGING_DIR` set, GC'd |
+| Project files beside `dag.py` | the `include_paths` entries, linked from the project on disk: `exclude_paths` is not applied, and a task's writes change the project | the `include_paths` entries copied into the image, `exclude_paths` left out, read only |
+| Shared `/staging` volume (ADR 0022) | a per-run directory on the host (`DEXAFLOW_STAGING_DIR` set, `0700`, freed on the volume's lifecycle); no size limit | **yes**, a per-run PVC at `/staging`, `DEXAFLOW_STAGING_DIR` set, GC'd |
 
 Rule of thumb: iterate on DAG logic in **`subprocess`** (instant loop), then
 validate in **`k8s`** before deploy — especially anything that uses the staging
