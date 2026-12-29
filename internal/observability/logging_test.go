@@ -90,3 +90,15 @@ func TestHandlersEscapeNewlinesInAttributeValues(t *testing.T) {
 		})
 	}
 }
+
+// The chart documents log format "console" for human-readable logs; it used
+// to fall through to JSON. It is the text handler, like "text".
+func TestNewHandlerConsoleIsText(t *testing.T) {
+	for _, format := range []string{"console", "text", "Console"} {
+		var buf bytes.Buffer
+		slog.New(newHandler(&buf, "info", format)).Info("hello")
+		if strings.HasPrefix(strings.TrimSpace(buf.String()), "{") {
+			t.Errorf("format %q wrote JSON: %q", format, buf.String())
+		}
+	}
+}
