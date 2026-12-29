@@ -2459,9 +2459,10 @@ environment:
     group: task
     default: dexaflow-engine
     description: >-
-      Experimental. The Dexa Engine program the agent starts when
-      `DEXAFLOW_ENGINE_BASH` is on: a path, or a name looked up on `PATH`.
-      Only `DEXAFLOW_ENGINE_BINARY` is read.
+      Experimental. The Dexa Engine program the agent starts for a `stream`
+      task ([ADR 0126](/project/adrs/0126-native-engine-runtime/)) and, when
+      `DEXAFLOW_ENGINE_BASH` is on, for a bash task: a path, or a name looked
+      up on `PATH`. Only `DEXAFLOW_ENGINE_BINARY` is read.
   - name: TASK_STATE_SOCKET
     group: task
     description: >-
@@ -2531,13 +2532,6 @@ environment:
       `termination_grace_period_seconds`, to that value less 20 s;
       `0` kills at once; capped at 40
       ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)).
-  - name: ENGINE_BINARY
-    group: task
-    default: dexaflow-engine
-    description: >-
-      Read by the agent: the Dexa Engine binary it starts for an experimental
-      `stream` task ([ADR 0126](/project/adrs/0126-native-engine-runtime/)),
-      looked up on `PATH` when it is a bare name.
   - name: STREAM_TASK_FILE
     group: task
     description: >-
