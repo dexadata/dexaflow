@@ -24,7 +24,7 @@ func TestParserErrorSummary(t *testing.T) {
     this_is_not_python
                      ^
 SyntaxError: invalid syntax`,
-			want: "SyntaxError: invalid syntax",
+			want: "SyntaxError: invalid syntax (dag.py, line 1)",
 		},
 		{
 			name: "name error wraps deep traceback",
@@ -34,7 +34,7 @@ SyntaxError: invalid syntax`,
   File "/tmp/dag.py", line 8, in <module>
     do_stuff(undefined)
 NameError: name 'undefined' is not defined`,
-			want: "NameError: name 'undefined' is not defined",
+			want: "NameError: name 'undefined' is not defined (dag.py, line 8)",
 		},
 		{
 			name: "import error",
@@ -42,7 +42,7 @@ NameError: name 'undefined' is not defined`,
   File "/tmp/dag.py", line 1, in <module>
     from nonexistent import thing
 ImportError: No module named 'nonexistent'`,
-			want: "ImportError: No module named 'nonexistent'",
+			want: "ImportError: No module named 'nonexistent' (dag.py, line 1)",
 		},
 		{
 			name: "compile refusal names its class without the module path",

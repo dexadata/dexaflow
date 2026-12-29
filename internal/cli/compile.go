@@ -1126,19 +1126,62 @@ func lastLines(s string, n int) string {
 var pythonErrorRe = regexp.MustCompile(`^(?:[a-z_][a-z0-9_]*\.)*([A-Z][A-Za-z0-9_]*Error: .+)$`)
 
 // parserErrorSummary extracts the deepest Python exception summary
-// (`*Error: message`) from a parser traceback. The deepest line is the
-// actual cause; intermediate "During handling of the above exception ..."
+// (`*Error: message`) from a parser traceback, followed by the dag.py line of
+// the deepest frame in that file when the message does not already name it.
+// The deepest line is the actual cause; intermediate "During handling of the above exception ..."
 // wrappers are skipped. Returns "" when no error line is present so callers
 // can fall back to the raw traceback. Closes #D9 from the dogfood audit
 // (#212): users see a one-line cause instead of an internal-paths dump.
 func parserErrorSummary(stderr string) string {
-	var last string
-	for _, raw := range strings.Split(stderr, "\n") {
+	lines := strings.Split(stderr, "\n")
+	last, lastIdx := "", -1
+	for i, raw := range lines {
 		if m := pythonErrorRe.FindStringSubmatch(strings.TrimSpace(raw)); m != nil {
-			last = m[1]
+			last, lastIdx = m[1], i
 		}
 	}
+	if last == "" || dagLineRe.MatchString(last) {
+		return last
+	}
+	if line := deepestDAGFrameLine(lines[:lastIdx]); line != "" {
+		return last + " (dag.py, line " + line + ")"
+	}
 	return last
+}
+
+// dagLineRe matches a message that already names the dag.py line, such as the
+// refusals raised as a CompileError ("failed to import dag.py, line 13: ...").
+var dagLineRe = regexp.MustCompile(`dag\.py, line \d+`)
+
+// pythonFrameRe matches a traceback frame line, `File "<path>", line <n>`,
+// with or without the ", in <function>" suffix that syntax errors omit.
+var pythonFrameRe = regexp.MustCompile(`^File "([^"]+)", line (\d+)`)
+
+// deepestDAGFrameLine returns the line number of the deepest frame in dag.py
+// within the traceback that ends just before the final exception line, or ""
+// when that traceback has no frame in dag.py. Frames of an earlier exception
+// in a chained traceback are not considered (#3084).
+func deepestDAGFrameLine(frames []string) string {
+	for i := len(frames) - 1; i >= 0; i-- {
+		t := strings.TrimSpace(frames[i])
+		if strings.HasPrefix(t, "Traceback (most recent call last):") ||
+			strings.HasPrefix(t, "During handling of the above exception") ||
+			strings.HasPrefix(t, "The above exception was the direct cause") {
+			return ""
+		}
+		m := pythonFrameRe.FindStringSubmatch(t)
+		if m == nil {
+			continue
+		}
+		name := m[1]
+		if j := strings.LastIndexAny(name, `/\`); j >= 0 {
+			name = name[j+1:]
+		}
+		if name == "dag.py" {
+			return m[2]
+		}
+	}
+	return ""
 }
 
 // overlayProject writes the dexaflow.yaml Dexaflow-specific config (staging,

@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**`dexaflow compile` and `dexaflow deploy` name the dag.py line in the parser error summary** (#3084): when dag.py raises a plain exception while it is imported, the one-line summary now ends with the DAG file and line of the deepest frame in that file, for example `ValueError: bad start_date (dag.py, line 4)`. A message that already names the line is left as is.'
+time: 2026-12-29T14:30:00.000000+00:00
