@@ -361,7 +361,7 @@ writers, and nothing in the ladder walls.
 
 The serial submission took 169s at level 320 while each pod lived 20s, so the
 first pods were dead before the last were created. The `start` phase collected
-exactly **38 observations at levels 40, 80, 160 and 320** — the size of the
+exactly **38 observations at levels 40, 80, 160 and 320**: the size of the
 steady-state window, not the level. The nominal ladder was really
 `10/20/40/40/40/40`.
 

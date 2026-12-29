@@ -18,7 +18,7 @@ import (
 // TestChaosMidTickCrashRecoveryIntegration is the load-bearing scenario for
 // the chaos dogfood gate (#231 Phase 2b): a scheduler that crashes
 // AFTER promoting a TI to `queued` but BEFORE the dispatch landed leaves the
-// run "stuck running with a queued TI" — exactly the post-#202 failure shape.
+// run "stuck running with a queued TI": exactly the post-#202 failure shape.
 // The recovery contract is:
 //
 //  1. The dispatch-lost reaper fires first (queued_at older than threshold),
@@ -51,7 +51,7 @@ func TestChaosMidTickCrashRecoveryIntegration(t *testing.T) {
 	if err := sched.MaterializeTasks(ctx, runUUID, tasks); err != nil {
 		t.Fatalf("MaterializeTasks: %v", err)
 	}
-	// Take the TI from the default `scheduled` straight to `queued` — the
+	// Take the TI from the default `scheduled` straight to `queued`: the
 	// state the post-#202 fix says the dispatch-lost reaper must catch.
 	if err := sched.ApplyTransition(ctx, runUUID, "t", domain.TaskStateQueued); err != nil {
 		t.Fatalf("ApplyTransition to queued: %v", err)
@@ -60,7 +60,7 @@ func TestChaosMidTickCrashRecoveryIntegration(t *testing.T) {
 	// 2. Boot a scheduler with thresholds tight enough for a fast test
 	//    while still well above the per-tick wall-clock latency the in-
 	//    process Step() takes (~ms). The leader flag is the gate the
-	//    reapers check before writing — must be on for any of this to run.
+	//    reapers check before writing: must be on for any of this to run.
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	s := scheduler.NewScheduler(sched, logger, time.Millisecond)
 	s.SetLeading(true)
@@ -69,7 +69,7 @@ func TestChaosMidTickCrashRecoveryIntegration(t *testing.T) {
 	// Step exactly as the loop orders reconcile -> reap (no pods, so no
 	// reconciler on this Lite-shaped path). Wire one over the same store (nil
 	// pods/cache/recorder) with thresholds tight enough for a fast test but well
-	// above the ~ms in-process latency. AgentLostThreshold is a minute —
+	// above the ~ms in-process latency. AgentLostThreshold is a minute:
 	// irrelevant here, kept high so it can't fire on unrelated rows; PodLostGrace
 	// is a no-op with nil pods; no leadership stamp is wired, so the settling
 	// gate is open, as it is in Lite.
@@ -170,7 +170,7 @@ func dagRunState(t *testing.T, sched scheduler.Store, ctx context.Context, runID
 			return r.State
 		}
 	}
-	// The run is no longer active — only path for that is a terminal state
+	// The run is no longer active: only path for that is a terminal state
 	// set by the orphan-run reaper (the only writer that demotes a running
 	// run when its TIs are all terminal). Treat as failed for the assertion.
 	return domain.DagRunStateFailed

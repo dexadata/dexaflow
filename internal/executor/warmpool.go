@@ -19,8 +19,8 @@ import (
 // (or a dead worker never gets replaced) and always reaps them.
 // TenantID is the tenant that owns the dag_version this pod serves, read from the
 // pod's leoflow.io/tenant-id label (M4). The reconciler counts a tenant's live
-// pods by it — including pods of a draining/inactive version, which are absent
-// from the active targets — so the per-tenant cap sees the tenant's whole warm
+// pods by it: including pods of a draining/inactive version, which are absent
+// from the active targets, so the per-tenant cap sees the tenant's whole warm
 // footprint. A pre-label pod (rolling upgrade) carries "" here; the reconciler
 // attributes it via its version when resolvable and NEVER deletes it for the cap.
 type WarmPodInfo struct {
@@ -151,7 +151,7 @@ func (p *WarmPodInfo) healthy(now time.Time) bool {
 
 // WarmPodClient is the cluster side of warm-pool reconciliation: list the warm
 // fleet, create a new warm worker for a target (which mints the bootstrap token,
-// builds the pod via BuildWarmPod, and Creates it — the auth/config-aware half,
+// builds the pod via BuildWarmPod, and Creates it: the auth/config-aware half,
 // wired in main.go), delete one by name, and manage the per-dag-version GC-anchor
 // ConfigMap (ADR 0058 D11). Kept as a narrow seam so the reconciler is unit-tested
 // with a fake and the executor imports neither auth nor config. KubernetesWarmPods
@@ -162,7 +162,7 @@ func (p *WarmPodInfo) healthy(now time.Time) bool {
 // ownerReference to it, so on control-plane loss / namespace teardown the pods are
 // cascade-GC'd. CreateWarmPod threads that anchor name+UID onto the pod. The
 // reconciler ensures the anchor before any create and deletes it (DeleteWarmAnchor)
-// ONLY once the version has fully drained to zero live pods — so the cascade is
+// ONLY once the version has fully drained to zero live pods, so the cascade is
 // always a no-op and never kills a live attempt.
 type WarmPodClient interface {
 	ListWarmPods(ctx context.Context) ([]WarmPodInfo, error)
@@ -183,7 +183,7 @@ type WarmPodClient interface {
 // existing warm fleet, and the busy set (pods serving a running attempt), then per
 // version partitions the live pods into BUSY and IDLE and:
 //   - CREATEs enough workers to restore EffectiveMinIdle IDLE workers, capped by
-//     MaxPoolSize (the total ceiling) — so the pool grows past min_idle under load
+//     MaxPoolSize (the total ceiling), so the pool grows past min_idle under load
 //     and never exceeds the cap;
 //   - DELETEs only EXCESS IDLE workers (idle over the target), never a busy one, so
 //     a scale-down or a drain never kills an in-flight attempt (review M1). Each
@@ -220,7 +220,7 @@ type WarmPoolReconciler struct {
 	rec     DecisionRecorder
 	// maxWarmPodsPerTenant is the operator's per-tenant aggregate cap (M4,
 	// execution.max_warm_pods_per_tenant): the total warm pods one tenant may hold
-	// across all its dag_versions. <= 0 means "no tenant cap" — the reconciler skips
+	// across all its dag_versions. <= 0 means "no tenant cap": the reconciler skips
 	// all tenant accounting and behaves byte-for-byte as the pre-M4 per-version
 	// reconciler (this is what the pre-M4 unit tests exercise). In production it is
 	// always >= 1 (boot validation), so the tenant budget always applies.
@@ -359,10 +359,10 @@ func (r *WarmPoolReconciler) anchorDrainedLive(ctx context.Context, dagVersionID
 // client, and busy-worker source. busy is REQUIRED: it classifies each live pod as
 // busy or idle so scale-down never kills an in-flight attempt (ADR 0058 N1d-b M1);
 // without it every worker would look idle and a busy worker could be deleted, so a
-// nil busy source (or a busy-list error at tick time) makes the tick do nothing —
+// nil busy source (or a busy-list error at tick time) makes the tick do nothing:
 // do-no-harm. maxWarmPodsPerTenant is the per-tenant aggregate cap (M4); <= 0
 // disables tenant accounting (pre-M4 per-version behavior). logger and rec
-// (metrics) are optional — a nil logger falls back to the default and a nil rec
+// (metrics) are optional: a nil logger falls back to the default and a nil rec
 // skips metering.
 func NewWarmPoolReconciler(targets WarmTargetSource, pods WarmPodClient, busy BusyWarmWorkerSource, maxWarmPodsPerTenant int, logger *slog.Logger, rec DecisionRecorder) *WarmPoolReconciler {
 	if logger == nil {
@@ -416,7 +416,7 @@ func (r *WarmPoolReconciler) Reconcile(ctx context.Context) error {
 	// cap (M4): reserve every version's promised idle floor, then ration the tenant's
 	// remaining budget across its versions. allow[dagVersionID] is the max NEW warm
 	// pods this version may create this tick under the tenant budget; nil means no
-	// tenant cap is configured (pre-M4 per-version behavior — every version gets its
+	// tenant cap is configured (pre-M4 per-version behavior: every version gets its
 	// full idle shortfall). The cap is enforced by capping creates only; deletes
 	// (excess idle + terminal) are untouched, so a busy worker is never killed to
 	// honor the cap.
@@ -424,7 +424,7 @@ func (r *WarmPoolReconciler) Reconcile(ctx context.Context) error {
 
 	// Reconcile every active version to its target, then drain any version that is
 	// present in the fleet but no longer active (its target is implicitly 0). A
-	// draining version has target 0, so it never creates — its allowance is moot; it
+	// draining version has target 0, so it never creates: its allowance is moot; it
 	// still counts against its tenant's live budget (its pods carry the tenant label
 	// and were summed into tenant_live above).
 	//
@@ -456,11 +456,11 @@ func (r *WarmPoolReconciler) Reconcile(ctx context.Context) error {
 		// deleting it CASCADE-delete every pod that still references it. So the anchor
 		// is deleted ONLY when, in THIS tick, the version is INACTIVE (not in
 		// ActiveWarmTargets, drained with target 0) AND the drain above left ZERO live
-		// pods referencing it (remaining == 0 — busy workers, un-reaped idle, and
+		// pods referencing it (remaining == 0: busy workers, un-reaped idle, and
 		// failed deletes all keep it > 0). At zero pods the cascade is a no-op, so it
 		// can NEVER kill a live (busy OR idle) warm attempt. The anchor's normal role
 		// is create-only; this delete is bookkeeping to stop the anchor leaking once
-		// its version is gone — the cascade itself is the BACKSTOP for external
+		// its version is gone: the cascade itself is the BACKSTOP for external
 		// teardown (namespace delete / uninstall), never for scale-down.
 		if remaining == 0 && (!fromCache || r.anchorDrainedLive(ctx, dagVersionID)) {
 			r.deleteWarmAnchor(ctx, dagVersionID)
@@ -662,10 +662,10 @@ func allowanceFor(allow map[string]int, dagVersionID string) int {
 //     is still creatable, and warm_pool_tenant_cap_below_min_idle_sum is logged +
 //     metered loudly so an operator fixes the config.
 //   - tenant_live is the count of the tenant's LIVE (non-terminal) warm pods across
-//     the whole listed fleet, grouped by the tenant label — so it includes pods of a
+//     the whole listed fleet, grouped by the tenant label, so it includes pods of a
 //     draining/inactive version (absent from the active targets). A pre-label pod
 //     ("" tenant) is attributed via its version→tenant mapping when resolvable
-//     (metered warm_pool_untenanted_pod) and otherwise left uncounted — it is never
+//     (metered warm_pool_untenanted_pod) and otherwise left uncounted: it is never
 //     deleted for the cap.
 //   - headroom = budget − tenant_live. It is rationed across the tenant's active
 //     versions still short of their idle floor, in a STABLE order (versions with
@@ -734,7 +734,7 @@ type warmVerStat struct{ idle, live int }
 // dag_version it counts live idle/total workers, and per tenant it counts live
 // pods attributed by the tenant label. A pre-label pod ("" tenant) is attributed
 // via its version→tenant mapping when resolvable (metered warm_pool_untenanted_pod)
-// and otherwise left uncounted — it is never deleted for the cap either way.
+// and otherwise left uncounted: it is never deleted for the cap either way.
 func (r *WarmPoolReconciler) countLiveByTenant(existing []WarmPodInfo, busy map[string]bool, versionTenant map[string]string) (stat map[string]warmVerStat, tenantLive map[string]int) {
 	stat = make(map[string]warmVerStat, len(versionTenant))
 	tenantLive = make(map[string]int)
@@ -981,7 +981,7 @@ func (r *WarmPoolReconciler) noteRunFloorOverRetiring(ctx context.Context, t War
 // createAllowance is the per-tenant cap's gate on NEW pods this tick (M4): the
 // version creates min(idle shortfall, MaxPoolSize headroom, createAllowance). A
 // negative allowance (unlimitedAllowance) means no tenant cap applies, so the
-// create is bounded by the per-version floor/MaxPoolSize gate alone — the pre-M4
+// create is bounded by the per-version floor/MaxPoolSize gate alone: the pre-M4
 // behavior. The allowance gates CREATES only; the terminal reap and the
 // excess-idle delete are unchanged, so the cap never deletes a busy worker.
 //
@@ -1007,7 +1007,7 @@ func (r *WarmPoolReconciler) reconcileVersion(ctx context.Context, t WarmTarget,
 	// would silently die), and must not leak. This runs regardless of target, so
 	// the drain path (inactive version, target 0) reaps terminal pods too. Then
 	// partition the live pods into BUSY (currently serving a running attempt) and
-	// IDLE (the rest) — the reconciler only ever creates toward, or deletes from,
+	// IDLE (the rest): the reconciler only ever creates toward, or deletes from,
 	// the IDLE set; busy workers are never touched (M1).
 	//
 	// `remaining` counts pods that STILL reference the version's anchor after this
@@ -1026,7 +1026,7 @@ func (r *WarmPoolReconciler) reconcileVersion(ctx context.Context, t WarmTarget,
 	now := r.now()
 	idle, busyCount, notLive := r.classifyWarmPods(ctx, t, have, busy, now)
 	remaining += notLive
-	remaining += busyCount // busy workers are never deleted this tick — they still reference the anchor
+	remaining += busyCount // busy workers are never deleted this tick: they still reference the anchor
 	live := busyCount + idle
 
 	// Effective ceiling: the idle buffer must always be creatable, so never let the
@@ -1170,7 +1170,7 @@ func (r *WarmPoolReconciler) deleteIdleWarmPod(ctx context.Context, t WarmTarget
 // ensureAnchorAndCreate creates `create` new warm workers for the version, after
 // ensuring the version's GC anchor exists and learning its UID so every pod is
 // stamped with an ownerReference to it (ADR 0058 D11). It is the ONLY place the
-// reconciler creates the anchor — create-only during a version's active life. If
+// reconciler creates the anchor: create-only during a version's active life. If
 // the anchor cannot be ensured it skips ALL creates for this version this tick
 // (do-no-harm: a missed create beats a warm pod with no GC owner) and lets other
 // versions proceed. Each create is isolated so one apiserver rejection does not
@@ -1246,7 +1246,7 @@ func (r *WarmPoolReconciler) createOne(ctx context.Context, t WarmTarget, anchor
 // without aborting the sweep. msg names why (terminal cleanup vs excess). It
 // returns true iff the delete succeeded, so the caller can tell whether the pod
 // still references its anchor (the footgun guard must not delete an anchor while
-// any pod — including one whose delete failed — remains).
+// any pod (including one whose delete failed) remains).
 func (r *WarmPoolReconciler) deleteWarmPod(ctx context.Context, t WarmTarget, p WarmPodInfo, msg string) bool {
 	if err := r.pods.DeleteWarmPod(ctx, p.Name); err != nil {
 		r.logger.ErrorContext(ctx, msg,

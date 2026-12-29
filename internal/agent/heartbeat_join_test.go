@@ -39,7 +39,7 @@ func (g *gatedTokenSetter) count() int {
 // gatedHeartbeatClient embeds the standard fake client and overrides Heartbeat:
 // the FIRST beat returns a renewed token (so applyHeartbeatResponse calls
 // Token.Set exactly once), and every later beat blocks until ctx cancel and then
-// returns promptly — so the loop issues no further Set.
+// returns promptly, so the loop issues no further Set.
 type gatedHeartbeatClient struct {
 	*fakeClient
 	mu    sync.Mutex
@@ -73,7 +73,7 @@ func (c *blockingCmd) Run(_ context.Context, _, _ []string, _, _ io.Writer) (int
 // goroutine must be JOINED before runOneAttempt returns, so its last Token.Set
 // (adopting a renewed bearer) completes before the warm loop swaps to the next
 // attempt's token on the SHARED AttemptTokens. The test freezes a heartbeat
-// inside Token.Set and proves runOneAttempt blocks until that Set finishes — with
+// inside Token.Set and proves runOneAttempt blocks until that Set finishes: with
 // the join it does; without it (bare `go r.heartbeat` + `defer cancel()`)
 // runOneAttempt returns while the Set is still in-flight, which is the bug: a
 // lingering heartbeat clobbers the next attempt's token.
@@ -103,7 +103,7 @@ func TestRunOneAttemptJoinsHeartbeat(t *testing.T) {
 			t.Fatalf("Token.Set(%q), want the renewed token hb-renewed", v)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("heartbeat never called Token.Set — cannot exercise the join")
+		t.Fatal("heartbeat never called Token.Set: cannot exercise the join")
 	}
 
 	// Let the user command finish so execute() reaches its deferred join.
@@ -120,7 +120,7 @@ func TestRunOneAttemptJoinsHeartbeat(t *testing.T) {
 	}
 
 	// Release the frozen Set; the heartbeat can finish its cycle, observe the
-	// cancel, and exit — unblocking the join so the attempt returns.
+	// cancel, and exit: unblocking the join so the attempt returns.
 	close(setter.setGate)
 	select {
 	case <-done:

@@ -141,7 +141,7 @@ func TestTISummariesConditionalGET(t *testing.T) {
 // reload. The ETag must include a fingerprint of the per-task states so any
 // state change invalidates it.
 func TestTISummariesETagInvalidatesOnStateChange(t *testing.T) {
-	// Same TI fixture but with a different state — only the state field
+	// Same TI fixture but with a different state: only the state field
 	// changes between the two reads.
 	started := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
 	ended := time.Date(2026, 6, 1, 10, 0, 5, 0, time.UTC)
@@ -157,7 +157,7 @@ func TestTISummariesETagInvalidatesOnStateChange(t *testing.T) {
 		t.Fatalf("missing ETag (before=%q after=%q)", etagBefore, etagAfter)
 	}
 	if etagBefore == etagAfter {
-		t.Errorf("ETag must differ when a TI's state changes (timestamps unchanged); both = %q — grid keeps stale data (#289)", etagBefore)
+		t.Errorf("ETag must differ when a TI's state changes (timestamps unchanged); both = %q: grid keeps stale data (#289)", etagBefore)
 	}
 }
 

@@ -36,7 +36,7 @@ func TestTokenServerHint(t *testing.T) {
 
 	t.Run("the login command names the server actually being called", func(t *testing.T) {
 		// Printing the OTHER server's login command would send the user to fix
-		// the wrong side — the whole point is a one-line way out.
+		// the wrong side: the whole point is a one-line way out.
 		msg := tokenServerHint(unauth, "http://prod.example:8080", "http://127.0.0.1:8088", true).Error()
 		i := strings.Index(msg, loginCommandPath)
 		if i < 0 {
@@ -98,7 +98,7 @@ func TestTokenServerHint(t *testing.T) {
 // TestResolveServerTokenRecordsTheTarget locks the WIRING, not the helper. The
 // hint is useless if resolveServerToken stops recording what it decided, and a
 // test of tokenServerHint alone would stay green through exactly that
-// regression — the shape of defect this repository keeps paying for.
+// regression: the shape of defect this repository keeps paying for.
 func TestResolveServerTokenRecordsTheTarget(t *testing.T) {
 	t.Run("a config token called against another server is recorded as such", func(t *testing.T) {
 		resolvedTarget = targetRecord{}
@@ -160,8 +160,8 @@ func TestResolveServerTokenRecordsTheTarget(t *testing.T) {
 }
 
 // TestLoginHintNamesACommandThatExists is the guard that was missing. The hint
-// shipped saying `leoflow login`, which is not a command — login lives under
-// `auth` — so the one-line way out of a wrong-server 401 could not be pasted.
+// shipped saying `leoflow login`, which is not a command: login lives under
+// `auth`, so the one-line way out of a wrong-server 401 could not be pasted.
 // The original test asserted the literal "leoflow login", so it did not catch
 // the defect; it locked it in, and would have gone red on the correct fix.
 //
@@ -180,7 +180,7 @@ func TestLoginHintNamesACommandThatExists(t *testing.T) {
 		t.Fatalf("the hint tells the user to run %q, which does not resolve: %v", loginCommandPath, err)
 	}
 	// Find returns the deepest command it matched, so a bad leaf silently
-	// resolves to its parent — assert we landed on the leaf itself.
+	// resolves to its parent: assert we landed on the leaf itself.
 	if cmd.Name() != args[len(args)-1] {
 		t.Errorf("the hint tells the user to run %q, but that resolves to %q", loginCommandPath, cmd.CommandPath())
 	}

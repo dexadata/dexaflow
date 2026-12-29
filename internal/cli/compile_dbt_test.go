@@ -237,7 +237,7 @@ func TestExpandDbtGroupsInFile(t *testing.T) {
 
 // TestCompileDbtWarnsOnFolderCollision locks the WIRING of #1114's warning. The
 // dbt package tests prove the advisory is produced; without this, nothing proves
-// it reaches a human — which is the failure mode this whole release has been
+// it reaches a human, which is the failure mode this whole release has been
 // about (a check that exists and is never run, a warning that exists and is
 // never delivered).
 func TestCompileDbtWarnsOnFolderCollision(t *testing.T) {
@@ -284,7 +284,7 @@ dbt:
 
 // TestExpandDbtGroupsWarnsOnFolderCollision: the embedded dbt_group path renders
 // through the same folder merge as a dbt-only project, so it must deliver the
-// same advisory. It did not — Warn was wired on one of the two call sites while
+// same advisory. It did not: Warn was wired on one of the two call sites while
 // the CHANGELOG and the docs said "the compile warns", unqualified. A warning
 // that exists and is never delivered is the defect, not the missing sentence.
 func TestExpandDbtGroupsWarnsOnFolderCollision(t *testing.T) {
@@ -300,7 +300,7 @@ func TestExpandDbtGroupsWarnsOnFolderCollision(t *testing.T) {
 	if mkErr := os.MkdirAll(filepath.Join(dir, "analytics"), 0o750); mkErr != nil {
 		t.Fatal(mkErr)
 	}
-	// A folder literally named "models" plus a model at the root of models/ —
+	// A folder literally named "models" plus a model at the root of models/:
 	// the two collapse onto the same group key under granularity=folder.
 	manifest := `{"nodes":{
 	  "model.shop.a":{"resource_type":"model","name":"a","depends_on":{"nodes":[]},"config":{"materialized":"table"},"fqn":["shop","models","a"]},
@@ -341,7 +341,7 @@ func TestExpandDbtGroupsWarnsOnFolderCollision(t *testing.T) {
 // exists because the unit test in internal/dbt does not cover the wiring:
 // removing the two lines that pass cfg.Connections/cfg.Variables into dbt.Meta
 // left every CLI test green. The failure being guarded is not a missing JSON
-// field — under ADR 0055 scoping the task pod receives NO secrets, so the DAG
+// field: under ADR 0055 scoping the task pod receives NO secrets, so the DAG
 // fails inside the task, far from the dexaflow.yaml that declared them.
 func TestCompileDbtCarriesDeclaredSecrets(t *testing.T) {
 	t.Parallel()
@@ -385,7 +385,7 @@ dbt:
 		t.Fatalf("parsing dag.json: %v", uerr)
 	}
 	if len(spec.Connections) != 1 || spec.Connections[0] != "warehouse" {
-		t.Errorf("dag.json connections = %v, want [warehouse] — the task pod gets nothing without it", spec.Connections)
+		t.Errorf("dag.json connections = %v, want [warehouse]: the task pod gets nothing without it", spec.Connections)
 	}
 	if len(spec.Variables) != 1 || spec.Variables[0] != "env" {
 		t.Errorf("dag.json variables = %v, want [env]", spec.Variables)
@@ -394,7 +394,7 @@ dbt:
 
 // TestExpandDbtGroupsKeepsTheDagsConnections: the embedded dbt_group path
 // renders through the same code that stamps the managed connection onto every
-// task — and a non-empty task-level list is what reaches the pod. So a dag.py
+// task, and a non-empty task-level list is what reaches the pod. So a dag.py
 // DAG using dbt_group with a managed connection lost every connection it
 // declared, exactly as a dbt-only project did.
 //

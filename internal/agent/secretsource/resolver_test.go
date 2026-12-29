@@ -7,7 +7,7 @@ import (
 
 // The NoOp resolver is the default when no external backend is configured. It
 // must resolve nothing (found=false, no error) so the resolution chain falls
-// through to the leoflow vault — byte-identical to pre-ADR-0060 behavior.
+// through to the leoflow vault: byte-identical to pre-ADR-0060 behavior.
 func TestNoOpResolvesNothing(t *testing.T) {
 	var r SecretResolver = NoOp{}
 	for _, kind := range []Kind{KindConnection, KindVariable} {

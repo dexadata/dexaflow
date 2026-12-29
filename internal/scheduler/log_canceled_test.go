@@ -27,7 +27,7 @@ func (h *recordingHandler) WithGroup(_ string) slog.Handler      { return h }
 
 // TestLogSchedulerErrorDowngradesCanceled pins the contract: a context.Canceled
 // error (or any error wrapping it) is logged at WARN, not ERROR. The trigger
-// is a leader step-down — the scheduler cancels its run-context as part of the
+// is a leader step-down: the scheduler cancels its run-context as part of the
 // graceful loss-of-lock path, and the reapers / scheduler-step that were
 // mid-flight return `context canceled`. That is **expected**, not a failure;
 // surfacing it as ERROR fires false alerts (#311 was filed by an operator
@@ -53,7 +53,7 @@ func TestLogSchedulerErrorDowngradesCanceled(t *testing.T) {
 			wantLvl:    slog.LevelWarn,
 		},
 		{
-			name:       "ctx-canceled OUTSIDE step-down → ERROR (tripwire — unexpected cancel)",
+			name:       "ctx-canceled OUTSIDE step-down → ERROR (tripwire, unexpected cancel)",
 			err:        context.Canceled,
 			inStepDown: false,
 			wantLvl:    slog.LevelError,
@@ -97,7 +97,7 @@ func TestLogSchedulerErrorDowngradesCanceled(t *testing.T) {
 // TestMarkSteppingDownIncrementsCounter pins the step-down counter contract.
 // Operators alert on `rate(leoflow_scheduler_step_downs_total[5m])`, so this
 // test guards that MarkSteppingDown actually emits exactly one count per
-// step-down (no double-count under repeated calls — the counter is the rate of
+// step-down (no double-count under repeated calls: the counter is the rate of
 // step-down EVENTS, not of state-flag-flips) and that the reason label is
 // preserved verbatim.
 func TestMarkSteppingDownIncrementsCounter(t *testing.T) {
@@ -151,8 +151,8 @@ func TestRecordReacquireSinceObserves(t *testing.T) {
 		if got := len(rec.reacquireSamples); got != 1 {
 			t.Fatalf("expected 1 sample, got %d", got)
 		}
-		// The recorded duration is wall-clock since stepDownAt — at least the
-		// time we waited above (no upper bound — test sched can stall).
+		// The recorded duration is wall-clock since stepDownAt: at least the
+		// time we waited above (no upper bound: test sched can stall).
 		if s := rec.reacquireSamples[0]; s < 40*time.Millisecond {
 			t.Errorf("sample = %v, expected >= 40ms (we slept 50ms before recording)", s)
 		}

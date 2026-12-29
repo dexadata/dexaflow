@@ -4,7 +4,7 @@
 # `make changelog` (changie), which the release cut folds into CHANGELOG.md.
 # Editing CHANGELOG.md by hand also satisfies the guard.
 #
-# A standalone workflow — not a job in ci.yaml — so it can trigger on `labeled`
+# A standalone workflow (not a job in ci.yaml) so it can trigger on `labeled`
 # / `unlabeled` too: applying the `skip-changelog` label re-runs THIS guard (and
 # only this guard, not all of CI) with the updated label set, so the exemption
 # takes effect immediately. Entries under `## [Unreleased]` were manual and

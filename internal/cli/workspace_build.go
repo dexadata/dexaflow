@@ -36,7 +36,7 @@ type projectLabel struct {
 //
 // A project with no registry is REPORTED rather than skipped quietly. A command
 // called "build everything" that builds less than everything, and says nothing,
-// is worse than one that refuses — the operator walks away believing images
+// is worse than one that refuses: the operator walks away believing images
 // exist.
 func buildTargets(projects []Project, label func(Project) projectLabel) (targets []buildTarget, skipped []string) {
 	for _, p := range projects {
@@ -114,7 +114,7 @@ func resolveProjectLabels(cmd *cobra.Command, projects []Project, dagVersion, sh
 //
 // `dexaflow compile <dir> --image <ref> --build` has always built ONE project.
 // With several DAGs in a workspace that meant running it once per directory with
-// the right reference each time, by hand — which is where the reference gets
+// the right reference each time, by hand, which is where the reference gets
 // wrong. This is the loop, and nothing more: it reuses the same compile path
 // rather than a second build implementation, so there is one place where an
 // image is produced.
@@ -133,7 +133,7 @@ func newBuildCommand() *cobra.Command {
 		Long: "Compiles and builds each project found under the workspace, using the image " +
 			"reference that project's own `registry:` block derives.\n\n" +
 			"A project that declares no registry cannot be built and is reported by name " +
-			"rather than skipped quietly — a build that covers less than the workspace, " +
+			"rather than skipped quietly: a build that covers less than the workspace, " +
 			"silently, leaves you believing images exist.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -165,7 +165,7 @@ func newBuildCommand() *cobra.Command {
 			// Resolve exactly as `dexaflow deploy` does before deriving the
 			// reference. Handing the raw flags to deployImageRef means the
 			// default tag strategy resolves against two empty strings and emits
-			// `<url>/<name>:` — a reference docker refuses, from a command whose
+			// `<url>/<name>:`, a reference docker refuses, from a command whose
 			// entire purpose is to stop references being got wrong by hand.
 			labels, lerr := resolveProjectLabels(cmd, spec, dagVersion, sha, cluster)
 			if lerr != nil {
@@ -190,7 +190,7 @@ func newBuildCommand() *cobra.Command {
 					rebuild: rebuild,
 					// Named explicitly: an empty dockerfile makes
 					// ensureDockerfile stat the project directory, find it, and
-					// hand docker a directory as -f — so the generated
+					// hand docker a directory as -f, so the generated
 					// Dockerfile, the default path for almost every project, is
 					// never produced.
 					dockerfile: "Dockerfile",

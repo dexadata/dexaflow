@@ -7,12 +7,12 @@
   runtime from a PER-PAGE flag (`.Page.Store.Get "hasmermaid"`) that the mermaid
   code-block render hook sets while the page's content renders. With a single
   site-wide cache bucket, whichever page renders first (the home page, no mermaid)
-  freezes the output — so Mermaid diagrams never get their runtime and stay as raw
+  freezes the output, so Mermaid diagrams never get their runtime and stay as raw
   <pre> text on every page.
 
   THE FIX: content (block "main") renders before this line, so the flag is already
-  set here. Keying the cache on that flag gives two buckets — pages with mermaid
-  and pages without — so mermaid pages get the runtime. One-line divergence from
+  set here. Keying the cache on that flag gives two buckets: pages with mermaid
+  and pages without, so mermaid pages get the runtime. One-line divergence from
   the theme's baseof; revisit if Docsy fixes the upstream caching.
 */ -}}
 <!doctype html>

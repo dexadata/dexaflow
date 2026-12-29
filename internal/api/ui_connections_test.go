@@ -169,7 +169,7 @@ func TestConnectionCRUDNeverReturnsPassword(t *testing.T) {
 
 // TestConnectionGetMasksSensitiveExtra: the read API must not echo secrets that
 // ride in a connection's `extra` (#11). A Databricks OAuth connection keeps its
-// client_secret/token there, and BigQuery its keyfile_dict — GET previously
+// client_secret/token there, and BigQuery its keyfile_dict: GET previously
 // returned them in clear, which cost a credential rotation in the field.
 func TestConnectionGetMasksSensitiveExtra(t *testing.T) {
 	store := &fakeConnStore{conns: map[string]domain.Connection{
@@ -484,7 +484,7 @@ func TestUnmaskExtra(t *testing.T) {
 	}
 
 	// A secret nested inside an array-of-objects is restored from the stored array
-	// (aligned by index), and a co-edited plain key at the top level still lands —
+	// (aligned by index), and a co-edited plain key at the top level still lands:
 	// the whole field must NOT be force-preserved.
 	arrStored := `{"region":"us-east","items":[{"token":"real-arr","note":"n"}]}`
 	got, preserve = unmaskExtra(`{"region":"eu-west","items":[{"token":"***","note":"n"}]}`, arrStored)
@@ -502,7 +502,7 @@ func TestUnmaskExtra(t *testing.T) {
 	}
 
 	// A masked array element the stored side cannot supply (shorter/empty array)
-	// fails closed to preserve — never a silent drop that shifts indices.
+	// fails closed to preserve: never a silent drop that shifts indices.
 	if _, preserve = unmaskExtra(`{"items":[{"token":"***"}]}`, `{"items":[]}`); !preserve {
 		t.Error("an unresolvable array-nested mask must fail closed to preserve")
 	}

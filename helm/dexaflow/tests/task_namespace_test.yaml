@@ -1,4 +1,4 @@
-suite: task namespace — server env matches the RBAC-granted namespace (#480)
+suite: task namespace, server env matches the RBAC-granted namespace (#480)
 templates:
   - deployment.yaml
   - rbac.yaml

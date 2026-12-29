@@ -1,4 +1,4 @@
-"""gcp_bigquery_query — a single real BigQuery operator through Dexaflow's generic
+"""gcp_bigquery_query: a single real BigQuery operator through Dexaflow's generic
 operator path (ADR 0040), credentials from the google_cloud_platform connector.
 
 Runs one query with BigQueryInsertJobOperator against a BigQuery public dataset
@@ -15,14 +15,14 @@ from airflow.sdk import DAG
 PROJECT = "your-gcp-project"
 LOCATION = "US"
 
-# Query the catalog (INFORMATION_SCHEMA) — lists the project's datasets, touching no
+# Query the catalog (INFORMATION_SCHEMA): lists the project's datasets, touching no
 # real data table. BigQuery bills per byte scanned and some public datasets are
 # terabytes, so a SELECT over real data is a cost trap. (INFORMATION_SCHEMA itself has
-# a 10 MB minimum billing — it is cheap, not free.)
+# a 10 MB minimum billing: it is cheap, not free.)
 QUERY = "SELECT schema_name, location FROM `region-us`.INFORMATION_SCHEMA.SCHEMATA ORDER BY schema_name LIMIT 50"
 
 # Cost guardrail: cap the bytes BigQuery may bill. If a query would scan more than
-# this, the job is REJECTED before running (no cost) — so editing QUERY to hit a large
+# this, the job is REJECTED before running (no cost), so editing QUERY to hit a large
 # table can't surprise-bill you. ~100 MB leaves headroom over the 10 MB metadata floor.
 MAX_BYTES_BILLED = "100000000"  # 100 MB
 

@@ -136,7 +136,7 @@ func (h *handlers) readDagSpec(ctx context.Context, req *mcpsdk.ReadResourceRequ
 	// The spec is structured, but its string values (task descriptions, owners,
 	// tags) are author-controlled free text; an ANSI/control byte stored as the JSON escape \u001b
 	// would decode to a live escape in the agent's context (D10). Decode, strip
-	// control bytes from every string value, and re-encode — and treat a
+	// control bytes from every string value, and re-encode, and treat a
 	// non-JSON 200 as an error rather than forwarding it as application/json.
 	var spec any
 	if err := json.Unmarshal(resp.Body, &spec); err != nil {
@@ -309,7 +309,7 @@ func (h *handlers) readTaskLog(ctx context.Context, req *mcpsdk.ReadResourceRequ
 // uriParams strips scheme+prefix from a resource URI and returns exactly n
 // non-empty, URL-decoded path segments. A path segment supplied by the agent is
 // data, never a raw selector: it is decoded here and passed to the typed
-// client, which URL-encodes it back into the request path — so a "../" or a stray
+// client, which URL-encodes it back into the request path, so a "../" or a stray
 // slash cannot escape the intended endpoint.
 func uriParams(uri, prefix string, n int) ([]string, error) {
 	rest, ok := strings.CutPrefix(uri, prefix)

@@ -1,4 +1,4 @@
-"""params_demo — declares typed run params so the trigger dialog renders its
+"""params_demo: declares typed run params so the trigger dialog renders its
 native form.
 
 A DAG's ``params=`` are the run parameters an operator supplies at trigger time.
@@ -7,10 +7,10 @@ Dexaflow serves them to the embedded UI in Airflow's param-dict shape, so the
 still one toggle away) instead of an empty config box. This example declares one
 of each shape the form handles:
 
-- ``sample_size`` — a bare default (no schema): any value is accepted, the field
+- ``sample_size``: a bare default (no schema): any value is accepted, the field
   is prefilled with the default.
-- ``region`` — a typed enum with a default: renders as a select of its choices.
-- ``run_label`` — a required param (no default): the form flags it until filled,
+- ``region``: a typed enum with a default: renders as a select of its choices.
+- ``run_label``: a required param (no default): the form flags it until filled,
   and the backend rejects a trigger that omits it.
 
 The single task echoes the three values via Jinja templating (``{{ params.x }}``),

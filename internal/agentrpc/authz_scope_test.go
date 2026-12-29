@@ -30,7 +30,7 @@ func warmServerWithSecrets(t *testing.T) (srv *Server, store *fakeStore, sec *fa
 }
 
 // TestWarmTokenDeniedOnEverySecretAndTaskRPC is the DP2 security invariant: a
-// warm-worker-scoped token — a leaked or forged one included — is PermissionDenied
+// warm-worker-scoped token (a leaked or forged one included) is PermissionDenied
 // on every RPC that reads secrets, the task spec, or XCom, or that reports/
 // heartbeats a task. It must never reach the vault. Each RPC is asserted
 // individually so a newly-added-but-ungated handler is caught.
@@ -84,7 +84,7 @@ func TestWarmTokenDeniedOnEverySecretAndTaskRPC(t *testing.T) {
 }
 
 // TestWarmTokenDeniedOnStreamLogs: StreamLogs writes to a task-instance-keyed log
-// ref, so it is a task RPC too — a warm-worker token is denied before the sink opens.
+// ref, so it is a task RPC too: a warm-worker token is denied before the sink opens.
 func TestWarmTokenDeniedOnStreamLogs(t *testing.T) {
 	srv, _, _, warmCtx, _ := warmServerWithSecrets(t)
 	stream := &fakeStreamLogsServer{ctx: warmCtx}
@@ -93,8 +93,8 @@ func TestWarmTokenDeniedOnStreamLogs(t *testing.T) {
 	}
 }
 
-// TestTaskTokenStillWorksOnSecretAndTaskRPCs: the task ("attempt") token — the
-// default scope — is UNCHANGED: it still resolves secrets, the task spec, and
+// TestTaskTokenStillWorksOnSecretAndTaskRPCs: the task ("attempt") token, the
+// default scope: is UNCHANGED: it still resolves secrets, the task spec, and
 // reports state. The scope gate does not touch the attempt path.
 func TestTaskTokenStillWorksOnSecretAndTaskRPCs(t *testing.T) {
 	srv, _, _, _, taskCtx := warmServerWithSecrets(t)
@@ -128,7 +128,7 @@ func TestRegisterAcceptsBothScopes(t *testing.T) {
 	}
 }
 
-// TestAwaitAssignmentRejectsTaskToken: the mirror gate — a task ("attempt") token
+// TestAwaitAssignmentRejectsTaskToken: the mirror gate, a task ("attempt") token
 // may NOT open the warm-worker assignment stream. It is denied before registration.
 func TestAwaitAssignmentRejectsTaskToken(t *testing.T) {
 	srv, a, reg := newWarmServer(t, nil)

@@ -8,11 +8,11 @@ public URL is a FLAT `.html` path served under the /leoflow/ Pages subpath, e.g.
 to a section (`/leoflow/operate/warm-pools/`). Hugo aliases are root-relative and are
 prefixed with the baseURL /leoflow/ subpath post-render, so an alias of
 `/warm-pools.html` publishes a redirecting stub at `public/warm-pools.html` which
-GitHub Pages serves at `/leoflow/warm-pools.html` — exactly the old URL.
+GitHub Pages serves at `/leoflow/warm-pools.html`: exactly the old URL.
 
 Sources of the old->new map:
   * scripts/migration/link-map.csv  (159 rows: copy pages, ADRs, connections, merges,
-    splits, landings, stubs) — the bulk.
+    splits, landings, stubs): the bulk.
   * the generated CLI + Go reference trees, which ALSO moved URL (docs/cli/* ->
     /reference/cli/*, docs/go/{internal,pkg}/* -> /reference/go/*) and appear in the
     old mkdocs.yml nav. These are not in link-map.csv (they are regenerated), so they
@@ -46,7 +46,7 @@ DOCS = os.path.join(ROOT, "docs")
 CONTENT = os.path.join(ROOT, "website", "content")
 LINK_MAP = os.path.join(HERE, "link-map.csv")
 
-MARK_BEGIN = "# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---"
+MARK_BEGIN = "# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---"
 MARK_END = "# --- end AUTO redirect aliases ---"
 
 # Old source paths whose old public URL is already served by the identical new file.
@@ -148,7 +148,7 @@ def inject(target, urls):
             fh.write(text)
         return "replaced"
 
-    # A hand-authored aliases: (no marker) — leave it, caller reports.
+    # A hand-authored aliases: (no marker), leave it, caller reports.
     fm_end = text.index("\n---", 4)
     fm = text[4:fm_end]
     if re.search(r"^aliases:\s*$|^aliases:\s*\[", fm, re.MULTILINE):

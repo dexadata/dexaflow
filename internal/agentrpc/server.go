@@ -154,14 +154,14 @@ type Authenticator interface {
 // AgentTokenRenewer re-mints a live attempt's agent token with a fresh short
 // TTL, preserving the identity and the attempt's first-dispatch origin. It is
 // consulted only on a liveness-proven heartbeat (ADR 0055 Fix #4). ok is false
-// when the attempt has outlived its max-lifetime ceiling — the signal to let the
+// when the attempt has outlived its max-lifetime ceiling: the signal to let the
 // credential lapse rather than refresh it. Implemented by *auth.JWTAuthenticator.
 type AgentTokenRenewer interface {
 	RenewAgentToken(token string, ttl, maxLifetime time.Duration) (string, bool, error)
 }
 
 // ErrStaleReport is returned by Store.ReportState when the report did not apply
-// because the task instance had already moved on — a reaper settled it, or a
+// because the task instance had already moved on: a reaper settled it, or a
 // retry advanced past the attempt the reporting agent was dispatched for. It is
 // not a failure of the RPC: the agent did nothing wrong and must not retry, so
 // the handler acknowledges and logs. Declared here rather than in the storage
@@ -202,7 +202,7 @@ type Store interface {
 	// the warm worker pod (workerPod) that acked this attempt (runID, taskID,
 	// tryNumber) as started. The write is guarded on active state, so a settled
 	// attempt is never bound (a benign no-op, not an error). Called only on a warm
-	// ack — with warm pools off no assignment is ever acked, so it is never called
+	// ack: with warm pools off no assignment is ever acked, so it is never called
 	// and warm_worker_id stays NULL. workerIdentity is the binding stream's
 	// authenticated identity (the token's WorkerID), recorded with the pod name
 	// so an outcome re-sent on the stream is applied only under it (ADR 0116).
@@ -272,10 +272,10 @@ type Server struct {
 	// The warm-pool placer + reconciler run leader-only, but startAgentGRPC (and its
 	// in-memory WorkerRegistry) runs on every scheduler replica; behind one Service,
 	// a warm worker's stream can load-balance onto a FOLLOWER whose registry the
-	// leader's placer never consults — orphaning that worker. A follower therefore
+	// leader's placer never consults: orphaning that worker. A follower therefore
 	// refuses the stream so the worker reconnects toward the leader. nil means
 	// "unchecked" (single-node / tests serve as before); production wires it to the
-	// scheduler's own leadership so exactly one replica — the leader — serves.
+	// scheduler's own leadership so exactly one replica (the leader) serves.
 	leaderCheck func() bool
 	// bindRetryDelays is the backoff between retries of a failed warm binding
 	// write (bindWarmAttempt). Injectable so tests retry without waiting.
@@ -332,7 +332,7 @@ func NewServer(authn Authenticator, store Store, xcomSvc XComService) *Server {
 // keeps a working credential while the short TTL bounds a stolen/finished one.
 // maxAttemptLifetime is the hard ceiling on an attempt's total credential age
 // since dispatch (0 disables it). A nil renewer or non-positive renewalTTL
-// leaves renewal off — the heartbeat returns no token (unchanged behavior).
+// leaves renewal off: the heartbeat returns no token (unchanged behavior).
 func (s *Server) SetTokenRenewal(renewer AgentTokenRenewer, renewalTTL, maxAttemptLifetime time.Duration) {
 	s.renewer, s.renewalTTL, s.maxAttemptLifetime = renewer, renewalTTL, maxAttemptLifetime
 }
@@ -342,11 +342,11 @@ func (s *Server) SetTokenRenewal(renewer AgentTokenRenewer, renewalTTL, maxAttem
 // completes instead of waiting for the tasks themselves to finish. An open
 // StreamLogs first closes (flushes) its log writer; the agent treats the closed
 // stream as best-effort log delivery and keeps running its task. A StreamLogs
-// that arrives AFTER the signal is refused before its writer is opened — the
+// that arrives AFTER the signal is refused before its writer is opened: the
 // listener keeps accepting for the rest of the shutdown, and an opened-then-
 // abandoned writer Puts an empty object over an attempt that is logging
 // elsewhere. An open
-// AwaitAssignment ends too — an idle warm worker holds one open indefinitely, so
+// AwaitAssignment ends too: an idle warm worker holds one open indefinitely, so
 // leaving it out would make the forced stop the normal shutdown path.
 func (s *Server) SetShutdown(ctx context.Context) { s.shutdown = ctx.Done() }
 
@@ -537,7 +537,7 @@ func (s *Server) ReportState(ctx context.Context, req *agentv1.ReportStateReques
 	if rerr := s.recordReport(ctx, id, state, req, verdict); rerr != nil {
 		// A stale report is the guard working, not a fault: the row was already
 		// settled or already on a later attempt. Acknowledge so the agent stops
-		// (retrying would never apply either), but log it — a late report is
+		// (retrying would never apply either), but log it: a late report is
 		// evidence of a partition or a slow pod, and dropping it silently is the
 		// failure mode the guard exists to end.
 		if errors.Is(rerr, ErrStaleReport) {
@@ -546,7 +546,7 @@ func (s *Server) ReportState(ctx context.Context, req *agentv1.ReportStateReques
 				"try", id.TryNumber, "reported_state", state)
 			// The row already moved on (a reaper settled it, or a later attempt
 			// bumped try_number). Acknowledge so the agent stops retrying, and set
-			// should_terminate so a reaped-but-still-running pod cancels its work —
+			// should_terminate so a reaped-but-still-running pod cancels its work:
 			// the at-most-once kill switch (#474). Safe by construction: the report
 			// applies (rows>0, not stale) for the live, matching attempt, so a live
 			// execution is never told to terminate.
@@ -562,7 +562,7 @@ func (s *Server) ReportState(ctx context.Context, req *agentv1.ReportStateReques
 
 // Heartbeat stamps the per-TI liveness signal (#128) and returns the server
 // clock so the agent can detect skew. A storage error stamping the heartbeat
-// is logged but does not fail the RPC — failing the call would risk the
+// is logged but does not fail the RPC: failing the call would risk the
 // agent terminating itself unnecessarily on a transient DB blip. The
 // scheduler reaper would, in the worst case, fail the TI as agent_lost on
 // the next tick; correct under "do no harm" (ADR 0031).
@@ -575,13 +575,13 @@ func (s *Server) Heartbeat(ctx context.Context, _ *agentv1.HeartbeatRequest) (*a
 		return nil, aerr
 	}
 	if hbErr := s.store.RecordHeartbeat(ctx, *id); hbErr != nil {
-		// A stale heartbeat is the guard working, not a fault: the row moved on —
+		// A stale heartbeat is the guard working, not a fault: the row moved on,
 		// a reaper settled it, or a later attempt bumped try_number past this one
 		// (the same "moved on" predicate the state report is guarded by, #467).
 		// Signal terminate so a reaped-but-alive pod stops itself (#474). The live,
 		// matching attempt stamps a row (no error), so it never gets the signal.
 		// Deliberately NO renewed token here: a superseded attempt's credential must
-		// lapse, never be refreshed — renewal happens ONLY on the liveness-proven
+		// lapse, never be refreshed: renewal happens ONLY on the liveness-proven
 		// (nil) branch below.
 		if errors.Is(hbErr, ErrStaleReport) {
 			slog.Warn("stale heartbeat from a superseded attempt; signaling terminate",
@@ -589,7 +589,7 @@ func (s *Server) Heartbeat(ctx context.Context, _ *agentv1.HeartbeatRequest) (*a
 			return &agentv1.HeartbeatResponse{ServerTime: timestamppb.New(s.now()), ShouldTerminate: true}, nil
 		}
 		// A genuine (non-stale) store error is logged but does not fail the RPC or
-		// signal terminate — failing would risk the agent killing a live task on a
+		// signal terminate: failing would risk the agent killing a live task on a
 		// transient DB blip. The scheduler's heartbeat reaper is the backstop. It
 		// also does NOT renew: liveness is not proven, so the credential is not
 		// refreshed on a blip.
@@ -715,7 +715,7 @@ func (s *Server) FetchXCom(ctx context.Context, req *agentv1.FetchXComRequest) (
 
 // StreamLogs receives the task's log lines and writes them through the sink,
 // flushing on stream end so the logs survive the pod. The stream also ends when
-// the control plane shuts down (SetShutdown), so the flush runs before exit —
+// the control plane shuts down (SetShutdown), so the flush runs before exit:
 // and a stream that ARRIVES after that signal is refused before any writer is
 // opened, so it leaves no empty object behind.
 func (s *Server) StreamLogs(stream agentv1.AgentService_StreamLogsServer) error {
@@ -807,8 +807,8 @@ func (s *Server) streamLogs(stream grpc.ServerStream, batches bool, drain func(s
 		}
 	}
 	if oerr != nil {
-		// The agent is told WHICH step failed — without that it sees only a bare
-		// stream EOF, with no server-side explanation (#36) — but not the sink's
+		// The agent is told WHICH step failed: without that it sees only a bare
+		// stream EOF, with no server-side explanation (#36), but not the sink's
 		// own text, which carries host paths, bucket names and credential-adjacent
 		// detail into the tenant's pod. internalStatus records the cause on the
 		// control-plane log, keyed by the attempt (#1068).

@@ -70,7 +70,7 @@ func (r *TokenReviewer) ReviewProjectedToken(ctx context.Context, token string) 
 // reviewedPodFromStatus extracts the pod reference from an authenticated bound
 // token's review status. It is the pure parsing core (unit-tested): an
 // unauthenticated review, or an authenticated-but-not-pod-bound token, is an
-// error — never a resolvable caller.
+// error: never a resolvable caller.
 func reviewedPodFromStatus(st authv1.TokenReviewStatus) (agentrpc.ReviewedPod, error) {
 	if !st.Authenticated {
 		if st.Error != "" {
@@ -314,7 +314,7 @@ func taskPayload(got *corev1.Pod) func(signedAt int64) []byte {
 // ResolveTaskInstance resolves the reviewed pod to the task instance the executor
 // stamped on it (the shared executor.AgentIdentityAnnotation contract), so the
 // minted JWT is scoped to the true attempt rather than a lossy label read. It is
-// the pure task path — a warm pod has no task instance and is an error here; the
+// the pure task path: a warm pod has no task instance and is an error here; the
 // exchange takes the warm branch via ResolveAgent instead. A UID mismatch or a
 // missing annotation fails closed.
 func (r *PodResolver) ResolveTaskInstance(ctx context.Context, pod agentrpc.ReviewedPod) (auth.AgentIdentity, error) {

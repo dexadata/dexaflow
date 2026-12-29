@@ -165,7 +165,7 @@ func TestTriggerTypedDefaultMaterialized(t *testing.T) {
 }
 
 // TestTriggerFailsLoudOnSpecReadError pins that a real spec-read failure fails
-// the trigger loud (500) rather than silently skipping param validation — a DAG
+// the trigger loud (500) rather than silently skipping param validation: a DAG
 // that declares typed params must not be triggered unvalidated on a transient
 // error. (A missing version is handled separately by the create path.)
 func TestTriggerFailsLoudOnSpecReadError(t *testing.T) {

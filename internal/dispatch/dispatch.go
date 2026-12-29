@@ -54,7 +54,7 @@ func stripReservedEnv(env map[string]string) map[string]string {
 
 // warmLeaseSeconds is the ack deadline placed on a warm-worker assignment: the
 // worker must ack it as started within this window or the registry reclaims the
-// attempt (ADR 0058 N1b, H1). It is a fixed, sensible constant here — the pool
+// attempt (ADR 0058 N1b, H1). It is a fixed, sensible constant here: the pool
 // does not yet tune it per DAG.
 const warmLeaseSeconds = 30
 
@@ -63,7 +63,7 @@ const warmLeaseSeconds = 30
 // narrow structural view of the agentrpc worker registry: the executor package
 // must not import agentrpc, so the seam lives here and main.go passes the
 // registry, which satisfies it. A nil WarmPlacer on the Dispatcher means warm
-// pools are off — every task takes the dedicated pod path, today's behavior.
+// pools are off: every task takes the dedicated pod path, today's behavior.
 type WarmPlacer interface {
 	Assign(dagVersionID string, a *agentv1.WorkAssignment) bool
 }
@@ -171,7 +171,7 @@ type Dispatcher struct {
 	// placer, when non-nil, is the warm-worker placement seam (ADR 0058
 	// N1b1-place). Dispatch tries to place an admitted attempt on a free warm
 	// worker of its dag_version before falling back to a dedicated pod. nil means
-	// warm pools are off — the dedicated pod path is byte-for-byte today's behavior.
+	// warm pools are off: the dedicated pod path is byte-for-byte today's behavior.
 	placer WarmPlacer
 	// secretsBackend / secretsBackendKwargs are the operator's external secrets
 	// backend (ADR 0060): the provider class + raw kwargs JSON, injected as
@@ -292,7 +292,7 @@ func NewDispatcher(exec execution.Executor, resolver Resolver, issuer TokenIssue
 // SetWarmPlacer wires the warm-worker placement seam (ADR 0058 N1b1-place). With
 // a placer set, Dispatch tries to place an admitted attempt on a free warm worker
 // of its dag_version and only falls back to a dedicated pod on a warm miss. Leave
-// it unset (nil) — the default — to keep dedicated pod-per-task, today's behavior.
+// it unset (nil) (the default) to keep dedicated pod-per-task, today's behavior.
 func (d *Dispatcher) SetWarmPlacer(p WarmPlacer) { d.placer = p }
 
 // SetSourceModeImage turns Pro source mode on for versions on image, or on one
@@ -398,7 +398,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 	// Warm placement (ADR 0058 N1b1-place). With warm pools on, offer the attempt
 	// to a free warm worker of this dag_version, carrying the same identity
 	// (run/dag/task/try) and per-attempt token the dedicated path would use. On a
-	// hit the worker owns the attempt — return Dispatched. On a miss (no free
+	// hit the worker owns the attempt: return Dispatched. On a miss (no free
 	// worker) fall through to the dedicated pod path: degrade, never strand.
 	//
 	// N1b1-place is assign-if-free-else-dedicated. The pool-size cap and
@@ -455,7 +455,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, runID, dagID, dagVersionID st
 		SecretsBackendKwargs: d.secretsBackendKwargs,
 		ControlPlaneAddr:     d.controlAddr,
 		AgentToken:           token,
-		// Cluster-operator policy, not a per-task choice — see PlatformDefaults.
+		// Cluster-operator policy, not a per-task choice: see PlatformDefaults.
 		PodSecurity:                   d.defaults.PodSecurity,
 		ExecutionPolicy:               d.defaults.ExecutionPolicy.ForTenant(r.TenantName),
 		AttemptLifetimeCeilingSeconds: wholeSeconds(d.attemptLifetimeCeiling),

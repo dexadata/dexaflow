@@ -10,7 +10,7 @@
 # The compose file is the only one of the five that does anything; the rest are
 # a version string with nothing between them and the thing they describe. This
 # is the same shape as check-lite-prepull-matches-compose.sh, which reconciles
-# the SIXTH copy — the pre-pull tag baked into the cold-start release gate. That
+# the SIXTH copy: the pre-pull tag baked into the cold-start release gate. That
 # gate exists because a stale copy there wastes the boot budget. This one exists
 # because a stale copy here tells the user, on their terminal, a fact about
 # their own machine that is not true. They have a container running, we name a
@@ -57,7 +57,7 @@ def fail(msg):
 def read(rel):
 	path = os.path.join(root, rel)
 	if not os.path.exists(path):
-		fail(f"{rel} does not exist — this gate's scan target moved and it would otherwise report OK")
+		fail(f"{rel} does not exist: this gate's scan target moved and it would otherwise report OK")
 	with open(path) as fh:
 		text = fh.read()
 	if not text.strip():
@@ -72,7 +72,7 @@ def read(rel):
 compose = yaml.safe_load(read(compose_rel)) or {}
 services = compose.get("services") or {}
 if "postgres" not in services:
-	fail(f"{compose_rel} declares no `postgres` service — Lite's datastore moved and this gate is blind")
+	fail(f"{compose_rel} declares no `postgres` service: Lite's datastore moved and this gate is blind")
 image = (services["postgres"] or {}).get("image")
 if not image:
 	fail(f"{compose_rel}'s `postgres` service declares no `image:`")
@@ -96,11 +96,11 @@ for base, _, names in os.walk(os.path.join(root, "internal", "cli")):
 		if name.endswith(".go"):
 			targets.append(os.path.relpath(os.path.join(base, name), root))
 if not targets:
-	fail("internal/cli/ holds no .go files — the CLI moved and this gate is scanning nothing")
+	fail("internal/cli/ holds no .go files: the CLI moved and this gate is scanning nothing")
 
 docs_root = os.path.join(root, "website", "content")
 if not os.path.isdir(docs_root):
-	fail("website/content/ does not exist — this gate cannot see the pages that state the tag")
+	fail("website/content/ does not exist: this gate cannot see the pages that state the tag")
 doc_targets = []
 for base, dirs, names in os.walk(docs_root):
 	rel_base = os.path.relpath(base, root)
@@ -133,7 +133,7 @@ for rel in sorted(targets):
 if seen == 0:
 	fail(
 		f"no `postgres:<tag>` reference found in internal/cli/ or website/content/ at all.\n"
-		f"The copies this gate reconciles against {compose_rel} are gone — either the prose\n"
+		f"The copies this gate reconciles against {compose_rel} are gone: either the prose\n"
 		"stopped naming the image (fine, delete this gate in that change) or the scan roots\n"
 		"moved. An empty scan must not report OK."
 	)

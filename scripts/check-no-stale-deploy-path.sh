@@ -2,11 +2,11 @@
 # Fail if any reference to the old `deploy/gke` path survives.
 #
 # `deploy/gke` was renamed to `deploy/k8s` (#690) because the recipe is
-# cloud-agnostic — it runs unchanged on EKS/GKE/AKS. A stale `deploy/gke`
+# cloud-agnostic: it runs unchanged on EKS/GKE/AKS. A stale `deploy/gke`
 # reference in a script comment, README, docs link, or .gitignore points at a
 # directory that no longer exists: scripts `cd` into nothing, doc links 404.
-# Nothing else catches this — the rename leaves the old string valid-looking
-# text that no build step resolves — so it needs a gate.
+# Nothing else catches this: the rename leaves the old string valid-looking
+# text that no build step resolves, so it needs a gate.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

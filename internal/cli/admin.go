@@ -15,7 +15,7 @@ import (
 // newAdminCommand groups the operator commands for a running control plane:
 // health checks, DAG pausing, draining, and run inspection. Unlike the
 // authoring loop (init → compile → push → deploy), these operate a deployed Pro
-// install over the typed /api/v2 client — the "operate what is already running"
+// install over the typed /api/v2 client: the "operate what is already running"
 // verbs. The tree is deliberately extensible: tasks, connections, and variables
 // slot in as further subcommands without reshaping it.
 func newAdminCommand() *cobra.Command {

@@ -20,7 +20,7 @@ import (
 
 // pgStartupBudget caps how long NewPostgres waits for the first successful
 // ping. Lite hits this when docker compose marks Postgres Healthy (pg_isready)
-// before the server accepts client TCP — the first ping gets `connection reset
+// before the server accepts client TCP: the first ping gets `connection reset
 // by peer`. Pro hits it during external-PG failover, network blips, or restart
 // of the upstream cluster. 30s is comfortably above docker cold-start on a
 // busy laptop but still surfaces a real misconfig (wrong DSN, blocked auth)
@@ -207,7 +207,7 @@ func NewPostgres(ctx context.Context, cfg DatabaseOptions) (*Postgres, error) {
 	}
 	// Opened here rather than wired by the caller: a probe that shares the
 	// request pool is the failure mode this exists to prevent (#1042), and a
-	// caller that forgets to attach it reintroduces that silently — the checks
+	// caller that forgets to attach it reintroduces that silently: the checks
 	// map still satisfies HealthChecker and every test still passes. pgxpool
 	// connects lazily, so this costs no boot latency.
 	health, herr := newHealthPool(ctx, cfg)
@@ -260,8 +260,8 @@ func NewReplicaPostgres(ctx context.Context, cfg DatabaseOptions) (*Postgres, er
 // newHealthPool opens the dedicated pool behind Ping and the readiness schema
 // read.
 //
-// Readiness takes two pool acquires per probe — Ping borrows a connection, the
-// schema SELECT borrows another — and both used to come from the pool serving
+// Readiness takes two pool acquires per probe: Ping borrows a connection, the
+// schema SELECT borrows another, and both used to come from the pool serving
 // requests. Under saturation, with that pool fully lent out, the probe blocks
 // waiting for a connection and fails on its own deadline. Every replica shares
 // the condition, because load is what caused it, so they fail readiness in the
@@ -270,7 +270,7 @@ func NewReplicaPostgres(ctx context.Context, cfg DatabaseOptions) (*Postgres, er
 // absorb the load of the ones that left.
 //
 // Two connections, not one. Both probe reads are single-row SELECTs issued back
-// to back, so the kubelet alone would be served fine by one — its prober is
+// to back, so the kubelet alone would be served fine by one: its prober is
 // serial per container, so a pod never has two /readyz in flight. But three
 // callers reach these checks, and the third is not a probe:
 // /api/v2/monitor/health is the UI's database widget, authenticated but
@@ -299,7 +299,7 @@ const healthPoolConns = 2
 //
 // It clamps MinConns as well, which poolConfig sets from database.maxIdleConns
 // (chart default 5). pgxpool does not reject MinConns > MaxConns and nothing
-// breaks visibly, so this is a wart rather than a bug — but it is two warts,
+// breaks visibly, so this is a wart rather than a bug, but it is two warts,
 // and the second is the one worth naming:
 //
 //   - Every health-check period, checkMinConns computes minConns-total and asks
@@ -335,7 +335,7 @@ func smallPoolConfig(cfg DatabaseOptions, n int32) (*pgxpool.Config, error) {
 // error wraps the LAST underlying error so the operator can distinguish
 // "connection reset" (transient race) from "auth failed" or "no such host"
 // (real misconfig that will never recover). Extracted as a top-level helper
-// so it is testable without a live Postgres — see postgres_retry_test.go.
+// so it is testable without a live Postgres: see postgres_retry_test.go.
 func connectWithRetry(ctx context.Context, pingFn func(context.Context) error, budget, initialBackoff time.Duration) error {
 	deadline := time.Now().Add(budget)
 	backoff := initialBackoff

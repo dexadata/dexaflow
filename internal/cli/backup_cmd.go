@@ -134,10 +134,10 @@ func detectPostgresVersion(ctx context.Context, dexaflowHome string) string {
 func runPgDump(cmd *cobra.Command, dexaflowHome, dumpPath string) error {
 	pgDump := filepath.Join(dexaflowHome, "postgres", "bin", "pg_dump")
 	if _, err := os.Stat(pgDump); err != nil {
-		return fmt.Errorf("managed pg_dump not found at %s — is this a Docker-datastore install? "+
+		return fmt.Errorf("managed pg_dump not found at %s: is this a Docker-datastore install? "+
 			"backup currently supports the managed PG path only (see docs)", pgDump)
 	}
-	dsn := devDSNs().database // unix socket, trust auth — same path the server uses
+	dsn := devDSNs().database // unix socket, trust auth, same path the server uses
 	args := []string{
 		"--clean", "--if-exists", // make the dump idempotent so restore is repeatable
 		"--no-owner", "--no-privileges", // strip env-specific role grants

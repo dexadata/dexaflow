@@ -15,13 +15,13 @@ import (
 
 // SecretsStore returns a tenant's Variables and Connections for delivery to a
 // task pod (ADR 0021). Connection URIs carry decrypted credentials, so this is
-// only ever served over the authenticated agent channel — never to the UI/API.
+// only ever served over the authenticated agent channel: never to the UI/API.
 //
 // The unscoped methods return the whole tenant vault (permissive / off). The
 // scoped methods return ONLY the named subset, filtered IN THE QUERY (ADR 0055
 // D1: never post-filter the decrypted whole vault in the handler); they back
 // secret_scoping: enforce, where a task receives only what it declared. An empty
-// name set returns nothing — enforce's load-bearing [] case.
+// name set returns nothing: enforce's load-bearing [] case.
 type SecretsStore interface {
 	SecretVariables(ctx context.Context, tenant string) (map[string]string, error)
 	SecretConnectionURIs(ctx context.Context, tenant string) (map[string]string, error)
@@ -43,7 +43,7 @@ const (
 )
 
 // SecretScopeAuditor records a structured audit event when a task receives the
-// full tenant secret set despite declaring only a subset of it — the visibility
+// full tenant secret set despite declaring only a subset of it: the visibility
 // half of the warn-before-enforce arc (ADR 0045 §Settled #3, ADR 0055). It
 // carries counts only, never secret names or values. It is optional and
 // best-effort: a nil auditor or a write error only skips the audit row; it never
@@ -67,12 +67,12 @@ const (
 	LivenessEnforce = "enforce"
 )
 
-// TaskLivenessChecker reports whether a task-instance attempt is still live —
+// TaskLivenessChecker reports whether a task-instance attempt is still live:
 // present and in an active (non-terminal) state for the given (run, task, try).
 // It is the read-only revocation signal the secret path consults (ADR 0055 D3):
 // a terminal, superseded, or reaped attempt is not live, so its token stops
 // resolving secrets. The predicate derives ONLY from (run, task, try) + active
-// state — never run recency — so a clear-and-rerun of an old run stays live.
+// state (never run recency) so a clear-and-rerun of an old run stays live.
 //
 // The attempt is the caller's whole identity: (run, task, try) and its attempt
 // epoch (ADR 0051 amendment), so an infra-replaced attempt that shares its
@@ -93,7 +93,7 @@ type SecretLivenessAuditor interface {
 }
 
 // SetSecrets attaches the secrets store. allowInsecure permits serving secrets
-// over a non-TLS channel — for local/dev only; production must use TLS (the
+// over a non-TLS channel: for local/dev only; production must use TLS (the
 // handlers fail closed otherwise). See ADR 0021 / issue #58.
 func (s *Server) SetSecrets(store SecretsStore, allowInsecure bool) {
 	s.secrets, s.allowInsecureSecrets = store, allowInsecure
@@ -125,7 +125,7 @@ func (s *Server) SetSecretLivenessAuditor(a SecretLivenessAuditor) { s.livenessA
 
 // SetSecretScoping sets the operator scope-by-declaration policy (ADR 0055 D9):
 // "enforce" | "permissive" | "off". An unrecognized value falls back to
-// permissive — the safe, non-denying default — so a misconfiguration never
+// permissive (the safe, non-denying default) so a misconfiguration never
 // silently denies. The policy is operator-scoped, never author-settable.
 func (s *Server) SetSecretScoping(policy string) { s.scoping = policy }
 
@@ -155,7 +155,7 @@ func (s *Server) guardSecretChannel(ctx context.Context) error {
 }
 
 // channelIsSecure reports whether the incoming gRPC call arrived over a secure
-// (TLS) transport — the peer carries AuthInfo only when the channel is
+// (TLS) transport: the peer carries AuthInfo only when the channel is
 // encrypted. It is the shared secure-transport check used by both the secret and
 // the token-exchange channel guards.
 func channelIsSecure(ctx context.Context) bool {
@@ -173,15 +173,15 @@ func channelIsSecure(ctx context.Context) bool {
 //
 // It returns a PermissionDenied error ONLY in enforce mode on a POSITIVE
 // not-live result. In observe mode a not-live result logs + audits a
-// would-have-denied and returns nil (delivery proceeds — no behavior change).
+// would-have-denied and returns nil (delivery proceeds: no behavior change).
 //
 // Transient-error rule (both modes): an inconclusive liveness read (a nil
-// checker, or a DB error) NEVER denies and NEVER warns-as-not-live — an errored
+// checker, or a DB error) NEVER denies and NEVER warns-as-not-live: an errored
 // check cannot conclude the TI is dead, and the short token TTL bounds a real
 // blip. Failing closed on a transient read would break a live pipeline.
 func (s *Server) checkLiveness(ctx context.Context, id *auth.AgentIdentity, kind string) error {
 	if s.liveness == nil {
-		return nil // gate not configured — delivery unchanged
+		return nil // gate not configured: delivery unchanged
 	}
 	live, err := s.liveness.IsTaskInstanceLive(ctx, *id)
 	if err != nil {

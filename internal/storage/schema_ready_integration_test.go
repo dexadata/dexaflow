@@ -24,7 +24,7 @@ import (
 // be wrong: the pure gate is unit-tested, but "does SELECT version, dirty FROM
 // schema_migrations actually report an absent table as absent, on this server,
 // through this pool" is not something a fake can answer. It is the same
-// distinction the issue is about — a Ping proving the connection while saying
+// distinction the issue is about: a Ping proving the connection while saying
 // nothing about the schema.
 //
 // Each case connects with search_path pointed at a scratch schema, so a missing
@@ -33,8 +33,8 @@ import (
 //
 // PRIVILEGES: building those scratch schemas needs CREATE on the database, which
 // the read-only role:api identity (ADR 0049) deliberately does not have. CI runs
-// this with the DSN in .github/workflows/ci.yaml — the `leoflow` role the
-// postgres image bootstraps, which owns the database — so a green there is real
+// this with the DSN in .github/workflows/ci.yaml: the `leoflow` role the
+// postgres image bootstraps, which owns the database, so a green there is real
 // evidence. Against a least-privilege DSN the test SKIPS with the reason rather
 // than failing, so nobody reads a permission error as a schema regression.
 func TestSchemaReadyAgainstLiveDatabase(t *testing.T) {
@@ -114,8 +114,8 @@ func TestSchemaReadyAgainstLiveDatabase(t *testing.T) {
 		// The state that a `pre-upgrade` migration Job puts the database in while
 		// the OLD pods are still live and in the Service's endpoints:
 		// golang-migrate has committed dirty=true at a version this binary does
-		// not need. Treating that as not-ready flips every old replica at once —
-		// they all read this one row — and empties the Service mid-upgrade.
+		// not need. Treating that as not-ready flips every old replica at once:
+		// they all read this one row, and empties the Service mid-upgrade.
 		//
 		// v9999 stands in for "ahead of whatever this binary embeds", so the case
 		// does not have to track migrations.Latest().
@@ -224,7 +224,7 @@ func connectAsInstallation(ctx context.Context, t *testing.T, admin *storage.Pos
 // states a real upgrade puts the database in, in order, without reconnecting.
 //
 // Two things only this shape can show. First, that the verdict tracks the
-// database rather than anything cached at connect time — the whole premise of
+// database rather than anything cached at connect time: the whole premise of
 // #1023 is a database that changes UNDER a running pod, so a probe that answered
 // from a memo would reproduce the bug. Second, that the "a migration is in
 // flight" log line is latched per EPISODE: readiness runs every periodSeconds
@@ -294,7 +294,7 @@ func TestSchemaReadyFollowsTheDatabaseUnderOnePool(t *testing.T) {
 	}
 
 	// The kubelet keeps probing for as long as the migration runs. Still ready,
-	// and still one line — not one per period.
+	// and still one line: not one per period.
 	for range 5 {
 		if err := pg.SchemaReady(ctx); err != nil {
 			t.Fatalf("readiness flipped mid-migration: %v", err)

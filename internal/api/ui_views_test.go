@@ -55,7 +55,7 @@ func TestVersionEndpoint(t *testing.T) {
 // TestVersionEndpointReportsAirflowCompatVersion pins #594: /api/v2/version is
 // the Airflow VersionInfo endpoint the embedded SPA reads to build its docs
 // links (https://airflow.apache.org/docs/apache-airflow/<version>/…). It must
-// report the pinned Airflow UI version, NOT leoflow's build version — otherwise
+// report the pinned Airflow UI version, NOT leoflow's build version: otherwise
 // the SPA points users at a nonexistent Airflow docs release (a 404). leoflow's
 // own version stays on the CLI, health, and MCP surfaces.
 func TestVersionEndpointReportsAirflowCompatVersion(t *testing.T) {
@@ -69,7 +69,7 @@ func TestVersionEndpointReportsAirflowCompatVersion(t *testing.T) {
 		t.Errorf("version = %v, want the Airflow-compat version %q (so SPA docs links resolve)", got, want)
 	}
 	if v["version"] == version.Get().Version {
-		t.Errorf("version must not be leoflow's build version %q — it drives Airflow docs URLs", version.Get().Version)
+		t.Errorf("version must not be leoflow's build version %q: it drives Airflow docs URLs", version.Get().Version)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestLatestRunShape(t *testing.T) {
 }
 
 func TestLatestRunNoneReturnsNull(t *testing.T) {
-	// Spec: DAGRunLightResponse|null — 200 null when there is no run, not 404.
+	// Spec: DAGRunLightResponse|null, 200 null when there is no run, not 404.
 	rec := authGet(viewsServer(nil, nil), http.MethodGet, "/ui/dags/etl/latest_run", "")
 	if rec.Code != http.StatusOK || rec.Body.String() != "null" {
 		t.Errorf("no-run latest_run = %d %q, want 200 null", rec.Code, rec.Body.String())

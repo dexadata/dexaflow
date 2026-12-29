@@ -1,4 +1,4 @@
-"""http_jsonplaceholder — call a public JSON API (no key) and summarize it."""
+"""http_jsonplaceholder: call a public JSON API (no key) and summarize it."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task

@@ -79,11 +79,11 @@ func runBuildCmd(t *testing.T, args ...string) (stdout string, err error) {
 }
 
 // TestBuildCommandDrivesTheBuilder locks what `dexaflow build` actually hands the
-// builder — the wiring, not the helper. buildTargets can derive a perfect
+// builder: the wiring, not the helper. buildTargets can derive a perfect
 // reference and the command still shell out with a broken one, which is exactly
 // what happened: the raw (empty) --dag-version/--sha flags reached
 // deployImageRef, the default tag strategy resolved both to "", and every image
-// went out as `<url>/<name>:` — a reference docker refuses. And with no
+// went out as `<url>/<name>:`, a reference docker refuses. And with no
 // dockerfile named, ensureDockerfile stat'd the project directory, found it, and
 // passed a DIRECTORY as -f, so the generated Dockerfile was never produced.
 //

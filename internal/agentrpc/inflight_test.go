@@ -57,7 +57,7 @@ func TestInflightHandlersCountsStream(t *testing.T) {
 }
 
 // TestInflightHandlersDecrementsOnFailure: a handler that returns an error, or
-// panics, must still be decremented — a counter that leaks on the failure paths
+// panics, must still be decremented: a counter that leaks on the failure paths
 // would report phantom handlers on every later shutdown, which is worse than
 // reporting none.
 func TestInflightHandlersDecrementsOnFailure(t *testing.T) {

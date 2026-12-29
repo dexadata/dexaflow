@@ -74,7 +74,7 @@ func TestNoStoreOnVolatileRoutes(t *testing.T) {
 // stamps on every /api/v2/* and /ui/* response. Browsers can cache the bare
 // 301 and short-circuit the next request, so the destination 200 (which DOES
 // carry no-store) never even fires. The clean answer is to disable the
-// auto-redirect entirely on the server engine — routes match exactly.
+// auto-redirect entirely on the server engine: routes match exactly.
 //
 // Symptom that drove the discovery (2026-06-01): mark-state PATCH succeeded
 // in the DB but the user's task-instance detail panel did not update without

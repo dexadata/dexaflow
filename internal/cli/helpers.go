@@ -84,7 +84,7 @@ func fileExists(path string) bool {
 // canonical schema defaults so every downstream consumer sees a fully-populated
 // config (DagSource, PythonVersion, exclude paths, Build/Registry defaults).
 // Centralizing the defaults here is what lets the multi-DAG workspace synthesize
-// a working config from a sparse yaml (or none at all — see DiscoverProjects).
+// a working config from a sparse yaml (or none at all: see DiscoverProjects).
 func loadProjectConfig(dir string) (*domain.DexaflowConfig, error) {
 	announceProjectConfig(dir)
 	p := projectConfigPath(dir)
@@ -109,7 +109,7 @@ func loadProjectConfig(dir string) (*domain.DexaflowConfig, error) {
 // refusal. Discovery uses it: a Lite workspace loads every subdirectory, and a
 // project whose yaml has a stray key still has a dag_id, a dbt block and a
 // source. Refusing here would either rename the DAG after its directory or drop
-// it from the workspace entirely — a typo should be reported by compile, with
+// it from the workspace entirely: a typo should be reported by compile, with
 // the file and the key, not by a DAG quietly disappearing. Genuine syntax
 // errors still fail.
 func loadProjectConfigLenient(dir string) (*domain.DexaflowConfig, error) {
@@ -194,7 +194,7 @@ func isIncludePattern(entry string) bool {
 // The strict pass is what makes the schema's `additionalProperties: false`
 // reachable at all (#15). It was not: yaml.Unmarshal drops an unknown key into
 // the void, and Validate() then marshals the STRUCT back to JSON and validates
-// that — so by the time the schema sees the document, the offending key has
+// that, so by the time the schema sees the document, the offending key has
 // already ceased to exist. Every typo, and every key written at the wrong level,
 // was accepted in silence.
 func parseProjectConfig(data []byte) (cfg *domain.DexaflowConfig, unknown, err error) {
@@ -205,7 +205,7 @@ func parseProjectConfig(data []byte) (cfg *domain.DexaflowConfig, unknown, err e
 	// without the restructure, because yaml.Unmarshal rejects the same inputs the
 	// classifier mishandles. What it buys is that isUnknownFieldError is a string
 	// match against a third-party library's prose. It used to GATE this decode, so
-	// a yaml/v3 bump that reworded the error would have cost a caller its config —
+	// a yaml/v3 bump that reworded the error would have cost a caller its config:
 	// and for a dbt-only project that means discovery drops it and the DAG is
 	// removed from the registry as "folder gone". Now the same bump costs an ugly
 	// message and nothing else.
@@ -298,7 +298,7 @@ func unknownKeyError(err error) error {
 	}
 	msg := noun + strings.Join(quoted, ", ")
 	// Only for the top-level key. The hint was keyed off the leaf name, so a
-	// `schedule` nested anywhere — build.schedule, say — got told its DAG takes
+	// `schedule` nested anywhere (build.schedule, say) got told its DAG takes
 	// its schedule from DAG(schedule=...), which is not that person's problem.
 	// The TypeError entry names the struct the field was missing from.
 	if topLevelKeys["schedule"] {
@@ -317,7 +317,7 @@ var dexaflowConfigTypeName = reflect.TypeOf(domain.DexaflowConfig{}).String()
 
 // dagSourcePath resolves the DAG source file for a project. The caller is
 // expected to have applied schema defaults (cfg.ApplyDefaults), so cfg.DagSource
-// is always populated — loadProjectConfig does this automatically.
+// is always populated: loadProjectConfig does this automatically.
 func dagSourcePath(dir string, cfg *domain.DexaflowConfig) string {
 	return filepath.Join(dir, cfg.DagSource)
 }
@@ -326,7 +326,7 @@ func dagSourcePath(dir string, cfg *domain.DexaflowConfig) string {
 //
 // The regularity test is load-bearing, not defensive. `dag_source` has no
 // pattern in the authoring schema, so `dag_source: "."` is legal and stats
-// successfully as the project directory — a plain existence check refuses every
+// successfully as the project directory: a plain existence check refuses every
 // dbt-only project with "delete .". A directory literally named dag.py stats
 // the same way.
 func regularFileExists(path string) bool {
@@ -340,7 +340,7 @@ func regularFileExists(path string) bool {
 //
 // It used to be the dbt: block, silently: compile routes on cfg.Dbt before the
 // parser is ever invoked, so the Python was never read and nothing said so. The
-// author's whole feedback loop — validate, compile, deploy — reported success
+// author's whole feedback loop (validate, compile, deploy) reported success
 // while shipping a DAG missing every non-dbt task (#1001). This is also the
 // state a migration passes through, since writing the dag.py before deleting
 // dbt: is the order a person naturally works in.
@@ -353,8 +353,8 @@ func errDbtBlockWithDagSource(dir string, cfg *domain.DexaflowConfig) error {
 		return nil
 	}
 	src := dagSourcePath(dir, cfg)
-	// Absence is the ordinary case — a genuine dbt-only project has no DAG
-	// source — so it is not an error to report, and an unreadable path is not
+	// Absence is the ordinary case: a genuine dbt-only project has no DAG
+	// source, so it is not an error to report, and an unreadable path is not
 	// evidence of a conflict either.
 	if !regularFileExists(src) {
 		return nil

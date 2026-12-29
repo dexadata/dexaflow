@@ -18,7 +18,7 @@ import (
 
 // newResetPasswordCommand resets the Lite admin password. Lite is a per-user
 // install (the database and ~/.dexaflow config belong to the user who ran it), so
-// this runs as that user — NOT root. Running it under sudo would resolve HOME to
+// this runs as that user: NOT root. Running it under sudo would resolve HOME to
 // /root and miss the user's config; run it as the same user as `dexaflow lite`.
 func newResetPasswordCommand() *cobra.Command {
 	var userEmail string

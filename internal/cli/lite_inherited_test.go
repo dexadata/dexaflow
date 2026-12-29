@@ -13,7 +13,7 @@ import (
 //
 // The banner is where the fix belongs. The leftovers are invisible until one of
 // them breaks, and someone who does not know they exist will not go looking for
-// a flag to remove them — so the count has to arrive unasked, in the block
+// a flag to remove them, so the count has to arrive unasked, in the block
 // already carrying the URL, the login and the project path.
 func TestAnnounceReadyInheritedDags(t *testing.T) {
 	t.Parallel()

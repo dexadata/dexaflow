@@ -15,7 +15,7 @@ func reapTestLogger() *slog.Logger {
 
 // TestIsOrphaned: the pure decision function returns true iff the gap between
 // the candidate's last activity and now reaches the threshold. This is the
-// single rule the reaper applies — keep it deterministic and table-driven so
+// single rule the reaper applies: keep it deterministic and table-driven so
 // future tweaks (e.g. tighter threshold) cannot regress it.
 func TestIsOrphaned(t *testing.T) {
 	now := time.Date(2026, 5, 28, 12, 0, 0, 0, time.UTC)
@@ -74,7 +74,7 @@ func (f *fakeReapStore) ReapRun(_ context.Context, runID string, quietBefore tim
 
 // TestReapOrphans_MarksStaleRuns: only candidates older than the threshold are
 // reaped; fresh ones are left alone. This is the contract the user expects on
-// the dashboard counter — the gauge drops once a stale run is reaped, never for
+// the dashboard counter: the gauge drops once a stale run is reaped, never for
 // a freshly-started run.
 func TestReapOrphans_MarksStaleRuns(t *testing.T) {
 	now := time.Now().UTC()
@@ -98,7 +98,7 @@ func TestReapOrphans_MarksStaleRuns(t *testing.T) {
 
 // TestReapOrphans_ListErrorDoesNotPanic: a list failure is logged and surfaced
 // as the run error so the tick keeps going on the next interval. The reaper
-// must never panic — it is the backstop that brings stuck runs back, and a dead
+// must never panic: it is the backstop that brings stuck runs back, and a dead
 // reaper means stuck runs stay stuck forever.
 func TestReapOrphans_ListErrorDoesNotPanic(t *testing.T) {
 	store := &fakeReapStore{listErr: errors.New("db down")}
@@ -150,7 +150,7 @@ func TestReapOrphans_PanicInReapDoesNotCrash(t *testing.T) {
 }
 
 // TestReapOrphans_ReapErrorIsPerRunIsolated: a failure reaping one run does not
-// block reaping the others — the tick is isolated per candidate just like the
+// block reaping the others: the tick is isolated per candidate just like the
 // main scheduler step (advanceSafely pattern).
 func TestReapOrphans_ReapErrorIsPerRunIsolated(t *testing.T) {
 	now := time.Now().UTC()

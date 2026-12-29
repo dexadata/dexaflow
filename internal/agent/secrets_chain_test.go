@@ -33,7 +33,7 @@ func (f fakeResolver) Resolve(_ context.Context, name string, kind secretsource.
 	return v, ok, nil
 }
 
-// With no resolver configured, the chain is the vault only — byte-identical to the
+// With no resolver configured, the chain is the vault only: byte-identical to the
 // pre-ADR-0060 env-export.
 func TestSecretsEnvNoResolverVaultOnly(t *testing.T) {
 	r := &Runner{Client: &fakeClient{vars: map[string]string{"a": "1"}, conns: map[string]string{"db": "postgres://x"}}}
@@ -77,7 +77,7 @@ func TestSecretsEnvHardResolverErrorFailsClosed(t *testing.T) {
 }
 
 // A liveness-enforce PermissionDenied on a vault RPC skips external resolution
-// entirely — a non-live TI resolves nothing (B2).
+// entirely: a non-live TI resolves nothing (B2).
 func TestSecretsEnvVaultDeniedSkipsExternal(t *testing.T) {
 	r := &Runner{
 		Client:        &fakeClient{getVarsErr: status.Error(codes.PermissionDenied, "task instance not live")},
@@ -140,7 +140,7 @@ func TestSecretsEnvUsesBatchResolverOnce(t *testing.T) {
 }
 
 // A hard external-secret resolver error must fail the task with a terminal FAILED
-// report (ADR 0060 B6) — not return before reporting, which would strand the TI as
+// report (ADR 0060 B6): not return before reporting, which would strand the TI as
 // agent_lost with no visible cause.
 func TestRunnerReportsFailedOnResolverError(t *testing.T) {
 	client := &fakeClient{spec: &agentv1.TaskSpec{
@@ -166,7 +166,7 @@ func TestRunnerReportsFailedOnResolverError(t *testing.T) {
 //
 // The record's reason must be the CLASSIFICATION CONSTANT and nothing else. The
 // field is durable and served to end users, so echoing the provider's own error
-// text into it would turn it into an exfiltration path — the property
+// text into it would turn it into an exfiltration path: the property
 // taskoutcome.Record.Reason asserts, which only a classifier can keep.
 func TestRunnerResolverErrorOutcomeRecordCarriesReason(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "termination-log")

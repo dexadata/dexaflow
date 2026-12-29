@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /dag-authoring.html
 # --- end AUTO redirect aliases ---
@@ -9,7 +9,7 @@ description: "Author a DAG: dexaflow.yaml plus dag.py compiled to one immutable 
 ---
 
 A Dexaflow DAG is two files in a project directory, compiled into an **immutable
-artifact** (`dag.json` + a container image, versioned together — ADR 0003).
+artifact** (`dag.json` + a container image, versioned together: ADR 0003).
 
 ```
 dags/my_pipeline/
@@ -30,7 +30,7 @@ Scaffold one with `dexaflow init dags/my_pipeline`.
 > The same *discovery* does run at **build** time in Cluster, in one place:
 > [`dexaflow build [workspace]`](/operate/cicd-deploy/) walks a directory of
 > projects and builds each with its own `registry:`. That is a convenience for
-> the person at the keyboard — it produces the same one-image-per-DAG artifacts
+> the person at the keyboard: it produces the same one-image-per-DAG artifacts
 > and changes nothing about how Cluster runs them.
 
 `dexaflow local` watches a **workspace** that can hold many DAGs as sibling
@@ -52,7 +52,7 @@ subdirectories. The default workspace is `~/dexaflow/` (set by `dexaflow setup`)
 
 **Recommended layout (best practice, not enforced)**: name the subdirectory the
 same as the `dag_id`. The binding is by `dag_id` (yaml field, or the subdir
-basename when no yaml is present — see below), but matching names make the
+basename when no yaml is present: see below), but matching names make the
 workspace navigable by humans and grep-friendly. `~/dexaflow/sales_etl/` for a
 DAG named `sales_etl`.
 
@@ -66,14 +66,14 @@ the workspace and treats every subdirectory containing a
   `<ws>/a/b/c/d/dag.py` is the deepest valid case. Deeper paths are skipped.
 - Skips `.git`, `__pycache__`, `.venv`, `venv`, and any hidden directory
   (`.*`). That list *mirrors* the `exclude_paths` default so the scan and an
-  image build agree on what counts as noise — but discovery has its own copy
+  image build agree on what counts as noise, but discovery has its own copy
   and never reads your `exclude_paths`, so changing that value does not change
   what the scan walks.
 - Fails **loud** on a duplicate `dag_id`: if two subdirs resolve to the same
   id, lite refuses to compile any of them and prints both paths so you can
   rename one. There is no last-write-wins.
 
-Every compile log line names the resolved config source — either the absolute
+Every compile log line names the resolved config source: either the absolute
 path of the `dexaflow.yaml` that was loaded, or `auto-defaults: <subdir>` when
 none exists. This is the one line to grep when "which config did it pick up?"
 is the debugging question.
@@ -87,7 +87,7 @@ defaults (see [Configuration → Defaults](/reference/configuration/#defaults)).
 per-task overrides, or change the `dag_id` to something other than the subdir
 name.
 
-## dag.py — the Airflow dialect
+## dag.py: the Airflow dialect
 
 `dag.py` is **real Airflow SDK 3.2.x** code, imported by the Python parser via the
 Airflow `DagBag`. TaskFlow and classic operators both work:
@@ -196,7 +196,7 @@ cluster.
 The core `airflow.operators.*` operators, however, were **removed** from Airflow
 in 3.0 and relocated to `apache-airflow-providers-standard`. Importing one (e.g.
 `from airflow.operators.bash import BashOperator`) fails the compile with a
-message pointing at the replacement — use
+message pointing at the replacement: use
 `from airflow.providers.standard.operators.bash import BashOperator` instead.
 
 ### Dependencies between tasks
@@ -397,7 +397,7 @@ starts the task without waiting. Before 0.6.2 the compiler refused
 
 ### Supported task types
 
-Dexaflow runs the common types on a **native fast path** and everything else — any
+Dexaflow runs the common types on a **native fast path** and everything else: any
 of Airflow's ~1,500 provider operators and poke-mode sensors, through the **generic
 operator** task kind (`airflow_operator`), native-first by type. Each row is a
 task kind; where it runs is the executor's choice, and what runs it is the
@@ -407,7 +407,7 @@ task kind; where it runs is the executor's choice, and what runs it is the
 |---|---|---|---|
 | `python` | `@task` (TaskFlow) **or** `PythonOperator`, and `@task.bash` | agent in a pod (Cluster) / subprocess (Local) | The general-purpose escape hatch: any provider library you `pip install` is callable from inside a `@task`. A `@task.bash` function runs in the pod and returns the command, which then runs with bash, as on Airflow. |
 | `bash` | `BashOperator`, and `EmptyOperator` | agent | Executes a shell command. A `bash_command` ending in `.sh` or `.bash` names a script in the DAG folder, as on Airflow: `dexaflow compile` reads it into the task, so it is versioned with the DAG and needs no execute permission, and it is rendered like any command (`{{ ds }}` in it becomes the date). A missing script fails the compile. Every `.sh` and `.bash` file of the project counts in the version label, so editing the script alone makes a new version (Local reloads the DAG when `dag.py` changes, so save `dag.py` too there). As for any bash command, each interpolated value is shell-quoted (see below), so write `NAME={{ params.name }}`, not `NAME="{{ params.name }}"`. The script runs as `bash -c` with its rendered contents, so `$0` and `BASH_SOURCE` do not name the file as they do on Airflow, which runs a temporary copy. Add a space after the name (`"scripts/run.sh "`) to run the path as a plain command instead; the file then has to reach the image through `include_paths`. An `EmptyOperator` compiles to a bash task that runs `true`: it costs one short pod and shows as a `BashOperator` in the UI. |
-| ~~`http_api`~~ (removed) | — | — | **Removed (ADR 0047/0048, #512).** `HttpOperator` now compiles to `airflow_operator` and runs in a **pod**, like any other provider operator — declare `connectors: [http]`. The old inline path ran the request in the control-plane process (an SSRF surface) and is gone. |
+| ~~`http_api`~~ (removed) | - | - | **Removed (ADR 0047/0048, #512).** `HttpOperator` now compiles to `airflow_operator` and runs in a **pod**, like any other provider operator: declare `connectors: [http]`. The old inline path ran the request in the control-plane process (an SSRF surface) and is gone. |
 | `airflow_operator` | **any provider operator/sensor** (Snowflake, S3, Postgres, BigQuery, …) | agent in a pod | The generic operator path (ADR 0040): the Python runtime imports the class, instantiates it with your args, and calls `execute()`. Declare the provider or compile fails. |
 
 {{% alert title="Bash templating: values are shell-quoted, the template text is not" color="warning" %}}
@@ -429,11 +429,11 @@ Braces meant for another tool, such as `docker ps --format '{{.Names}}'`, are
 read as Jinja too and fail to parse. Wrap them in a raw block, as on Airflow:
 `docker ps --format '{% raw %}{{.Names}}{% endraw %}'`.
 
-Practical consequence — **write interpolations unquoted**, and do not wrap them
+Practical consequence: **write interpolations unquoted**, and do not wrap them
 in your own quotes:
 
-- ✅ `process --name {{ params.name }}` — the value is quoted for you.
-- ❌ `process --name "{{ params.name }}"` — your quotes fight the auto-quoting.
+- ✅ `process --name {{ params.name }}`: the value is quoted for you.
+- ❌ `process --name "{{ params.name }}"`: your quotes fight the auto-quoting.
 - A value can no longer expand into multiple shell words/flags; if you need
   that, pass the pieces as separate `params` and interpolate each. For secrets,
   reference `$AIRFLOW_VAR_*` / `$AIRFLOW_CONN_*` env vars instead of rendering
@@ -563,7 +563,7 @@ Also supported:
   run until dynamic task mapping is supported, so it does not bind yet. Both
   take a positive integer, or `None` for no cap. Refused at compile from
   0.5.10 to 0.6.0.
-- **XCom**: TaskFlow data-flow (`transform(extract())`) is resolved automatically into typed inputs (`xcom_input`) — for `@task` **and** operator args.
+- **XCom**: TaskFlow data-flow (`transform(extract())`) is resolved automatically into typed inputs (`xcom_input`), for `@task` **and** operator args.
 - **Schedule**: cron strings and presets (`@daily`, `0 * * * *`), read in the
   time zone of the DAG's `start_date`, as in Airflow: `schedule="0 6 * * *"`
   with `start_date=pendulum.datetime(2026, 1, 1, tz="America/Sao_Paulo")` runs
@@ -581,13 +581,13 @@ Also supported:
   and `.override(...).expand(...)` is refused like any dynamic task mapping.
 
 > Connector cookbooks (postgres, mysql, sqlite, redis, http) are `python`
-> tasks that read a managed Connection (`AIRFLOW_CONN_*`) — that is the
+> tasks that read a managed Connection (`AIRFLOW_CONN_*`): that is the
 > hook-inside-`@task` style. The `airflow_operator` type below is the
 > operator-class style; both resolve the same managed connections.
 
 ### Provider operators & sensors (`airflow_operator`)
 
-Write the operator exactly as you would in Airflow — Dexaflow captures it and runs
+Write the operator exactly as you would in Airflow: Dexaflow captures it and runs
 it in its own task pod:
 
 ```python
@@ -605,7 +605,7 @@ with DAG("rollup", schedule="@daily"):
 ```
 
 ```yaml
-# dexaflow.yaml — installs apache-airflow-providers-snowflake into the image
+# dexaflow.yaml: installs apache-airflow-providers-snowflake into the image
 connectors: [snowflake]      # or: dependencies: [apache-airflow-providers-snowflake]
 ```
 
@@ -614,15 +614,15 @@ How it works, and the Phase-A limits:
 - The operator runs in its **own task pod**; its hooks resolve connections from
   `AIRFLOW_CONN_*` exactly as inside a `@task`.
 - Constructor args must be **JSON-serializable** or an **upstream task's output**
-  (wired as XCom, like `sql=build_sql()` above). A non-serializable arg — a
-  callable, a `datetime`, an arbitrary object — is a **loud compile error**; move
+  (wired as XCom, like `sql=build_sql()` above). A non-serializable arg: a
+  callable, a `datetime`, an arbitrary object: is a **loud compile error**; move
   that logic into a `@task`.
 - Literal args are for **small constants**. A task's literal args (`@task`
   `call_args` and operator `operator_args`) ride as a **single environment
   variable** at dispatch, which POSIX caps at ~128 KiB; `dexaflow compile` rejects a
   payload over **100 KiB** with a clear error naming the task. For large data, pass
   a **Connection** or an **external-storage** reference (S3/GCS) and fetch it inside
-  the task — never a big dict/list literal.
+  the task: never a big dict/list literal.
 - The operator is built inside its DAG, as in Airflow, so `self.dag_id` is the
   DAG's id: provider operators that write it into job labels or job ids
   (BigQuery's `airflow-dag` label, for one) name the real DAG. The DAG's
@@ -641,9 +641,9 @@ How it works, and the Phase-A limits:
   generated Dockerfile copies only `dag.py` and what is listed there.
 - The provider must be declared in `dexaflow.yaml` (`connectors:` or
   `dependencies:`). If it isn't, `dexaflow compile` fails and prints the exact line
-  to add — no surprise `ModuleNotFoundError` in the pod.
+  to add: no surprise `ModuleNotFoundError` in the pod.
 - **Sensors** run in **poke mode** by default (the pod holds until the
-  condition is met), or `mode="reschedule"` (ADR 0040 Phase B, #380/#389) — the
+  condition is met), or `mode="reschedule"` (ADR 0040 Phase B, #380/#389): the
   pod is released between pokes and the scheduler re-dispatches the sensor,
   preserving its `try_number`, once its next-poke time passes.
 - **Jinja templating** renders the operator's `template_fields` with the run
@@ -664,7 +664,7 @@ How it works, and the Phase-A limits:
 - A native task type (`bash`/`python`) always wins when it matches, so
   `BashOperator`/`HttpOperator`/`PythonOperator` keep their fast path.
 
-### Not supported — `dexaflow compile` rejects these
+### Not supported: `dexaflow compile` rejects these
 
 {{% alert title="If your DAG uses any of these, it does not run on Dexaflow yet" color="danger" %}}
 The contract is **loud rejection, not silent mistranslation**: a construct
@@ -1005,10 +1005,10 @@ Once the run has finished, the same dry run answers no
 `run_on_latest_version_not_applied`, and the clear with `"dry_run": false`
 moves the run to version 4.
 
-## dexaflow.yaml — deploy config
+## dexaflow.yaml: deploy config
 
 These are Dexaflow concerns, **not** Airflow operator attributes (you cannot invent
-kwargs on an operator — the parser imports real Airflow and would raise).
+kwargs on an operator: the parser imports real Airflow and would raise).
 
 ```yaml
 schema_version: "1.0"
@@ -1047,7 +1047,7 @@ task override (tasks.<id>)  >  DAG default (defaults)  >  platform default (serv
   cpu, still gets the platform default for the dimensions it left out. A
   dimension the task sets at all (a request or a limit) is entirely the task's
   ([#802](https://github.com/dexadata/dexaflow/issues/802)).
-- **`staging` is DAG-level only** — one RWX volume is shared atomically by the
+- **`staging` is DAG-level only**: one RWX volume is shared atomically by the
   whole run, so it cannot be per-task.
 
 ### Task size (`size`, ADR 0066)
@@ -1160,7 +1160,7 @@ a registry and pulled by every pod that runs the DAG, so anything in it is
 shared with everyone who can pull it.
 
 `exclude_paths` in `dexaflow.yaml` decides what stays out. During the build it is
-materialized as a `.dockerignore` in the context — merged with your own if you
+materialized as a `.dockerignore` in the context: merged with your own if you
 have one, and removed afterwards, so the workspace is unchanged when the build
 ends. Your rules come first and Dexaflow's last, which means `exclude_paths` has
 the final word: a `!` re-include in your `.dockerignore` cannot silently defeat
@@ -1169,13 +1169,13 @@ an exclusion you declared in `dexaflow.yaml`.
 Each entry is written out in the forms Docker honours rather than verbatim.
 `.dockerignore` is **not** `.gitignore`: a pattern with no slash matches only at
 the context root, so `__pycache__` alone would leave every nested one in the
-image. Dexaflow emits `p`, `**/p` and `p/**` for a bare name — the last of those
+image. Dexaflow emits `p`, `**/p` and `p/**` for a bare name: the last of those
 is also what lets `exclude_paths` beat an earlier `!` rule, which re-stating the
 plain pattern does not do.
 
 For a dbt project, two things a host-side `dbt parse` leaves behind are
 excluded automatically, scoped to each project directory: `logs/` and
-`.user.yml`. Both matter beyond image size — `.user.yml` is dbt's
+`.user.yml`. Both matter beyond image size: `.user.yml` is dbt's
 anonymous-usage cookie identifying *your* machine, and it is read by the in-pod
 dbt, so every pod from that image reports as you; `logs/dbt.log` carries
 absolute paths from the build host.
@@ -1183,11 +1183,11 @@ absolute paths from the build host.
 Nothing else in a dbt project is excluded, deliberately. `target/` holds the
 manifest `dbt.manifest` points at, `dbt_packages/` is where `dbt deps`
 installs, and `profiles.yml` may be a BYO profile you point `DBT_PROFILES_DIR`
-at — each is a real input in a configuration people use, so excluding them
+at: each is a real input in a configuration people use, so excluding them
 would break working projects.
 
 Credentials are **not** excluded for you either. A `.env` can be a legitimate
-input — a DAG calling `load_dotenv()` reads it at run time — and so can a BYO
+input, a DAG calling `load_dotenv()` reads it at run time, and so can a BYO
 `profiles.yml`, so dropping either silently would break that project far from
 the cause. Instead the build warns:
 
@@ -1222,4 +1222,4 @@ out.
 ---
 
 See also: [Concepts & glossary](/concepts/core-concepts/) · [Operating modes](/concepts/editions/)
-· [HTTP API](/api-reference.html) · [ADR 0023 — binding & overrides](/project/adrs/0023-dag-authoring-config-binding/).
+· [HTTP API](/api-reference.html) · [ADR 0023: binding & overrides](/project/adrs/0023-dag-authoring-config-binding/).

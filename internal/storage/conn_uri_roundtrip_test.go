@@ -28,7 +28,7 @@ func parseConnURI(connID, uri string) (domain.Connection, error) {
 // Connection; the control plane then delivers that Connection back to tasks as a
 // URI. If the parser is not the emitter's inverse, a connection is silently
 // mangled between the value the developer exported and the value their task
-// receives — and the failure surfaces inside the task, far from the cause.
+// receives, and the failure surfaces inside the task, far from the cause.
 //
 // The property asserted is the one that matters: what a task RECEIVES is
 // unchanged, so the round trip is anchored on the delivered form. The field by
@@ -75,7 +75,7 @@ func TestConnURIRoundTrip(t *testing.T) {
 
 // TestConnURIParseRefusesUnusable pins the inputs that must NOT become a
 // stored connection. Storing a typed-less or empty connection would replace
-// "the connection is missing" — which registration reports clearly — with a
+// "the connection is missing" (which registration reports clearly) with a
 // connection that exists and fails inside the task.
 func TestConnURIParseRefusesUnusable(t *testing.T) {
 	for _, tc := range []struct{ name, uri string }{

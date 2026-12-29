@@ -20,7 +20,7 @@ import (
 const stateIssuer = "leoflow-oidc-state"
 
 // ErrInvalidState is returned when the state cookie is missing, malformed,
-// expired, or not signed by us — every case is a failed CSRF/replay check.
+// expired, or not signed by us: every case is a failed CSRF/replay check.
 var ErrInvalidState = errors.New("invalid oidc state")
 
 // StatePayload is the login-flow state carried statelessly in a signed,
@@ -114,7 +114,7 @@ func (c *StateCodec) Encode(p StatePayload, ttl time.Duration) (string, error) {
 }
 
 // Decode verifies the cookie's signature and expiry and returns its payload.
-// Any failure — bad signature, wrong issuer, expired, malformed — is
+// Any failure (bad signature, wrong issuer, expired, malformed) is
 // ErrInvalidState, so the callback fails closed on a tampered or stale cookie.
 func (c *StateCodec) Decode(token string) (StatePayload, error) {
 	var claims stateClaims

@@ -168,8 +168,8 @@ func TestRegisterVersionRejectsRemovedHTTPAPIType(t *testing.T) {
 
 // A spec that declares a connection (or variable) the tenant has not defined is
 // rejected by the repository as domain.ErrValidation (ADR 0055 D6). That is a
-// client-fixable input error — the author must run `dexaflow connections set` or
-// drop the declaration — so the handler must surface it as 400, not 500. Before
+// client-fixable input error: the author must run `dexaflow connections set` or
+// drop the declaration, so the handler must surface it as 400, not 500. Before
 // the handleRepoError ErrValidation branch it fell through to 500, which sent
 // users to server logs instead of to their own DAG (#724).
 func TestRegisterVersionUnknownConnectionReturns400(t *testing.T) {

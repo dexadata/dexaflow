@@ -10,7 +10,7 @@ import (
 // cronlessSchedules are Airflow string schedules that are valid but are NOT cron
 // expressions (they select a non-cron timetable). Dexaflow does not cron-schedule
 // them, but they must still register, so they are accepted at compile and skipped
-// — not flagged as malformed — by the scheduler.
+// not flagged as malformed: by the scheduler.
 var cronlessSchedules = map[string]bool{"@once": true, "@continuous": true}
 
 // IsCronlessSchedule reports whether expr is empty (manual-only) or a recognized
@@ -21,7 +21,7 @@ func IsCronlessSchedule(expr string) bool {
 	return e == "" || cronlessSchedules[e]
 }
 
-// IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs
+// IsOnceSchedule reports whether expr is Airflow's "@once": a DAG that runs
 // exactly one time (on first scheduler sight) and never again.
 func IsOnceSchedule(expr string) bool {
 	return strings.EqualFold(strings.TrimSpace(expr), "@once")

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /alerting.html
 # --- end AUTO redirect aliases ---
@@ -27,7 +27,7 @@ alerts:
       conn: pagerduty
 ```
 
-That's it. Compile and deploy as usual — when a run of this DAG fails, both the
+That's it. Compile and deploy as usual, when a run of this DAG fails, both the
 Slack message, the Google Chat message and the PagerDuty webhook fire.
 
 **Which DAGs.** The block works the same for every DAG a project compiles: an
@@ -35,7 +35,7 @@ Airflow `dag.py` (TaskFlow or classic operators) and a dbt project declared with
 `dbt:` alike. `dexaflow compile` copies it into the compiled `dag.json`, so the
 DAG's code needs no change and no import.
 
-> **Native, not a task.** This runs in the control plane on the terminal failure —
+> **Native, not a task.** This runs in the control plane on the terminal failure:
 > no task pod, no Python in the hot path, and it can't be skipped by an upstream
 > failure the way a notify *task* can. For the task-based pattern (and its
 > trade-offs) see [When to use a task instead](#when-to-use-a-task-instead).
@@ -53,7 +53,7 @@ flowchart TB
 Three guarantees hold by design:
 
 - 🔒 **The secret stays in the connection.** The webhook URL (which *is* a secret)
-  lives encrypted in a managed connection — never in `dexaflow.yaml` and never in
+  lives encrypted in a managed connection: never in `dexaflow.yaml` and never in
   the compiled `dag.json`.
 - 🛟 **Best-effort, retried.** A delivery that fails (a 500, a bad URL, a missing
   connection) is logged and can **never** fail the run, and one bad rule never
@@ -190,7 +190,7 @@ time; when omitted, Dexaflow sends a default one-line summary.
 | `{{tasks}}`        | every failed task, comma-separated                      |
 
 A placeholder with no value for this run renders `(none)` rather than an empty
-string — `{{logical_date}}` on a manually triggered run, for example. An alert
+string: `{{logical_date}}` on a manually triggered run, for example. An alert
 reading `failed for logical date ` is indistinguishable from a truncated one, so
 the marker is deliberate.
 
@@ -224,7 +224,7 @@ explain an outage.
 
 The `alerts:` block is the right default. But if you need the notification to run
 your **own code** (enrich the payload, hit an internal API, page via a provider
-operator), add a notify **task** guarded by a failure trigger rule — it runs in a
+operator), add a notify **task** guarded by a failure trigger rule: it runs in a
 pod with full operator fidelity:
 
 ```python
@@ -242,13 +242,13 @@ the terminal failure, in the control plane, for free.
 ## The Airflow `on_failure_callback`
 
 If you already write Airflow, you can also use its native **per-task**
-`on_failure_callback` — a Python callable set on the operator or `@task`. Dexaflow
+`on_failure_callback`: a Python callable set on the operator or `@task`. Dexaflow
 runs it **in-process, inside the task's own pod**, on the task's **terminal**
 failure:
 
 ```python
 def alert(context):
-    # your code: enrich, page, post — runs in the task pod on final failure
+    # your code: enrich, page, post, runs in the task pod on final failure
     print("failed:", context["task_instance"].task_id)
 
 @task(on_failure_callback=alert, retries=2)
@@ -304,13 +304,13 @@ address: set [`server.public_url`](/reference/configuration/) (Helm
 the [run context](/author-dags/operators-sensors/#the-full-run-context) lists
 the rest.
 
-**Where it works — and where the compiler stops you.** It runs on any
+**Where it works, and where the compiler stops you.** It runs on any
 Python-executed task: a provider **operator** or a **`@task`**. It **cannot** run
 on the two task types that leave no Python to run it, and the compiler rejects
 those **loudly** rather than dropping the callback silently:
 
 - **`bash`**: the Python runtime, when it runs at all, `exec`s bash in place, so no Python is left.
-- **`http_api`** — *removed (ADR 0047/0048).* `HttpOperator` now runs in a pod like
+- **`http_api`**: *removed (ADR 0047/0048).* `HttpOperator` now runs in a pod like
   any provider operator (declare `connectors: [http]`); the old inline path ran in
   the control-plane process and is being removed.
 

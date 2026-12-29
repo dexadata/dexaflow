@@ -25,7 +25,7 @@ var placeholderRe = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
 
 // validateAlertTemplates rejects a placeholder Render will not substitute.
 //
-// An unknown placeholder is not a rendering error — Render leaves it alone — so
+// An unknown placeholder is not a rendering error (Render leaves it alone) so
 // it survives compile and reaches the operator verbatim. "etl failed on
 // {{taskk}}" is a silent misconfiguration that only shows itself in the alert
 // that was supposed to explain an outage, which is the worst moment to find it.

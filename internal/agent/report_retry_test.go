@@ -27,7 +27,7 @@ func instantRunner(client *fakeClient) *Runner {
 
 // TestReportRetriesTransientThenSucceeds: a terminal report that hits a
 // transient gRPC error (api momentarily Unavailable) is retried with backoff
-// and eventually lands — the task result is not lost to a network blip, and no
+// and eventually lands: the task result is not lost to a network blip, and no
 // reaper has to fail a task that actually succeeded.
 func TestReportRetriesTransientThenSucceeds(t *testing.T) {
 	client := &fakeClient{reportFailCode: codes.Unavailable, reportFailTimes: 2}
@@ -45,14 +45,14 @@ func TestReportRetriesTransientThenSucceeds(t *testing.T) {
 }
 
 // TestReportOutlastsControlPlaneRestart: a terminal report must keep retrying
-// for as long as the control plane is down — it is never abandoned on an attempt
+// for as long as the control plane is down: it is never abandoned on an attempt
 // count. The previous policy gave up after 6 attempts (~31s of backoff), shorter
 // than a control-plane pod restart (48-80s observed), so a SUCCEEDED task's
 // report was dropped and a reaper later marked it failed. The heartbeat loop
 // already tolerates the outage indefinitely and renews the token when the
 // server returns; the report must not give up earlier than the heartbeat.
 // Here the server is Unavailable for twice the old attempt budget, then
-// recovers — the report lands.
+// recovers: the report lands.
 func TestReportOutlastsControlPlaneRestart(t *testing.T) {
 	const outageAttempts = 12 // > the retired 6-attempt budget
 	client := &fakeClient{reportFailCode: codes.Unavailable, reportFailTimes: outageAttempts}
@@ -71,7 +71,7 @@ func TestReportOutlastsControlPlaneRestart(t *testing.T) {
 
 // TestReportBackoffRampsThenHoldsAtHeartbeatInterval pins the per-attempt delay
 // policy: an exponential ramp (1s, 2s, 4s, 8s) that is CAPPED at the heartbeat
-// interval and then holds there for every further attempt — never longer. Capping
+// interval and then holds there for every further attempt: never longer. Capping
 // the delay rather than the duration means the agent's next attempt is at most
 // one heartbeat away once the server returns (the channel's own reconnect
 // backoff is capped at the same value, see reconnectBackoff), however long the
@@ -154,7 +154,7 @@ func TestReportRetryDelaysAreJittered(t *testing.T) {
 }
 
 // TestReportDoesNotRetryUnauthenticated: a credential rejection is not a
-// transient outage — retrying it can never succeed and would only hold the pod.
+// transient outage: retrying it can never succeed and would only hold the pod.
 // It is returned at once, and the durable outcome record (written before the
 // report) is what the reconciler recovers from.
 func TestReportDoesNotRetryUnauthenticated(t *testing.T) {
@@ -170,7 +170,7 @@ func TestReportDoesNotRetryUnauthenticated(t *testing.T) {
 }
 
 // TestReportDoesNotRetryNonRetryable: a logical rejection (e.g. InvalidArgument)
-// is returned immediately — retrying it would never apply and would only delay
+// is returned immediately: retrying it would never apply and would only delay
 // the failure.
 func TestReportDoesNotRetryNonRetryable(t *testing.T) {
 	client := &fakeClient{reportFailCode: codes.InvalidArgument, reportFailTimes: 1000}
@@ -208,7 +208,7 @@ func TestReportRetryAbortsOnContextCancel(t *testing.T) {
 }
 
 // holdingCmd is a CommandRunner that records, at the moment user code would
-// start, how many reports the control plane had accepted — so a test can prove
+// start, how many reports the control plane had accepted, so a test can prove
 // user code is held back until the RUNNING pre-flight report has landed.
 type holdingCmd struct {
 	client             *fakeClient
@@ -230,7 +230,7 @@ func (c *holdingCmd) Run(context.Context, []string, []string, io.Writer, io.Writ
 
 // TestRunningReportOutlastsControlPlaneRestart: the RUNNING pre-flight report
 // shares the terminal report's retry loop and therefore also outlasts a
-// control-plane outage — deliberately. An agent that cannot reach the control
+// control-plane outage: deliberately. An agent that cannot reach the control
 // plane does not start user code until it can: the pod sits in its pre-flight,
 // not in a half-observed run. Here the control plane is Unavailable for twice
 // the retired 6-attempt budget while the agent tries to report RUNNING; user

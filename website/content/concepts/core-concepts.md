@@ -1,12 +1,12 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /concepts.html
 # --- end AUTO redirect aliases ---
 title: Core concepts
 linkTitle: Core concepts
 weight: 20
-description: How a DAG, its runs, and its tasks fit together — pause semantics, and why each DAG is its own container image.
+description: How a DAG, its runs, and its tasks fit together, pause semantics, and why each DAG is its own container image.
 ---
 
 Dexaflow keeps Airflow's vocabulary so the UI and mental model are familiar. If you
@@ -41,7 +41,7 @@ The path of one task through the layers is drawn on the
 ## What "paused" means (and what it does **not** mean)
 
 A **paused** DAG is one whose `is_paused` flag is `true` in the metadata database
-— typically toggled with the on/off switch next to the DAG name in the UI.
+typically toggled with the on/off switch next to the DAG name in the UI.
 
 | Action | Paused DAG | Unpaused DAG |
 |---|---|---|
@@ -164,23 +164,23 @@ A slot nobody expected to run is not missed, and leaves no run:
 
 Airflow's pod-per-task model is right; its Python control plane is the bottleneck.
 Dexaflow keeps the model, rewrites the control plane in Go, and makes **each DAG its
-own container image** — no shared `/dags` filesystem, no dependency hell. See
+own container image**: no shared `/dags` filesystem, no dependency hell. See
 [ADR 0001](/project/adrs/0001-why-leoflow/) and
 [ADR 0003](/project/adrs/0003-dag-as-image/).
 
 ## When you pay for a pod (and when you don't)
 
-Every task runs in **its own fresh pod** — one task, one pod, by default
+Every task runs in **its own fresh pod**: one task, one pod, by default
 ([ADR 0002](/project/adrs/0002-pod-per-task/)). That is deliberate: each task gets
 **failure isolation** (an OOM or crash can't touch a sibling), **its own retry**,
-**right-sized CPU/memory**, and **its own secret scope**. For production — and
-especially for audit and compliance — those per-task properties are the feature,
+**right-sized CPU/memory**, and **its own secret scope**. For production, and
+especially for audit and compliance: those per-task properties are the feature,
 not overhead.
 
 The trade is a **cold start per task** (image pull, schedule, container start, the
 agent handshake). For a DAG of many short tasks that overhead can dominate. Dexaflow
-gives you three levers so you don't over-pay — pick by the situation, not by
-reaching for a generic "pack tasks together" switch (there isn't one — see below):
+gives you three levers so you don't over-pay: pick by the situation, not by
+reaching for a generic "pack tasks together" switch (there isn't one: see below):
 
 | Situation | Lever | What it does |
 |---|---|---|
@@ -194,7 +194,7 @@ Fusing arbitrary operators into a single pod (a generic fused `TaskGroup`) is
 the levers above already cover the real pod-cost cases, and fusing would trade away
 the per-task isolation, retry, and secret scoping that pod-per-task exists to give.
 If you hit genuine pod-startup pain on a **non-dbt** DAG of many tiny tasks, that's
-the signal to revisit ADR 0043 — not a gap to work around.
+the signal to revisit ADR 0043: not a gap to work around.
 {{% /alert %}}
 
 See also: [Architecture](/concepts/architecture/) ·

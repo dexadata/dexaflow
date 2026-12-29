@@ -2,10 +2,10 @@
 
 ![Version: 0.6.4](https://img.shields.io/badge/Version-0.6.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.6.4](https://img.shields.io/badge/AppVersion-0.6.4-informational?style=flat-square)
 
-Dexaflow control plane — a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
+Dexaflow control plane: a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
 
 Deploys the Dexaflow **control plane** (`dexaflow-server`) into Kubernetes for a
-production-like install — distinct from the host-run `test/e2e/e2e.sh` smoke.
+production-like install: distinct from the host-run `test/e2e/e2e.sh` smoke.
 
 **Homepage:** <https://github.com/dexadata/dexaflow>
 
@@ -16,7 +16,7 @@ production-like install — distinct from the host-run `test/e2e/e2e.sh` smoke.
 | Deployment | `dexaflow-server` (HTTP `8080`, metrics `9090`, agent gRPC `9091`) |
 | Service | ClusterIP exposing http / metrics / grpc |
 | ServiceAccount + Role/RoleBinding | lets the control plane create/watch/delete **task pods** and read their logs in `taskNamespace` |
-| ClusterRole + ClusterRoleBinding | **only** when `auth.agentTokenTransport: exchange` — `create` on `tokenreviews` (cluster-scoped API). See [Agent credential transport](#agent-credential-transport-and-warm-worker-pools) |
+| ClusterRole + ClusterRoleBinding | **only** when `auth.agentTokenTransport: exchange`, `create` on `tokenreviews` (cluster-scoped API). See [Agent credential transport](#agent-credential-transport-and-warm-worker-pools) |
 | Secret | holds inline DB/Redis/JWT/bootstrap credentials (skipped when you bring your own) |
 | ConfigMap | **only** when `auth.oidc.enabled`, the two OIDC settings that are maps and therefore have no env-var route (`tenantClaims`, `roleMappings`), mounted as the server's `DEXAFLOW_CONFIG`. See [SSO with OIDC](#sso-with-oidc) |
 | Job (hook) | runs `golang-migrate` before install/upgrade |
@@ -39,7 +39,7 @@ helm install lf oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> -n dexa
 
 Use the release tag **without** the leading `v` as `--version` (tag `vX.Y.Z` →
 `--version X.Y.Z`); the chart `version`/`appVersion` move in lockstep with the
-tag. The chart is cosign-signed by digest — verify it with
+tag. The chart is cosign-signed by digest: verify it with
 `cosign verify ghcr.io/dexadata/charts/dexaflow --certificate-identity-regexp '…' --certificate-oidc-issuer https://token.actions.githubusercontent.com`.
 
 To install from a source checkout instead (e.g. an unreleased branch), point
@@ -126,9 +126,9 @@ its own.
 
 ## High availability
 
-A single control-plane replica is evicted as **routine** cluster housekeeping —
+A single control-plane replica is evicted as **routine** cluster housekeeping:
 autoscaler consolidation / bin-packing (Karpenter on EKS, GKE Autopilot), node
-drains, node auto-upgrades — and every eviction costs a full restart (image pull
+drains, node auto-upgrades, and every eviction costs a full restart (image pull
 + boot + leadership: tens of seconds during which nothing dispatches). Running
 `replicaCount: 2` turns that into seconds of failover with no image pull: the
 scheduler leader-elects (active-passive), the API serves from both replicas
@@ -141,18 +141,18 @@ of defaulting into it:
 
 | Setting | Behavior |
 |---|---|
-| `replicaCount > 1` (or an HPA / split with more than one mounter) with a `ReadWriteOnce` / `ReadWriteOncePod` logs PVC | **render fails** — the extra pods would hang in `ContainerCreating` on a Multi-Attach error while the install reports success |
-| `split.enabled` with `logs.persistence.enabled: false` and the `disk` sink | **render fails** — the scheduler pod would write every task log into its own emptyDir and each api pod read from its own, so no log is ever readable |
-| `podDisruptionBudget.enabled` unset (auto) | PDB renders **iff** the guaranteed replica floor is `> 1` (`replicaCount`, the HPA `minReplicas`, or `split.api.replicaCount`). A `minAvailable: 1` budget over a **single** replica blocks every voluntary eviction — node drains hang, auto-upgrades stall — so it is only safe-by-default for HA. Explicit `true`/`false` always wins. **On upgrade** this means every `split.enabled` install (api default 2) and every `autoscaling.enabled` install (`minReplicas` default 2) gains a PDB; NOTES say so |
+| `replicaCount > 1` (or an HPA / split with more than one mounter) with a `ReadWriteOnce` / `ReadWriteOncePod` logs PVC | **render fails**: the extra pods would hang in `ContainerCreating` on a Multi-Attach error while the install reports success |
+| `split.enabled` with `logs.persistence.enabled: false` and the `disk` sink | **render fails**, the scheduler pod would write every task log into its own emptyDir and each api pod read from its own, so no log is ever readable |
+| `podDisruptionBudget.enabled` unset (auto) | PDB renders **iff** the guaranteed replica floor is `> 1` (`replicaCount`, the HPA `minReplicas`, or `split.api.replicaCount`). A `minAvailable: 1` budget over a **single** replica blocks every voluntary eviction (node drains hang, auto-upgrades stall) so it is only safe-by-default for HA. Explicit `true`/`false` always wins. **On upgrade** this means every `split.enabled` install (api default 2) and every `autoscaling.enabled` install (`minReplicas` default 2) gains a PDB; NOTES say so |
 | `podDisruptionBudget.unhealthyPodEvictionPolicy` | `AlwaysAllow` by default, so both replicas being unready (bad DB credentials, image-pull failure, wedged rollout) does not leave a drain hanging on an already-down control plane |
-| `topologySpreadConstraints` | empty by default; the HA profile spreads the replicas across nodes (`kubernetes.io/hostname`, `ScheduleAnyway`) — two replicas bin-packed onto one node are one replica, and the PDB then blocks that node's drain. A constraint without `labelSelector` gets the Deployment's own selector |
-| `terminationGracePeriodSeconds` | unset by default (Kubernetes' 30s); the HA profile sets `60`. An explicit `0` or `null` means the same as unset — the field is omitted and Kubernetes' 30s applies; the chart never renders a literal `0`, which would be SIGKILL with nothing drained. It buys headroom for the HTTP shutdown (10s) and the dispatch-pool drain; it does **not** decide leadership handoff (the lease is released within a tick of SIGTERM and frees anyway when the connection drops); with tasks running, open agent log streams are closed and flushed at SIGTERM and the gRPC stop is bounded, so the shutdown completes within the grace instead of being SIGKILLed |
+| `topologySpreadConstraints` | empty by default; the HA profile spreads the replicas across nodes (`kubernetes.io/hostname`, `ScheduleAnyway`): two replicas bin-packed onto one node are one replica, and the PDB then blocks that node's drain. A constraint without `labelSelector` gets the Deployment's own selector |
+| `terminationGracePeriodSeconds` | unset by default (Kubernetes' 30s); the HA profile sets `60`. An explicit `0` or `null` means the same as unset: the field is omitted and Kubernetes' 30s applies; the chart never renders a literal `0`, which would be SIGKILL with nothing drained. It buys headroom for the HTTP shutdown (10s) and the dispatch-pool drain; it does **not** decide leadership handoff (the lease is released within a tick of SIGTERM and frees anyway when the connection drops); with tasks running, open agent log streams are closed and flushed at SIGTERM and the gRPC stop is bounded, so the shutdown completes within the grace instead of being SIGKILLed |
 | `podAnnotations: {karpenter.sh/do-not-disrupt: "true"}` | **EKS/Karpenter-only opt-in**, not set by default: exempts the node from voluntary disruption, trading maintenance friction for eviction protection |
 
 The one-switch HA profile is
 [`examples/values-ha.yaml`](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/examples/values-ha.yaml):
 two replicas spread across nodes, task logs in object storage
-(`logs.persistence.enabled: false` + `logs.sink.provider: s3|gcs` — the
+(`logs.persistence.enabled: false` + `logs.sink.provider: s3|gcs`, the
 recommended HA log path; a `ReadWriteMany` PVC is the alternative), auto PDB,
 memory sized for the object sink's per-attempt buffer, and the longer drain grace:
 
@@ -161,7 +161,7 @@ helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> -
   -f helm/dexaflow/examples/values-ha.yaml
 ```
 
-Involuntary disruptions — node failure, spot reclamation, a kernel panic — are
+Involuntary disruptions (node failure, spot reclamation, a kernel panic) are
 stopped by **no** PDB or annotation, which is why the second replica is the
 posture that matters. With the api/scheduler **split**, set
 `split.scheduler.replicaCount: 2` as well: its scheduler runs one replica with
@@ -176,7 +176,7 @@ page.
 Managed Postgres (Cloud SQL, RDS, Azure DB) presents a server cert signed by
 a provider / per-instance CA that is **not** in the container's system roots.
 Without the CA bundle mounted, the strongest TLS posture you can pin is
-`sslmode=require` — encrypted but the server cert is **not verified**
+`sslmode=require`: encrypted but the server cert is **not verified**
 (MITM-vulnerable). To upgrade to `sslmode=verify-full`:
 
 1. Create a ConfigMap holding the CA bundle as `ca.crt`:
@@ -206,7 +206,7 @@ no extra Go-side configuration is required.
 > connections; rolling the pod (`kubectl rollout restart deploy/<release>`)
 > guarantees a clean cutover.
 
-> **Redis sibling — coming next** (#312). The same pattern lands for Redis in
+> **Redis sibling: coming next** (#312). The same pattern lands for Redis in
 > a follow-up PR: a `redis.caConfigMap` knob mounts the bundle and the Go
 > client overrides its `TLSConfig.RootCAs` from the file (go-redis does not
 > read CA paths from the URL the way pgx does).
@@ -256,13 +256,13 @@ datastores (RDS, ElastiCache, CloudSQL, Memorystore), check that the engine
 version is a supported one.
 
 If you need to run against an older engine, please file an issue with
-the version + symptoms — we don't bench-test older majors but will
+the version + symptoms: we don't bench-test older majors but will
 investigate specific incompatibilities.
 
 ## Verified TLS to managed Redis (#312)
 
-Managed Redis offerings — Memorystore SERVER_AUTHENTICATION, ElastiCache
-in-transit encryption, Azure Cache for Redis — sign their TLS server cert
+Managed Redis offerings: Memorystore SERVER_AUTHENTICATION, ElastiCache
+in-transit encryption, Azure Cache for Redis: sign their TLS server cert
 with a provider or per-instance CA that is **not** in the container's
 system roots. Without telling the client which CA to trust, the only
 working postures are "plaintext `redis://`" (unacceptable across the
@@ -308,11 +308,11 @@ How the agent inside a task pod obtains its control-plane credential:
 | Value | What the task pod carries | RBAC |
 |---|---|---|
 | `envvar` *(default)* | the task-scoped JWT, in a plaintext `LEOFLOW_AGENT_TOKEN` env var on the Pod object | the namespaced executor Role only |
-| `exchange` | a projected ServiceAccount token, traded once — via a control-plane TokenReview — for the task-scoped JWT, so no bearer sits in plaintext on the pod spec | **plus** a ClusterRole granting `create` on `authentication.k8s.io/tokenreviews` |
+| `exchange` | a projected ServiceAccount token, traded once (via a control-plane TokenReview) for the task-scoped JWT, so no bearer sits in plaintext on the pod spec | **plus** a ClusterRole granting `create` on `authentication.k8s.io/tokenreviews` |
 
 TokenReview is a **cluster-scoped** API, so the namespaced Role cannot carry it.
 The chart renders the ClusterRole + ClusterRoleBinding **only** on
-`exchange` — `create` on `tokenreviews` lets its holder ask the apiserver to
+`exchange`: `create` on `tokenreviews` lets its holder ask the apiserver to
 validate any token it can get hold of, which is not a standing permission every
 install should carry. Setting the transport through the chart is therefore
 sufficient on its own:
@@ -324,7 +324,7 @@ sufficient on its own:
 > **Do not flip this outside the chart.** The transport is **server-wide**: with
 > `exchange` selected but no TokenReview grant, the control plane logs
 > `tokenreviews.authentication.k8s.io is forbidden ... at the cluster scope` and
-> **every** task pod fails on an invalid projected token — the ordinary dedicated
+> **every** task pod fails on an invalid projected token: the ordinary dedicated
 > pod-per-task path included, not just warm pools.
 
 The cluster-scoped objects are named `<fullname>-<namespace>-tokenreview` so two
@@ -339,7 +339,7 @@ behavior.
 
 Enabling is a security decision first. A reused pod holds one live credential
 across attempts, so per-attempt identity is the only thing stopping a superseded
-attempt from still resolving secrets — hence ADR 0058 D2:
+attempt from still resolving secrets: hence ADR 0058 D2:
 
 ```bash
 --set execution.warmPoolsEnabled=true \
@@ -353,7 +353,7 @@ server enforces the same coupling at boot, so the alternative would be a
 
 The remaining knobs (`minIdleWorkers`, `maxPoolSize`, `maxAttemptsPerWorker`,
 `maxWorkerLifetime`, `workerIdleTtl`, `maxWarmPodsPerTenant`) default to exactly
-the server's own defaults and are sent only while the flag is on — see the values
+the server's own defaults and are sent only while the flag is on: see the values
 table below. Before enabling on a shared production cluster, read ADR 0058's
 *Measurement & enable readiness*: the go/no-go bar is stated in rates measured on
 a real cluster, and unit tests do not clear it.
@@ -485,7 +485,7 @@ path is to install Bitnami's Postgres + Redis charts alongside Dexaflow:
 - Recipe: [`helm/dexaflow/examples/README.md`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/README.md)
 - Matching values file: [`helm/dexaflow/examples/poc.yaml`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/poc.yaml)
 
-Three `helm install`s in total. **Not for production** — see the recipe for
+Three `helm install`s in total. **Not for production**: see the recipe for
 the production-shaped command.
 
 ## Validate

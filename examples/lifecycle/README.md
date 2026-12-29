@@ -2,7 +2,7 @@
 
 A three-task pipeline (`extract → transform → load`) that passes data between
 tasks via XCom. Each task prints, sleeps, and prints again, so a run shows real
-durations and multi-line logs in the UI — a good smoke test for the full
+durations and multi-line logs in the UI: a good smoke test for the full
 pod-per-task path (parser → image → dispatch → agent → logs/XCom).
 
 ## What it exercises

@@ -11,7 +11,7 @@ import (
 
 // A retriable-forever dispatch failure (cluster backpressure) must back the task
 // off WITHOUT advancing DispatchAttempts toward the cap and must NEVER fail the
-// task as dispatch_failed — even when the task's dispatch-attempt counter has
+// task as dispatch_failed: even when the task's dispatch-attempt counter has
 // already reached the exhaustion budget. This is the load-bearing guarantee of
 // ADR 0053: backpressure never drives a task terminal, no matter how long the
 // cluster stays full.

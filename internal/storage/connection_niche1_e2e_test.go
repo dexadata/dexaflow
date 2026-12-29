@@ -15,7 +15,7 @@ import (
 
 // TestDbtCloudConnectionURIShapeIntegration pins the **token, no-host** shape for
 // dbt Cloud. A dbt Cloud connection carries the account id as login and the API
-// token as password — there is no host (DbtCloudHook targets the dbt Cloud API).
+// token as password: there is no host (DbtCloudHook targets the dbt Cloud API).
 // Its conn_type `dbt_cloud` has an underscore, which is not a legal URI scheme, so
 // the builder rewrites it to the hyphenated `dbt-cloud` (Airflow does the same and
 // reverses it in from_uri). The contract: the API token (with reserved characters)
@@ -362,7 +362,7 @@ func TestLivyConnectionURIShapeIntegration(t *testing.T) {
 }
 
 // TestGCPLookerConnectionURIShapeIntegration pins the **Extra-only** shape for
-// Google Looker. There is no password on the Connection — the API3 client_id and
+// Google Looker. There is no password on the Connection: the API3 client_id and
 // client_secret live in Extra, and LookerHook reads them via the Looker SDK. Its
 // conn_type `gcp_looker` has an underscore, so the builder rewrites it to the
 // hyphenated `gcp-looker` (Airflow does the same and reverses it in from_uri). The

@@ -6,7 +6,7 @@ enforce NetworkPolicy, provide ReadWriteMany, model cloud IAM (IRSA / Workload
 Identity), real StorageClasses, node pools, eviction, or apiserver-scale watch. A
 whole class of behavior is therefore only provable on a real cloud cluster. ADR
 0033 leaves the human RC verification open ("whatever the rc is meant to
-validate") — this file is that checklist.
+validate"): this file is that checklist.
 
 **Target configuration:** install the
 [production profile](https://dexaflow.dexadata.ai/operate/production-profile/)
@@ -21,7 +21,7 @@ refuses the GA of a version whose rcs have no complete record (#1026). Open one
 issue per FAIL (root-caused, file:line if known: same bar as the
 #722–#729 batch). For the **next** RC, keep §0/§2/§4/§5 as-is and refresh only
 **§3a** (the "features this RC shipped") from that release's CHANGELOG
-`[Unreleased]` / release notes. **§3b carries forward** — those rows stand until
+`[Unreleased]` / release notes. **§3b carries forward**: those rows stand until
 the issue they name closes.
 
 **How long and on what:** a minor runs this on its rc.1 at level 2 of
@@ -43,9 +43,9 @@ run it.
 | Commit under test | `<full SHA>`: for a published rc, `git rev-list -n1 <tag>`; for a local build, the commit it was built from |
 | Version check (§1b) | `git_version` reported by the running control plane: `<sha>`, matches the commit above (yes / no) |
 | Cloud / cluster | `<AWS EKS / GCP GKE>` (context: `<kubectl-context>`) |
-| CNI | `<AWS VPC CNI / GKE Dataplane V2 / Calico>` — note it, §5 depends on it |
+| CNI | `<AWS VPC CNI / GKE Dataplane V2 / Calico>`: note it, §5 depends on it |
 | Node provisioning | (managed node group / Karpenter / GKE node pool?) |
-| GKE mode | `<Standard / Autopilot>` — Autopilot mutates pod specs; see §5 |
+| GKE mode | `<Standard / Autopilot>`: Autopilot mutates pod specs; see §5 |
 | Date / operator | `<date>` / `<who>` |
 
 Links: release <https://github.com/dexadata/dexaflow/releases/tag/TAG> ·
@@ -65,17 +65,17 @@ only EKS can prove are listed in §5b; on GKE record them **NOT VERIFIED
 
 - `kubectl` pointed at the target cluster (EKS / GKE Standard / other); `helm` v3.
 - **External Postgres + Redis** reachable from the cluster (the chart runs on any
-  cluster with external datastores — see the chart README "datastore
+  cluster with external datastores: see the chart README "datastore
   compatibility" for the exact secret/URL value keys; do not guess them).
 - A container registry the cluster can pull from for **your DAG images**
   (ECR / Artifact Registry).
   The control-plane image comes from `ghcr.io/dexadata/dexaflow-server:<rc>`.
 - **Cloud identity** for keyless auth, to annotate the ServiceAccounts: EKS
   **IRSA** (`eks.amazonaws.com/role-arn`) or GKE **Workload Identity**
-  (`iam.gke.io/gcp-service-account`) — see §4.2/#728 and §5.
+  (`iam.gke.io/gcp-service-account`): see §4.2/#728 and §5.
 - The `leoflow` CLI locally (client):
   `LEOFLOW_VERSION=<tag> curl -fsSL https://raw.githubusercontent.com/dexadata/dexaflow/main/install.sh | sh`
-  (explicit tag — "latest" skips pre-releases).
+  (explicit tag: "latest" skips pre-releases).
 
 ### §0a A throwaway validation cluster (#1021, #1022)
 
@@ -128,10 +128,10 @@ For a cluster that exists only for this run:
 
 > **Before the tag is cut (maintainer preflight).** The chart `version` and
 > `appVersion` in `helm/dexaflow/Chart.yaml` must equal the release tag (minus the
-> leading `v`) **before** you `git tag` — ADR 0028 keeps them in lockstep, and the
+> leading `v`) **before** you `git tag`: ADR 0028 keeps them in lockstep, and the
 > image tags default to `.Chart.AppVersion`, so a stale Chart.yaml makes a default
 > `helm install ./helm/dexaflow` pull the **previous** release's images (this bit
-> `v0.4.0-rc.3`, which shipped with Chart.yaml still on `rc.2` — arestas #3).
+> `v0.4.0-rc.3`, which shipped with Chart.yaml still on `rc.2`: arestas #3).
 > Bump both keys, then verify with:
 >
 > ```bash
@@ -144,26 +144,26 @@ For a cluster that exists only for this run:
 > defaults. The chart itself is pushed by the run's `promote` job, after the
 > release gate is green (ADR 0071), so it appears some time after the tag. Once
 > it is there, install the **published OCI chart** (`--version` = tag without
-> the `v`) rather than a source checkout — see the [chart README](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#quick-start).
+> the `v`) rather than a source checkout: see the [chart README](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#quick-start).
 
-Confirmed chart value keys used below (defaults in parens) — see the chart README
+Confirmed chart value keys used below (defaults in parens): see the chart README
 for the datastore/secret keys this runbook intentionally does not spell out:
 
-- `split.enabled` (false) — `true` splits into `role=api` + `role=scheduler` (ADR 0049).
+- `split.enabled` (false): `true` splits into `role=api` + `role=scheduler` (ADR 0049).
 - `replicaCount` (1).
-- `serviceAccount.annotations` / `taskServiceAccount.annotations` — IRSA role-arn.
-- `rbac.create` (true) — renders the executor Role (+ the cluster-scoped
+- `serviceAccount.annotations` / `taskServiceAccount.annotations`: IRSA role-arn.
+- `rbac.create` (true): renders the executor Role (+ the cluster-scoped
   `tokenreviews` grant when `auth.agentTokenTransport=exchange`).
 - `auth.agentTokenTransport` (`envvar`) / `auth.secretLivenessMode` (`observe`) /
-  `auth.secretScoping` (`permissive`) — the last one became a chart value in #803;
+  `auth.secretScoping` (`permissive`): the last one became a chart value in #803;
   before that it was reachable only through `extraEnv`.
-- `execution.warmPoolsEnabled` (false) — requires `agentTokenTransport=exchange`
+- `execution.warmPoolsEnabled` (false): requires `agentTokenTransport=exchange`
   **and** `secretLivenessMode=enforce` (chart refuses to render otherwise).
-- `config.trustedProxies` (`[]`) — **#725**, must be reachable now.
-- `executor.defaults.resources.cpu` / `.memory` (`""`) — **#725**, QoS defaults;
+- `config.trustedProxies` (`[]`): **#725**, must be reachable now.
+- `executor.defaults.resources.cpu` / `.memory` (`""`): **#725**, QoS defaults;
   set **both or neither** (**#802**: one alone is Burstable and suppresses the
   other dimension entirely).
-- `networkPolicy.enabled` (`false`) / `taskNetworkPolicy.enabled` (`false`) —
+- `networkPolicy.enabled` (`false`) / `taskNetworkPolicy.enabled` (`false`):
   **#804**, two independent policies; the second is the task-pod containment.
 - `logs.persistence.enabled` / `.accessMode` (`ReadWriteOnce`) / `.storageClass`.
 
@@ -208,12 +208,12 @@ git rev-list -n1 <tag>                           # the commit the rc was cut fro
 
 ---
 
-## §2 Smoke — the path a user actually runs
+## §2 Smoke: the path a user actually runs
 
 1. `dexaflow auth login` → JWT.
 2. Register + trigger a DAG (author per
    <https://dexaflow.dexadata.ai/author-dags/dag-authoring/>; `dexaflow push` / `dexaflow deploy`).
-3. **PASS:** every task instance reaches `success` — i.e. a real pod-per-task ran,
+3. **PASS:** every task instance reaches `success`, i.e. a real pod-per-task ran,
    its agent reported over gRPC, XCom chained. `kubectl get pods -n <taskNamespace>`
    shows one pod per task, completed.
 
@@ -222,7 +222,7 @@ git rev-list -n1 <tag>                           # the commit the rc was cut fro
 ## §3 Feature validation
 
 **§3a is refreshed per RC** from that release's CHANGELOG `[Unreleased]`.
-**§3b is not** — those rows stand until the issue they name closes, and carry
+**§3b is not**: those rows stand until the issue they name closes, and carry
 forward across RCs. Deleting a §3b row is a decision, not a refresh.
 
 ### §3a: the post-0.4.6 tranche
@@ -306,7 +306,7 @@ release they belonged to shipped. Unlike this tranche's rows, they name an issue
 that is still open, which is what earns a row the carry-forward below instead of
 retirement; see §3b.
 
-### §3b — standing assertions (carry forward until the issue closes)
+### §3b: standing assertions (carry forward until the issue closes)
 
 **Carried from the v0.4.7 tranche, pending #1177** (row 17, never executed
 because no cut so far had a Google Workspace tenant to point at):
@@ -370,13 +370,13 @@ the same carry-forward treatment for as long as #1089 stays open):
   row in `GET /api/v2/eventLogs`. Flip to `enforce` and run a DAG that declares
   `conn_a` (deleted) and `conn_b` (present): the task receives `conn_b` only,
   and nothing for the deleted name.
-- **#722 secret-audit ✔** — with `secretLivenessMode=observe`, run a DAG that
+- **#722 secret-audit ✔**: with `secretLivenessMode=observe`, run a DAG that
   declares fewer secrets than the vault. **PASS:** `GET /api/v2/eventLogs` shows a
   `secret.scope_warning` row (not just a log line). Flip a scenario to `enforce`
   and confirm a `secret.liveness_denied` row is written too. (This is the row the
   two #800 rows above exist to qualify: it validates the population that *does*
   warn.)
-- **#724 validation 400 ✔** — register a DAG version declaring an unknown
+- **#724 validation 400 ✔**: register a DAG version declaring an unknown
   connection. **PASS:** API returns **400** (not 500); message points at
   `dexaflow connections set`.
 - **#727 migration-job SA token ✔** (`helm get hooks <release> -n <ns>`: the
@@ -388,16 +388,16 @@ the same carry-forward treatment for as long as #1089 stays open):
   `<fullname>-installation` ConfigMap only. The token is mounted on purpose
   since ADR 0090: the migrate wrapper records the installation id in that
   ConfigMap (fbc229d9). A token bound to any wider Role is a FAIL.
-- **#729 managed-PG idempotent** — Lite/local, not a cloud cluster. Run the opt-in
+- **#729 managed-PG idempotent**: Lite/local, not a cloud cluster. Run the opt-in
   E2E `test/e2e/lite-managed-pg-reextract.sh` on a networked host with managed-PG.
-- **task pods non-root by default** — the rc.2 behavior change, still standing.
+- **task pods non-root by default**: the rc.2 behavior change, still standing.
   `kubectl get pod <task> -o jsonpath='{.spec.securityContext}'`. Root-assuming
   DAG images fail (expected).
 
 ---
 ## §4 Deep cluster-only checks (k3d cannot show these)
 
-### §4.1 — #726: api role never receives the gRPC TLS private key (split mode)
+### §4.1: #726: api role never receives the gRPC TLS private key (split mode)
 ```bash
 helm upgrade leoflow ... --set split.enabled=true --set agentTLS.enabled=true
 kubectl get deploy -n leoflow            # expect an api and a scheduler deployment
@@ -407,7 +407,7 @@ kubectl get deploy -n leoflow            # expect an api and a scheduler deploym
   present on scheduler), the api pod **boots** (TLS env vars still set so the Pro
   boot guard passes), and secrets RPC scheduler→pod still flows (a task succeeds).
 
-### §4.2 — #723 (retry wedge) + #728 (warm TMPDIR)
+### §4.2: #723 (retry wedge) + #728 (warm TMPDIR)
 Enable warm pools (forces the security prereqs):
 ```bash
 helm upgrade leoflow ... \
@@ -418,15 +418,15 @@ helm upgrade leoflow ... \
 - **#723 PASS:** force a lingering `Pending` try-1 pod (an unschedulable
   `nodeSelector`, or a bad image → `ImagePullBackOff`), let the task retry to try 2,
   and confirm the try-2 TI **fails/recovers** rather than sticking in `queued`
-  forever. *(EKS makes this more reachable — Karpenter cold nodes + ECR pull
+  forever. *(EKS makes this more reachable: Karpenter cold nodes + ECR pull
   latency produce long-lived Pending pods.)*
 - **#728 PASS:** a warm worker serving two attempts of the same dag_version: write
   a sentinel file under `$TMPDIR` in attempt N, assert it is **absent** at the
   start of attempt N+1 on the same pod. Also check IRSA-derived creds cached to
-  `~/.aws/cli/cache` — those live under `$HOME` and, per the shipped decision,
+  `~/.aws/cli/cache`: those live under `$HOME` and, per the shipped decision,
   **still persist** (mitigation: `read_only_task_root_filesystem` for warm pods).
 
-### §4.3 — #725: QoS + ingress ClientIP
+### §4.3: #725: QoS + ingress ClientIP
 ```bash
 helm upgrade leoflow ... \
   --set executor.defaults.resources.cpu=250m \
@@ -449,7 +449,7 @@ helm upgrade leoflow ... \
   resources shows `qosClass` = **`Burstable`**, *not* the `Guaranteed` the chart
   comment used to promise; and `kubectl get pod <task> -o jsonpath='{.spec.containers[0].resources}'`
   shows **no memory request or limit at all**. Also compile a `leoflow.yaml` whose
-  `defaults.resources` sets only `cpu` — **PASS:** `dexaflow compile` **fails**
+  `defaults.resources` sets only `cpu`: **PASS:** `dexaflow compile` **fails**
   naming the missing field (`missing property 'memory'`), it does not produce a
   `dag.json`.
 - **ClientIP PASS:** behind the ALB/NLB, several bad logins from **different**
@@ -457,7 +457,7 @@ helm upgrade leoflow ... \
   to the ingress CIDR (before the fix, all requests collapsed to the ingress IP and
   a handful of bad logins locked out everyone).
 
-### §4.4 — #804: the two NetworkPolicy values are not one value
+### §4.4: #804: the two NetworkPolicy values are not one value
 
 ```bash
 helm upgrade leoflow ... --set networkPolicy.enabled=true
@@ -481,29 +481,29 @@ helm upgrade leoflow ... --set networkPolicy.enabled=true
 
   Task pods carry only `leoflow.io/*` labels (`internal/executor/kubernetes.go`),
   while the control-plane policy selects `app.kubernetes.io/name` +
-  `instance` — so it cannot select a task pod even in the same namespace. The
+  `instance`, so it cannot select a task pod even in the same namespace. The
   task pods are uncontained, which is exactly what the hardening section used to
   deny. `kubectl -n <releaseNamespace> get networkpolicy -o yaml` shows the
   control-plane policy's `spec.egress` ending in the **empty rule (`{}`)**, i.e.
   allow-all: enabling it restricts ingress only.
 - **Containment PASS:** re-run with `--set taskNetworkPolicy.enabled=true` and
-  confirm one policy in `<taskNamespace>`, **and that this CNI enforces it** — a
+  confirm one policy in `<taskNamespace>`, **and that this CNI enforces it**: a
   task pod's `curl` to `169.254.169.254` must time out. On kindnet it will not
   (kindnet enforces nothing), and the AWS VPC CNI enforces only with its
   network-policy agent enabled: a rendered object is not evidence.
 - **Keyless caveat PASS:** with the task policy on, a DAG using keyless
   external-secrets auth (GKE Workload Identity / EKS Pod Identity) fails until
   `taskNetworkPolicy.allowMetadataEgress` re-allows that one `/32`. Confirm the
-  failure *and* the recovery — this is why the policy stays opt-in.
+  failure *and* the recovery: this is why the policy stays opt-in.
 
 ---
 
-### §4.5 — HA posture: the PDB that appears on `helm upgrade`, and restart recovery
+### §4.5: HA posture: the PDB that appears on `helm upgrade`, and restart recovery
 
 Two `[Unreleased]` changes with no other executable statement in this file.
 
 **PDB (changes existing installs on upgrade).** The budget now renders
-automatically whenever the guaranteed replica floor is `> 1` — every
+automatically whenever the guaranteed replica floor is `> 1`: every
 `split.enabled` install (api default 2) and every `autoscaling.enabled` install
 (`minReplicas` default 2). A budget that appears unannounced is what hangs node
 drains and stalls auto-upgrades.
@@ -511,7 +511,7 @@ drains and stalls auto-upgrades.
 `--set split.enabled=true` alone **will not render** on §1's baseline: the chart
 refuses more than one control-plane pod against a ReadWriteOnce logs PVC. Turn
 the PVC off (and ship logs to object storage), or layer the HA profile over your
-own values — never apply `values-ha.yaml` alone, it carries `CHANGEME`
+own values: never apply `values-ha.yaml` alone, it carries `CHANGEME`
 placeholders for the database, Redis and secrets that would repoint the control
 plane at a nonexistent Postgres:
 
@@ -521,12 +521,12 @@ kubectl get pdb -n <ns> -l app.kubernetes.io/instance=leoflow
 ```
 
 **PASS:** a PDB now exists that you never asked for. That object's existence is
-the whole observation — it is what flips if the change is reverted.
+the whole observation: it is what flips if the change is reverted.
 
 **The drain is a separate, weaker check.** A drain completes with no PDB at all,
 and faster, so "the drain completed" does not discriminate. It is worth running
 only to catch the budget *blocking* one, and it needs a precondition or it reads
-FAIL on a correct install — the chart ships no default anti-affinity, and
+FAIL on a correct install: the chart ships no default anti-affinity, and
 `values-ha.yaml` spreads with `whenUnsatisfiable: ScheduleAnyway`, which is
 best-effort and can still bin-pack both replicas onto one node:
 
@@ -537,22 +537,22 @@ kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
 
 **Not worth running: the `unhealthyPodEvictionPolicy` field check.**
 `AlwaysAllow` is the chart default and only an apiserver older than 1.27 prunes
-it — neither EKS nor GKE will sell you one, so the check prints `AlwaysAllow`
+it: neither EKS nor GKE will sell you one, so the check prints `AlwaysAllow`
 unconditionally. The observation that *would* flip is the behavior: break **both**
 replicas (bad DB credential or a bogus image), then drain. Under `AlwaysAllow`
 the eviction succeeds; under `IfHealthyBudget` it blocks on an already-down
 control plane. Stage that if you want the row, and skip it otherwise.
 
 The chart **fails the render** if `minAvailable` and `maxUnavailable` are both
-set — worth one deliberate attempt, since the point of that guard is to fail at
+set: worth one deliberate attempt, since the point of that guard is to fail at
 render rather than at install.
 
-**Restart recovery (ADR 0052) — do NOT hand-roll this.** Killing the control
+**Restart recovery (ADR 0052): do NOT hand-roll this.** Killing the control
 plane mid-task and watching the task settle to `success` proves nothing: the
 agent's terminal report retries for as long as the control plane is unreachable,
 so the ordinary report path produces the same green without the recovery path
 ever running. `test/e2e/chaos-runtime.sh` already covers it on k3d, and refuses
-that exact false green — it bakes `LEOFLOW_CHAOS_DIE_BEFORE_REPORT` into the DAG
+that exact false green: it bakes `LEOFLOW_CHAOS_DIE_BEFORE_REPORT` into the DAG
 image (dispatch strips author-declared `LEOFLOW_`-prefixed keys, #828/#829) and
 fails loudly if the pod ends `Completed`, because that means the fault seam never
 fired. Run it rather than improvising:
@@ -575,9 +575,9 @@ bound what a green here means:
 
 Prerequisites beyond §0: a Linux docker host (a Lima VM on macOS), `k3d`, `jq`,
 a migrated external Postgres, and **`bin/leoflow` + `bin/leoflow-server` already
-built** — the script builds the base image but not those two.
+built**: the script builds the base image but not those two.
 
-### §4.6 — #1023: readiness fails when the schema disappears under a running pod
+### §4.6: #1023: readiness fails when the schema disappears under a running pod
 
 The v0.4.5 RC found this the expensive way: an ephemeral-storage Postgres came
 back **empty** after a node recycle and the running control plane kept answering
@@ -588,14 +588,14 @@ It has two halves, and **both** have to be run. The first is the fix. The second
 is the outage the fix can cause if it is built naively, and it is the more
 expensive of the two to discover in production.
 
-#### §4.6a — a schema that vanishes takes the pod out of rotation
+#### §4.6a: a schema that vanishes takes the pod out of rotation
 
-Do this against a **throwaway** database — it drops the schema.
+Do this against a **throwaway** database: it drops the schema.
 
 **Port-forward to the POD, not the Service.** This is the whole point of the
 check: a correct build leaves the Service's endpoints within ~30s, and a
-port-forward through the Service dies with it. `curl` then prints `000` — a
-connection failure, not an HTTP status — and `000` is not `503`, so the row
+port-forward through the Service dies with it. `curl` then prints `000`: a
+connection failure, not an HTTP status, and `000` is not `503`, so the row
 would read FAIL against a build that is working exactly as intended. Forwarding
 to the pod keeps talking to it after it is out of rotation, which is also the
 only way to see the 503 body at all.
@@ -610,7 +610,7 @@ psql "$DATABASE_URL" -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
 ```
 
 Readiness is `periodSeconds: 10 × failureThreshold: 3`, so the flip takes up to
-30s. Wait for the condition rather than sampling it — checked instantly, a
+30s. Wait for the condition rather than sampling it: checked instantly, a
 **correctly fixed** build still shows `READY 1/1`, and the row cannot fail:
 
 ```bash
@@ -623,12 +623,12 @@ kubectl get endpoints -n "$NS" -l app.kubernetes.io/instance=leoflow  # pod's IP
 **503** (if the forward already died because the process exited, as the next
 paragraph expects, read the 503 from the restarted pod below), the pod's IP is
 no longer in the Service's endpoints, and the 503 body
-names only the dependency — **no DSN, credentials or internal hostname**, since
+names only the dependency: **no DSN, credentials or internal hostname**, since
 the endpoint is unauthenticated. The version detail is in the pod log.
 
 Read the detail string, do not just grep for 503. `postgres schema not current`
 is the schema verdict; `postgres unavailable` is a database that could not be
-**read** — a timeout, a reset connection, an exhausted pool. Both are 503 and
+**read**: a timeout, a reset connection, an exhausted pool. Both are 503 and
 only the first one is this check. A run that shows `postgres unavailable` here
 has proved something about the pool, not about #1023.
 
@@ -680,8 +680,8 @@ helm upgrade leoflow <chart> -n "$NS" --reuse-values --set installation.id=$(uui
 
 *`CREATE SCHEMA public` does not restore who may use it.* The recreated schema is
 owned by whichever role ran the `psql`, and every grant that was on the old one
-went with it. If the migrate Job connects as a different role — the usual split,
-and mandatory under the read-only `role:api` identity (ADR 0049) — it fails on
+went with it. If the migrate Job connects as a different role: the usual split,
+and mandatory under the read-only `role:api` identity (ADR 0049), it fails on
 `permission denied for schema public` and the Job's `backoffLimit: 3` turns that
 into a failed `helm upgrade` several minutes later. Restore ownership first,
 substituting your own roles:
@@ -701,7 +701,7 @@ side: before it, `helm upgrade --wait` reported success against this database.
 Then drop the forward, or it will outlive the pod it points at and quietly
 mislead the next step: `kill $PF`.
 
-#### §4.6b — a rolling upgrade never drops the Service to zero endpoints
+#### §4.6b: a rolling upgrade never drops the Service to zero endpoints
 
 The [E2E Helm rolling upgrade](https://github.com/dexadata/dexaflow/actions/workflows/e2e-helm-upgrade.yaml)
 workflow runs the endpoint part of this check on kind for every rc tag, from the
@@ -713,22 +713,22 @@ The reason §4.6a is not the whole check. The migrate Job is a
 `pre-install,pre-upgrade` hook, so on **upgrade** it runs while the OLD pods are
 live and serving, and golang-migrate commits `dirty=true` for the duration of
 each migration body. A readiness probe that treats `dirty` as not-ready flips
-**every** old replica at the same instant — they all read the same one row — for
+**every** old replica at the same instant (they all read the same one row) for
 any migration longer than `3 × 10s`. The Service reaches zero endpoints, and in
 the `all` role that Service also carries gRPC, so running task pods lose the
 control plane mid-upgrade. Readiness is version-aware on `dirty` precisely to
 avoid this, and the property is not observable in §4.6a.
 
 Staging a genuinely slow migration is awkward and cloud-dependent, and it is not
-what is being tested — the pods only ever see one row. So write that row directly
+what is being tested: the pods only ever see one row. So write that row directly
 into the state golang-migrate leaves it in for the duration of a migration body,
 and hold it there longer than `3 × 10s` of probing:
 
 ```bash
-# terminal 1 — watch the endpoints for the whole window; never let this reach 0
+# terminal 1: watch the endpoints for the whole window; never let this reach 0
 kubectl get endpoints -n "$NS" leoflow -w
 
-# terminal 2 — park the schema in the state a long migration produces:
+# terminal 2: park the schema in the state a long migration produces:
 #   dirty, at a version ABOVE what the running binaries embed
 psql "$DATABASE_URL" -c \
   'UPDATE schema_migrations SET version = version + 1, dirty = true;'
@@ -739,7 +739,7 @@ psql "$DATABASE_URL" -c \
 
 **PASS:** across the whole 60s the endpoints list never empties, `/readyz` on a
 running pod stays **200**, and the pod log carries **one** line about a migration
-being in flight — not one per probe period. If the endpoints drop to zero, or
+being in flight: not one per probe period. If the endpoints drop to zero, or
 `/readyz` goes 503 here, readiness is treating an in-flight forward migration as
 a broken schema and every `helm upgrade` with a slow migration is an outage.
 
@@ -756,18 +756,18 @@ psql "$DATABASE_URL" -c 'UPDATE schema_migrations SET dirty = false;'
 **PASS:** the pod goes NotReady here. A build that stays ready through **both**
 arms has not fixed #1023, it has disabled the dirty check.
 
-#### §4.6c — #1055: the migration hook pod is not part of the control plane
+#### §4.6c: #1055: the migration hook pod is not part of the control plane
 
 `helm upgrade` runs the migrate Job as a `pre-upgrade` hook while the Service and
 the PodDisruptionBudget are already live. Its pod used to carry the exact
 control-plane selector labels, and a Job pod has no readiness probe, so it was
-`Ready` — and therefore selected — from its first instant. The fix gives it its
+`Ready` (and therefore selected) from its first instant. The fix gives it its
 own application name; these checks confirm that on a real cluster, in the window
 where it matters.
 
 The window is short on a fast migration, so hold it open. `pause` ignores the
 Job's args and never exits, which is a hook that stays running until you delete
-it — the upgrade will fail at its timeout, which is fine, this run is the
+it: the upgrade will fail at its timeout, which is fine, this run is the
 measurement, not the release:
 
 ```bash
@@ -775,7 +775,7 @@ helm upgrade leoflow ... --set migrations.image.repository=registry.k8s.io/pause
                          --set migrations.image.tag=3.9 --timeout 150s &
 ```
 
-**Selection PASS.** Ask the apiserver, not the chart — it is the component that
+**Selection PASS.** Ask the apiserver, not the chart: it is the component that
 evaluates the selector:
 
 ```bash
@@ -799,7 +799,7 @@ PASS = `currentHealthy` equals the number of *control-plane* replicas, and the
 reason is never `SyncFailed`. On the pre-fix chart this reported one pod too many,
 and with a percentage-valued `minAvailable` it reported
 `jobs.batch does not implement the scale subresource` and pinned
-`disruptionsAllowed` at 0 — a stalled drain for the length of the migration.
+`disruptionsAllowed` at 0: a stalled drain for the length of the migration.
 
 **The part k3d cannot settle, and EKS must.** No request was lost on k3s even
 before the fix, and only by accident: every Service port here uses a *named*
@@ -814,7 +814,7 @@ aws elbv2 describe-target-health --target-group-arn <arn>
 ```
 
 PASS = the migrate pod's IP is never registered. Record **NOT VERIFIED (cloud)**
-for this row on any run that is not EKS with an IP-mode ALB/NLB — a k3d pass says
+for this row on any run that is not EKS with an IP-mode ALB/NLB: a k3d pass says
 nothing about it. Same for a service mesh: an Istio/Linkerd sidecar reads the
 EndpointSlice directly.
 
@@ -832,30 +832,30 @@ EndpointSlice directly.
 - **Ingress:** ALB (IP vs instance target mode) / NLB (proxy-protocol) change what
   `ClientIP` sees → the §4.3 `trustedProxies` CIDR is cloud-specific.
 - **GKE Autopilot vs Standard:** Autopilot mutates pod specs, injects resource
-  requests and constrains securityContext / ephemeral storage — which lands
+  requests and constrains securityContext / ephemeral storage, which lands
   directly on §3a/#852 (read-only rootfs + an unsized emptyDir) and on §4.3's QoS
   row. This runbook assumes **Standard**; record the mode in the run header.
-  *Confirm this against your own cluster before trusting it — it is the one delta
+  *Confirm this against your own cluster before trusting it: it is the one delta
   here not verified against the code.*
 
 ---
 
 ## §5b What a GKE run cannot settle
 
-No §3a row **depends** on a §5 delta — image content, entrypoint strings,
+No §3a row **depends** on a §5 delta: image content, entrypoint strings,
 container security context and YAML strictness have no cloud delta. (#852 names
 Autopilot only to rule it out as a justification; it does not rest on it.) The
 rows that do depend on a delta are all in §4, and a GKE pass on these is not an
 EKS pass:
 
-- **§4.2 / #728 — IRSA credential cache.** "creds cached to `~/.aws/cli/cache`"
+- **§4.2 / #728: IRSA credential cache.** "creds cached to `~/.aws/cli/cache`"
   has no Workload Identity equivalent; that half is unrunnable on GKE. The
   `$TMPDIR` sentinel half does transfer. Split the row: **NOT VERIFIED (cloud)**
   for the cache.
-- **§4.3 / #725 — ClientIP.** GCLB's `X-Forwarded-For` shape differs from
+- **§4.3 / #725: ClientIP.** GCLB's `X-Forwarded-For` shape differs from
   ALB/NLB, and the `trustedProxies` CIDR does not transfer. Run it for the code
   path; record **NOT VERIFIED (cloud)** for the EKS claim.
-- **§4.4 / #804 — containment.** This is the **most misleading row to pass on
+- **§4.4 / #804: containment.** This is the **most misleading row to pass on
   GKE**, because the delta runs the wrong way: Dataplane V2 enforces
   NetworkPolicy natively, so the metadata-egress test passes almost by default,
   while the AWS VPC CNI enforces *nothing* unless its network-policy agent is on.
@@ -880,7 +880,7 @@ cloud reads as proof, and that is the failure §5 exists to prevent.
 | #994 | no-connection group succeeds AND carries --profiles-dir (§3a) | | |
 | #994 | second arm: a group **with** `connection:` still succeeds (§3a) | | |
 | #852 | read-only rootfs: pod admitted, dbt tasks succeed (§3a; no cloud delta) | | |
-| #1005 | `docker run … dbt --debug parse`: full or partial? (local, §3a — a question, not a gate) | | |
+| #1005 | `docker run … dbt --debug parse`: full or partial? (local, §3a: a question, not a gate) | | |
 | #15 | stray top-level key fails validate AND compile; Lite discovery unaffected (§3a) | | |
 | #800 | zero-declaration: scope_warning naming zero declarations, task gets every connection (§3b) | | |
 | #800 | stale declaration: scope_warning; enforce: only the declared connection that exists (§3b) | | |
@@ -894,11 +894,11 @@ cloud reads as proof, and that is the failure §5 exists to prevent.
 | #727 | migrate job: own SA, Role limited to the installation ConfigMap | | |
 | #728 | warm TMPDIR fresh (§4.2) | | |
 | #729 | managed-PG re-extract (Lite host) | | |
-| — | task pods non-root by default | | |
+| - | task pods non-root by default | | |
 | HA | HA-profile upgrade: a PDB exists that nobody asked for (§4.5) | | |
 | #1023 | schema dropped under a running pod: `/readyz` 503, pod leaves endpoints, exactly one restart, no crash loop across 90s, recovery by a new `installation.id` (§4.6a) | | |
 | #1023 | in-flight migration above the running binary: endpoints never empty, `/readyz` stays 200; dirty at the same version still goes NotReady (§4.6b) | | |
-| ADR 0052 | `LEOFLOW_CHAOS_ONLY=CD chaos-runtime.sh` — C and D pass (§4.5) | | |
+| ADR 0052 | `LEOFLOW_CHAOS_ONLY=CD chaos-runtime.sh`: C and D pass (§4.5) | | |
 
 For each FAIL: open an issue on `dexadata/dexaflow` with the root cause and, where
 possible, the file:line (the #722–#729 batch is the quality bar). A red RC →

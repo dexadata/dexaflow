@@ -596,7 +596,7 @@ fi
 cat <<HEADER
 ## Dexaflow ${tag}
 
-A \`0.x\` (pre-1.0) build — SemVer carries the maturity, there is no separate
+A \`0.x\` (pre-1.0) build: SemVer carries the maturity, there is no separate
 alpha/beta, and the pre-alpha series ended at \`v0.0.1\` (ADR 0037). APIs and
 on-disk shape may still evolve between minor versions; \`-rc.N\` tags are release
 candidates gated by the E2E suite. Install **this exact release** with:
@@ -607,7 +607,7 @@ curl -fsSL https://raw.githubusercontent.com/dexadata/dexaflow/${tag}/install.sh
 
 > A bare \`curl … | sh\` installs the latest **stable** release (\`/releases/latest\`
 > excludes pre-releases), so on a pre-release page it would NOT give you \`${tag}\`.
-> \`LEOFLOW_VERSION\` must sit on the **\`sh\`** side of the pipe (not \`curl\`) — a
+> \`LEOFLOW_VERSION\` must sit on the **\`sh\`** side of the pipe (not \`curl\`): a
 > \`VAR=x curl … | sh\` prefix sets the var for \`curl\` only, so \`install.sh\` would
 > not see it and would fall back to latest-stable.
 

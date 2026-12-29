@@ -81,7 +81,7 @@ func TestStreamLogsOverRealTransport(t *testing.T) {
 	}
 
 	// A real task writes stdout and stderr from separate goroutines, both onto
-	// this single stream — exactly the concurrency that broke #36. Reproduce it:
+	// this single stream: exactly the concurrency that broke #36. Reproduce it:
 	// without serialization, concurrent Send corrupts the stream (EOF / -race).
 	const perStream = 25
 	var wg sync.WaitGroup
@@ -113,7 +113,7 @@ func TestStreamLogsOverRealTransport(t *testing.T) {
 	}
 	got, closed := sink.snapshot()
 	if len(got) != want {
-		t.Fatalf("sink received %d lines, want %d (concurrent Send corrupted the stream — #36)", len(got), want)
+		t.Fatalf("sink received %d lines, want %d (concurrent Send corrupted the stream: #36)", len(got), want)
 	}
 	if !closed {
 		t.Error("sink writer was not closed (logs not flushed)")

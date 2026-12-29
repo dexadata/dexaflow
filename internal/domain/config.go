@@ -138,7 +138,7 @@ type DbtConfig struct {
 	Schedule string `json:"schedule,omitempty" yaml:"schedule,omitempty"`
 	// Connection is a managed Dexaflow connection id (ADR 0043 #2). When set, the
 	// dbt task generates its profiles.yml from the connection delivered to the pod
-	// instead of a profiles.yml baked into the image — use one or the other.
+	// instead of a profiles.yml baked into the image: use one or the other.
 	Connection string `json:"connection,omitempty" yaml:"connection,omitempty"`
 	// Schema overrides the dbt target schema in the generated profile (where models
 	// materialize); empty uses the connection's or dbt's default.
@@ -246,8 +246,8 @@ type DefaultResources struct {
 // default as "leave the task untouched".
 //
 // Guaranteed QoS is reached only when BOTH cpu and memory are set (and thus
-// equal across requests and limits). A partial default — only cpu, or only
-// memory — leaves the other dimension unset, so Kubernetes classifies the pod
+// equal across requests and limits). A partial default: only cpu, or only
+// memory: leaves the other dimension unset, so Kubernetes classifies the pod
 // as Burstable, not Guaranteed.
 func (d *DefaultResources) AsResources() *Resources {
 	if d == nil || (d.CPU == "" && d.Memory == "") {

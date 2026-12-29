@@ -1,6 +1,6 @@
 //go:build integration
 
-// Package storage_test — the on-failure alert claim/deliver split.
+// Package storage_test: the on-failure alert claim/deliver split.
 //
 // The scheduler-level tests use a fake that models the state machine but not
 // time; the backoff and the attempt guard live entirely in the UPDATE's WHERE
@@ -35,8 +35,8 @@ func seedFailedRun(t *testing.T, repo *storage.Repository, sched *storage.Schedu
 }
 
 // A claim consumes an attempt and then refuses the next one until the backoff
-// elapses. Without this the retry runs at the scheduler tick — once per second by
-// default — so a dead alert endpoint would be hit thousands of times for a single
+// elapses. Without this the retry runs at the scheduler tick: once per second by
+// default, so a dead alert endpoint would be hit thousands of times for a single
 // failed run, by the very system meant to report that failure.
 func TestClaimAlertAttemptRespectsBackoffIntegration(t *testing.T) {
 	repo, sched, _, ctx := openExec(t)
@@ -51,7 +51,7 @@ func TestClaimAlertAttemptRespectsBackoffIntegration(t *testing.T) {
 		t.Fatalf("second claim: %v", err)
 	}
 	if again != 0 {
-		t.Fatalf("second claim = %d, want 0 — the backoff has not elapsed", again)
+		t.Fatalf("second claim = %d, want 0: the backoff has not elapsed", again)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestClaimAlertAttemptAllowsRetryAfterBackoffIntegration(t *testing.T) {
 		t.Fatalf("second claim: %v", err)
 	}
 	if second != 2 {
-		t.Fatalf("second claim = %d, want 2 — an elapsed backoff must allow the retry", second)
+		t.Fatalf("second claim = %d, want 2: an elapsed backoff must allow the retry", second)
 	}
 }
 
@@ -92,7 +92,7 @@ func TestClaimAlertAttemptStopsAtBudgetIntegration(t *testing.T) {
 	}
 }
 
-// A delivered episode is never claimed again — the dedup this whole mechanism
+// A delivered episode is never claimed again: the dedup this whole mechanism
 // exists for (#431) still holds after the split.
 func TestClaimAlertAttemptRefusedAfterDeliveryIntegration(t *testing.T) {
 	repo, sched, _, ctx := openExec(t)
@@ -106,7 +106,7 @@ func TestClaimAlertAttemptRefusedAfterDeliveryIntegration(t *testing.T) {
 		t.Fatalf("MarkRunAlertDelivered: %v", err)
 	}
 	if got, err := sched.ClaimAlertAttempt(ctx, runUUID, 5, -time.Minute); err != nil || got != 0 {
-		t.Fatalf("claim after delivery = (%d, %v), want (0, nil) — one page per episode", got, err)
+		t.Fatalf("claim after delivery = (%d, %v), want (0, nil): one page per episode", got, err)
 	}
 }
 
@@ -131,7 +131,7 @@ func TestMarkRunAlertDeliveredIgnoresSupersededAttemptIntegration(t *testing.T) 
 	if err := sched.MarkRunAlertDelivered(ctx, runUUID, stale); err != nil {
 		t.Fatalf("MarkRunAlertDelivered (superseded): %v", err)
 	}
-	// The new episode must still be claimable — nothing was paged for it.
+	// The new episode must still be claimable: nothing was paged for it.
 	got, err := sched.ClaimAlertAttempt(ctx, runUUID, 5, -time.Minute)
 	if err != nil {
 		t.Fatalf("claim after clear: %v", err)

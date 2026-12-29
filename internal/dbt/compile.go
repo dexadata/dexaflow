@@ -10,7 +10,7 @@ import (
 // version, image, ownership, schedule, and the granularity strategy. These come
 // from the Dexaflow project config, not from dbt.
 type Meta struct {
-	// Warn, when set, receives advisories that are not build failures — passed
+	// Warn, when set, receives advisories that are not build failures: passed
 	// through to Render. nil means say nothing (#1114).
 	Warn        func(string)
 	DagID       string
@@ -24,7 +24,7 @@ type Meta struct {
 	// Connections and Variables are the secret names the dexaflow.yaml declares
 	// (ADR 0045 / ADR 0055). They must reach the spec: what a task pod is allowed
 	// to see is derived from what the DAG declares. Dropping them here does not
-	// merely omit a field — under `auth.secret_scoping: enforce` the pod is
+	// merely omit a field: under `auth.secret_scoping: enforce` the pod is
 	// delivered nothing and the DAG fails inside the task rather than at compile
 	// (#997). Under the default permissive scoping the pod still receives the
 	// whole tenant vault, so the declarations are simply not honored; the
@@ -46,7 +46,7 @@ type Meta struct {
 	// that ships its own profiles.yml gets honored: the base image points
 	// DBT_PROFILES_DIR at an ephemeral /tmp dir so dbt's WRITES stay off the
 	// read-only project (#852), and the side effect is that dbt never looks
-	// inside the project at all (#994). Only reads happen through this — target
+	// inside the project at all (#994). Only reads happen through this: target
 	// and log paths keep their own env and still land in /tmp. Ignored when a
 	// managed connection is set: that path generates a profile into
 	// DBT_PROFILES_DIR and must win over a checked-in file.

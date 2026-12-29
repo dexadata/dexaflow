@@ -82,8 +82,8 @@ def test_main_round_trip(monkeypatch):
 def test_main_stdout_is_pure_json_despite_backend_logging(tmp_path):
     """A real provider backend logs to STDOUT (Airflow's structlog, alembic, the
     secrets masker) while resolving. The agent parses the resolver's stdout as
-    strict JSON, so that noise must not reach it. Run the module as a subprocess —
-    exactly as the agent does — against a backend that prints to stdout at import,
+    strict JSON, so that noise must not reach it. Run the module as a subprocess:
+    exactly as the agent does: against a backend that prints to stdout at import,
     init, and every call, and assert stdout is EXACTLY the JSON result and the
     noise went to stderr instead. Guards the "malformed output" failure the pod
     e2e surfaced against a real Secrets Manager backend.

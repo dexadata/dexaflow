@@ -5,7 +5,7 @@
 # Exercises the full pod-path: build the base + DAG images, import them into
 # k3d, run the control plane on the host against the dev Postgres/Redis
 # (`make dev-up`), push and trigger a DAG, and assert every task instance reaches
-# 'success' — i.e. each task ran in a real pod whose agent reported state over
+# 'success': i.e. each task ran in a real pod whose agent reported state over
 # gRPC.
 #
 # Requirements: k3d, kubectl, docker, jq, curl, the leoflow binaries
@@ -31,7 +31,7 @@ BASE_IMAGE="leoflow-base:py${PY_VERSION}"
 DAG_IMAGE="leoflow-e2e-dag:dev"
 DAG_ID="e2edag"
 # HTTP port is overridable (LEOFLOW_E2E_HTTP_PORT) so a developer whose 8080 is
-# already taken — a forwarded VM, another server — can run without a conflict. CI
+# already taken (a forwarded VM, another server) can run without a conflict. CI
 # uses the default.
 HTTP_PORT="${LEOFLOW_E2E_HTTP_PORT:-8080}"
 API="http://localhost:${HTTP_PORT}"
@@ -43,7 +43,7 @@ HOST_ADDR="${LEOFLOW_E2E_HOST_ADDR:-$([ "$(uname -s)" = Linux ] && echo host.k3d
 SERVER_PID=""
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
-# dump_pods prints the task pods and their logs — invaluable for diagnosing a
+# dump_pods prints the task pods and their logs: invaluable for diagnosing a
 # failed task before the cleanup trap deletes the cluster.
 dump_pods() {
   printf '\033[1;33m--- task pods (namespace leoflow) ---\033[0m\n' >&2
@@ -95,11 +95,11 @@ YAML
 # function). Two tasks in sequence prove pod-per-task AND cross-pod ordering:
 # each runs in its own pod whose agent reports state over gRPC.
 cat > "$WORKDIR/$DAG_ID/dag.py" <<'PY'
-"""e2edag — Dexaflow pod-per-task smoke DAG."""
+"""e2edag: Dexaflow pod-per-task smoke DAG."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task
-# A provider SENSOR (poke mode) — captured generically as type=airflow_operator
+# A provider SENSOR (poke mode): captured generically as type=airflow_operator
 # (ADR 0040). HttpSensor pokes an endpoint until it returns 200; we point it at
 # the control plane's own public /readyz, so it succeeds on the first poke and
 # exercises the FULL operator chain end-to-end: scheduler -> pod -> agent
@@ -113,7 +113,7 @@ from airflow.providers.standard.sensors.date_time import DateTimeSensor
 def extract(**context) -> str:
     print("hello from leoflow e2e: extract")
     # Multi-key XCom (ADR 0040): a custom-keyed push must ship as its OWN XCom via
-    # LEOFLOW_PUSHES_PATH — the channel deliberately renamed off the LEOFLOW_XCOM_
+    # LEOFLOW_PUSHES_PATH: the channel deliberately renamed off the LEOFLOW_XCOM_
     # prefix so _merge_operator_xcom does not swallow it as a kwarg. Asserted below.
     context["ti"].xcom_push(key="row_count", value=42)
     return "payload-42"
@@ -148,7 +148,7 @@ def recover_cloud_creds() -> None:
     # The "a user pastes a credential in the UI" path, end to end: the main CLOUD
     # connections created via the API (below) must reach the task INTACT through
     # encrypted-at-rest storage (ADR 0019) + agent delivery (AIRFLOW_CONN_*). Pure
-    # stdlib — this asserts the delivery contract, no provider needed.
+    # stdlib: this asserts the delivery contract, no provider needed.
     import json
     import os
     from urllib.parse import parse_qs, urlsplit
@@ -173,7 +173,7 @@ with DAG("e2edag", schedule="@daily", catchup=False, tags=["e2e"]):
     target = endpoint_name()
     # A real provider sensor (poke mode) downstream of the @task chain. Proves a
     # type=airflow_operator task runs in its own pod and resolves a managed
-    # Connection (AIRFLOW_CONN_CP) — the generic-executor path. Its endpoint is
+    # Connection (AIRFLOW_CONN_CP): the generic-executor path. Its endpoint is
     # CHAINED from an upstream operator's return_value via ti.xcom_pull (ADR 0040),
     # so this exercises the real chaining wire: the agent must authorize fetching a
     # depends_on upstream AND deliver a NON-EMPTY upstream-xcom map (the case a
@@ -183,13 +183,13 @@ with DAG("e2edag", schedule="@daily", catchup=False, tags=["e2e"]):
                        endpoint="{{ ti.xcom_pull('endpoint_name') }}",
                        poke_interval=2, timeout=60)
     # A native bash task carrying a Jinja macro: the runtime must render {{ ds }} in
-    # the pod (#382) before exec'ing bash — a plain command would stay a direct
+    # the pod (#382) before exec'ing bash: a plain command would stay a direct
     # `bash -c`. The rendered ds must match read_var's; asserted from logs below.
     greet = BashOperator(task_id="greet", bash_command='echo "e2e bash ds={{ ds }}"')
     recover_cloud_creds()
     # A reschedule-mode sensor (#380): it pokes not-ready until the `wait_until` time
     # (an Admin Variable the e2e sets ~12s in the future before triggering), RELEASING
-    # its pod on each poke (up_for_reschedule) and being re-dispatched, then succeeds —
+    # its pod on each poke (up_for_reschedule) and being re-dispatched, then succeeds:
     # the reschedule pod-path end to end. target_time is a string (JSON-serialisable,
     # unlike TimeDeltaSensor's timedelta) rendered from var.value. Independent leaf.
     DateTimeSensor(task_id="waiter", target_time="{{ var.value.wait_until }}",
@@ -212,7 +212,7 @@ docker build --provenance=false -f "$ROOT/runtime/Dockerfile" --build-arg "PYTHO
 
 # ─────────────────────────────────────────────────────────────────────────────
 # The base image's own properties. Every one of these was, until now, asserted
-# by a comment in runtime/Dockerfile and by nothing else — so each moved once
+# by a comment in runtime/Dockerfile and by nothing else, so each moved once
 # already without a red run: the Debian suite when the FROM was edited, and the
 # home-dir mode when Debian's `passwd` changed its HOME_MODE default under an
 # unchanged `useradd` line. Three `docker` invocations against an image this
@@ -220,7 +220,7 @@ docker build --provenance=false -f "$ROOT/runtime/Dockerfile" --build-arg "PYTHO
 #
 # The expected suite is read out of runtime/Dockerfile rather than written here.
 # A hardcoded "trixie" would be a fourth copy of the same fact, green on the day
-# it was typed and wrong on the day of the next move — which is the failure this
+# it was typed and wrong on the day of the next move, which is the failure this
 # whole block exists to stop.
 log "Asserting the task base image's own properties (suite, home-dir mode, final USER)"
 WANT_SUITE="$(sed -n 's/^FROM python:\${PYTHON_VERSION}-slim-\([A-Za-z0-9.]*\).*/\1/p' "$ROOT/runtime/Dockerfile")"
@@ -301,7 +301,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
   "$API/api/v2/connections" >/dev/null
 
 log "Creating the main CLOUD connections via the API (the UI 'paste a credential' path): aws, gcp, azure"
-# Fake credentials — the point is integrity of delivery, not real auth. Nested JSON
+# Fake credentials: the point is integrity of delivery, not real auth. Nested JSON
 # (extra carries a JSON string; the GCP key is a JSON-in-JSON blob) is built in
 # Python to dodge shell-quoting hazards.
 python3 - "$WORKDIR" <<'PY'
@@ -349,7 +349,7 @@ set_wait_until() {
     -d "{\"key\":\"wait_until\",\"value\":\"$1\"}" "$API/api/v2/variables" >/dev/null
 }
 set_wait_until "$WAIT_FUTURE"
-log "wait_until = ${WAIT_FUTURE} (far future — the sensor will reschedule)"
+log "wait_until = ${WAIT_FUTURE} (far future: the sensor will reschedule)"
 
 # The push comes after the Variables and Connections above: registering a DAG
 # refuses a declared name that does not exist yet.
@@ -374,7 +374,7 @@ while :; do
     "$API/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances" | jq -r '.task_instances[].state')"
   log "task states: [$(echo "$states" | tr '\n' ' ')] pods: [$(kubectl get pods -n leoflow --no-headers 2>/dev/null | awk '{print $1"="$3}' | tr '\n' ' ')]"
   echo "$states" | grep -qE 'failed|upstream_failed' && fail "a task failed: $states"
-  # The reschedule-mode 'waiter' must visibly pass through up_for_reschedule — proof its
+  # The reschedule-mode 'waiter' must visibly pass through up_for_reschedule: proof its
   # pod was released and the scheduler re-dispatched it (#380). Once observed, flip the
   # target to the past so the next re-dispatch pokes ready and the run completes (the
   # re-dispatched pod fetches Variables fresh, so it renders the new value).
@@ -395,7 +395,7 @@ while :; do
 done
 
 log "Asserting reschedule-mode sensor passed through up_for_reschedule (#380)"
-[ "$saw_reschedule" = "1" ] || fail "the 'waiter' reschedule sensor never entered up_for_reschedule — its pod was not released/re-dispatched (reschedule pod-path broke)"
+[ "$saw_reschedule" = "1" ] || fail "the 'waiter' reschedule sensor never entered up_for_reschedule: its pod was not released/re-dispatched (reschedule pod-path broke)"
 log "reschedule OK: waiter released its pod (up_for_reschedule), was re-dispatched, and succeeded after the flip"
 
 log "Asserting task logs were shipped from the pod (#36)"
@@ -412,7 +412,7 @@ for try in "$FIRST_TRY" 0 1 2; do
     break
   fi
 done
-[ -n "$log_body" ] || fail "no logs shipped from pod for task '$FIRST_TASK' — agent log streaming broke (#36)"
+[ -n "$log_body" ] || fail "no logs shipped from pod for task '$FIRST_TASK': agent log streaming broke (#36)"
 
 # And the structured JSON view (the UI drill-down) must parse with content.
 struct="$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Accept: application/json" "$LOG_PATH/$FIRST_TRY" 2>/dev/null \
@@ -430,7 +430,7 @@ for try in 0 1 2; do
     "$API/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/transform/logs/$try" 2>/dev/null || true)"
   if echo "$body" | grep -q "transform received: payload-42"; then tlog="$body"; break; fi
 done
-[ -n "$tlog" ] || fail "transform did not receive extract's output — TaskFlow value passing broken (#51)"
+[ -n "$tlog" ] || fail "transform did not receive extract's output: TaskFlow value passing broken (#51)"
 log "value passing OK: transform received payload-42"
 
 log "Asserting Admin Variable delivery to the task (#54): read_var sees AIRFLOW_VAR_*"
@@ -440,11 +440,11 @@ for try in 0 1 2; do
     "$API/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/read_var/logs/$try" 2>/dev/null || true)"
   if echo "$body" | grep -q "e2e variable: hi-from-admin"; then vlog="$body"; break; fi
 done
-[ -n "$vlog" ] || fail "read_var did not see the Admin Variable — var/conn runtime delivery broken (#54)"
+[ -n "$vlog" ] || fail "read_var did not see the Admin Variable: var/conn runtime delivery broken (#54)"
 log "variable delivery OK: read_var saw hi-from-admin"
 
 log "Asserting @task run-context injection (ADR 0040): read_var received 'ds'"
-echo "$vlog" | grep -q "e2e context ds:" || fail "read_var did not receive ds from the run context — @task context injection broken"
+echo "$vlog" | grep -q "e2e context ds:" || fail "read_var did not receive ds from the run context, @task context injection broken"
 log "@task context OK: read_var received ds"
 
 log "Asserting CLOUD connection delivery (UI paste -> encrypted storage -> pod task): recover_cloud_creds recovered each credential intact"
@@ -454,7 +454,7 @@ for try in 0 1 2; do
     "$API/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/recover_cloud_creds/logs/$try" 2>/dev/null || true)"
   if echo "$body" | grep -q "e2e gcp SA: leoflow-e2e@example.iam.gserviceaccount.com"; then clog="$body"; break; fi
 done
-[ -n "$clog" ] || fail "recover_cloud_creds did not recover the pasted GCP keyfile_dict — cloud connection key-in-extra delivery broke"
+[ -n "$clog" ] || fail "recover_cloud_creds did not recover the pasted GCP keyfile_dict: cloud connection key-in-extra delivery broke"
 echo "$clog" | grep -q "e2e aws: AKIAEXAMPLEFAKE123 sa-east-1" || fail "AWS access key id / region not recovered intact in the task"
 echo "$clog" | grep -q "e2e azure: fake-client-id-0000 FAKEazuresecret9999" || fail "Azure client id / secret not recovered intact in the task"
 log "cloud connection delivery OK: gcp keyfile_dict + aws keys + azure secret all recovered intact in the pod"
@@ -473,7 +473,7 @@ for try in 0 1 2; do
     "$API/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/greet/logs/$try" 2>/dev/null || true)"
   if echo "$body" | grep -qE "e2e bash ds=[0-9]{4}-[0-9]{2}-[0-9]{2}"; then glog="$body"; break; fi
 done
-[ -n "$glog" ] || fail "greet did not render {{ ds }} to a date — native bash Jinja templating broke (#382)"
+[ -n "$glog" ] || fail "greet did not render {{ ds }} to a date: native bash Jinja templating broke (#382)"
 log "bash Jinja OK: greet rendered a real ds"
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -482,7 +482,7 @@ log "bash Jinja OK: greet rendered a real ds"
 # the agent (PID 1) stamps LEOFLOW_ON_FAILURE_CALLBACK/MAX_TRIES from the gRPC
 # TaskSpec → the runtime resolves the callback off the loaded task object (works
 # for an unbound `with DAG():`) and runs it, once, on the terminal failure. A
-# separate DAG whose only task raises — kept out of the all-success run above.
+# separate DAG whose only task raises: kept out of the all-success run above.
 # Proof needs no receiver: the callback prints a marker to the task log.
 log "Callback pod-path (#424): a failing @task must run its on_failure_callback IN the pod"
 CBID="cbdag"
@@ -651,7 +651,7 @@ esac
 # the `apt-get install` the compiler emits into every such image was certified
 # by whoever last ran a build by hand. That matters more than an unused key
 # normally would, because the suite the base is built on is what those package
-# names and version pins resolve against — the apt version and its signature
+# names and version pins resolve against: the apt version and its signature
 # verifier move with the base image, and this is the only place we would find
 # out.
 #
@@ -680,7 +680,7 @@ esac
 # can predict in advance and a completed handshake covers generically.
 #
 # pypi.org is the peer because this leg's own image build already had to reach
-# it — if it is unreachable the build failed first, so this adds no external
+# it: if it is unreachable the build failed first, so this adds no external
 # dependency the leg did not already have.
 log "system_packages + in-pod TLS (generated Dockerfile path)"
 SPID="sysdag"
@@ -697,7 +697,7 @@ build:
     - ${HOST_PLATFORM}
 YAML
 cat > "$WORKDIR/$SPID/dag.py" <<'PY'
-"""sysdag — system_packages install + one real outbound TLS handshake, in a pod."""
+"""sysdag: system_packages install + one real outbound TLS handshake, in a pod."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task
@@ -737,7 +737,7 @@ def apt_and_tls() -> None:
         cause = getattr(err, "reason", None)
         if isinstance(cause, ssl.SSLError):
             raise AssertionError(
-                f"outbound TLS failed under {ssl.OPENSSL_VERSION} — algorithm policy, "
+                f"outbound TLS failed under {ssl.OPENSSL_VERSION}: algorithm policy, "
                 f"not reachability: {cause}"
             ) from err
         raise AssertionError(f"outbound HTTPS could not be attempted (network, not TLS): {err}") from err
@@ -752,7 +752,7 @@ PY
 SP_IMAGE="leoflow-e2e-sysdag:local"
 # A unique version per run, as deploy-e2e.sh does and for the same reason: a
 # DAG version is immutable, so against the shared dev database a re-run whose
-# body changed is rejected 409 — and one whose body did not is accepted while
+# body changed is rejected 409, and one whose body did not is accepted while
 # quietly running the version already stored. The second is the dangerous half
 # and it looks like a pass. CI gets a fresh Postgres per run and never sees
 # either; a developer editing this leg locally sees both.

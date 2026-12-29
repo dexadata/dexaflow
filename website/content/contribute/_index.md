@@ -2,7 +2,7 @@
 title: Contribute
 linkTitle: Contribute
 weight: 70
-description: Contribute to Dexaflow — the workflow, the local dev loops, and how to build these docs.
+description: Contribute to Dexaflow, the workflow, the local dev loops, and how to build these docs.
 cascade: { type: docs }
 menu:
   main:
@@ -52,7 +52,7 @@ How to work on Dexaflow itself.
   <a class="lf-card" href="/contribute/secret-handling/">
     <span class="lf-card__icon"><i class="fa-solid fa-key"></i></span>
     <span class="lf-card__title">Handling secrets</span>
-    <span class="lf-card__desc">The two rules — private locality and masked-on-read — every feature that touches a credential must follow (<a href="/project/adrs/0061-secret-locality/">ADR 0061</a>).</span>
+    <span class="lf-card__desc">The two rules (private locality and masked-on-read) every feature that touches a credential must follow (<a href="/project/adrs/0061-secret-locality/">ADR 0061</a>).</span>
     <span class="lf-card__more">Read the rules →</span>
   </a>
   <a class="lf-card" href="/contribute/image-vulnerability-scanning/">

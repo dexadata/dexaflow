@@ -302,7 +302,7 @@ func NoStoreOnVolatileRoutes() gin.HandlerFunc
 
 NoStoreOnVolatileRoutes stamps every response served from the SPA\-facing JSON surface \(\`/api/v2/\*\` and \`/ui/\*\`\) with \`Cache\-Control: no\-store, must\-revalidate\` so the browser HTTP cache does not return a pre\-mutation payload after a PATCH/POST/DELETE.
 
-Why this exists \(\#211, \#271\): mark\-state PATCH succeeds in single\-digit ms; TanStack Query then invalidates its in\-memory cache and re\-fetches. Without this header, the browser's HTTP cache layer can serve the OLD response to that re\-fetch \(the original GET response had no explicit caching directive, so the browser falls back to heuristic caching\). The SPA renders stale state until the next "natural" refresh — the observable symptom is "marcar como falha demora uma eternidade".
+Why this exists \(\#211, \#271\): mark\-state PATCH succeeds in single\-digit ms; TanStack Query then invalidates its in\-memory cache and re\-fetches. Without this header, the browser's HTTP cache layer can serve the OLD response to that re\-fetch \(the original GET response had no explicit caching directive, so the browser falls back to heuristic caching\). The SPA renders stale state until the next "natural" refresh: the observable symptom is "marcar como falha demora uma eternidade".
 
 Static assets \(\`/ide/vs/\*\` for the Monaco bundle\) are content\-hashed and SHOULD cache, so they are explicitly excluded.
 
@@ -317,9 +317,9 @@ A handler that computes an ETag and authorizes every request may replace the hea
 func ObservabilityHandler(registry *prometheus.Registry, checks map[string]HealthChecker, opts ...ObservabilityOption) http.Handler
 ```
 
-ObservabilityHandler builds the handler served on the metrics listener: the Prometheus /metrics endpoint plus the same /healthz and /readyz the full API exposes \(reusing the very same handlers, so the semantics are identical — trivial liveness, dependency\-pinging readiness\).
+ObservabilityHandler builds the handler served on the metrics listener: the Prometheus /metrics endpoint plus the same /healthz and /readyz the full API exposes \(reusing the very same handlers, so the semantics are identical: trivial liveness, dependency\-pinging readiness\).
 
-Roles that do not serve the full API — the ADR 0049 scheduler role — still need a liveness/readiness surface for the kubelet's probes. The metrics listener runs in every role, so mounting health here gives a scheduler\-only pod a probe target without exposing the API, auth, or UI. The full API keeps its own /healthz and /readyz on the HTTP port, so the "all" role is unchanged; this is purely additive on the metrics port.
+Roles that do not serve the full API \(the ADR 0049 scheduler role\) still need a liveness/readiness surface for the kubelet's probes. The metrics listener runs in every role, so mounting health here gives a scheduler\-only pod a probe target without exposing the API, auth, or UI. The full API keeps its own /healthz and /readyz on the HTTP port, so the "all" role is unchanged; this is purely additive on the metrics port.
 
 This handler is intentionally unauthenticated \(probes carry no token\) and does not run the API middleware chain; it is the same trust level as scraping /metrics, which is already public.
 
@@ -663,7 +663,7 @@ type ConnectionStore interface {
 <a name="ConnectionTester"></a>
 ## type [ConnectionTester](<https://github.com/dexadata/dexaflow/blob/main/internal/api/connection_probe.go#L25-L27>)
 
-ConnectionTester checks whether a connection is well\-formed. The default implementation validates STRUCTURE only and makes no network call: the Go control plane must never reach out to a user\-configured host \(SSRF / internal port\-scan — go/request\-forgery\), and "reachable from the control plane" is the wrong question anyway, since a connection is used in the task's network scope, not the control plane's. Live reachability/auth is tested where the connection is actually used \(the task/executor\) — tracked as a follow\-up.
+ConnectionTester checks whether a connection is well\-formed. The default implementation validates STRUCTURE only and makes no network call: the Go control plane must never reach out to a user\-configured host \(SSRF / internal port\-scan: go/request\-forgery\), and "reachable from the control plane" is the wrong question anyway, since a connection is used in the task's network scope, not the control plane's. Live reachability/auth is tested where the connection is actually used \(the task/executor\): tracked as a follow\-up.
 
 ```go
 type ConnectionTester interface {
@@ -946,7 +946,7 @@ type ExecutionDeps struct {
 <a name="ExecutorInfo"></a>
 ## type [ExecutorInfo](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_executor.go#L15-L19>)
 
-ExecutorInfo describes the control plane's execution capacity. It surfaces whether pod dispatch is available — the cluster\-level answer to "why is a task stuck queued" \(\#46/\#47\). The stock Airflow UI has no widget for it, but operators \(curl/monitoring\) and a future custom Cluster Activity view consume it. Cluster Activity in Airflow 3.2 is otherwise the Home dashboard, already backed by /api/v2/monitor/health \(\#33\) and /ui/dashboard/\* \(\#39\).
+ExecutorInfo describes the control plane's execution capacity. It surfaces whether pod dispatch is available: the cluster\-level answer to "why is a task stuck queued" \(\#46/\#47\). The stock Airflow UI has no widget for it, but operators \(curl/monitoring\) and a future custom Cluster Activity view consume it. Cluster Activity in Airflow 3.2 is otherwise the Home dashboard, already backed by /api/v2/monitor/health \(\#33\) and /ui/dashboard/\* \(\#39\).
 
 ```go
 type ExecutorInfo struct {
@@ -1576,7 +1576,7 @@ type TaskInstanceRepository interface {
     ListTaskInstances(ctx context.Context, tenant, dagID, runID string, limit, offset int) ([]domain.TaskInstance, int, error)
     ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) ([]domain.TaskInstance, int, error)
     // ListTaskInstanceAttempts returns every attempt for (run, task), oldest
-    // first — the current row UNIONed with the archived history. The UI's
+    // first: the current row UNIONed with the archived history. The UI's
     // /tries endpoint needs all attempts to render its navigable tabs.
     ListTaskInstanceAttempts(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskInstance, error)
     ClearTaskInstances(ctx context.Context, tenant, dagID, runID string, taskIDs []string, onlyFailed bool, opts domain.ClearOptions) (int, error)

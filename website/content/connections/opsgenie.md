@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/opsgenie.html
 # --- end AUTO redirect aliases ---
@@ -40,7 +40,7 @@ port.
 | Conn Id | yes | e.g. `opsgenie_default`. Exported as `AIRFLOW_CONN_OPSGENIE_DEFAULT`. |
 | Conn Type | yes | `opsgenie`. |
 | Host | yes | The API host, e.g. `api.opsgenie.com` (or `api.eu.opsgenie.com`). |
-| Login | no | Leave blank — Opsgenie uses an API key, not a username. |
+| Login | no | Leave blank: Opsgenie uses an API key, not a username. |
 | Password | yes | The Opsgenie API key. Stored encrypted at rest (ADR 0019). |
 | Extra | optional | JSON for hook-specific options. |
 
@@ -78,13 +78,13 @@ connectors:
 
 - **API key is the credential**: store it in Password, never in Extra in
   plaintext form you log. The key grants alert-create rights.
-- **Secrets in logs**: never `print()` the URI — it carries the API key.
+- **Secrets in logs**: never `print()` the URI, it carries the API key.
 - **gRPC channel (agent ↔ control plane)**: secrets are served only over an
   authenticated channel (ADR 0021); Cluster must run with TLS.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- #67 — connectors umbrella.
-- #138 — the chain-of-custody contract test this page documents.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- #67: connectors umbrella.
+- #138: the chain-of-custody contract test this page documents.

@@ -57,7 +57,7 @@ func inferLevel(line string) string { return RefineLevel(line, "info") }
 
 // RefineLevel returns the severity indicated by a log line's own text when it
 // carries a clear level token, otherwise the supplied fallback. It lets the line
-// content correct a level that was derived only from the source stream — so an
+// content correct a level that was derived only from the source stream, so an
 // "ERROR …" line printed to stdout is colored error (not info), and an "INFO …"
 // line written to stderr is colored info (not error). When the text gives no
 // signal, the stream-derived fallback stands, so behavior is unchanged for plain
@@ -219,8 +219,8 @@ type DiskSink struct {
 func NewDiskSink(dir string) *DiskSink { return &DiskSink{root: dir} }
 
 // withRoot runs fn against a descriptor pinned to the sink root and hands back
-// the file fn opened. The root is closed before returning — an already-opened
-// file stays valid — so the descriptor does not outlive the call, and a Close
+// the file fn opened. The root is closed before returning: an already-opened
+// file stays valid, so the descriptor does not outlive the call, and a Close
 // failure is reported rather than dropped.
 func (d *DiskSink) withRoot(fn func(*os.Root) (*os.File, error)) (*os.File, error) {
 	root, err := os.OpenRoot(d.root)
@@ -249,14 +249,14 @@ var ErrUnsafeRef = errors.New("unsafe log reference")
 // validateRef rejects a Ref that would not resolve inside the sink root.
 //
 // Every field is interpolated into the storage path, so a field carrying a
-// separator or a parent reference escapes the root — and since the caller also
+// separator or a parent reference escapes the root, and since the caller also
 // controls the bytes written, that is an arbitrary file write performed by the
 // control plane. The reachable field is RunID: the trigger endpoint takes
 // dag_run_id verbatim from the request body, and it travels to here inside the
 // agent's own signed token, so nothing downstream sees it as caller input.
 //
 // This is the readable-error layer, not the containment: os.Root is what makes
-// an escape impossible, including the case a string check cannot see — a symlink
+// an escape impossible, including the case a string check cannot see: a symlink
 // inside the root whose every path component is a legal name. Both are kept
 // because they fail differently. validateRef names the offending field, and os.Root
 // holds even if this charset later turns out to be incomplete.
@@ -328,7 +328,7 @@ func (d *DiskSink) Resume(ref Ref) (LogWriter, error) { return d.Open(ref) }
 
 // AppendEvent adds one event to the attempt's log file. The disk sink already
 // opens with O_APPEND, so this is a plain open-write-close that preserves the
-// streamed content — the marker lands after whatever the agent wrote (#861).
+// streamed content: the marker lands after whatever the agent wrote (#861).
 func (d *DiskSink) AppendEvent(ref Ref, ev Event) error {
 	w, err := d.Open(ref)
 	if err != nil {

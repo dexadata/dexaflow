@@ -20,7 +20,7 @@ import (
 
 // newRestoreCommand wires `dexaflow lite restore`. The mirror of backup:
 // extracts the archive, sanity-checks the manifest against the binary's
-// embedded schema (refuses if backup is newer than binary — the inverse of
+// embedded schema (refuses if backup is newer than binary: the inverse of
 // the upgrade-drift guard), then replays the SQL dump and, only once that
 // succeeded, restores config + workspace (#137, ADR 0065 section 8).
 func newRestoreCommand() *cobra.Command {
@@ -317,7 +317,7 @@ func defaultWorkspaceDir() string {
 // restoreWorkspaceTree creates the workspace dir and writes every captured
 // file. Intermediate directories are created as needed so a nested layout
 // (subdir/dexaflow.yaml) reproduces correctly. Existing files are
-// overwritten — the operator opted in to a restore.
+// overwritten: the operator opted in to a restore.
 func restoreWorkspaceTree(workspace string, files map[string][]byte) error {
 	if err := os.MkdirAll(workspace, 0o750); err != nil {
 		return fmt.Errorf("creating workspace dir: %w", err)
@@ -347,7 +347,7 @@ func restoreWorkspaceTree(workspace string, files map[string][]byte) error {
 func runPsqlRestore(ctx context.Context, dexaflowHome string, dump []byte) error {
 	psql := filepath.Join(dexaflowHome, "postgres", "bin", "psql")
 	if _, err := os.Stat(psql); err != nil {
-		return fmt.Errorf("managed psql not found at %s — restore needs the managed PG path", psql)
+		return fmt.Errorf("managed psql not found at %s: restore needs the managed PG path", psql)
 	}
 	dsn := devDSNs().database
 	c := exec.CommandContext(ctx, psql, //nolint:gosec // managed binary + fixed args

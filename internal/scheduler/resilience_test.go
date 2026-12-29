@@ -211,7 +211,7 @@ func (r *capturingRecorder) count(decision string) int {
 	return n
 }
 
-// panicDispatcher panics when dispatching a configured task — a poison run that
+// panicDispatcher panics when dispatching a configured task: a poison run that
 // would otherwise crash the scheduler goroutine (and the whole process).
 type panicDispatcher struct{ onTask string }
 
@@ -230,7 +230,7 @@ func newResilienceScheduler(store Store) *Scheduler {
 	s := NewScheduler(store, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Millisecond)
 	// Resilience suite exercises the writer path (panics inside the run loop,
 	// flaky stores, etc.). All Step() calls must execute past the leadership
-	// gate (#208) — default the helper to leader.
+	// gate (#208): default the helper to leader.
 	s.SetLeading(true)
 	return s
 }
@@ -289,7 +289,7 @@ func TestCreateDueRunsIsolatesFailingDag(t *testing.T) {
 }
 
 // TestStepIsolatesPanickingRun asserts a panic in one run is recovered and the
-// other runs still advance — a poison run cannot crash the scheduler.
+// other runs still advance: a poison run cannot crash the scheduler.
 func TestStepIsolatesPanickingRun(t *testing.T) {
 	bad := RunState{
 		RunID: "bad", DagID: "etl", State: domain.DagRunStateRunning, Tasks: linearTasks(),

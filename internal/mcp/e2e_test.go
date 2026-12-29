@@ -1,8 +1,8 @@
 //go:build e2e
 
 // Package mcp_test end-to-end exercise: it builds the real leoflow-mcp binary,
-// launches it the way an MCP client (Claude Desktop/Code) would — as a stdio
-// subprocess over the actual MCP protocol — and drives its tools and resources
+// launches it the way an MCP client (Claude Desktop/Code) would: as a stdio
+// subprocess over the actual MCP protocol, and drives its tools and resources
 // against a seeded control plane. This is the "realistic agent against the
 // deployed binary" gate: it catches wiring/protocol/transport bugs that the
 // in-process handler tests (which call NewServer directly) cannot.
@@ -140,7 +140,7 @@ func TestMCPBinaryEndToEnd(t *testing.T) {
 	}
 	defer func() { _ = sess.Close() }()
 
-	// tools/list — the three read tools are discoverable over the real protocol.
+	// tools/list: the three read tools are discoverable over the real protocol.
 	tools, err := sess.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
@@ -157,7 +157,7 @@ func TestMCPBinaryEndToEnd(t *testing.T) {
 		}
 	}
 
-	// diagnose_run — the highest-value flow: ask why r1 failed, get the failed
+	// diagnose_run: the highest-value flow: ask why r1 failed, get the failed
 	// task and its log, end to end through the real binary.
 	res, err := sess.CallTool(ctx, &mcpsdk.CallToolParams{
 		Name:      "diagnose_run",
@@ -180,7 +180,7 @@ func TestMCPBinaryEndToEnd(t *testing.T) {
 		}
 	}
 
-	// search_logs run-wide — omit task_id so the binary enumerates the run's
+	// search_logs run-wide: omit task_id so the binary enumerates the run's
 	// task instances and searches every task's log, tagging each match with its
 	// task_id. Only "load" carries the boom, so the match must be tagged load.
 	sr, err := sess.CallTool(ctx, &mcpsdk.CallToolParams{
@@ -213,7 +213,7 @@ func TestMCPBinaryEndToEnd(t *testing.T) {
 // TestMCPBinaryHTTPTransport is the Pro-transport gate (ADR 0050 Phase 3): the
 // real binary is launched with --transport http, a real MCP client connects over
 // Streamable HTTP carrying its own bearer, and the token reaches the control
-// plane on the resulting tool call — the whole per-request pass-through (D9)
+// plane on the resulting tool call: the whole per-request pass-through (D9)
 // through the actual binary, not the in-process handler.
 func TestMCPBinaryHTTPTransport(t *testing.T) {
 	var (

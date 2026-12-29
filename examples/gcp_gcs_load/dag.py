@@ -1,12 +1,12 @@
-"""gcp_gcs_load — write + read a GCS object using a managed Dexaflow Connection.
+"""gcp_gcs_load: write + read a GCS object using a managed Dexaflow Connection.
 
 Demonstrates the `google_cloud_platform` connection in **both** auth modes:
 
-  * **keyless (recommended)** — no key in the Connection. Credentials come from
+  * **keyless (recommended)**: no key in the Connection. Credentials come from
     Application Default Credentials (ADC): on GKE/Pro that's **Workload Identity**
     (the task pod's KSA bound to a GCP service account); locally (Dexaflow Local) it's
     `gcloud auth application-default login` or GOOGLE_APPLICATION_CREDENTIALS.
-  * **key** — a service-account JSON stored in the Connection (`keyfile_dict`,
+  * **key**: a service-account JSON stored in the Connection (`keyfile_dict`,
     encrypted at rest), or a `key_path` to a mounted file.
 
 The Connection is injected as AIRFLOW_CONN_GOOGLE_CLOUD_DEFAULT. The target
@@ -73,7 +73,7 @@ def gcp_credentials(conn_id: str = GCP_CONN):
     key_secret_name = _field(extra, "key_secret_name")
     if key_secret_name:
         # Fetch the key from GCP Secret Manager using ADC (so the task still needs
-        # an ambient identity to *read* the secret — typically Workload Identity).
+        # an ambient identity to *read* the secret: typically Workload Identity).
         from google.cloud import secretmanager
 
         sm = secretmanager.SecretManagerServiceClient()

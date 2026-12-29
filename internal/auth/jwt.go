@@ -169,7 +169,7 @@ func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*Use
 			// A subject with no user row is trusted from its signed claims ONLY for
 			// the in-process dev token (which has no DB row by design); any other
 			// missing subject fails closed, so a hard-deleted user cannot keep
-			// claimed roles until the token expires — deletion revokes at once, like
+			// claimed roles until the token expires: deletion revokes at once, like
 			// is_active=false.
 			if a.trustsDevSubject(c.Subject) {
 				return claimed, cerr
@@ -177,7 +177,7 @@ func (a *JWTAuthenticator) Authenticate(ctx context.Context, token string) (*Use
 			return nil, errors.Join(ErrInvalidToken, err)
 		}
 		// Any OTHER store failure means we could not DETERMINE whether this token
-		// is valid — not that it is invalid. Propagating it unchanged is the rule
+		// is valid: not that it is invalid. Propagating it unchanged is the rule
 		// #843 set for IssueToken, and it applies here for the same reason: a
 		// database outage answered as "invalid token" tells every client to
 		// re-authenticate against the database that is already down, and tells
@@ -227,7 +227,7 @@ func (a *JWTAuthenticator) sign(user *User) (string, error) {
 // mintUserToken signs a user token whose iat/exp are anchored at now and whose
 // preserved session origin (oiat) is `origin`. Login passes now as the origin; a
 // renewal passes the incoming token's origin so it never advances. exp is always
-// now+ttl — never accumulated onto the previous exp. It is the single write side
+// now+ttl: never accumulated onto the previous exp. It is the single write side
 // shared by login and RenewUserToken, mirroring mintAgentToken. sso marks a
 // session that began with single sign-on (#2687).
 func (a *JWTAuthenticator) mintUserToken(user *User, ttl time.Duration, origin time.Time, sso bool) (string, error) {
@@ -267,7 +267,7 @@ func (a *JWTAuthenticator) mintUserToken(user *User, ttl time.Duration, origin t
 // maxLifetime is a hard ceiling on that total age: once the session has been
 // alive longer than maxLifetime since first login, renewal is refused (ok=false,
 // empty token, no error) so the user must re-authenticate. A non-positive
-// maxLifetime disables the ceiling. exp is always now+ttl — never accumulated.
+// maxLifetime disables the ceiling. exp is always now+ttl: never accumulated.
 //
 // An invalid incoming token (bad signature, wrong audience, expired) returns an
 // error and is never re-minted.
@@ -337,7 +337,7 @@ func claimsPrincipal(c *jwtClaims) (*User, error) {
 // reloadForRenewal resolves the principal a renewal will re-mint, preferring the
 // store over the incoming token's claims. It is the read side that makes renewal
 // obey the same revocation rule as request authentication, and it mirrors
-// Authenticate's branches one for one — nil store and the dev-token subject fall
+// Authenticate's branches one for one: nil store and the dev-token subject fall
 // back to the signed claims, an inactive or otherwise-missing user is refused,
 // and any other store error fails closed (propagated unchanged, so the handler
 // can tell "rejected" apart from "could not be determined").
@@ -356,7 +356,7 @@ func (a *JWTAuthenticator) reloadForRenewal(ctx context.Context, c *jwtClaims) (
 		}
 		// Same split Authenticate makes, for the same reason: a store we could not
 		// reach did not tell us the token is invalid, only that we cannot say. The
-		// renewal is still refused — the caller denies on any error — but the
+		// renewal is still refused (the caller denies on any error) but the
 		// handler can now answer 503 instead of sending the client to log in
 		// against the database that is already down.
 		return nil, err

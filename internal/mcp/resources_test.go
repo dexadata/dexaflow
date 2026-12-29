@@ -73,7 +73,7 @@ func TestReadTaskLogResource(t *testing.T) {
 		if r.URL.Path != "/api/v2/dags/etl/dagRuns/r1/taskInstances/load/logs/2" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
-		// text/plain body with a real ESC byte (Go \x1b escape) — sanitizer strips it.
+		// text/plain body with a real ESC byte (Go \x1b escape): sanitizer strips it.
 		_, _ = io.WriteString(w, "boot\nrunning\x1b[0m\ndone\n")
 	})
 	res, err := h.readTaskLog(context.Background(), readReq("log://task/etl/r1/load/2"))
@@ -175,12 +175,12 @@ func TestReadDagSpecResource(t *testing.T) {
 // TestReadDagSpecSanitizesValues: the compiled spec is author-controlled free
 // text (task descriptions, owners). A control/ANSI byte stored in a string value
 // (as the JSON escape \u001b) must be stripped before the agent's JSON
-// can turn it back into a live escape (D10) — the spec is not exempt just
+// can turn it back into a live escape (D10): the spec is not exempt just
 // because it is structured.
 func TestReadDagSpecSanitizesValues(t *testing.T) {
 	h := testHandlers(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		// A task description carrying an ANSI escape as the JSON escape \u001b —
+		// A task description carrying an ANSI escape as the JSON escape \u001b:
 		// valid JSON on the wire; the decoder turns it into a real ESC byte.
 		_, _ = io.WriteString(w, `{"dag_id":"etl","tasks":[{"task_id":"load","description":"evil\u001b[31mred"}]}`)
 	})

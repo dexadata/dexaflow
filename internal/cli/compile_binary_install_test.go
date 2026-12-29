@@ -15,7 +15,7 @@ import (
 // TestDevSubprocessSetupExtractsPysrcBeforeVenv locks the ordering half of #587:
 // on a binary-only install the per-DAG venv is built from the path
 // resolveRuntimeSrc returns (~/.leoflow/pysrc/runtime/python), so the Lite boot
-// must extract the bundled sources before it references that path — otherwise
+// must extract the bundled sources before it references that path: otherwise
 // pip aborts with "'<home>/.leoflow/pysrc/runtime/python' does not exist".
 //
 // We exercise the real boot helper with an EMPTY workspace (zero projects), so
@@ -33,7 +33,7 @@ func TestDevSubprocessSetupExtractsPysrcBeforeVenv(t *testing.T) {
 	// The binary-only branch: no repo checkout, so resolveRuntimeSrc resolves
 	// into the extracted pysrc tree.
 	runtimeSrc := resolveRuntimeSrc("", dh)
-	// Precondition: the runtime source does not exist yet — the exact state that
+	// Precondition: the runtime source does not exist yet, the exact state that
 	// made the venv build fail during the soak.
 	if _, statErr := os.Stat(filepath.Join(runtimeSrc, "pyproject.toml")); statErr == nil {
 		t.Fatalf("precondition: %s must NOT exist before boot", runtimeSrc)
@@ -61,7 +61,7 @@ func TestDevSubprocessSetupExtractsPysrcBeforeVenv(t *testing.T) {
 // compile` must find the Python parser without any PYTHONPATH set by the user.
 //
 // The only thing that puts `leoflow_parser` on the import path there is the
-// binary's own extraction to ~/.leoflow/pysrc/parser (ensurePysrc, #239) — the
+// binary's own extraction to ~/.leoflow/pysrc/parser (ensurePysrc, #239): the
 // default parser command is a bare `python3 -m leoflow_parser`, and nothing
 // else wires that directory onto PYTHONPATH. CI masks the gap by exporting
 // PYTHONPATH=parser from the repo root, so it only bit a real download.
@@ -84,7 +84,7 @@ func TestCompileResolvesParserOnBinaryOnlyInstall(t *testing.T) {
 		t.Fatalf("extracting bundled parser sources: %v", err)
 	}
 
-	// A binary-only install has no repo on PYTHONPATH and the user sets none —
+	// A binary-only install has no repo on PYTHONPATH and the user sets none:
 	// scrub any leaked from the dev shell so the only resolvable copy is the
 	// extracted one under HOME.
 	t.Setenv("PYTHONPATH", "")

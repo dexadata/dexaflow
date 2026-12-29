@@ -39,7 +39,7 @@ type compileOptions struct {
 	build      bool
 	push       bool
 	// local says the compiled DAG will run under a SUBPROCESS executor on this
-	// host — Lite — rather than in a pod. It decides whether dbt's --project-dir
+	// host (Lite) rather than in a pod. It decides whether dbt's --project-dir
 	// is baked as an absolute workspace path or as the relative path inside the
 	// image, and which dbt binary parses the manifest.
 	//
@@ -50,7 +50,7 @@ type compileOptions struct {
 	// operator's own absolute path into every dbt task of a dag.json destined
 	// for a cluster. The executor is chosen by server configuration
 	// (LEOFLOW_EXECUTOR_TYPE), not by anything in the dag.json, so compile
-	// cannot infer this — only Lite's subprocess mode knows.
+	// cannot infer this: only Lite's subprocess mode knows.
 	local bool
 	// lite marks a compile for `dexaflow lite`, which deploys to no target:
 	// the workspace defaults apply, a target's do not.
@@ -236,7 +236,7 @@ func checkOutputWritable(output string) error {
 // construction. warnDeprecatedPython landing on only the dag.py branch would
 // leave every dbt project silently on a base image that stops being rebuilt,
 // and `dexaflow validate` open-coding the first two checks is how it spent this
-// PR's first round never warning at all — validate is the sub-second command an
+// PR's first round never warning at all: validate is the sub-second command an
 // author runs in a loop with dexaflow.yaml open, which is the exact moment the
 // warning is worth something.
 func checkProjectPreconditions(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig) error {
@@ -244,7 +244,7 @@ func checkProjectPreconditions(cmd *cobra.Command, dir string, cfg *domain.Dexaf
 		return verr
 	}
 	// Stderr, not stdout: the compile summary and any piped output stay clean.
-	// Advisory only — a write failure here must not fail an otherwise good run.
+	// Advisory only: a write failure here must not fail an otherwise good run.
 	warnDeprecatedPython(cmd.ErrOrStderr(), cfg)
 	warnIgnoredBuildFields(cmd.ErrOrStderr(), filepath.Base(projectConfigPath(dir)), cfg)
 	return nil
@@ -364,7 +364,7 @@ func checkThenBuild(cmd *cobra.Command, dir string, o compileOptions, cfg *domai
 // runDbtCompile compiles a dbt project (ADR 0042) instead of a Python DAG: it
 // acquires the manifest.json (a baked file or a fresh `dbt parse`), renders it
 // into a dag.json via the dbt package, overlays the dexaflow.yaml, validates, and
-// optionally builds/pushes the image — reusing the same tail as the parser path.
+// optionally builds/pushes the image: reusing the same tail as the parser path.
 func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig, image string) error {
 	if ierr := checkImageFlags(cmd, o, image); ierr != nil {
 		return ierr
@@ -385,7 +385,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 		return perr
 	}
 	// Lite (subprocess executor): --project-dir must be absolute, because the task
-	// does not run from the project — it runs from the workspace root — and with no
+	// does not run from the project (it runs from the workspace root) and with no
 	// managed connection each task gets the zero-config duckdb profile step, unless
 	// the project ships its own profiles.yml (#575). o.local is set by `leoflow
 	// dev`'s subprocess mode and by nothing else; deriving it from !o.build is what
@@ -449,7 +449,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 // image build (Pro) the project is baked at the relative path inside the image, so
 // the relative value is kept. For a local/subprocess build (Lite) the task runs on
 // the host from a per-task temp workdir, so it must be the ABSOLUTE workspace project
-// path — otherwise `dbt --project-dir ./transform` fails ("does not exist").
+// path: otherwise `dbt --project-dir ./transform` fails ("does not exist").
 func dbtProjectDir(dagDir, project string, local bool) string {
 	if !local || project == "" {
 		return project
@@ -481,7 +481,7 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.D
 		}
 	}
 	if !hasGroup {
-		return nil // no placeholders to expand — leave the dag.json untouched
+		return nil // no placeholders to expand: leave the dag.json untouched
 	}
 	render := func(group string) ([]domain.TaskSpec, error) {
 		gc, ok := cfg.DbtGroups[group]
@@ -507,14 +507,14 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.D
 			// Wired here too, not only on the dbt-only path: an embedded group
 			// merges folders exactly the same way, and a warning that exists
 			// but is never delivered on half the call sites is the defect it
-			// was written to prevent. Named by group — a dag.py DAG can embed
+			// was written to prevent. Named by group: a dag.py DAG can embed
 			// several, and "group `staging`" alone would not say which.
 			Warn: func(msg string) {
 				termf(cmd.ErrOrStderr(), "warning: dbt_group(%s): %s\n", group, msg)
 			},
 			// The DAG's declared connections, so the managed one does not
 			// shadow them here either. The parser emits the top-level
-			// `connections:` into dag.json, and spec is that file — an embedded
+			// `connections:` into dag.json, and spec is that file, an embedded
 			// group is the same rendering as a dbt-only project, so it loses
 			// them the same way.
 			DagConnections: spec.Connections,
@@ -525,7 +525,7 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.D
 			ProjectDir:     dbtProjectDir(dir, gc.Project, local),
 			ProfilesDir:    dbtProfilesDir(dir, gc.Project, local),
 			// Auto-default duckdb (L4) only when the project has no profiles.yml of its
-			// own — never override a warehouse the user configured.
+			// own: never override a warehouse the user configured.
 			Local:       local && !dbtProjectHasProfiles(filepath.Join(dir, gc.Project)),
 			LocalDuckDB: dbt.LocalDuckDBFileFor(filepath.Join(dir, gc.Project)),
 			Selected:    selected,
@@ -561,7 +561,7 @@ func dbtConnectionProfile(dir string, c *domain.DbtConfig) (conn, profile string
 	return c.Connection, profile, nil
 }
 
-// dbtProfileName reads the `profile:` field from a project's dbt_project.yml — the
+// dbtProfileName reads the `profile:` field from a project's dbt_project.yml, the
 // key the generated profiles.yml must use.
 func dbtProfileName(projectDir string) (string, error) {
 	path := filepath.Join(projectDir, "dbt_project.yml")
@@ -597,7 +597,7 @@ func liteDbtBinAt(home, dagID string) string {
 // venv dbt when this host has one, else whatever is on PATH.
 //
 // Deliberately NOT a function of where the DAG will run. Tying it to that was
-// the #993 conflation one layer down — a venv dbt is that DAG's own, pinned to
+// the #993 conflation one layer down: a venv dbt is that DAG's own, pinned to
 // the adapter its dexaflow.yaml declares, while PATH's is whatever the operator
 // happens to have. When both exist the venv one is strictly the better parser,
 // whichever executor the artifact ends up on.
@@ -618,18 +618,18 @@ func dbtParseBin(dagID string) string {
 }
 
 // writeParseDuckdbProfile writes a temporary default-duckdb profiles.yml for
-// `dbt parse` when a Lite project has no connection and no profiles.yml — the
+// `dbt parse` when a Lite project has no connection and no profiles.yml: the
 // compile-time half of the zero-config local warehouse (L4). Returns the temp
 // profiles dir (the caller removes it), or "" when the project already carries a
 // profiles.yml (respected) or its profile name can't be read.
-// dbtProjectHasProfiles reports whether a dbt project ships its own profiles.yml —
+// dbtProjectHasProfiles reports whether a dbt project ships its own profiles.yml:
 // which the zero-config default duckdb (L4) must never override.
 // dbtProfilesDir returns the --profiles-dir to bake, or "" to leave dbt to
 // DBT_PROFILES_DIR. A project that ships its own profiles.yml has to be pointed
 // at explicitly: the base image aims DBT_PROFILES_DIR at an ephemeral /tmp dir
 // so dbt's writes stay off the read-only project (#852), which also means dbt
 // never looks inside the project (#994). Same absolute-vs-relative rule as
-// dbtProjectDir — the profiles live in the project directory, so it is the same
+// dbtProjectDir: the profiles live in the project directory, so it is the same
 // path.
 func dbtProfilesDir(dagDir, project string, local bool) string {
 	if !dbtProjectHasProfiles(filepath.Join(dagDir, project)) {
@@ -975,7 +975,7 @@ const parserSourcePackageEnv = "DEXAFLOW_SOURCE_PACKAGE_COMPILE"
 
 // parserConfigEnv is the env var that carries the resolved project config
 // (JSON) from the CLI to the Python parser. The parser refuses to read a
-// YAML file directly — keeping this seam tight prevents a re-vendoring of
+// YAML file directly: keeping this seam tight prevents a re-vendoring of
 // PyYAML.
 const parserConfigEnv = "LEOFLOW_PROJECT_CONFIG_JSON"
 
@@ -1075,7 +1075,7 @@ func runParser(cmd *cobra.Command, command string, a parserArgs) error {
 	}
 	// Stream the parser's stderr to the terminal and capture it, so a parse
 	// failure carries the real traceback (e.g. the SyntaxError + file:line) in
-	// the returned error — surfaced both in the dev terminal and the UI's import
+	// the returned error: surfaced both in the dev terminal and the UI's import
 	// error banner, not just an opaque "exit status 1".
 	var stderr bytes.Buffer
 	streamTo := cmd.ErrOrStderr()
@@ -1305,8 +1305,8 @@ func applyTaskOverride(task *domain.TaskSpec, o *domain.TaskConfig) {
 	// matching the override semantics of the other scalar/struct fields above.
 	if len(o.Connections) > 0 {
 		task.Connections = o.Connections
-		// A dbt task's managed connection is a compiler-injected DEPENDENCY — its
-		// profile step reads AIRFLOW_CONN_<conn> — not an author preference. An
+		// A dbt task's managed connection is a compiler-injected DEPENDENCY: its
+		// profile step reads AIRFLOW_CONN_<conn>: not an author preference. An
 		// override that narrows connections must not silently drop it, or the task
 		// fails "not delivered" under enforce scoping / an external backend (#10).
 		// Re-add it if the override omitted it.

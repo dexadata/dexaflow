@@ -4,7 +4,7 @@
 # The CHANGELOG gate exists because entries "repeatedly merged with none and had
 # to be back-filled by separate PRs (at least eight)". The docs are in exactly
 # that state, and it is not hypothetical: taskPodSecurity.readOnlyRootFilesystem
-# — the security hardening of the v0.4.5 tranche — shipped in rc.3 with ZERO
+# the security hardening of the v0.4.5 tranche: shipped in rc.3 with ZERO
 # mentions anywhere in website/content/. It was validated on a real cluster the
 # same day and nobody noticed, because nothing looks.
 #
@@ -145,7 +145,7 @@ check() { # <base-ref> [changed-files-file]
 		echo "This PR changes user-facing surface but updates no docs:"
 		printf '%s\n' "$surface" | sed 's/^/  /'
 		echo
-		echo "Update ${DOCS_DIR}/ in THIS PR — a capability an operator cannot find"
+		echo "Update ${DOCS_DIR}/ in THIS PR: a capability an operator cannot find"
 		echo "in the docs did not really ship. If nothing here is user-discoverable,"
 		echo "add a 'Skip-docs: <reason>' line to the PR description (the 'skip-docs'"
 		echo "label is optional); this guard re-runs when the description changes."
@@ -192,7 +192,7 @@ self_test() {
 	# No arguments is how cut-release.sh's run_gates() invokes every check-*.sh.
 	# Exiting non-zero here broke the cut; this locks the skip.
 	rc=0; bash "$0" >/dev/null 2>&1 || rc=$?
-	[ "$rc" -eq 0 ] || { echo "self-test FAIL: a no-arg invocation is not a skip — this breaks every release cut" >&2; return 1; }
+	[ "$rc" -eq 0 ] || { echo "self-test FAIL: a no-arg invocation is not a skip, this breaks every release cut" >&2; return 1; }
 
 	# A Go TEST file is not user-facing surface. This blocked a test-only PR.
 	rm -f "$tmp"/*.yaml
@@ -269,7 +269,7 @@ if [ $# -eq 0 ]; then
 	exit 0
 fi
 # Forward BOTH arguments. This used to be `check "$1"`, which silently dropped
-# the file list and diffed <base>...HEAD instead — empty in CI, so the gate
+# the file list and diffed <base>...HEAD instead: empty in CI, so the gate
 # passed everything. The self-test never caught it because it calls check()
 # directly and bypasses this line, so the only broken path was the only one
 # CI uses. A gate whose entrypoint is inert is worse than no gate.

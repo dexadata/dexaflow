@@ -1,11 +1,11 @@
 //go:build integration
 
-// Package storage_test — the write-side guard on agent-reported task state.
+// Package storage_test: the write-side guard on agent-reported task state.
 //
 // Two writers touch task_instances: the scheduler tick and the agent's gRPC
 // report. ReportTaskResult carried neither a source-state predicate nor a
-// try_number predicate, so a report that arrives late — after a reaper already
-// settled the row, or after a retry already moved on to the next attempt —
+// try_number predicate, so a report that arrives late: after a reaper already
+// settled the row, or after a retry already moved on to the next attempt:
 // overwrote whatever was there.
 //
 // A fake-store unit test cannot prove this: the guard lives in the UPDATE's
@@ -58,7 +58,7 @@ func seedRunningTask(t *testing.T, repo *storage.Repository, sched *storage.Sche
 //
 // The sequence is ordinary in a cluster: the agent stops heartbeating during a
 // network partition, the heartbeat reaper fails the TI, the partition heals,
-// and the agent — which finished its work — reports success. Without the guard
+// and the agent (which finished its work) reports success. Without the guard
 // the run reports green on work the system already abandoned, and downstream
 // tasks fire on it. Nothing errors and nothing alerts, which is what makes this
 // the worst failure shape an orchestrator has.
@@ -76,11 +76,11 @@ func TestReportStateDoesNotClobberTerminalIntegration(t *testing.T) {
 	id := auth.AgentIdentity{TenantID: defaultTenantID(), DagID: dagID, RunID: runUUID, TaskID: "load", TryNumber: 1}
 	err := exec.ReportState(ctx, id, domain.TaskStateSuccess, 0, "")
 	if !errors.Is(err, agentrpc.ErrStaleReport) {
-		t.Fatalf("ReportState = %v, want ErrStaleReport — the caller must be able to tell a rejected late report from a successful write", err)
+		t.Fatalf("ReportState = %v, want ErrStaleReport: the caller must be able to tell a rejected late report from a successful write", err)
 	}
 
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateFailed {
-		t.Fatalf("TI 'load' = %q, want failed — a late report must never resurrect a row a reaper already settled", st)
+		t.Fatalf("TI 'load' = %q, want failed: a late report must never resurrect a row a reaper already settled", st)
 	}
 }
 
@@ -123,6 +123,6 @@ func TestReportStateIgnoresStaleTryNumberIntegration(t *testing.T) {
 	}
 
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateQueued {
-		t.Fatalf("TI 'load' = %q, want queued — attempt 1's report must not land on attempt 2", st)
+		t.Fatalf("TI 'load' = %q, want queued: attempt 1's report must not land on attempt 2", st)
 	}
 }

@@ -131,7 +131,7 @@ func TestEveryPlaceholderIsSubstituted(t *testing.T) {
 		tmpl := "{{" + name + "}}"
 		got := Render(tmpl, ev)
 		if got == tmpl {
-			t.Errorf("%s was left literal — declared in Placeholders with no case in value()", tmpl)
+			t.Errorf("%s was left literal: declared in Placeholders with no case in value()", tmpl)
 		}
 		if got == "" {
 			t.Errorf("%s rendered empty on a fully-populated event", tmpl)

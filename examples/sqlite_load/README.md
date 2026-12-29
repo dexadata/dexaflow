@@ -1,8 +1,8 @@
-# sqlite_load — write rows into a sqlite file via a managed Connection
+# sqlite_load: write rows into a sqlite file via a managed Connection
 
 This example is a **test DAG** for the sqlite connector. Unlike the other
 SQL-family cookbook entries (postgres, mysql, mssql), sqlite has no
-server, no port, no login, and no password — the database is a single
+server, no port, no login, and no password: the database is a single
 file on disk. This entry validates that the Connection delivery path
 handles a "no-credentials, file-path-only" shape correctly.
 
@@ -18,7 +18,7 @@ handles a "no-credentials, file-path-only" shape correctly.
    takes `.path`, and opens it with `sqlite3.connect`.
 5. You can verify the rows exist in the resulting sqlite file.
 
-This example uses **only the Python standard library** (`sqlite3`) —
+This example uses **only the Python standard library** (`sqlite3`):
 no third-party driver to install.
 
 ## How to run it (Lima / subprocess executor)
@@ -81,14 +81,14 @@ Expected: 20 rows. `MIN(name)` is `cat_0`, scores range 0–99.
 
 sqlite is a **library**, not a service. The integration test
 (`TestSQLiteConnectionURIShapeIntegration` in `internal/storage/`) runs
-on every PR without needing a Docker container — this entry is **Tier 1**
+on every PR without needing a Docker container: this entry is **Tier 1**
 in the [tiered pipeline](https://github.com/dexadata/dexaflow/issues/162).
 
 ## Related
 
-- `docs/connections/sqlite.md` — cookbook entry.
-- ADR 0021 — agent secret delivery.
-- Issue #138 — chain-of-custody contract test (covers sqlite via a
+- `docs/connections/sqlite.md`: cookbook entry.
+- ADR 0021: agent secret delivery.
+- Issue #138: chain-of-custody contract test (covers sqlite via a
   separate test, not the table-driven SQL-family one).
-- Issue #70 — sqlite connector umbrella.
-- Issue #162 — tiered integration-test pipeline.
+- Issue #70: sqlite connector umbrella.
+- Issue #162: tiered integration-test pipeline.

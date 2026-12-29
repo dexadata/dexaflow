@@ -104,7 +104,7 @@ func TestSecretScopingEnforceReturnsOnlyDeclared(t *testing.T) {
 }
 
 // TestSecretScopingEnforceEmptyDeclarationReturnsNone is the load-bearing []
-// case: under enforce a task that declared nothing receives NOTHING — not the
+// case: under enforce a task that declared nothing receives NOTHING, not the
 // whole vault.
 func TestSecretScopingEnforceEmptyDeclarationReturnsNone(t *testing.T) {
 	store := &fakeStore{spec: TaskSpec{}} // no declaration
@@ -135,7 +135,7 @@ func TestSecretScopingEnforceEmptyDeclarationReturnsNone(t *testing.T) {
 
 // TestSecretScopingOffWholeVaultNoWarn is the off contract: scoping disabled
 // delivers the whole vault and emits no scope warning even for a narrow
-// declaration — the operator explicitly turned scoping off.
+// declaration: the operator explicitly turned scoping off.
 func TestSecretScopingOffWholeVaultNoWarn(t *testing.T) {
 	store := &fakeStore{spec: TaskSpec{DeclaredVariables: []string{"FOO"}}}
 	srv, a := newServer(store)

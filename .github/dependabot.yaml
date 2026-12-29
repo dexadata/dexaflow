@@ -54,7 +54,7 @@ updates:
   #
   # These three entries previously pointed at /runtime/python-3.10, -3.11 and
   # -3.12, none of which exist in this repository. Dependabot silently finds no
-  # manifest at a missing directory, so base-image updates never ran at all —
+  # manifest at a missing directory, so base-image updates never ran at all:
   # the config looked configured and did nothing. scripts/check-dependabot-dirs.sh
   # now fails CI on a path that does not resolve.
   #

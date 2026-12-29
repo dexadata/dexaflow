@@ -5,7 +5,7 @@ import "testing"
 // TestSPAReferencedRoutesAreRegistered guards the whole class of bug behind the
 // connector-config "page wouldn't open" report: the embedded Airflow 3.2 SPA polls
 // a fixed set of endpoints on screen load, and its generated client handles only
-// 401/403 — an unregistered route 404s and the React view crashes. This asserts
+// 401/403: an unregistered route 404s and the React view crashes. This asserts
 // the paramless endpoints the SPA references are all registered (any METHOD), so a
 // future SPA bump or a half-wired feature can't silently reintroduce a 404 screen.
 //
@@ -19,7 +19,7 @@ func TestSPAReferencedRoutesAreRegistered(t *testing.T) {
 		registered[ri.Path] = true
 	}
 
-	// Every paramless path the SPA fetches. Method is intentionally ignored — we
+	// Every paramless path the SPA fetches. Method is intentionally ignored: we
 	// only assert the route exists (no 404); the handler's own test covers shape.
 	wantPaths := []string{
 		// The reported bug + its siblings (were 404 → broken screens):
@@ -38,7 +38,7 @@ func TestSPAReferencedRoutesAreRegistered(t *testing.T) {
 	}
 	for _, p := range wantPaths {
 		if !registered[p] {
-			t.Errorf("SPA-referenced route %q is not registered — the Airflow SPA 404s on it and the React view crashes (see connections/defaults)", p)
+			t.Errorf("SPA-referenced route %q is not registered: the Airflow SPA 404s on it and the React view crashes (see connections/defaults)", p)
 		}
 	}
 }

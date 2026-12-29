@@ -41,7 +41,7 @@ func authnServer(a auth.Authenticator) *gin.Engine {
 }
 
 // A DB outage during login must be 503 (backend unavailable), NOT 401 "invalid
-// credentials" — the latter misleads operators and hides the incident (#843).
+// credentials": the latter misleads operators and hides the incident (#843).
 func TestLoginBackendDownReturns503(t *testing.T) {
 	srv := authnServer(dbDownAuthn{})
 	body := `{"username":"admin@leoflow.local","password":"whatever"}`
@@ -59,7 +59,7 @@ func TestLoginBadCredentialsReturns401(t *testing.T) {
 	}
 }
 
-// A DB outage (503) must NOT consume the per-IP lockout budget — otherwise an
+// A DB outage (503) must NOT consume the per-IP lockout budget: otherwise an
 // outage locks every user out once the budget drains. With a tiny limit, repeated
 // DB-down logins must all stay 503, never flip to 429 (#843 / review invariant).
 func TestLoginBackendDownDoesNotConsumeRateLimit(t *testing.T) {

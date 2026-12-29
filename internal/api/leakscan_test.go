@@ -19,8 +19,8 @@ import (
 //
 // Scrubbing rather than decoding the body and scanning Problem.Title/Detail:
 // a decode-based scan fails OPEN. If the response ever arrives as something
-// other than a well-formed Problem — a middleware-written body, a truncated
-// one — unmarshalling succeeds with empty fields and the scan passes on a body
+// other than a well-formed Problem: a middleware-written body, a truncated
+// one: unmarshalling succeeds with empty fields and the scan passes on a body
 // nobody looked at. This fails closed.
 //
 // The request_id field gets the same treatment: the server fills it with 32

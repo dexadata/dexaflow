@@ -38,7 +38,7 @@ func loadSchemas() (compiledSchemas, error) {
 }
 
 // validateParamSpec refuses a declared DAG param whose JSON Schema does not
-// compile, or whose non-null default violates its own schema — at registration,
+// compile, or whose non-null default violates its own schema: at registration,
 // while the author is still looking, instead of failing every trigger forever. A
 // null or absent default is not checked (it means "no default / required").
 func validateParamSpec(name string, schema, def []byte) error {

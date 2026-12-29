@@ -7,9 +7,9 @@ of the container-CVE tracking issue.
 Two numbers matter and they are not the same number, which is the whole reason
 this exists rather than a `trivy --format table`:
 
-  * **Reported** — every finding with a fix available, at any severity. This is
+  * **Reported**: every finding with a fix available, at any severity. This is
     what the scan publishes to the Security tab.
-  * **Would block** — the subset at or above the gate severity floor. This is
+  * **Would block**: the subset at or above the gate severity floor. This is
     what a blocking gate WOULD fail on, shown for images that are deliberately
     not gated, so "we chose not to gate this" stays a visible, revisitable
     decision instead of a silent one.
@@ -190,7 +190,7 @@ def main() -> int:
     images = {}
     for path in args.reports:
         if not path.is_file():
-            print(f"missing report: {path} — refusing to report clean", file=sys.stderr)
+            print(f"missing report: {path}, refusing to report clean", file=sys.stderr)
             return 1
         images[path.stem] = load(path)
 

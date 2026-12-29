@@ -15,7 +15,7 @@ import (
 )
 
 // TestMetricsNotServedOnAPIPort locks audit H2: even when a Prometheus registry
-// is wired, the public HTTP/UI listener must NOT expose /metrics — scraping
+// is wired, the public HTTP/UI listener must NOT expose /metrics: scraping
 // lives on the dedicated observability listener (ObservabilityHandler, the
 // metrics port), so an operator can firewall it separately from the API/UI.
 func TestMetricsNotServedOnAPIPort(t *testing.T) {
@@ -43,7 +43,7 @@ func TestMetricsNotServedOnAPIPort(t *testing.T) {
 
 // TestReadyzDoesNotLeakDependencyError locks audit H2: /readyz is unauthenticated
 // (probes carry no token), so a failing check must not echo the raw dependency
-// error — which can carry a DSN, credentials, or internal hostnames — into the
+// error (which can carry a DSN, credentials, or internal hostnames) into the
 // response body. The caller learns which dependency is unready, nothing more.
 func TestReadyzDoesNotLeakDependencyError(t *testing.T) {
 	const secret = "postgres://user:hunter2@db.internal:5432/leoflow"

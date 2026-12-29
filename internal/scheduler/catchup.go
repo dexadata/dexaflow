@@ -68,7 +68,7 @@ func dueScheduledSlots(expr, tz string, lastLogical, startDate *time.Time, now t
 	}
 
 	// Enumerate slots strictly after seed and at or before now. Skip any slot
-	// before start_date (the floor) — handles the case where lastLogical is
+	// before start_date (the floor): handles the case where lastLogical is
 	// older than start_date.
 	var slots []time.Time
 	cursor := seed

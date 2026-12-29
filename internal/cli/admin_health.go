@@ -41,7 +41,7 @@ func newAdminHealthCommand() *cobra.Command {
 		Long: "Query the monitor endpoints and print a compact status: component " +
 			"health (scheduler, metadatabase, DAG processor, triggerer), executor " +
 			"capability, and version. Exits non-zero when any component is unhealthy " +
-			"or the health endpoint is unreachable — usable as a post-deploy smoke test.",
+			"or the health endpoint is unreachable: usable as a post-deploy smoke test.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, base, err := adminClient(cmd, f)
@@ -67,7 +67,7 @@ func newAdminHealthCommand() *cobra.Command {
 
 // fetchAdminHealth queries /monitor/health for component status (the source of
 // truth for the healthy/unhealthy verdict) and, best-effort, /monitor/executor
-// and /version for the informational lines — an executor or version hiccup does
+// and /version for the informational lines: an executor or version hiccup does
 // not by itself flip the health verdict.
 func fetchAdminHealth(ctx context.Context, c *apiclient.ClientWithResponses) (*adminHealthReport, error) {
 	hresp, err := c.GetMonitorHealthWithResponse(ctx)

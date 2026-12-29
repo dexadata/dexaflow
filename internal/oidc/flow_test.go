@@ -114,7 +114,7 @@ func TestAuthCodeURL(t *testing.T) {
 		t.Errorf("code_challenge = %q, want S256(verifier) = %q", got, wantChallenge)
 	}
 	if got := q.Get("code_challenge"); got == verifier {
-		t.Error("code_challenge equals the raw verifier — PKCE must send the S256 challenge, not the verifier")
+		t.Error("code_challenge equals the raw verifier: PKCE must send the S256 challenge, not the verifier")
 	}
 }
 

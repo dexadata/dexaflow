@@ -43,7 +43,7 @@ func newRedisObservabilityHook(m RedisMetrics) *observabilityHook {
 	return &observabilityHook{metrics: m}
 }
 
-// markShutdown opens the shutdown window — every subsequent ProcessHook /
+// markShutdown opens the shutdown window: every subsequent ProcessHook /
 // DialHook becomes a silent no-op for the rest of the process lifetime. The
 // terminal-state simplification means we never need to flip it back. The
 // cleanup chain in main.go calls this BEFORE rd.Close() so the cascade of
@@ -52,7 +52,7 @@ func newRedisObservabilityHook(m RedisMetrics) *observabilityHook {
 func (h *observabilityHook) markShutdown() { h.inShutdown.Store(true) }
 
 // DialHook wraps go-redis's net.Dial. A failure here means we never reached
-// Redis — the root cause is upstream (DNS, TLS, firewall). The latency
+// Redis: the root cause is upstream (DNS, TLS, firewall). The latency
 // observation covers both the TCP handshake and (for rediss://) the TLS
 // handshake. During shutdown the hook is silent: no dial happens once we
 // start closing, and a dial that races shutdown is by definition not a
@@ -110,7 +110,7 @@ func (h *observabilityHook) ProcessPipelineHook(next redis.ProcessPipelineHook) 
 }
 
 // classifyCommandError maps a go-redis command error to one of the bounded
-// reason labels used in alerts. Order matters — we check the most specific
+// reason labels used in alerts. Order matters: we check the most specific
 // known cases first, then fall back to substring matches for the long tail.
 // Keep the label set small (the metric is per-label, so cardinality matters).
 func classifyCommandError(err error) string {
@@ -125,7 +125,7 @@ func classifyCommandError(err error) string {
 	case errors.Is(err, redis.ErrClosed):
 		return "client_closed"
 	case errors.Is(err, redis.Nil):
-		// redis.Nil is "key not found" — that is a valid command outcome,
+		// redis.Nil is "key not found": that is a valid command outcome,
 		// not a failure. We should never hit this branch (callers handle it
 		// before the hook gets the err), but stay defensive.
 		return "nil_reply"
@@ -180,7 +180,7 @@ func classifyDialError(err error) string {
 //
 // The scraper is a closure so the "last seen cumulative timeouts" counter
 // (used to compute per-scrape DELTAS for the Prometheus counter, since
-// go-redis exposes Timeouts as a cumulative value) is goroutine-local — no
+// go-redis exposes Timeouts as a cumulative value) is goroutine-local: no
 // shared mutable state.
 func AttachRedisObservability(ctx context.Context, r *Redis, m RedisMetrics, interval time.Duration) func() {
 	if r == nil || m == nil {
@@ -209,7 +209,7 @@ func AttachRedisObservability(ctx context.Context, r *Redis, m RedisMetrics, int
 	// Returned stop: flip the shutdown tripwire BEFORE canceling the scraper.
 	// Callers chain this before rd.Close() so the in-flight commands that
 	// fan out ctx-canceled / client_closed during Close() hit a silent hook
-	// instead of spiking the failure counter — Furo 5 from the joint review.
+	// instead of spiking the failure counter: Furo 5 from the joint review.
 	return func() {
 		hook.markShutdown()
 		cancel()

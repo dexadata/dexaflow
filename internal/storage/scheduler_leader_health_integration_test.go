@@ -18,7 +18,7 @@ import (
 // fake "healthy" from a nil handle. A live scheduler holds the leadership
 // advisory lock (ADR 0009); when its process dies the session drops and the lock
 // releases. The reader (running on the api's pool) reports healthy iff some live
-// session holds the lock — so a dead scheduler shows unhealthy, which is exactly
+// session holds the lock, so a dead scheduler shows unhealthy, which is exactly
 // what the fake-healthy nil handle failed to do.
 func TestLeaderHealthReaderReflectsLockPresence(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")

@@ -33,7 +33,7 @@ import (
 // characters (`@`, `:`, `/`, `?`, `#`, `%`, `+`). The URI builder must
 // percent-escape them so the final URI is parseable; the user-side Python
 // (psycopg2.connect, pymysql, etc.) then sees the original password. A
-// regression here would surface only at the connector boundary — too late.
+// regression here would surface only at the connector boundary: too late.
 //
 // Table-driven across the locally-testable SQL connectors so adding the
 // next (mssql, sqlite) is a 1-line change.
@@ -52,7 +52,7 @@ func TestConnectionDeliveryChainOfCustodyIntegration(t *testing.T) {
 		// Redis fits the same shape: the Schema field carries the **db index**
 		// (Redis namespaces 0..15 by default). The URI redis-py parses is
 		// `redis://[user]:password@host:port/<db>`, identical in shape to the
-		// SQL family — only the semantics of Schema differ.
+		// SQL family: only the semantics of Schema differ.
 		{connType: "redis", defaultPort: 6379, host: "warehouse.example.com", schema: "0"},
 		// Oracle and MongoDB are the same host:port + login/password + schema
 		// shape: Oracle's Schema carries the service name / PDB, Mongo's the
@@ -209,7 +209,7 @@ func TestFileTransferConnectionURIShapeIntegration(t *testing.T) {
 // TestSecretConnectionURIsSkipsUndecryptableIntegration is the regression for the
 // review-found robustness bug: SecretConnectionURIs used to fail the WHOLE batch
 // (returning no connections, blinding the entire tenant) if a single row could
-// not be decrypted — e.g. a row encrypted under a previous LEOFLOW_SECRET_KEY.
+// not be decrypted: e.g. a row encrypted under a previous LEOFLOW_SECRET_KEY.
 // The fix skips the bad row with a warning and delivers the rest. This stores one
 // connection under key A and one under key B, then resolves with key A: the
 // key-A connection is delivered, the key-B one is skipped, and there is NO error.
@@ -257,7 +257,7 @@ func TestSecretConnectionURIsSkipsUndecryptableIntegration(t *testing.T) {
 	}
 	uris, err := repo.SecretConnectionURIs(ctx, tenantUUID)
 	if err != nil {
-		t.Fatalf("SecretConnectionURIs returned an error — one bad row must NOT blind the tenant: %v", err)
+		t.Fatalf("SecretConnectionURIs returned an error: one bad row must NOT blind the tenant: %v", err)
 	}
 	if _, ok := uris[goodID]; !ok {
 		t.Errorf("the decryptable connection %q was not delivered (tenant blinded by the bad row?)", goodID)
@@ -324,7 +324,7 @@ func TestSQLiteConnectionURIShapeIntegration(t *testing.T) {
 			connID, mapKeys(uris))
 	}
 
-	// The canonical sqlite URI is `sqlite:///<absolute path>` — three
+	// The canonical sqlite URI is `sqlite:///<absolute path>`, three
 	// slashes (two for the scheme separator, one for the absolute path).
 	parsed, perr := url.Parse(uri)
 	if perr != nil {
@@ -362,14 +362,14 @@ func TestSQLiteConnectionURIShapeIntegration(t *testing.T) {
 // SQL-family chain-of-custody test. The http conn type doesn't fit the
 // table because:
 //
-//   - There is no "schema" / db / namespace in HTTP — the Schema field is
+//   - There is no "schema" / db / namespace in HTTP: the Schema field is
 //     normally blank and the URI ends at the host (or host:port).
 //   - The high-value payload is in `Extra` (custom headers, including
 //     `Authorization: Bearer ...`) which the URI carries under `__extra__`.
 //
 // The contract this pins: a Connection POSTed in the UI with a password
 // containing URI-reserved characters AND an Extra JSON blob round-trips
-// end-to-end via `AIRFLOW_CONN_<ID>` — `url.Parse` recovers the password
+// end-to-end via `AIRFLOW_CONN_<ID>`: `url.Parse` recovers the password
 // unencoded and the Extra blob is recoverable from the `__extra__` query
 // parameter.
 func TestHTTPConnectionURIShapeIntegration(t *testing.T) {
@@ -437,7 +437,7 @@ func TestHTTPConnectionURIShapeIntegration(t *testing.T) {
 	// The HTTP-specific edge: Extra (headers, including Bearer tokens) must
 	// survive the Repository -> SecretConnectionURIs -> agent env hop and
 	// be recoverable from `__extra__`. A regression here would silently drop
-	// the Authorization header — the request would 401 only at runtime.
+	// the Authorization header: the request would 401 only at runtime.
 	gotExtra := parsed.Query().Get("__extra__")
 	if gotExtra != rawExtra {
 		t.Errorf("__extra__ round-trip failed: got %q, want %q", gotExtra, rawExtra)
@@ -540,12 +540,12 @@ func TestAlertEndpointReadsAURLHostIntegration(t *testing.T) {
 // TestSnowflakeConnectionURIShapeIntegration is the Snowflake chain-of-custody.
 // It is the http shape, not the SQL host:port one, because a Snowflake
 // connection's defining fields (account, warehouse, database, role, region)
-// live in Extra — there is no meaningful host:port. SnowflakeHook reads those
+// live in Extra: there is no meaningful host:port. SnowflakeHook reads those
 // from the connection's extra_dejson at runtime.
 //
 // The contract this pins: a Snowflake Connection POSTed in the UI with a
 // password containing URI-reserved characters AND the account/warehouse/role
-// Extra blob round-trips end-to-end via AIRFLOW_CONN_<ID> — url.Parse recovers
+// Extra blob round-trips end-to-end via AIRFLOW_CONN_<ID>: url.Parse recovers
 // the password unencoded and the Extra blob is recoverable from `__extra__`. A
 // regression would silently drop the warehouse/role and the hook would fail to
 // connect only at runtime.
@@ -678,8 +678,8 @@ func TestSlackConnectionURIShapeIntegration(t *testing.T) {
 // TestDatabricksConnectionURIShapeIntegration is the Databricks chain-of-custody.
 // A Databricks connection has a real host (the workspace URL) plus a Personal
 // Access Token in password; DatabricksHook reads host + token. So it is the
-// host-bearing shape (unlike Snowflake/Slack), and this proves the PAT — which
-// can contain reserved characters — survives the encryption + delivery hop and
+// host-bearing shape (unlike Snowflake/Slack), and this proves the PAT, which
+// can contain reserved characters: survives the encryption + delivery hop and
 // the host round-trips.
 func TestDatabricksConnectionURIShapeIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
@@ -744,7 +744,7 @@ func TestDatabricksConnectionURIShapeIntegration(t *testing.T) {
 }
 
 // TestWasbConnectionURIShapeIntegration is the Azure Blob (wasb) chain-of-custody
-// — the representative of the Azure provider family (adls, azure_data_lake,
+// the representative of the Azure provider family (adls, azure_data_lake,
 // azure_data_factory, …, all apache-airflow-providers-microsoft-azure). A wasb
 // connection carries the storage account as login, the account key as password,
 // and tenant/identity hints in Extra; WasbHook reads them. Keyless via a managed
@@ -856,7 +856,7 @@ func TestSparkConnectionURIShapeIntegration(t *testing.T) {
 
 // TestKafkaConnectionURIShapeIntegration is the Kafka chain-of-custody. A Kafka
 // connection carries the entire client config (bootstrap.servers, security
-// settings) as raw JSON in Extra — there is no host:port or login. KafkaBaseHook
+// settings) as raw JSON in Extra: there is no host:port or login. KafkaBaseHook
 // passes the Extra dict straight to the confluent-kafka client.
 func TestKafkaConnectionURIShapeIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
@@ -908,12 +908,12 @@ func TestKafkaConnectionURIShapeIntegration(t *testing.T) {
 //
 // This covers the **key-based** path. The recommended path is keyless (an IAM
 // role / instance profile / web-identity, ADR 0035): no key is stored, and the
-// SDK resolves credentials in the task at runtime — so there is nothing for this
+// SDK resolves credentials in the task at runtime, so there is nothing for this
 // delivery test to assert there.
 //
 // The contract this pins: an AWS Connection with a secret key containing
 // URI-reserved characters (the `/` and `+` AWS secret keys routinely contain)
-// AND the region/role Extra round-trips end-to-end via AIRFLOW_CONN_<ID> — the
+// AND the region/role Extra round-trips end-to-end via AIRFLOW_CONN_<ID>: the
 // secret key un-escapes intact and the Extra is recoverable from `__extra__`.
 func TestAWSConnectionURIShapeIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)

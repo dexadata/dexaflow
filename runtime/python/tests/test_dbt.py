@@ -9,7 +9,7 @@ import pytest
 from leoflow_runtime.dbt import dbt_profile_from_uri, write_dbt_profile
 
 # Stand-in for a private key. The mapper passes the value through verbatim (it does
-# not parse it), so a real PEM body is unnecessary here — and a real PEM armor block
+# not parse it), so a real PEM body is unnecessary here, and a real PEM armor block
 # would trip secret scanners (gitleaks) on a test fixture. The real PEM format users
 # provide is documented in the connection docs.
 FAKE_PRIVATE_KEY = "test-private-key-material-xxxx-not-a-real-key"
@@ -57,7 +57,7 @@ def test_url_encoded_credentials_are_decoded():
 
 
 def test_duckdb_uri_maps_to_dbt_profile():
-    # duckdb is embedded/file-based — the URI path is the DB file (for local dev).
+    # duckdb is embedded/file-based: the URI path is the DB file (for local dev).
     out = dbt_profile_from_uri("duckdb:///tmp/wh.duckdb?threads=2")
     assert out == {"type": "duckdb", "path": "/tmp/wh.duckdb", "threads": 2}
 
@@ -90,7 +90,7 @@ def test_default_duckdb_defaults_to_memory(tmp_path):
 def test_profile_step_never_writes_to_cwd(tmp_path, monkeypatch):
     # #882: with DBT_PROFILES_DIR unset, the profile step must NOT write profiles.yml
     # into the CWD. In Lite the CWD is the dbt project in the user's working tree, and
-    # profiles.yml carries the connection secret in clear — writing it there clobbers
+    # profiles.yml carries the connection secret in clear: writing it there clobbers
     # the repo's versioned file (a git-add from leaking a credential). It goes to a
     # private scratch instead (asserted in test_main.py::test_dbt_profiles_dir_never_cwd),
     # and never ~/.dbt. (Superseded the old "writes to cwd" regression, which encoded
@@ -200,7 +200,7 @@ def test_snowflake_password_still_works():
 
 def test_bigquery_keyless_oauth_maps_to_adc():
     # Keyless: method=oauth uses Application Default Credentials (GKE Workload
-    # Identity on Pro) — no key file shipped. dataset required, project optional.
+    # Identity on Pro): no key file shipped. dataset required, project optional.
     uri = _conn_uri("google_cloud_platform", schema="my_dataset",
                     extra={"method": "oauth", "project": "my-proj"})
     out = dbt_profile_from_uri(uri)

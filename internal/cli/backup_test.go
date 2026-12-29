@@ -91,7 +91,7 @@ func TestLiteHomeHasDatastore(t *testing.T) {
 
 // TestDefaultBackupOutputPath_IsDeterministicAndUTC pins the format of the
 // default --output filename: `dexaflow-backup-<UTC timestamp>.tar.gz` in the
-// cwd. The timestamp shape (2006-01-02T150405Z) is the contract — operators
+// cwd. The timestamp shape (2006-01-02T150405Z) is the contract: operators
 // pipe these filenames into rsync/scp loops and parsers; a regression to
 // local time or a different separator would silently break automations.
 func TestDefaultBackupOutputPath_IsDeterministicAndUTC(t *testing.T) {
@@ -135,7 +135,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 		[]byte("dag_id: x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// .git must be excluded — exclusion is part of the contract, not an
+	// .git must be excluded: exclusion is part of the contract, not an
 	// implementation detail; a regression would leak commit history users
 	// did not push.
 	if err := os.MkdirAll(filepath.Join(workspace, ".git"), 0o750); err != nil {
@@ -184,7 +184,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 		t.Errorf("subdir/dexaflow.yaml not preserved: %q", got.Workspace["subdir/dexaflow.yaml"])
 	}
 	if _, gitLeaked := got.Workspace[".git/HEAD"]; gitLeaked {
-		t.Error(".git/HEAD leaked into the archive — exclusion broken")
+		t.Error(".git/HEAD leaked into the archive: exclusion broken")
 	}
 }
 
@@ -215,7 +215,7 @@ func TestReadBackupArchive_RejectsMissingManifest(t *testing.T) {
 // walker (#137): the restore command receives a flat path→bytes map from
 // readBackupArchive and must rebuild the workspace tree exactly, creating
 // intermediate directories as needed. Regression guard for the common
-// shape "dag/<subdir>/dexaflow.yaml" — without the MkdirAll on the file's
+// shape "dag/<subdir>/dexaflow.yaml": without the MkdirAll on the file's
 // parent, restoring a sub-project would fail with "no such file or
 // directory" on the first nested write.
 func TestRestoreWorkspaceTree_RebuildsNestedFiles(t *testing.T) {
@@ -241,7 +241,7 @@ func TestRestoreWorkspaceTree_RebuildsNestedFiles(t *testing.T) {
 	}
 }
 
-// TestIsWorkspaceSkipDir locks in which paths the backup walker excludes —
+// TestIsWorkspaceSkipDir locks in which paths the backup walker excludes:
 // a regression here would silently inflate the archive (re-including .venv
 // after a refactor) or, worse, fail to exclude .git and leak secrets a
 // user committed locally but did not push.
@@ -333,7 +333,7 @@ func TestDecideRestoreSafe(t *testing.T) {
 			homeAlreadyHasData: false, force: false, wantErr: "",
 		},
 		{
-			name:           "newer-schema backup on older binary is the drift case — refuse",
+			name:           "newer-schema backup on older binary is the drift case, refuse",
 			manifestSchema: 18, embeddedSchema: 15,
 			homeAlreadyHasData: false, force: false,
 			wantErr: "backup was taken on a newer schema",

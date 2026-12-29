@@ -46,7 +46,7 @@ func TestDispatchBackoffPersists(t *testing.T) {
 	sched.SetLeading(true)
 
 	// Unique per invocation so a reused (dirty) test DB never collides on the
-	// dag-run insert — the fixed "backoff-run" id had no cleanup and failed the
+	// dag-run insert: the fixed "backoff-run" id had no cleanup and failed the
 	// second run with "resource already exists".
 	suffix := time.Now().UnixNano()
 	dagID := fmt.Sprintf("dispatch_backoff_test_%d", suffix)

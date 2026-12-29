@@ -75,7 +75,7 @@ func TestRenewUserTokenShortTTLAndPreservedOrigin(t *testing.T) {
 		t.Errorf("renewed exp %v must be later than original exp %v", got.ExpiresAt.Time, origIssued.ExpiresAt.Time)
 	}
 
-	// Origin is preserved across the renewal — it still points at login.
+	// Origin is preserved across the renewal: it still points at login.
 	if o := got.OriginIssuedAt; o == nil || !o.Equal(t0) {
 		t.Errorf("renewed origin = %v, want the login time %v (must not advance)", o, t0)
 	}
@@ -105,7 +105,7 @@ func TestRenewUserTokenRejectsExpired(t *testing.T) {
 
 // TestRenewUserTokenCeilingStopsRenewal: once a session has been alive past
 // max_lifetime since first login, renewal is refused (ok=false, no token, no
-// error) so the user must re-authenticate — the real security bound on a
+// error) so the user must re-authenticate: the real security bound on a
 // transparently-renewed credential.
 func TestRenewUserTokenCeilingStopsRenewal(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
@@ -125,7 +125,7 @@ func TestRenewUserTokenCeilingStopsRenewal(t *testing.T) {
 	}
 }
 
-// TestRenewUserTokenNoCeiling: a non-positive max_lifetime disables the bound —
+// TestRenewUserTokenNoCeiling: a non-positive max_lifetime disables the bound,
 // renewal always succeeds regardless of age.
 func TestRenewUserTokenNoCeiling(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
@@ -141,7 +141,7 @@ func TestRenewUserTokenNoCeiling(t *testing.T) {
 }
 
 // TestRenewUserTokenRejectsForeignAndAgentTokens: renewal validates the incoming
-// token exactly as Authenticate does — a foreign-signed token is refused, and an
+// token exactly as Authenticate does: a foreign-signed token is refused, and an
 // agent-audience token can never be renewed on the user path (audience isolation).
 func TestRenewUserTokenRejectsForeignAndAgentTokens(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
@@ -186,12 +186,12 @@ func TestIssueTokenStampsOrigin(t *testing.T) {
 // had missed: renewal must RE-PROVE the principal against the store, exactly as
 // Authenticate does, instead of rebuilding it from the incoming token's claims.
 // Every other renewal test above builds the authenticator with a nil store, so
-// nothing here exercised the reload at all — a deactivated user kept collecting
+// nothing here exercised the reload at all: a deactivated user kept collecting
 // fresh tokens from /auth/token/renew until the session ceiling elapsed (#801).
 // TestRenewUserTokenTakesRolesFromStore is the success-path lock the refusal
 // tests do not provide. Every other new case here pins a branch that REFUSES,
 // so all of them keep passing if the reload's result is discarded and the
-// claimed principal is re-minted instead — which is the one behavior change a
+// claimed principal is re-minted instead, which is the one behavior change a
 // user can observe on the happy path, and the whole point of reloading. Mint a
 // token claiming a role the store no longer grants, renew, and read the roles
 // back off the re-minted token: they must be the store's.
@@ -214,7 +214,7 @@ func TestRenewUserTokenTakesRolesFromStore(t *testing.T) {
 	}
 	got := userClaimsOf(t, a, renewed).Roles
 	if len(got) != 1 || got[0] != "viewer" {
-		t.Errorf("re-minted roles = %v, want the store's [viewer] — a renewal that re-mints the "+
+		t.Errorf("re-minted roles = %v, want the store's [viewer]: a renewal that re-mints the "+
 			"claimed roles carries a grant the store has already withdrawn", got)
 	}
 }
@@ -258,7 +258,7 @@ func TestRenewUserTokenRefusesMissingNonDevSubject(t *testing.T) {
 // TestRenewUserTokenFailsClosedOnStoreError: a store failure during the reload
 // refuses the renewal instead of falling through to the token's claims, which
 // would let a flaky database silently restore the old claims-only behavior. It
-// adds no new failure mode — a blip that refuses the renewal would refuse the
+// adds no new failure mode: a blip that refuses the renewal would refuse the
 // following request too, and the client's refresh is best-effort by construction.
 func TestRenewUserTokenFailsClosedOnStoreError(t *testing.T) {
 	a := NewJWTAuthenticator(&fakeStore{byIDErr: errors.New("connection refused")}, "secret", time.Hour)
@@ -298,7 +298,7 @@ func TestRenewUserTokenAllowsDevSubjectWithNoUserRow(t *testing.T) {
 }
 
 // TestRenewUserTokenAllowsNilStore preserves Authenticate's other carve-out: with
-// no data plane bound (the trusted in-process minting context — `dexaflow lite`,
+// no data plane bound (the trusted in-process minting context: `dexaflow lite`,
 // tests) there is nothing to reload, so renewal proceeds on the signed claims.
 func TestRenewUserTokenAllowsNilStore(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
@@ -318,7 +318,7 @@ func TestRenewUserTokenAllowsNilStore(t *testing.T) {
 // Authenticate and reloadForRenewal read the SAME store for the SAME reason, so
 // they must classify its failures the same way. reloadForRenewal kept joining
 // ErrInvalidToken onto every store error, and renewTokenHandler maps any error
-// to 401 "log in again" — so during a database outage the renew route still
+// to 401 "log in again", so during a database outage the renew route still
 // answered with a statement about the caller's credential, and the cause never
 // reached the log at all (AbortProblem carries no cause). Fail-closed is
 // unchanged: the renewal is still refused, it is just no longer mislabeled.
@@ -340,6 +340,6 @@ func TestRenewUserTokenPropagatesBackendError(t *testing.T) {
 		t.Errorf("the cause must survive for the log; got %v", rerr)
 	}
 	if errors.Is(rerr, ErrInvalidToken) {
-		t.Error("a backend failure must not be labeled an invalid token — the handler maps that to 401 and sends the client to log in against the database that is down")
+		t.Error("a backend failure must not be labeled an invalid token: the handler maps that to 401 and sends the client to log in against the database that is down")
 	}
 }

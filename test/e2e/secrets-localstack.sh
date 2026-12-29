@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # End-to-end test for the ADR 0060 external secrets resolver against a REAL
-# (emulated) AWS Secrets Manager — LocalStack running inside a k3d cluster.
+# (emulated) AWS Secrets Manager: LocalStack running inside a k3d cluster.
 #
 # What it proves, in a real pod, that the unit and in-process tests cannot:
 #   * a DAG declares a connection + a variable that are ABSENT from the leoflow
@@ -9,13 +9,13 @@
 #     covers them (ADR 0060 B1 coverage-at-registration);
 #   * at run time the in-pod agent spawns the Python resolver, which drives the
 #     Airflow SecretsManagerBackend under the pod, fetches both names from
-#     LocalStack, and the task sees them as AIRFLOW_CONN_*/AIRFLOW_VAR_* — the
+#     LocalStack, and the task sees them as AIRFLOW_CONN_*/AIRFLOW_VAR_*: the
 #     full yaml-declaration -> agent -> python resolver -> provider SM chain.
 #
 # Keyless scope: LocalStack cannot exercise the IRSA / EKS Pod Identity / GKE
 # Workload Identity token handshake, so the backend kwargs here carry static test
 # credentials (LocalStack accepts test/test). That keyless identity binding is the
-# ONE piece this test deliberately does not cover — it remains the EKS/GKE cluster
+# ONE piece this test deliberately does not cover: it remains the EKS/GKE cluster
 # validation. Everything from declaration to a resolved value in the pod is real.
 # NetworkPolicy egress is covered separately by pro-netpol-rwx.sh (needs Calico;
 # k3d's default CNI does not enforce policy, so asserting it here would be theater).
@@ -48,7 +48,7 @@ HOST_ADDR="${LEOFLOW_E2E_HOST_ADDR:-$([ "$(uname -s)" = Linux ] && echo host.k3d
 SERVER_PID=""
 PF_PID=""
 
-# The secrets we seed into LocalStack — NOT into the leoflow vault. That the task
+# The secrets we seed into LocalStack: NOT into the leoflow vault. That the task
 # ends up with these exact values is the proof the external resolver ran.
 SM_VAR_REGION="eu-west-external-99"
 SM_CONN_WAREHOUSE="postgres://svc:pw@warehouse.internal:5432/analytics"
@@ -87,7 +87,7 @@ dag_id: ${DAG_ID}
 description: Declares a connection + variable resolved from an external backend.
 python_version: "3.11"
 dependencies: [apache-airflow-providers-amazon]
-# Declared, but intentionally NOT present in the leoflow vault — resolved from the
+# Declared, but intentionally NOT present in the leoflow vault: resolved from the
 # operator-configured external backend (LocalStack Secrets Manager) at run time.
 connections:
   - warehouse
@@ -99,9 +99,9 @@ build:
 YAML
 
 # The task reads the declared secrets from its env and asserts they carry the
-# values seeded ONLY in LocalStack — so a green task is proof the resolver ran.
+# values seeded ONLY in LocalStack, so a green task is proof the resolver ran.
 cat > "$WORKDIR/$DAG_ID/dag.py" <<PY
-"""${DAG_ID} — external secrets resolver e2e."""
+"""${DAG_ID}: external secrets resolver e2e."""
 from __future__ import annotations
 
 import os
@@ -187,7 +187,7 @@ kubectl -n leoflow rollout status deploy/localstack --timeout=180s \
 
 log "Seeding the secrets into LocalStack (airflow/connections/warehouse, airflow/variables/region)"
 # Seed from the host over a port-forward, hitting the Secrets Manager JSON API
-# directly with curl — no extra container image to pull (the aws-cli image pull
+# directly with curl: no extra container image to pull (the aws-cli image pull
 # was a Docker Hub rate-limit flake). LocalStack does not validate SigV4, so a
 # placeholder Authorization header is enough; X-Amz-Target routes the call.
 kubectl -n leoflow port-forward svc/localstack 4566:4566 >/dev/null 2>&1 &
@@ -243,7 +243,7 @@ jq -e '.variables | index("region")' "$WORKDIR/$DAG_ID/dag.json" >/dev/null \
   || fail "region variable did not compile into dag.json"
 k3d_import "$CLUSTER" "$BASE_IMAGE" "$DAG_IMAGE"
 
-log "Pushing the DAG — registration must ACCEPT names absent from the vault (B1 coverage)"
+log "Pushing the DAG: registration must ACCEPT names absent from the vault (B1 coverage)"
 TOKEN="$(admin_token "$ROOT/bin/leoflow" "$API" admin)"
 "$ROOT/bin/leoflow" push "$WORKDIR/$DAG_ID/dag.json" --server "$API" --token "$TOKEN" \
   || fail "push rejected a DAG whose declared names live only in the external backend (B1 coverage-at-registration broke)"
@@ -263,7 +263,7 @@ while :; do
   states="$(curl -fsS -H "Authorization: Bearer $TOKEN" \
     "$API/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances" | jq -r '.task_instances[].state')"
   log "task states: [$(echo "$states" | tr '\n' ' ')] pods: [$(kubectl get pods -n leoflow --no-headers 2>/dev/null | awk '{print $1"="$3}' | tr '\n' ' ')]"
-  echo "$states" | grep -qE 'failed|upstream_failed' && fail "task failed — external resolution did not deliver the declared secrets: $states"
+  echo "$states" | grep -qE 'failed|upstream_failed' && fail "task failed: external resolution did not deliver the declared secrets: $states"
   if [ -n "$states" ] && ! echo "$states" | grep -qvE 'success|skipped'; then
     log "task terminal-success: $states"
     break

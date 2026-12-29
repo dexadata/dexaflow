@@ -36,7 +36,7 @@ func openExec(t *testing.T) (*storage.Repository, *storage.SchedulerStore, *stor
 // per-TI liveness signal (#128): the agent's RecordHeartbeat call stamps
 // last_heartbeat_at, and the scheduler's ListAgentLostCandidates picks the
 // TI up only after the stamp is older than the threshold. The "do no harm"
-// rule of ADR 0031 is the load-bearing assertion here — a fresh heartbeat
+// rule of ADR 0031 is the load-bearing assertion here: a fresh heartbeat
 // must keep the TI off the candidate list.
 func TestHeartbeatRoundTripIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
@@ -66,7 +66,7 @@ func TestHeartbeatRoundTripIntegration(t *testing.T) {
 		t.Errorf("pre-heartbeat TI must not be a candidate (last_heartbeat_at is NULL)")
 	}
 
-	// Agent heartbeats — the column is stamped.
+	// Agent heartbeats: the column is stamped.
 	if err := exec.RecordHeartbeat(ctx, auth.AgentIdentity{
 		TenantID: defaultTenantID(),
 		RunID:    runUUID, TaskID: "t", TryNumber: 1,
@@ -75,7 +75,7 @@ func TestHeartbeatRoundTripIntegration(t *testing.T) {
 	}
 
 	// Post-heartbeat: the TI is now a candidate (it has heartbeated). Whether
-	// it gets reaped is a Go-side decision based on the threshold — the SQL
+	// it gets reaped is a Go-side decision based on the threshold: the SQL
 	// only filters on "has heartbeated at all".
 	cands, err = sched.ListAgentLostCandidates(ctx)
 	if err != nil {
@@ -96,7 +96,7 @@ func TestHeartbeatRoundTripIntegration(t *testing.T) {
 // TestMarkTaskAgentLostIntegration: marking a TI as agent_lost transitions
 // it to `failed` with the right error_message and is idempotent (a second
 // call on a now-failed TI is a no-op thanks to the WHERE state='running'
-// guard — defense in depth against late terminal reports).
+// guard: defense in depth against late terminal reports).
 func TestMarkTaskAgentLostIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	dagID := fmt.Sprintf("hb_mark_%d", time.Now().UnixNano())
@@ -127,7 +127,7 @@ func TestMarkTaskAgentLostIntegration(t *testing.T) {
 		t.Fatalf("expected candidate after heartbeat")
 	}
 
-	// Reap — the first mark applies (a running row transitions).
+	// Reap: the first mark applies (a running row transitions).
 	applied, err := sched.MarkTaskAgentLost(ctx, c.TaskInstanceID, c.TryNumber, c.AttemptEpoch)
 	if err != nil {
 		t.Fatalf("MarkTaskAgentLost: %v", err)
@@ -142,7 +142,7 @@ func TestMarkTaskAgentLostIntegration(t *testing.T) {
 		t.Errorf("after MarkTaskAgentLost, TI state = %+v, want failed", tis)
 	}
 
-	// Second call is a no-op (WHERE state='running' now matches 0 rows) — and
+	// Second call is a no-op (WHERE state='running' now matches 0 rows), and
 	// that is observable: applied must be false.
 	applied, err = sched.MarkTaskAgentLost(ctx, c.TaskInstanceID, c.TryNumber, c.AttemptEpoch)
 	if err != nil {

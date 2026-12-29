@@ -2,7 +2,7 @@
 title: Author DAGs
 linkTitle: Author DAGs
 weight: 20
-description: Author DAGs on the Airflow SDK — operators, dbt, variables & connections, alerting, map-reduce, and worked examples.
+description: Author DAGs on the Airflow SDK, operators, dbt, variables & connections, alerting, map-reduce, and worked examples.
 cascade: { type: docs }
 menu:
   main:
@@ -28,19 +28,19 @@ task below.
   <a class="lf-card" href="/author-dags/dbt/">
     <span class="lf-card__icon"><i class="fa-solid fa-cubes-stacked"></i></span>
     <span class="lf-card__title">dbt in your DAGs</span>
-    <span class="lf-card__desc">Drop <code>dbt_group()</code> into a <code>dag.py</code> and your models become tasks in the same graph — pod-per-model, no Cosmos.</span>
+    <span class="lf-card__desc">Drop <code>dbt_group()</code> into a <code>dag.py</code> and your models become tasks in the same graph: pod-per-model, no Cosmos.</span>
     <span class="lf-card__more">Put dbt in a DAG →</span>
   </a>
   <a class="lf-card" href="/author-dags/airflow-compatibility/">
     <span class="lf-card__icon"><i class="fa-brands fa-python"></i></span>
     <span class="lf-card__title">Airflow compatibility</span>
-    <span class="lf-card__desc">You write standard Airflow Task SDK code; Dexaflow adds a thin runtime and <code>dexaflow.yaml</code> — it never re-implements Airflow's Python API.</span>
+    <span class="lf-card__desc">You write standard Airflow Task SDK code; Dexaflow adds a thin runtime and <code>dexaflow.yaml</code>: it never re-implements Airflow's Python API.</span>
     <span class="lf-card__more">See the model →</span>
   </a>
   <a class="lf-card" href="/author-dags/map-reduce/">
     <span class="lf-card__icon"><i class="fa-solid fa-diagram-project"></i></span>
     <span class="lf-card__title">Map-reduce for ML</span>
-    <span class="lf-card__desc">Fan-out + reduce expressed as a Python list comprehension — native, no extra operators.</span>
+    <span class="lf-card__desc">Fan-out + reduce expressed as a Python list comprehension: native, no extra operators.</span>
     <span class="lf-card__more">Fan out & reduce →</span>
   </a>
   <a class="lf-card" href="/author-dags/operators-sensors/">
@@ -58,13 +58,13 @@ task below.
   <a class="lf-card" href="/author-dags/alerting/">
     <span class="lf-card__icon"><i class="fa-solid fa-bell"></i></span>
     <span class="lf-card__title">On-failure alerting</span>
-    <span class="lf-card__desc">Notify on run failure straight from <code>dexaflow.yaml</code> — no extra task.</span>
+    <span class="lf-card__desc">Notify on run failure straight from <code>dexaflow.yaml</code>: no extra task.</span>
     <span class="lf-card__more">Set up alerts →</span>
   </a>
   <a class="lf-card" href="/author-dags/local-web-editor/">
     <span class="lf-card__icon"><i class="fa-solid fa-window-maximize"></i></span>
     <span class="lf-card__title">The Local web editor</span>
-    <span class="lf-card__desc">Edit and run DAGs from the browser — the fastest inner loop for local dev.</span>
+    <span class="lf-card__desc">Edit and run DAGs from the browser: the fastest inner loop for local dev.</span>
     <span class="lf-card__more">Edit in the browser →</span>
   </a>
   <a class="lf-card" href="/author-dags/examples/">

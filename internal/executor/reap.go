@@ -11,7 +11,7 @@ import (
 // declared orphaned. A zero LastActivity (no progress signal at all) counts as
 // orphaned: a running run with no recorded activity since at least its
 // started_at is, by definition, a run nothing is touching. Future timestamps
-// (clock skew) are treated as fresh — the reaper is a backstop, not a clock
+// (clock skew) are treated as fresh: the reaper is a backstop, not a clock
 // arbiter, so it errs on the side of leaving recent-looking runs alone.
 func IsOrphaned(c ReapCandidate, threshold time.Duration, now time.Time) bool {
 	if c.LastActivity.IsZero() {
@@ -111,7 +111,7 @@ func (r *orphanReaper) reapOne(ctx context.Context, c ReapCandidate, quietBefore
 	// The run is now durably failed; tear down its pods so any still-running
 	// task containers stop instead of finishing abandoned work (#474). The
 	// run-id is unique, so this can only ever hit this run's pods. Best-effort:
-	// a delete failure is logged but does not undo the DB reap — the pod's own
+	// a delete failure is logged but does not undo the DB reap: the pod's own
 	// ActiveDeadline and the reconciler's GC remain backstops.
 	//
 	// "Its pods" is narrower than every pod of the run: this reaper reads no pod

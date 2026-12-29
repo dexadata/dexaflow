@@ -43,7 +43,7 @@ func readIgnore(t *testing.T, dir string) string {
 // in the schema, defaulted and documented as "skipped both in image build and
 // workspace discovery" with zero consumers in build code, so with the mode-1
 // default `project: "."` the single `COPY . /home/leoflow/` baked the whole
-// context — a `.env`, a BYO `profiles.yml`, `.git`, and the generated Dockerfile
+// context: a `.env`, a BYO `profiles.yml`, `.git`, and the generated Dockerfile
 // the build had just written.
 func TestExcludePathsReachTheBuildContext(t *testing.T) {
 	t.Parallel()
@@ -72,7 +72,7 @@ func TestExcludePathsReachTheBuildContext(t *testing.T) {
 
 // TestUserDockerignoreIsMergedNotReplaced pins the trap that decided the design.
 // BuildKit's `<dockerfile>.dockerignore` would need no cleanup, but where it is
-// honored it REPLACES the context .dockerignore — measured: with a user file
+// honored it REPLACES the context .dockerignore: measured: with a user file
 // excluding big.bin and a per-Dockerfile file excluding .env, big.bin shipped.
 // Closing one leak by reopening the author's own exclusions is not a fix.
 func TestUserDockerignoreIsMergedNotReplaced(t *testing.T) {
@@ -108,7 +108,7 @@ func TestUserDockerignoreIsMergedNotReplaced(t *testing.T) {
 // runs a host-side `dbt parse`, which writes into the project it parsed, and
 // the wholesale COPY then bakes the result: `.user.yml` (dbt's anonymous-usage
 // cookie, a stable UUID identifying the BUILD HOST, read by the in-pod dbt so
-// every pod reports as that user) and `logs/dbt.log` (absolute host paths — the
+// every pod reports as that user) and `logs/dbt.log` (absolute host paths: the
 // #993 class arriving through a door the entrypoint assertions do not watch).
 //
 // Scoped to the project directories rather than added to the defaults, because
@@ -126,7 +126,7 @@ func TestDbtArtifactsAreScopedToTheirProject(t *testing.T) {
 	got := readIgnore(t, dir)
 	for _, want := range []string{"transform/logs", "transform/.user.yml"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("missing %q — a dbt build artifact would be baked\n%s", want, got)
+			t.Errorf("missing %q: a dbt build artifact would be baked\n%s", want, got)
 		}
 	}
 	if strings.Contains(got, "\nlogs\n") {
@@ -143,7 +143,7 @@ func TestDbtArtifactsAreScopedToTheirProject(t *testing.T) {
 //     sets `manifest: target/manifest.json`.
 //   - `dbt_packages/` is where `dbt deps` installs; resolving on the build host
 //     and baking the result is reasonable and reproducible.
-//   - `profiles.yml` is the BYO-profiles pattern — ship your own, point
+//   - `profiles.yml` is the BYO-profiles pattern: ship your own, point
 //     DBT_PROFILES_DIR at it. The runtime generates one from a Dexaflow
 //     connection when it HAS one; the e2e has none.
 //
@@ -166,14 +166,14 @@ func TestDbtInputsAreNeverExcluded(t *testing.T) {
 	for _, input := range []string{"target", "dbt_packages", "profiles.yml"} {
 		for _, form := range []string{"\n" + input + "\n", "\n./" + input + "\n"} {
 			if strings.Contains(got, form) {
-				t.Errorf("%q is excluded, but it is a deliberate dbt input — this breaks the manifest, dbt deps or BYO profiles path\n%s", input, got)
+				t.Errorf("%q is excluded, but it is a deliberate dbt input: this breaks the manifest, dbt deps or BYO profiles path\n%s", input, got)
 			}
 		}
 	}
 }
 
 // TestByoProfilesIsWarnedNotDropped: profiles.yml is credential-shaped, so it
-// gets the same treatment as .env — the author is told, not overruled.
+// gets the same treatment as .env: the author is told, not overruled.
 func TestByoProfilesIsWarnedNotDropped(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"transform/profiles.yml": "password: s3cret", "dag.py": "x"})
@@ -246,7 +246,7 @@ func TestSecretishFilesWarnRatherThanVanish(t *testing.T) {
 
 // TestNoWarningWhenNothingCopiesIt is the "cries wolf" regression. A plain
 // dag.py project's generated Dockerfile is `COPY dag.py /home/leoflow/dag.py`
-// — the .env never enters the image. Warning that it "will be baked" there is
+// the .env never enters the image. Warning that it "will be baked" there is
 // false, and a security warning that fires on the most common project shape
 // trains people to ignore the one that is real.
 func TestNoWarningWhenNothingCopiesIt(t *testing.T) {
@@ -265,7 +265,7 @@ func TestNoWarningWhenNothingCopiesIt(t *testing.T) {
 }
 
 // TestAuthorsOwnExclusionSilencesTheWarning. Someone who excluded .env in their
-// .dockerignore — the docker-native, obvious place — must not be told to go and
+// .dockerignore (the docker-native, obvious place) must not be told to go and
 // duplicate it in dexaflow.yaml.
 func TestAuthorsOwnExclusionSilencesTheWarning(t *testing.T) {
 	t.Parallel()
@@ -286,7 +286,7 @@ func TestAuthorsOwnExclusionSilencesTheWarning(t *testing.T) {
 
 // TestBareNamesPruneNestedCopies is Blocker 2. `.dockerignore` is not
 // `.gitignore`: a pattern with no slash matches ONLY at the context root.
-// Measured on both builders — with `__pycache__` and `*.pyc` in the file,
+// Measured on both builders: with `__pycache__` and `*.pyc` in the file,
 // `pkg/__pycache__/a.pyc` shipped; with the `**/` forms it did not. Three of
 // the five shipped defaults are names that overwhelmingly appear nested, so
 // without the expansion the feature lands looking delivered and prunes almost
@@ -303,14 +303,14 @@ func TestBareNamesPruneNestedCopies(t *testing.T) {
 	got := readIgnore(t, dir)
 	for _, want := range []string{"**/__pycache__", "**/*.pyc", "**/.venv"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("missing %q — the default would prune only the context root\n%s", want, got)
+			t.Errorf("missing %q: the default would prune only the context root\n%s", want, got)
 		}
 	}
 }
 
 // TestOurBlockBeatsAnEarlierNegation is the other half of Blocker 2, and it is
 // what makes the documented promise true. Re-emitting a pattern that is already
-// present does NOT override an earlier `!` exception — measured: with
+// present does NOT override an earlier `!` exception: measured: with
 // `secrets`, `!secrets/keep.pem`, `secrets`, the keep.pem shipped on both
 // builders. Only the `p/**` form wins.
 func TestOurBlockBeatsAnEarlierNegation(t *testing.T) {
@@ -336,7 +336,7 @@ func TestOurBlockBeatsAnEarlierNegation(t *testing.T) {
 
 // TestInterruptedBlockIsStrippedNotAdopted is Finding 4. There is no signal
 // handling in the CLI, so Ctrl-C during a multi-minute `docker build` kills the
-// process before any defer — that is THE interruption, not a rare one. Read
+// process before any defer: that is THE interruption, not a rare one. Read
 // back naively, our leftover block looks like the author's own file, and the
 // next successful build "restores" it permanently: a stale, self-perpetuating,
 // git-committable artifact headed "removed after the build" that no longer
@@ -347,7 +347,7 @@ func TestInterruptedBlockIsStrippedNotAdopted(t *testing.T) {
 	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 
-	// Build one: interrupted — no cleanup runs.
+	// Build one: interrupted, no cleanup runs.
 	if _, _, err := ensureDockerignore(&bytes.Buffer{}, dir, cfg, false); err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestInterruptedBlockIsStrippedNotAdopted(t *testing.T) {
 }
 
 // TestMergeIsIdempotentAcrossAnInterruptedBuild. A build killed before cleanup
-// leaves the merged file behind — a superset of the author's, so it excludes
+// leaves the merged file behind: a superset of the author's, so it excludes
 // more and never less, which is the right direction to fail in. The next build
 // must not stack duplicate blocks onto it.
 func TestMergeIsIdempotentAcrossAnInterruptedBuild(t *testing.T) {
@@ -394,14 +394,14 @@ func TestMergeIsIdempotentAcrossAnInterruptedBuild(t *testing.T) {
 // TestBuildActuallyGetsTheDockerignore binds the feature to a build.
 //
 // Every other test here calls ensureDockerignore directly, so deleting its only
-// caller in buildAndPush left the whole suite green — restoring precisely the
+// caller in buildAndPush left the whole suite green: restoring precisely the
 // #995 condition this PR exists to end: declared, documented, and wired to
 // nothing. For a change whose thesis is "a field nobody consumed", shipping the
 // wiring untested is the same defect one level up.
 //
 // The builder is operator-configurable (ADR 0015: shelled out, no Docker SDK),
 // so a script standing in for `docker` can record what the context looked like
-// at the moment the build ran — which is the only moment that matters.
+// at the moment the build ran, which is the only moment that matters.
 func TestBuildActuallyGetsTheDockerignore(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{
@@ -458,7 +458,7 @@ func TestSecretDirectoriesAreReachable(t *testing.T) {
 }
 
 // TestFindingsComeBackForThePostBuildReminder. A warning printed before minutes
-// of layer output is a warning nobody reads — the repo already learned this and
+// of layer output is a warning nobody reads: the repo already learned this and
 // shipped remindDeprecatedPythonAfterBuild for exactly this reason.
 func TestFindingsComeBackForThePostBuildReminder(t *testing.T) {
 	t.Parallel()

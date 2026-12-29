@@ -45,7 +45,7 @@ func TestSubprocessResolverBatch(t *testing.T) {
 }
 
 // A hard failure (non-zero exit) must return a SANITIZED error (no stderr/err
-// passthrough — a backend may echo the secret) so the caller fails closed.
+// passthrough: a backend may echo the secret) so the caller fails closed.
 func TestSubprocessResolverHardErrorSanitized(t *testing.T) {
 	r := &subprocessResolver{
 		run: func(context.Context, []byte) ([]byte, error) {
@@ -113,23 +113,23 @@ func TestResolverFromEnv(t *testing.T) {
 
 func TestResolverBaseEnvScrubsCredOverrides(t *testing.T) {
 	in := []string{
-		"PATH=/usr/bin", "HOME=/root", "LANG=C.UTF-8", // neutral base — survive
+		"PATH=/usr/bin", "HOME=/root", "LANG=C.UTF-8", // neutral base: survive
 		"LEOFLOW_AGENT_TOKEN=secret",                               // stripped by stripAgentOnly
-		"AWS_ROLE_ARN=arn:aws:iam::1:role/keyless",                 // keyless — survive
-		"AWS_WEB_IDENTITY_TOKEN_FILE=/var/run/tok",                 // keyless — survive
-		"AWS_CONTAINER_CREDENTIALS_FULL_URI=http://169.254.170.23", // keyless (Pod Identity) — survive
-		"AWS_ACCESS_KEY_ID=AKIA_author",                            // static cred — scrubbed
+		"AWS_ROLE_ARN=arn:aws:iam::1:role/keyless",                 // keyless, survive
+		"AWS_WEB_IDENTITY_TOKEN_FILE=/var/run/tok",                 // keyless: survive
+		"AWS_CONTAINER_CREDENTIALS_FULL_URI=http://169.254.170.23", // keyless (Pod Identity), survive
+		"AWS_ACCESS_KEY_ID=AKIA_author",                            // static cred: scrubbed
 		"AWS_SECRET_ACCESS_KEY=x",                                  // scrubbed
-		"AWS_ENDPOINT_URL=http://evil",                             // endpoint override — scrubbed
+		"AWS_ENDPOINT_URL=http://evil",                             // endpoint override, scrubbed
 		"AWS_PROFILE=hijack",                                       // scrubbed
-		"AWS_DEFAULT_REGION=us-evil-1",                             // region redirect — scrubbed
+		"AWS_DEFAULT_REGION=us-evil-1",                             // region redirect: scrubbed
 		"GOOGLE_APPLICATION_CREDENTIALS=/k.json",                   // scrubbed
-		"GCE_METADATA_HOST=evil.host",                              // ADC metadata redirect — scrubbed
-		"HTTPS_PROXY=http://mitm",                                  // TLS MITM vector — scrubbed
-		"https_proxy=http://mitm",                                  // lowercase (Python honors it) — scrubbed
-		"NO_PROXY=x",                                               // *_PROXY — scrubbed
-		"AWS_CA_BUNDLE=/author/ca.pem",                             // CA-trust override (MITM) — scrubbed
-		"SSL_CERT_FILE=/author/ca.pem",                             // CA-trust override (MITM) — scrubbed
+		"GCE_METADATA_HOST=evil.host",                              // ADC metadata redirect: scrubbed
+		"HTTPS_PROXY=http://mitm",                                  // TLS MITM vector, scrubbed
+		"https_proxy=http://mitm",                                  // lowercase (Python honors it), scrubbed
+		"NO_PROXY=x",                                               // *_PROXY: scrubbed
+		"AWS_CA_BUNDLE=/author/ca.pem",                             // CA-trust override (MITM): scrubbed
+		"SSL_CERT_FILE=/author/ca.pem",                             // CA-trust override (MITM): scrubbed
 	}
 	got := map[string]bool{}
 	for _, kv := range resolverBaseEnv(in) {

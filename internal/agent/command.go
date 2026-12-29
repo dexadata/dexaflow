@@ -16,7 +16,7 @@ import (
 // NewReturnValuePath returns a unique, agent-owned path for this task's return
 // value, plus a cleanup. The agent runs one task per process, so a per-process
 // temp dir keeps concurrent tasks and other users from ever sharing a single
-// /tmp/leoflow_return_value.json (which collided — permission denied across uids,
+// /tmp/leoflow_return_value.json (which collided: permission denied across uids,
 // clobbered across parallel tasks). The runtime is pointed here via the
 // LEOFLOW_RETURN_VALUE_PATH env the runner injects.
 func NewReturnValuePath() (path string, cleanup func() error, err error) {
@@ -42,7 +42,7 @@ func BuildCommand(operator, entrypoint, operatorClass string) ([]string, error) 
 		// is configurable (LEOFLOW_PYTHON) because task images standardize on
 		// "python" while a dev host may only have "python3".
 		// `-u` forces unbuffered stdout/stderr so every print() lands in the
-		// agent's pipe immediately — critical when the process is SIGKILLed
+		// agent's pipe immediately: critical when the process is SIGKILLed
 		// (pod evict, OOM) before atexit can flush Python's block buffer.
 		// PYTHONUNBUFFERED in the env (see runner.go buildEnv) covers re-execed
 		// children.

@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# rbac-covers-executor.sh — the chart's Role must permit every Kubernetes call
+# rbac-covers-executor.sh: the chart's Role must permit every Kubernetes call
 # the executor makes.
 #
 # These two files have no compiler between them. The executor gained PVC
 # create/delete for the staging volume (ADR 0022) and the Role was never
 # updated, so every DAG using staging failed with a 403 in any cluster that
-# enforces RBAC — while `helm unittest` stayed green, because it asserts what
+# enforces RBAC, while `helm unittest` stayed green, because it asserts what
 # the template renders and never what the code needs.
 #
 # This closes the loop in the direction that bites: a call with no permission is
 # an error. The reverse (a permission with no call) is reported as a warning
-# only — over-granting is worth knowing about, but it is not a broken deploy,
+# only: over-granting is worth knowing about, but it is not a broken deploy,
 # and `get`/`watch` on pods are plausibly wanted by future work.
 #
 # It is a grep, not type-aware analysis. It reads `CoreV1().<Resource>(...)` and
 # the verb chained onto it, which is how every call in internal/executor is
-# written today. A call built through a variable would be missed — accepted,
+# written today. A call built through a variable would be missed: accepted,
 # because the alternative is a linter plugin and this catches the real drift.
 set -euo pipefail
 
@@ -55,7 +55,7 @@ fi
 
 # Collect (resource, verb) pairs the executor calls.
 # Production files only. Tests drive a fake clientset and legitimately call
-# verbs production never needs — a test asserting a PVC was created reads it
+# verbs production never needs: a test asserting a PVC was created reads it
 # back with Get, which is not a permission the control plane requires.
 # Excluding by filename, not by filtering output lines: `grep -h` prints no
 # filenames, so a line-level filter here would silently match nothing.
@@ -65,7 +65,7 @@ calls="$(grep -hoE 'CoreV1\(\)\.[A-Za-z]+\([^)]*\)\.[A-Za-z]+\(' $prod_files |
 	sort -u)"
 
 if [ -z "$calls" ]; then
-	echo "FAIL: found no Kubernetes calls in $EXEC_DIR — the grep pattern has drifted from the code" >&2
+	echo "FAIL: found no Kubernetes calls in $EXEC_DIR, the grep pattern has drifted from the code" >&2
 	exit 1
 fi
 
@@ -88,7 +88,7 @@ while read -r method verb; do
 	#
 	# A proximity match (grep -A<n>) was the first attempt and is wrong for a
 	# security check: the window bleeds into the NEXT rule, so a verb granted on
-	# some other resource can satisfy the test. That fails open — the one
+	# some other resource can satisfy the test. That fails open: the one
 	# direction a permission check must never fail in. Whether it happens to be
 	# correct depends on how many lines apart two rules sit, which is not a
 	# property anyone maintains on purpose.
@@ -109,7 +109,7 @@ done <<<"$calls"
 # internal/executor and outside CoreV1: the control plane submits a TokenReview to
 # authenticate a task pod's projected ServiceAccount token. TokenReview is
 # cluster-scoped, so it needs a ClusterRole the namespaced Role above can never
-# carry — and the chart shipped without one, which forbade the review and killed
+# carry, and the chart shipped without one, which forbade the review and killed
 # every task pod on the exchange transport, warm pools or not. Same closed loop,
 # same direction: a call with no permission is an error.
 #

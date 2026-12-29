@@ -15,7 +15,7 @@ func TestLitePostgresDefaultIsAuto(t *testing.T) {
 	f := newLiteCommand().Flags().Lookup("postgres")
 	if f == nil {
 		// Return after t.Fatal so staticcheck (SA5011) does not flag the
-		// dereference below — older bundled go/analysis in some lint
+		// dereference below: older bundled go/analysis in some lint
 		// rebuilds did not model testing.TB.Fatal as terminating.
 		t.Fatal("--postgres flag not defined")
 		return
@@ -46,7 +46,7 @@ func TestResolveDatastore(t *testing.T) {
 	}
 }
 
-// TestDockerResponsive: a present `docker` binary is not enough — the daemon must
+// TestDockerResponsive: a present `docker` binary is not enough, the daemon must
 // answer. A wedged Docker Desktop (socket returns 500) makes the ping fail, which
 // is what lets Lite fall back to a Docker-free Postgres instead of aborting (#403).
 func TestDockerResponsive(t *testing.T) {

@@ -12,7 +12,7 @@ body:
     id: what-happened
     attributes:
       label: What happened?
-      description: A clear description of the bug — what you expected vs. what actually happened.
+      description: A clear description of the bug, what you expected vs. what actually happened.
     validations:
       required: true
   - type: textarea

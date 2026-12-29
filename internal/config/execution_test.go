@@ -77,7 +77,7 @@ func TestExecutionEnvBinds(t *testing.T) {
 // validWarmConfig returns a ServerConfig that passes the warm-pool boot gate: warm
 // pools on, token-exchange transport, liveness enforce, and sane caps. It uses the
 // SHIPPED defaults for the two durations (1h worker lifetime, 24h credential
-// ceiling) — worker lifetime is deliberately shorter than the ceiling, which the
+// ceiling): worker lifetime is deliberately shorter than the ceiling, which the
 // relaxed gate allows (recycle drains, it does not hard-kill; ADR 0058 D10 review).
 func validWarmConfig() *ServerConfig {
 	c := &ServerConfig{}
@@ -116,7 +116,7 @@ func TestValidateExecutionWarmPoolsOffIgnoresCoupling(t *testing.T) {
 }
 
 // TestValidateExecutionWarmPoolsOnSucceeds locks the happy path: warm pools on with
-// the security prerequisites boots — using the shipped defaults, where the worker
+// the security prerequisites boots: using the shipped defaults, where the worker
 // lifetime (1h) is shorter than the credential ceiling (24h), which is now allowed.
 func TestValidateExecutionWarmPoolsOnSucceeds(t *testing.T) {
 	if err := validWarmConfig().Validate(); err != nil {
@@ -155,7 +155,7 @@ func TestValidateExecutionWarmPoolsRequiresLivenessEnforce(t *testing.T) {
 
 // TestValidateExecutionAllowsShortWorkerLifetime locks the RELAXED gate (ADR 0058
 // D10 review): a worker lifetime far shorter than the attempt-credential ceiling is
-// valid, because recycle is a graceful DRAIN, not a hard mid-attempt kill — the
+// valid, because recycle is a graceful DRAIN, not a hard mid-attempt kill: the
 // worker finishes its in-flight attempt (on its own renewed credential) before
 // recycling. The old max_worker_lifetime >= credential-ceiling ordering guard was
 // removed: it defended a force-recycle that drain forbids and blocked a naive

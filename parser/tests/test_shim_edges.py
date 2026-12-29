@@ -1,4 +1,4 @@
-"""Edge cases the 13 example goldens don't cover — found during the Phase 1/2
+"""Edge cases the 13 example goldens don't cover: found during the Phase 1/2
 review (ADR 0024). Each guards a fidelity gap in the structural shim.
 """
 from __future__ import annotations
@@ -208,7 +208,7 @@ def test_operator_without_callback_has_no_entrypoint(monkeypatch, tmp_path):
 
 def test_python_task_on_failure_callback_is_marked(monkeypatch, tmp_path):
     """A native @task runs in Python (run() has an except), so on_failure_callback
-    is supported and marked — same as a provider operator (#424)."""
+    is supported and marked: same as a provider operator (#424)."""
     spec = _compile(monkeypatch, tmp_path, """
         from airflow.sdk import DAG, task
         def notify(ctx): pass
@@ -224,7 +224,7 @@ def test_python_task_on_failure_callback_is_marked(monkeypatch, tmp_path):
 
 def test_bash_task_on_failure_callback_is_loud_reject(monkeypatch, tmp_path):
     """A bash task replaces its process with bash (os.execvp), so no Python is left
-    to run a callback — refuse loud rather than silently drop it (#424)."""
+    to run a callback: refuse loud rather than silently drop it (#424)."""
     with pytest.raises(ValueError):
         _compile(monkeypatch, tmp_path, """
             from airflow.sdk import DAG
@@ -420,7 +420,7 @@ def test_http_operator_runs_in_pod_not_inline(monkeypatch, tmp_path):
 def test_generic_operator_with_native_substring_name_is_captured(
         monkeypatch, tmp_path, class_name):
     """A long-tail provider OPERATOR (captured by _generic) whose class name happens
-    to contain Bash/Http/Python must route to airflow_operator — NOT the native task
+    to contain Bash/Http/Python must route to airflow_operator: NOT the native task
     type the substring fast-path infers. The fast-path exists only for the bundled
     shim operators (which carry no __leoflow_operator_class__); routing a captured
     class natively would drop its operator_class and silently mistranslate it (same
@@ -484,7 +484,7 @@ def test_operator_retries_win_over_default_args(monkeypatch, tmp_path):
 
 
 def test_no_scheduling_attrs_emits_no_keys(monkeypatch, tmp_path):
-    """A task with no retries/timeout emits none — so the Go side's default_args /
+    """A task with no retries/timeout emits none, so the Go side's default_args /
     dexaflow.yaml defaults still apply (nil, not a forced 0)."""
     spec = _compile(monkeypatch, tmp_path, """
         from airflow.providers.standard.operators.bash import BashOperator
@@ -541,7 +541,7 @@ def test_retry_backoff_must_be_a_number(monkeypatch, tmp_path):
 
 
 def test_task_decorator_retries_are_captured(monkeypatch, tmp_path):
-    """@task(retries=…, retry_delay=…) — the common TaskFlow style — is captured too
+    """@task(retries=…, retry_delay=…) (the common TaskFlow style) is captured too
     (the decorator kwargs flow to the underlying python operator, #434)."""
     spec = _compile(monkeypatch, tmp_path, """
         from datetime import timedelta
@@ -578,7 +578,7 @@ def test_provider_operator_retries_are_captured(monkeypatch, tmp_path):
 
 def test_oversized_task_literal_arg_is_a_loud_compile_error(monkeypatch, tmp_path):
     """A @task bound to a huge literal rides as a single LEOFLOW_CALL_ARGS_JSON env
-    var and would blow the POSIX per-var limit at dispatch — the compiler must
+    var and would blow the POSIX per-var limit at dispatch: the compiler must
     reject it with an actionable message (#149)."""
     with pytest.raises(ValueError) as ei:
         _compile(monkeypatch, tmp_path, """
@@ -596,7 +596,7 @@ def test_oversized_task_literal_arg_is_a_loud_compile_error(monkeypatch, tmp_pat
 
 
 def test_small_task_literal_arg_compiles(monkeypatch, tmp_path):
-    """A small literal is fine — the cap only rejects oversized payloads (#149)."""
+    """A small literal is fine: the cap only rejects oversized payloads (#149)."""
     spec = _compile(monkeypatch, tmp_path, """
         from airflow.sdk import DAG, task
         @task
@@ -609,7 +609,7 @@ def test_small_task_literal_arg_compiles(monkeypatch, tmp_path):
 
 def test_oversized_operator_arg_is_a_loud_compile_error(monkeypatch, tmp_path):
     """The same env-var limit applies to a generic operator's literal kwargs
-    (LEOFLOW_OPERATOR_ARGS) — the cap covers operator_args too (#149)."""
+    (LEOFLOW_OPERATOR_ARGS): the cap covers operator_args too (#149)."""
     with pytest.raises(ValueError) as ei:
         _compile(monkeypatch, tmp_path, """
             from airflow.providers.snowflake.operators.snowflake import SQLExecuteQueryOperator
@@ -626,7 +626,7 @@ def test_python_task_on_failure_callback_as_list_is_marked(monkeypatch, tmp_path
     """Airflow 3 normalises a task's on_failure_callback to a LIST, so a DAG copied
     from a real Airflow deployment carries `[fn]`, not `fn`. The runtime already
     handles both (_normalize_callbacks, #442); the compiler gate must too, or the
-    flag never reaches dag.json and the callback is dropped in silence — the exact
+    flag never reaches dag.json and the callback is dropped in silence: the exact
     outcome _check_callbacks' docstring promises will never happen (#470)."""
     spec = _compile(monkeypatch, tmp_path, """
         from airflow.sdk import DAG, task
@@ -700,7 +700,7 @@ def test_empty_callback_list_is_not_marked(monkeypatch, tmp_path):
 
 def test_decorators_task_matches_sdk_task(monkeypatch, tmp_path):
     """`from airflow.decorators import task` must resolve to the SAME shim object
-    as `from airflow.sdk import task` — identical captured graph."""
+    as `from airflow.sdk import task`: identical captured graph."""
     sdk_spec = _compile(monkeypatch, tmp_path, """
         from airflow.sdk import DAG, task
         @task
@@ -781,7 +781,7 @@ def test_removed_core_operator_import_names_providers_standard(
     """`airflow.operators.*` was removed from Airflow core in 3.0 and relocated to
     apache-airflow-providers-standard. It must NOT be aliased (that would be a
     2.x-only spelling); it must raise a clear compile error naming the canonical
-    airflow.providers.standard.operators.<x> path — not the generic
+    airflow.providers.standard.operators.<x> path: not the generic
     operator-unsupported fall-through."""
     op = {"bash": "BashOperator", "python": "PythonOperator"}[submodule]
     with pytest.raises(ValueError) as ei:

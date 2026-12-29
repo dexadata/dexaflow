@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /mcp.html
 # --- end AUTO redirect aliases ---
@@ -8,7 +8,7 @@ weight: 80
 description: The Dexaflow MCP server now has its own top-level section.
 ---
 
-The MCP server documentation has moved to its own top-level section — it is a
+The MCP server documentation has moved to its own top-level section: it is a
 headline capability, not a reference footnote.
 
 <div class="lf-cards">

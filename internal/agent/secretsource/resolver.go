@@ -13,7 +13,7 @@ import "context"
 
 // Kind distinguishes a connection (resolves to an Airflow connection URI) from a
 // variable (resolves to a scalar value). The resolver learns only the
-// leoflow-declared name and its kind — never a provider path, ARN, or mount.
+// leoflow-declared name and its kind: never a provider path, ARN, or mount.
 type Kind int
 
 const (
@@ -25,7 +25,7 @@ const (
 
 // SecretResolver resolves one leoflow-declared name to its value using an
 // identity the pod already carries. It never receives credentials, a provider
-// path, or an ARN — those live in the adapter's operator-supplied config, bound
+// path, or an ARN: those live in the adapter's operator-supplied config, bound
 // to the pod's workload identity.
 //
 // Resolve returns (value, found, err). found=false is a clean miss: the caller
@@ -53,7 +53,7 @@ type BatchResolver interface {
 }
 
 // NoOp is the default resolver, used when no external backend is configured. It
-// resolves nothing, so the chain falls through to the vault — behavior identical
+// resolves nothing, so the chain falls through to the vault: behavior identical
 // to the pre-ADR-0060 env-export path. A DAG that declares no external backend
 // gets byte-identical secrets delivery.
 type NoOp struct{}

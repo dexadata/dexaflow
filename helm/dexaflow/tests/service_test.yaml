@@ -79,7 +79,7 @@ tests:
       - equal:
           path: spec.ports[2].port
           value: 19091
-      # targetPort names DON'T follow the override — they're symbolic names
+      # targetPort names DON'T follow the override: they're symbolic names
       # tied to deployment.yaml's containerPort names. Critical invariant.
       - equal:
           path: spec.ports[0].targetPort

@@ -60,7 +60,7 @@ func (m *memStore) putCount() int {
 	return len(m.puts)
 }
 
-// Get reads under the same lock Put takes, and the WHOLE body is inside it —
+// Get reads under the same lock Put takes, and the WHOLE body is inside it:
 // getErr included. A writer's flusher goroutine Puts concurrently with the
 // test's own reads, so a field left outside the lock makes the fake itself the
 // source of a race report, pointing the detector at the wrong file. This is
@@ -260,7 +260,7 @@ func TestObjectSinkClosePropagatesPutError(t *testing.T) {
 
 // TestObjectWriterBufferCapFailsLoud pins MEDIUM-1: the object sink buffers a
 // whole attempt in the control plane (no append), so it must fail loudly at the
-// cap rather than grow memory without bound — while still flushing what it held.
+// cap rather than grow memory without bound, while still flushing what it held.
 func TestObjectWriterBufferCapFailsLoud(t *testing.T) {
 	orig := maxBufferedAttemptBytes
 	maxBufferedAttemptBytes = 64
@@ -279,7 +279,7 @@ func TestObjectWriterBufferCapFailsLoud(t *testing.T) {
 	if capErr == nil {
 		t.Fatal("WriteEvent should fail loudly once the buffer cap is exceeded")
 	}
-	// Close still flushes the lines buffered before the cap — a partial log beats none.
+	// Close still flushes the lines buffered before the cap: a partial log beats none.
 	if cerr := w.Close(); cerr != nil {
 		t.Fatalf("Close after cap should still flush buffered lines: %v", cerr)
 	}

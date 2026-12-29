@@ -13,7 +13,7 @@ import (
 // `python -m leoflow_runtime dag:<task>` can importlib it.
 //
 // Without this, multi-DAG Lite setups (the user pasted source as a string but
-// has no on-disk dag.py at the workspace root) fail with ModuleNotFoundError —
+// has no on-disk dag.py at the workspace root) fail with ModuleNotFoundError:
 // confirmed on Lima 2026-06-01.
 func TestMaterializeWorkDir_WritesSourceToTempDir(t *testing.T) {
 	source := "from airflow.sdk import DAG, task\n@task\ndef hello():\n    return 1\n"

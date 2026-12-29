@@ -43,7 +43,7 @@ def _lifecycle(msg: str) -> None:
 # see their print() / lifecycle output. The net effect was the OPPOSITE of the
 # intent: lifecycle info was hidden by default with no reliable way to reveal
 # it. Until the SPA-side toggle bug is addressed, we emit lifecycle lines flat
-# — Airflow's standard "no groups → everything visible" layout. The Pre/Post
+# Airflow's standard "no groups → everything visible" layout. The Pre/Post
 # drill-down can be reintroduced once the SPA renders them correctly.
 
 DEFAULT_RETURN_VALUE_PATH = "/tmp/leoflow_return_value.json"  # noqa: S108
@@ -157,7 +157,7 @@ def _load_call_args() -> dict:
 
 def _resolve_kwargs(fn, context: dict, call_args: dict | None = None) -> dict:
     """Resolve each of fn's parameters from compile-time literals, upstream XCom, and
-    the run context — so a TaskFlow @task gets the same context a captured operator does.
+    the run context, so a TaskFlow @task gets the same context a captured operator does.
 
     Injection paths, by precedence (highest first):
 
@@ -171,7 +171,7 @@ def _resolve_kwargs(fn, context: dict, call_args: dict | None = None) -> dict:
       overridden and existing tasks are unchanged.
 
     Parameters with no binding are left unset so the function's defaults apply (or it
-    raises TypeError if it has none — exactly Airflow's semantics).
+    raises TypeError if it has none: exactly Airflow's semantics).
     """
     if call_args is None:
         call_args = _load_call_args()
@@ -186,7 +186,7 @@ def _resolve_kwargs(fn, context: dict, call_args: dict | None = None) -> dict:
         if name in call_args:
             kwargs[name] = call_args[name]
         # Read the raw env var here (rather than via xcom_pull) so we can log
-        # the wire size when the pull succeeds — invaluable when debugging a
+        # the wire size when the pull succeeds: invaluable when debugging a
         # task that "received None" because the upstream payload didn't arrive.
         # XCom takes precedence over the literal call arg of the same name.
         raw = read_xcom_raw(name)
@@ -237,11 +237,11 @@ def run(entrypoint: str) -> None:
     module = _import_task_module(module_name)
     fn = _task_from_dags(module_name) if nested else getattr(module, fn_name)
     # Read the task's on_failure_callback off the loaded @task decorator (it keeps
-    # it in .kwargs) BEFORE unwrapping to the raw function — resolving from the
+    # it in .kwargs) BEFORE unwrapping to the raw function: resolving from the
     # object we already hold works even for an unbound `with DAG():` (#424 inc 4b).
     on_failure_callback = _on_failure_from_task_object(fn)
     bash_task = _is_task_bash(fn)
-    # Airflow TaskFlow @task decorators are not executed when called directly —
+    # Airflow TaskFlow @task decorators are not executed when called directly:
     # calling them returns an XComArg (a task reference), not the function's
     # result. Unwrap to the underlying Python function so we run the user's code
     # and capture its real return value.
@@ -264,7 +264,7 @@ def run(entrypoint: str) -> None:
     context["templates_dict"] = call_args.get(_TEMPLATES_DICT)
     kwargs = _resolve_kwargs(fn, context, call_args)
     if kwargs:
-        # Log keys only — the values can carry XCom-pulled secrets or any
+        # Log keys only: the values can carry XCom-pulled secrets or any
         # user payload; per ADR 0032 they belong in the XCom tab, not in the
         # log file. The pulled lines above already report each XCom source
         # and its wire size so the operator can correlate.
@@ -273,7 +273,7 @@ def run(entrypoint: str) -> None:
     try:
         with _current_context(context):
             result = fn(**kwargs)
-    except Exception as exc:  # noqa: BLE001 — surface user errors to the log
+    except Exception as exc:  # noqa: BLE001, surface user errors to the log
         if _is_skip_exc(exc):
             _signal_skip(exc, fn_name)  # writes the file + SystemExit when wired
         _signal_final_failure(exc, fn_name)
@@ -287,7 +287,7 @@ def run(entrypoint: str) -> None:
         # Airflow hands the callback the error as context["exception"].
         context["exception"] = exc
         _maybe_fire_on_failure_callback(context, on_failure_callback, module_name)
-        # Re-raise so Python's default handler emits the traceback to stderr —
+        # Re-raise so Python's default handler emits the traceback to stderr:
         # the agent captures it.
         raise
 
@@ -301,7 +301,7 @@ def run(entrypoint: str) -> None:
     # A branch or short-circuit task writes its decision for the agent (ADR 0064
     # D1); an invalid result raises here and fails the task, as on Airflow.
     branch.record(result, context["ti"].pushed, _lifecycle)
-    # A @task can push custom-keyed XComs via context["ti"].xcom_push — ship them the
+    # A @task can push custom-keyed XComs via context["ti"].xcom_push: ship them the
     # same way operators do (multi-key XCom parity for native tasks, ADR 0040).
     _write_xcom_pushes(context["ti"].pushed)
 
@@ -500,17 +500,17 @@ def _render_bash(command: str, context: dict) -> str:
         # A SandboxedEnvironment (what Airflow uses for templating) refuses access to
         # Python internals, so a template-injection payload (e.g. {{ ''.__class__ }})
         # fails closed instead of executing. autoescape stays off on purpose: this
-        # renders a shell command, not HTML — HTML-escaping would corrupt it. Secrets
+        # renders a shell command, not HTML: HTML-escaping would corrupt it. Secrets
         # should be referenced as $AIRFLOW_VAR_*/$AIRFLOW_CONN_* env vars rather than
         # rendered into the command string (see the env-secrets delivery path).
         #
         # finalize shell-quotes every interpolated VALUE (issue #489). The template
         # text is the DAG author's (write:dag) trusted structure; the values it
-        # interpolates — `params` is the run's `conf`, which anyone with execute:dag
-        # supplies — are untrusted data. Quoting each rendered value with shlex.quote
+        # interpolates: `params` is the run's `conf`, which anyone with execute:dag
+        # supplies: are untrusted data. Quoting each rendered value with shlex.quote
         # keeps a metacharacter payload ("x; rm -rf /", "$(...)") a single inert
         # argument instead of shell syntax. Safe values (dates, plain words) contain
-        # no metacharacters, so shlex.quote returns them unchanged — the common case
+        # no metacharacters, so shlex.quote returns them unchanged: the common case
         # is byte-identical. This is the boundary the sandbox does NOT cover: it
         # governs what the template may evaluate, not what the result means to bash.
         env = SandboxedEnvironment(finalize=lambda value: shlex.quote(str(value)))
@@ -649,7 +649,7 @@ UPSTREAM_XCOM_ENV = "LEOFLOW_UPSTREAM_XCOM"
 # A reschedule-mode sensor that pokes not-ready writes its requested next-poke time
 # to RESCHEDULE_PATH_ENV and exits with RESCHEDULE_EXIT_CODE; the agent reads both and
 # reports up_for_reschedule instead of failure (ADR 0040 Phase B, #380). 75 is
-# sysexits' EX_TEMPFAIL ("temporary failure, reattempt later") — semantically exact,
+# sysexits' EX_TEMPFAIL ("temporary failure, reattempt later"): semantically exact,
 # and distinct from the 0/1 success/failure the agent already maps.
 RESCHEDULE_PATH_ENV = "LEOFLOW_RESCHEDULE_PATH"
 RESCHEDULE_EXIT_CODE = 75
@@ -716,7 +716,7 @@ def _load_id_list(name: str) -> list[str] | None:
 
 
 def _load_xcom_by_task() -> dict:
-    """Decode UPSTREAM_XCOM_ENV — the map of upstream ``task_id`` to its decoded
+    """Decode UPSTREAM_XCOM_ENV: the map of upstream ``task_id`` to its decoded
     ``return_value`` the agent delivers so ``ti.xcom_pull`` can resolve it (chained
     operators). Malformed/absent → empty: a missing upstream pulls as None, never a
     crash."""
@@ -864,7 +864,7 @@ class _StandaloneTaskInstance(_ContextObject):
     of ``execute()`` to persist its UI operator link (see Airflow's
     ``.../links/base.py``); a few read ``try_number``. Dexaflow propagates only the
     operator's ``execute()`` return value as the downstream XCom (see
-    :func:`_write_return`), so ``xcom_push``/``xcom_pull`` are deliberate no-ops —
+    :func:`_write_return`), so ``xcom_push``/``xcom_pull`` are deliberate no-ops,
     they drop the UI link and any extra keyed XCom that Dexaflow does not consume,
     rather than crashing the task *after* its real side effect (which on retry would
     re-run a non-idempotent operator). Identity fields come from the agent's env.
@@ -918,7 +918,7 @@ class _StandaloneTaskInstance(_ContextObject):
 
     def xcom_push(self, key=None, value=None, *args, **kwargs) -> None:
         """Capture the push (keyed by ``key``) so the operator's UI deep-link buttons
-        (operator_extra_links) can be computed after execute() — see
+        (operator_extra_links) can be computed after execute(): see
         :func:`_extra_links` (ADR 0040, #375). Dexaflow still propagates only the
         execute() return value downstream (:func:`_write_return`), not these pushes."""
         if key is not None:
@@ -984,7 +984,7 @@ class _StandaloneTaskInstance(_ContextObject):
         """Return when this task first entered reschedule, delivered by the agent as
         LEOFLOW_FIRST_RESCHEDULE_AT (#380), so a reschedule-mode sensor measures its
         run_duration from the first poke and honors its cumulative ``timeout`` across
-        re-dispatches. None on the first attempt (not yet rescheduled) — the sensor's
+        re-dispatches. None on the first attempt (not yet rescheduled): the sensor's
         started_at then falls back to now(), as Airflow does for the first poke."""
         return _parse_dt(os.environ.get("LEOFLOW_FIRST_RESCHEDULE_AT"))
 
@@ -1058,16 +1058,16 @@ def _logical_date_keys(logical_date: datetime) -> dict:
 def _secrets_accessors():
     """Airflow's var/conn template accessors, so ``{{ var.value.X }}`` / ``{{ var.json.X }}``
     / ``{{ conn.X }}`` resolve from the AIRFLOW_VAR_*/AIRFLOW_CONN_* env the agent delivers
-    (ADR 0040). Reuses Airflow's own accessor classes — they read through the secrets
+    (ADR 0040). Reuses Airflow's own accessor classes: they read through the secrets
     backends, which include the environment backend. Returns (None, None) when Airflow is
     absent (the runtime's Airflow-free tests), so the keys are simply not injected."""
     try:
         # The Task SDK module (Airflow 3); airflow.utils.context is deprecated.
         from airflow.sdk.execution_time.context import ConnectionAccessor, VariableAccessor
-    except Exception:  # noqa: BLE001 — older Airflow or none in this env
+    except Exception:  # noqa: BLE001, older Airflow or none in this env
         try:
             from airflow.utils.context import ConnectionAccessor, VariableAccessor
-        except Exception:  # noqa: BLE001 — no Airflow in this env
+        except Exception:  # noqa: BLE001, no Airflow in this env
             return None, None
     var = {
         "value": VariableAccessor(deserialize_json=False),
@@ -1110,7 +1110,7 @@ def _normalize_callbacks(on_failure_callback) -> list:
     normalises a task's ``on_failure_callback`` to a list (e.g. ``[fn]``); a raw
     ``@task`` decorator keeps whatever was passed to ``@task`` (a callable or a
     list). Accept a bare callable, a list/tuple, or None, and drop anything
-    non-callable — so a real Airflow list is called element-by-element, never as a
+    non-callable, so a real Airflow list is called element-by-element, never as a
     (non-callable) list."""
     if on_failure_callback is None:
         return []
@@ -1123,8 +1123,8 @@ def _on_failure_from_task_object(obj):
     """Pull ``on_failure_callback`` off the loaded task object. A TaskFlow ``@task``
     decorator keeps it in ``.kwargs``; an operator instance exposes it as an
     attribute (Airflow-normalised to a list). Returns the raw value (callable /
-    list / None). Resolving from the object the runtime already holds — instead of
-    scanning module globals for a bound DAG — is what makes an unbound
+    list / None). Resolving from the object the runtime already holds: instead of
+    scanning module globals for a bound DAG: is what makes an unbound
     ``with DAG():`` (no module-level DAG variable) work."""
     kwargs = getattr(obj, "kwargs", None)
     if isinstance(kwargs, dict) and "on_failure_callback" in kwargs:
@@ -1178,7 +1178,7 @@ def _run_on_failure_callback(on_failure_callback, context, try_number, max_tries
     for ``retries: 3``, a fail→fail→success run fires it zero times, and a
     fail×3 run fires it once (on the last).
 
-    ``on_failure_callback`` is whatever the task carries — a callable, or (as
+    ``on_failure_callback`` is whatever the task carries: a callable, or (as
     Airflow normalises it) a list of them. Every callable runs, best-effort and
     anti-loop: one that raises is logged and swallowed so it can neither stop the
     others nor change the task's own failed outcome.
@@ -1193,7 +1193,7 @@ def _run_on_failure_callback(on_failure_callback, context, try_number, max_tries
     for callback in callbacks:
         try:
             callback(context)
-        except Exception as exc:  # noqa: BLE001 — best-effort; never fail the task on its callback
+        except Exception as exc:  # noqa: BLE001, best-effort; never fail the task on its callback
             _record_callback_error(callback, exc)
 
 
@@ -1204,7 +1204,7 @@ def _maybe_fire_on_failure_callback(context, on_failure_callback, module_name: s
     callable, a list, or None). When it is empty and ``module_name`` is given, the
     callback is read off the task in the DAG that module declares, where Airflow
     applied the DAG's default_args. Reads try_number/max_tries from the env; a missing
-    max_tries defaults to try_number (treat as final). Fully guarded — never raises."""
+    max_tries defaults to try_number (treat as final). Fully guarded: never raises."""
     if os.environ.get("LEOFLOW_ON_FAILURE_CALLBACK") != "1":
         return
     try_number, max_tries = _attempt_numbers()
@@ -1507,7 +1507,7 @@ def run_operator(operator_class: str, args: dict) -> None:
         context["exception"] = exc
         _maybe_fire_on_failure_callback(context, _operator_failure_callback(op))
         raise
-    except Exception as exc:  # noqa: BLE001 — translate reschedule/deferral; re-raise the rest
+    except Exception as exc:  # noqa: BLE001, translate reschedule/deferral; re-raise the rest
         if _is_reschedule_exc(exc):
             _signal_reschedule(exc, class_name)  # writes the file + SystemExit, or raises
         if _is_skip_exc(exc):
@@ -1515,7 +1515,7 @@ def run_operator(operator_class: str, args: dict) -> None:
         if _is_deferral_exc(exc):
             raise RuntimeError(
                 f"{class_name} asked to defer (deferrable=True), which Dexaflow does not "
-                f"support yet (ADR 0040 Phase C — no triggerer). Pass deferrable=False — "
+                f"support yet (ADR 0040 Phase C, no triggerer). Pass deferrable=False, "
                 f"the operator runs synchronously in the pod (poke-style).") from exc
         _signal_final_failure(exc, class_name)
         # A genuine failure (not a reschedule/deferral): run the on_failure_callback
@@ -1629,7 +1629,7 @@ def _ti_key():
     tests), so callers fall back to the format_str path."""
     try:
         from airflow.models.taskinstancekey import TaskInstanceKey
-    except Exception:  # noqa: BLE001 — no Airflow in this env
+    except Exception:  # noqa: BLE001, no Airflow in this env
         return None
     try:
         try_number = int(os.environ.get("LEOFLOW_TRY_NUMBER", "1"))
@@ -1645,20 +1645,20 @@ def _ti_key():
 
 
 def _generic_link_url(link, op, ti_key, pushed: dict) -> str:
-    """Resolve a link's URL the way Airflow's UI does — call ``link.get_link(op,
-    ti_key)`` — but bridge ``BaseXCom.get_value`` to the params the operator persisted
+    """Resolve a link's URL the way Airflow's UI does: call ``link.get_link(op,
+    ti_key)``, but bridge ``BaseXCom.get_value`` to the params the operator persisted
     via ti.xcom_push (captured in ``pushed``) instead of the metastore we don't have.
     This is provider-agnostic: Google, Amazon, Azure, … all resolve through their own
     get_link (#375 / #379). Best-effort: any failure yields ""."""
     try:
         from airflow.sdk.bases.xcom import BaseXCom
-    except Exception:  # noqa: BLE001 — no Airflow in this env
+    except Exception:  # noqa: BLE001, no Airflow in this env
         return ""
     orig = BaseXCom.get_value
     BaseXCom.get_value = staticmethod(lambda *, ti_key, key: pushed.get(key))
     try:
         return link.get_link(op, ti_key=ti_key) or ""
-    except Exception:  # noqa: BLE001 — a malformed link must not fail the task
+    except Exception:  # noqa: BLE001, a malformed link must not fail the task
         return ""
     finally:
         BaseXCom.get_value = orig
@@ -1666,7 +1666,7 @@ def _generic_link_url(link, op, ti_key, pushed: dict) -> str:
 
 def _format_link_url(link, op, pushed: dict) -> str:
     """Fallback for Google-style links (BaseGoogleLink._format_link) when the generic
-    get_link path is unavailable (no Airflow) — fills the link's format_str from the
+    get_link path is unavailable (no Airflow): fills the link's format_str from the
     captured params."""
     key = getattr(link, "key", None)
     value = pushed.get(key) if key else None
@@ -1681,14 +1681,14 @@ def _format_link_url(link, op, pushed: dict) -> str:
     conf.setdefault("namespace", "default")  # mirrors BaseGoogleLink.get_config
     try:
         return fmt(**conf) or ""
-    except Exception:  # noqa: BLE001 — best-effort
+    except Exception:  # noqa: BLE001, best-effort
         return ""
 
 
 def _extra_links(op, pushed: dict) -> dict:
     """Compute the operator's UI deep-link buttons (operator_extra_links) from the
     params it persisted via ti.xcom_push during execute() (ADR 0040, #375). Primary
-    path copies Airflow's own generic resolution (:func:`_generic_link_url` —
+    path copies Airflow's own generic resolution (:func:`_generic_link_url`,
     ``link.get_link`` with a bridged XCom), which works for every provider; the
     format_str path (:func:`_format_link_url`) is the fallback when Airflow is absent.
     Best-effort: a link that cannot be computed is skipped, never raised.
@@ -1724,7 +1724,7 @@ def _write_extra_links(op, pushed: dict) -> None:
 
 def _write_xcom_pushes(pushed: dict) -> None:
     """Write the operator's custom-keyed ti.xcom_push values to LEOFLOW_PUSHES_PATH
-    as a ``{key: value}`` JSON map for the agent to store as XComs — multi-key XCom, so
+    as a ``{key: value}`` JSON map for the agent to store as XComs, multi-key XCom, so
     operator pushes show in the XCom tab like Airflow. ``return_value`` is excluded (it
     travels via :func:`_write_return`); nothing is written when there are no custom keys."""
     pushes = {k: v for k, v in pushed.items() if k != "return_value"}
@@ -1749,7 +1749,7 @@ def _is_reschedule_exc(exc: BaseException) -> bool:
 def _signal_reschedule(exc: BaseException, class_name: str) -> None:
     """A reschedule-mode sensor poked not-ready: if the agent wired
     RESCHEDULE_PATH_ENV, write the requested reschedule time there and exit with the
-    reschedule sentinel so the agent reports up_for_reschedule — releasing the pod,
+    reschedule sentinel so the agent reports up_for_reschedule: releasing the pod,
     consuming no retry budget (ADR 0040 Phase B, #380). If unwired (an older agent),
     fall back to a clear error rather than a silent sentinel exit. Never returns."""
     path = os.environ.get(RESCHEDULE_PATH_ENV)
@@ -1757,7 +1757,7 @@ def _signal_reschedule(exc: BaseException, class_name: str) -> None:
     if not path or when is None:
         raise RuntimeError(
             f"{class_name} asked to reschedule (sensor mode='reschedule'); this build "
-            f"is not wired to deliver it (ADR 0040 Phase B, #380). Use mode='poke' — "
+            f"is not wired to deliver it (ADR 0040 Phase B, #380). Use mode='poke': "
             f"the sensor holds the worker until its condition is met.") from exc
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(when.isoformat() if hasattr(when, "isoformat") else str(when))

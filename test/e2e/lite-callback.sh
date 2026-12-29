@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end gate for the Airflow on_failure_callback surface (#424): a @task's
-# native on_failure_callback must actually run — in the task's own process, as the
-# user's Python — when the task fails terminally. This closes the second half of
+# native on_failure_callback must actually run: in the task's own process, as the
+# user's Python, when the task fails terminally. This closes the second half of
 # the "no e2e for either surface" gap the #424 review flagged (lite-alerts.sh
 # covers the native alerts: block; this covers the in-process callback).
 #
@@ -14,8 +14,8 @@
 #
 # The task runs in Lite's subprocess executor (a per-DAG venv with the Airflow
 # SDK), so the callback runs the same Python path a real pod would. retries default
-# to 0, so max_tries=1 and the first failure is terminal — the callback fires once.
-# (That it fires ONLY on the terminal attempt — not per-retry — is unit-tested.)
+# to 0, so max_tries=1 and the first failure is terminal: the callback fires once.
+# (That it fires ONLY on the terminal attempt (not per-retry) is unit-tested.)
 #
 # Needs a local Postgres (docker-compose.dev.yaml) and the parser on PYTHONPATH.
 # Run from the repo root:  PYTHONPATH=parser bash test/e2e/lite-callback.sh

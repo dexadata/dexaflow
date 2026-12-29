@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# RC pre-cut smoke battery — run on the release box before cutting an RC.
+# RC pre-cut smoke battery: run on the release box before cutting an RC.
 #
 # Runs every mechanical gate that must be green before tagging a release
 # candidate, collecting a PASS/FAIL for each (it does NOT stop at the first
-# failure — the point is to see everything that is red in one pass). Exits
+# failure: the point is to see everything that is red in one pass). Exits
 # non-zero if any step failed. The one thing it cannot do is the human UI check;
 # it prints that reminder at the end.
 #
@@ -91,7 +91,7 @@ with_db() {
 }
 
 bold() { printf '\033[1;34m==> %s\033[0m\n' "$*"; }
-# run_step NAME CMD... — runs CMD, records PASS/FAIL, never aborts the battery.
+# run_step NAME CMD...: runs CMD, records PASS/FAIL, never aborts the battery.
 run_step() {
   local name="$1"; shift
   bold "$name"
@@ -224,7 +224,7 @@ fi
 bold "Preflight"
 git rev-parse --abbrev-ref HEAD | grep -qx main || echo "  (warning: not on main)"
 [ -z "$(git status --porcelain)" ] || echo "  (warning: working tree not clean)"
-docker info >/dev/null 2>&1 || { echo "docker is not running — aborting"; exit 2; }
+docker info >/dev/null 2>&1 || { echo "docker is not running: aborting"; exit 2; }
 resolve_db || exit 2
 export DEXAFLOW_DEV_DB_PORT="$RC_DB_PORT" LEOFLOW_DEV_DB_PORT="$RC_DB_PORT"
 if [ "$RC_DB_EXPLICIT" = "1" ]; then
@@ -236,7 +236,7 @@ fi
 # --- prerequisites (must succeed; abort if not) ------------------------------
 bold "Prerequisites: dev-up + build"
 make DATABASE_URL="$RC_DB_URL" dev-up || { echo "make dev-up failed, aborting (need Postgres+Redis)"; exit 2; }
-make build    || { echo "make build failed — aborting"; exit 2; }
+make build    || { echo "make build failed: aborting"; exit 2; }
 
 # --- Go + Python gates -------------------------------------------------------
 run_step "golangci-lint + ruff (make lint)"        make lint
@@ -290,6 +290,6 @@ cat <<'MANUAL'
 MANUAL
 
 if [ "$FAILED" -ne 0 ]; then
-  printf '\n\033[1;31mRC smoke: FAILED — do not cut until green.\033[0m\n'; exit 1
+  printf '\n\033[1;31mRC smoke: FAILED, do not cut until green.\033[0m\n'; exit 1
 fi
 printf '\n\033[1;32mRC smoke: all mechanical gates PASS. Do the manual UI checks above, then cut.\033[0m\n'

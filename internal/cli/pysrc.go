@@ -32,7 +32,7 @@ func pysrcRoot() (string, error) {
 // parserPysrcDir returns the extracted parser-sources directory
 // (~/.dexaflow/pysrc/parser) that ensurePysrc writes and the bundled
 // `python3 -m leoflow_parser` imports from. It is empty when the home
-// directory cannot be resolved — the caller then leaves PYTHONPATH untouched
+// directory cannot be resolved: the caller then leaves PYTHONPATH untouched
 // and falls back to the ambient environment.
 func parserPysrcDir() string {
 	root, err := pysrcRoot()
@@ -104,7 +104,7 @@ func pythonSourcesChecksum() (string, error) {
 }
 
 // ensurePysrcIn re-extracts the bundled parser+runtime under dir when they are
-// missing or have drifted from this binary's embedded copy — the binary-upgrade
+// missing or have drifted from this binary's embedded copy: the binary-upgrade
 // case (#239). Without it, `dexaflow compile` runs against a stale parser after a
 // manual binary swap (e.g. one predating dbt support), failing with a confusing
 // "not supported by Dexaflow" error instead of self-healing. The checksum guards

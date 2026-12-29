@@ -1,13 +1,13 @@
 //go:build integration
 
-// Package storage_test — Level B integration for #133 (and the intent of the
+// Package storage_test: Level B integration for #133 (and the intent of the
 // closed #134): the BufferedDispatcher's drain-on-Close must reach the REAL
 // storage.SchedulerStore sink and move a `queued` TI to `failed` in real
 // Postgres, never leaving it stranded `queued`. A fake-sink unit test can't
 // prove the SQL transition; this drives the production wiring end to end.
 //
 // Deterministic (no flake): Close blocks on wg.Wait until the worker's
-// dispatchOne — including the synchronous sink call — completes, so the DB is
+// dispatchOne (including the synchronous sink call) completes, so the DB is
 // settled by the time Close returns.
 //
 // See [[tests-must-be-reality-anchored]] memory. Skips without DATABASE_URL.
@@ -51,7 +51,7 @@ func TestBuffered_Close_DrainsToRealSink_NoStuckQueuedIntegration(t *testing.T) 
 	if err := sched.MaterializeTasks(ctx, runUUID, tasks); err != nil {
 		t.Fatalf("MaterializeTasks: %v", err)
 	}
-	// The scheduler accepted the buffered dispatch and wrote the TI `queued` —
+	// The scheduler accepted the buffered dispatch and wrote the TI `queued`:
 	// the exact state a shutdown that dropped the buffer would strand.
 	if err := sched.ApplyTransition(ctx, runUUID, "load", domain.TaskStateQueued); err != nil {
 		t.Fatalf("ApplyTransition to queued: %v", err)
@@ -73,6 +73,6 @@ func TestBuffered_Close_DrainsToRealSink_NoStuckQueuedIntegration(t *testing.T) 
 	}
 
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateFailed {
-		t.Fatalf("after drain, TI 'load' = %q, want failed — the drain must reach the real sink and never strand it `queued` (#133/#134)", st)
+		t.Fatalf("after drain, TI 'load' = %q, want failed: the drain must reach the real sink and never strand it `queued` (#133/#134)", st)
 	}
 }

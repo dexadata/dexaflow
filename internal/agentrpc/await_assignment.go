@@ -18,8 +18,8 @@ import (
 )
 
 // SetWarmPools wires a prebuilt warm-worker assignment registry (ADR 0058 N1b).
-// A nil registry (the default) leaves AwaitAssignment inert — it returns
-// FailedPrecondition — so with execution.warm_pools_enabled off the transport is
+// A nil registry (the default) leaves AwaitAssignment inert: it returns
+// FailedPrecondition, so with execution.warm_pools_enabled off the transport is
 // completely dormant and no running path changes. Used by tests to inject a
 // registry with a deterministic lease; callers wire it via EnableWarmPools.
 func (s *Server) SetWarmPools(reg *WorkerRegistry) { s.warmPools = reg }
@@ -37,7 +37,7 @@ func (s *Server) SetLeaderCheck(fn func() bool) { s.leaderCheck = fn }
 // EnableWarmPools turns on the warm-worker assignment transport with a
 // production registry (ADR 0058 N1b). onReclaim (may be nil) observes reclaim
 // events for the future placement layer to consume. Call only when
-// execution.warm_pools_enabled is set — the default leaves the handler inert.
+// execution.warm_pools_enabled is set: the default leaves the handler inert.
 func (s *Server) EnableWarmPools(onReclaim func(ReclaimEvent)) {
 	s.SetWarmPools(NewWorkerRegistry(onReclaim))
 }
@@ -84,14 +84,14 @@ func (s *Server) AwaitAssignment(stream agentv1.AgentService_AwaitAssignmentServ
 		return err
 	}
 	// Scope gate (ADR 0058 D2): the assignment stream is the warm-worker control
-	// channel — only a warm-worker-scoped token may open it. A task ("attempt")
+	// channel: only a warm-worker-scoped token may open it. A task ("attempt")
 	// token is PermissionDenied here, the mirror of requireAttemptToken on the
 	// secret/task RPCs.
 	if werr := s.requireWarmWorkerToken(id); werr != nil {
 		return werr
 	}
-	// The registry key is the worker's AUTHENTICATED identity — its WorkerID (the
-	// token Subject), not the register payload — so a worker cannot claim an
+	// The registry key is the worker's AUTHENTICATED identity: its WorkerID (the
+	// token Subject), not the register payload, so a worker cannot claim an
 	// arbitrary identity through the message.
 	worker, reg, err := s.registerFromStream(stream, id.WorkerID, id.DagVersionID)
 	if err != nil {
@@ -193,7 +193,7 @@ func (s *Server) serveWorkerStream(stream agentv1.AgentService_AwaitAssignmentSe
 			// every shutdown: the forced path becomes the normal path and the
 			// "exceeded its bound" warning stops meaning anything. Unavailable is
 			// the code the log stream ends with, and the same code the forced
-			// transport close already surfaces to the worker — so the worker's
+			// transport close already surfaces to the worker, so the worker's
 			// handling is unchanged, it just happens promptly at SIGTERM instead of
 			// after the whole stop budget burns. Deliberately NOT FailedPrecondition:
 			// that code means "not the leader, reconnect", and a replica on its way

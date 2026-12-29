@@ -22,8 +22,8 @@ import (
 // parser invocation and forget to set the env var fail this test, not the
 // next user's `dexaflow compile`.
 //
-// We run a tiny shell-script "parser" that prints its env vars to stdout —
-// no actual Python needed — so this test stays fast and hermetic.
+// We run a tiny shell-script "parser" that prints its env vars to stdout:
+// no actual Python needed, so this test stays fast and hermetic.
 func TestRunParserSetsProjectConfigEnv(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -31,7 +31,7 @@ func TestRunParserSetsProjectConfigEnv(t *testing.T) {
 	}
 	dir := t.TempDir()
 	stubPath := filepath.Join(dir, "stub_parser.sh")
-	// Stub prints the env var and exits 0 — the assertion is that we
+	// Stub prints the env var and exits 0: the assertion is that we
 	// observe it set to the marshaled JSON.
 	stub := "#!/bin/sh\nprintf '%s' \"$LEOFLOW_PROJECT_CONFIG_JSON\"\nexit 0\n"
 	writeExecutable(t, stubPath, stub)
@@ -61,7 +61,7 @@ func TestRunParserSetsProjectConfigEnv(t *testing.T) {
 
 	captured := stdout.String()
 	if captured == "" {
-		t.Fatal("parser stub printed nothing — LEOFLOW_PROJECT_CONFIG_JSON was empty")
+		t.Fatal("parser stub printed nothing: LEOFLOW_PROJECT_CONFIG_JSON was empty")
 	}
 
 	var roundTrip domain.DexaflowConfig
@@ -81,7 +81,7 @@ func TestRunParserSetsProjectConfigEnv(t *testing.T) {
 
 // TestRunParserOmitsEnvWhenConfigNil covers the back-compat branch: callers
 // that legitimately have no project config (none today, but the path is
-// reachable in tests) must not get an env var set to "null" or similar —
+// reachable in tests) must not get an env var set to "null" or similar:
 // the parser would refuse such an invocation, and a silent partial config
 // is worse than an explicit miss.
 func TestRunParserOmitsEnvWhenConfigNil(t *testing.T) {

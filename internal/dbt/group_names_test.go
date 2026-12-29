@@ -9,12 +9,12 @@ import (
 // #1114 and worth keeping: a grouped task is NOT renamed after its single
 // member.
 //
-// Naming a one-model level `a` reads better than `level_0` — but it makes the
+// Naming a one-model level `a` reads better than `level_0`, but it makes the
 // task id depend on how many models the group happens to hold, so adding a
 // sibling silently renames the task from `a` back to `level_0`. task_id is what
 // depends_on, run history, retries and URLs are keyed on, and an ordinary edit
 // to a dbt project must not rewrite them. The legibility problem is real and is
-// solved by describing a task, not by renaming it — which needs a TaskSpec field
+// solved by describing a task, not by renaming it, which needs a TaskSpec field
 // the schema does not have yet.
 func TestGroupIDsDoNotDependOnMemberCount(t *testing.T) {
 	one := []byte(`{"nodes":{
@@ -42,7 +42,7 @@ func TestGroupIDsDoNotDependOnMemberCount(t *testing.T) {
 }
 
 // TestDerivedTaskIDIsRefusedByName covers the last item of #1114. A dbt folder
-// name becomes a task id verbatim, and an unusable one — `my folder!` — WAS
+// name becomes a task id verbatim, and an unusable one (`my folder!`) WAS
 // caught, but only later by DAGSpec.Validate, as a JSON-schema dump naming
 // dag.json. The compiler knows the folder AND the rule, so it should say which
 // folder and why.

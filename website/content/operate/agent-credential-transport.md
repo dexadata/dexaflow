@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /agent-credential-transport.html
 # --- end AUTO redirect aliases ---
@@ -13,7 +13,7 @@ talks to the control plane over gRPC to fetch the task spec, resolve the task's
 Variables and Connections, push XCom, and report state. To do that the agent needs
 a **bearer credential** the control plane trusts. How that credential reaches the
 pod is the **agent token transport**, selected by
-`auth.agent_token_transport` — **operator-scoped, never DAG-author-settable**.
+`auth.agent_token_transport`: **operator-scoped, never DAG-author-settable**.
 
 There are two transports: **`envvar`** (the default; today's behavior, byte-for-byte)
 and **`exchange`** (the projected-ServiceAccount-token path). The exchange transport
@@ -21,12 +21,12 @@ is a **prerequisite for [warm worker pools](/operate/warm-pools/)**.
 
 {{% alert title="Cluster / Kubernetes only" color="info" %}}
 Both transports concern the Kubernetes executor. Dexaflow Local runs the agent as a
-subprocess of the server with an in-process credential handoff — there is no pod
-spec, no ServiceAccount, and no `TokenReview` — so this setting does not apply to
+subprocess of the server with an in-process credential handoff: there is no pod
+spec, no ServiceAccount, and no `TokenReview`, so this setting does not apply to
 Local.
 {{% /alert %}}
 
-## `envvar` — the plaintext bearer (default)
+## `envvar`: the plaintext bearer (default)
 
 With `auth.agent_token_transport=envvar`, the control plane mints a Dexaflow JWT at
 dispatch and sets it as a plaintext `DEXAFLOW_AGENT_TOKEN` environment variable on the
@@ -56,7 +56,7 @@ nothing for the cluster read path. That, plus the fact that a single per-pod
 credential cannot carry a **per-attempt** identity, is why warm pools cannot use this
 transport.
 
-## `exchange` — projected SA token + TokenReview
+## `exchange`: projected SA token + TokenReview
 
 With `auth.agent_token_transport=exchange`, **no bearer credential sits on the pod
 object at all.** Instead the pod mounts a **projected ServiceAccount token**
@@ -76,15 +76,15 @@ flowchart LR
   API -->|"authenticated:<br/>pod-name + pod-uid"| CP
   CP -->|"3 · resolve pod → task instance<br/>via pod annotation"| CP
   CP -->|"4 · minted task-scoped<br/>Dexaflow JWT"| AG
-  AG -->|"5 · steady-state RPCs<br/>(secrets, XCom, heartbeat)<br/>— apiserver-free"| CP
+  AG -->|"5 · steady-state RPCs<br/>(secrets, XCom, heartbeat)<br/>: apiserver-free"| CP
 ```
 
 1. **Register.** At `Register` the agent presents the projected SA token.
-2. **TokenReview — once per pod.** The control plane calls the Kubernetes
+2. **TokenReview: once per pod.** The control plane calls the Kubernetes
    `TokenReview` API to validate the token. This call lands **inside the window the
    API server was already required to create the pod**, so the net added API-server
    coupling is ≈ 0. (Doing a `TokenReview` on *every* secret fetch was explicitly
-   rejected — it would load the API-server budget on the secret hot path, and an SA
+   rejected: it would load the API-server budget on the secret hot path, and an SA
    token identifies the ServiceAccount, not the attempt.)
 3. **Resolve pod → task instance.** From the authenticated pod identity the control
    plane resolves the exact task instance via the pod's identity annotation (pod
@@ -120,7 +120,7 @@ flowchart LR
    set, which paces a mass restart of warm workers without touching pod creation's
    budget.
 4. **Mint a task-scoped JWT.** The control plane returns a **task-scoped Dexaflow JWT**
-   — the identity that secret scoping filters on and that liveness enforcement checks.
+   the identity that secret scoping filters on and that liveness enforcement checks.
    Its attempt origin is the pod's creation time, so a pod that exchanges again
    keeps the `auth.max_attempt_credential_lifetime` ceiling of its attempt instead
    of starting a new one, and an exchange for an attempt already past that
@@ -128,18 +128,18 @@ flowchart LR
    the exchange time.
 5. **Apiserver-free steady state.** Every steady-state RPC (secrets, XCom, heartbeat)
    authenticates with **that JWT**. The projected SA token was a bootstrap credential
-   exchanged exactly once, not a per-fetch capability — so the secret hot path never
+   exchanged exactly once, not a per-fetch capability, so the secret hot path never
    touches the API server.
 
 The invariant this satisfies is unconditional: **no bearer credential is ever a
 plaintext field on the `Pod` object.** (For a cluster that cannot project a
 ServiceAccount token, a `SecretKeyRef` fallback sources the credential from a
-Kubernetes Secret rather than a plaintext value — still off the plaintext pod spec.)
+Kubernetes Secret rather than a plaintext value: still off the plaintext pod spec.)
 
 ## The two-token model
 
 Under a warm pool the exchange cleanly separates a **pod-scoped** credential from an
-**attempt-scoped** one — the property that makes reusing a pod across attempts safe:
+**attempt-scoped** one: the property that makes reusing a pod across attempts safe:
 
 ```mermaid
 flowchart TB
@@ -166,8 +166,8 @@ flowchart TB
 | **Minted by** | the projected-SA exchange (TokenReview at `Register`) | the control plane, per attempt, delivered in-band |
 | **Lifetime** | pod lifetime; short TTL, heartbeat-renewed | the attempt; short TTL, renewed on heartbeat |
 | **Authorizes** | `Register` + `AwaitAssignment` only | that attempt's declared secrets, XCom, state report |
-| **Reaches the vault?** | **no** | yes — only its declared subset |
-| **Liveness-gated?** | authenticates the pod only | **yes** — stops resolving secrets the instant its task instance is not live |
+| **Reaches the vault?** | **no** | yes: only its declared subset |
+| **Liveness-gated?** | authenticates the pod only | **yes**: stops resolving secrets the instant its task instance is not live |
 
 The task-scoped token is what "dies with the attempt": because it is minted per
 attempt, short-lived, and gated on task-instance liveness, a finished or superseded
@@ -176,14 +176,14 @@ that is exactly what stops one attempt's credential from bleeding into the next.
 This blast-radius argument holds **only** when `secret_liveness_mode=enforce`, the
 default; under `observe` a superseded attempt's token would still resolve secrets. That
 is why warm pools require **both** `agent_token_transport=exchange` **and**
-`secret_liveness_mode=enforce`, validated fail-closed at boot — see
+`secret_liveness_mode=enforce`, validated fail-closed at boot: see
 [Warm worker pools → How to enable](/operate/warm-pools/#how-to-enable).
 
-## RBAC — the `tokenreviews` grant
+## RBAC: the `tokenreviews` grant
 
 The `TokenReview` call requires a **cluster-scoped** RBAC grant
 (`create` on `authentication.k8s.io/tokenreviews`) for the control plane's
-ServiceAccount. Token review is inherently cluster-scoped — it is not namespaced —
+ServiceAccount. Token review is inherently cluster-scoped (it is not namespaced)
 so this is a `ClusterRole` + `ClusterRoleBinding`, not a namespaced `Role`.
 
 The Helm chart renders that `ClusterRole` and binding **only when the exchange
@@ -219,8 +219,8 @@ operator-scoped and documented in the
 
 ## See also
 
-- [Warm worker pools](/operate/warm-pools/) — the feature that requires the exchange transport.
-- [Variables & Connections](/author-dags/variables-connections/) — what the task-scoped token resolves.
-- [ADR 0055 — Secret scoping and token liveness](/project/adrs/0055-secret-scoping-and-token-liveness/).
-- [ADR 0004 — The thin agent](/project/adrs/0004-thin-agent/).
+- [Warm worker pools](/operate/warm-pools/): the feature that requires the exchange transport.
+- [Variables & Connections](/author-dags/variables-connections/): what the task-scoped token resolves.
+- [ADR 0055: Secret scoping and token liveness](/project/adrs/0055-secret-scoping-and-token-liveness/).
+- [ADR 0004: The thin agent](/project/adrs/0004-thin-agent/).
 - [Configuration reference](/reference/configuration/).

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/snowflake.html
 # --- end AUTO redirect aliases ---
@@ -11,7 +11,7 @@ description: Snowflake connection
 
 Connect a task to Snowflake via a managed Dexaflow Connection and Airflow's
 `SnowflakeHook`. Unlike the SQL connectors, a Snowflake connection has **no
-meaningful host:port** — its defining fields (account, warehouse, database, role,
+meaningful host:port**, its defining fields (account, warehouse, database, role,
 region) live in **Extra**, and the connection form renders them as labeled fields
 (ADR 0039).
 
@@ -31,7 +31,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `snowflake_default`. Exported as `AIRFLOW_CONN_SNOWFLAKE_DEFAULT`. |
+| Conn Id | - | e.g. `snowflake_default`. Exported as `AIRFLOW_CONN_SNOWFLAKE_DEFAULT`. |
 | Login | login | The Snowflake user. |
 | Password | password | Stored encrypted at rest (ADR 0019). |
 | Schema | schema | Default schema, e.g. `PUBLIC`. |
@@ -59,16 +59,16 @@ connection at runtime. Two auth modes are supported:
 Key-pair is selected whenever a private key is present and takes precedence over the
 password (the two are mutually exclusive, so exactly one lands in the profile;
 `private_key_content` and `private_key_file` cannot both be set). Inline keys are
-emitted as-is — provide the full PEM (with the `-----BEGIN … -----` armor). The key
+emitted as-is: provide the full PEM (with the `-----BEGIN … -----` armor). The key
 is part of Extra, encrypted at rest exactly like the password. Prefer key-pair for
-automation — Snowflake is deprecating single-factor password auth for programmatic
+automation: Snowflake is deprecating single-factor password auth for programmatic
 access.
 
 ## Example DAG (copy-paste)
 
 This recipe lives only here in the docs (it needs a real Snowflake account, so it
 is not shipped as a downloadable example). The hook is imported **inside** the
-task — a top-level provider import fails the compile (see
+task: a top-level provider import fails the compile (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)).
 
 ```python
@@ -127,13 +127,13 @@ connectors:
   (`private_key_file` / `private_key_content`); the field is encrypted at rest.
 - **Least privilege**: the `role` should be a dedicated transform role, not
   `ACCOUNTADMIN`.
-- **Never `print()` the URI** — it carries the password / key. Log host-free
+- **Never `print()` the URI**: it carries the password / key. Log host-free
   identifiers (warehouse, role) only.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider* (sugar + the
+- `docs/connections/index.md`: *Installing a connector's provider* (sugar + the
   connector → package table).
-- ADR 0039 — generated connector catalog (the form renders the account/warehouse
+- ADR 0039: generated connector catalog (the form renders the account/warehouse
   fields).
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- ADR 0019 / 0021: secret encryption + agent delivery.

@@ -5,7 +5,7 @@
 # merges them into one dag.json, and the scheduler runs operators AND per-model
 # dbt pods in the right order, against a shared Postgres warehouse.
 #
-# Layout: the dbt project is a subdir (transform/) next to dag.py — the realistic
+# Layout: the dbt project is a subdir (transform/) next to dag.py, the realistic
 # mixing layout. Each dbt command is scoped with --project-dir (#401) so the pod
 # finds dbt_project.yml regardless of its working dir.
 #
@@ -38,15 +38,15 @@ WAREHOUSE="leoflow-dbt-mix-wh"
 API="http://localhost:${HTTP_PORT}"
 WORKDIR="$(mktemp -d)"
 # shellcheck disable=SC2206
-# Expanded below as ${PARSER_CMD[@]+...}: on bash 3.2 — macOS, where releases are
-# cut from — "${arr[@]}" over an EMPTY array is an error under set -u. The
+# Expanded below as ${PARSER_CMD[@]+...}: on bash 3.2, macOS, where releases are
+# cut from: "${arr[@]}" over an EMPTY array is an error under set -u. The
 # assignment here is fine; only the expansion at the compile step is not, so the
 # script died AFTER the warehouse, the dbt parse, the base image build and the
 # k3d cluster create. Five minutes in, which is why nobody ran it locally twice.
 PARSER_CMD=(${LEOFLOW_E2E_PARSER_CMD:+--parser-cmd "$LEOFLOW_E2E_PARSER_CMD"})
 
 # dump_pods prints the task pods, a describe tail for those not Running, and
-# their logs — the evidence for diagnosing a failed task before the cleanup trap
+# their logs: the evidence for diagnosing a failed task before the cleanup trap
 # deletes the cluster. Without it a failed run leaves only the server log, which
 # says nothing about why a pod exited.
 dump_pods() {
@@ -90,7 +90,7 @@ for _ in $(seq 1 30); do docker exec "$WAREHOUSE" pg_isready -U postgres >/dev/n
 PROJ="$WORKDIR/$DAG_ID"
 mkdir -p "$PROJ/transform/models" "$PROJ/transform/seeds"
 # PythonOperators, not Bash. A bash task never imports dag.py, so this fixture
-# used to execute the group without ever executing the DAG module — which is
+# used to execute the group without ever executing the DAG module, which is
 # exactly why #17 (`from leoflow import dbt_group` unresolvable in the task
 # image) shipped green. The runtime re-imports this file for every python task.
 cat >"$PROJ/dag.py" <<'PY'
@@ -154,7 +154,7 @@ case "$(uname -m)" in arm64|aarch64) HOST_PLATFORM="linux/arm64" ;; *) HOST_PLAT
 cat >>"$PROJ/dexaflow.yaml" <<YAML
 # base_image: the base THIS checkout just built. Without it the generated
 # Dockerfile resolves to the published moving tag, so the test would measure the
-# last release's image instead of the code under review — wrong in either
+# last release's image instead of the code under review: wrong in either
 # direction, and today it happens to fail rather than pass, because the published
 # py3.11 tag predates #991 and has no leoflow package. The hand-written Dockerfile
 # this fixture used to ship made the FROM explicit, so the question never arose.
@@ -189,7 +189,7 @@ log "Generating the manifest"
 # #20's missing dbt_groups COPY never bit), it set DBT_PROFILES_DIR at the
 # project (so #994's unreachable profiles.yml never bit), and it chown'd
 # /home/leoflow to the task user (so #852's root-owned project was never actually
-# exercised). Two of those are the generated Dockerfile's job; the third is not —
+# exercised). Two of those are the generated Dockerfile's job; the third is not:
 # --profiles-dir is decorated onto the entrypoint by dbtProfilesDir, and the
 # Dockerfile carries no profiles logic at all.
 
@@ -235,7 +235,7 @@ jq -e '.tasks[] | select(.task_id=="post") | .depends_on | index("transform__mar
 # The write probe below is the one the cluster run cannot stand in for. Nothing dbt
 # does in the pod touches the project: the base image aims DBT_TARGET_PATH /
 # DBT_LOG_PATH / DBT_PROFILES_DIR at /tmp (#852), and the one file dbt would drop in
-# the profiles dir — its .user.yml tracking cookie — is already baked in by the host
+# the profiles dir (its .user.yml tracking cookie) is already baked in by the host
 # `dbt parse` above, so it is read, not written. Where no cookie is baked, dbt
 # swallows the EACCES (tracking.py initialize_from_flags) and stops tracking. Either
 # way a writable project produces an identical green run, so only this block can tell
@@ -250,7 +250,7 @@ docker run --rm -w / -e PYTHONPATH= --entrypoint python "$DAG_IMAGE" -c 'from le
 docker run --rm --entrypoint sh "$DAG_IMAGE" -c 'id -u | grep -qx 65532' \
   || fail "the image does not end on the numeric non-root UID the kubelet checks"
 docker run --rm --entrypoint sh "$DAG_IMAGE" -c 'test -d /home/leoflow/transform && ! touch /home/leoflow/transform/WRITE_PROBE 2>/dev/null' \
-  || fail "the dbt project is writable by the task user — #852's root-owned COPY is not holding"
+  || fail "the dbt project is writable by the task user: #852's root-owned COPY is not holding"
 jq -e '[.tasks[] | select(.task_id | startswith("transform__")) | .entrypoint | test("--profiles-dir")] | all' "$PROJ/dag.json" >/dev/null \
   || fail "no --profiles-dir baked: the project ships profiles.yml and the base image points DBT_PROFILES_DIR at /tmp (#994)"
 jq -e '[.tasks[] | .entrypoint // "" | test("--(project|profiles)-dir /") | not] | all' "$PROJ/dag.json" >/dev/null \
@@ -263,11 +263,11 @@ jq -e '[.tasks[] | .entrypoint // "" | test("--(project|profiles)-dir /") | not]
 docker run --rm --entrypoint python "$DAG_IMAGE" -c 'import dbt.adapters.postgres' \
   || fail "the adapter declared in dependencies: is not installed in the generated image"
 
-# #1064 — a version floor must survive into the image. An unquoted `>=` was a
+# #1064: a version floor must survive into the image. An unquoted `>=` was a
 # shell redirection, so the operand became a filename holding pip's stdout.
 #
 # This asserts the ARTIFACT, not the version, and that is deliberate. The
-# obvious assertion — "the installed wheel satisfies the declared floor" — is
+# obvious assertion ("the installed wheel satisfies the declared floor") is
 # one that cannot fail here: the runtime base already ships wheel 0.46.3, above
 # any floor low enough to be safe to declare, so pip leaves it alone whether or
 # not the constraint survived. The version symptom only appears when the base
@@ -279,15 +279,15 @@ docker run --rm --entrypoint sh "$DAG_IMAGE" -c 'ls -A /home/leoflow | grep -q "
   || fail "a redirection artifact (=<version>) is in the image: a dependency operator escaped the RUN quoting (#1064)"
 
 # #993 CANNOT manifest under --build: `local` is false either way there, so the
-# assertion above is a canary, not a proof. The defect needs a bare compile —
+# assertion above is a canary, not a proof. The defect needs a bare compile:
 # which is also the door a CI or prebuilt-image workflow actually walks through.
 "$ROOT/bin/leoflow" compile "$PROJ" ${PARSER_CMD[@]+"${PARSER_CMD[@]}"} --image "$DAG_IMAGE" -o "$PROJ/nobuild.json"
 # Anchor first. The #993 check below iterates ALL tasks, so if the group ever
-# stopped expanding it would not go green on an empty array — it would go green
+# stopped expanding it would not go green on an empty array: it would go green
 # measuring `pre`/`post`, which carry no --project-dir at all. Same shape it was
 # added to remove, one level down. 3 = 1 seed + 2 models, the five nodes named above.
 jq -e '[.tasks[] | select(.task_id | startswith("transform__"))] | length == 3' "$PROJ/nobuild.json" >/dev/null \
-  || fail "the bare compile expanded $(jq '[.tasks[]|select(.task_id|startswith("transform__"))]|length' "$PROJ/nobuild.json") transform__ tasks, want 3 — the #993 check below would pass without measuring the dbt tasks"
+  || fail "the bare compile expanded $(jq '[.tasks[]|select(.task_id|startswith("transform__"))]|length' "$PROJ/nobuild.json") transform__ tasks, want 3: the #993 check below would pass without measuring the dbt tasks"
 jq -e '[.tasks[] | .entrypoint // "" | test("--(project|profiles)-dir /") | not] | all' "$PROJ/nobuild.json" >/dev/null \
   || fail "a bare compile baked an absolute host path into a pod-bound dag.json (#993)"
 

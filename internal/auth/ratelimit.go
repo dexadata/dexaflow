@@ -103,7 +103,7 @@ func (r *RateLimiter) sharedCall(op string, fn func(ctx context.Context, key str
 // Blocked reports whether key has already reached its limit in the current
 // window, WITHOUT recording an attempt (a peek). The login handler uses it to
 // reject an over-limit caller up front while calling Allow only for actual
-// failures — so a successful login never consumes the budget and a user who
+// failures, so a successful login never consumes the budget and a user who
 // mistypes a few times is not locked out the moment they finally get it right.
 func (r *RateLimiter) Blocked(key string) bool {
 	var n int64

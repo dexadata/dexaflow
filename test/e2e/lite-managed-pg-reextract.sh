@@ -9,7 +9,7 @@
 #      only symlinked entries broke a re-extract over a non-empty postgres dir
 #      (a partial/interrupted prior extract, or a cross-version layout change).
 #   2. the presence guard keyed on the mere presence of bin/postgres, not its
-#      version — so a clean upgrade silently kept the prior release's Postgres and
+#      version, so a clean upgrade silently kept the prior release's Postgres and
 #      never re-extracted.
 #
 # This test boots managed Postgres, then simulates a cross-version on-disk state

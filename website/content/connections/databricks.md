@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/databricks.html
 # --- end AUTO redirect aliases ---
@@ -26,7 +26,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `databricks_default`. |
+| Conn Id | - | e.g. `databricks_default`. |
 | Host | host | The workspace URL, e.g. `dbc-12345678-9abc.cloud.databricks.com`. |
 | Password | password | The **Personal Access Token** (`dapi…`). Encrypted at rest (ADR 0019). |
 | Extra | extra | Optional, e.g. `{"http_path": "/sql/1.0/warehouses/abc123"}` for SQL warehouses. |
@@ -45,7 +45,7 @@ connection at runtime (nothing baked in the image). Two auth modes are supported
 | **OAuth M2M** (service principal) | `http_path`, `client_id`, `client_secret` (and optionally `auth_type: oauth`) | `auth_type: oauth` + `client_id` + `client_secret` |
 
 ```json
-// Extra for OAuth M2M — Databricks' recommended auth for automation/CI
+// Extra for OAuth M2M: Databricks' recommended auth for automation/CI
 {"http_path": "/sql/1.0/warehouses/abc", "client_id": "…", "client_secret": "…", "auth_type": "oauth"}
 ```
 
@@ -104,12 +104,12 @@ connectors:
 
 - **Scope the PAT** to the workspace and rotate it regularly; it is encrypted at
   rest and never echoed back.
-- Prefer a **service principal** over a personal identity for production jobs — for
+- Prefer a **service principal** over a personal identity for production jobs: for
   dbt, that means OAuth M2M (`client_id`/`client_secret`) rather than a PAT (see
   *dbt auth* above).
-- **Never `print()` the URI** — it carries the PAT.
+- **Never `print()` the URI**: it carries the PAT.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

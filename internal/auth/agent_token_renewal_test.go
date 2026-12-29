@@ -82,7 +82,7 @@ func TestRenewAgentTokenShortTTLAndPreservedOrigin(t *testing.T) {
 		t.Errorf("renewed exp-iat = %v, want %v (fresh short TTL, no accumulation)", exp.Sub(iat), 10*time.Minute)
 	}
 
-	// The origin is preserved across the renewal — it still points at dispatch.
+	// The origin is preserved across the renewal: it still points at dispatch.
 	if origin := originOf(t, a, renewed); !origin.Equal(t0) {
 		t.Errorf("renewed origin = %v, want the dispatch time %v (must not advance)", origin, t0)
 	}
@@ -115,7 +115,7 @@ func TestRenewAgentTokenCeilingStopsRenewal(t *testing.T) {
 	}
 }
 
-// TestRenewAgentTokenNoCeiling: a non-positive ceiling disables the bound —
+// TestRenewAgentTokenNoCeiling: a non-positive ceiling disables the bound,
 // renewal always succeeds regardless of age.
 func TestRenewAgentTokenNoCeiling(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
@@ -137,7 +137,7 @@ func TestRenewAgentTokenNoCeiling(t *testing.T) {
 // TestIssueAgentTokenFreshOriginPerDispatch: dispatch mints a fresh credential
 // dated from the dispatch instant, never from the run's age. A retry or
 // clear-and-rerun of an arbitrarily old task instance is a new dispatch, so its
-// token's origin and exp are anchored at the new dispatch — age-independent (D4).
+// token's origin and exp are anchored at the new dispatch: age-independent (D4).
 func TestIssueAgentTokenFreshOriginPerDispatch(t *testing.T) {
 	a := NewJWTAuthenticator(nil, "secret", time.Hour)
 
@@ -153,7 +153,7 @@ func TestIssueAgentTokenFreshOriginPerDispatch(t *testing.T) {
 	}
 
 	// A clear-and-rerun 1000h later is a NEW dispatch: its origin is the new
-	// dispatch instant, not t0, and its short TTL is fresh — the credential is not
+	// dispatch instant, not t0, and its short TTL is fresh: the credential is not
 	// aged by the original run's recency.
 	t2 := t0.Add(1000 * time.Hour)
 	a.now = func() time.Time { return t2 }

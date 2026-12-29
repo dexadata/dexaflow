@@ -12,7 +12,7 @@ var ErrInvalidRunID = errors.New("invalid run_id")
 // ValidateRunID checks a caller-supplied dag_run_id.
 //
 // The trigger endpoint accepts dag_run_id verbatim from the request body, and a
-// run id ends up as a path segment in the log sink — so a value carrying a
+// run id ends up as a path segment in the log sink, so a value carrying a
 // separator or a parent reference steers the control plane's own writes outside
 // the log root, with content the caller also controls.
 //

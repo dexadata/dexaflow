@@ -343,7 +343,7 @@ func uiNoRoute(uiSrv UIServer, authn auth.Authenticator, devNoAuth bool, session
 			// Gate the SPA shell: an unauthenticated visitor must NOT see the
 			// app rendered behind the login screen. Without this, the SPA shell
 			// loads, mounts the authenticated layout, and fires its data calls
-			// (which 401) before redirecting — flashing the whole UI and lighting
+			// (which 401) before redirecting: flashing the whole UI and lighting
 			// the log with 401s. Redirecting here keeps the shell off-screen until
 			// there is a valid session. Skipped under dev no-auth.
 			//

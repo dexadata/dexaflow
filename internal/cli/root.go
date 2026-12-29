@@ -75,7 +75,7 @@ func NewRootCommand() *cobra.Command {
 		root.AddCommand(c)
 	}
 
-	// gen-docs is a maintenance helper — leave ungrouped so it does not
+	// gen-docs is a maintenance helper: leave ungrouped so it does not
 	// clutter the user-facing sections.
 	root.AddCommand(newGenDocsCommand())
 

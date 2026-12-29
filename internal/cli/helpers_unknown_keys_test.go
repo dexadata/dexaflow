@@ -15,7 +15,7 @@ import (
 // the wrong level, was accepted in silence.
 //
 // It is not hypothetical: our own flagship dbt example taught a top-level
-// `schedule:`, which is not in the schema — the real key is `dbt.schedule` — so a
+// `schedule:`, which is not in the schema (the real key is `dbt.schedule`) so a
 // team following the docs shipped a DAG that never ran and took five days to
 // notice. The failure has no signal at all: `dexaflow validate` prints "is valid".
 func writeProject(t *testing.T, yaml string) string {
@@ -32,7 +32,7 @@ func TestLoadProjectConfigRejectsUnknownKeys(t *testing.T) {
 	t.Run("the key the docs taught", func(t *testing.T) {
 		_, err := loadProjectConfig(writeProject(t, "schema_version: \"1.0\"\ndag_id: sales\nschedule: \"@daily\"\n"))
 		if err == nil {
-			t.Fatal("loadProjectConfig accepted a top-level schedule: — the key that silently unscheduled a real DAG")
+			t.Fatal("loadProjectConfig accepted a top-level schedule: the key that silently unscheduled a real DAG")
 		}
 		// Naming the key is the minimum; pointing at the right one is what turns
 		// a rejection into a fix.
@@ -70,7 +70,7 @@ func TestLoadProjectConfigRejectsUnknownKeys(t *testing.T) {
 
 // Discovery must not lose a DAG to a typo. A Lite workspace loads every
 // subdirectory, and a project whose yaml has a stray key still has a dag_id, a
-// dbt block and a source — the compile step is where the user should be told,
+// dbt block and a source: the compile step is where the user should be told,
 // with the file and the key, not by the DAG quietly vanishing from the workspace.
 func TestLoadProjectConfigLenientKeepsTheConfigAnUnknownKeyWouldCost(t *testing.T) {
 	t.Parallel()
@@ -84,10 +84,10 @@ func TestLoadProjectConfigLenientKeepsTheConfigAnUnknownKeyWouldCost(t *testing.
 		t.Fatalf("loadProjectConfigLenient: %v", err)
 	}
 	if cfg.DagID != "sales" {
-		t.Errorf("DagID = %q, want sales — discovery would name the DAG after its directory", cfg.DagID)
+		t.Errorf("DagID = %q, want sales: discovery would name the DAG after its directory", cfg.DagID)
 	}
 	if cfg.Dbt == nil || cfg.Dbt.Project != "analytics" {
-		t.Errorf("Dbt = %+v, want the declared project — a dbt-only project would stop being discovered", cfg.Dbt)
+		t.Errorf("Dbt = %+v, want the declared project: a dbt-only project would stop being discovered", cfg.Dbt)
 	}
 }
 
@@ -109,7 +109,7 @@ func TestBothLoadersRejectMalformedYAML(t *testing.T) {
 //
 //	error: DAG source not found: stat .../dag.py: no such file or directory
 //
-// The command that exists to say "this is fine" always said it was not — which
+// The command that exists to say "this is fine" always said it was not, which
 // is how the mode's other gaps stayed invisible.
 func TestValidateAcceptsADbtOnlyProject(t *testing.T) {
 	t.Parallel()
@@ -126,7 +126,7 @@ func TestValidateAcceptsADbtOnlyProject(t *testing.T) {
 	}
 }
 
-// And it must still catch a dag.py DAG whose source is missing — the check is
+// And it must still catch a dag.py DAG whose source is missing: the check is
 // scoped, not removed.
 func TestValidateStillRequiresTheDagSourceForAPythonDag(t *testing.T) {
 	t.Parallel()
@@ -159,7 +159,7 @@ func TestUnknownKeyMessageRendersSeveralKeys(t *testing.T) {
 }
 
 // The top-level `schedule:` hint is keyed off the leaf name, so it fired for a
-// `schedule` nested anywhere — telling someone who wrote `build.schedule` that
+// `schedule` nested anywhere: telling someone who wrote `build.schedule` that
 // their DAG takes its schedule from DAG(schedule=…), which is not their problem.
 func TestScheduleHintOnlyFiresForTheTopLevelKey(t *testing.T) {
 	t.Parallel()
@@ -175,7 +175,7 @@ func TestScheduleHintOnlyFiresForTheTopLevelKey(t *testing.T) {
 // ...and the gate must correlate per KEY, not per message. `topLevel` and the
 // seen-`schedule` flag were two independent ORs over the same error list, so any
 // other top-level unknown key lit the first while a nested `schedule` lit the
-// second — and someone who wrote `build.schedule` alongside an unrelated typo got
+// second, and someone who wrote `build.schedule` alongside an unrelated typo got
 // lectured about DAG(schedule=…). The single-key test above cannot see it.
 func TestScheduleHintDoesNotLeakAcrossKeys(t *testing.T) {
 	t.Parallel()
@@ -188,7 +188,7 @@ func TestScheduleHintDoesNotLeakAcrossKeys(t *testing.T) {
 	}
 
 	// The other ordering. The top-level mark is set BEFORE the dedup `continue`
-	// precisely so a key reported at two levels does not lose it — move the mark
+	// precisely so a key reported at two levels does not lose it: move the mark
 	// after the dedup and this case silently stops hinting while the one above
 	// still passes. An invariant a refactor can erase without reddening CI is
 	// not an invariant.
@@ -201,7 +201,7 @@ func TestScheduleHintDoesNotLeakAcrossKeys(t *testing.T) {
 	}
 }
 
-// The lenient decode must not depend on the unknown-key classifier — not
+// The lenient decode must not depend on the unknown-key classifier: not
 // because the gate was reachable (measured: yaml.Unmarshal rejects the same
 // inputs the classifier mishandles, so the verdict is identical either way) but
 // because the classifier is a string match against a third-party library's
@@ -213,14 +213,14 @@ func TestLenientDecodeIsNotGatedOnTheClassifier(t *testing.T) {
 	t.Parallel()
 	// What is observable: the lenient loader keeps the config for a file the
 	// strict loader refuses, and it reaches that answer through yaml.Unmarshal
-	// alone — the classifier no longer sits between them.
+	// alone: the classifier no longer sits between them.
 	dir := writeProject(t, "schema_version: \"1.0\"\ndag_id: sales\nschedule: \"@daily\"\ndbt:\n  project: analytics\n")
 	cfg, err := loadProjectConfigLenient(dir)
 	if err != nil {
 		t.Fatalf("loadProjectConfigLenient refused a file it must still parse: %v", err)
 	}
 	if cfg.DagID != "sales" || cfg.Dbt == nil {
-		t.Errorf("lost the config: DagID=%q Dbt=%v — discovery would drop this DAG", cfg.DagID, cfg.Dbt)
+		t.Errorf("lost the config: DagID=%q Dbt=%v, discovery would drop this DAG", cfg.DagID, cfg.Dbt)
 	}
 	if _, serr := loadProjectConfig(dir); serr == nil {
 		t.Error("the strict loader must still refuse it")
@@ -256,7 +256,7 @@ func TestEmptyProjectConfigIsNotAnError(t *testing.T) {
 
 // #996 scoped the dag.py check to a dag.py DAG and put nothing in its place, so
 // `validate` answered "is valid" for a dbt: block pointing at a directory that
-// does not exist — the exact shape of #15, reintroduced by #15's own fix.
+// does not exist: the exact shape of #15, reintroduced by #15's own fix.
 func TestValidateRejectsADbtProjectThatIsNotThere(t *testing.T) {
 	t.Parallel()
 	dir := writeProject(t, "schema_version: \"1.0\"\ndag_id: sales\ndbt:\n  project: ./nowhere\n")

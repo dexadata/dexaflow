@@ -9,8 +9,8 @@ import (
 
 // #843 established the rule for IssueToken: a backend (DB) error must PROPAGATE
 // rather than be reported as a credential failure, because a database outage
-// reported as "wrong password" masks the incident. Authenticate — the sibling
-// that validates an already-issued token — did the opposite: it joined
+// reported as "wrong password" masks the incident. Authenticate: the sibling
+// that validates an already-issued token: did the opposite: it joined
 // ErrInvalidToken onto EVERY store error, so a dead database and a forged token
 // were the same value to every caller.
 //
@@ -20,7 +20,7 @@ import (
 // millisecond; the 76 seconds were the store timing out.
 func TestAuthenticatePropagatesBackendError(t *testing.T) {
 	dbErr := errors.New("dial tcp 10.0.0.1:5432: i/o timeout")
-	// Mint with a healthy store, validate against a dead one, same secret — the
+	// Mint with a healthy store, validate against a dead one, same secret: the
 	// shape of a control plane whose database fails after a user logged in.
 	minter := NewJWTAuthenticator(
 		&fakeStore{user: &User{ID: "u1", TenantID: "default"}, hash: must(HashPassword("pw"))},
@@ -34,7 +34,7 @@ func TestAuthenticatePropagatesBackendError(t *testing.T) {
 	if _, aerr := down.Authenticate(context.Background(), tok); !errors.Is(aerr, dbErr) {
 		t.Errorf("a backend error must propagate unchanged; got %v", aerr)
 	} else if errors.Is(aerr, ErrInvalidToken) {
-		t.Error("a backend error must NOT be reported as an invalid token — that conflation is #1087")
+		t.Error("a backend error must NOT be reported as an invalid token: that conflation is #1087")
 	}
 }
 
@@ -57,7 +57,7 @@ func TestAuthenticateKeepsFailClosedOnMissingUser(t *testing.T) {
 }
 
 // A malformed token never reaches the store, so it must stay invalid even when
-// the store is down — otherwise an outage would turn every forged token into a
+// the store is down: otherwise an outage would turn every forged token into a
 // 503 and hide the rejection.
 func TestAuthenticateMalformedTokenStaysInvalidDuringAnOutage(t *testing.T) {
 	down := NewJWTAuthenticator(&fakeStore{byIDErr: errors.New("dial tcp: i/o timeout")}, "secret", time.Hour)

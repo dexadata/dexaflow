@@ -46,7 +46,7 @@ def test_simple_linear(monkeypatch, tmp_path, dag_schema):
     assert tasks["extract"]["entrypoint"] == "simple_linear:extract"
     assert tasks["load"]["depends_on"] == ["extract"]
     # load(extract()) binds load's 'value' param to extract's output (TaskFlow
-    # value passing) — the parser must record it so the agent injects the XCom.
+    # value passing): the parser must record it so the agent injects the XCom.
     # Single-upstream still emits a 1-element list (uniform schema; fan-in is
     # `{param: [a, b, c]}`, single is `{param: [a]}`).
     assert tasks["load"]["xcom_input"] == {"value": ["extract"]}
@@ -58,7 +58,7 @@ def test_taskflow_literal_call_args_are_captured(monkeypatch, tmp_path, dag_sche
 
     The compiler captures them into the per-task ``call_args`` map. The
     runtime delivers them as LEOFLOW_CALL_ARGS_JSON so the user function
-    receives n=0, n=1 etc. — without this, the function runs with no args
+    receives n=0, n=1 etc.: without this, the function runs with no args
     and raises TypeError. xcom_input is absent on shard (no upstream
     binding); XCom precedence is owned by the runtime
     (see test_run_xcom_wins_over_literal_call_arg). The field is named
@@ -69,7 +69,7 @@ def test_taskflow_literal_call_args_are_captured(monkeypatch, tmp_path, dag_sche
 
     tasks = _tasks_by_id(spec)
     # The three shard invocations create three distinct tasks (Airflow names
-    # them shard, shard__1, shard__2 — match by prefix to stay robust against
+    # them shard, shard__1, shard__2: match by prefix to stay robust against
     # the SDK's naming).
     shards = sorted(k for k in tasks if k.startswith("shard"))
     assert len(shards) == 3, f"expected 3 shard tasks, got {shards}"
@@ -109,7 +109,7 @@ def test_mixed_operators(monkeypatch, tmp_path, dag_schema):
 
 
 # Issue #225: BranchPythonOperator (and friends) were silently translated to a
-# plain `python` task by the legacy substring-match in _operator_type — the
+# plain `python` task by the legacy substring-match in _operator_type: the
 # parser would compile a branching DAG and every "skipped" branch would
 # execute at runtime. The fix refuses these at compile time with a clear
 # error; this test locks the contract.

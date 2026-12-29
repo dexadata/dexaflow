@@ -53,7 +53,7 @@ func TestPoolCRUDAndDefaultSeedIntegration(t *testing.T) {
 }
 
 // TestPoolDeleteDefaultBlockedIntegration: the seeded default pool cannot be
-// deleted — the guarded query returns a conflict, not a silent no-op.
+// deleted: the guarded query returns a conflict, not a silent no-op.
 func TestPoolDeleteDefaultBlockedIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
 	if err := repo.DeletePool(ctx, "default", domain.DefaultPoolName); !errors.Is(err, domain.ErrConflict) {
@@ -83,7 +83,7 @@ func TestPoolBudgetsKeyedByTenantIntegration(t *testing.T) {
 }
 
 // TestPoolSlotUsageCountsMaterializedPoolIntegration: a task materialized with a
-// declared pool is counted under that pool by PoolSlotUsage once it is queued —
+// declared pool is counted under that pool by PoolSlotUsage once it is queued:
 // the occupancy the Airflow PoolResponse reports.
 func TestPoolSlotUsageCountsMaterializedPoolIntegration(t *testing.T) {
 	repo, store, ctx := openRepo(t)

@@ -22,7 +22,7 @@ var ErrInvalidBuildDockerfile = errors.New("invalid build.dockerfile")
 // Pro image build bakes the project at that same relative path inside the image.
 //
 // filepath.Join does not treat an absolute second element specially, so
-// Join("/dags/sales", "/opt/dbt/proj") is "/dags/sales/opt/dbt/proj" — the
+// Join("/dags/sales", "/opt/dbt/proj") is "/dags/sales/opt/dbt/proj": the
 // leading slash is swallowed and dbt is pointed at a directory nobody named.
 // A path escaping upward resolves outside the DAG directory, and therefore
 // outside the Docker build context, so the image cannot contain it either.
@@ -42,7 +42,7 @@ func (c *DexaflowConfig) validateDbtProject() error {
 		)
 	}
 	// dbt_groups (ADR 0043) reach the same Join chain and the same build
-	// context, and this guard used to return early whenever cfg.Dbt was nil —
+	// context, and this guard used to return early whenever cfg.Dbt was nil:
 	// which is every hybrid DAG, the mode leoflow actually targets. Sorted
 	// rather than ranged so a config with several bad groups always names the
 	// same one: DbtGroups is a map, and an error message that changes between

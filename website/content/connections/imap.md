@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/imap.html
 # --- end AUTO redirect aliases ---
@@ -9,7 +9,7 @@ weight: 240
 description: IMAP connection
 ---
 
-Connect a task to an IMAP mailbox over a managed Dexaflow Connection — to poll
+Connect a task to an IMAP mailbox over a managed Dexaflow Connection: to poll
 for incoming files or messages. The host, port, and credentials are encrypted
 at rest and delivered to the task as `AIRFLOW_CONN_<CONN_ID>`.
 
@@ -76,14 +76,14 @@ connectors:
 ## Security notes
 
 - **TLS in transit**: prefer port `993` (implicit TLS) over plain `143`.
-- **Secrets in logs**: never `print()` the URI — it carries the password.
+- **Secrets in logs**: never `print()` the URI, it carries the password.
   Log the host + login only.
 - **gRPC channel (agent ↔ control plane)**: secrets are served only over an
   authenticated channel (ADR 0021); Cluster must run with TLS.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- #67 — connectors umbrella.
-- #138 — the chain-of-custody contract test this page documents.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- #67: connectors umbrella.
+- #138: the chain-of-custody contract test this page documents.

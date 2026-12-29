@@ -1,9 +1,9 @@
-"""UI contract sweep — drive every major Airflow-SPA view in a real browser and
+"""UI contract sweep: drive every major Airflow-SPA view in a real browser and
 fail if any frontend<->backend integration is broken.
 
 For each view it records every backend response (status), console errors, and a
 screenshot, then reports any view with a non-2xx /api or /ui call or a console
-error. This guards the API contract against UI regressions — notably when the
+error. This guards the API contract against UI regressions: notably when the
 embedded Airflow SPA is upgraded to a new version (a renamed field, a new
 endpoint, or a changed Accept header surfaces here as a broken view).
 
@@ -58,7 +58,7 @@ USER = ""
 OUT = os.environ.get("UICONTRACT_OUT", "")
 
 # Console errors that are environmental, not contract breaks. Keep this list
-# short and documented — every entry is a known gap, not a license to ignore.
+# short and documented: every entry is a known gap, not a license to ignore.
 CONSOLE_ALLOWLIST = (
     "sqlparser_rs_wasm",  # optional SQL syntax-highlight wasm, not embedded
 )

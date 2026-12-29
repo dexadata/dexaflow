@@ -169,7 +169,7 @@ func TestAuthenticateFailsClosedOnStoreError(t *testing.T) {
 	// outage indistinguishable from a forged token (#1087). Fail-closed does not
 	// depend on the error's identity: both callers of Authenticate allow on
 	// `err == nil` and deny on anything else, and nothing outside this package
-	// references ErrInvalidToken. So the property is "an error, and no user" —
+	// references ErrInvalidToken. So the property is "an error, and no user":
 	// which is what this now asserts, plus the new requirement that a backend
 	// failure is not labeled invalid.
 	const secret = "dberr-secret"
@@ -188,7 +188,7 @@ func TestAuthenticateFailsClosedOnStoreError(t *testing.T) {
 		t.Errorf("the cause must survive for the log; got %v", err)
 	}
 	if errors.Is(err, ErrInvalidToken) {
-		t.Error("a backend failure must not be labeled an invalid token — the caller maps that to 401 and tells the client to re-authenticate against the database that is down")
+		t.Error("a backend failure must not be labeled an invalid token: the caller maps that to 401 and tells the client to re-authenticate against the database that is down")
 	}
 }
 

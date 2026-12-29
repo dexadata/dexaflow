@@ -53,7 +53,7 @@ spec:
     metadata:
       # NOT dexaflow.selectorLabels (#1055). A Service selector matches every pod
       # whose labels CONTAIN it, and for the default "all" role the control-plane
-      # Service's selector IS that set — so on `helm upgrade`, where the Service
+      # Service's selector IS that set, so on `helm upgrade`, where the Service
       # is already live when the pre-upgrade hook runs, this pod joined the
       # Service's EndpointSlice and the PodDisruptionBudget's healthy count,
       # Ready from the first instant because a Job pod has no readinessProbe. A
@@ -75,7 +75,7 @@ spec:
         {{- toYaml .Values.migrations.podSecurityContext | nindent 8 }}
       # Pod placement is INHERITED from the top-level values rather than given
       # its own knobs (#1056). An operator who set `tolerations` said "Dexaflow
-      # runs on this pool", and the migration Job is Dexaflow — it was the one
+      # runs on this pool", and the migration Job is Dexaflow: it was the one
       # workload in the chart ignoring the values every other workload honours,
       # and it is the workload that runs FIRST. On a tainted or dedicated pool
       # the hook was unschedulable: the pod sat Pending, Helm waited out the hook
@@ -125,8 +125,8 @@ spec:
           # Requests, not just limits, and not omitted (#1053). Without them this
           # pod is BestEffort, which costs two things a cluster test never shows:
           # a namespace ResourceQuota on requests.cpu/requests.memory rejects it
-          # at admission — and since this is a pre-install hook, `helm install`
-          # fails outright — and BestEffort is first out under node pressure, so
+          # at admission, and since this is a pre-install hook, `helm install`
+          # fails outright, and BestEffort is first out under node pressure, so
           # an eviction mid-`up` leaves schema_migrations.dirty and backoffLimit
           # retries into "Dirty database version N. Fix and force version." on a
           # cluster whose control plane has not started yet.

@@ -91,10 +91,10 @@ func TestIndexInjectsClipboardFallback(t *testing.T) {
 	fixture().Index(rec, "/")
 	body := rec.Body.String()
 	if !strings.Contains(body, "navigator.clipboard") {
-		t.Errorf("polyfill missing — body should reference navigator.clipboard; got %q", body)
+		t.Errorf("polyfill missing: body should reference navigator.clipboard; got %q", body)
 	}
 	if !strings.Contains(body, "execCommand('copy')") {
-		t.Errorf("polyfill missing — body should fall back to document.execCommand('copy'); got %q", body)
+		t.Errorf("polyfill missing: body should fall back to document.execCommand('copy'); got %q", body)
 	}
 }
 

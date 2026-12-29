@@ -100,7 +100,7 @@ func TestHandleReclaimReplacesOnlyDoubleRunSafeReasons(t *testing.T) {
 }
 
 // TestHandleReclaimBestEffortOnStoreError: a store error is swallowed (logged),
-// never propagated — the registry's emit path must not crash on a DB blip.
+// never propagated: the registry's emit path must not crash on a DB blip.
 func TestHandleReclaimBestEffortOnStoreError(t *testing.T) {
 	store := &fakeRedispatchStore{err: context.DeadlineExceeded}
 	// Must not panic; there is no error to return, so the assertion is simply

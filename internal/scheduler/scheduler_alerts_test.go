@@ -64,7 +64,7 @@ func TestStepBoundsAlertConcurrency(t *testing.T) {
 	}
 }
 
-// When the dispatch semaphore is saturated the dropped alert is not just logged —
+// When the dispatch semaphore is saturated the dropped alert is not just logged:
 // it is recorded as result="dropped" so operators can alert on a burst (#435).
 func TestStepRecordsDroppedAlertWhenSaturated(t *testing.T) {
 	al := &blockingAlerter{started: make(chan RunState, 4), release: make(chan struct{})}
@@ -91,7 +91,7 @@ func TestStepRecordsDroppedAlertWhenSaturated(t *testing.T) {
 }
 
 // Dedup per failure episode (#431): a run whose failed state is re-ticked without
-// a clear alerts only once — the second MarkRunAlerted loses the CAS.
+// a clear alerts only once: the second MarkRunAlerted loses the CAS.
 func TestStepDedupsAlertPerEpisode(t *testing.T) {
 	store := newFakeStore(exhaustedFailedRun("r1"))
 	al := &recordingAlerter{ch: make(chan RunState, 2)}
@@ -110,7 +110,7 @@ func TestStepDedupsAlertPerEpisode(t *testing.T) {
 	// (MarkRunAlertDelivered) only after the send returns. Wait for that stamp
 	// before re-ticking: the invariant under test is "a re-tick of an
 	// already-DELIVERED episode must not re-alert", so racing the async stamp
-	// would be testing a different (unstamped) state — the #609 flake.
+	// would be testing a different (unstamped) state: the #609 flake.
 	deadline := time.Now().Add(2 * time.Second)
 	for !store.wasDelivered("r1") {
 		if time.Now().After(deadline) {
@@ -130,7 +130,7 @@ func TestStepDedupsAlertPerEpisode(t *testing.T) {
 	}
 }
 
-// Fail-open (#431): if the dedup CAS errors, the alert still fires — a missed page
+// Fail-open (#431): if the dedup CAS errors, the alert still fires, a missed page
 // is worse than a rare duplicate.
 func TestStepAlertsWhenDedupErrors(t *testing.T) {
 	store := newFakeStore(exhaustedFailedRun("r1"))
@@ -226,7 +226,7 @@ func (f *failingAlerter) AlertRunFailed(_ context.Context, run RunState) bool {
 
 // A send that fails must leave the episode CLAIMABLE. Before the delivery split,
 // the claim was taken before sending, so a 500 marked the run alerted and the
-// page was lost for good — measured on v0.1.2-rc.1: a receiver answering 500 left
+// page was lost for good: measured on v0.1.2-rc.1: a receiver answering 500 left
 // the run marked with no retry, and a burst of 15 failures marked all 15 while
 // delivering none.
 func TestStepDoesNotMarkDeliveredWhenSendFails(t *testing.T) {
@@ -245,7 +245,7 @@ func TestStepDoesNotMarkDeliveredWhenSendFails(t *testing.T) {
 	// The goroutine stamps (or does not) after the alerter returns; give it a beat.
 	waitFor(t, func() bool { return store.attemptsFor("r1") == 1 })
 	if store.wasDelivered("r1") {
-		t.Fatal("a failed send must NOT be recorded as delivered — that is what loses the page")
+		t.Fatal("a failed send must NOT be recorded as delivered: that is what loses the page")
 	}
 }
 
@@ -269,14 +269,14 @@ func TestStepMarksDeliveredWhenSendSucceeds(t *testing.T) {
 
 // A failed episode is retried, but not forever: a run stays failed for good, so
 // without a ceiling a dead endpoint would be hit once per tick for the life of
-// the run — the alert path DoSing the endpoint it is trying to reach.
+// the run: the alert path DoSing the endpoint it is trying to reach.
 func TestStepStopsRetryingAfterAttemptBudget(t *testing.T) {
 	store := newFakeStore(exhaustedFailedRun("r1"))
 	al := &failingAlerter{calls: make(chan RunState, 32)}
 	s := newScheduler(store)
 	s.SetAlerter(al)
 	// Tick well past the budget. The fake does not simulate backoff, so every
-	// tick that is allowed to claim will claim — which makes the ceiling the only
+	// tick that is allowed to claim will claim, which makes the ceiling the only
 	// thing that can stop it.
 	for i := 0; i < alertMaxAttempts+4; i++ {
 		if err := s.Step(context.Background()); err != nil {
@@ -288,7 +288,7 @@ func TestStepStopsRetryingAfterAttemptBudget(t *testing.T) {
 		}
 	}
 	if got := store.attemptsFor("r1"); got != alertMaxAttempts {
-		t.Fatalf("attempts = %d, want exactly %d — the budget must cap retries", got, alertMaxAttempts)
+		t.Fatalf("attempts = %d, want exactly %d: the budget must cap retries", got, alertMaxAttempts)
 	}
 	if store.wasDelivered("r1") {
 		t.Fatal("nothing was ever delivered; the episode must not be marked paged")

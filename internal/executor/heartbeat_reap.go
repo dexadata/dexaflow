@@ -19,14 +19,14 @@ import (
 // logs.MarkerSink: AppendEvent preserves prior content on BOTH backends
 // (O_APPEND on disk, read-modify-write on an object store), so the marker never
 // clobbers the agent's streamed log. Nil disables the marker (Lite or an unwired
-// sink) — the reaper's core work is unaffected.
+// sink): the reaper's core work is unaffected.
 type logSink interface {
 	AppendEvent(ref logs.Ref, ev logs.Event) error
 }
 
 // IsAgentLost reports whether the agent has been silent long enough to be
 // declared lost. A zero LastHeartbeat (never reported) is treated as alive,
-// not lost — the TI may be inline (no agent ever exists), or simply has not
+// not lost: the TI may be inline (no agent ever exists), or simply has not
 // completed its first interval yet. The reaper only fires on TIs that did
 // heartbeat at least once and then went silent; this is the "do no harm"
 // rule of ADR 0031. Future timestamps (clock skew) are treated as alive.
@@ -449,7 +449,7 @@ func (r *agentLostReaper) reapOne(ctx context.Context, c AgentLostCandidate, now
 	if !applied {
 		// A late terminal report transitioned the TI between our list and our
 		// write (WHERE state='running' matched 0 rows). It is no longer ours
-		// to reap — do not log a false reap or delete a pod for a settled TI.
+		// to reap: do not log a false reap or delete a pod for a settled TI.
 		r.record("agent_lost_noop")
 		return
 	}
@@ -476,7 +476,7 @@ func (r *agentLostReaper) reapOne(ctx context.Context, c AgentLostCandidate, now
 	// pod is never touched. Only reached after the DB mark, so we never delete
 	// a pod for a TI we did not settle. Best-effort: a delete error is logged.
 	//
-	// This reaper reads no pod presence at all — it fires on heartbeat staleness
+	// This reaper reads no pod presence at all: it fires on heartbeat staleness
 	// alone at a 90s threshold, and a task that finished and stopped
 	// heartbeating is precisely its candidate. The evidence guard is therefore in
 	// the teardown, not here: DeleteTaskPod skips a pod in a terminal phase and
@@ -499,7 +499,7 @@ func (r *agentLostReaper) reapOne(ctx context.Context, c AgentLostCandidate, now
 
 // writeAgentLostMarker appends one terminal line to the reaped attempt's log
 // stream so the user tailing it sees why it stopped instead of a truncation
-// (#861). Best-effort: a nil sink or an open/write error never blocks the reap —
+// (#861). Best-effort: a nil sink or an open/write error never blocks the reap,
 // the DB state and server slog remain the source of truth.
 func (r *agentLostReaper) writeAgentLostMarker(c AgentLostCandidate, now time.Time) {
 	msg := fmt.Sprintf("killed: agent_lost (last heartbeat %s, silent past %s threshold)", c.LastHeartbeat.UTC().Format(time.RFC3339), r.threshold)

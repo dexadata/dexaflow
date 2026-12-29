@@ -20,7 +20,7 @@ import (
 // It is the first-class replacement for hand-rolled curl against
 // /api/v2/connections, and makes the repository's "run `dexaflow connections set`"
 // hint real (#881). Secrets (password, extra) are sent on write but never echoed
-// back — reads are masked by the server and the printers omit the extra column.
+// back: reads are masked by the server and the printers omit the extra column.
 func newConnectionsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "connections",
@@ -124,7 +124,7 @@ func resolveConnectionExtra(cmd *cobra.Command, inline, file string) (string, er
 // only the fields the operator actually set: an unset flag is left out (nil), and
 // the control plane preserves the stored value for any omitted field (its upsert
 // COALESCEs EXCLUDED over the existing row). So changing one field never wipes the
-// others — in particular the unreadable password survives a `set --host x`.
+// others: in particular the unreadable password survives a `set --host x`.
 func connectionBodyFromFlags(cmd *cobra.Command, connID string, f connectionSetFlags, password, extra string) apiclient.ConnectionBody {
 	body := apiclient.ConnectionBody{ConnectionId: &connID, ConnType: f.connType}
 	if cmd.Flags().Changed("host") {
@@ -133,7 +133,7 @@ func connectionBodyFromFlags(cmd *cobra.Command, connID string, f connectionSetF
 	if cmd.Flags().Changed("login") {
 		body.Login = &f.login
 	}
-	// Send the password only when it was actually supplied — via --password
+	// Send the password only when it was actually supplied: via --password
 	// (including an explicit empty string, which clears it) or --password-stdin.
 	// Omitting both leaves it absent (nil), so the control plane preserves the
 	// stored, unreadable password. Gating on non-empty would make --password ''

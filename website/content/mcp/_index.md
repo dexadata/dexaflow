@@ -10,8 +10,8 @@ menu:
 ---
 
 `dexaflow-mcp` is Dexaflow's **Model Context Protocol** server
-([ADR 0050](/project/adrs/0050-mcp-server/)). Point an LLM agent — Claude Desktop,
-Claude Code, or any MCP client — at your control plane and it can read and reason
+([ADR 0050](/project/adrs/0050-mcp-server/)). Point an LLM agent: Claude Desktop,
+Claude Code, or any MCP client: at your control plane and it can read and reason
 about your DAGs, runs, task instances, and logs: *"which task failed in last
 night's `sales` run, and why?"*
 
@@ -41,7 +41,7 @@ see [Authoring and deploying DAGs](#authoring-and-deploying-dags) and
   <a class="lf-card" href="#resources">
     <span class="lf-card__icon"><i class="fa-solid fa-database"></i></span>
     <span class="lf-card__title">Resources</span>
-    <span class="lf-card__desc">Addressable URIs the agent can read — run detail, task instances, sanitized logs and DAG source.</span>
+    <span class="lf-card__desc">Addressable URIs the agent can read: run detail, task instances, sanitized logs and DAG source.</span>
     <span class="lf-card__more">Browse resources →</span>
   </a>
   <a class="lf-card" href="#wiring-an-mcp-client-claude-desktop">
@@ -57,7 +57,7 @@ see [Authoring and deploying DAGs](#authoring-and-deploying-dags) and
 Operating an orchestrator is a diagnosis loop: something failed, and you chase it
 across runs, task instances, and logs. The MCP server hands that loop to an agent.
 Instead of clicking through the grid or chaining four API calls, you ask a question
-in plain language and the agent walks the same read surface you would — safely,
+in plain language and the agent walks the same read surface you would: safely,
 because it can only see what your token already authorizes.
 
 It is a **separate process**. It reaches the control plane only through
@@ -85,7 +85,7 @@ dexaflow-mcp                                          # speaks MCP over stdin/st
 
 On the **stdio** transport the process token **is** the caller's identity: the
 server reads it once from `DEXAFLOW_TOKEN` and every `/api/v2` call carries it. Logs
-go to **stderr** — stdout is the MCP protocol channel and carries nothing else.
+go to **stderr**: stdout is the MCP protocol channel and carries nothing else.
 This is the transport an MCP client (Claude Desktop / Code) launches for you; you
 rarely run it by hand.
 {{% /tab %}}
@@ -97,7 +97,7 @@ dexaflow-mcp --transport http --listen :9099 --server https://dexaflow.internal
 
 The HTTP transport serves `POST /mcp` (plus `GET /healthz`) and is **stateless**:
 identity is a **per-request bearer**, never an ambient process token (ADR 0050 D9).
-A request without an `Authorization: Bearer <jwt>` header is refused — the server
+A request without an `Authorization: Bearer <jwt>` header is refused, the server
 never falls back to a process credential. `DEXAFLOW_TOKEN` is ignored in this mode.
 
 Each release also publishes the server as a signed image,
@@ -120,13 +120,13 @@ docker run --rm -p 9099:9099 ghcr.io/dexadata/dexaflow-mcp:v<version>@sha256:<di
 | `--transport` | `DEXAFLOW_MCP_TRANSPORT` | `stdio` | `stdio` or `http`. |
 | `--listen` | `DEXAFLOW_MCP_LISTEN` | `:9099` | Listen address for the `http` transport. |
 | `--run-control` | `DEXAFLOW_MCP_RUN_CONTROL` | off | Register the [run control tools](#run-control). The env variable takes `true`/`false`, `1`/`0` or `t`/`f` in any case; any other value stops the server (exit 2). |
-| `--plan-key-file` | `DEXAFLOW_MCP_PLAN_KEY_FILE` | — | File holding the key, at least 32 bytes, that signs run control plans. Required with `--run-control` on the `http` transport, and the same file on every replica. On stdio a random key is used when unset. |
-| `--ui-base-url` | `DEXAFLOW_MCP_UI_BASE_URL` | — | Address of the Dexaflow UI, such as `https://flow.example.com`. When set, results carry `web_url` links into it (see [Links into the UI](#links-into-the-ui)). Must be an absolute `http` or `https` URL without a query or fragment. |
-| `--resource` | `DEXAFLOW_MCP_RESOURCE` | — | `http` only. This endpoint's URL as clients reach it, such as `https://dexaflow.example.com/mcp`. With `--authorization-servers`, turns on [OAuth sign-in discovery](#oauth-sign-in-discovery). `https`, or `http` on a loopback host; no query or fragment. |
-| `--authorization-servers` | `DEXAFLOW_MCP_AUTHORIZATION_SERVERS` | — | `http` only. Comma-separated issuer URLs of the OAuth authorization servers that mint tokens for `--resource`. Required with it. |
-| `--scopes` | `DEXAFLOW_MCP_SCOPES` | — | `http` only. Comma-separated scopes advertised as `scopes_supported`. Omitted when empty. |
-| — | `DEXAFLOW_TOKEN` | — | Bearer JWT for the **stdio** transport (ignored on `http`). |
-| `--version` | — | — | Print the version and exit. |
+| `--plan-key-file` | `DEXAFLOW_MCP_PLAN_KEY_FILE` | - | File holding the key, at least 32 bytes, that signs run control plans. Required with `--run-control` on the `http` transport, and the same file on every replica. On stdio a random key is used when unset. |
+| `--ui-base-url` | `DEXAFLOW_MCP_UI_BASE_URL` | - | Address of the Dexaflow UI, such as `https://flow.example.com`. When set, results carry `web_url` links into it (see [Links into the UI](#links-into-the-ui)). Must be an absolute `http` or `https` URL without a query or fragment. |
+| `--resource` | `DEXAFLOW_MCP_RESOURCE` | - | `http` only. This endpoint's URL as clients reach it, such as `https://dexaflow.example.com/mcp`. With `--authorization-servers`, turns on [OAuth sign-in discovery](#oauth-sign-in-discovery). `https`, or `http` on a loopback host; no query or fragment. |
+| `--authorization-servers` | `DEXAFLOW_MCP_AUTHORIZATION_SERVERS` | - | `http` only. Comma-separated issuer URLs of the OAuth authorization servers that mint tokens for `--resource`. Required with it. |
+| `--scopes` | `DEXAFLOW_MCP_SCOPES` | - | `http` only. Comma-separated scopes advertised as `scopes_supported`. Omitted when empty. |
+| - | `DEXAFLOW_TOKEN` | - | Bearer JWT for the **stdio** transport (ignored on `http`). |
+| `--version` | - | - | Print the version and exit. |
 
 ### OAuth sign-in discovery
 
@@ -194,7 +194,7 @@ leads with a few high-value ones. The tools below only read; the
 | `get_dag` | One DAG's status in one call: paused or active, import errors, schedule and next run, owners, tags, concurrency limits, its latest run and the version new runs use. | `dag_id` |
 | `list_runs` | A DAG's runs, newest logical date first, with state, run type, start and end, duration, the DAG version each ran and its note. | `dag_id`, `state` (`queued`, `running`, `success` or `failed`), `limit` (default 25, max 100) |
 | `list_dag_versions` | A DAG's registered versions, newest first: label, who registered it and when, its image and spec hash, and which one is current. Tells whether a deploy reached the control plane, or a rollback happened. | `dag_id`, `limit` (default 25, max 200) |
-| `diagnose_run` | Diagnose one DAG run in a single call — its state, which task instances failed, a truncated tail of each failed task's log, the tasks each failure blocks downstream, and any dbt models involved. Replaces chaining list-runs → get-run → list-tasks → get-logs. | `dag_id`, `run_id`, `log_tail_lines` (default 40, max 200) |
+| `diagnose_run` | Diagnose one DAG run in a single call: its state, which task instances failed, a truncated tail of each failed task's log, the tasks each failure blocks downstream, and any dbt models involved. Replaces chaining list-runs → get-run → list-tasks → get-logs. | `dag_id`, `run_id`, `log_tail_lines` (default 40, max 200) |
 | `search_logs` | Search a run's logs for a case-insensitive substring, returning matching lines with line numbers instead of the whole log. With `task_id` it searches that attempt; without it, every task instance of the run, and each match names its task. | `dag_id`, `run_id`, `query`, `task_id` (optional), `try_number` (default 1, with `task_id`), `max_matches` (default 20, max 100) |
 | `dbt_lineage` | For a dbt model of a DAG: the task that runs it, the models and sources it reads directly, and every model built from it downstream, from the manifest stored with the DAG version. | `dag_id`, `model`, `group` (for a DAG with several `dbt_groups`), `version_number` (default: the current version) |
 
@@ -226,7 +226,7 @@ scope too.
 | `clear_task` | Clears task instances of a run so they run again: `dag_id`, `run_id`, optional `task_ids`, `include_downstream`, `include_upstream`, `only_failed` (default true) and `run_on_latest_version`. It previews the clear first. On a paused DAG the cleared tasks wait until the unpause. | the clear touches more than one task instance |
 | `pause_dag` | Pauses a DAG. | never |
 | `unpause_dag` | Unpauses a DAG. The plan says how many queued runs will start. | the DAG has a schedule, or has queued runs waiting for the unpause (triggered or cleared while it was paused), since unpausing starts runs |
-| `apply_plan` | Carries out a plan (`plan_id`). | — |
+| `apply_plan` | Carries out a plan (`plan_id`). | - |
 
 A call that needs a plan changes nothing. It returns what would happen and a
 `plan_id`, and the model is told to show it to the user and to call
@@ -263,7 +263,7 @@ else.
 
 ## Resources
 
-Addressable, read-only resources — the agent picks the URI; the control plane
+Addressable, read-only resources: the agent picks the URI; the control plane
 authorizes each read via the pass-through token, so a resource can only surface what
 the caller may already see. Log and source reads are sanitized and truncated by
 construction (untrusted content, ADR 0050 D10).
@@ -381,7 +381,7 @@ failed run of `<dag_id>`"*.
 
 {{% alert title="One process, one control plane" color="info" %}}
 A single `dexaflow-mcp` targets exactly one control plane (`--server`). To reach
-several environments, add one MCP-client entry per environment — the server never
+several environments, add one MCP-client entry per environment: the server never
 routes by environment (ADR 0050 D4).
 {{% /alert %}}
 
@@ -444,7 +444,7 @@ reads are **sanitized and size-capped** by construction, treated as untrusted co
 
 ## See also
 
-- [ADR 0050 — Model Context Protocol server](/project/adrs/0050-mcp-server/): the full design, the security posture, and the untrusted-content threat model.
+- [ADR 0050: Model Context Protocol server](/project/adrs/0050-mcp-server/): the full design, the security posture, and the untrusted-content threat model.
 - [Go packages → `pkg/client`](/reference/go/): the typed `/api/v2` client the MCP is built on.
 - [Go packages → `pkg/mcp`](/reference/go/pkg-mcp/): the server core, to add tools of your own.
 - [HTTP API (Scalar)](/api-reference.html): the `/api/v2` surface itself.

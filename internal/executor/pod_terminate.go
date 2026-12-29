@@ -16,7 +16,7 @@ import (
 
 // This file gives the Kubernetes executor the ability to tear down a reaped
 // task's pod (#474). Before this, the three scheduler reapers only wrote DB
-// state — a reaped TI's pod kept running to completion, doing at-most-once work
+// state: a reaped TI's pod kept running to completion, doing at-most-once work
 // twice. The reapers now call these methods after the DB transition so the pod
 // is actually stopped.
 //
@@ -37,7 +37,7 @@ import (
 // between the list and the write), and so is a failed UID precondition, which
 // means the pod listed is already gone.
 //
-// Both methods skip a pod that has already reached a terminal phase (#928) —
+// Both methods skip a pod that has already reached a terminal phase (#928):
 // see terminalForTeardown. That is enforced HERE, at the one delete site, rather
 // than in each reaper's decision: agent-lost fires on heartbeat staleness alone
 // at 90s and orphan-run abandons a whole run at 5m, neither reading pod presence
@@ -114,7 +114,7 @@ func podMatchesEpoch(pod *corev1.Pod, epoch int) bool {
 // DeleteRunPods deletes every task pod belonging to a single reaped run. The
 // orphan-run reaper abandons a whole run (failing all its still-active TIs), so
 // every pod of that run must be torn down. The run-id is a unique per-run UUID,
-// so this selector can only ever match pods of the one abandoned run — never a
+// so this selector can only ever match pods of the one abandoned run: never a
 // different run's live pod. The terminal-phase skip applies per pod inside the
 // run, not just to the per-attempt delete above (#928): this reaper reads no
 // presence at all, so a run abandoned at the 5-minute threshold would otherwise
@@ -254,17 +254,17 @@ func deleteListedPod(pod *corev1.Pod) metav1.DeleteOptions {
 
 // terminalForTeardown reports whether a task pod has reached a phase where a
 // reaper's teardown has nothing left to stop and an outcome record to lose
-// (#928). A reap deletes a pod for exactly one reason — to stop a container that
+// (#928). A reap deletes a pod for exactly one reason: to stop a container that
 // is still running user code and would otherwise break at-most-once execution
 // (#474). Succeeded and Failed have no such container, and their pod object
 // carries the attempt's durable outcome record (ADR 0052); the reconciler is the
-// designated deleter of those — it settles each one and then garbage-collects it
+// designated deleter of those: it settles each one and then garbage-collects it
 // on age, which is the "reconciler-as-deleter" the RBAC comment names
 // (helm/dexaflow/templates/rbac.yaml).
 //
 // The invariant is ONE-DIRECTIONAL, and stating it as an equality would be
 // false: everything this preserves, classifyPod will settle and collect, so
-// nothing preserved can leak. The converse does not hold and does not need to —
+// nothing preserved can leak. The converse does not hold and does not need to:
 // classifyPod also treats a Pending or Running pod with an unrecoverable
 // waiting reason (an unpullable image, a missing config) as terminal, and the
 // teardown still deletes those. That costs nothing, because such a container
@@ -274,7 +274,7 @@ func deleteListedPod(pod *corev1.Pod) metav1.DeleteOptions {
 // The record test comes first on purpose, and it is not redundant with the
 // phase test. Phase is only a sound proxy for "the record is safe" while a task
 // pod has one container and RestartPolicy Never, which is what makes "the task
-// container terminated" imply "the phase is terminal" — a property of BuildPod,
+// container terminated" imply "the phase is terminal": a property of BuildPod,
 // not of this function. Add a second container and the implication breaks: a
 // service mesh injects a sidecar (an author can ask for that through the
 // execution annotations BuildPod merges), the task container terminates and
@@ -283,10 +283,10 @@ func deleteListedPod(pod *corev1.Pod) metav1.DeleteOptions {
 // the worst possible pod to delete.
 //
 // Hence Unknown is deleted, even though TaskPodPresence classifies it as
-// present-but-terminal — those two answer different questions. Presence asks
+// present-but-terminal: those two answer different questions. Presence asks
 // "is this an absence?", where Unknown is conservatively a presence; teardown
 // asks "is there a container to stop, and will anything else collect this?",
-// and for Unknown the answers are "possibly yes" and "no" — classifyPod groups
+// and for Unknown the answers are "possibly yes" and "no": classifyPod groups
 // Unknown with Pending/Running, so the reconciler neither settles nor collects
 // it. Skipping it would leave a pod that may still be running the very work
 // #474 exists to stop, with nothing to stop it.

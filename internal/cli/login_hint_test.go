@@ -14,7 +14,7 @@ func TestHintEmailUsername(t *testing.T) {
 	if got := hintEmailUsername("admin", auth401); !strings.Contains(got.Error(), "e-mail") {
 		t.Errorf("bare username + 401 should hint at the e-mail form; got %v", got)
 	}
-	// An e-mail username is already correct — no hint.
+	// An e-mail username is already correct: no hint.
 	if got := hintEmailUsername("admin@leoflow.local", auth401); strings.Contains(got.Error(), "hint:") {
 		t.Errorf("e-mail username should not get a hint; got %v", got)
 	}

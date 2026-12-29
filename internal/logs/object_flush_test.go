@@ -99,7 +99,7 @@ func TestObjectWriterFlushesAtSizeThreshold(t *testing.T) {
 }
 
 // TestObjectWriterFlushesOnInterval: a quiet task (one line, then silence) must
-// not keep its only line hostage in memory until the attempt ends — the flusher
+// not keep its only line hostage in memory until the attempt ends: the flusher
 // rewrites the object on the time cadence even when the size threshold is never
 // reached.
 func TestObjectWriterFlushesOnInterval(t *testing.T) {
@@ -160,7 +160,7 @@ func TestObjectWriterKillLeavesLastFlush(t *testing.T) {
 }
 
 // TestObjectWriterCloseSkipsRedundantPut: Close is the last flush, not an
-// additional one — when nothing arrived since the last flush it must not re-upload
+// additional one, when nothing arrived since the last flush it must not re-upload
 // the whole object.
 func TestObjectWriterCloseSkipsRedundantPut(t *testing.T) {
 	setFlushTuning(t, 8, time.Hour)
@@ -206,7 +206,7 @@ func TestObjectWriterEmptyAttemptStillStoresObject(t *testing.T) {
 }
 
 // TestObjectWriterCloseFlushesAfterSinkContextCanceled: the sink is built on the
-// server's lifecycle context, which is CANCELED by SIGTERM — exactly when the
+// server's lifecycle context, which is CANCELED by SIGTERM: exactly when the
 // shutdown path runs the deferred Close. The final flush must not inherit that
 // cancellation, or an orderly shutdown would fail every attempt's last Put.
 func TestObjectWriterCloseFlushesAfterSinkContextCanceled(t *testing.T) {
@@ -441,7 +441,7 @@ func TestDiskSinkPathUnchangedByObjectFlushTuning(t *testing.T) {
 // TestObjectWriterFlushesStaleTailDespiteDamping: the damping bounds upload
 // amplification, never staleness. A task that logs a large burst and then goes
 // quiet (or trickles) has a tail under the damping fraction that would otherwise
-// stay unflushed until Close — for a chatty hour-long task that is minutes of
+// stay unflushed until Close: for a chatty hour-long task that is minutes of
 // log at risk, not the seconds the sink promises. Past the staleness bound the
 // tail is flushed regardless of its fraction; the cost is at most one extra
 // rewrite per quiet bound.

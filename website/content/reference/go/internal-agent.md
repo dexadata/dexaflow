@@ -145,7 +145,7 @@ func ClassifyBootstrapFailure(stage BootstrapStage, err error) string
 
 ClassifyBootstrapFailure maps a pre\-registration startup failure to a short, operator\-facing classification, or "" when err is nil.
 
-It reads only the gRPC status CODE and the stage — never the error's message — so the result is always one of the constants above. That is what makes the reason safe to persist and serve: the control plane deliberately does not echo token details back to the agent, and this classifier must not reintroduce a channel that does.
+It reads only the gRPC status CODE and the stage \(never the error's message\) so the result is always one of the constants above. That is what makes the reason safe to persist and serve: the control plane deliberately does not echo token details back to the agent, and this classifier must not reintroduce a channel that does.
 
 <a name="ExchangeToken"></a>
 ## func [ExchangeToken](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exchange.go#L22>)
@@ -165,7 +165,7 @@ It fails the startup on any error: the agent must never proceed with a bootstrap
 func NewReturnValuePath() (path string, cleanup func() error, err error)
 ```
 
-NewReturnValuePath returns a unique, agent\-owned path for this task's return value, plus a cleanup. The agent runs one task per process, so a per\-process temp dir keeps concurrent tasks and other users from ever sharing a single /tmp/leoflow\_return\_value.json \(which collided — permission denied across uids, clobbered across parallel tasks\). The runtime is pointed here via the LEOFLOW\_RETURN\_VALUE\_PATH env the runner injects.
+NewReturnValuePath returns a unique, agent\-owned path for this task's return value, plus a cleanup. The agent runs one task per process, so a per\-process temp dir keeps concurrent tasks and other users from ever sharing a single /tmp/leoflow\_return\_value.json \(which collided: permission denied across uids, clobbered across parallel tasks\). The runtime is pointed here via the LEOFLOW\_RETURN\_VALUE\_PATH env the runner injects.
 
 <a name="ParentWatcherFromEnv"></a>
 ## func [ParentWatcherFromEnv](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/parent.go#L17>)
@@ -223,7 +223,7 @@ It is best\-effort and never fails the caller: the agent is already exiting, and
 func ResolverFromEnv(getenv func(string) string) (secretsource.SecretResolver, secretsource.Backend, error)
 ```
 
-ResolverFromEnv builds the external\-secrets resolver \+ its routing Backend from the operator\-injected LEOFLOW\_SECRETS\_\* pod env \(operator\-only: the dispatch filter, \#828, keeps an author's task env from setting LEOFLOW\_ keys\). It returns a nil resolver when no backend is configured — the chain then stays vault\-only, byte\-identical to the pre\-0060 env\-export. A malformed config fails closed \(returned error\) rather than silently disabling external secrets.
+ResolverFromEnv builds the external\-secrets resolver \+ its routing Backend from the operator\-injected LEOFLOW\_SECRETS\_\* pod env \(operator\-only: the dispatch filter, \#828, keeps an author's task env from setting LEOFLOW\_ keys\). It returns a nil resolver when no backend is configured: the chain then stays vault\-only, byte\-identical to the pre\-0060 env\-export. A malformed config fails closed \(returned error\) rather than silently disabling external secrets.
 
 <a name="TaskStopGraceFromEnv"></a>
 ## func [TaskStopGraceFromEnv](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L80>)
@@ -532,7 +532,7 @@ Token returns the current bearer.
 <a name="WarmRunner"></a>
 ## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L43-L206>)
 
-WarmRunner is the client side of the warm\-worker transport \(ADR 0058 D4\): a long\-lived process that registers once, opens the AwaitAssignment bidi stream, and serves MANY task attempts — one at a time — each in a fresh forked child.
+WarmRunner is the client side of the warm\-worker transport \(ADR 0058 D4\): a long\-lived process that registers once, opens the AwaitAssignment bidi stream, and serves MANY task attempts \(one at a time\) each in a fresh forked child.
 
 Two identities are kept deliberately separate:
 
@@ -571,7 +571,7 @@ type WarmRunner struct {
 
     // NewSink opens a fresh per-attempt log sink on the WorkClient, so each
     // attempt's logs are shipped under its own attempt_token. Nil (or a returned
-    // error) falls back to NoopLogSink — logs are best-effort, never fatal.
+    // error) falls back to NoopLogSink: logs are best-effort, never fatal.
     NewSink func(ctx context.Context) (LogSink, error)
 
     Cmd      CommandRunner
@@ -623,7 +623,7 @@ type WarmRunner struct {
     // Self-lifecycle bounds (ADR 0058 D9/D10/D6/H3), populated from the warm-pod env
     // in main.go. A warm worker that exits is replaced by the reconciler
     // (RestartPolicy:Never + busy-aware create), so bounding its own life is how a
-    // pool stays fresh and scales down. Each bound is disabled when zero/unset — a
+    // pool stays fresh and scales down. Each bound is disabled when zero/unset: a
     // defensive default; the operator config values are non-zero.
     //
     //   - MaxAttempts: drain after this many completed attempts (D9/D10).
@@ -638,7 +638,7 @@ type WarmRunner struct {
     AttemptWatchdog time.Duration
 
     // Reconnect-toward-the-leader bounds (warm-pool Hole B). On a not-leader
-    // rejection (FailedPrecondition — the leader-gate refusal, or warm-pools not
+    // rejection (FailedPrecondition: the leader-gate refusal, or warm-pools not
     // serving on this endpoint) the worker RECONNECTS with jittered exponential
     // backoff instead of exiting: a single pod finds the leader across the Service's
     // rotation without the pod-create-die-recreate churn a fresh pod would cause. The
@@ -657,11 +657,11 @@ type WarmRunner struct {
     // Redial re-establishes the StreamClient toward the control plane for the next
     // reconnect. A FRESH dial is what lets the worker reach the leader: a single gRPC
     // connection sticks to one Service backend, so retrying the same client would
-    // re-hit the same follower forever — only a new connection re-rotates. It returns
+    // re-hit the same follower forever: only a new connection re-rotates. It returns
     // the new stream client, its TokenSource (so an exchange-transport worker
     // re-exchanges into the fresh connection's bearer), and a closer for the
     // connection it opened (closed on the next reconnect / exit). Nil disables
-    // re-dial — the reconnect then retries the existing StreamClient (tests inject a
+    // re-dial: the reconnect then retries the existing StreamClient (tests inject a
     // fake that eventually serves); production wires a real re-dial via agent.Dial.
     Redial func() (agentv1.AgentServiceClient, *TokenSource, io.Closer, error)
     // contains filtered or unexported fields
@@ -675,6 +675,6 @@ type WarmRunner struct {
 func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error
 ```
 
-Run serves the warm\-worker lifecycle, reconnecting toward the scheduler leader on a not\-leader rejection \(warm\-pool Hole B\). Each serve\(\) registers, opens the assignment stream, and serves assignments until the stream ends \(server close / drain\), ctx is canceled, or a self\-lifecycle bound trips — all clean exits \(nil\). A FailedPrecondition from serve\(\) is the not\-leader rejection \(the leader\-gate, or warm pools not serving on this endpoint\): Run re\-dials and retries with jittered exponential backoff so one pod finds the leader across the Service's rotation, bounded by MaxReconnects so a misconfigured deployment eventually exits and lets the reconciler replace it. Any other error \(a real registration / stream transport failure, or a fail\-closed scratch failure\) is returned as before. A failed TASK is a normal outcome and never ends serve\(\).
+Run serves the warm\-worker lifecycle, reconnecting toward the scheduler leader on a not\-leader rejection \(warm\-pool Hole B\). Each serve\(\) registers, opens the assignment stream, and serves assignments until the stream ends \(server close / drain\), ctx is canceled, or a self\-lifecycle bound trips: all clean exits \(nil\). A FailedPrecondition from serve\(\) is the not\-leader rejection \(the leader\-gate, or warm pools not serving on this endpoint\): Run re\-dials and retries with jittered exponential backoff so one pod finds the leader across the Service's rotation, bounded by MaxReconnects so a misconfigured deployment eventually exits and lets the reconciler replace it. Any other error \(a real registration / stream transport failure, or a fail\-closed scratch failure\) is returned as before. A failed TASK is a normal outcome and never ends serve\(\).
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

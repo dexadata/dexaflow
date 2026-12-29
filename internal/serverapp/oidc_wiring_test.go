@@ -15,7 +15,7 @@ import (
 )
 
 // TestDiscoverOIDCFlowDiscoveryFailureIsBootError locks that an unreachable
-// issuer fails boot closed rather than deferring the failure to first login —
+// issuer fails boot closed rather than deferring the failure to first login:
 // the fail-closed posture the OIDC flow depends on.
 func TestDiscoverOIDCFlowDiscoveryFailureIsBootError(t *testing.T) {
 	cfg := &config.ServerConfig{}

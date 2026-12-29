@@ -7,7 +7,7 @@
 #   https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb
 #
 # Two copies of a version string with nothing between them. If they drift, the
-# PR gate validates a site the deploy never builds — a Docsy shortcode, a
+# PR gate validates a site the deploy never builds: a Docsy shortcode, a
 # template function or a config key that works in one Hugo and not the other
 # passes review and then breaks production, and the diagnostic arrives on `main`
 # rather than on the PR that caused it.
@@ -52,7 +52,7 @@ def read(rel):
 		with open(path) as fh:
 			return fh.read()
 	except OSError as exc:
-		fail(f"{rel} does not exist ({exc}) — this gate's scan target moved and it would otherwise report OK")
+		fail(f"{rel} does not exist ({exc}): this gate's scan target moved and it would otherwise report OK")
 
 
 WORKFLOWS = ("website-build.yml", "website-deploy.yml")
@@ -95,13 +95,13 @@ if len(distinct) != 1:
 	)
 pin = distinct[0]
 
-# The floor in hugo.toml is a different relation — a minimum, not a copy — so it
+# The floor in hugo.toml is a different relation (a minimum, not a copy) so it
 # is only checked for consistency in the one direction that is unbuildable.
 floor_rel = "website/hugo.toml"
 floor_text = read(floor_rel)
 fm = re.search(r"\[module\.hugoVersion\][^\[]*?\bmin\s*=\s*\"([0-9.]+)\"", floor_text, re.S)
 if not fm:
-	fail(f"{floor_rel} declares no `[module.hugoVersion] min = \"X.Y.Z\"` — this gate's floor target moved.")
+	fail(f"{floor_rel} declares no `[module.hugoVersion] min = \"X.Y.Z\"`: this gate's floor target moved.")
 floor = fm.group(1)
 
 

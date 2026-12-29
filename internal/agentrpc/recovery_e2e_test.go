@@ -40,7 +40,7 @@ func (poisonAgent) StreamLogs(grpc.BidiStreamingServer[agentv1.LogLine, agentv1.
 // TestRecoveryInterceptorsEndToEnd drives a real gRPC client against a real
 // server wired with the recovery interceptors exactly as main.go wires them. A
 // poison RPC that panics must return Internal to the client without crashing the
-// server — a subsequent healthy RPC still succeeds.
+// server: a subsequent healthy RPC still succeeds.
 func TestRecoveryInterceptorsEndToEnd(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	lis := bufconn.Listen(1 << 20)

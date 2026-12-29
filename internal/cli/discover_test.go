@@ -17,7 +17,7 @@ import (
 //   - Skips exclude_paths defaults (.git, __pycache__, *.pyc, .venv, venv).
 //   - Skips hidden dirs (.*).
 //   - Duplicate dag_id across discovered projects is an error listing both
-//     colliding paths — never silent last-write-wins.
+//     colliding paths: never silent last-write-wins.
 //   - dag_id resolves from yaml when present, else from the subdir basename.
 //
 // Each case builds a tmpdir, runs DiscoverProjects, and asserts a stable set
@@ -89,7 +89,7 @@ func TestDiscoverProjects_TableDriven(t *testing.T) {
 				"a/dag.py":        "x = 1\n",
 				"b/dexaflow.yaml": "dag_id: b\n",
 				"b/dag.py":        "x = 1\n",
-				"c/dag.py":        "x = 1\n", // no yaml — dag_id defaults to "c"
+				"c/dag.py":        "x = 1\n", // no yaml, dag_id defaults to "c"
 			},
 			want: want{
 				projects: []string{"a", "b", "c"},
@@ -227,7 +227,7 @@ func TestDiscoverProjects_TableDriven(t *testing.T) {
 			}
 
 			if len(gotPaths) == 0 && len(tc.want.projects) == 0 {
-				return // both empty — pass
+				return // both empty: pass
 			}
 			if !equalSlices(gotPaths, tc.want.projects) {
 				t.Errorf("projects:\n  got:  %v\n  want: %v", gotPaths, tc.want.projects)

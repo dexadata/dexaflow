@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/redis.html
 # --- end AUTO redirect aliases ---
@@ -11,7 +11,7 @@ description: Redis connection
 
 Connect a task to a Redis instance for caching, queues, distributed locks,
 or small key-value side state. Unlike the SQL-family entries, Redis has no
-schemas / tables — data lives in numeric **databases** (0..15 by default)
+schemas / tables: data lives in numeric **databases** (0..15 by default)
 and the value model is key + (string | hash | list | set | stream | ...).
 
 ## URI shape
@@ -30,7 +30,7 @@ Examples:
 | host=`r` user=`etl` password=`s3cret` schema=`0` | `redis://etl:s3cret@r:6379/0` |
 
 Legacy Redis (≤ 5) only had a single password (the `AUTH <password>`
-command), which the URI carries as `redis://:<password>@...` — an empty
+command), which the URI carries as `redis://:<password>@...`, an empty
 username with a populated password is valid. Redis 6+ has ACL (a real
 username), which fills both Login and Password.
 
@@ -67,7 +67,7 @@ opens the connection. No path-extraction step like sqlite needs.
 
 Most managed Redis services (AWS ElastiCache with in-transit encryption,
 Upstash, etc.) require TLS. The standard URI scheme for that is `rediss://`
-(double-s), but the Connection's Conn Type field still uses `redis` —
+(double-s), but the Connection's Conn Type field still uses `redis`:
 carry the TLS flag in Extra instead:
 
 ```json
@@ -99,7 +99,7 @@ walks through Connection setup and verification with `redis-cli HGETALL`.
 
 Redis is included in `TestConnectionDeliveryChainOfCustodyIntegration`
 (the table-driven SQL-family test in `internal/storage/`). It runs on
-every PR with no extra service container — Redis is already a CI service
+every PR with no extra service container: Redis is already a CI service
 for the Dexaflow control plane (see `.github/workflows/ci.yaml`), so the
 Tier 1 cost is zero (see [#162](https://github.com/dexadata/dexaflow/issues/162)).
 
@@ -115,9 +115,9 @@ Tier 1 cost is zero (see [#162](https://github.com/dexadata/dexaflow/issues/162)
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- #73 — redis connector umbrella.
-- #138 — chain-of-custody contract test (redis is the fifth conn_type covered).
-- #142 — the connector cookbook umbrella.
-- #162 — tiered integration-test pipeline (redis is Tier 1).
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- #73: redis connector umbrella.
+- #138: chain-of-custody contract test (redis is the fifth conn_type covered).
+- #142: the connector cookbook umbrella.
+- #162: tiered integration-test pipeline (redis is Tier 1).

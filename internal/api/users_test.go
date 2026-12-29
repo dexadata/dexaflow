@@ -240,7 +240,7 @@ func TestCreateUserAuditFailureDoesNotFailRequest(t *testing.T) {
 
 func TestCreateUserNormalizesEmailForUniqueness(t *testing.T) {
 	// Uniqueness is exact-text at the DB, so the handler must lowercase-normalize
-	// before the store sees the email — otherwise "A@X.COM" and "a@x.com" would
+	// before the store sees the email: otherwise "A@X.COM" and "a@x.com" would
 	// become two distinct accounts.
 	store := &fakeUserStore{enforceUnique: true, created: domain.User{ID: "u-1", Email: "a@x.com"}}
 	srv := userServer(store, adminUser())

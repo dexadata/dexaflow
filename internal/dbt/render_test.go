@@ -107,8 +107,8 @@ func contains(xs []string, want string) bool {
 }
 
 // TestRenderDefaultDuckdbGatedOnLocal: with no connection, a local build prefixes the
-// default-duckdb step (L4 zero-config); a non-local build — including one whose Local
-// the compiler gated off because the project ships its own profiles.yml — adds NO
+// default-duckdb step (L4 zero-config); a non-local build: including one whose Local
+// the compiler gated off because the project ships its own profiles.yml: adds NO
 // prefix, so a user-configured warehouse is never overridden (regression guard).
 func TestRenderDefaultDuckdbGatedOnLocal(t *testing.T) {
 	local, err := Render(loadManifest(t, "manifest_chain.json"), Options{
@@ -226,7 +226,7 @@ func TestRenderNodeGranularity(t *testing.T) {
 }
 
 // The managed-connection declaration must reach grouped-granularity tasks too
-// (folder/level), not just per-node — they share decorateCommands, but lock it
+// (folder/level), not just per-node: they share decorateCommands, but lock it
 // so the grouped path can't regress (#10, review nit).
 func TestRenderGroupedDeclaresManagedConnection(t *testing.T) {
 	for _, gran := range []Granularity{GranularityFolder, GranularityLevel} {
@@ -251,7 +251,7 @@ func TestRenderGroupedDeclaresManagedConnection(t *testing.T) {
 //
 // The base image sets DBT_PROFILES_DIR=/tmp/leoflow/dbt so dbt's writes land on
 // an ephemeral dir instead of the read-only project (#852). The side effect is
-// that dbt never looks inside the project — so a dbt task with no managed
+// that dbt never looks inside the project, so a dbt task with no managed
 // connection, whose project ships its own profiles.yml, failed in the pod:
 //
 //	Invalid value for '--profiles-dir': Path '/tmp/leoflow/dbt' does not exist
@@ -259,7 +259,7 @@ func TestRenderGroupedDeclaresManagedConnection(t *testing.T) {
 //
 // while the default branch's comment claimed it was using "the image's baked
 // profiles.yml". Reading a profiles.yml out of the project is safe against the
-// read-only posture — only dbt's writes needed redirecting, and DBT_TARGET_PATH
+// read-only posture: only dbt's writes needed redirecting, and DBT_TARGET_PATH
 // and DBT_LOG_PATH still carry them to /tmp.
 func TestDecorateCommandsHonorsAProjectBakedProfilesYml(t *testing.T) {
 	for _, c := range []struct {
@@ -279,7 +279,7 @@ func TestDecorateCommandsHonorsAProjectBakedProfilesYml(t *testing.T) {
 			want: "--profiles-dir .",
 		},
 		{
-			name: "no profiles.yml — nothing is added, DBT_PROFILES_DIR still governs",
+			name: "no profiles.yml, nothing is added, DBT_PROFILES_DIR still governs",
 			opts: Options{ProjectDir: "analytics"},
 			deny: "--profiles-dir",
 		},

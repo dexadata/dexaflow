@@ -17,7 +17,7 @@ import (
 // The bug class this protects against: a one-character mismatch between the
 // CLI's venv layout and the executor's lookup would have every task run
 // against the boot fallback (the WRONG venv), and the only symptom would be
-// ModuleNotFoundError on a dep that was successfully installed — exactly the
+// ModuleNotFoundError on a dep that was successfully installed: exactly the
 // class of failure issue #346 traces to.
 func TestResolveLitePythonForDagPrefersPerDagVenv(t *testing.T) {
 	if runtime.GOOS == "windows" {

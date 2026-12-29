@@ -5,11 +5,11 @@
 # manually under `## [Unreleased]` and `cut-release.sh` dates that section at a GA.
 # Nothing forced an entry per PR, so features repeatedly merged with none and had
 # to be back-filled by separate "docs(changelog): record …" PRs (#529, #532, #708,
-# #739, #756, #780, #781, #888 — at least eight). Each wastes a cycle and risks a
+# #739, #756, #780, #781, #888: at least eight). Each wastes a cycle and risks a
 # release shipping an incomplete changelog (v0.4.4's headline #881 nearly did).
 #
 # This gate passes when a PR's `[Unreleased]` section differs from the base
-# branch's — i.e. the PR added/changed a changelog entry. Pure-mechanics PRs that
+# branch's: i.e. the PR added/changed a changelog entry. Pure-mechanics PRs that
 # legitimately have no user-facing change (release-prep, chore, dependabot,
 # docs-only) carry the `skip-changelog` label, which the CI job honors before
 # invoking this script.
@@ -66,7 +66,7 @@ self_test() {
 	_eq "$(skip_changelog_reason $'We skip-changelog: here\n')" "" "the key must start the line"
 	_eq "$(printf 'x\nSkip-changelog: via stdin\n' | bash "${BASH_SOURCE[0]}" --skip-reason)" "via stdin" "--skip-reason reads the body on stdin"
 	# The pure filter above was the only thing under test, which is why nothing
-	# caught that this gate fails when invoked with no pull request to judge —
+	# caught that this gate fails when invoked with no pull request to judge:
 	# cut-release.sh's run_gates() globs scripts/check-*.sh and runs this one
 	# bare from a release branch whose HEAD is origin/main, so the base and the
 	# comparison were the same commit and every rc cut died on "mechanical gates
@@ -98,7 +98,7 @@ self_test() {
 
 	# _case <name> <want-rc> <want-substring> -- <commands run inside $tmp>
 	# GITHUB_BASE_REF is part of the gate's decision, and it is SET in the
-	# environment this suite runs in — every CI job for a pull_request has it.
+	# environment this suite runs in: every CI job for a pull_request has it.
 	# Cases that simulate a local or cut invocation must therefore unset it, or
 	# they inherit "a pull request is in play" from their own runner and the
 	# skip never fires. Case 6 sets it back deliberately.
@@ -186,11 +186,11 @@ fi
 
 # A base ref that does not resolve must never let a PR through. `git show` of a
 # missing ref yields an empty base section, which differs from any non-empty head
-# section, so this gate used to print OK on a PR that added nothing — fail-open,
+# section, so this gate used to print OK on a PR that added nothing: fail-open,
 # which in a gate is worse than the cut being blocked. Reachable the moment a
 # workflow loses its fetch step or checks out shallow.
 git rev-parse --verify --quiet "$base" >/dev/null 2>&1 ||
-	{ echo "FAIL: base ref '${base}' is not present — fetch it before running this gate (shallow clone?)"; exit 1; }
+	{ echo "FAIL: base ref '${base}' is not present, fetch it before running this gate (shallow clone?)"; exit 1; }
 
 # With no pull request to judge, this gate has no question to ask.
 # cut-release.sh's run_gates() globs scripts/check-*.sh and runs each one bare
@@ -205,11 +205,11 @@ git rev-parse --verify --quiet "$base" >/dev/null 2>&1 ||
 # and this gate would rubber-stamp every PR forever. HEAD being an ancestor of
 # the base means the content is already contained in the base, so there is
 # nothing this gate could judge either way. Ancestry only ever under-reports
-# reachability on truncated history, so a shallow clone makes it fail closed —
+# reachability on truncated history, so a shallow clone makes it fail closed:
 # the gate runs.
 if [ -z "${GITHUB_BASE_REF:-}" ] &&
 	git merge-base --is-ancestor HEAD "$base" >/dev/null 2>&1; then
-	echo "OK: HEAD is contained in ${base} and no pull request is in play — gate skipped."
+	echo "OK: HEAD is contained in ${base} and no pull request is in play, gate skipped."
 	exit 0
 fi
 

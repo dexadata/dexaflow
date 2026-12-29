@@ -2,7 +2,7 @@
 PersistentVolumeClaim backing the control plane's log directory (#227).
 The pod-per-task executor streams task logs over gRPC into the control plane,
 which writes them under `config.logsDir`. Without a PVC those logs sit in an
-emptyDir and vanish on pod restart — operators replaying an incident or just
+emptyDir and vanish on pod restart: operators replaying an incident or just
 clicking into an older run would lose the trail.
 
 Skipped when `logs.persistence.enabled: false` (deployment falls back to

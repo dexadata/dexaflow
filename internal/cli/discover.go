@@ -28,7 +28,7 @@ const dagSourceFile = "dag.py"
 // defaultExcludeDirs are the directory names skipped during discovery. They
 // mirror the JSON-Schema `exclude_paths` default so a project's image build
 // and the workspace scan agree on what's noise. Hidden directories (any name
-// starting with ".") are also skipped — captured separately rather than
+// starting with ".") are also skipped: captured separately rather than
 // enumerating every dotfile.
 var defaultExcludeDirs = map[string]struct{}{
 	".git":        {},
@@ -169,13 +169,13 @@ func pathDepth(p string) int {
 // projectAt builds a Project for path when the directory is a DAG project. A
 // project is marked by either a dag.py (a Python DAG; dexaflow.yaml optional) OR
 // a dexaflow.yaml carrying a dbt: block with no dag.py (a pure dbt project, whose
-// DAG is generated from the dbt manifest — the zero-config Lite path documented
+// DAG is generated from the dbt manifest: the zero-config Lite path documented
 // in docs/dbt.md). The returned Project's Config is fully defaulted; when no
 // dexaflow.yaml exists the DagID falls back to filepath.Base(path).
 func projectAt(path string) (Project, bool) {
 	yamlPath := projectConfigPath(path)
 	if _, err := os.Stat(filepath.Join(path, dagSourceFile)); err != nil {
-		// No dag.py: the only other kind of project is a pure dbt project — a
+		// No dag.py: the only other kind of project is a pure dbt project, a
 		// dexaflow.yaml with a dbt: block. Anything else (no yaml, or a yaml with
 		// neither dag.py nor dbt:) is not a project.
 		return dbtOnlyProjectAt(path, yamlPath)
@@ -185,7 +185,7 @@ func projectAt(path string) (Project, bool) {
 		if lerr != nil {
 			// A yaml that fails to parse is still a discovered project; its
 			// config falls back to defaults + DagID = basename. The compile
-			// step surfaces the parse error to the user — discovery should
+			// step surfaces the parse error to the user: discovery should
 			// not hide the project.
 			fallback := &domain.DexaflowConfig{DagID: filepath.Base(path)}
 			fallback.ApplyDefaults()
@@ -224,7 +224,7 @@ func projectAt(path string) (Project, bool) {
 // dbtOnlyProjectAt recognizes a pure dbt project: a dexaflow.yaml carrying a dbt:
 // block, with no dag.py. Its DAG is generated from the dbt manifest at compile
 // time, so it has no Python source. A directory with no dexaflow.yaml, or a
-// dexaflow.yaml without a dbt: block (or one that fails to parse — we can't tell
+// dexaflow.yaml without a dbt: block (or one that fails to parse, we can't tell
 // it's dbt without parsing), is not a project.
 func dbtOnlyProjectAt(path, yamlPath string) (Project, bool) {
 	if _, err := os.Stat(yamlPath); err != nil {
@@ -268,7 +268,7 @@ func checkDuplicateDagIDs(projects []Project) error {
 	}
 	sort.Strings(ids)
 	var b strings.Builder
-	b.WriteString("duplicate dag_id in workspace — rename one of the colliding projects:\n")
+	b.WriteString("duplicate dag_id in workspace: rename one of the colliding projects:\n")
 	for _, id := range ids {
 		paths := byID[id]
 		sort.Strings(paths)

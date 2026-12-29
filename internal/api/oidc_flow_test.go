@@ -628,7 +628,7 @@ func tokenIsSSO(t *testing.T, token string) bool {
 }
 
 // A returning user whose STORED tenant differs from the claim-derived tenant must
-// be rejected — never mint a session against a tenant the stored row does not
+// be rejected: never mint a session against a tenant the stored row does not
 // belong to. Not reachable under a pinned single-tenant issuer, but an explicit
 // reject is defense-in-depth (the returning path previously trusted the
 // claim-derived tenant and discarded the stored one).

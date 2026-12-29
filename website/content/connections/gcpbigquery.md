@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/gcpbigquery.html
 # --- end AUTO redirect aliases ---
@@ -10,7 +10,7 @@ description: Google BigQuery connection
 ---
 
 Run queries and load jobs against Google BigQuery from a managed Dexaflow
-Connection. BigQuery carries no host and no password — the project and dataset
+Connection. BigQuery carries no host and no password: the project and dataset
 location live in **Extra**, and auth is keyless (Workload Identity / ADC).
 
 ## Declare the provider
@@ -47,7 +47,7 @@ No Login/Password: credentials come from the task's ambient identity (see Securi
 
 ## Example DAG (doc-only)
 
-The provider import goes **inside** the `@task` body — a top-level provider
+The provider import goes **inside** the `@task` body: a top-level provider
 import fails the compile.
 
 ```python
@@ -89,8 +89,8 @@ connectors:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- ADR 0035 — keyless-first cloud connector auth.
-- [google_cloud_platform.md](/connections/google_cloud_platform/) — the generic GCP connection and full keyless background.
-- [gcpcloudsql.md](/connections/gcpcloudsql/) — the other GCP data service in this batch.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- ADR 0035: keyless-first cloud connector auth.
+- [google_cloud_platform.md](/connections/google_cloud_platform/): the generic GCP connection and full keyless background.
+- [gcpcloudsql.md](/connections/gcpcloudsql/): the other GCP data service in this batch.

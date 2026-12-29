@@ -83,7 +83,7 @@ type Metrics struct {
 	// ("unknown" when the token named none) and outcome (ADR 0092).
 	CIOIDCExchanges *prometheus.CounterVec
 
-	// Redis observability — port of the #311 step-down pattern for Redis (Pro
+	// Redis observability: port of the #311 step-down pattern for Redis (Pro
 	// only; Lite uses Postgres + in-process tailer per ADR 0026, so these
 	// gauges stay at 0). Operators alert on the per-reason rate, not on log
 	// content: a sudden rate spike on RedisCommandFailures{reason="timeout"}
@@ -657,7 +657,7 @@ func (m *Metrics) ObserveRetentionCycle(d time.Duration) {
 
 // RecordRedisCommandFailure increments the per-reason command failure counter
 // (#312 sibling, paralleling #311's step-down reason). Caller is the go-redis
-// hook's ProcessHook — it classifies the error before incrementing so the
+// hook's ProcessHook: it classifies the error before incrementing so the
 // label cardinality stays bounded.
 func (m *Metrics) RecordRedisCommandFailure(reason string) {
 	m.RedisCommandFailures.WithLabelValues(reason).Inc()
@@ -665,7 +665,7 @@ func (m *Metrics) RecordRedisCommandFailure(reason string) {
 
 // RecordRedisDialFailure increments the per-reason dial failure counter.
 // Separated from command failures because a dial failure means we never even
-// reached the Redis instance — the cause is upstream (DNS, TLS, network),
+// reached the Redis instance: the cause is upstream (DNS, TLS, network),
 // not Redis itself.
 func (m *Metrics) RecordRedisDialFailure(reason string) {
 	m.RedisDialFailures.WithLabelValues(reason).Inc()
@@ -686,7 +686,7 @@ func (m *Metrics) UpdateRedisPoolStats(active, idle, total uint32) {
 
 // RecordRedisPoolTimeout increments the pool-checkout timeout counter. The
 // go-redis hook fires this when a caller waited PoolTimeout for an idle
-// connection — the leading indicator that the pool is too small for the
+// connection: the leading indicator that the pool is too small for the
 // command rate.
 func (m *Metrics) RecordRedisPoolTimeout() { m.RedisPoolTimeouts.Inc() }
 
@@ -875,7 +875,7 @@ func (m *Metrics) RecordDispatchQueueDepth(depth int) {
 
 // RecordDispatchAtCapacity counts one rejection because the buffered dispatch
 // queue was full. Each rejection means the scheduler will retry on the next
-// tick — a rising rate signals the pool needs more workers or a deeper queue.
+// tick: a rising rate signals the pool needs more workers or a deeper queue.
 func (m *Metrics) RecordDispatchAtCapacity() { m.DispatchAtCapacity.Inc() }
 
 // RecordDispatchLatencySeconds observes one end-to-end dispatch latency, from
@@ -903,7 +903,7 @@ func (m *Metrics) RecordInfraOverride(mark string) {
 }
 
 // RecordDispatchInnerError counts one error returned by the inner dispatcher
-// inside a worker — typically a Kubernetes API failure or pod-create rejection.
+// inside a worker: typically a Kubernetes API failure or pod-create rejection.
 func (m *Metrics) RecordDispatchInnerError() { m.DispatchInnerErrors.Inc() }
 
 // RecordUnitMisfit counts one task let through under executor.unit.enforce=warn

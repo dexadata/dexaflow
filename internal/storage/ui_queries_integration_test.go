@@ -477,7 +477,7 @@ func TestListAuditLogsIntegration(t *testing.T) {
 // TestRecordSecretScopeWarningIntegration checks the warn-phase audit event
 // (ADR 0045, ADR 0055): a task that received the full vault while declaring a
 // narrower set records a secret.scope_warning row against the DAG, carrying the
-// kind and the declared/total counts in metadata — and no secret names.
+// kind and the declared/total counts in metadata, and no secret names.
 //
 // The tenant argument is the tenant UUID the agent token carries (the value
 // recordSecretScope passes from AgentIdentity.TenantID), NOT the tenant name.
@@ -492,7 +492,7 @@ func TestRecordSecretScopeWarningIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TenantUUID: %v", err)
 	}
-	// The tenant NAME must NOT resolve (it is not a UUID) — guards the #722 bug.
+	// The tenant NAME must NOT resolve (it is not a UUID): guards the #722 bug.
 	if err := repo.RecordSecretScopeWarning(ctx, "default", dagID, "run-1", "t", "connections", 1, 3); err == nil {
 		t.Error("RecordSecretScopeWarning should require a tenant UUID, not the name")
 	}
@@ -518,7 +518,7 @@ func TestRecordSecretScopeWarningIntegration(t *testing.T) {
 	if found.ResourceType != "dag" || found.ResourceID != dagID {
 		t.Errorf("resource = %s/%s, want dag/%s", found.ResourceType, found.ResourceID, dagID)
 	}
-	// Parse the metadata JSON and compare fields — jsonb normalizes spacing, so a
+	// Parse the metadata JSON and compare fields: jsonb normalizes spacing, so a
 	// substring match on `"kind":"connections"` is brittle (the stored form is
 	// `"kind": "connections"`). Numbers decode to float64.
 	var meta map[string]any
@@ -544,8 +544,8 @@ func TestRecordSecretScopeWarningIntegration(t *testing.T) {
 
 // TestRecordSecretLivenessDenialIntegration checks the secret-path liveness
 // audit event (ADR 0055): a not-live task instance records a liveness row
-// against the DAG, with distinct actions per gate mode — secret.liveness_denied
-// in enforce mode, secret.liveness_would_deny in observe mode — and the kind,
+// against the DAG, with distinct actions per gate mode: secret.liveness_denied
+// in enforce mode, secret.liveness_would_deny in observe mode, and the kind,
 // run/task/attempt, and mode in metadata (never secret names or values).
 //
 // As with the scope-warning event, the tenant argument is the tenant UUID the
@@ -561,7 +561,7 @@ func TestRecordSecretLivenessDenialIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TenantUUID: %v", err)
 	}
-	// The tenant NAME must NOT resolve (it is not a UUID) — guards the #722 bug.
+	// The tenant NAME must NOT resolve (it is not a UUID): guards the #722 bug.
 	if err := repo.RecordSecretLivenessDenial(ctx, "default", dagID, "run-1", "t", 2, "variables", "enforce"); err == nil {
 		t.Error("RecordSecretLivenessDenial should require a tenant UUID, not the name")
 	}
@@ -769,7 +769,7 @@ func TestVariablesIntegration(t *testing.T) {
 		t.Fatalf("GetVariable = %+v, err=%v", got, err)
 	}
 	// Upsert updates the value in place but preserves a description the write
-	// omits (COALESCE), rather than wiping it — the safe-by-default upsert (#881).
+	// omits (COALESCE), rather than wiping it: the safe-by-default upsert (#881).
 	if err := repo.SetVariable(ctx, "default", domain.Variable{Key: key, Value: "v2"}); err != nil {
 		t.Fatal(err)
 	}
@@ -840,7 +840,7 @@ func TestConnectionsIntegration(t *testing.T) {
 	if got.Extra != `{"sslmode":"require"}` {
 		t.Errorf("extra did not round-trip through encryption: %q", got.Extra)
 	}
-	// password is write-only — never returned.
+	// password is write-only: never returned.
 	if got.Password != "" {
 		t.Errorf("password should not be returned, got %q", got.Password)
 	}
@@ -895,7 +895,7 @@ func TestSecretDeliveryByTenantUUIDIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TenantUUID: %v", err)
 	}
-	// The tenant NAME must NOT resolve (it is not a UUID) — guards the original bug.
+	// The tenant NAME must NOT resolve (it is not a UUID): guards the original bug.
 	if _, err := repo.SecretVariables(ctx, "default"); err == nil {
 		t.Error("SecretVariables should require a tenant UUID, not the name")
 	}
@@ -1032,7 +1032,7 @@ func TestReportStateRecordsResultIntegration(t *testing.T) {
 	}
 
 	id := auth.AgentIdentity{TenantID: defaultTenantID(), RunID: runUUID, TaskID: "t", TryNumber: 1} // production always stamps the dispatched attempt
-	// running then success — exactly the transitions the agent reports; both
+	// running then success: exactly the transitions the agent reports; both
 	// must record without a type-deduction error.
 	if err := exec.ReportState(ctx, id, domain.TaskStateRunning, 0, ""); err != nil {
 		t.Fatalf("ReportState(running): %v", err)
@@ -1054,7 +1054,7 @@ func TestReportStateRecordsResultIntegration(t *testing.T) {
 }
 
 // TestRegisterDagPersistsTagsIntegration guards that push stores the spec's tags
-// and start_date (UpsertDag used to drop them, leaving DAG details blank — #—).
+// and start_date (UpsertDag used to drop them, leaving DAG details blank (#) ).
 func TestRegisterDagPersistsTagsIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
 	dagID := fmt.Sprintf("uiq_tags_%d", time.Now().UnixNano())
@@ -1084,7 +1084,7 @@ func TestRegisterDagPersistsTagsIntegration(t *testing.T) {
 }
 
 // TestImportErrorsIntegration guards upsert-by-filename, list, and clear against
-// real Postgres — the feed behind the Airflow home's "Import Errors" banner.
+// real Postgres: the feed behind the Airflow home's "Import Errors" banner.
 func TestImportErrorsIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
 	file := fmt.Sprintf("dags/broken_%d/dag.py", time.Now().UnixNano())
@@ -1148,7 +1148,7 @@ func TestStagingVolumesIntegration(t *testing.T) {
 		t.Fatalf("create run: %v", err)
 	}
 	// The staging volume is keyed by the dag_run's UUID (what StagingClaimName and
-	// dispatch use), NOT the run_id string — so the join must resolve on dag_runs.id.
+	// dispatch use), NOT the run_id string, so the join must resolve on dag_runs.id.
 	active, err := store.ActiveRuns(ctx)
 	if err != nil {
 		t.Fatalf("active runs: %v", err)
@@ -1236,7 +1236,7 @@ func TestStagingVolumesIntegration(t *testing.T) {
 // (ADR 0020, 2026-09-15 amendment): clear with run_on_latest_version re-binds the
 // run to the DAG's current version, so a re-run after a code/yaml fix picks up
 // the newest version (the last hot-reload in dev, the last deploy in prod)
-// instead of the version the run was pinned to. Without it — the default — the
+// instead of the version the run was pinned to. Without it (the default) the
 // run keeps its pinned version; that half is covered by
 // TestClearRunOnLatestVersionFalsePinsTheRun.
 func TestClearRebindsRunToCurrentVersion(t *testing.T) {

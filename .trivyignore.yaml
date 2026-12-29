@@ -2,7 +2,7 @@
 #
 # Every entry here is a finding that a scan WOULD report and that we have
 # decided, deliberately and with a date on it, not to act on yet. Nothing is
-# suppressed by being old, noisy, or inconvenient — only by an entry in this
+# suppressed by being old, noisy, or inconvenient: only by an entry in this
 # file, reviewed in the PR that adds it.
 #
 # ── Why this file exists in this shape ───────────────────────────────────────
@@ -15,7 +15,7 @@
 #
 # `expired_at` is enforced by Trivy itself, not by convention: once the date
 # passes, Trivy stops honouring the entry and the finding comes back into the
-# scan. Verified against Trivy 0.72 — a future-dated entry suppresses, a lapsed
+# scan. Verified against Trivy 0.72: a future-dated entry suppresses, a lapsed
 # one does not. That makes the default outcome of neglect "the finding returns",
 # which is the only default that is safe.
 #
@@ -23,7 +23,7 @@
 #   - an entry with no `statement`, or a placeholder one
 #   - an entry with no `expired_at`
 #   - an entry whose `expired_at` has already lapsed (dead weight: renew it
-#     deliberately or delete it — do not leave it for the next reader to decode)
+#     deliberately or delete it: do not leave it for the next reader to decode)
 #   - an entry parked more than 180 days out, so "accepted" cannot mean "forever"
 #   - a top-level section name Trivy does not know, which would otherwise
 #     silently suppress nothing while looking like it suppresses something

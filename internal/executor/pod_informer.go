@@ -40,7 +40,7 @@ const (
 
 // errCacheNotSynced is returned by SnapshotTaskPods before the informer's initial
 // LIST has completed. It makes an unsynced snapshot a retriable condition rather
-// than an authoritative "no pods exist" — a cold cache must never look empty to a
+// than an authoritative "no pods exist": a cold cache must never look empty to a
 // consumer that could act on absence.
 var errCacheNotSynced = errors.New("pod informer cache not synced")
 
@@ -50,7 +50,7 @@ var errCacheNotSynced = errors.New("pod informer cache not synced")
 // with one long-lived watch feeding a local cache.
 //
 // Its readings are trusted only in the safe direction (#461): CachedPodActive is
-// consulted ONLY to DEFER a reap when a pod is present and Pending/Running — a
+// consulted ONLY to DEFER a reap when a pod is present and Pending/Running: a
 // cache "absent" reading is never authoritative and callers MUST fall through to
 // the live TaskPodPresence (quorum) read before any destructive action. Cache lag
 // can therefore only ever delay a reap by a tick, never cause a false-positive
@@ -127,7 +127,7 @@ func (p *PodInformer) WaitForCacheSync(ctx context.Context) bool {
 
 // HasSynced reports whether the initial LIST has populated the cache. It is the
 // live form of WaitForCacheSync's one-shot answer, for a caller that must keep
-// asking — the reaper's leader-settling gate — so a cache that synced late (a
+// asking (the reaper's leader-settling gate) so a cache that synced late (a
 // watch recovered after an RBAC fix) is seen, and one that never synced is not
 // mistaken for an empty cluster.
 func (p *PodInformer) HasSynced() bool {
@@ -211,7 +211,7 @@ func podAttemptIndexFunc(obj any) ([]string, error) {
 	return []string{podAttemptKey(run, task, try)}, nil
 }
 
-// SnapshotTaskPods returns the managed task pods currently in the cache — the
+// SnapshotTaskPods returns the managed task pods currently in the cache: the
 // reconciler's read replacement for its 30s LIST. It errors (errCacheNotSynced)
 // before the initial sync so the reconciler retries next tick instead of acting on
 // a cold cache that looks empty.

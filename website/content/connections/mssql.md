@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/mssql.html
 # --- end AUTO redirect aliases ---
@@ -129,7 +129,7 @@ containing `@`), and verification.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- #71 — MSSQL connector umbrella.
-- #138 — chain-of-custody contract test (covers `mssql`).
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- #71: MSSQL connector umbrella.
+- #138: chain-of-custody contract test (covers `mssql`).

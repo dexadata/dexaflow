@@ -22,7 +22,7 @@ reduce as a list comprehension.
 
 {{% blocks/lead color="dark" %}}
 A DAG is a `dexaflow.yaml` plus a `dag.py` (the real Airflow SDK) that compile to
-**one immutable artifact** — a `dag.json` and a container image. Parsed once, at
+**one immutable artifact**: a `dag.json` and a container image. Parsed once, at
 compile time. No shared `/dags` filesystem, no dependency hell, no re-parsing on
 every tick.
 {{% /blocks/lead %}}
@@ -37,19 +37,19 @@ comprehension.
 
 {{% blocks/feature icon="fa-solid fa-cubes-stacked" title="dbt in your DAGs" url="/author-dags/dbt/" url_text="Put dbt in a DAG" %}}
 Drop `dbt_group()` into your `dag.py` and your **dbt** project's models become tasks
-in the same graph — pod-per-model against your warehouse, no Airflow and no Cosmos
+in the same graph: pod-per-model against your warehouse, no Airflow and no Cosmos
 at runtime. Your `ref()` graph is the shape; you never write the dependencies.
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-solid fa-plug" title="Connect" url="/connections/" url_text="Browse connectors" %}}
-54 documented connectors — Postgres, Snowflake, AWS, GCP, Kafka, Slack and more.
+54 documented connectors: Postgres, Snowflake, AWS, GCP, Kafka, Slack and more.
 Declare a provider, wire a Connection, and the control plane delivers it to your
 task pod.
 {{% /blocks/feature %}}
 
 {{% blocks/feature icon="fa-solid fa-robot" title="Automate with MCP" url="/mcp/" url_text="The MCP server" %}}
 Point an AI agent at Dexaflow over the **Model Context Protocol**: *"diagnose the
-latest failed run of `sales`."* Read-only, scoped to the caller's token — its blast
+latest failed run of `sales`."* Read-only, scoped to the caller's token: its blast
 radius is your own API rights.
 {{% /blocks/feature %}}
 
@@ -60,7 +60,7 @@ Helm, upgrades, backup/restore, scheduler resilience, and warm worker pools.
 
 {{% blocks/feature icon="fa-brands fa-github" title="Contribute" url="/contribute/contributing/" url_text="Start contributing" %}}
 GitOps-first and TDD-strict. A real from-source dev loop with `dexaflow local` , 
-isolated cluster, hot reload — plus the `make lite-redeploy` inner loop for Go
+isolated cluster, hot reload: plus the `make lite-redeploy` inner loop for Go
 changes.
 {{% /blocks/feature %}}
 

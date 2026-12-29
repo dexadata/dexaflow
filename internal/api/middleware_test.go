@@ -68,7 +68,7 @@ func (a tokenAuthn) Authenticate(_ context.Context, token string) (*auth.User, e
 // TestJWTAuthFallsBackToCookieWhenBearerInvalid covers the SPA-refresh login bug:
 // the Airflow UI loses its in-memory token on refresh and may send a stale/empty
 // bearer while a valid session lives in the _token cookie. JWTAuth must try the
-// bearer AND fall back to the cookie, accepting whichever validates — otherwise an
+// bearer AND fall back to the cookie, accepting whichever validates: otherwise an
 // invalid bearer short-circuits to 401 and the UI bounces to login ("flash").
 func TestJWTAuthFallsBackToCookieWhenBearerInvalid(t *testing.T) {
 	gin.SetMode(gin.TestMode)

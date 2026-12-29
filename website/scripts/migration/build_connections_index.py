@@ -66,7 +66,7 @@ def parse_matrix(body):
 
 def category_table(rows):
     out = ["## Connectors by category", "",
-           "Every documented connector grouped by domain — its `conn_type`, the provider "
+           "Every documented connector grouped by domain: its `conn_type`, the provider "
            "package the `connectors:` sugar expands to, and its category. Click a name for "
            "the full recipe (URI shape, example DAG, how to test).", ""]
     bycat = {c: [] for c in CAT_ORDER}
@@ -110,7 +110,7 @@ def main():
         {"cascade": "{ type: docs }", "menu": "{ main: { weight: 30 } }"},
     )
     open(os.path.join(CONTENT, "connections/_index.md"), "w").write(front + "\n" + body.lstrip("\n"))
-    print(f"wrote connections/_index.md — parsed {len(rows)} matrix rows; unmapped {len(un)}")
+    print(f"wrote connections/_index.md: parsed {len(rows)} matrix rows; unmapped {len(un)}")
 
 
 if __name__ == "__main__":

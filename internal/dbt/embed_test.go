@@ -118,7 +118,7 @@ func TestExpandGroupsRenderError(t *testing.T) {
 
 // TestExpandGroupsTwoDomainsNoConflict: two dbt projects for different business
 // domains (ADR 0044) with IDENTICALLY-named models (both ship raw + stg) expand
-// side by side WITHOUT colliding — each group namespaces its nodes under its own
+// side by side WITHOUT colliding: each group namespaces its nodes under its own
 // name (sales__stg vs marketing__stg), keeps its own internal wiring, and both
 // roots inherit the shared upstream. This is the multi-project-by-domain guarantee.
 func TestExpandGroupsTwoDomainsNoConflict(t *testing.T) {
@@ -127,7 +127,7 @@ func TestExpandGroupsTwoDomainsNoConflict(t *testing.T) {
 		{TaskID: "sales", Type: domain.TaskTypeDbtGroup, DependsOn: []string{"extract"}},
 		{TaskID: "marketing", Type: domain.TaskTypeDbtGroup, DependsOn: []string{"extract"}},
 	}
-	// Both domains ship the same model names — the cross-domain collision scenario.
+	// Both domains ship the same model names: the cross-domain collision scenario.
 	render := func(string) ([]domain.TaskSpec, error) {
 		return []domain.TaskSpec{
 			{TaskID: "raw", Type: domain.TaskTypeBash, Entrypoint: "dbt seed --select raw"},
@@ -149,7 +149,7 @@ func TestExpandGroupsTwoDomainsNoConflict(t *testing.T) {
 		}
 	}
 	if len(out) != len(want) {
-		t.Errorf("got %d tasks %v, want %d — same-named models across domains must not collapse", len(out), ids(byID), len(want))
+		t.Errorf("got %d tasks %v, want %d: same-named models across domains must not collapse", len(out), ids(byID), len(want))
 	}
 	// Each domain keeps its own internal edge (no cross-domain wiring).
 	if !reflect.DeepEqual(byID["sales__stg"].DependsOn, []string{"sales__raw"}) {

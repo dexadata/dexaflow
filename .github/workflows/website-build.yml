@@ -3,7 +3,7 @@ name: Website (Hugo+Docsy) build check
 # Build check for the Hugo + Docsy documentation site under website/. The MkDocs +
 # mike migration is complete: Hugo is now the published docs (deployed separately by
 # website-deploy.yml). This workflow ONLY builds the site with `hugo --gc --minify`
-# to prove a PR keeps it green — it never deploys anywhere and never touches the
+# to prove a PR keeps it green: it never deploys anywhere and never touches the
 # gh-pages branch.
 #
 # Scoped to website/** so it only fires on changes that can affect the site build.
@@ -16,7 +16,7 @@ on:
     paths: ["website/**", "test/fixtures/docs-links/**", "helm/dexaflow/README.md", ".github/workflows/website-build.yml"]
   workflow_dispatch:
 
-# Least-privilege: read-only. No pages/deploy permissions on purpose — this job
+# Least-privilege: read-only. No pages/deploy permissions on purpose: this job
 # must never be able to publish.
 permissions:
   contents: read
@@ -61,7 +61,7 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # Node 22 LTS (NOT 20): Hugo Extended sandboxes the PostCSS/autoprefixer
-          # subprocess with Node's Permission Model — it invokes node with
+          # subprocess with Node's Permission Model: it invokes node with
           # `--permission --allow-fs-read=<computed allowlist> --import=<resolver>`.
           # The `--permission` flag only exists on Node >= 22.13 / 24; on Node 20.x
           # node aborts with `bad option: --permission`, which fails the SCSS->CSS
@@ -91,7 +91,7 @@ jobs:
       # Scalar, and the Python runtime API from pdoc). The generated trees ARE
       # committed (so a fresh clone / preview builds without these toolchains);
       # rerunning them here guarantees the committed pages can never drift from
-      # source. Run from the repo root — each script cd's to the root itself.
+      # source. Run from the repo root: each script cd's to the root itself.
       - name: Generate CLI reference (Cobra)
         run: ./website/scripts/gen-cli.sh
       - name: Generate Go reference (gomarkdoc)
@@ -103,7 +103,7 @@ jobs:
       - name: Generate the Helm values reference
         run: ./website/scripts/gen-helm-values.sh
 
-      # No `hugo mod get -u` — that would upgrade past the pinned Docsy version in
+      # No `hugo mod get -u`: that would upgrade past the pinned Docsy version in
       # go.mod. `hugo --gc` auto-downloads modules at exactly the pinned versions.
       - name: Build (no deploy)
         working-directory: website
@@ -113,7 +113,7 @@ jobs:
       # before, so a page or asset that moved (the README-image / doc-link 404 class)
       # shipped silently. Run OFFLINE on purpose: the bug class is broken *internal*
       # relative links/images, and offline resolves every root-relative /leoflow/…
-      # href and img src against the built output deterministically — no flaky
+      # href and img src against the built output deterministically: no flaky
       # external fan-out across thousands of doc links. External-link and governance-
       # Markdown coverage lives in link-check.yml. Behaviour is in ../lychee.toml.
       - name: Check links & images in the built site
@@ -152,7 +152,7 @@ jobs:
           fi
           echo "lychee rejected the planted broken links (exit $EXIT_CODE)"
 
-      - name: Upload built site (artifact only — NOT a deploy)
+      - name: Upload built site (artifact only, NOT a deploy)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: website-public

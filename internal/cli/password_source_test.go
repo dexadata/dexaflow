@@ -67,7 +67,7 @@ func TestResolvePasswordFlagPassthrough(t *testing.T) {
 
 func TestReadPasswordStdinEmptyErrors(t *testing.T) {
 	t.Parallel()
-	// Both no bytes at all and a single empty line must error — never a silent
+	// Both no bytes at all and a single empty line must error: never a silent
 	// empty password.
 	for name, in := range map[string]string{"no bytes": "", "empty line": "\n"} {
 		if _, err := readPasswordStdin(bytes.NewBufferString(in)); err == nil {

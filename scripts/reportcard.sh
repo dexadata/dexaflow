@@ -12,8 +12,8 @@
 set -euo pipefail
 
 # Generated code is excluded exactly as CI's coverage/lint config does. The file
-# lists are word-split into command args on purpose — every path is git-tracked
-# and space-free — so SC2046 is disabled at those call sites. (Portable to macOS
+# lists are word-split into command args on purpose: every path is git-tracked
+# and space-free, so SC2046 is disabled at those call sites. (Portable to macOS
 # bash 3.2: no arrays/mapfile.)
 GEN='\.pb\.go|/queries/|_string\.go'
 go_files() { git ls-files '*.go' | grep -vE "$GEN"; }
@@ -30,7 +30,7 @@ need() { command -v "$1" >/dev/null || { echo "missing tool: $1 (run: make setup
 
 for t in gocyclo ineffassign misspell golangci-lint; do need "$t"; done
 
-# 1. gofmt — every file is formatted.
+# 1. gofmt: every file is formatted.
 # shellcheck disable=SC2046
 if out=$(gofmt -l $(go_files)) && [ -z "$out" ]; then
 	ok gofmt "clean"
@@ -38,27 +38,27 @@ else
 	bad gofmt "not formatted:" "$out"
 fi
 
-# 2. go vet — no suspicious constructs.
+# 2. go vet: no suspicious constructs.
 if out=$(go vet ./... 2>&1); then ok "go vet" "clean"; else bad "go vet" "issues:" "$out"; fi
 
-# 3. gocyclo — no production function over 15 (table-driven tests are exempt,
+# 3. gocyclo: no production function over 15 (table-driven tests are exempt,
 #    matching the golangci-lint config that gates CI).
 # shellcheck disable=SC2046
 out=$(gocyclo -over 15 $(prod_go) 2>/dev/null || true)
 if [ -z "$out" ]; then ok gocyclo "clean (≤15)"; else bad gocyclo "functions over 15:" "$out"; fi
 
-# 4. ineffassign — no ineffectual assignments.
+# 4. ineffassign: no ineffectual assignments.
 if out=$(ineffassign ./... 2>&1); then ok ineffassign "clean"; else bad ineffassign "issues:" "$out"; fi
 
-# 5. misspell — Go sources only. (The embedded Airflow UI ships localized,
+# 5. misspell: Go sources only. (The embedded Airflow UI ships localized,
 #    non-English docs, and the authoring guide intentionally shows a mistyped
-#    task_id in an error example — both are .md, so scanning .go keeps this signal
+#    task_id in an error example: both are .md, so scanning .go keeps this signal
 #    honest, and golangci-lint already spell-checks .go too.)
 # shellcheck disable=SC2046
 out=$(misspell $(go_files))
 if [ -z "$out" ]; then ok misspell "clean"; else bad misspell "misspellings:" "$out"; fi
 
-# 6. license — the repository ships a license (Apache 2.0).
+# 6. license: the repository ships a license (Apache 2.0).
 if [ -f LICENSE ]; then ok license "present"; else bad license "no LICENSE file"; fi
 
 # 7. golint (retired) → the golangci-lint stack, its maintained superset, must be
@@ -67,7 +67,7 @@ if out=$(golangci-lint run ./... 2>&1); then ok golangci-lint "0 issues"; else b
 
 echo
 if [ "$fail" -ne 0 ]; then
-	echo -e "\033[31mreportcard: NOT A+\033[0m — fix the above (ADR 0012)"
+	echo -e "\033[31mreportcard: NOT A+\033[0m, fix the above (ADR 0012)"
 	exit 1
 fi
-echo -e "\033[32mreportcard: A+\033[0m — all seven Go Report Card checks clean"
+echo -e "\033[32mreportcard: A+\033[0m, all seven Go Report Card checks clean"

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/sqlite.html
 # --- end AUTO redirect aliases ---
@@ -10,7 +10,7 @@ description: SQLite connection
 ---
 
 Connect a task to a sqlite database file. Unlike the SQL-family entries
-(postgres, mysql, mssql), sqlite has no server — the database is a single
+(postgres, mysql, mssql), sqlite has no server: the database is a single
 file on disk. This page documents what makes the connector different.
 
 ## URI shape
@@ -69,7 +69,7 @@ if not path:
 conn = sqlite3.connect(path)
 ```
 
-Unlike the SQL family there is no `unquote` step — paths are not
+Unlike the SQL family there is no `unquote` step: paths are not
 percent-escaped.
 
 ## Example DAG
@@ -82,12 +82,12 @@ walks through Connection setup and verification.
 ## Local vs Cluster caveats
 
 - **Local (subprocess)** runs the task on the host. The path resolves
-  against the host filesystem — a writable temp dir is fine for demos.
+  against the host filesystem: a writable temp dir is fine for demos.
 - **Local (k3d)** runs the task in a pod. The path resolves inside the
   pod; the file disappears when the pod exits unless you mount a
   hostPath or a PVC.
 - **Cluster (Kubernetes)** same as k3d: persistence requires a volume. For
-  shared state across pods, sqlite is the wrong tool — use a real
+  shared state across pods, sqlite is the wrong tool: use a real
   service (postgres / mysql) instead.
 
 ## Why no encryption / no password
@@ -96,7 +96,7 @@ sqlite's file-system permissions are the access control. If the task can
 read the file, it can read the data; if the file mode says `0600` and
 the file is owned by the running user, only that user can open it. The
 URI carries no secret, so the Repository's cipher does not actually
-encrypt anything for a sqlite Connection — but it must still be
+encrypt anything for a sqlite Connection, but it must still be
 configured (the SetConnection gate refuses writes without a cipher; the
 gate's purpose is "never store a credential in plaintext", and for
 sqlite there is no credential to store).
@@ -109,7 +109,7 @@ SQLCipher project.
 ## Tier 1 integration test
 
 `TestSQLiteConnectionURIShapeIntegration` (in `internal/storage/`)
-covers this entry. It runs on every PR with no service container —
+covers this entry. It runs on every PR with no service container:
 sqlite is a library, not a service, so the Tier 1 cost is zero (see
 [#162](https://github.com/dexadata/dexaflow/issues/162)).
 
@@ -123,8 +123,8 @@ sqlite is a library, not a service, so the Tier 1 cost is zero (see
 
 ## Related
 
-- ADR 0019 — secret encryption at rest (mostly a no-op for sqlite).
-- ADR 0021 — agent secret delivery.
-- #70 — sqlite connector umbrella.
-- #138 — chain-of-custody contract test (sqlite gets a dedicated test).
-- #162 — tiered integration-test pipeline (sqlite is Tier 1).
+- ADR 0019: secret encryption at rest (mostly a no-op for sqlite).
+- ADR 0021: agent secret delivery.
+- #70: sqlite connector umbrella.
+- #138: chain-of-custody contract test (sqlite gets a dedicated test).
+- #162: tiered integration-test pipeline (sqlite is Tier 1).

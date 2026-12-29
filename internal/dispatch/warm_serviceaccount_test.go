@@ -9,7 +9,7 @@ import (
 )
 
 // A task pinning a ServiceAccount different from the warm workers' must NOT be
-// placed on a warm worker (which can't adopt it) — it takes the dedicated path,
+// placed on a warm worker (which can't adopt it): it takes the dedicated path,
 // which honors the pinned SA.
 func TestDispatchSkipsWarmForPinnedSA(t *testing.T) {
 	placer := &fakePlacer{ok: true}

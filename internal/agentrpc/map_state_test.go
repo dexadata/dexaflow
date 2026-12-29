@@ -14,7 +14,7 @@ import (
 // translation. The agent's gRPC contract carries a proto enum; the control
 // plane consumes a domain string. A missing case here makes a real task
 // transition (e.g. SUCCESS reported by the agent) drop on the floor with no
-// state update — visible only as a "stuck running" task in the UI. The unit
+// state update: visible only as a "stuck running" task in the UI. The unit
 // test makes every known mapping explicit, and the default catches an
 // unsupported state with InvalidArgument (so a forwards-compatible agent
 // reporting a new state hits a loud error instead of silently mapping to

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end gate for dbt on the LITE edition (subprocess executor) against duckdb
-# — the credential-free focus adapter that had no e2e (#573). Pro dbt is covered
+# the credential-free focus adapter that had no e2e (#573). Pro dbt is covered
 # by dbt-e2e.sh (k3d + Postgres); this is the Lite half: a duckdb dbt project must
 # compile with the zero-config duckdb profile step (#575), run through the
 # subprocess executor, and actually materialize its models in the duckdb file.
@@ -108,7 +108,7 @@ start_lite() {
   return 1
 }
 
-echo "==> booting Lite (subprocess executor) — provisions the per-DAG venv from dependencies"
+echo "==> booting Lite (subprocess executor): provisions the per-DAG venv from dependencies"
 start_lite "$TMP/lite.log" || fail "Lite did not become ready" "$TMP/lite.log"
 for _ in $(seq 1 300); do grep -q "registered \"${DAG_ID}\"" "$TMP/lite.log" && break; sleep 1; done
 grep -q "registered \"${DAG_ID}\"" "$TMP/lite.log" || fail "${DAG_ID} was not registered" "$TMP/lite.log"
@@ -136,7 +136,7 @@ pass "all three dbt tasks succeeded (raw, stg, mart)"
 
 echo "==> models actually materialized in the duckdb file"
 DB="$PROJ/dexaflow_local.duckdb"
-[ -f "$DB" ] || fail "duckdb file not created at $DB — the zero-config profile step did not run" "$TMP/lite.log"
+[ -f "$DB" ] || fail "duckdb file not created at $DB: the zero-config profile step did not run" "$TMP/lite.log"
 ROWS="$("$PARSE_VENV/bin/python" - "$DB" <<'PY'
 import sys, duckdb
 con = duckdb.connect(sys.argv[1])
@@ -149,9 +149,9 @@ pass "mart materialized with 3 rows in duckdb"
 echo "==> #882: the generated profiles.yml must land in the private scratch, NOT anywhere in the workspace"
 # The task's CWD is the workspace ($WS); pre-fix the profile step wrote profiles.yml
 # to os.getcwd() = $WS (not the nested $PROJ). Assert it appears NOWHERE under the
-# whole workspace tree — this is the assertion that goes RED on pre-fix code.
+# whole workspace tree: this is the assertion that goes RED on pre-fix code.
 LEAKED="$(find "$WS" -name profiles.yml 2>/dev/null || true)"
-[ -n "$LEAKED" ] && fail "profiles.yml leaked into the workspace at: $LEAKED — #882: the dbt profile step must write to the private scratch (DBT_PROFILES_DIR the Lite executor injects), never the task CWD, or a managed connection's secret would clobber a versioned profiles.yml" "$TMP/lite.log"
+[ -n "$LEAKED" ] && fail "profiles.yml leaked into the workspace at: $LEAKED, #882: the dbt profile step must write to the private scratch (DBT_PROFILES_DIR the Lite executor injects), never the task CWD, or a managed connection's secret would clobber a versioned profiles.yml" "$TMP/lite.log"
 pass "workspace stayed profiles-less after the run (generated profile went to the private scratch, #882)"
 
 echo "==> Slim CI (#570): a compile against the deployed state renders only what changed"

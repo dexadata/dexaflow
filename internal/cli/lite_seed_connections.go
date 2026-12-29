@@ -23,7 +23,7 @@ import (
 // the vault does not hold is rejected, with a message naming the fix. In Lite
 // that produces a second declaration of the same value, because the subprocess
 // executor inherits the environment and connections reach tasks as
-// AIRFLOW_CONN_<ID> — so the developer has already exported the connection for
+// AIRFLOW_CONN_<ID>, so the developer has already exported the connection for
 // the task to consume, and must then write it again for registration to pass.
 //
 // Taking a secret from ambient environment is only defensible under conditions,
@@ -39,7 +39,7 @@ import (
 //     with its name, never its value: storing garbage would replace "this
 //     connection is missing", which registration says clearly, with a
 //     connection that exists and fails inside the task.
-//   - LITE ONLY. Enforced by the caller — this runs from `dexaflow lite`, which
+//   - LITE ONLY. Enforced by the caller: this runs from `dexaflow lite`, which
 //     is the unsandboxed dev loop, and has no path into a Pro control plane.
 //
 // lookup is the environment accessor (os.Getenv in production), injected so the
@@ -74,13 +74,13 @@ func connectionsToSeed(declared []string, existing map[string]bool, lookup func(
 }
 
 // seedDeclaredConnections writes, into the Lite vault, the declared connections
-// this machine's environment already carries — so the first `dexaflow lite` of a
+// this machine's environment already carries, so the first `dexaflow lite` of a
 // project works without declaring the same value twice (#1103).
 //
 // It is deliberately BEST EFFORT and never fails the reload: registration
 // already reports a missing connection with a message naming the fix, and that
 // message is a better failure than a boot that dies because seeding could not
-// reach the API. Everything it does is announced by name, never by value —
+// reach the API. Everything it does is announced by name, never by value:
 // a secret store that fills itself without saying so is a surprise waiting to
 // happen, and the point here is to remove a step the developer knows about, not
 // to hide one.
@@ -108,7 +108,7 @@ func seedDeclaredConnections(ctx context.Context, cmd *cobra.Command, ws *Worksp
 	} else {
 		// The vault could not be read, so "already set" is unknown. Seeding now
 		// could overwrite a stored secret, which is the one thing this must
-		// never do — so do nothing and let registration speak.
+		// never do, so do nothing and let registration speak.
 		return
 	}
 

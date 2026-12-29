@@ -91,7 +91,7 @@ func runDrain(ctx context.Context, w io.Writer, c *apiclient.ClientWithResponses
 }
 
 // renderDrainPlan prints a summary of what drain is about to pause and how long
-// it will wait — the "print a summary of what it will pause" contract.
+// it will wait: the "print a summary of what it will pause" contract.
 func renderDrainPlan(w io.Writer, base string, ids []string, o drainOptions) error {
 	lines := []string{fmt.Sprintf("Draining %s", base)}
 	if len(ids) == 0 {

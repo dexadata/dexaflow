@@ -7,8 +7,8 @@
 #
 # The marker is the source of truth: it is a byte in the binary, next to the
 # SPA the binary serves. The Makefile is intent. Bump the Makefile and forget to
-# re-run the target — the most ordinary way this goes wrong, because the target
-# needs Docker and a multi-GB pull — and every declaration in the tree says one
+# re-run the target: the most ordinary way this goes wrong, because the target
+# needs Docker and a multi-GB pull, and every declaration in the tree says one
 # version while the server ships another. Nothing fails: the old bundle keeps
 # working, `ui.Version()` keeps answering, and the next person debugging a UI
 # behaviour reads the Makefile and compares against the wrong upstream release.
@@ -20,7 +20,7 @@
 # Deliberately NOT scanned:
 #   - internal/api/**, where ~20 DTO godocs name the Airflow release whose
 #     response shape they mirror. Those are 20 copies of this same fact, and a
-#     UI bump genuinely should revisit them — but mechanically, the useful check
+#     UI bump genuinely should revisit them, but mechanically, the useful check
 #     is that the SHAPE still matches, and a gate that only demanded the string
 #     be rewritten would produce a 20-file sed on every bump for a reviewer to
 #     wave through. That is the rubber-stamp failure this class of gate exists
@@ -54,7 +54,7 @@ def fail(msg):
 def read(rel):
 	path = os.path.join(root, rel)
 	if not os.path.exists(path):
-		fail(f"{rel} does not exist — this gate's scan target moved and it would otherwise report OK")
+		fail(f"{rel} does not exist: this gate's scan target moved and it would otherwise report OK")
 	with open(path) as fh:
 		text = fh.read()
 	if not text.strip():
@@ -75,7 +75,7 @@ if not re.fullmatch(r"\d+\.\d+\.\d+", truth):
 m = re.search(r"^AIRFLOW_UI_VERSION\s*\?=\s*(\S+)\s*$", read("Makefile"), re.M)
 if not m:
 	fail(
-		"Makefile declares no `AIRFLOW_UI_VERSION ?= <X.Y.Z>` — did `fetch-airflow-ui` get\n"
+		"Makefile declares no `AIRFLOW_UI_VERSION ?= <X.Y.Z>`: did `fetch-airflow-ui` get\n"
 		"renamed? A gate that cannot find the pin must not report OK."
 	)
 if m.group(1) != truth:
@@ -84,7 +84,7 @@ if m.group(1) != truth:
 		f"    AIRFLOW_UI_VERSION: {m.group(1)}\n"
 		f"    {marker_rel}:      {truth}\n"
 		"    The pin moved but the bundle did not. Run `make fetch-airflow-ui` and commit the\n"
-		"    result, or put the pin back — the server serves the marker's version either way."
+		"    result, or put the pin back: the server serves the marker's version either way."
 	)
 
 # ── 2. the prose that states it as current truth ─────────────────────────────
@@ -95,7 +95,7 @@ VERSION_RE = re.compile(r"(?:Apache Airflow|Airflow|apache/airflow:)\s*(\d+\.\d+
 targets = ["README.md", "docker-compose.yml"]
 uidir = os.path.join(root, "internal", "ui")
 if not os.path.isdir(uidir):
-	fail("internal/ui/ does not exist — the package that owns the bundle moved")
+	fail("internal/ui/ does not exist: the package that owns the bundle moved")
 for name in sorted(os.listdir(uidir)):
 	if name.endswith(".go"):
 		targets.append(f"internal/ui/{name}")
@@ -119,7 +119,7 @@ for rel in targets:
 if seen == 0:
 	fail(
 		"no `Airflow <X.Y.Z>` reference found in README.md, docker-compose.yml or the\n"
-		"internal/ui package. Either the prose stopped naming the pin (fine — delete this arm\n"
+		"internal/ui package. Either the prose stopped naming the pin (fine: delete this arm\n"
 		"in that change) or the scan targets moved; an empty scan must not report OK."
 	)
 

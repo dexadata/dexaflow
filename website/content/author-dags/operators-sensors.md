@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /airflow-operators.html
 # --- end AUTO redirect aliases ---
@@ -28,11 +28,11 @@ operator's-eye view.
 The same Airflow SDK is touched at **two** points, for two different reasons:
 
 - **At compile time**, a *structural shim* ([ADR 0024](/project/adrs/0024-dag-parsing-structural-shim/))
-  imports the user's `dag.py` to capture the graph — without a scheduler, a
+  imports the user's `dag.py` to capture the graph: without a scheduler, a
   database, or really running anything. It records each operator's **dotted class
   path** and its constructor arguments into `dag.json`.
 - **At run time**, inside the task pod, the **real** Airflow SDK is imported and
-  the operator is *actually executed* — `import_string(class)(**args).execute(context)`.
+  the operator is *actually executed*: `import_string(class)(**args).execute(context)`.
 
 The Go control plane never imports Airflow. It speaks the Airflow-compatible
 `/api/v2/` API and orchestrates pods; all Python lives at the two edges.
@@ -48,7 +48,7 @@ flowchart TB
 
   DJ -->|dexaflow push| API
 
-  subgraph CP["Control plane (Go) — no Airflow import"]
+  subgraph CP["Control plane (Go): no Airflow import"]
     API["HTTP API /api/v2 + /ui"]
     SCH["Scheduler"]
     STORE["agent_store<br/>resolves DagRun → TaskSpec"]
@@ -79,18 +79,18 @@ flowchart TB
 | `airflow_operator` | `python -m leoflow_runtime --operator <dotted.class>` | a captured provider operator/sensor (ADR 0040) |
 | `bash` (plain) | `bash -c <cmd>` | a shell command, no Python needed |
 | `bash` (templated) | `python -m leoflow_runtime --bash <cmd>` | shell command after Jinja rendering (the command, an `env` value or `cwd`) |
-| ~~`http_api`~~ | *(removed — ADR 0047/0048; HttpOperator now runs in a pod as `airflow_operator`)* | — |
+| ~~`http_api`~~ | *(removed: ADR 0047/0048; HttpOperator now runs in a pod as `airflow_operator`)* | - |
 
 Only classes the shim actually captured carry the `__leoflow_operator_class__`
 marker, so the compiler routes them to `airflow_operator`; everything else stays
-on its native fast path. This ordering matters — the class marker is checked
+on its native fast path. This ordering matters: the class marker is checked
 **before** the Bash/Http/Python name-substring heuristic, so an operator whose
 name happens to contain "Http" is not mis-routed.
 
 ## The agent ⇄ Python runtime contract
 
 The Go agent and the Python runtime communicate entirely through **environment
-variables and small files** — there is no shared Airflow object. The agent's
+variables and small files**: there is no shared Airflow object. The agent's
 `buildEnv` stamps the env; the runtime reads it. This is the integration's spine.
 
 | Env var | Set by | Read by | Purpose |
@@ -195,7 +195,7 @@ still refused at compile.
 
 Connections and Variables are delivered as `AIRFLOW_CONN_<ID>` and
 `AIRFLOW_VAR_<KEY>` env vars and resolved by Airflow's **native env-secrets
-backend** — exactly as they resolve for a hook inside a `@task`. In templates,
+backend**: exactly as they resolve for a hook inside a `@task`. In templates,
 `{{ var.value.X }}` and `{{ conn.X }}` resolve through accessors the runtime wires
 up in `_secrets_accessors` (preferring `airflow.sdk.execution_time.context`, with
 a fallback for older SDKs).
@@ -333,7 +333,7 @@ ride through the gRPC `TaskSpec` (proto fields `logical_date`,
 `data_interval_start/end`, `params_json`, `run_conf_json`, `run_type`,
 `run_start_date`, `run_after`, `run_state`).
 
-### XCom chaining between tasks — like Airflow
+### XCom chaining between tasks: like Airflow
 
 Tasks pass data the Airflow way: `value = ti.xcom_pull(task_ids="upstream")`,
 in a provider operator and in a `PythonOperator` or `@task` callable alike.
@@ -366,7 +366,7 @@ with `dexaflow build`.
 
 On the control-plane side, the agent only delivers an upstream's value when the
 task actually declares the dependency: `FetchXCom` is guarded by the task's
-`depends_on` list (a real cross-task fetch that the k3d e2e — not the unit tests —
+`depends_on` list (a real cross-task fetch that the k3d e2e (not the unit tests)
 first exercised).
 
 For TaskFlow `@task` callables, `_resolve_kwargs` injects this same context into
@@ -411,7 +411,7 @@ grace.
 
 ### Extra-links (the "Open in BigQuery" buttons)
 
-Airflow operators expose `operator_extra_links` — the deep-link buttons in the UI
+Airflow operators expose `operator_extra_links`: the deep-link buttons in the UI
 (open the BigQuery job, the EMR step, the Dataflow graph). The runtime reproduces
 them generically by calling Airflow's own `link.get_link(operator, ti_key)`, which
 reads values the operator stashed via `BaseXCom.get_value`. The runtime bridges
@@ -436,7 +436,7 @@ changing existing behaviour:
 | Operator extra-links | n/a | n/a | ✅ |
 
 `bash` gets the context through Jinja rendering of the command (`{{ ds }}`,
-`{{ var.value.X }}`, `{{ params.region }}`) when the command contains `{{` — a
+`{{ var.value.X }}`, `{{ params.region }}`) when the command contains `{{`: a
 plain command stays a direct `bash -c` so bash-only images need no Python. A
 templated command that cannot render (a Jinja error, an expression the sandbox
 refuses, or an image without Jinja2) fails the attempt without running anything,
@@ -444,17 +444,17 @@ with the error in the task log; the raw template text never reaches the shell
 ([ADR 0084](/project/adrs/0084-template-render-errors-fail-the-task/)). The base
 image ships Jinja2 with the Task SDK. Every
 interpolated **value** is shell-quoted (`shlex.quote`) before exec, so a `params`
-value from an untrusted `conf` cannot inject shell — write interpolations unquoted
+value from an untrusted `conf` cannot inject shell: write interpolations unquoted
 (`--name {{ params.x }}`, not `--name "{{ params.x }}"`). See
 [DAG authoring](/author-dags/dag-authoring/) (issue #489).
 
-> **Security — the auto-quoting is the native `bash` path only.** A captured
+> **Security: the auto-quoting is the native `bash` path only.** A captured
 > provider operator (`airflow_operator`) renders its `template_fields` with
-> Airflow's own Jinja, exactly as upstream Airflow does — Dexaflow does **not**
+> Airflow's own Jinja, exactly as upstream Airflow does: Dexaflow does **not**
 > (and cannot, without breaking non-shell operators and Airflow parity) inject
 > `shlex.quote` into that render. So if you use a provider operator that executes
 > a shell (e.g. a `BashOperator`) and template an **untrusted** value into a
-> shell field — `params`/`conf` supplied by anyone with `execute:dag` — the same
+> shell field, `params`/`conf` supplied by anyone with `execute:dag`, the same
 > rules as upstream Airflow apply: quote it yourself, or, preferably, pass the
 > value through the environment (`$AIRFLOW_VAR_*`, `$AIRFLOW_CONN_*`, an env kwarg)
 > instead of rendering it into the command string. Trusted, author-written
@@ -638,7 +638,7 @@ morning = TimeSensor(task_id="morning", target_time=time(6, 0))
 Capabilities that need scheduler/control-plane work are rejected loudly rather
 than half-running:
 
-- **Dynamic task mapping** — [#376](https://github.com/dexadata/dexaflow/issues/376).
+- **Dynamic task mapping**: [#376](https://github.com/dexadata/dexaflow/issues/376).
 - **Subclasses of the branch operators Airflow ships** (`BranchPythonOperator`,
   `ShortCircuitOperator`, `BranchSQLOperator`, `BranchDateTimeOperator`,
   `BranchDayOfWeekOperator`, `LatestOnlyOperator`) and
@@ -833,23 +833,23 @@ own direct subclass of `BaseBranchOperator` is supported from 0.6.3; see
 
 **Reschedule-mode sensors *are* supported.** Set `mode="reschedule"` and the
 scheduler persists the next-poke time, frees the pod between pokes, and
-re-dispatches the sensor preserving its `try_number` — the idiomatic way to wait
+re-dispatches the sensor preserving its `try_number`: the idiomatic way to wait
 in Dexaflow (see [DAG authoring](/author-dags/dag-authoring/)).
 Its `timeout` counts from the first poke across every re-dispatch, measured
 on the clock of the node each poke runs on: a node clock that is off from the
 control plane's does not add to it.
 
-{{% alert title="`deferrable=True` is not supported — a conscious non-goal" color="warning" %}}
+{{% alert title="`deferrable=True` is not supported: a conscious non-goal" color="warning" %}}
 Airflow's deferrable operators offload a wait to a shared **async triggerer** that
 runs user trigger code in a long-lived process. Dexaflow's control plane
 deliberately runs no user code or network
 ([ADR 0048](/project/adrs/0048-no-user-code-in-control-plane/)), and pod-per-task
-plus reschedule already deliver what deferrable exists for — freeing the slot
-during a wait — so a triggerer would add multi-tenant risk for no gain. A task
+plus reschedule already deliver what deferrable exists for: freeing the slot
+during a wait, so a triggerer would add multi-tenant risk for no gain. A task
 that sets `deferrable=True` **fails rather than defers**; the parameter is not
 honored. Use instead:
 
-- `mode="reschedule"` on a sensor — the direct replacement;
+- `mode="reschedule"` on a sensor: the direct replacement;
 - `deferrable=False`, a synchronous poke;
 - `compat: {deferrable: synchronous}` in `dexaflow.yaml`, which compiles every
   `deferrable=True` of the DAG as `deferrable=False`, and a sensor also with
@@ -861,7 +861,7 @@ Full rationale: [ADR 0016](/project/adrs/0016-deferrable-tasks/).
 
 ## See also
 
-- [ADR 0040 — Airflow operator + sensor execution](/project/adrs/0040-airflow-operator-support/) — the design and the spikes behind it.
-- [ADR 0024 — parser structural shim](/project/adrs/0024-dag-parsing-structural-shim/) — how compile-time capture works.
-- [Variables & Connections](/author-dags/variables-connections/) — how secrets reach a task.
-- [Examples](/author-dags/examples/) and `examples/gcp/` — runnable operator DAGs.
+- [ADR 0040, Airflow operator + sensor execution](/project/adrs/0040-airflow-operator-support/), the design and the spikes behind it.
+- [ADR 0024, parser structural shim](/project/adrs/0024-dag-parsing-structural-shim/), how compile-time capture works.
+- [Variables & Connections](/author-dags/variables-connections/): how secrets reach a task.
+- [Examples](/author-dags/examples/) and `examples/gcp/`: runnable operator DAGs.

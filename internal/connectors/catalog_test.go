@@ -51,7 +51,7 @@ func TestPackageForKnownAndUnknown(t *testing.T) {
 
 // TestSugarAliases pins the ergonomic overlay: "gcp"/"google" resolve to the same
 // provider as the canonical "google_cloud_platform". The canonical name keeps
-// working — the alias is additive.
+// working: the alias is additive.
 func TestSugarAliases(t *testing.T) {
 	for _, name := range []string{"gcp", "google", "google_cloud_platform"} {
 		got, ok := PackageFor(name)
@@ -97,7 +97,7 @@ func TestTypesListed(t *testing.T) {
 
 // TestExtraFieldsPopulatedForCloud is the ADR 0038 field-fidelity guard: a
 // credential-rich connector (snowflake) must carry provider-specific extra_fields
-// in the generated catalog — the gap the empty {} used to leave (ADR 0036).
+// in the generated catalog: the gap the empty {} used to leave (ADR 0036).
 func TestExtraFieldsPopulatedForCloud(t *testing.T) {
 	for _, c := range Catalog() {
 		if c.ConnectionType == "snowflake" {

@@ -1,4 +1,4 @@
-"""taskflow_sales — a pure TaskFlow ETL passing data via XCom (no deps)."""
+"""taskflow_sales: a pure TaskFlow ETL passing data via XCom (no deps)."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task

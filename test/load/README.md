@@ -12,11 +12,11 @@ cluster and no executor, so they run on a laptop with just Postgres up.
 
 | # | Name | Dir | Status |
 |---|------|-----|--------|
-| 1 | Scheduler ceiling — per-tick cost vs. active runs `N` | [`scheduler_ceiling/`](scheduler_ceiling/) | ✅ implemented |
-| 2 | Dispatch throughput — queue depth vs. arrival rate | — | not yet (see _Adding an experiment_) |
-| 3 | Reaper cost — orphan/heartbeat sweep vs. run count | — | not yet |
+| 1 | Scheduler ceiling: per-tick cost vs. active runs `N` | [`scheduler_ceiling/`](scheduler_ceiling/) | ✅ implemented |
+| 2 | Dispatch throughput: queue depth vs. arrival rate | - | not yet (see _Adding an experiment_) |
+| 3 | Reaper cost: orphan/heartbeat sweep vs. run count | - | not yet |
 | 4 | UI refresh cycle: what one auto-refresh of a page costs, and the viewers an interval allows | [`ui_refresh/`](ui_refresh/) | ✅ implemented |
-| 5 | Log tailer — SSE fan-out under many concurrent viewers | — | not yet |
+| 5 | Log tailer: SSE fan-out under many concurrent viewers | - | not yet |
 | 6 | Query plans at scale: hot queries on 1M runs and 5M task instances | [`query_plans/`](query_plans/) | ✅ implemented |
 | 7 | Code-only deploy: p50 of `dexaflow deploy` after a DAG code change, and the warm-up of the new version's pool | [`deploy_p50/`](deploy_p50/) | ✅ implemented |
 | 8 | Usage event trigger: what recording a usage event adds to a settle and to a 1,000-task cascade | [`usage_settle/`](usage_settle/) | ✅ implemented |
@@ -45,7 +45,7 @@ export DATABASE_URL='postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=d
 migrate -path migrations -database "$DATABASE_URL" up
 ```
 
-Any migrated database works — point `DATABASE_URL` at it. `make test-db` (the
+Any migrated database works: point `DATABASE_URL` at it. `make test-db` (the
 `leoflow_test` database) is a fine target too.
 
 ## Experiment 1: scheduler ceiling
@@ -59,7 +59,7 @@ approaches the loop interval (the ceiling).
 
 The harness seeds `N` synthetic DAGs, each with one run pinned `running` and a
 `running` task instance. Such a run stays in the active set every tick while
-`advance` stays a no-op for it (nothing to dispatch, nothing to finalize) — so
+`advance` stays a no-op for it (nothing to dispatch, nothing to finalize), so
 what is timed is the steady-state read + per-run advance cost. `N` values are
 seeded **incrementally** (ascending), so measuring `50,200,500,1000` seeds 1000
 DAGs total, not 1750.
@@ -314,7 +314,7 @@ go run ./test/load/usage_settle --tasks 1000 --samples 20
 
 1. Create `test/load/<name>/main.go` as its own `package main`.
 2. Reuse the storage/scheduler/observability packages the way
-   `scheduler_ceiling` does — connect with `storage.NewPostgres`, seed via
+   `scheduler_ceiling` does: connect with `storage.NewPostgres`, seed via
    `storage.Repository` / `storage.SchedulerStore`, and read metrics from a
    `prometheus.NewRegistry()` you own. Do **not** modify product code.
 3. Keep it cluster-free: prefer seeding rows directly over booting executors.

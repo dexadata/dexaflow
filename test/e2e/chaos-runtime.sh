@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 #
-# Runtime chaos / fault-injection e2e (#231 Phase 2) — RUN ON THE LIMA LINUX VM.
+# Runtime chaos / fault-injection e2e (#231 Phase 2): RUN ON THE LIMA LINUX VM.
 #
 # Regression suites confirm known behaviour with fakes; this injects real faults
 # on a real k3d cluster to surface the UNEXPECTED, targeting the two newest,
 # riskiest surfaces:
-#   A) scheduler-crash recovery in the api/scheduler SPLIT (ADR 0049) — kill the
+#   A) scheduler-crash recovery in the api/scheduler SPLIT (ADR 0049): kill the
 #      scheduler process mid-run; assert the api's /monitor/health flips the
 #      scheduler to unhealthy (the LeaderHealthReader, advisory-lock liveness),
 #      then restart it and assert the in-flight run RESUMES to success and each
 #      task ran exactly once (at-most-once).
-#   B) task-pod kill (#474/#518) — delete a running task's pod; assert the reaper
+#   B) task-pod kill (#474/#518): delete a running task's pod; assert the reaper
 #      moves the TI off `running` to a terminal state (not stuck forever) and
 #      leaves no orphaned pod for that attempt.
-#   C) durable outcome recovery (ADR 0052) — a task succeeds but the agent is told
+#   C) durable outcome recovery (ADR 0052): a task succeeds but the agent is told
 #      to exit mid-report AFTER writing the durable outcome record; assert the
 #      reconciler recovers the SUCCESS from the record (the pod is Failed and no
 #      report ever landed), settling the run success instead of failing/retrying.
-#   D) control-plane outage across termination (the field drill) — C's fault on
+#   D) control-plane outage across termination (the field drill): C's fault on
 #      THREE parallel tasks with the scheduler SIGKILLed before they finish, so
 #      the restarted leader wakes to task instances that are `running` with stale
 #      heartbeats and pods that are terminal, exactly the signals an outage
@@ -35,7 +35,7 @@
 # NOT a `go test`; destructive; not a pull request gate (slow): the Chaos
 # workflow (.github/workflows/chaos.yaml) runs it on the first rc of every minor. It mirrors the proven
 # host-process split harness (split-two-process.sh) and reuses the k3d_import
-# work-around (lib.sh). Best run inside Lima (Linux) — the CGO services and k3d
+# work-around (lib.sh). Best run inside Lima (Linux): the CGO services and k3d
 # behave as in prod there, unlike the macOS host.
 #
 # Usage: test/e2e/chaos-runtime.sh [cluster-name]
@@ -168,7 +168,7 @@ build:
     - ${HOST_PLATFORM}
 YAML
 cat > "$WORKDIR/$DAG_ID/dag.py" <<'PY'
-"""chaosdag — a sleeper DAG so a fault can be injected while a task runs."""
+"""chaosdag: a sleeper DAG so a fault can be injected while a task runs."""
 from __future__ import annotations
 import time
 from airflow.sdk import DAG, task
@@ -210,7 +210,7 @@ DOCKER
 
 log "Building base image + cluster"
 docker build --provenance=false -f "$ROOT/runtime/Dockerfile" --build-arg "PYTHON_VERSION=${PY_VERSION}" -t "$BASE_IMAGE" "$ROOT" \
-  || fatal "base image build failed — refusing to continue against a possibly stale $BASE_IMAGE"
+  || fatal "base image build failed: refusing to continue against a possibly stale $BASE_IMAGE"
 
 # A build that fails (e.g. a transient registry timeout pulling layers) used to
 # leave any pre-existing $BASE_IMAGE tag in place, so the run silently proceeded on
@@ -257,7 +257,7 @@ wait_api() {
 if ! wait_api; then
   printf '\n---- api.log ----\n' >&2; tail -20 "${WORKDIR}/api.log" >&2 2>/dev/null || true
   printf '\n---- scheduler.log ----\n' >&2; tail -20 "${WORKDIR}/scheduler.log" >&2 2>/dev/null || true
-  fatal "the api role never served ${API}/healthz — see the role logs above (a local run needs the server's database migrated: DATABASE_URL=<dsn> bin/dexaflow db migrate)"
+  fatal "the api role never served ${API}/healthz: see the role logs above (a local run needs the server's database migrated: DATABASE_URL=<dsn> bin/dexaflow db migrate)"
 fi
 
 log "Compiling + importing the DAG image"
@@ -265,7 +265,7 @@ log "Compiling + importing the DAG image"
 k3d_import "$CLUSTER" "$BASE_IMAGE" "$DAG_IMAGE" || fatal "k3d import failed"
 # deregister_dag drops a DAG left behind by an earlier run on the same database.
 # A DAG version is immutable and keyed by the repository's describe output, so
-# re-running after editing a scenario's DAG body — without a new commit — is
+# re-running after editing a scenario's DAG body (without a new commit) is
 # rejected with 409 "resource already exists" and, worse, would otherwise risk
 # running the PREVIOUS body under the same version. The cluster is recreated per
 # run but the control-plane database is not, so this is what makes the harness
@@ -279,7 +279,7 @@ TOKEN="$(admin_token "$ROOT/bin/leoflow" "$API" admin)" \
 [ -n "$TOKEN" ] || fatal "empty admin token from $API"
 deregister_dag "$DAG_ID"
 "$ROOT/bin/leoflow" push "$WORKDIR/$DAG_ID/dag.json" --server "$API" --token "$TOKEN" >/dev/null \
-  || fatal "pushing $DAG_ID failed — the scenarios below would all report a missing run id"
+  || fatal "pushing $DAG_ID failed: the scenarios below would all report a missing run id"
 # New DAGs are paused at creation, and a manual run of a paused DAG waits
 # until the DAG is unpaused.
 unpause_dag "$API" "$DAG_ID" "$TOKEN" || fatal "unpausing $DAG_ID failed"
@@ -315,10 +315,10 @@ wait_task_running() {  # $1=run [$2=work pods that existed before the run]
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Scenario A — scheduler-crash recovery in the split
+# Scenario A: scheduler-crash recovery in the split
 # ─────────────────────────────────────────────────────────────────────────────
 scenario_scheduler_crash() {
-  log "SCENARIO A — kill the scheduler mid-run; assert health flips, run resumes, at-most-once"
+  log "SCENARIO A: kill the scheduler mid-run; assert health flips, run resumes, at-most-once"
   local before; before="$(work_pods)"
   local run; run="$(trigger_run)"
   [ -n "$run" ] && [ "$run" != "null" ] || { bad "A: no run id"; return; }
@@ -404,21 +404,21 @@ scenario_scheduler_crash() {
   fi
 
   # At-most-once: exactly one pod per attempt for 'work' (a resumed scheduler must
-  # NOT re-dispatch a task that already ran — no duplicate work pod).
+  # NOT re-dispatch a task that already ran: no duplicate work pod).
   local workpods
   workpods="$(kubectl get pods -n leoflow --no-headers 2>/dev/null | grep -c 'chaosdag-work-')"
   if [ "$workpods" -le 1 ]; then
-    ok "A: at-most-once held — a single 'work' pod ($workpods), no duplicate dispatch on resume"
+    ok "A: at-most-once held, a single 'work' pod ($workpods), no duplicate dispatch on resume"
   else
-    bad "A: $workpods 'work' pods — the resumed scheduler double-dispatched (at-most-once violated)"
+    bad "A: $workpods 'work' pods, the resumed scheduler double-dispatched (at-most-once violated)"
   fi
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Scenario B — task-pod kill → reaper moves the TI off running, no orphan
+# Scenario B: task-pod kill → reaper moves the TI off running, no orphan
 # ─────────────────────────────────────────────────────────────────────────────
 scenario_task_pod_kill() {
-  log "SCENARIO B — delete a running task pod; assert the TI leaves 'running' and no orphan lingers"
+  log "SCENARIO B: delete a running task pod; assert the TI leaves 'running' and no orphan lingers"
   # Wait out the reapers' settling grace of the scheduler A restarted (#2470).
   # No reaper may act until SETTLING_GRACE after leadership, by design, so a kill
   # right after A put the earliest agent-lost reap up to the grace plus one
@@ -444,7 +444,7 @@ scenario_task_pod_kill() {
   # 0031); the agent heartbeats every 15s (cmd/dexaflow-agent HeartbeatInterval).
   # Killing the pod inside that first interval hits a separate, un-backstopped
   # window (the reconciler is blind to a *deleted* pod, and agent-lost skips a
-  # null heartbeat) tracked in #527 — NOT what this scenario asserts. Wait one
+  # null heartbeat) tracked in #527: NOT what this scenario asserts. Wait one
   # interval + margin so we exercise the documented mid-run-kill → agent-lost path.
   log "B: waiting one heartbeat interval (15s) so the agent-lost backstop is armed (#527)"
   sleep 20
@@ -486,14 +486,14 @@ scenario_task_pod_kill() {
   # No orphaned pod for that killed attempt should linger (reaper teardown, #518).
   sleep 5
   if kubectl get pod -n leoflow "$pod" >/dev/null 2>&1; then
-    bad "B: the killed pod's name still exists — reaper did not tear it down"
+    bad "B: the killed pod's name still exists, reaper did not tear it down"
   else
     ok "B: no orphaned pod lingering after reap"
   fi
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Scenario C — durable outcome recovery (ADR 0052)
+# Scenario C: durable outcome recovery (ADR 0052)
 # ─────────────────────────────────────────────────────────────────────────────
 setup_recoverdag() {
   log "C-setup: scaffolding recoverdag (succeeds, but the agent dies mid-report)"
@@ -504,7 +504,7 @@ build:
     - ${HOST_PLATFORM}
 YAML
   cat > "$WORKDIR/$RECOVER_DAG_ID/dag.py" <<'PY'
-"""recoverdag — the task succeeds; the agent is told to die mid-report, so the
+"""recoverdag: the task succeeds; the agent is told to die mid-report, so the
 reconciler must recover the success from the durable outcome record (ADR 0052)."""
 from __future__ import annotations
 from airflow.sdk import DAG, task
@@ -522,7 +522,7 @@ PY
   # The fault seam rides in the IMAGE, not in dexaflow.yaml's task env: dispatch
   # strips every LEOFLOW_-prefixed key an author declares (#828/#829, so a DAG
   # cannot redirect the agent's credential exchange), and the agent reads this
-  # one with os.Getenv at startup. A task-env seam is silently dropped — which is
+  # one with os.Getenv at startup. A task-env seam is silently dropped, which is
   # how this scenario quietly lost its fault injection when that fix landed. The
   # image's own ENV survives, because nothing in the pod spec overrides it.
   cat > "$WORKDIR/$RECOVER_DAG_ID/Dockerfile" <<DOCKER
@@ -547,7 +547,7 @@ recover_run_state() {  # $1=run
 }
 
 scenario_durable_outcome_recovery() {
-  log "SCENARIO C — pod killed mid-report after writing the outcome record; reconciler recovers the SUCCESS (ADR 0052)"
+  log "SCENARIO C: pod killed mid-report after writing the outcome record; reconciler recovers the SUCCESS (ADR 0052)"
   setup_recoverdag
 
   local run
@@ -555,11 +555,11 @@ scenario_durable_outcome_recovery() {
     -d '{}' "$API/api/v2/dags/$RECOVER_DAG_ID/dagRuns" | jq -r '.dag_run_id')"
   [ -n "$run" ] && [ "$run" != "null" ] || { bad "C: no run id"; return; }
 
-  # The task pod MUST end non-successfully at the k8s level (agent exit 137) — the
+  # The task pod MUST end non-successfully at the k8s level (agent exit 137): the
   # whole point is that pod phase says failure while the record says success. This
   # is fail-closed: if the pod ends `Completed` (exit 0) the fault-injection seam
   # did NOT fire (e.g. a stale agent image without the seam), so the recovery path
-  # was never exercised — a false green — and the scenario must fail loudly rather
+  # was never exercised (a false green) and the scenario must fail loudly rather
   # than let the run reach success via the ordinary report path.
   local deadline status=""; deadline=$(( $(date +%s) + 120 ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -567,14 +567,14 @@ scenario_durable_outcome_recovery() {
     case "$status" in
       Error|Failed) break ;;
       Completed|Succeeded)
-        bad "C: recoverdag pod ended '$status' (exit 0) — the fault-injection seam did NOT fire, so recovery was never exercised (stale agent image?). Refusing to pass on the ordinary report path."
+        bad "C: recoverdag pod ended '$status' (exit 0), the fault-injection seam did NOT fire, so recovery was never exercised (stale agent image?). Refusing to pass on the ordinary report path."
         return ;;
     esac
     sleep 3
   done
   case "$status" in
-    Error|Failed) ok "C: fault injected — the pod ended '$status' (agent exited mid-report, record already written)" ;;
-    *) bad "C: recoverdag pod never reached a terminal failed state (status='$status') — cannot confirm the fault fired"; return ;;
+    Error|Failed) ok "C: fault injected, the pod ended '$status' (agent exited mid-report, record already written)" ;;
+    *) bad "C: recoverdag pod never reached a terminal failed state (status='$status'), cannot confirm the fault fired"; return ;;
   esac
 
   # The reconciler (30s sweep) must settle the TI SUCCEEDED from the durable record,
@@ -585,7 +585,7 @@ scenario_durable_outcome_recovery() {
   while [ "$(date +%s)" -lt "$deadline" ]; do
     state="$(recover_run_state "$run")"
     [ "$state" = success ] && break
-    [ "$state" = failed ] && { bad "C: run FAILED — the reconciler did not recover the success from the durable record"; return; }
+    [ "$state" = failed ] && { bad "C: run FAILED, the reconciler did not recover the success from the durable record"; return; }
     sleep 5
   done
   if [ "$state" = success ]; then
@@ -602,20 +602,20 @@ scenario_durable_outcome_recovery() {
     "$API/api/v2/dags/$RECOVER_DAG_ID/dagRuns/$run/taskInstances" 2>/dev/null \
     | jq -r '[.task_instances[].try_number] | max')"
   if [ "$tries" = "1" ]; then
-    ok "C: recovery settled the current attempt (try_number=1) — no wasteful retry of already-done work"
+    ok "C: recovery settled the current attempt (try_number=1), no wasteful retry of already-done work"
   else
     bad "C: expected a single attempt (recovery is a settle, not a retry), got max try_number=$tries"
   fi
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Scenario D — a control-plane outage that spans a task's termination
+# Scenario D: a control-plane outage that spans a task's termination
 #
 # The field shape (EKS Auto Mode, leoflow 0.4.4): the control plane is evicted
 # while tasks run; their pods finish DURING the outage and no report can land;
 # the restarted leader then sees task instances that are `running` with stale
-# heartbeats and pods that are gone-or-terminal — signals the outage itself
-# manufactured — and a reaper that judges them before the reconciler has read
+# heartbeats and pods that are gone-or-terminal: signals the outage itself
+# manufactured, and a reaper that judges them before the reconciler has read
 # their durable outcome records turns a SUCCEEDED task into a failed one and the
 # run unrecoverable.
 #
@@ -671,7 +671,7 @@ build:
     - ${HOST_PLATFORM}
 YAML
   cat > "$WORKDIR/$OUTAGE_DAG_ID/dag.py" <<'PY'
-"""outagedag — three independent tasks, each of which succeeds and then loses its
+"""outagedag: three independent tasks, each of which succeeds and then loses its
 report because the control plane is down.
 
 The sleep is sized so every agent emits at least one heartbeat before it
@@ -682,7 +682,7 @@ is armed against all three.
 NOTHING IS RETURNED, deliberately. The agent pushes a task's return value to the
 control plane BEFORE it writes the durable outcome record, and that push has no
 deadline of its own, so with the control plane down an agent with a return value
-blocks in the gRPC reconnect and its pod stays Running through the whole outage —
+blocks in the gRPC reconnect and its pod stays Running through the whole outage:
 which is correct behaviour (the value is not lost) but the opposite of what this
 scenario needs: a pod that TERMINATES inside the outage, leaving a record and no
 report. Give a task a return value here and the scenario times out waiting for a
@@ -737,7 +737,7 @@ DOCKER
 }
 
 scenario_outage_recovery() {
-  log "SCENARIO D — control plane down across three tasks' termination; the restarted leader recovers all three without reaping"
+  log "SCENARIO D: control plane down across three tasks' termination; the restarted leader recovers all three without reaping"
   setup_outagedag
 
   # Nothing else may be in flight: the counter assertions below say "no reaper
@@ -745,7 +745,7 @@ scenario_outage_recovery() {
   # be reaped inside the recovery window and read as this scenario's failure.
   local leftover
   leftover="$(kubectl get pods -n leoflow --no-headers 2>/dev/null | grep -c 'Running' || true)"
-  [ "${leftover:-0}" -eq 0 ] || log "D: note — $leftover task pod(s) still Running from an earlier scenario; a reaper decision below may not be ours"
+  [ "${leftover:-0}" -eq 0 ] || log "D: note, $leftover task pod(s) still Running from an earlier scenario; a reaper decision below may not be ours"
 
   local run
   run="$(curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -775,19 +775,19 @@ scenario_outage_recovery() {
   log "D: letting every agent heartbeat once before the outage"
   sleep 20
 
-  log "D: killing the scheduler (SIGKILL — an eviction gives no graceful stop)"
+  log "D: killing the scheduler (SIGKILL, an eviction gives no graceful stop)"
   kill -9 "$SCHED_PID" 2>/dev/null; wait "$SCHED_PID" 2>/dev/null; SCHED_PID=""
 
   # The tasks must now finish INSIDE the outage. Each agent writes its durable
   # outcome record and exits without delivering the report, so the pods end in a
   # failed phase while their records say success. A pod that ends Completed
   # (exit 0) means the fault-injection seam did not fire, so the recovery path
-  # was never exercised — fail loudly rather than pass on the ordinary path.
+  # was never exercised: fail loudly rather than pass on the ordinary path.
   local terminal=0
   deadline=$(( $(date +%s) + 150 ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if kubectl get pods -n leoflow --no-headers 2>/dev/null | grep -qE 'outagedag-.*(Completed|Succeeded)'; then
-      bad "D: an outagedag pod ended Completed/Succeeded (exit 0) — the fault-injection seam did NOT fire. Either the base image predates the seam, or the ENV is not reaching the agent (it must come from the DAG image: dispatch strips LEOFLOW_-prefixed task env). Refusing to pass on the ordinary report path."
+      bad "D: an outagedag pod ended Completed/Succeeded (exit 0), the fault-injection seam did NOT fire. Either the base image predates the seam, or the ENV is not reaching the agent (it must come from the DAG image: dispatch strips LEOFLOW_-prefixed task env). Refusing to pass on the ordinary report path."
       dump_pods; return
     fi
     terminal="$(kubectl get pods -n leoflow --no-headers 2>/dev/null | grep -cE 'outagedag-(alpha|bravo|charlie)-.*(Error|Failed)' || true)"
@@ -795,7 +795,7 @@ scenario_outage_recovery() {
     sleep 3
   done
   if [ "${terminal:-0}" -lt 3 ]; then
-    bad "D: only ${terminal:-0}/3 pods terminated during the outage. A pod still Running means its agent is blocked on a control-plane call BEFORE the durable outcome record — the agent log below names the last thing it tried"
+    bad "D: only ${terminal:-0}/3 pods terminated during the outage. A pod still Running means its agent is blocked on a control-plane call BEFORE the durable outcome record: the agent log below names the last thing it tried"
     dump_pods
     # The agent's own last lines are the diagnosis: everything between the user
     # process exiting and BeforeReport is a control-plane round trip (the log
@@ -821,7 +821,7 @@ scenario_outage_recovery() {
   states_before="$(printf '%s\n' "$states_raw" | sort | uniq -c | tr '\n' ' ')"
   unsettled="$(printf '%s\n' "$states_raw" | grep -cE '^(running|queued|scheduled)$' || true)"
   if [ "$(printf '%s\n' "$states_raw" | grep -c .)" -ne 3 ] || [ "${unsettled:-0}" -ne 3 ]; then
-    bad "D: could not confirm all three attempts are unsettled during the outage (states: ${states_before:-<read failed>}) — the precondition must be READ, not assumed"
+    bad "D: could not confirm all three attempts are unsettled during the outage (states: ${states_before:-<read failed>}), the precondition must be READ, not assumed"
     return
   fi
   ok "D: all three attempts are still unsettled during the outage (states: $states_before)"
@@ -836,7 +836,7 @@ scenario_outage_recovery() {
   #
   # The wait MUST outlast the grace it is compared against. It used to be 150s,
   # shorter than the 180s grace, so a success could only ever be measured below
-  # it and the comparison below could not fail — a recovery that truly took 200s
+  # it and the comparison below could not fail: a recovery that truly took 200s
   # was reported as "did not reach success", never as "past the grace".
   local settling_grace=180 state="" elapsed=0
   deadline=$(( restart_epoch + 2 * settling_grace ))
@@ -844,7 +844,7 @@ scenario_outage_recovery() {
     state="$(outage_run_state "$run")"
     [ "$state" = success ] && break
     if [ "$state" = failed ]; then
-      bad "D: run FAILED after the outage — something settled an attempt as failed instead of recovering its record"
+      bad "D: run FAILED after the outage, something settled an attempt as failed instead of recovering its record"
       outage_states "$run" | sort | uniq -c >&2
       return
     fi
@@ -858,9 +858,9 @@ scenario_outage_recovery() {
   ok "D: run recovered to SUCCESS ${elapsed}s after the restart, all three attempts settled from their durable records"
 
   if [ "$elapsed" -lt "$settling_grace" ]; then
-    ok "D: recovery (${elapsed}s) beat the settling grace (${settling_grace}s) — the reconciler settled the attempts before any reaper was even allowed to judge them"
+    ok "D: recovery (${elapsed}s) beat the settling grace (${settling_grace}s), the reconciler settled the attempts before any reaper was even allowed to judge them"
   else
-    bad "D: recovery took ${elapsed}s, at or past the ${settling_grace}s settling grace — the gate, not the ordering, is what saved the run; the margin the design relies on is gone"
+    bad "D: recovery took ${elapsed}s, at or past the ${settling_grace}s settling grace, the gate, not the ordering, is what saved the run; the margin the design relies on is gone"
   fi
 
   # Recovery is a settle, not a retry: three attempts, one try each.
@@ -869,14 +869,14 @@ scenario_outage_recovery() {
     "$API/api/v2/dags/$OUTAGE_DAG_ID/dagRuns/$run/taskInstances" 2>/dev/null \
     | jq -r '[.task_instances[].try_number] | max')"
   if [ "$tries" = "1" ]; then
-    ok "D: every attempt settled in place (max try_number=1) — no task re-ran work it had already finished"
+    ok "D: every attempt settled in place (max try_number=1), no task re-ran work it had already finished"
   else
     bad "D: expected one attempt per task (recovery is a settle, not a retry), got max try_number=$tries"
   fi
 
   # What the skip proves, stated honestly. It is recorded once per maintenance
   # tick BEFORE any candidate is listed, and the first tick lands one
-  # reconcileInterval (30s) after boot — by which time that same cycle's
+  # reconcileInterval (30s) after boot: by which time that same cycle's
   # reconcile has already settled all three from their records. So the reap pass
   # was held while the gate was shut, but the gate had nothing left to hold: what
   # this scenario demonstrates is the CYCLE ORDERING (reconcile before reap),
@@ -891,26 +891,26 @@ scenario_outage_recovery() {
   metrics="$(curl -fsS --max-time 10 "http://localhost:${SCHED_METRICS_PORT}/metrics" 2>/dev/null)"
   case "$metrics" in
     *leoflow_scheduler_decisions_total*) : ;;
-    *) bad "D: could not scrape the restarted scheduler's decisions — every counter assertion below would pass vacuously"; return ;;
+    *) bad "D: could not scrape the restarted scheduler's decisions, every counter assertion below would pass vacuously"; return ;;
   esac
   skips="$(decision_from "$metrics" reap_settling_skip)"
   valve="$(decision_from "$metrics" reap_settling_valve_open)"
   lost_pod="$(decision_from "$metrics" pod_lost)"
   lost_agent="$(decision_from "$metrics" agent_lost)"
   if [ "${skips%.*}" -ge 1 ] 2>/dev/null; then
-    ok "D: the reap pass ran inside the grace and was held (reap_settling_skip=$skips) — the cycle ordering is what settled the attempts"
+    ok "D: the reap pass ran inside the grace and was held (reap_settling_skip=$skips), the cycle ordering is what settled the attempts"
   else
-    bad "D: no reap_settling_skip recorded — the maintenance loop never ran inside the grace, so the ordering claim is unverified (false green)"
+    bad "D: no reap_settling_skip recorded, the maintenance loop never ran inside the grace, so the ordering claim is unverified (false green)"
   fi
   if [ "${valve%.*}" = "0" ]; then
     ok "D: the liveness valve never opened (reap_settling_valve_open=0)"
   else
-    bad "D: the liveness valve opened ($valve) — the reconciler sweep or the informer was broken during recovery"
+    bad "D: the liveness valve opened ($valve), the reconciler sweep or the informer was broken during recovery"
   fi
   if [ "${lost_pod%.*}" = "0" ] && [ "${lost_agent%.*}" = "0" ]; then
-    ok "D: no reaper fired at all during recovery (pod_lost=0, agent_lost=0) — the field failure cannot reproduce"
+    ok "D: no reaper fired at all during recovery (pod_lost=0, agent_lost=0), the field failure cannot reproduce"
   else
-    bad "D: a reaper fired during recovery (pod_lost=$lost_pod, agent_lost=$lost_agent) — this is the field failure; check whether the decision belongs to this run"
+    bad "D: a reaper fired during recovery (pod_lost=$lost_pod, agent_lost=$lost_agent), this is the field failure; check whether the decision belongs to this run"
     kubectl get pods -n leoflow -o wide >&2 2>&1 || true
   fi
 }
@@ -935,6 +935,6 @@ run_scenario D scenario_outage_recovery
 
 printf '\n\033[1m===== chaos-runtime summary =====\033[0m\n'
 if [ "$FAILED" -ne 0 ]; then
-  printf '\033[1;31mchaos-runtime: FAILED — a fault-injection invariant broke (see above).\033[0m\n'; exit 1
+  printf '\033[1;31mchaos-runtime: FAILED, a fault-injection invariant broke (see above).\033[0m\n'; exit 1
 fi
 printf '\033[1;32mchaos-runtime: all fault-injection invariants held.\033[0m\n'

@@ -189,7 +189,7 @@ const MaxDagIDPatterns = 50
 const MaxPasswordBytes = 72
 ```
 
-<a name="ScopeWarmWorker"></a>ScopeWarmWorker marks an agent token that authorizes ONLY the warm\-worker control channel — Register \+ AwaitAssignment — and NOTHING that resolves secrets or a task \(ADR 0058 D2\). It is the value of AgentIdentity.Scope for a warm worker's bootstrap credential; the empty scope is the default task credential, which resolves secrets exactly as before. The control plane gates every secret/task RPC on this value \(see agentrpc.requireAttemptToken\).
+<a name="ScopeWarmWorker"></a>ScopeWarmWorker marks an agent token that authorizes ONLY the warm\-worker control channel \(Register \+ AwaitAssignment\) and NOTHING that resolves secrets or a task \(ADR 0058 D2\). It is the value of AgentIdentity.Scope for a warm worker's bootstrap credential; the empty scope is the default task credential, which resolves secrets exactly as before. The control plane gates every secret/task RPC on this value \(see agentrpc.requireAttemptToken\).
 
 ```go
 const ScopeWarmWorker = "warm-worker"
@@ -585,7 +585,7 @@ const (
 <a name="AgentIdentity"></a>
 ## type [AgentIdentity](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L29-L57>)
 
-AgentIdentity is the identity a verified agent token represents. By default \(Scope == ""\) it is a single task instance — the task\-scoped credential that resolves secrets. When Scope == ScopeWarmWorker it is instead a warm worker's bootstrap credential, which names its dag\_version pool \(DagVersionID\) and its worker id \(WorkerID, the token Subject\) and carries NO task claims.
+AgentIdentity is the identity a verified agent token represents. By default \(Scope == ""\) it is a single task instance: the task\-scoped credential that resolves secrets. When Scope == ScopeWarmWorker it is instead a warm worker's bootstrap credential, which names its dag\_version pool \(DagVersionID\) and its worker id \(WorkerID, the token Subject\) and carries NO task claims.
 
 ```go
 type AgentIdentity struct {
@@ -981,7 +981,7 @@ func (a *JWTAuthenticator) IssueAgentToken(id AgentIdentity, ttl time.Duration) 
 
 IssueAgentToken mints a signed token that identifies a single task instance, valid for the given TTL. The control plane passes it to the worker pod.
 
-The token's origin \(oiat\) is set to the mint time — this is a fresh dispatch. Renewal \(RenewAgentToken\) preserves that origin instead of resetting it.
+The token's origin \(oiat\) is set to the mint time: this is a fresh dispatch. Renewal \(RenewAgentToken\) preserves that origin instead of resetting it.
 
 <a name="JWTAuthenticator.IssueAgentTokenSince"></a>
 ### func \(\*JWTAuthenticator\) [IssueAgentTokenSince](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/agent_token.go#L101>)
@@ -1019,7 +1019,7 @@ func (a *JWTAuthenticator) RenewAgentToken(token string, ttl, maxLifetime time.D
 
 RenewAgentToken validates an in\-flight agent bearer token and re\-mints it for the SAME task instance with a fresh short TTL, refreshing the live window without ever changing what AuthenticateAgent verifies \(signature, issuer, leoflow\-agent audience, HS256\). It is the heartbeat\-driven half of the short\-TTL\-plus\-renewal design \(ADR 0055 Fix \#4\): the short TTL bounds a stolen or finished token, while renewal keeps a genuinely live task's credential working.
 
-The attempt's original dispatch time is preserved across every renewal \(the oiat claim\). maxLifetime is a hard ceiling on that total age: once the attempt has been alive longer than maxLifetime since first dispatch, renewal is refused \(ok=false, empty token\) so a runaway attempt's credential lapses instead of being kept alive forever. A non\-positive maxLifetime disables the ceiling. exp is always now\+ttl — never accumulated onto the previous exp.
+The attempt's original dispatch time is preserved across every renewal \(the oiat claim\). maxLifetime is a hard ceiling on that total age: once the attempt has been alive longer than maxLifetime since first dispatch, renewal is refused \(ok=false, empty token\) so a runaway attempt's credential lapses instead of being kept alive forever. A non\-positive maxLifetime disables the ceiling. exp is always now\+ttl: never accumulated onto the previous exp.
 
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
@@ -1032,7 +1032,7 @@ func (a *JWTAuthenticator) RenewUserToken(ctx context.Context, token string, ttl
 
 RenewUserToken validates a still\-valid user bearer token and re\-mints it for the SAME principal \(subject, tenant, email, roles\) with a fresh short TTL, without ever changing what Authenticate verifies \(signature, issuer, leoflow\-user audience, HS256\). It is the server half of transparent CLI token renewal \(EKS validation aresta \#5\): the short access\-token TTL still bounds a stolen token, while renewal keeps a genuinely live session working so a long dev session never has to \`dexaflow auth login\` again on the hour. It is modeled directly on RenewAgentToken.
 
-The session's original login time is preserved across every renewal \(the oiat claim, falling back to iat for a token minted before that claim existed\). maxLifetime is a hard ceiling on that total age: once the session has been alive longer than maxLifetime since first login, renewal is refused \(ok=false, empty token, no error\) so the user must re\-authenticate. A non\-positive maxLifetime disables the ceiling. exp is always now\+ttl — never accumulated.
+The session's original login time is preserved across every renewal \(the oiat claim, falling back to iat for a token minted before that claim existed\). maxLifetime is a hard ceiling on that total age: once the session has been alive longer than maxLifetime since first login, renewal is refused \(ok=false, empty token, no error\) so the user must re\-authenticate. A non\-positive maxLifetime disables the ceiling. exp is always now\+ttl: never accumulated.
 
 An invalid incoming token \(bad signature, wrong audience, expired\) returns an error and is never re\-minted.
 
@@ -1153,7 +1153,7 @@ Allow records an event for key and reports whether it is within the limit. The c
 func (r *RateLimiter) Blocked(key string) bool
 ```
 
-Blocked reports whether key has already reached its limit in the current window, WITHOUT recording an attempt \(a peek\). The login handler uses it to reject an over\-limit caller up front while calling Allow only for actual failures — so a successful login never consumes the budget and a user who mistypes a few times is not locked out the moment they finally get it right.
+Blocked reports whether key has already reached its limit in the current window, WITHOUT recording an attempt \(a peek\). The login handler uses it to reject an over\-limit caller up front while calling Allow only for actual failures, so a successful login never consumes the budget and a user who mistypes a few times is not locked out the moment they finally get it right.
 
 <a name="RateLimiter.Refund"></a>
 ### func \(\*RateLimiter\) [Refund](<https://github.com/dexadata/dexaflow/blob/main/internal/auth/ratelimit.go#L184>)

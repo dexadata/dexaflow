@@ -119,7 +119,7 @@ func TestValidateRejectsUncompilableParamSchema(t *testing.T) {
 }
 
 // TestValidateAllowsNullDefaultWithSchema pins that a required-style param (no
-// default / null default) with a schema still registers — the null default is
+// default / null default) with a schema still registers: the null default is
 // not checked against the schema.
 func TestValidateAllowsNullDefaultWithSchema(t *testing.T) {
 	spec := paramSpecWith("n", ParamSpec{
@@ -145,7 +145,7 @@ func TestRequiredParamOmitsDefaultOnMarshal(t *testing.T) {
 }
 
 // TestValidateAllowsRequiredParam pins that a required param (no default) with a
-// schema registers cleanly — there is no default to check against the schema.
+// schema registers cleanly: there is no default to check against the schema.
 func TestValidateAllowsRequiredParam(t *testing.T) {
 	spec := paramSpecWith("n", ParamSpec{Schema: json.RawMessage(`{"type":"integer","minimum":1}`)})
 	if err := spec.Validate(); err != nil {

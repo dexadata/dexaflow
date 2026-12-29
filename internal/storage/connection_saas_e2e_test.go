@@ -186,7 +186,7 @@ func TestDockerConnectionURIShapeIntegration(t *testing.T) {
 }
 
 // TestSalesforceConnectionURIShapeIntegration pins the delivery chain for the
-// salesforce connector: there is no host — the instance URL, security token,
+// salesforce connector: there is no host, the instance URL, security token,
 // and API version live in Extra, with the username in Login and password in
 // Password. SalesforceHook reconstructs the session from these.
 func TestSalesforceConnectionURIShapeIntegration(t *testing.T) {
@@ -258,7 +258,7 @@ func TestPagerdutyConnectionURIShapeIntegration(t *testing.T) {
 }
 
 // TestDatadogConnectionURIShapeIntegration pins the delivery chain for the
-// datadog connector: there is no password and no host — the API host, API key,
+// datadog connector: there is no password and no host, the API host, API key,
 // app key, and source type all live in Extra. DatadogHook reads them to submit
 // metrics and events.
 func TestDatadogConnectionURIShapeIntegration(t *testing.T) {

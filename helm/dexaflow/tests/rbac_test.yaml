@@ -58,7 +58,7 @@ tests:
       - equal:
           path: rules[0].resources[0]
           value: pods
-      # `pods/log` — get only (log streaming).
+      # `pods/log`: get only (log streaming).
       - equal:
           path: rules[1].resources[0]
           value: pods/log
@@ -66,7 +66,7 @@ tests:
           path: rules[1].verbs
           content: get
 
-  - it: Role lives in taskNamespace (not the release namespace) — they CAN differ
+  - it: Role lives in taskNamespace (not the release namespace), they CAN differ
     documentIndex: 0
     set:
       taskNamespace: tasks-elsewhere

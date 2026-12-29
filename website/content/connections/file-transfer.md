@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/file-transfer.html
 # --- end AUTO redirect aliases ---
@@ -39,7 +39,7 @@ connectors:
 The host:port + login/password round-trip (reserved characters) is covered by
 `TestFileTransferConnectionURIShapeIntegration` across all three.
 
-## Example DAG (copy-paste) — SFTP
+## Example DAG (copy-paste): SFTP
 
 Docs-only recipe (needs a reachable SFTP server). Hook imported **inside** the
 task.
@@ -79,7 +79,7 @@ connectors:
   - sftp
 ```
 
-`ssh` and `ftp` follow the same shape — swap the hook
+`ssh` and `ftp` follow the same shape: swap the hook
 (`SSHHook`/`FTPHook`) and the `connectors:` entry.
 
 ## Security notes
@@ -88,10 +88,10 @@ connectors:
   ssh/sftp; the key is encrypted at rest.
 - **Host-key checking**: leave it on in production; `no_host_key_check` is for
   throwaway/dev only.
-- **FTP is plaintext** unless you use FTPS — avoid it for credentials over
+- **FTP is plaintext** unless you use FTPS: avoid it for credentials over
   untrusted networks.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

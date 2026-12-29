@@ -26,11 +26,11 @@ func TestClampExit(t *testing.T) {
 // execution_timeout path actually reports, because nothing else does: the fakes
 // invent their own. exec.CommandContext's cancel kills the child, ProcessState
 // reports -1 for a signal death, execRunner passes that -1 through, and the clamp
-// turns it into 255. So an operator greps for 255 on a timed-out attempt — not
+// turns it into 255. So an operator greps for 255 on a timed-out attempt: not
 // the 137 that a SIGKILL delivered from outside the process would produce.
 func TestClampExitOfSignalDeathIsProduction255(t *testing.T) {
 	if got := clampExit(-1); got != 255 {
-		t.Errorf("clampExit(-1) = %d, want 255 — the timeout path's real exit code", got)
+		t.Errorf("clampExit(-1) = %d, want 255: the timeout path's real exit code", got)
 	}
 }
 
@@ -133,7 +133,7 @@ func TestLogWriterSurvivesSinkErrors(t *testing.T) {
 // The agent runs inside the task's own pod, so its environment IS the task's
 // environment unless something removes the difference. LEOFLOW_AGENT_TOKEN is a
 // bearer credential that authorizes GetVariables and GetConnections for the whole
-// tenant, and identify() checks only its signature — so any task that can read it
+// tenant, and identify() checks only its signature, so any task that can read it
 // can fetch every decrypted connection URI, for the token's full lifetime, whether
 // or not the task is still running.
 //
@@ -196,7 +196,7 @@ func TestMergeEnvKeepsInjectedRuntimeVariables(t *testing.T) {
 // variable added later is stripped by default rather than leaked by default.
 func TestMergeEnvStripsServerSecretsInheritedInLite(t *testing.T) {
 	got := mergeEnv([]string{
-		"LEOFLOW_SECRET_KEY=0123456789abcdef0123456789abcdef", // gitleaks:allow — fixture; the point is the KEY NAME, and any realistic value trips generic-api-key
+		"LEOFLOW_SECRET_KEY=0123456789abcdef0123456789abcdef", // gitleaks:allow, fixture; the point is the KEY NAME, and any realistic value trips generic-api-key
 		"LEOFLOW_AUTH_JWT_SECRET=hmac-signing-secret",
 		"LEOFLOW_DATABASE_URL=postgres://leoflow:hunter2@db/leoflow",
 		"LEOFLOW_REDIS_URL=redis://cache:6379/0",

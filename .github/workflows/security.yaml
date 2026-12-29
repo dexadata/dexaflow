@@ -197,8 +197,8 @@ jobs:
   # job name says so: it was called "Trivy (image scan)" for many releases with
   # `scan-type: fs` underneath, and the maintainer drew the wrong conclusion
   # from that name twice in one day, in both directions (#1036). Container
-  # images are scanned by two blocking jobs below — `server-image` and
-  # `migrate-image` (#1039) — and by .github/workflows/image-scan.yaml, which
+  # images are scanned by two blocking jobs below: `server-image` and
+  # `migrate-image` (#1039), and by .github/workflows/image-scan.yaml, which
   # covers dexaflow-runtime on a schedule (#1034). A third copy here would only
   # duplicate them.
   #
@@ -283,7 +283,7 @@ jobs:
   # inherits a Debian package set that acquires CVEs with no commit of ours, so a
   # blocking gate on it would fail whoever pushes next rather than whoever can fix
   # it, and would be switched off within a week. It is scanned on a schedule
-  # instead — see .github/workflows/image-scan.yaml.
+  # instead: see .github/workflows/image-scan.yaml.
   #
   # Policy: fixable only, CRITICAL/HIGH blocks. `ignore-unfixed` is what makes
   # this sustainable: severity says how bad a finding is, fixability says whether
@@ -300,14 +300,14 @@ jobs:
   # third-party binary it shipped was built with go1.25.4 (#1039). Scanning a
   # binary built by a different toolchain than the release one scans a different
   # vulnerability set
-  # — blind to a stdlib CVE that affects the shipped toolchain, and red for one
+  # blind to a stdlib CVE that affects the shipped toolchain, and red for one
   # that does not.
   #
   # `deploy/Dockerfile.server` compiles from source inside `golang:<toolchain>-
   # bookworm` and is the developer/kind convenience path. GoReleaser publishes
   # `deploy/Dockerfile.server.release`, which copies in a binary the release
-  # workflow builds with GO_VERSION. So this job reproduces the release recipe —
-  # same toolchain, same `CGO_ENABLED=0 -trimpath`, same distroless base — and
+  # workflow builds with GO_VERSION. So this job reproduces the release recipe:
+  # same toolchain, same `CGO_ENABLED=0 -trimpath`, same distroless base, and
   # scans that. GO_VERSION here is the same literal as release.yaml's, go.mod's
   # `toolchain` line and both Dockerfiles' `ARG GO_VERSION` default;
   # scripts/check-go-toolchain-pin.sh fails when any of them disagree (#1036).
@@ -316,20 +316,20 @@ jobs:
   #
   # A floating major.minor build tag would also have quietly broken the fairness
   # argument this gate rests on. A stdlib CVE in a floating build tag is closed
-  # by a base rebuild, not by a `go get` — it would redden the blocking gate for
+  # by a base rebuild, not by a `go get`: it would redden the blocking gate for
   # whoever opened the next unrelated PR, which is exactly the scenario used to
   # justify NOT gating runtime and migrate. Pinning to the release toolchain
   # keeps "a finding here is closed by a commit" true.
   #
   # Residual gap, stated rather than papered over: this builds HEAD's binary, not
   # a published tag. A CVE in an already-published `dexaflow-server` that HEAD no
-  # longer produces is not visible here — the daily scan and the Security tab
+  # longer produces is not visible here: the daily scan and the Security tab
   # baseline from `main` are where that shows up.
   #
   # Cost: compiling with actions/setup-go (module + build cache across runs) and
   # then a COPY into distroless is minutes, where `docker build` of the
   # from-source Dockerfile re-downloaded and recompiled everything on every run.
-  # The job stays on every event deliberately — it is meant to be a required
+  # The job stays on every event deliberately: it is meant to be a required
   # check, and a `paths:`-skipped required check never reports and blocks the PR
   # forever.
   # ─────────────────────────────────────────────────────────────────────
@@ -352,8 +352,8 @@ jobs:
 
       # The GoReleaser recipe for the `dexaflow-server` binary (.goreleaser.yaml,
       # builds id: dexaflow-server): CGO-free, -trimpath, version metadata in
-      # ldflags. The ldflag VALUES do not affect what Trivy reports — it reads
-      # the module list and toolchain from the build info — but the toolchain and
+      # ldflags. The ldflag VALUES do not affect what Trivy reports: it reads
+      # the module list and toolchain from the build info, but the toolchain and
       # the build mode do, so those match exactly.
       - name: Build the release binary (the GoReleaser recipe)
         run: |
@@ -374,7 +374,7 @@ jobs:
 
       # Report: every FIXABLE finding at any severity, so the Security tab shows
       # the MEDIUM/LOW ones the gate deliberately does not block on. Unfixed
-      # findings are excluded here too — an alert nobody can ever close is not
+      # findings are excluded here too: an alert nobody can ever close is not
       # visibility, it is noise that teaches people to ignore the tab.
       - name: Trivy image scan (SARIF report)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -416,7 +416,7 @@ jobs:
   # dexaflow-migrate image scan: the second half of the BLOCKING gate.
   #
   # This image was the strongest argument for the report-only lane: it was
-  # `FROM migrate/migrate` — Alpine plus a third-party Go binary — and the daily
+  # `FROM migrate/migrate` (Alpine plus a third-party Go binary) and the daily
   # scan found 84 fixable findings in it, 50 of them CRITICAL/HIGH, none of them
   # produced or closeable by a commit here.
   #
@@ -425,20 +425,20 @@ jobs:
   # golang-migrate's own CLI before it) onto distroless static, so the image is a
   # Go binary we build, our SQL files, and the six base packages distroless carries
   # (base-files, ca-certificates, media-types, netbase, tzdata, tzdata-legacy).
-  # Not zero OS packages — six instead of Alpine's full set. Every finding in the
+  # Not zero OS packages: six instead of Alpine's full set. Every finding in the
   # Go half is closed by a `go get` or a toolchain bump, which is the criterion
   # the server gate above rests on: "the person who turns it red is the person
   # who can turn it green".
   #
   # The six are the residual, and they are why this gate does not need an off
-  # switch. A fixable finding in one of them is not closeable here — you wait for
-  # Google to rebuild the base — so it gets a dated entry in .trivyignore.yaml,
+  # switch. A fixable finding in one of them is not closeable here: you wait for
+  # Google to rebuild the base, so it gets a dated entry in .trivyignore.yaml,
   # which enforces a statement, an expiry and a 180-day cap. A reviewed,
   # self-expiring exception is what keeps a blocking gate from becoming a
   # disabled one, and it is the same posture dexaflow-server already runs under.
   #
   # A Go stdlib advisory with no released fix carries no FixedVersion, so
-  # --ignore-unfixed drops it and the gate stays green until the patch ships —
+  # --ignore-unfixed drops it and the gate stays green until the patch ships:
   # at which point the remedy is an ARG GO_VERSION bump in this repo.
   #
   # Unlike dexaflow-server there is no separate release Dockerfile to reproduce:
@@ -559,7 +559,7 @@ jobs:
   # and non-zero only when it cannot do its own job (feed down, feed reshaped).
   # A finding opens an issue instead, deduplicated by the python-eol label, so
   # it reaches a person rather than an annotation on a scheduled run nobody
-  # opens. Issue-opening is limited to the schedule — a PR must not file one.
+  # opens. Issue-opening is limited to the schedule: a PR must not file one.
   # ─────────────────────────────────────────────────────────────────────
   python-eol:
     name: Python EOL watch
@@ -568,8 +568,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # A PR must not go red because endoflife.date is down. The findings still
-    # appear as annotations on the PR run — a contributor editing the enum sees
-    # them — but only push and schedule treat the watchdog's own failure as red,
+    # appear as annotations on the PR run: a contributor editing the enum sees
+    # them, but only push and schedule treat the watchdog's own failure as red,
     # where a rerun is the whole remedy and nobody is blocked meanwhile.
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     permissions:

@@ -47,7 +47,7 @@ func (d *recordingDispatcher) callCount() int {
 	return len(d.calls)
 }
 
-// callsFor returns only the dispatch calls for the given dagID — needed because
+// callsFor returns only the dispatch calls for the given dagID: needed because
 // the integration test DB is shared and leaked state from other tests can put
 // unrelated TIs into queued, polluting a count-based assertion.
 func (d *recordingDispatcher) callsFor(dagID string) int {
@@ -89,7 +89,7 @@ func TestLimaBug2_ManualTriggerReachesDispatcherIntegration(t *testing.T) {
 	// (state=queued, run_type=manual, queued_at=now). This is the ONLY path
 	// that produces a manual run, so faithfulness here is the test contract.
 	// Use the EXACT runID shape createDagRunHandler produces:
-	// "manual__" + logical.Format(time.RFC3339). RFC3339 contains ":" — if any
+	// "manual__" + logical.Format(time.RFC3339). RFC3339 contains ":", if any
 	// downstream layer mishandles colons in run_id, this is the case that surfaces it.
 	now := time.Now().UTC()
 	runID := "manual__" + now.Format(time.RFC3339)
@@ -114,7 +114,7 @@ func TestLimaBug2_ManualTriggerReachesDispatcherIntegration(t *testing.T) {
 		t.Fatalf("Step tick 1: %v", err)
 	}
 	if disp.callsFor(dagID) > 0 {
-		t.Errorf("after tick 1, dispatcher was called %d times — should only be after TI is queued", disp.callsFor(dagID))
+		t.Errorf("after tick 1, dispatcher was called %d times: should only be after TI is queued", disp.callsFor(dagID))
 	}
 
 	// Tick 2: advance() now plans transitions for the materialized TIs.
@@ -125,7 +125,7 @@ func TestLimaBug2_ManualTriggerReachesDispatcherIntegration(t *testing.T) {
 	}
 
 	// Some PlanRun implementations might need a 3rd tick to reach `queued`.
-	// Give it ONE more chance before failing — but log whether it was needed.
+	// Give it ONE more chance before failing, but log whether it was needed.
 	calls := disp.callsFor(dagID)
 	if calls == 0 {
 		if err := s.Step(ctx); err != nil {
@@ -133,12 +133,12 @@ func TestLimaBug2_ManualTriggerReachesDispatcherIntegration(t *testing.T) {
 		}
 		calls = disp.callsFor(dagID)
 		if calls > 0 {
-			t.Logf("note: manual trigger needed 3 ticks (not 2) to reach Dispatch — fine, just slower than scheduled path")
+			t.Logf("note: manual trigger needed 3 ticks (not 2) to reach Dispatch, fine, just slower than scheduled path")
 		}
 	}
 
 	if calls == 0 {
-		t.Fatalf("Bug 2: after 3 scheduler ticks, dispatcher.Dispatch() was NEVER called for the manual run — the scheduler is dropping manual run_type somewhere in advance/launchQueued")
+		t.Fatalf("Bug 2: after 3 scheduler ticks, dispatcher.Dispatch() was NEVER called for the manual run, the scheduler is dropping manual run_type somewhere in advance/launchQueued")
 	}
 	if calls != 1 {
 		t.Errorf("dispatcher called %d times for a single-task manual run; want exactly 1 (verify launchQueued is idempotent)", calls)

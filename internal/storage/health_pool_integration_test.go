@@ -14,8 +14,8 @@ import (
 // TestHealthChecksSurviveASaturatedRequestPool pins #1042: readiness must not
 // fail because the control plane is busy.
 //
-// Readiness takes two pool acquires per probe — Ping borrows a connection, the
-// schema SELECT borrows another — and both used to come from the pool serving
+// Readiness takes two pool acquires per probe: Ping borrows a connection, the
+// schema SELECT borrows another, and both used to come from the pool serving
 // requests. Under saturation the probe blocks waiting for a connection and
 // fails on its own deadline. Every replica shares that condition, because load
 // is what caused it, so they all fail readiness in the same window and the
@@ -23,8 +23,8 @@ import (
 // one that feeds itself as the pods still in rotation absorb the load of the
 // ones that left.
 //
-// The test saturates the request pool literally — maxOpenConns 1, and the one
-// connection held for the duration — and then asserts the probe answers anyway.
+// The test saturates the request pool literally: maxOpenConns 1, and the one
+// connection held for the duration, and then asserts the probe answers anyway.
 // On the pre-fix code both calls block until the deadline and return
 // context.DeadlineExceeded.
 func TestHealthChecksSurviveASaturatedRequestPool(t *testing.T) {
@@ -57,10 +57,10 @@ func TestHealthChecksSurviveASaturatedRequestPool(t *testing.T) {
 	defer cancel()
 
 	if perr := pg.Ping(probeCtx); perr != nil {
-		t.Errorf("Ping with the request pool saturated: %v — the connectivity check is queueing behind application traffic", perr)
+		t.Errorf("Ping with the request pool saturated: %v, the connectivity check is queueing behind application traffic", perr)
 	}
 	if _, _, exists, serr := pg.SchemaVersion(probeCtx); serr != nil {
-		t.Errorf("SchemaVersion with the request pool saturated: %v — the schema read is queueing behind application traffic", serr)
+		t.Errorf("SchemaVersion with the request pool saturated: %v, the schema read is queueing behind application traffic", serr)
 	} else if !exists {
 		t.Error("schema_migrations is absent; DATABASE_URL must point at a MIGRATED database")
 	}

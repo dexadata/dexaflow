@@ -1,10 +1,10 @@
-# Scheduled container image scan — the REPORTING half of the container policy.
+# Scheduled container image scan: the REPORTING half of the container policy.
 #
 # ── Why this is not a PR gate ────────────────────────────────────────────────
 #
 # dexaflow-runtime is python:3.x-slim, and that package set is not ours. A CVE
 # lands in it because a Debian security team published an advisory, not because
-# anyone here pushed a commit — so a blocking gate on it fails whoever opens the
+# anyone here pushed a commit, so a blocking gate on it fails whoever opens the
 # next unrelated pull request, and the person who can actually fix it (by
 # rebasing a base image) is not in that PR. That gate gets switched off within a
 # week, and switched-off is worse than never-installed because it looks like
@@ -29,13 +29,13 @@
 # fixed there. At the time of writing dexaflow-runtime:py3.11 reports 273
 # findings, of which 5 are CRITICAL and every one of those 5 is unfixed upstream
 # (`will_not_fix`, `fix_deferred`, `affected`). `--ignore-unfixed` takes that
-# 273 down to 14 — the ones a human could act on today. Severity says how bad a
+# 273 down to 14: the ones a human could act on today. Severity says how bad a
 # finding is; fixability says whether anyone can do anything about it. Only the
 # second is a sane gate criterion, and a policy that cannot be satisfied is a
 # policy that gets deleted.
 #
 # Unfixed findings are excluded from the SARIF upload too. A code-scanning alert
-# that can never be closed is not visibility — it is noise that teaches people
+# that can never be closed is not visibility: it is noise that teaches people
 # to stop opening the tab. The complete unfiltered inventory is kept as a build
 # artifact on every run for anyone who needs it.
 
@@ -68,7 +68,7 @@ on:
   # release branch writing its findings there would overwrite main's.
   pull_request:
     branches: [main, "release-*"]
-    # Same inputs. On a PR this reports into the job summary and stays green —
+    # Same inputs. On a PR this reports into the job summary and stays green:
     # the author sees what their change does to the image without being blocked
     # by findings that were already there.
     paths:
@@ -107,11 +107,11 @@ env:
 
 jobs:
   # Named for what it does. This job builds the runtime images from the
-  # checkout — it does NOT pull a published tag. The two coincide whenever
+  # checkout: it does NOT pull a published tag. The two coincide whenever
   # HEAD still produces the published image, which is the normal case, but the
   # gap is real and worth stating: a base CVE in an already-published `py3.11`
   # that HEAD no longer produces is invisible here. Scan the tag directly when
-  # that is the question — `trivy image ghcr.io/dexadata/dexaflow-runtime:py3.11`
+  # that is the question: `trivy image ghcr.io/dexadata/dexaflow-runtime:py3.11`
   # needs no build.
   scan:
     name: Scan the images HEAD builds
@@ -121,7 +121,7 @@ jobs:
       contents: read
       security-events: write   # SARIF upload to the Security tab
       # There is ONE job, so this is held on schedule, push and pull_request
-      # alike — `permissions:` takes no expression, and only the STEPS are
+      # alike: `permissions:` takes no expression, and only the STEPS are
       # guarded by `github.event_name != 'pull_request'`. Splitting the issue
       # update into its own job to narrow the grant would mean shipping the scan
       # output between jobs as an artifact; not worth it for a token that, on a
@@ -137,8 +137,8 @@ jobs:
       # and do not scan is the exact blind spot this workflow exists to close, so
       # the loop below reads that enum rather than repeating the list.
       #
-      # The SARIF uploads cannot be a loop — each needs its own code-scanning
-      # category — so they stay one step per line, and this step fails when that
+      # The SARIF uploads cannot be a loop: each needs its own code-scanning
+      # category, so they stay one step per line, and this step fails when that
       # set and the enum disagree. Runs first, in seconds, before anything is
       # built. `internal/domain/schemas/**` is in the paths filters above so the
       # PR that adds a line is the run that catches it.
@@ -241,7 +241,7 @@ jobs:
 
       # The complete picture, including the unfixed findings the policy filters
       # out, so a filter this workflow applies is never the only copy of the data.
-      # trivy-ignorefile-exempt: this is the unsuppressed copy of record — applying
+      # trivy-ignorefile-exempt: this is the unsuppressed copy of record, applying
       # .trivyignore.yaml here would make the accepted findings unrecoverable from
       # the artifact, which is the one thing this step exists to prevent.
       - name: Full unfiltered inventory
@@ -329,7 +329,7 @@ jobs:
             cat scan-out/report.md
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # One issue, kept current — not one issue per run, and not a comment a day.
+      # One issue, kept current: not one issue per run, and not a comment a day.
       # A daily scan that notifies on every run is a daily scan nobody reads, so
       # the body is refreshed silently and a comment is posted only when the set
       # of would-block findings actually changes.
@@ -373,8 +373,8 @@ jobs:
           if [ "$BLOCKING" -eq 0 ]; then
             if [ -n "$number" ] && [ "$state" = "OPEN" ]; then
               # Do not fight a human. If the last reopen came from a person
-              # rather than from this workflow, they reopened it deliberately —
-              # to track the migrate bump, say — and closing it again every
+              # rather than from this workflow, they reopened it deliberately:
+              # to track the migrate bump, say, and closing it again every
               # morning, with a comment, is the behaviour that gets a bot muted.
               reopener="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${number}/timeline" \
                 --paginate --jq '[.[] | select(.event == "reopened")] | last | .actor.login // empty')"
@@ -392,7 +392,7 @@ jobs:
 
           {
             echo "Fixable **${GATE_SEVERITY}** findings in images we publish, from the daily"
-            echo "[image scan](${RUN_URL}). Unfixed findings are excluded — see"
+            echo "[image scan](${RUN_URL}). Unfixed findings are excluded: see"
             echo "\`.github/workflows/image-scan.yaml\` for why."
             echo
             echo "This issue is maintained by the scan: the body is refreshed on every run and"

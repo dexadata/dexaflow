@@ -7,7 +7,7 @@ import (
 
 // TestPrependVenvBin: a per-DAG venv's bin dir is put ahead of PATH so
 // venv-installed console scripts (e.g. `dbt`) resolve for bash tasks in Lite
-// subprocess — not just `python -m ...` for Python tasks. Without it a dbt model
+// subprocess: not just `python -m ...` for Python tasks. Without it a dbt model
 // task runs bare `dbt` against the system PATH and fails with exit 127.
 func TestPrependVenvBin(t *testing.T) {
 	sep := string(os.PathListSeparator)

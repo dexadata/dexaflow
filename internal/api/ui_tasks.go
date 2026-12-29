@@ -30,7 +30,7 @@ type timeDeltaDTO struct {
 }
 
 // taskResponseDTO is the Airflow 3.2.1 TaskResponse. Dexaflow models a small
-// subset of operator attributes, so the rest are sensible defaults / null — the
+// subset of operator attributes, so the rest are sensible defaults / null: the
 // Tasks tab renders the task_id, operator, trigger rule, retries, and downstream
 // links from real data.
 type taskResponseDTO struct {

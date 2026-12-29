@@ -24,12 +24,12 @@ type settleKind int
 
 const (
 	// settleNothing means there is nothing to record (a succeeded pod with no
-	// outcome record — its report already settled the task; the reconciler only
+	// outcome record: its report already settled the task; the reconciler only
 	// garbage-collects it).
 	settleNothing settleKind = iota
 	// settleFailed records the task instance as failed.
 	settleFailed
-	// settleSucceeded records the task instance as succeeded — recovering a success
+	// settleSucceeded records the task instance as succeeded: recovering a success
 	// whose report was lost (ADR 0052).
 	settleSucceeded
 	// settleReschedule parks the task instance in up_for_reschedule.
@@ -77,7 +77,7 @@ const taskContainerName = "task"
 
 // classifyPod determines what the reconciler should do with a task pod. It trusts
 // a durable outcome record on the terminated task container over pod phase (ADR
-// 0052) — recovering a success whose report was lost — and falls back to
+// 0052) (recovering a success whose report was lost) and falls back to
 // phase-based classification when no decodable record is present.
 func classifyPod(pod *corev1.Pod) verdict {
 	// The durable outcome record is authoritative when present: the agent wrote it
@@ -107,7 +107,7 @@ func classifyPod(pod *corev1.Pod) verdict {
 		}
 	}
 
-	// No record — fall back to pod phase (pre-0052 behavior). A record-less
+	// No record: fall back to pod phase (pre-0052 behavior). A record-less
 	// succeeded pod has nothing to settle; its report already ran. A failed pod is
 	// recorded as failed so retries and finalization proceed.
 	switch pod.Status.Phase {
@@ -358,7 +358,7 @@ func taskTerminated(pod *corev1.Pod) *corev1.ContainerStateTerminated {
 // bound theirs for: this is a value the reconciler READS rather than builds. The
 // agent bounds what it writes, but the termination message is a file the task's
 // own process can write before it is killed, the kubelet's ceiling there is
-// ~4 KiB — seventeen times taskoutcome.MaxReasonLen — and Decode imposes no
+// ~4 KiB (seventeen times taskoutcome.MaxReasonLen) and Decode imposes no
 // length limit of its own.
 //
 // That same file is why only an AGENT-AUTHORED reason is served as the
@@ -424,14 +424,14 @@ func withTaskProvided(platform, task string) string {
 }
 
 // podFailureReason describes a failed pod from what Kubernetes observed, for the
-// failures no agent can ever report because it never ran — an image that would
+// failures no agent can ever report because it never ran: an image that would
 // not pull, an OOM kill at startup, an evicted or node-lost pod. Without this the
 // operator sees a task that failed with no cause anywhere: the pod is gone, and
 // there are no logs because nothing ever streamed.
 //
 // It prefers the most specific signal available: the task container's terminated
 // reason and exit code, then the pod-level reason, then a plain fallback. Every
-// result is bounded — the strings are copied from kubelet-supplied fields, which
+// result is bounded: the strings are copied from kubelet-supplied fields, which
 // are an untrusted, unbounded source for a value that ends up end-user visible.
 func podFailureReason(pod *corev1.Pod) string {
 	if ownLimitEviction(pod) {
@@ -566,8 +566,8 @@ type PodSnapshotter interface {
 const podGCGracePeriod = 10 * time.Minute
 
 // Reconciler detects task pods whose task instance was never settled by the agent
-// (a pod killed before or during its report) and records the true outcome — from
-// the pod's durable outcome record where present, else its phase — so retries and
+// (a pod killed before or during its report) and records the true outcome: from
+// the pod's durable outcome record where present, else its phase, so retries and
 // run finalization proceed instead of stranding the task. It also garbage-collects
 // finished pods once they age out.
 //
@@ -646,7 +646,7 @@ func NewReconciler(clientset kubernetes.Interface, namespace string, reporter Ou
 
 // SetPodSnapshotter wires a cache-backed pod source so Reconcile reads its
 // task-pod set from the shared informer instead of a live LIST every tick
-// (PR-10). Left unset, the reconciler keeps the live LIST — today's behavior.
+// (PR-10). Left unset, the reconciler keeps the live LIST: today's behavior.
 func (r *Reconciler) SetPodSnapshotter(s PodSnapshotter) { r.snapshot = s }
 
 // LastSweepCompletedAt reports when the last COMPLETED sweep started: the
@@ -762,7 +762,7 @@ func (r *Reconciler) listTaskPods(ctx context.Context) ([]*corev1.Pod, error) {
 		if err == nil {
 			return pods, nil
 		}
-		// The snapshot is unavailable (e.g. the informer never synced — RBAC
+		// The snapshot is unavailable (e.g. the informer never synced: RBAC
 		// drift denying watch, or a broken watch). Degrade to the live LIST
 		// rather than propagate: a returned error would stall Reconcile every
 		// tick and silently disable ADR-0052 lost-outcome recovery and

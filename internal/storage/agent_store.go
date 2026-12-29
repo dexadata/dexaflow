@@ -102,7 +102,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 	}
 	// Marshal TaskFlow literals (#115) into a single string field on the gRPC
 	// TaskSpec; the agent forwards it as LEOFLOW_CALL_ARGS_JSON. Marshaling
-	// failures are surfaced — a non-serialisable map in dag.json is a
+	// failures are surfaced: a non-serialisable map in dag.json is a
 	// compile-time bug we want to see, not paper over.
 	var callArgsJSON string
 	if len(task.CallArgs) > 0 {
@@ -154,7 +154,7 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		MaxTries:          attemptBudget,
 		OnFailureCallback: task.OnFailureCallback,
 		// Carry the declared secret set (ADR 0045, ADR 0055) so a later increment
-		// can scope delivery. Data only here — no secret is filtered by it yet.
+		// can scope delivery. Data only here: no secret is filtered by it yet.
 		DeclaredVariables:   declaredVariables(task, spec),
 		DeclaredConnections: declaredConnections(task, spec),
 		// Set by the register for a version a principal without the use
@@ -272,7 +272,7 @@ func branchChildren(task domain.TaskSpec, spec domain.DAGSpec) []string {
 // secret names for a task: the task's own declaration when it narrows the
 // DAG-level set, otherwise the DAG-level declaration it inherits (ADR 0045
 // §Settled #1). These carry the declared set onto the agent-facing spec; they
-// do not filter what secrets are delivered — enforcement lands separately.
+// do not filter what secrets are delivered: enforcement lands separately.
 func declaredVariables(task domain.TaskSpec, spec domain.DAGSpec) []string {
 	if len(task.Variables) > 0 {
 		return task.Variables
@@ -348,7 +348,7 @@ func (s *ExecutionStore) reportState(ctx context.Context, id auth.AgentIdentity,
 		return err
 	}
 	// The UPDATE is guarded on the source state and the attempt, so zero rows
-	// means the report arrived after the row moved on — not that anything
+	// means the report arrived after the row moved on: not that anything
 	// failed. A reaper's provisional infra mark of exactly this attempt is the
 	// one moved-on row the report still settles (ADR 0116, section 1). Any
 	// other is surfaced as a distinct condition so the caller can acknowledge
@@ -428,7 +428,7 @@ func (s *ExecutionStore) Reschedule(ctx context.Context, id auth.AgentIdentity, 
 
 // RecordHeartbeat stamps last_heartbeat_at on the agent's TI so the
 // scheduler's heartbeat reaper (#128) can tell a live task from one whose
-// agent has gone silent. The SQL guard skips terminal rows — a late
+// agent has gone silent. The SQL guard skips terminal rows: a late
 // heartbeat after a terminal report is a no-op, not a regression.
 func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdentity) error {
 	tid, rid, err := agentAttemptRef(id)
@@ -445,7 +445,7 @@ func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdent
 	if err != nil {
 		return err
 	}
-	// Zero rows means the heartbeat did not apply: the row moved on — a reaper
+	// Zero rows means the heartbeat did not apply: the row moved on, a reaper
 	// settled it terminal, or a later attempt bumped try_number past this one.
 	// Same "moved on" predicate ReportState uses; surfaced as ErrStaleReport so
 	// the agent RPC turns it into a should_terminate signal (#474). Nothing
@@ -620,8 +620,8 @@ func (s *ExecutionStore) FailTaskInfra(ctx context.Context, taskInstanceID strin
 	})
 }
 
-// SucceedTask marks a task instance succeeded by its ID — recovering a success
-// whose report was lost (ADR 0052) — guarded by the attempt and the active states.
+// SucceedTask marks a task instance succeeded by its ID: recovering a success
+// whose report was lost (ADR 0052): guarded by the attempt and the active states.
 // A settle on an already-terminal or superseded row is a no-op.
 func (s *ExecutionStore) SucceedTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) error {
 	_, err := s.SucceedTaskIfActive(ctx, taskInstanceID, tryNumber, attemptEpoch)
@@ -749,7 +749,7 @@ func (s *ExecutionStore) RescheduleTask(ctx context.Context, taskInstanceID stri
 // 3-minute dispatch-lost reaper. Guarded to state='queued' and bounded to the
 // exact attempt (runID, taskID, tryNumber): zero rows is the guard working (the
 // TI is running or settled, or the attempt moved on), a benign no-op, not an
-// error. It bumps neither try_number nor infra_attempts — the attempt never ran,
+// error. It bumps neither try_number nor infra_attempts: the attempt never ran,
 // this is a re-offer of the same attempt.
 func (s *ExecutionStore) RequeueForRedispatch(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int) error {
 	rid, err := parseUUID(runID)
@@ -907,7 +907,7 @@ func (s *ExecutionStore) taskOfRun(ctx context.Context, run queries.DagRun, runI
 	// The one failure on this path an agent can act on, so it is composed as a
 	// SafeError and reaches the task pod verbatim while every driver error behind
 	// the same call is redacted. It says the pod is running a task its
-	// dag_version does not declare — a stale image, a mismatched version — rather
+	// dag_version does not declare (a stale image, a mismatched version) rather
 	// than that the control plane is broken, and it names only values the caller
 	// already holds in its own token.
 	return domain.TaskSpec{}, domain.DAGSpec{}, queries.DagVersion{},

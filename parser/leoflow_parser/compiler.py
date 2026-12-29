@@ -31,7 +31,7 @@ from .errors import (
 
 # Per-project config arrives from the Go CLI via this env var. The CLI parses
 # dexaflow.yaml with gopkg.in/yaml.v3 and hands the resolved (defaults
-# applied) struct here as JSON — so the parser has zero third-party deps and
+# applied) struct here as JSON, so the parser has zero third-party deps and
 # the Go side stays the single source of truth for the config schema.
 _CONFIG_ENV = "LEOFLOW_PROJECT_CONFIG_JSON"
 
@@ -107,7 +107,7 @@ def compile_dag(
     # Declared secret sets (ADR 0045, ADR 0055): the per-DAG variables/connections
     # a task may receive. Airflow-native keys, distinct from connectors: (pip
     # provider packages, ADR 0038) which is a build concern the parser never emits.
-    # Absent or empty declares nothing — omit the key so the compiled shape of a
+    # Absent or empty declares nothing: omit the key so the compiled shape of a
     # DAG that declares nothing is unchanged (additive/back-compatible).
     connections = config.get("connections")
     if connections:
@@ -216,7 +216,7 @@ def _load_config(path: str) -> dict[str, Any]:
     """Resolve the project config, preferring the Go-marshalled JSON in
     ``LEOFLOW_PROJECT_CONFIG_JSON`` (production path: the CLI parses the
     YAML and hands us the result). Falls back to reading ``path`` as JSON
-    when the env var is unset — kept for direct test invocation. We do NOT
+    when the env var is unset: kept for direct test invocation. We do NOT
     fall back to YAML on disk: PyYAML was vendored solely to bridge this
     handshake and was removed at the alpha cut; pointing at a ``.yaml``
     path without the env var yields a clear actionable error rather than
@@ -657,7 +657,7 @@ def _removed_core_operator_hint(name: str) -> str:
 
 def _is_provider_module(name: str | None) -> bool:
     """True for an Airflow provider module (`airflow.providers.<x>`), except the
-    bundled `standard` provider — which the shim supplies, so a failure there is
+    bundled `standard` provider, which the shim supplies, so a failure there is
     a real bug, not a missing-dependency the connectors: hint would address."""
     if not name:
         return False
@@ -669,7 +669,7 @@ def _is_provider_module(name: str | None) -> bool:
 def _provider_import_hint(name: str) -> str:
     """Actionable message for a provider hook/operator imported at the DAG module
     top level. Dexaflow parses DAGs without providers installed, so the import
-    fails here even when the provider IS declared — the fix is to import it inside
+    fails here even when the provider IS declared: the fix is to import it inside
     the @task body (which the parser never executes) and declare it so it lands in
     the task runtime. ADR 0038 #2.
 
@@ -749,7 +749,7 @@ def _ordered_tasks(dag) -> list[Any]:
 # A task's literal args (call_args / operator_args) ride as a SINGLE environment
 # variable at dispatch (LEOFLOW_CALL_ARGS_JSON / LEOFLOW_OPERATOR_ARGS). POSIX caps
 # a single env var at ~128 KiB on Linux; 100 KiB leaves headroom for the rest of
-# the process environment. Over that, dispatch fails with a cryptic OS error — so
+# the process environment. Over that, dispatch fails with a cryptic OS error, so
 # gate it at compile with a clear pointer to the right pattern (#149).
 _MAX_LITERAL_ARG_BYTES = 100 * 1024
 
@@ -766,7 +766,7 @@ def _check_literal_payload_size(task_id: str, kind: str, payload: dict[str, Any]
             f"{_MAX_LITERAL_ARG_BYTES}-byte compile limit: it rides as a single "
             f"environment variable at dispatch and would exceed the POSIX env-var "
             f"limit, failing the task with a cryptic OS error. Pass small constants "
-            f"only — for large data use a Connection or external storage (e.g. S3/GCS) "
+            f"only: for large data use a Connection or external storage (e.g. S3/GCS) "
             f"and fetch it inside the task."
         )
 
@@ -778,7 +778,7 @@ def _sets_deferrable(task) -> bool:
 
 def _reject_deferrable(task) -> None:
     """Refuse an operator that sets ``deferrable=True`` at COMPILE time, before the
-    image build — rather than letting it fail inside the pod after ``execute()``
+    image build: rather than letting it fail inside the pod after ``execute()``
     raises TaskDeferred (the runtime keeps its own reject as defense-in-depth).
     Explicit-kwarg only: an operator whose deferrable defaults through Airflow
     config carries no kwarg here, so this never fires on it. Dexaflow has no
@@ -1850,7 +1850,7 @@ def _is_callback(value) -> bool:
     Airflow 3 normalises a task's callback attributes to a LIST (``[fn]``), while a
     bare ``@task(on_failure_callback=fn)`` keeps whatever was passed. Both forms are
     real, so both count. This mirrors the runtime's ``_normalize_callbacks``
-    (#442) — the two must agree, or the compiler marks what the runtime cannot run,
+    (#442): the two must agree, or the compiler marks what the runtime cannot run,
     or drops what it could.
 
     An empty list declares nothing: marking it would make the runtime re-import
@@ -1889,7 +1889,7 @@ def _has_callback(task, name: str) -> bool:
     Recognising the list shape matters twice over: it is what marks a supported
     callback so the runtime runs it, AND what makes an UNSUPPORTED one hit the loud
     reject below. A predicate that only accepted a bare callable let the list form
-    slip past both — the callback silently never ran, and the error promising that
+    slip past both: the callback silently never ran, and the error promising that
     would never happen never fired (#470)."""
     if _is_callback(getattr(task, name, None)):
         return True
@@ -1900,7 +1900,7 @@ def _check_callbacks(task, task_type: str, entry: dict, dag=None) -> None:
     """Resolve Airflow lifecycle callbacks (#424). ``on_failure_callback`` is marked
     on a Python-path task (operator or @task) so the runtime runs it; on a bash task
     it is a loud reject (no Python is left to run it). ``on_success_callback`` /
-    ``on_retry_callback`` are unsupported everywhere and always a loud reject —
+    ``on_retry_callback`` are unsupported everywhere and always a loud reject:
     never a silent drop, which would leave the author thinking their callback runs.
 
     A callback in the DAG's default_args counts as the task's own, as in Airflow
@@ -2032,7 +2032,7 @@ def _split_operator_args(task, module: str) -> tuple[dict[str, list[str]], dict[
     literals (ADR 0040 A1.1).
 
     - An arg bound to an upstream task's output (``MyOperator(sql=extract())``)
-      becomes an **xcom_input** — ``arg → [upstream_task_ids…]`` — so the agent
+      becomes an **xcom_input** (``arg → [upstream_task_ids…]``) so the agent
       fetches the upstream's return_value and the runtime injects it. A list of
       outputs is fan-in, mirroring the @task path (:func:`_bind_call_arguments`).
     - A JSON-serialisable literal becomes an **operator_arg**, carried verbatim
@@ -2052,8 +2052,8 @@ def _split_operator_args(task, module: str) -> tuple[dict[str, list[str]], dict[
     operator_args: dict[str, Any] = {}
     for name, value in raw.items():
         # Airflow scheduling attributes (trigger_rule + retries/retry_delay/
-        # execution_timeout) are captured separately — _trigger_rule and
-        # _apply_scheduling_attrs (#434) — NOT as operator constructor args. Skip
+        # execution_timeout) are captured separately: _trigger_rule and
+        # _apply_scheduling_attrs (#434): NOT as operator constructor args. Skip
         # them here: they are not the operator's own kwargs, and a timedelta
         # (retry_delay/execution_timeout) would otherwise trip the non-serialisable
         # reject below and fail an otherwise-valid provider operator at compile.
@@ -2067,7 +2067,7 @@ def _split_operator_args(task, module: str) -> tuple[dict[str, list[str]], dict[
         #
         # Both shapes, because Airflow 3 normalises the attribute to a list. Testing
         # only `callable` sent the list form on to the serialiser, which rejected it
-        # as "a list Dexaflow cannot carry" — an error naming the wrong cause for a
+        # as "a list Dexaflow cannot carry": an error naming the wrong cause for a
         # construct that is in fact supported (#470).
         if name == _ON_FAILURE_CALLBACK and _is_callback(value):
             continue
@@ -2179,7 +2179,7 @@ def _operator_type(task) -> str:
         if marker in name:
             raise UnsupportedOperatorError(
                 f"unsupported operator {name!r} on task {task.task_id!r}: "
-                f"{feature} is not supported by Dexaflow yet — refusing to "
+                f"{feature} is not supported by Dexaflow yet: refusing to "
                 "silently mistranslate. See docs/dag-authoring.md for the "
                 "current supported operator list."
             )
@@ -2189,14 +2189,14 @@ def _operator_type(task) -> str:
     # operators (Bash/Python/Http) do not. This check MUST precede the substring
     # fast-path below: a long-tail operator whose class name happens to contain
     # Bash/Http/Python (e.g. AcmePythonModelOperator) would otherwise be mistranslated
-    # into a native task, silently dropping its operator_class — the same
+    # into a native task, silently dropping its operator_class: the same
     # silent-mistranslation class as the HttpSensor regression guarded below.
     if getattr(type(task), "__leoflow_operator_class__", None):
         return "airflow_operator"
     # The native fast path is for the BUNDLED shim operators only (which carry no
     # __leoflow_operator_class__, so they fall through to here). A SENSOR whose class
     # name happens to contain Bash/Http/Python (HttpSensor, BashSensor, PythonSensor)
-    # must NOT be mistranslated into a native one-shot task — sensors run via the
+    # must NOT be mistranslated into a native one-shot task: sensors run via the
     # generic poke executor in their own pod. (An e2e caught HttpSensor silently
     # becoming an inline http_api call.) Airflow sensors conventionally end in "Sensor".
     if not name.endswith("Sensor"):
@@ -2360,8 +2360,8 @@ def _backoff_multiplier(task, value) -> float | None:
 
 def _apply_scheduling_attrs(task, dag, entry: dict[str, Any]) -> None:
     """Capture retries / retry_delay / execution_timeout / pool / pool_slots (operator or
-    default_args) onto the task entry, converting durations to seconds. Silently dropping these —
-    the pre-#434 behavior — made a migrated DAG's retries=3 run once with no retry."""
+    default_args) onto the task entry, converting durations to seconds. Silently dropping these:
+    the pre-#434 behavior: made a migrated DAG's retries=3 run once with no retry."""
     retries = _sched_attr(task, dag, "retries")
     if retries is not None:
         entry["retries"] = int(retries)
@@ -2469,7 +2469,7 @@ def _bind_call_arguments(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
       to keep Airflow's DAG-run params term free (#148).
 
     Arguments that are neither (e.g. a non-serialisable Python object) are
-    silently dropped so the function falls back to its default — matching the
+    silently dropped so the function falls back to its default: matching the
     pre-existing tolerance of the parser. An XComArg always wins precedence
     via the runtime layer, where the merge happens deterministically.
     """
@@ -2493,7 +2493,7 @@ def _bind_call_arguments(task) -> tuple[dict[str, list[str]], dict[str, Any]]:
         # Fan-in: `combine([a(), b(), c()])` binds a list of XComArgs to one
         # parameter. The agent fetches each upstream and the runtime receives
         # them as a JSON array (in declaration order). A mixed list with any
-        # non-XComArg item is ambiguous (literal vs. upstream) — fall through
+        # non-XComArg item is ambiguous (literal vs. upstream): fall through
         # to the literal path so json.dumps rejects it cleanly.
         if isinstance(value, (list, tuple)) and value and all(
                 getattr(getattr(item, "operator", None), "task_id", None)

@@ -73,7 +73,7 @@ func TestHeartbeatRenewsTokenOnLiveAttempt(t *testing.T) {
 
 // TestHeartbeatSupersededReturnsTerminateNoToken is the dead side: a superseded
 // attempt (ErrStaleReport) is told to terminate and is NEVER handed a renewed
-// token — the two outcomes are mutually exclusive, so a finished/superseded
+// token: the two outcomes are mutually exclusive, so a finished/superseded
 // attempt's credential lapses rather than being refreshed.
 func TestHeartbeatSupersededReturnsTerminateNoToken(t *testing.T) {
 	store := &fakeStore{heartbeatErr: ErrStaleReport}
@@ -93,7 +93,7 @@ func TestHeartbeatSupersededReturnsTerminateNoToken(t *testing.T) {
 }
 
 // TestHeartbeatTransientErrorDoesNotRenew: a genuine (non-stale) store error
-// leaves liveness unproven, so the heartbeat neither terminates nor renews — a
+// leaves liveness unproven, so the heartbeat neither terminates nor renews: a
 // DB blip must not re-credential (nor kill) a task.
 func TestHeartbeatTransientErrorDoesNotRenew(t *testing.T) {
 	store := &fakeStore{heartbeatErr: errTransient}
@@ -135,7 +135,7 @@ func TestHeartbeatCeilingStopsRenewal(t *testing.T) {
 }
 
 // TestHeartbeatNoRenewerLeavesTokenEmpty: with renewal unconfigured the handler
-// behaves exactly as before — a live heartbeat carries no renewed token.
+// behaves exactly as before: a live heartbeat carries no renewed token.
 func TestHeartbeatNoRenewerLeavesTokenEmpty(t *testing.T) {
 	srv, authn := newServer(&fakeStore{})
 	resp, err := srv.Heartbeat(ctxWithToken(t, authn), &agentv1.HeartbeatRequest{})

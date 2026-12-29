@@ -14,14 +14,14 @@ second TOML file. The build then runs:
     hugo --config hugo.toml,<this-overlay> --baseURL <leg-url> ...
 
 Hugo merges multiple --config files left-to-right with the LAST file winning
-per key (arrays are replaced wholesale, not appended) — verified locally
+per key (arrays are replaced wholesale, not appended): verified locally
 against hugo v0.165.0. So the overlay fully determines baseURL, the active
 version label, the archived-version banner, and the complete version
 dropdown for every leg, regardless of what that leg's own hugo.toml contains.
 
 The "dev" leg's ref in versions.json is the empty string (meaning "whatever
 ref triggered this workflow run"); that resolution happens in the workflow's
-`plan` job (via jq, against github.sha), not here — this script only cares
+`plan` job (via jq, against github.sha), not here: this script only cares
 about labels/subpaths/archived flags, which are static.
 
 The same manifest also has to reach website/hugo.toml, whose
@@ -56,7 +56,7 @@ def build_url(root_url: str, subpath: str) -> str:
 
 
 def toml_string(value: str) -> str:
-    # Values here are URLs / version labels — no embedded quotes/newlines expected,
+    # Values here are URLs / version labels: no embedded quotes/newlines expected,
     # but escape defensively rather than assume.
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'

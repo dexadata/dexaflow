@@ -134,7 +134,7 @@ type ladderRelation struct {
 // sides with their values. A relation between build-time constants can only be
 // broken by a code change, so its error says so and asks for a bug report; the
 // one relation involving an operator knob names the config key. All build-time
-// rungs must be positive. It is pure — the server calls it once at boot and
+// rungs must be positive. It is pure: the server calls it once at boot and
 // refuses to start on an error, turning what used to be a comment-level
 // convention into an enforced invariant.
 func ValidateResilienceLadder(l ResilienceLadder) error {
@@ -190,10 +190,10 @@ func ValidateResilienceLadder(l ResilienceLadder) error {
 			continue
 		}
 		if rel.operator {
-			return fmt.Errorf("resilience ladder: %s (%v) must be < %s (%v): %s — raise %s",
+			return fmt.Errorf("resilience ladder: %s (%v) must be < %s (%v): %s, raise %s",
 				rel.lo.name, rel.lo.d, rel.hi.name, rel.hi.d, rel.why, rel.hi.name)
 		}
-		return fmt.Errorf("resilience ladder: %s (%v) must be < %s (%v): %s — build-time invariant violated, please file a bug",
+		return fmt.Errorf("resilience ladder: %s (%v) must be < %s (%v): %s, build-time invariant violated, please file a bug",
 			rel.lo.name, rel.lo.d, rel.hi.name, rel.hi.d, rel.why)
 	}
 	return nil
@@ -216,7 +216,7 @@ func ResilienceBackstopKeys() []string {
 // ResilienceLadderWarnings reports the ladder settings that are valid but
 // remove a resilience backstop, so the server can surface them as boot WARNs.
 // ValidateResilienceLadder deliberately accepts a non-positive credential
-// ceiling — it is the operator's documented "no ceiling" setting — but that one
+// ceiling (it is the operator's documented "no ceiling" setting) but that one
 // value disables every wall-clock bound the ceiling carries: heartbeat renewal
 // of an attempt's bearer becomes unbounded; a dedicated task pod whose DAG
 // declares no execution timeout gets no ActiveDeadlineSeconds floor; and, with
@@ -232,7 +232,7 @@ func ResilienceLadderWarnings(l ResilienceLadder) []LadderWarning {
 	var warnings []LadderWarning
 	if l.MaxAttemptCredentialLifetime <= 0 {
 		warnings = append(warnings, LadderWarning{
-			Msg: fmt.Sprintf("%s is disabled (%v): heartbeat renewal of an attempt's credential is unbounded, task pods with no declared execution_timeout get no activeDeadlineSeconds floor, and with warm pools enabled the per-attempt watchdog is off — a wedged or partitioned task pod has no wall-clock bound of its own",
+			Msg: fmt.Sprintf("%s is disabled (%v): heartbeat renewal of an attempt's credential is unbounded, task pods with no declared execution_timeout get no activeDeadlineSeconds floor, and with warm pools enabled the per-attempt watchdog is off, a wedged or partitioned task pod has no wall-clock bound of its own",
 				maxAttemptCredentialLifetimeKey, l.MaxAttemptCredentialLifetime),
 			Event: EventResilienceBackstopDisabled,
 			Key:   maxAttemptCredentialLifetimeKey,
@@ -246,8 +246,8 @@ func ResilienceLadderWarnings(l ResilienceLadder) []LadderWarning {
 // removes a resilience backstop: the operator-readable sentence plus the two
 // things a monitoring rule needs as FIELDS. Logging only a pre-formatted string
 // leaves the JSON record with nothing but msg, so the single alert an operator
-// would actually want — "some instance booted with the credential ceiling
-// disabled" — can only be written as a substring match on prose that a later
+// would actually want: "some instance booted with the credential ceiling
+// disabled": can only be written as a substring match on prose that a later
 // reword silently breaks (#924). Msg stays self-contained (it names the key and
 // the value too) so a plain-text log needs no field expansion to be read.
 // Every rung of the ladder is a duration, so Value is one.
@@ -257,12 +257,12 @@ type LadderWarning struct {
 	// Event names what happened, a stable low-cardinality constant
 	// (EventResilienceBackstopDisabled), while Key distinguishes the rungs.
 	Event string
-	// Key is the config key an operator would set to restore the backstop —
+	// Key is the config key an operator would set to restore the backstop:
 	// the attribute an alert rule matches on.
 	Key string
 	// Value is the offending setting as configured. slog's JSON handler renders
 	// a duration as an integer nanosecond count, so an alert rule matches it
-	// numerically (value <= 0 for a disabled ceiling), not as "0s" — that
+	// numerically (value <= 0 for a disabled ceiling), not as "0s": that
 	// spelling is the text handler's.
 	Value time.Duration
 }

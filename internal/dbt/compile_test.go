@@ -63,7 +63,7 @@ func TestCompileNoScheduleIsNil(t *testing.T) {
 
 // TestCompileLocalEmitsDuckdbPrefix locks the Lite wiring: Meta.Local threads into
 // the render options, so a top-level dbt project built for Lite (no managed
-// connection) gets the zero-config duckdb profile step — the same behavior the
+// connection) gets the zero-config duckdb profile step: the same behavior the
 // dbt_group path already has. Without it, a Lite build emits a bare `dbt run` with
 // no profiles.yml and silently assumes the user supplied one (#575).
 func TestCompileLocalEmitsDuckdbPrefix(t *testing.T) {
@@ -81,7 +81,7 @@ func TestCompileLocalEmitsDuckdbPrefix(t *testing.T) {
 }
 
 // TestCompileNonLocalNoDuckdbPrefix: the Pro/image path (Local=false) must NOT
-// inject the duckdb step — the baked profiles.yml is used instead.
+// inject the duckdb step: the baked profiles.yml is used instead.
 func TestCompileNonLocalNoDuckdbPrefix(t *testing.T) {
 	spec, err := Compile(loadManifest(t, "manifest_chain.json"), Meta{
 		DagID: "shop", Image: "img", Profile: "transform", Local: false,
@@ -96,7 +96,7 @@ func TestCompileNonLocalNoDuckdbPrefix(t *testing.T) {
 	}
 }
 
-// dag_id is required — a dbt DAG with no id is a loud error, not a silent default.
+// dag_id is required: a dbt DAG with no id is a loud error, not a silent default.
 func TestCompileRequiresDagID(t *testing.T) {
 	if _, err := Compile(loadManifest(t, "manifest_chain.json"), Meta{Image: "img"}); err == nil {
 		t.Fatal("expected an error for an empty dag_id, got nil")
@@ -104,7 +104,7 @@ func TestCompileRequiresDagID(t *testing.T) {
 }
 
 // A dbt DAG with a managed connection must emit a spec whose tasks DECLARE that
-// connection — the end-to-end lock for #10 (declaration is what makes the agent
+// connection: the end-to-end lock for #10 (declaration is what makes the agent
 // inject AIRFLOW_CONN_<conn> under enforce scoping / an external backend; without
 // it the profile step fails "not delivered").
 func TestCompileDeclaresManagedConnection(t *testing.T) {

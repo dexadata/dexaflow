@@ -115,7 +115,7 @@ tests:
       database.url: postgres://h/d
       redis.url: redis://h/0
       auth.jwtSecret: jwt
-      secretKey: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  # gitleaks:allow — fixture, all-hex zeros pattern, not a credential
+      secretKey: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  # gitleaks:allow, fixture, all-hex zeros pattern, not a credential
     asserts:
       - hasDocuments:
           count: 1
@@ -138,7 +138,7 @@ tests:
   # keys via secretKeyRef) updates the Secret but leaves the running pod on
   # the OLD values until a manual `kubectl rollout restart`. The annotation
   # tying the podTemplate's spec hash to the Secret content closes that gap.
-  - it: "#316 — pod template carries a checksum/secret annotation tied to the rendered Secret"
+  - it: "#316, pod template carries a checksum/secret annotation tied to the rendered Secret"
     template: deployment.yaml
     set:
       database.url: postgres://h/d
@@ -147,13 +147,13 @@ tests:
     asserts:
       - exists:
           path: spec.template.metadata.annotations["checksum/secret"]
-      # The checksum is a 64-char hex sha256 — pinpoint shape (not value)
+      # The checksum is a 64-char hex sha256: pinpoint shape (not value)
       # so a value change here is intentional, not flaky.
       - matchRegex:
           path: spec.template.metadata.annotations["checksum/secret"]
           pattern: "^[a-f0-9]{64}$"
 
-  - it: "#316 — checksum/secret CHANGES when a Secret-backed value changes (proves the rollout-trigger)"
+  - it: "#316, checksum/secret CHANGES when a Secret-backed value changes (proves the rollout-trigger)"
     template: deployment.yaml
     set:
       database.url: postgres://h/d
@@ -168,12 +168,12 @@ tests:
           # and `helm upgrade` would silently leave the old credentials live.
           pattern: "^[a-f0-9]{64}$"
 
-  # #315 — Postgres CA injection knob. When database.caConfigMap is set, the
+  # #315: Postgres CA injection knob. When database.caConfigMap is set, the
   # podTemplate gains a `db-ca` ConfigMap volume + a volumeMount at
   # /etc/leoflow/db-ca. Operators then pin
-  # `sslmode=verify-full&sslrootcert=/etc/leoflow/db-ca/ca.crt` on the DSN —
+  # `sslmode=verify-full&sslrootcert=/etc/leoflow/db-ca/ca.crt` on the DSN:
   # pgx reads sslrootcert natively, so no Go-side wiring is needed.
-  - it: "#315 — no db-ca volume rendered when database.caConfigMap is unset (regression guard)"
+  - it: "#315, no db-ca volume rendered when database.caConfigMap is unset (regression guard)"
     template: deployment.yaml
     set:
       database.url: postgres://h/d
@@ -185,7 +185,7 @@ tests:
       - notExists:
           path: spec.template.spec.containers[0].volumeMounts[?(@.name == 'db-ca')]
 
-  - it: "#315 — database.caConfigMap mounts /etc/leoflow/db-ca/ca.crt readonly"
+  - it: "#315, database.caConfigMap mounts /etc/leoflow/db-ca/ca.crt readonly"
     template: deployment.yaml
     set:
       database.url: "postgres://h/d?sslmode=verify-full&sslrootcert=/etc/leoflow/db-ca/ca.crt"
@@ -269,12 +269,12 @@ tests:
             name: DEXAFLOW_REDIS_REQUIRE_NOEVICTION
             value: "true"
 
-  # #312 — managed-Redis verified TLS requires an operator-supplied CA bundle.
+  # #312: managed-Redis verified TLS requires an operator-supplied CA bundle.
   # Without `redis.caConfigMap` set, NOTHING about the CA injection appears on
   # the rendered pod: no DEXAFLOW_REDIS_CA_FILE env var, no volume, no
-  # volumeMount. That is the regression guard — an unrelated chart change must
+  # volumeMount. That is the regression guard: an unrelated chart change must
   # not start silently mounting an unconfigured CA path.
-  - it: "#312 — Redis CA wiring is absent when redis.caConfigMap is unset (default)"
+  - it: "#312, Redis CA wiring is absent when redis.caConfigMap is unset (default)"
     template: deployment.yaml
     set:
       database.url: postgres://h/d
@@ -293,10 +293,10 @@ tests:
             mountPath: /etc/dexaflow/redis-ca
             readOnly: true
 
-  # #312 — When redis.caConfigMap is set, all three pieces must appear together:
+  # #312: When redis.caConfigMap is set, all three pieces must appear together:
   # env var pointing at the mount path, container volumeMount at that path,
   # and a pod-level volume sourcing the named ConfigMap.
-  - it: "#312 — redis.caConfigMap wires env + volumeMount + volume in one go"
+  - it: "#312, redis.caConfigMap wires env + volumeMount + volume in one go"
     template: deployment.yaml
     set:
       database.url: postgres://h/d
@@ -347,7 +347,7 @@ tests:
 
   # The chart hardcodes DEXAFLOW_UI_EDITION=pro, and the Pro server refuses to
   # boot without a gRPC cert/key. So agentTLS.enabled=false cannot produce a
-  # plaintext deployment — only a crash-looping one. Fail at render instead.
+  # plaintext deployment: only a crash-looping one. Fail at render instead.
   - it: fails when agentTLS.enabled is false (chart is always Pro)
     template: deployment.yaml
     set:
@@ -389,7 +389,7 @@ tests:
       agentTLS.caConfigMap: ""
     asserts:
       - failedTemplate:
-          errorMessage: "agentTLS has no CA source: task pods need a CA trust bundle to verify the gRPC server cert (otherwise the agent's dial fails x509: certificate signed by unknown authority and tasks hang). Either keep agentTLS.autoGenerate=true (default — the chart mints a stable self-signed CA + server cert, no cert-manager needed, #690), or set agentTLS.serverCertSecret + agentTLS.caConfigMap for BYO/cert-manager (production). See #280, #690."
+          errorMessage: "agentTLS has no CA source: task pods need a CA trust bundle to verify the gRPC server cert (otherwise the agent's dial fails x509: certificate signed by unknown authority and tasks hang). Either keep agentTLS.autoGenerate=true (default: the chart mints a stable self-signed CA + server cert, no cert-manager needed, #690), or set agentTLS.serverCertSecret + agentTLS.caConfigMap for BYO/cert-manager (production). See #280, #690."
 
   - it: renders when agentTLS.enabled with both serverCertSecret and caConfigMap (BYO, #280)
     template: deployment.yaml
@@ -412,7 +412,7 @@ tests:
               secretName: leoflow-tls
 
   # #690: the zero-prereq default. agentTLS.enabled with NEITHER a server cert
-  # Secret nor a CA ConfigMap must NOT fail — autoGenerate (default true) mints
+  # Secret nor a CA ConfigMap must NOT fail: autoGenerate (default true) mints
   # them, and the Deployment mounts the generated "<fullname>-agent-tls" Secret.
   - it: auto-generates and wires the cert when agentTLS.enabled and nothing is supplied (#690)
     template: deployment.yaml
@@ -454,7 +454,7 @@ tests:
           errorMessage: "more than one control-plane pod would mount the logs PVC (replicaCount > 1, autoscaling.maxReplicas > 1, or split.enabled), but logs.persistence.accessMode=ReadWriteOnce attaches the volume to a single node/pod: the extra pods hang in ContainerCreating with a Multi-Attach error while the install reports success. HA needs a log store every replica can write. Recommended: set logs.persistence.enabled=false and ship task logs to object storage (logs.sink.provider=s3|gcs with logs.sink.bucket). Alternative: logs.persistence.accessMode=ReadWriteMany on an RWX StorageClass (EFS, Filestore, Azure Files, NFS, CephFS, Longhorn-rwx). Or keep a single replica. See helm/dexaflow/examples/values-ha.yaml."
 
   # #282 (HPA path): autoscaling.enabled ignores replicaCount and can scale past 1
-  # at RUNTIME, hitting the same Multi-Attach on a ReadWriteOnce PVC — the static
+  # at RUNTIME, hitting the same Multi-Attach on a ReadWriteOnce PVC: the static
   # replicaCount check alone would miss it (found in the criterious review).
   - it: fails when autoscaling.maxReplicas>1 with a ReadWriteOnce logs PVC (#282)
     template: deployment.yaml
@@ -633,7 +633,7 @@ tests:
             name: DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_FIELDS
             value: "none"
 
-  - it: "audit H2 — control-plane pod sets seccompProfile RuntimeDefault (restricted PSA)"
+  - it: "audit H2, control-plane pod sets seccompProfile RuntimeDefault (restricted PSA)"
     template: deployment.yaml
     set:
       database.url: postgres://h/d
@@ -858,7 +858,7 @@ tests:
                 name: my-object-creds
                 key: secretAccessKey
 
-  # #860 — the control-plane probes must be forgiving by default (a busy scheduler
+  # #860: the control-plane probes must be forgiving by default (a busy scheduler
   # can miss a 1s /healthz under CPU pressure and be kubelet-killed mid-run) and be
   # operator-tunable via values.
   - it: renders forgiving liveness/readiness probe defaults (timeout + failureThreshold)
@@ -918,7 +918,7 @@ tests:
           errorMessage: "probes.readiness.timeoutSeconds=1 is below the 3s floor. The leoflow-server /readyz handler bounds itself at one second under this timeout, and at no less than 2s, so it answers before the kubelet gives up; a shorter kubelet timeout leaves it no room and turns every slow-dependency probe into a timeout that logs nothing, instead of a 503 naming the dependency. Raise it to 3 or more. If you need the kubelet to react faster than 3s, lower probes.readiness.periodSeconds or failureThreshold instead: those shorten time-to-unready without cutting off the answer. See #1041."
 
   # Argo CD's helm.parameters and `helm --set-string` pass every override as a
-  # string, so the floor has to hold for "1" as well as 1 — the same reason
+  # string, so the floor has to hold for "1" as well as 1: the same reason
   # podDisruptionBudget.enabled accepts the string spellings.
   - it: refuses a string-typed readiness timeout below the floor
     template: deployment.yaml
@@ -1012,7 +1012,7 @@ tests:
           value: 3
           documentIndex: 1
 
-  # #868 — the update strategy must default to Recreate when the logs PVC is RWO
+  # #868: the update strategy must default to Recreate when the logs PVC is RWO
   # (a RollingUpdate surges a 2nd pod that Multi-Attach-deadlocks on the RWO PVC),
   # and stay RollingUpdate otherwise; an explicit value always wins.
   - it: defaults strategy to Recreate when the logs PVC is ReadWriteOnce

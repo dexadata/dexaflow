@@ -74,10 +74,10 @@ func TestInvokingUserHome(t *testing.T) {
 
 func TestResetPasswordDoesNotRequireRoot(t *testing.T) {
 	t.Parallel()
-	// Lite is a per-user install, so reset-password must run as the normal user —
+	// Lite is a per-user install, so reset-password must run as the normal user:
 	// never demand root (the old `sudo` requirement was a catch-22: without sudo it
 	// refused, and under sudo HOME became /root and it missed the user's config).
-	// With no Postgres in a unit test it fails on the DB connection — but it must
+	// With no Postgres in a unit test it fails on the DB connection, but it must
 	// NEVER fail with a "must run as root" refusal.
 	cmd := newResetPasswordCommand()
 	cmd.SetArgs([]string{})

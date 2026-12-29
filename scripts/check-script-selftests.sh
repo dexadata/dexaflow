@@ -4,8 +4,8 @@
 # Release and gate scripts carry logic that nothing else exercises: the tag
 # normalizers and FLAKE_RE in cut-release.sh (FLAKE_RE decides whether a red run
 # is rerun or stops a release), and the ref comparisons in the check-* gates.
-# Each keeps a `self_test()` behind `--self-test` — needing no network and
-# running in milliseconds — and for a while nothing ran them, so the coverage
+# Each keeps a `self_test()` behind `--self-test`: needing no network and
+# running in milliseconds, and for a while nothing ran them, so the coverage
 # rotted exactly where it was needed. Two real defects shipped that way: three
 # FLAKE_RE alternatives that could never match, and a gate that failed every rc
 # cut it was globbed into.

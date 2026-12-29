@@ -11,7 +11,7 @@ import (
 // TestSupportedPythonVersionsMatchesSchemaEnum pins the accessor to the schema
 // the validator actually enforces. If the two ever came from different places a
 // `python_version` could pass Validate() and still have no published base image
-// — the failure would then surface as a `docker pull` 404 inside the user's
+// the failure would then surface as a `docker pull` 404 inside the user's
 // build, which is the furthest possible point from the cause.
 func TestSupportedPythonVersionsMatchesSchemaEnum(t *testing.T) {
 	got, err := SupportedPythonVersions()
@@ -33,7 +33,7 @@ func TestSupportedPythonVersionsMatchesSchemaEnum(t *testing.T) {
 		t.Fatalf("SupportedPythonVersions() = %v, schema enum = %v", got, doc.Properties.PythonVersion.Enum)
 	}
 	if len(got) == 0 {
-		t.Fatal("no supported Python versions — the schema enum must never be empty")
+		t.Fatal("no supported Python versions: the schema enum must never be empty")
 	}
 }
 
@@ -83,7 +83,7 @@ func TestDeprecatedPythonVersionIsSelectableAndDated(t *testing.T) {
 			}
 		}
 		if d.Reason == "" {
-			t.Errorf("python %s: deprecation carries no reason — the warning would state a verdict with no argument", v)
+			t.Errorf("python %s: deprecation carries no reason, the warning would state a verdict with no argument", v)
 		}
 		if !slices.Contains(versions, d.Replacement) {
 			t.Errorf("python %s: replacement %q is not itself a supported version", v, d.Replacement)
@@ -93,7 +93,7 @@ func TestDeprecatedPythonVersionIsSelectableAndDated(t *testing.T) {
 		}
 	}
 	if deprecated == len(versions) {
-		t.Fatal("every published Python line is deprecated — there is nowhere to send an author")
+		t.Fatal("every published Python line is deprecated: there is nowhere to send an author")
 	}
 }
 

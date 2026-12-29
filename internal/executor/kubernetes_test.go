@@ -40,7 +40,7 @@ func TestBuildPod(t *testing.T) {
 		t.Errorf("restartPolicy = %v, want Never", pod.Spec.RestartPolicy)
 	}
 	// The declared 600s timeout plus the startup headroom and termination grace
-	// that keep the agent — not the kubelet — the enforcer of the timeout.
+	// that keep the agent (not the kubelet) the enforcer of the timeout.
 	wantDeadline := int64(600 + 180 + corev1.DefaultTerminationGracePeriodSeconds)
 	if pod.Spec.ActiveDeadlineSeconds == nil {
 		t.Errorf("activeDeadlineSeconds = nil, want %d", wantDeadline)
@@ -69,7 +69,7 @@ func TestBuildPod(t *testing.T) {
 // TestBuildPodAppliesTolerations locks the fix for the dropped-tolerations contract
 // bug: a task's declared tolerations (domain.Execution.Tolerations, an untyped
 // []map[string]any) must land on pod.Spec.Tolerations. Without this a DAG that
-// declares a toleration is accepted at push and silently mis-scheduled — a tainted
+// declares a toleration is accepted at push and silently mis-scheduled: a tainted
 // dedicated node pool becomes unreachable.
 func TestBuildPodAppliesTolerations(t *testing.T) {
 	req := sampleReq()
@@ -101,7 +101,7 @@ func TestBuildPodNoTolerations(t *testing.T) {
 // TestBuildPodPinsTerminationMessagePolicy locks the ADR 0052 prerequisite: the
 // task container must explicitly pin TerminationMessagePolicy=File and the path,
 // so the agent's durable outcome record is surfaced on pod status. Relying on the
-// Kubernetes default is fragile — an admission webhook or PodSecurity policy could
+// Kubernetes default is fragile: an admission webhook or PodSecurity policy could
 // mutate it and silently revert outcome recovery to phase-based failure.
 func TestBuildPodPinsTerminationMessagePolicy(t *testing.T) {
 	c := BuildPod(sampleReq()).Spec.Containers[0]
@@ -440,7 +440,7 @@ func TestBuildPodMountsTaskSecret(t *testing.T) {
 		}
 	}
 	// With a task secret, mount it read-only at the configured path so a task can
-	// read a credential by key_path (ADR 0035 — Dexaflow does not store the key).
+	// read a credential by key_path (ADR 0035: Dexaflow does not store the key).
 	req := sampleReq()
 	req.TaskSecretName = "gcp-sa-key"
 	req.TaskSecretMountPath = "/var/secrets/gcp"

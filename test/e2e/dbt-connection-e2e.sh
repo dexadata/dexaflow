@@ -8,7 +8,7 @@
 # The proof is adversarial: the image bakes a DELIBERATELY BROKEN profiles.yml
 # (bad host). If every task still reaches success and the mart materializes, the
 # runtime must have generated the real profile from the managed connection before
-# dbt ran — the baked one is never used.
+# dbt ran: the baked one is never used.
 #
 # Requirements: k3d, kubectl, docker, jq, curl, dbt (dbt-core + dbt-postgres on
 # PATH), `make build`, and a running dev database (`make dev-up`). Run from root.
@@ -39,7 +39,7 @@ API="http://localhost:${HTTP_PORT}"
 WORKDIR="$(mktemp -d)"
 
 # dump_pods prints the task pods, a describe tail for those not Running, and
-# their logs — the evidence for diagnosing a failed task before the cleanup trap
+# their logs: the evidence for diagnosing a failed task before the cleanup trap
 # deletes the cluster. Without it a failed run leaves only the server log, which
 # says nothing about why a pod exited.
 dump_pods() {
@@ -92,7 +92,7 @@ model-paths: ["models"]
 seed-paths: ["seeds"]
 models: { shop: { +materialized: table } }
 YAML
-# The baked profiles.yml is DELIBERATELY BROKEN — if used, dbt cannot connect.
+# The baked profiles.yml is DELIBERATELY BROKEN: if used, dbt cannot connect.
 cat >"$PROJ/profiles.yml" <<'YAML'
 shop:
   target: dev
@@ -172,7 +172,7 @@ k3d_import "$CLUSTER" "$BASE_IMAGE" "$DAG_IMAGE"
 log "Creating the managed Postgres connection FIRST, then pushing the DAG"
 # The DAG declares warehouse_pg (the dbt compiler declares the managed connection,
 # #10). Under enforce scoping, registration validates a declared connection exists
-# (ADR 0055 D6), so the connection must be created BEFORE the push — the correct
+# (ADR 0055 D6), so the connection must be created BEFORE the push: the correct
 # create-then-deploy order. (An external secrets backend would satisfy D6 via
 # coverage instead, with no pre-created vault entry.)
 TOKEN="$(admin_token "$ROOT/bin/leoflow" "$API" admin)"
@@ -194,7 +194,7 @@ RUN_ID="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: 
   -d '{}' "$API/api/v2/dags/$DAG_ID/dagRuns" | jq -r '.dag_run_id')"
 [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ] || fail "no dag_run_id returned"
 
-log "Waiting for success — the pods must generate profiles.yml from the connection (the baked one is broken)"
+log "Waiting for success: the pods must generate profiles.yml from the connection (the baked one is broken)"
 deadline=$(( $(date +%s) + 300 ))
 while :; do
   states="$(curl -fsS -H "Authorization: Bearer $TOKEN" \

@@ -1,5 +1,5 @@
 {{- /*
-Control-plane NetworkPolicy (DRAFT, Production track), parameterized by role —
+Control-plane NetworkPolicy (DRAFT, Production track), parameterized by role:
 ADR 0049. Takes {ctx, role}. The "all" role reproduces the pre-split policy
 byte-for-byte. Split roles select only their own pods and open only the ingress
 their role serves:
@@ -8,7 +8,7 @@ their role serves:
 Egress stays permissive-by-default in every role (DNS always; then the operator's
 explicit rules, or allow-all) so enabling the policy never silently breaks the
 control plane. Real apiserver isolation for the api is enforced by RBAC (the api
-SA is unbound — ADR 0049), with this policy as environment-specific defense in
+SA is unbound: ADR 0049), with this policy as environment-specific defense in
 depth. metrics ingress is its own rule, sourced from networkPolicy.metricsFrom.
 */ -}}
 {{- define "dexaflow.controlPlaneNetworkPolicy" -}}

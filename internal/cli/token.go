@@ -28,7 +28,7 @@ func newAuthCommand() *cobra.Command {
 
 // newCreateUserCommand builds `dexaflow auth create-user`: it creates an account
 // on the control plane via the admin-only POST /api/v2/users endpoint. It is the
-// long-promised counterpart to bootstrap (ADR 0008) — until now the only way to
+// long-promised counterpart to bootstrap (ADR 0008), until now the only way to
 // mint a user was the Lite bootstrap admin. Unlike create-token/login (which
 // exchange credentials for a token), this call is privileged, so it carries an
 // existing admin's bearer token, resolved with the same precedence as `deploy`:

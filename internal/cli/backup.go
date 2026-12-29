@@ -46,7 +46,7 @@ func newBackupManifest(version string, schemaVersion uint, postgresVersion strin
 }
 
 // marshalManifest serializes the manifest with indentation for human
-// inspection — the file inside the archive is small enough that pretty
+// inspection: the file inside the archive is small enough that pretty
 // printing wins over compactness, and operators do read it when triaging.
 func marshalManifest(m backupManifest) ([]byte, error) {
 	return json.MarshalIndent(m, "", "  ")
@@ -60,7 +60,7 @@ func marshalManifest(m backupManifest) ([]byte, error) {
 //     binary embeds means the user grabbed an archive from a newer install
 //     and is trying to load it into an older one. Restoring would leave the
 //     DB with rows the binary cannot read. Refuse loudly, mirror the upgrade
-//     drift detector in #136. Force does NOT silence this — corruption is
+//     drift detector in #136. Force does NOT silence this: corruption is
 //     not opt-in.
 //  2. **Destructive overwrite**: if ~/.dexaflow already holds an install,
 //     restoring would clobber the user's existing data. Refuse unless the

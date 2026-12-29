@@ -47,7 +47,7 @@ func TestExchangeTokenSwapsBearer(t *testing.T) {
 	}
 }
 
-// TestExchangeTokenSurfacesError: an exchange failure aborts startup — the agent
+// TestExchangeTokenSurfacesError: an exchange failure aborts startup, the agent
 // must never proceed with a bootstrap credential the control plane rejected.
 func TestExchangeTokenSurfacesError(t *testing.T) {
 	tokens := NewTokenSource("projected-bootstrap")
@@ -62,7 +62,7 @@ func TestExchangeTokenSurfacesError(t *testing.T) {
 }
 
 // TestExchangeTokenRejectsEmpty: an empty returned token is a protocol fault, not
-// a working credential — fail rather than silently keep the bootstrap token.
+// a working credential: fail rather than silently keep the bootstrap token.
 func TestExchangeTokenRejectsEmpty(t *testing.T) {
 	tokens := NewTokenSource("projected-bootstrap")
 	client := &exchangeClient{fakeClient: &fakeClient{}, token: ""}

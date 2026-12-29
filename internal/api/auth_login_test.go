@@ -70,7 +70,7 @@ func TestLoginPageLetsBrowserSaveCredentials(t *testing.T) {
 
 func TestLoginPageDistinguishesRateLimit(t *testing.T) {
 	body := anonGet(loginServer(), "/api/v2/auth/login").Body.String()
-	// A 429 must NOT show "Invalid credentials" — that makes a rate-limited user
+	// A 429 must NOT show "Invalid credentials": that makes a rate-limited user
 	// retry and dig the hole deeper. The page must tell them to wait.
 	if !strings.Contains(body, "429") || !strings.Contains(body, "wait") {
 		t.Errorf("login page should handle 429 with a 'wait' message, not 'Invalid credentials':\n%s", body)

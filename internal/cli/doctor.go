@@ -12,7 +12,7 @@ import (
 )
 
 // newDoctorCommand reports the host platform, which dependencies are present,
-// and the highest achievable operating tier — the diagnostic companion to
+// and the highest achievable operating tier: the diagnostic companion to
 // `dexaflow setup`.
 func newDoctorCommand() *cobra.Command {
 	return &cobra.Command{
@@ -61,7 +61,7 @@ func renderDoctor(w io.Writer, r setup.Report) {
 	p("  k3d           %s\n", found(r.K3d, "found", "not found (fetched on demand for the k8s tier)"))
 	p("  kubectl       %s\n", found(r.Kubectl, "found", "not found (fetched on demand for the k8s tier)"))
 
-	// Two execution paths only — no Docker executor (ADR 0015): the Docker SDK
+	// Two execution paths only: no Docker executor (ADR 0015): the Docker SDK
 	// carries an unfixable advisory, so Kubernetes (local k3d or prod) is the
 	// sole container path and subprocess is the dev-only, unisolated escape hatch.
 	p("\n  recommended executor: %s\n", r.Tier)

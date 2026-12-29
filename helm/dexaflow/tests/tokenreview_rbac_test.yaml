@@ -25,7 +25,7 @@ tests:
 
   # Without this grant the exchange fails with
   # `tokenreviews.authentication.k8s.io is forbidden ... at the cluster scope`
-  # and EVERY task pod dies on "projected token is not valid" — the transport is
+  # and EVERY task pod dies on "projected token is not valid": the transport is
   # server-wide, so this breaks the ordinary dedicated pod-per-task path too, not
   # just warm pools.
   - it: grants create on tokenreviews when the exchange transport is selected
@@ -88,7 +88,7 @@ tests:
           path: subjects[0].namespace
           value: leoflow
 
-  # ADR 0049: the agent gRPC endpoint — and with it the token exchange — runs in
+  # ADR 0049: the agent gRPC endpoint (and with it the token exchange) runs in
   # the scheduler process, so in split mode the grant follows the scheduler SA and
   # the restricted api SA stays unbound.
   - it: binds the scheduler SA (never the api SA) in split mode

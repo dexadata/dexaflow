@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end gate for native on-failure alerting (#424): the `alerts:` block in
 # dexaflow.yaml must fire a real webhook POST when a DagRun reaches the terminal
-# failed state — entirely in the Go control plane, with no task pod and no Python
+# failed state: entirely in the Go control plane, with no task pod and no Python
 # in the hot path. This closes the "no e2e for the native surface" gap the #424
 # review flagged (the pure notifier/dispatcher logic is unit-tested; this asserts
 # the whole chain against a real DB, real connection encryption, and a real POST).
@@ -12,7 +12,7 @@
 #     ─► render the message ─► POST the structured webhook payload
 #
 # A single Python task raises to drive the failure (ADR 0047: no inline http_api).
-# (maxRetries=0, so a non-2xx fails it at once — no pod, no venv, no backoff),
+# (maxRetries=0, so a non-2xx fails it at once: no pod, no venv, no backoff),
 # which makes the run fail, which fires the alert. One tiny Go receiver plays both
 # roles: /fail returns 500 (fails the task) and /alert captures the alert POST.
 #

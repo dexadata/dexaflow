@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /quickstart.html
 # --- end AUTO redirect aliases ---
@@ -10,7 +10,7 @@ description: Get Dexaflow Local running locally in two commands, the fastest pat
 
 Get Dexaflow **Local** running locally in two commands. Dexaflow Local is the local edition
 (Cluster is chart-installable and in validation, see [Operating modes](/concepts/editions/));
-run it on your machine or a trusted internal network — see [Editions](/concepts/editions/).
+run it on your machine or a trusted internal network: see [Editions](/concepts/editions/).
 
 ## Prerequisites
 
@@ -40,12 +40,12 @@ curl -fsSL https://raw.githubusercontent.com/dexadata/dexaflow/main/install.sh |
 ```
 
 This installs the binaries to a directory on your `PATH` (e.g. `/usr/local/bin`)
-and runs the **setup wizard**, which asks a few questions — press Enter to accept
+and runs the **setup wizard**, which asks a few questions: press Enter to accept
 each `[default]`:
 
-- **Where your DAGs live** (workspace) — default `~/dexaflow`
-- **How tasks run** — `subprocess` (each task as a process on this machine — simple,
-  no Docker, recommended) or `k8s` (real pod-per-task on a local mini-Kubernetes —
+- **Where your DAGs live** (workspace): default `~/dexaflow`
+- **How tasks run**, `subprocess` (each task as a process on this machine, simple,
+  no Docker, recommended) or `k8s` (real pod-per-task on a local mini-Kubernetes:
   mirrors Cluster, needs Docker). The wizard also accepts the friendly aliases `local`
   (= `subprocess`) and `cluster` (= `k8s`).
 - **Admin email**: default `admin@dexaflow.local` (an install created before the
@@ -61,7 +61,7 @@ your **admin password once** (`dexaflow local reset-password` resets it):
 ```
 
 (Piping non-interactively, or re-running with an existing config, skips the
-questions and uses the defaults — which are always printed, so you are never
+questions and uses the defaults, which are always printed, so you are never
 guessing.) If the installer added a PATH line to your shell profile, open a new
 terminal (or `source` it); installing to `/usr/local/bin` needs no reload.
 
@@ -86,11 +86,11 @@ That's it. With no arguments, `dexaflow local`:
 
 Open that URL, log in with the password from step 1, and the DAG shows up in the
 Airflow-compatible UI. `dexaflow local` keeps running and **hot-reloads** on every
-save — press Ctrl-C to stop.
+save: press Ctrl-C to stop.
 
 {{% alert title="Open it from another machine (internal network / VPN)" color="success" %}}
 Dexaflow Local binds loopback by default. To reach it from your LAN, add `--host
-0.0.0.0` — the banner then prints your machine's IP
+0.0.0.0`: the banner then prints your machine's IP
 (`http://192.168.x.y:8088`). It is honored only with a login configured, and
 Dexaflow Local is for trusted networks only, never the public internet.
 {{% /alert %}}
@@ -100,13 +100,13 @@ Dexaflow Local is for trusted networks only, never the public internet.
 `dexaflow local` scaffolds a starter DAG on first boot, so there is something to run
 right away.
 
-1. Open **http://127.0.0.1:8088** and log in — the scaffolded DAG is listed on the
+1. Open **http://127.0.0.1:8088** and log in, the scaffolded DAG is listed on the
    **Dags** page.
 
     ![The Dags list with the scaffolded DAG](/assets/screenshots/dev-dags.png)
 
 2. Click the DAG to open it, then press **▶ Trigger** (top-right) to start a run.
-3. Watch the **grid** fill in — each task goes yellow (running), then green
+3. Watch the **grid** fill in: each task goes yellow (running), then green
    (success). A fully green column is a successful run.
 
     ![A green grid after a successful run, with the run-duration overview](/assets/screenshots/dev-grid-tasks.png)
@@ -116,7 +116,7 @@ That is the whole loop: author, trigger, watch it go green.
 ## 4 · Edit your DAG
 
 Click the **`< >` IDE** button (bottom-right of the UI) to open the built-in web
-editor — file tree + Python/YAML highlighting. Edit `dag.py`, save, and the DAG
+editor: file tree + Python/YAML highlighting. Edit `dag.py`, save, and the DAG
 reloads in a couple of seconds. (Reload the browser tab to see structure
 changes; run state auto-refreshes.) Details: [the Local web editor](/author-dags/local-web-editor/).
 
@@ -131,7 +131,7 @@ dexaflow uninstall                    # remove the install (--purge for workspac
 
 ## Next
 
-- [DAG authoring](/author-dags/dag-authoring/) — the dialect, `dexaflow.yaml`, overrides.
+- [DAG authoring](/author-dags/dag-authoring/): the dialect, `dexaflow.yaml`, overrides.
 - [The `dexaflow local` workflow](/contribute/local-dev-loop/), the edit→reload loop, executors.
-- [CI/CD & deploy examples](/operate/cicd-deploy/) — ship it.
+- [CI/CD & deploy examples](/operate/cicd-deploy/): ship it.
 - [Editions](/concepts/editions/): Local (now) vs Cluster (in validation).

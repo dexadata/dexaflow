@@ -22,7 +22,7 @@ type Variable struct {
 // clears, and a value sets. Value is subtly different because the `value` column
 // is NOT NULL: the caller resolves an omitted or masked ("***" for a sensitive
 // key) value to the stored value BEFORE building the patch, so Value is expected
-// non-nil here — a non-nil "" still clears. Key is always written.
+// non-nil here: a non-nil "" still clears. Key is always written.
 type VariablePatch struct {
 	Key         string
 	Value       *string

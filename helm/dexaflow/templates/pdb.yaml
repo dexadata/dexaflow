@@ -1,6 +1,6 @@
 {{- /*
-PodDisruptionBudget so voluntary disruptions — node drains, cluster and node
-auto-upgrades, autoscaler consolidation / bin-packing — keep at least one
+PodDisruptionBudget so voluntary disruptions: node drains, cluster and node
+auto-upgrades, autoscaler consolidation / bin-packing: keep at least one
 control-plane replica serving while another is evicted. Rendered automatically
 when the guaranteed replica floor is above one (see dexaflow.pdbEnabled), because
 the same budget over a SINGLE replica is a trap: minAvailable 1 over one pod
@@ -51,8 +51,8 @@ spec:
   {{- end }}
   {{- with $.Values.podDisruptionBudget.unhealthyPodEvictionPolicy }}
   # Kubernetes' default (IfHealthyBudget) refuses to evict even UNHEALTHY pods
-  # once the budget is unmet, so with both replicas unready — bad DB credentials
-  # after a rotation, an image-pull failure, a wedged rollout — a node drain hangs
+  # once the budget is unmet, so with both replicas unready: bad DB credentials
+  # after a rotation, an image-pull failure, a wedged rollout: a node drain hangs
   # on a control plane that is already down. AlwaysAllow lets the broken pods go.
   unhealthyPodEvictionPolicy: {{ . }}
   {{- end }}

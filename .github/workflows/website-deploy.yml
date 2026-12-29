@@ -1,5 +1,5 @@
 ##############################################################################
-# Website deploy — Hugo + Docsy, MULTI-VERSION (issue #814).
+# Website deploy: Hugo + Docsy, MULTI-VERSION (issue #814).
 #
 # Publishes a combined tree to GitHub Pages with FOUR legs, each built from its
 # own git ref with its own baseURL:
@@ -10,12 +10,12 @@
 #   https://dexaflow.dexadata.ai/vX.Y.Z/  <- one archived tree per
 #                                                    released tag (frozen)
 #
-# The version list — which tag is "latest", which tags are archived, and their
-# subpaths — is data, not workflow logic: website/scripts/ci/versions.json.
+# The version list, which tag is "latest", which tags are archived, and their
+# subpaths: is data, not workflow logic: website/scripts/ci/versions.json.
 # Cutting a new GA touches ONLY that file (see the comment inside it).
 #
 # WHY A COMBINED BUILD (not one `hugo` run): Docsy does not version content by
-# directory the way mike did for the old MkDocs site — a single Hugo site has
+# directory the way mike did for the old MkDocs site: a single Hugo site has
 # one baseURL and one content tree. So each leg is built SEPARATELY (its own
 # checkout, its own baseURL, its own rendered `public/`), and the results are
 # assembled into one directory tree before the single `upload-pages-artifact`
@@ -24,9 +24,9 @@
 # HOW AN ARCHIVED TAG IS HANDLED: an old tag's own website/hugo.toml predates
 # (or only has a stale copy of) this versioning scheme, so the build NEVER
 # trusts it for that. Two checkouts happen per leg:
-#   - `tooling/`  — this workflow's own ref (always current: versions.json +
+#   - `tooling/`: this workflow's own ref (always current: versions.json +
 #                   the overlay-rendering script), used only to compute config;
-#   - `src/`      — the leg's ref (a GA tag, or the triggering commit for the
+#   - `src/`: the leg's ref (a GA tag, or the triggering commit for the
 #                   dev leg), used for EVERYTHING that renders the site: the
 #                   Hugo content tree, hugo.toml, layouts, and that ref's own
 #                   copy of the four reference generators (gen-cli.sh etc.),
@@ -36,13 +36,13 @@
 # from versions.json, and the build runs
 #     hugo --config hugo.toml,<overlay>.toml --gc --minify
 # Hugo merges multiple --config files left-to-right with the LAST file
-# winning per key (arrays replaced wholesale, not appended) — verified locally
-# against hugo v0.165.0 — so the overlay fully determines baseURL, the active
+# winning per key (arrays replaced wholesale, not appended): verified locally
+# against hugo v0.165.0, so the overlay fully determines baseURL, the active
 # version label, the archived-version banner, and the complete 4-entry version
 # dropdown for every leg, regardless of what that leg's own hugo.toml contains.
 #
 # SAFETY: `build` failing on any leg (bad content, broken generator, whatever)
-# fails the workflow before `assemble`/`deploy` ever run — nothing reaches
+# fails the workflow before `assemble`/`deploy` ever run: nothing reaches
 # Pages from a partially-broken run. The live site is only touched by the
 # `deploy` job, which runs last and only after every leg built cleanly.
 ##############################################################################
@@ -99,7 +99,7 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
-          # versions.json's "dev" entry has ref: "" — meaning "whatever ref
+          # versions.json's "dev" entry has ref: "", meaning "whatever ref
           # triggered this run". Resolve that to a concrete SHA here so every
           # downstream checkout gets an unambiguous, checkout-able ref.
           matrix="$(jq -c --arg sha "${{ github.sha }}" \
@@ -118,7 +118,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
-      - name: Checkout tooling (this workflow's own ref — CI scripts only)
+      - name: Checkout tooling (this workflow's own ref, CI scripts only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -192,7 +192,7 @@ jobs:
             --leg-id "${{ matrix.id }}" \
             --out "${{ github.workspace }}/version-overlay.toml"
 
-      - name: Build (production — enables fingerprinted offline search index)
+      - name: Build (production, enables fingerprinted offline search index)
         working-directory: src/website
         env:
           HUGO_ENVIRONMENT: production
@@ -200,7 +200,7 @@ jobs:
           hugo --config "hugo.toml,${{ github.workspace }}/version-overlay.toml" \
                --gc --minify --logLevel info
 
-      - name: Upload leg artifact (not a Pages artifact — combined in `assemble`)
+      - name: Upload leg artifact (not a Pages artifact, combined in `assemble`)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site-${{ matrix.id }}

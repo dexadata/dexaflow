@@ -217,7 +217,7 @@ func TestRunDevValidatesProject(t *testing.T) {
 	cmd := devTestCmd()
 	// A discoverable project (it has a dag.py) whose dexaflow.yaml is invalid: an
 	// unknown alert type the schema rejects. runDev validates every project up
-	// front — prepareWorkspace is its first step — so it must refuse before it
+	// front (prepareWorkspace is its first step) so it must refuse before it
 	// touches any infrastructure. This stays at the validation gate on purpose:
 	// letting runDev proceed would start Postgres and a companion server and hang
 	// the test, exactly the host-dependent boot that hid behind the #699 panic.
@@ -384,7 +384,7 @@ func TestServerEnvBuilders(t *testing.T) {
 	// Both carry the shared settings (isolated DB + LITE badge). The DSN
 	// itself is resolved at runtime (devDSNs() detects managed-socket vs
 	// docker-tcp + reads the persisted db-port), so assert the key prefix and
-	// the database name, not the full URL — otherwise the test couples to the
+	// the database name, not the full URL: otherwise the test couples to the
 	// caller's filesystem state and fails on CI runners that have a stale
 	// managed-socket fixture from a sibling test.
 	if !strings.Contains(clu, "LEOFLOW_DATABASE_URL=") || !strings.Contains(clu, "/"+devDBName) || !strings.Contains(clu, "LEOFLOW_UI_EDITION=local") {
@@ -535,7 +535,7 @@ func TestEnsureProjectDockerfile(t *testing.T) {
 func TestDevSubprocessSetupMissingAgent(t *testing.T) {
 	// The comment used to promise "no agent on PATH or ./bin" while only changing
 	// the working directory, so on any machine with leoflow installed the agent
-	// WAS on PATH and this test failed — green in CI, red for every developer who
+	// WAS on PATH and this test failed: green in CI, red for every developer who
 	// had run the installer. A test that is red locally for an unrelated reason
 	// trains people to ignore a red suite, which is how a real failure gets waved
 	// through. Isolate all three lookup locations, not one.
@@ -657,7 +657,7 @@ func TestK3dImportStubbed(t *testing.T) {
 }
 
 // resolveBinary used to consult PATH before anything else, so `dexaflow lite` ran
-// whatever leoflow-server happened to be installed first — however old. A
+// whatever leoflow-server happened to be installed first: however old. A
 // validation run against v0.1.2-rc.1 spent its first boot exercising a
 // v0.1.0-rc.4 server that predated every feature under test, and only noticed
 // afterwards. The binaries are co-versioned (ADR 0028), so the one shipped
@@ -679,7 +679,7 @@ func TestResolveBinaryPrefersTheSiblingOverPATH(t *testing.T) {
 	writeFakeBinary(t, sibling)
 	t.Cleanup(func() { _ = os.Remove(sibling) })
 	// resolveBinary canonicalises through EvalSymlinks, and on macOS /var is a
-	// symlink to /private/var — compare canonical forms, not the raw strings.
+	// symlink to /private/var: compare canonical forms, not the raw strings.
 	if resolved, rerr := filepath.EvalSymlinks(sibling); rerr == nil {
 		sibling = resolved
 	}
@@ -689,7 +689,7 @@ func TestResolveBinaryPrefersTheSiblingOverPATH(t *testing.T) {
 		t.Fatalf("resolveBinary: %v", err)
 	}
 	if got != sibling {
-		t.Errorf("resolveBinary = %q, want the sibling %q — a stale copy on PATH must not win", got, sibling)
+		t.Errorf("resolveBinary = %q, want the sibling %q: a stale copy on PATH must not win", got, sibling)
 	}
 }
 
@@ -719,7 +719,7 @@ func TestResolveBinaryPrefersInstallDirOverPATH(t *testing.T) {
 	}
 }
 
-// PATH still works when nothing better exists — this must not become a
+// PATH still works when nothing better exists: this must not become a
 // regression for anyone relying on it.
 func TestResolveBinaryStillFallsBackToPATH(t *testing.T) {
 	name := "leoflow-pathonly-probe"
@@ -757,7 +757,7 @@ func TestResolveBinaryIgnoresDirectories(t *testing.T) {
 // reaching context.WithTimeout aborts ("cannot create context from nil parent")
 // and takes the whole internal/cli test binary down with it, hiding every other
 // test in the package. companionVersion is documented best-effort, so an
-// unresolvable binary simply yields "" — never a panic.
+// unresolvable binary simply yields "": never a panic.
 func TestCompanionVersionNilContextDoesNotPanic(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "leoflow-server")
@@ -773,7 +773,7 @@ func writeFakeBinary(t *testing.T, path string) {
 }
 
 // TestDevDockerfileCopiesDbtGroupProjects: the `dexaflow lite` cluster path had
-// the same #20 gap as the compile path — it layered only the DAG source, so a
+// the same #20 gap as the compile path: it layered only the DAG source, so a
 // hybrid DAG's dbt task groups ran against project directories that were not in
 // the image. The Lite subprocess loop reads from disk and never notices, which
 // is exactly why this went unseen: the gap only appears once something builds.

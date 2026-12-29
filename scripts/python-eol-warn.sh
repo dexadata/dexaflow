@@ -6,7 +6,7 @@
 # a date passes without any commit, any CI run and any diff. Every other supply
 # chain signal we have (Dependabot, Trivy, govulncheck) reacts to a CVE that
 # already exists, which for a frozen base image is precisely the signal that
-# stops arriving — docker-library/python stops rebuilding an EOL line the day
+# stops arriving: docker-library/python stops rebuilding an EOL line the day
 # after it goes EOL (python:3.9-slim was last rebuilt 2025-11-01, one day after
 # 3.9's EOL), so the image simply stops changing while the CVEs accumulate under
 # it.
@@ -16,14 +16,14 @@
 # check-*.sh: cut-release.sh's run_gates() globs that prefix, and a release must
 # never be blocked because a date is approaching or because a third-party JSON
 # endpoint is down. The one thing it does exit non-zero for is its OWN failure
-# (no network, unparseable feed) — a watchdog that cannot tell you it is broken
+# (no network, unparseable feed): a watchdog that cannot tell you it is broken
 # is worse than no watchdog, and it is on a path where red costs nothing.
 #
 # Two findings are worth a human:
-#   1. a line we still call supported is within EOL_WARN_DAYS of upstream EOL —
+#   1. a line we still call supported is within EOL_WARN_DAYS of upstream EOL:
 #      the one that would have raised #1031 in January instead of September;
 #   2. a line the schema already marked deprecated is still in the enum after
-#      its own remove_after date — the deprecation that quietly never happened.
+#      its own remove_after date: the deprecation that quietly never happened.
 # An already-deprecated line inside its window is a notice, not an alert: we
 # know, the date is recorded, and repeating it weekly is how a real alert gets
 # filtered out.
@@ -31,7 +31,7 @@
 # Usage: scripts/python-eol-warn.sh [--self-test]
 #        scripts/python-eol-warn.sh [<eol-json>] [<today YYYY-MM-DD>]
 #
-# Env: EOL_WARN_DAYS (default 270) — how far out a supported line raises.
+# Env: EOL_WARN_DAYS (default 270), how far out a supported line raises.
 set -euo pipefail
 
 EOL_API="https://endoflife.date/api/python.json"
@@ -75,7 +75,7 @@ try:
 except (OSError, ValueError) as e:
 	die(f"cannot read the endoflife.date feed ({eol_path}): {e}")
 if not isinstance(cycles, list) or not cycles:
-	die("the endoflife.date feed is not a non-empty list — did the API shape change?")
+	die("the endoflife.date feed is not a non-empty list: did the API shape change?")
 
 eol_by_cycle = {}
 for c in cycles:
@@ -88,12 +88,12 @@ for v in published:
 	raw = eol_by_cycle.get(v)
 	if raw is None:
 		alerts.append(
-			f"- **python {v}** — endoflife.date has no `{v}` cycle. We publish a base image for a "
+			f"- **python {v}**: endoflife.date has no `{v}` cycle. We publish a base image for a "
 			"line upstream does not list; either the version is wrong or the feed changed shape."
 		)
 		continue
 	if raw is False:
-		notices.append(f"- python {v} — no EOL announced upstream.")
+		notices.append(f"- python {v}: no EOL announced upstream.")
 		continue
 	eol = parse_day(raw, f"endoflife.date eol for python {v}")
 	days = (eol - today).days
@@ -117,7 +117,7 @@ for v in published:
 	recorded = dep.get("eol")
 	if recorded and recorded != str(eol):
 		alerts.append(
-			f"- **python {v}** — the schema records eol `{recorded}`, endoflife.date says `{eol}`. "
+			f"- **python {v}**: the schema records eol `{recorded}`, endoflife.date says `{eol}`. "
 			"One of the two is wrong and the CHANGELOG quotes ours."
 		)
 	remove_after = dep.get("remove_after")
@@ -128,7 +128,7 @@ for v in published:
 			"the enum and from the release matrix."
 		)
 	else:
-		notices.append(f"- python {v} — deprecated, EOL {eol}, published until {remove_after or 'unset'}.")
+		notices.append(f"- python {v}: deprecated, EOL {eol}, published until {remove_after or 'unset'}.")
 
 for line in notices:
 	print(f"::notice::{line.lstrip('- ')}", file=sys.stderr)

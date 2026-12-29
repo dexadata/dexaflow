@@ -74,7 +74,7 @@ func (f *fakeRedisMetrics) dialCount(reason string) int {
 	return f.dialFailures[reason]
 }
 
-// TestClassifyCommandError pins the bounded label set for command errors —
+// TestClassifyCommandError pins the bounded label set for command errors:
 // the metric is per-label, so any new shape MUST map to one of these reasons
 // (not a unique cardinality-exploding string from the upstream error). #311's
 // per-reason rate-of-events contract relies on this.
@@ -90,7 +90,7 @@ func TestClassifyCommandError(t *testing.T) {
 		{name: "fmt.Errorf %w canceled → canceled (unwrap)", err: fmt.Errorf("getting xcom: %w", context.Canceled), want: "canceled"},
 		{name: "redis.ErrClosed → client_closed", err: redis.ErrClosed, want: "client_closed"},
 		{name: "redis.Nil → nil_reply (defensive)", err: redis.Nil, want: "nil_reply"},
-		// NOAUTH / WRONGPASS are verbatim Redis reply prefixes — keep the
+		// NOAUTH / WRONGPASS are verbatim Redis reply prefixes: keep the
 		// case as Redis emits so the classifier matches what hits prod.
 		{name: "NOAUTH → auth", err: errors.New("redis: NOAUTH Authentication required"), want: "auth"}, //nolint:revive // verbatim Redis reply prefix
 		{name: "WRONGPASS → auth", err: errors.New("redis: WRONGPASS invalid password"), want: "auth"},  //nolint:revive // verbatim Redis reply prefix
@@ -110,7 +110,7 @@ func TestClassifyCommandError(t *testing.T) {
 	}
 }
 
-// TestClassifyDialError pins the upstream-network failure shapes — a sudden
+// TestClassifyDialError pins the upstream-network failure shapes: a sudden
 // rate spike on RedisDialFailures{reason="tls_handshake"} catches a managed
 // Redis TLS misconfig (#312) before it surfaces as command errors.
 func TestClassifyDialError(t *testing.T) {
@@ -169,7 +169,7 @@ func TestObservabilityHookCountsCommandFailures(t *testing.T) {
 // been called, every hook becomes a silent passthrough. Without this guard,
 // the cascade of ctx-canceled / client_closed errors that fan out the moment
 // rd.Close() runs spikes leoflow_redis_command_failures_total{reason="canceled"}
-// (false alarm — operators paged on a clean shutdown). Furo 5 from the joint
+// (false alarm: operators paged on a clean shutdown). Furo 5 from the joint
 // PG/Redis solution review.
 func TestObservabilityHookSilentDuringShutdown(t *testing.T) {
 	fm := newFakeRedisMetrics()
@@ -197,7 +197,7 @@ func TestObservabilityHookSilentDuringShutdown(t *testing.T) {
 		t.Errorf("shutdown window must silence the counter; canceled = %d (want still 1)", got)
 	}
 
-	// Dial during shutdown also silent — no extra latency sample, no failure count.
+	// Dial during shutdown also silent: no extra latency sample, no failure count.
 	beforeSamples := len(fm.dialDurations)
 	beforeFailures := fm.dialCount("connection_refused")
 	dialing := hook.DialHook(func(context.Context, string, string) (net.Conn, error) {
@@ -217,7 +217,7 @@ func TestObservabilityHookSilentDuringShutdown(t *testing.T) {
 // TestStopFunctionMarksShutdownBeforeClose pins the cleanup ordering: the
 // stop function MUST flip the tripwire before any teardown noise reaches the
 // hook. We can't run the real Close() path here (no live Redis), but we can
-// assert that after stop() runs the hook ignores subsequent failures —
+// assert that after stop() runs the hook ignores subsequent failures:
 // proving the order is "mark first" rather than just "cancel scraper".
 func TestStopFunctionMarksShutdownBeforeClose(t *testing.T) {
 	fm := newFakeRedisMetrics()
@@ -238,7 +238,7 @@ func TestStopFunctionMarksShutdownBeforeClose(t *testing.T) {
 	}
 
 	// Run a doomed command on the (offline) client. It will fail, but the
-	// hook has been tripped to silent — so no counter increment.
+	// hook has been tripped to silent, so no counter increment.
 	_ = rd.Client.Get(context.Background(), "any-key").Err()
 	if got := fm.cmdFailures["canceled"] + fm.cmdFailures["other"] + fm.cmdFailures["connection_refused"]; got != 0 {
 		t.Errorf("post-stop command incremented the counter: %v", fm.cmdFailures)
@@ -247,7 +247,7 @@ func TestStopFunctionMarksShutdownBeforeClose(t *testing.T) {
 
 // TestAttachRedisObservabilityNilSafe pins the Lite contract: with no Redis
 // configured selectDatastore returns rd=nil, and the cleanup chain MUST tolerate
-// that without panic. Similarly a nil metrics target is a no-op (defensive — the
+// that without panic. Similarly a nil metrics target is a no-op (defensive: the
 // Lite branch never gets here, but we don't want a future caller to NPE).
 func TestAttachRedisObservabilityNilSafe(t *testing.T) {
 	t.Run("nil Redis → no-op", func(t *testing.T) {
@@ -265,10 +265,10 @@ func TestAttachRedisObservabilityNilSafe(t *testing.T) {
 // scrape interval. We don't need Redis to actually accept connections; we
 // only care that the scrape goroutine populates the pool gauges from the
 // client's PoolStats(). The closure pattern (no shared mutable state) is
-// validated implicitly — go test -race would catch a data race.
+// validated implicitly: go test -race would catch a data race.
 func TestAttachRedisObservabilityScrapesPool(t *testing.T) {
 	fm := newFakeRedisMetrics()
-	// 127.0.0.1:0 is a safe "nowhere" address — the dial will fail on first
+	// 127.0.0.1:0 is a safe "nowhere" address, the dial will fail on first
 	// command but PoolStats() works on the unused client too.
 	rd := &Redis{Client: redis.NewClient(&redis.Options{Addr: "127.0.0.1:0"})}
 	defer rd.Close()
@@ -295,7 +295,7 @@ func TestAttachRedisObservabilityScrapesPool(t *testing.T) {
 	}
 }
 
-// TestObservabilityHookObservesEveryDial: every dial — success or failure —
+// TestObservabilityHookObservesEveryDial: every dial (success or failure)
 // records a duration sample (so a flapping TLS path is visible as a P99
 // spike even when retries hide the error). On failure the reason counter
 // fires too.
@@ -304,7 +304,7 @@ func TestObservabilityHookObservesEveryDial(t *testing.T) {
 	hook := newRedisObservabilityHook(fm)
 
 	t.Run("successful dial: latency recorded, no failure counter", func(t *testing.T) {
-		// Use a net.Pipe end as a throwaway non-nil net.Conn — nilnil bans
+		// Use a net.Pipe end as a throwaway non-nil net.Conn: nilnil bans
 		// returning (nil, nil) and Pipe() is the cheapest stdlib way to get a
 		// valid Conn we close immediately.
 		_, end := net.Pipe()

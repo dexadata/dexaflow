@@ -89,7 +89,7 @@ func (f *fakePodManager) TaskPodPending(_ context.Context, a Attempt) (bool, err
 
 // TestDispatchLostReaper_DefersWhenPodLive is the #461 false-positive fix: a TI
 // that has been `queued` past the threshold is NOT failed if its pod is actually
-// Pending/Running — the dispatch landed, the node is just slow to pull the
+// Pending/Running: the dispatch landed, the node is just slow to pull the
 // image. The invariant: never mark dispatch_lost while a live pod for the TI
 // exists.
 func TestDispatchLostReaper_DefersWhenPodLive(t *testing.T) {
@@ -113,7 +113,7 @@ func TestDispatchLostReaper_DefersWhenPodLive(t *testing.T) {
 }
 
 // TestDispatchLostReaper_ReapsWhenNoPod: no pod exists for a long-queued TI, so
-// the dispatch is genuinely lost — mark it and (best-effort) delete any pod.
+// the dispatch is genuinely lost: mark it and (best-effort) delete any pod.
 func TestDispatchLostReaper_ReapsWhenNoPod(t *testing.T) {
 	now := time.Now().UTC()
 	store := &fakeStaleQueuedStore{candidates: []StaleQueuedCandidate{
@@ -196,7 +196,7 @@ func TestAgentLostReaper_DeletesReapedPod(t *testing.T) {
 }
 
 // TestAgentLostReaper_NoDeleteWhenMarkFails: if the DB mark fails, the pod is
-// NOT deleted — we only ever tear down a pod for a TI we durably settled.
+// NOT deleted: we only ever tear down a pod for a TI we durably settled.
 func TestAgentLostReaper_NoDeleteWhenMarkFails(t *testing.T) {
 	now := time.Now().UTC()
 	store := &fakeHeartbeatStore{

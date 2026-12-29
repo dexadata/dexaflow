@@ -16,7 +16,7 @@ import (
 // TestListRunningTasksIntegration is the query contract for the pod-lost reaper
 // (#527): a TI transitioned to `running` appears in ListRunningTasks with a
 // non-zero RunningSince (its started_at stamp), and a TI in any other state
-// does not — the reaper only considers running TIs.
+// does not: the reaper only considers running TIs.
 func TestListRunningTasksIntegration(t *testing.T) {
 	repo, sched, _, ctx := openExec(t)
 	dagID := fmt.Sprintf("podlost_list_%d", time.Now().UnixNano())
@@ -60,7 +60,7 @@ func TestListRunningTasksIntegration(t *testing.T) {
 }
 
 // TestMarkTaskPodLostIntegration: marking a running TI pod_lost transitions it
-// to `failed` and is idempotent — the WHERE state='running' guard no-ops a
+// to `failed` and is idempotent: the WHERE state='running' guard no-ops a
 // second call, defense in depth against a late terminal report overwriting.
 func TestMarkTaskPodLostIntegration(t *testing.T) {
 	repo, sched, _, ctx := openExec(t)
@@ -102,7 +102,7 @@ func TestMarkTaskPodLostIntegration(t *testing.T) {
 		t.Errorf("a failed TI must no longer appear in ListRunningTasks")
 	}
 	// Idempotent: the WHERE state='running' guard now matches 0 rows on the
-	// second call — observable via applied=false.
+	// second call: observable via applied=false.
 	applied, err = sched.MarkTaskPodLost(ctx, c.TaskInstanceID, c.TryNumber, c.AttemptEpoch)
 	if err != nil {
 		t.Errorf("second MarkTaskPodLost errored: %v", err)

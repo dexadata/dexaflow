@@ -18,7 +18,7 @@ import (
 // carries a host:port mail relay, a login/password, and an Extra blob
 // (from_email, timeout) the SmtpHook reads. The password uses URI-reserved
 // characters to pin the percent-escape round-trip, and the Extra blob must
-// survive under __extra__ — a regression there would silently drop the
+// survive under __extra__: a regression there would silently drop the
 // from_email / timeout the hook depends on.
 func TestSMTPConnectionURIShapeIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)

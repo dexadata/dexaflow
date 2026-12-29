@@ -25,7 +25,7 @@ func captureWarn(t *testing.T) *bytes.Buffer {
 }
 
 // With a backend configured, a declared name that resolves from NEITHER the
-// backend NOR the vault must be logged with a pointer at the pod's identity —
+// backend NOR the vault must be logged with a pointer at the pod's identity:
 // the top field-support signal (#1): a backend auth failure surfaces as a miss,
 // so the task otherwise fails downstream with a bare "not delivered".
 func TestSecretsEnvWarnsOnUnresolvedDeclaredWithBackend(t *testing.T) {
@@ -48,7 +48,7 @@ func TestSecretsEnvWarnsOnUnresolvedDeclaredWithBackend(t *testing.T) {
 }
 
 // When the backend resolves the declared name, there is nothing unresolved and no
-// warning — the common case must stay quiet.
+// warning: the common case must stay quiet.
 func TestSecretsEnvNoWarnWhenResolved(t *testing.T) {
 	buf := captureWarn(t)
 	r := &Runner{
@@ -65,7 +65,7 @@ func TestSecretsEnvNoWarnWhenResolved(t *testing.T) {
 }
 
 // A declared name present only in the VAULT (not the backend) is resolved, so the
-// backend-identity warning must stay quiet — the normal external-miss-then-
+// backend-identity warning must stay quiet: the normal external-miss-then-
 // vault-hit case is not a problem.
 func TestSecretsEnvNoWarnWhenVaultOnly(t *testing.T) {
 	buf := captureWarn(t)
@@ -82,7 +82,7 @@ func TestSecretsEnvNoWarnWhenVaultOnly(t *testing.T) {
 	}
 }
 
-// A liveness-denied vault RPC (B2) skips external resolution AND the warning — a
+// A liveness-denied vault RPC (B2) skips external resolution AND the warning: a
 // non-live TI resolves nothing by design, so it is not a backend-identity signal.
 func TestSecretsEnvNoWarnWhenVaultDenied(t *testing.T) {
 	buf := captureWarn(t)
@@ -100,7 +100,7 @@ func TestSecretsEnvNoWarnWhenVaultDenied(t *testing.T) {
 }
 
 // With NO backend configured, an unresolved declared name is the pre-existing
-// vault-only behavior — the backend-identity warning must not fire.
+// vault-only behavior: the backend-identity warning must not fire.
 func TestSecretsEnvNoBackendNoWarn(t *testing.T) {
 	buf := captureWarn(t)
 	r := &Runner{Client: &fakeClient{}} // no Resolver

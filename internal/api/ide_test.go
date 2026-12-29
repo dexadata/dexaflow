@@ -128,7 +128,7 @@ func TestIDECreateAndDelete(t *testing.T) {
 // TestIDEDeleteHandlesNonEmptyFolderRecursively pins the contract the new IDE
 // delete UX depends on: hitting DELETE on a directory path removes the
 // directory and every descendant. Without this, the editor's "Delete folder"
-// confirmation would lie — the call would return 200 but leave a partially
+// confirmation would lie: the call would return 200 but leave a partially
 // scrubbed tree, and the user would have to fall back to `rm -rf` from the
 // terminal (the friction PR-C/#347 is meant to remove).
 func TestIDEDeleteHandlesNonEmptyFolderRecursively(t *testing.T) {
@@ -232,7 +232,7 @@ func TestIDEPageServed(t *testing.T) {
 	if !strings.Contains(body, ".dispose()") {
 		t.Error("/ide page must dispose the previous Monaco model on file open (memory leak otherwise)")
 	}
-	// PR-C #347 invariants — pin so a refactor never silently drops them:
+	// PR-C #347 invariants: pin so a refactor never silently drops them:
 	//   1. The "create target" chip exists in the header so the user can see
 	//      where New file / New folder will land before clicking the button.
 	//   2. The expanded-folder set is persisted in localStorage so a page

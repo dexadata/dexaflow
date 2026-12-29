@@ -40,7 +40,7 @@ func xcomHandler(reader XComReader) gin.HandlerFunc {
 // serveExtraLinks returns the task's operator deep-link buttons as
 // {"extra_links": {name: url, ...}} (#375). The agent stores them as the reserved
 // "_extra_links" XCom (computed by the runtime from operator_extra_links); an absent
-// entry or nil reader yields an empty — but present — object, which the SPA's
+// entry or nil reader yields an empty (but present) object, which the SPA's
 // Object.keys(extra_links) needs to avoid crashing the Details view.
 func serveExtraLinks(c *gin.Context, reader XComReader) {
 	links := map[string]string{}

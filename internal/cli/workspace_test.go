@@ -12,7 +12,7 @@ import (
 )
 
 // TestResolveWorkspace_EmptyWorkspaceReturnsNoProjectsButValidRoot asserts that
-// pointing lite at an empty workspace doesn't fail — the caller (runDev) is
+// pointing lite at an empty workspace doesn't fail: the caller (runDev) is
 // expected to scaffold a starter subdir, so ResolveWorkspace must return a
 // usable WorkspaceSpec with an empty Projects slice and a defaulted RootCfg.
 func TestResolveWorkspace_EmptyWorkspaceReturnsNoProjectsButValidRoot(t *testing.T) {
@@ -171,7 +171,7 @@ func TestResolveWorkspace_MalformedSpecifierIsError(t *testing.T) {
 // TestResolveWorkspace_RootCfgPicksHighestPythonVersion asserts the pragmatic
 // venv-shared rule: when projects disagree on python_version, the workspace
 // venv targets the highest declared version (newest features available; older
-// projects still work — Python is backwards-compatible inside a major). This
+// projects still work: Python is backwards-compatible inside a major). This
 // matches docs/configuration.md and avoids the "your workspace shipped a 3.10
 // venv but my new DAG needs 3.12" trap.
 func TestResolveWorkspace_RootCfgPicksHighestPythonVersion(t *testing.T) {
@@ -208,7 +208,7 @@ func TestResolveWorkspace_RootCfgPicksHighestPythonVersion(t *testing.T) {
 
 // TestResolveWorkspace_PropagatesDiscoveryErrors confirms that a discovery
 // error (e.g. duplicate dag_id) surfaces unchanged. ResolveWorkspace should not
-// swallow it — the caller needs the path list in the message to fix the
+// swallow it: the caller needs the path list in the message to fix the
 // collision.
 func TestResolveWorkspace_PropagatesDiscoveryErrors(t *testing.T) {
 	t.Parallel()
@@ -273,12 +273,12 @@ func TestResolveWorkspace_WatchedPathsCoverEveryProject(t *testing.T) {
 }
 
 // TestWatchedPathsCoverTheRefusedShape pins the watcher for a project carrying
-// BOTH a dbt: block and a dag.py — the shape compile refuses (#1001).
+// BOTH a dbt: block and a dag.py, the shape compile refuses (#1001).
 //
 // This used to branch on Config.Dbt != nil while projectAt branches on the DAG
 // source existing, and the two disagree in exactly this shape. The consequence
 // was not abstract: `dexaflow lite` printed "delete dag.py", the user deleted it,
-// and nothing reloaded — no watched path's mtime moved, and the import-error
+// and nothing reloaded: no watched path's mtime moved, and the import-error
 // banner is only cleared by a successful reload, so the UI stayed red while the
 // project was already fixed.
 func TestWatchedPathsCoverTheRefusedShape(t *testing.T) {

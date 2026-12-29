@@ -20,10 +20,10 @@ import (
 // exact shape #120 targets (server died between the last TI report and the
 // next scheduler tick). The run is transitioned to `failed` with the
 // orphaned note, the never-started downstream `load` is left alone (it was
-// not "orphaned" — there was nothing to fail), and a second reap is a no-op
+// not "orphaned": there was nothing to fail), and a second reap is a no-op
 // (idempotent). This is the behavior the dashboard counter depends on.
 //
-// The companion case — a TI stuck in `running` because the agent died — is
+// The companion case (a TI stuck in `running` because the agent died) is
 // intentionally OUT OF SCOPE for this reaper to avoid killing legitimately
 // slow tasks; it is covered separately by issue #128 (TI heartbeat reaper).
 func TestReapRunOrphanedRunIntegration(t *testing.T) {
@@ -76,7 +76,7 @@ func TestReapRunOrphanedRunIntegration(t *testing.T) {
 	}
 
 	// Settled TIs are not rewritten by the reap: `extract` stays success, and
-	// `load` stays `none` (a not-yet-active task was not "orphaned" — there was
+	// `load` stays `none` (a not-yet-active task was not "orphaned": there was
 	// nothing to fail). The reaper's TI-side update only targets active states.
 	tis, _ := repo.TaskInstancesForRuns(ctx, "default", dagID, []string{"r1"})
 	states := map[string]domain.TaskState{}
@@ -92,7 +92,7 @@ func TestReapRunOrphanedRunIntegration(t *testing.T) {
 
 	// A second reap is a no-op: the WHERE guard skips the now-failed run, so the
 	// repository never overwrites state set by a competing finalizer (defense in
-	// depth — the run is no longer `running` after the first reap, but the
+	// depth: the run is no longer `running` after the first reap, but the
 	// idempotency is part of the contract).
 	if again, err := sched.ReapRun(ctx, runUUID, time.Now()); err != nil || again {
 		t.Errorf("second ReapRun should be a no-op, got reaped=%v err=%v", again, err)
@@ -103,12 +103,12 @@ func TestReapRunOrphanedRunIntegration(t *testing.T) {
 // "do no harm" pin: a legitimately-active task instance (image pull, slow K8s
 // startup, long-running job) MUST NOT cause its run to appear as an orphan
 // candidate. The reaper only considers runs where every task instance is in a
-// terminal or never-started state — if anything is scheduled/queued/running,
+// terminal or never-started state: if anything is scheduled/queued/running,
 // execution is in flight and the scheduler/agent owns the next transition.
 func TestListReapCandidatesIgnoresActiveTaskInstancesIntegration(t *testing.T) {
 	repo, sched, ctx := openRepo(t)
 
-	// One DAG per scenario — easier to reason about than two runs in one DAG.
+	// One DAG per scenario: easier to reason about than two runs in one DAG.
 	liveDag := fmt.Sprintf("reap_live_%d", time.Now().UnixNano())
 	stuckDag := fmt.Sprintf("reap_stuck_%d", time.Now().UnixNano())
 	tasks := []domain.TaskSpec{{TaskID: "t", Type: domain.TaskTypePython}}
@@ -129,11 +129,11 @@ func TestListReapCandidatesIgnoresActiveTaskInstancesIntegration(t *testing.T) {
 	if err := sched.MaterializeTasks(ctx, stuckUUID, tasks); err != nil {
 		t.Fatalf("Materialize stuck: %v", err)
 	}
-	// "live" — TI is `running` right now (slow K8s pull, mid-execution).
+	// "live": TI is `running` right now (slow K8s pull, mid-execution).
 	if err := sched.ApplyTransition(ctx, liveUUID, "t", domain.TaskStateRunning); err != nil {
 		t.Fatal(err)
 	}
-	// "stuck" — TI finished successfully, but FinalizeRun missed the run.
+	// "stuck": TI finished successfully, but FinalizeRun missed the run.
 	if err := sched.ApplyTransition(ctx, stuckUUID, "t", domain.TaskStateSuccess); err != nil {
 		t.Fatal(err)
 	}

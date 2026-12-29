@@ -1,4 +1,4 @@
-"""api_chain — chain two public API calls: list users, then fetch one's details."""
+"""api_chain: chain two public API calls: list users, then fetch one's details."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task

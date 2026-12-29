@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/zendesk.html
 # --- end AUTO redirect aliases ---
@@ -77,13 +77,13 @@ connectors:
 
 - **Token auth**: set `use_token: true` in Extra and store the token in
   Password (or in Extra's `token`). The token grants API access for the agent.
-- **Secrets in logs**: never `print()` the URI — it carries the API token.
+- **Secrets in logs**: never `print()` the URI, it carries the API token.
 - **gRPC channel (agent ↔ control plane)**: secrets are served only over an
   authenticated channel (ADR 0021); Cluster must run with TLS.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- #67 — connectors umbrella.
-- #138 — the chain-of-custody contract test this page documents.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- #67: connectors umbrella.
+- #138: the chain-of-custody contract test this page documents.

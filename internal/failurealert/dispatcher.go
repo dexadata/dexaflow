@@ -1,6 +1,6 @@
 // Package failurealert adapts a DAG's on-failure alert rules (#424) to the
 // scheduler's Alerter seam: it resolves each rule's managed connection to an
-// endpoint URL, renders the message, and sends it via the alerts notifier —
+// endpoint URL, renders the message, and sends it via the alerts notifier:
 // best-effort, so a delivery failure is logged and never fails the run. It is
 // the piece that wires the pure notifier (internal/alerts) and the connection
 // store together, kept out of the scheduler so that package stays storage-free.
@@ -82,7 +82,7 @@ func (d *Dispatcher) record(dagID, channelType, result string) {
 // failure here was permanent (#470 validation: a 500 left the run marked with no
 // retry). All-or-nothing is deliberate: a partial success is retried in full, so
 // a rule that already landed pages twice. That is the trade-off this code already
-// declares — a duplicate beats a missed page.
+// declares: a duplicate beats a missed page.
 func (d *Dispatcher) AlertRunFailed(ctx context.Context, run scheduler.RunState) bool {
 	if run.Alerts == nil {
 		return true

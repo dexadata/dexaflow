@@ -1,4 +1,4 @@
-# dags/ — your DAG projects
+# dags/: your DAG projects
 
 This is the conventional home for **your** Dexaflow DAG projects, kept separate
 from `examples/` (which are reference/demo DAGs maintained with the product).
@@ -26,4 +26,4 @@ dexaflow lite --executor=subprocess dags/hello  # fast host loop, unsandboxed
 Open the LITE-marked UI at http://localhost:8088.
 
 Generated artifacts (`Dockerfile`, `dag.json`) are git-ignored so your project
-stays clean — Dexaflow regenerates them on demand.
+stays clean: Dexaflow regenerates them on demand.

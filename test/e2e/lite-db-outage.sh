@@ -4,7 +4,7 @@
 #
 # This is the seam unit tests cannot reach. They assert the mapping given an
 # injected error; only a real outage proves the error a real driver produces on
-# a real pool takes that mapping — and the defect this locks was precisely a
+# a real pool takes that mapping, and the defect this locks was precisely a
 # mapping that looked right in isolation. It was found by hand during the
 # v0.4.6 cluster validation and had no executable form until now.
 #
@@ -13,7 +13,7 @@
 #   1. A protected route answers 503, NOT 401. A 401 tells a well-behaved client
 #      to re-authenticate against the database that is already down, and tells
 #      whoever is on call that they have an auth incident.
-#   2. /api/v2/auth/token/renew answers 503, NOT 401 — the same conflation lived
+#   2. /api/v2/auth/token/renew answers 503, NOT 401: the same conflation lived
 #      one function below the first, and its handler recorded no cause at all,
 #      so the outage was invisible in the log.
 #   3. The response bodies carry no driver text, and the LOG carries the cause.
@@ -36,7 +36,7 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
 
 # Overridable so a local run can point at a DEDICATED Postgres/Redis pair
-# instead of whatever shared containers the machine happens to be running —
+# instead of whatever shared containers the machine happens to be running:
 # this test stops the database, and stopping one somebody else is using is a
 # rude way to find out they were using it.
 PORT="$(e2e_knob HTTP_PORT "18097")"
@@ -73,7 +73,7 @@ if [ -n "$PG_CONTAINER_OVERRIDE" ]; then
   PG_CONTAINER="$PG_CONTAINER_OVERRIDE"
 else
   # docker ps lists running containers only, and the expose filter matches the
-  # image's own EXPOSE — so a Redis beside the Postgres (the CI shape, and the
+  # image's own EXPOSE, so a Redis beside the Postgres (the CI shape, and the
   # usual local one) never matches. The name fallback covers an image that
   # declares no EXPOSE at all.
   CANDIDATES="$(docker ps --filter 'expose=5432' --format '{{.ID}} {{.Image}}')"
@@ -161,7 +161,7 @@ else
   die "baseline /api/v2/dags = $code, expected 200"
 fi
 
-echo "==> STOPPING Postgres — the token stays valid, the store does not"
+echo "==> STOPPING Postgres: the token stays valid, the store does not"
 docker stop -t 2 "$PG_CONTAINER" >/dev/null || die "could not stop the Postgres container"
 
 # The pool may hold a connection that has not noticed yet; poll until the
@@ -170,7 +170,7 @@ docker stop -t 2 "$PG_CONTAINER" >/dev/null || die "could not stop the Postgres 
 # Every attempt carries its own X-Request-Id, which the server honors and echoes
 # into the one structured line it logs for that request. The id of the attempt
 # that OBSERVED the outage is what anchors the log assertion further down to
-# THIS request — see the comment there for why an unanchored grep proves nothing.
+# THIS request: see the comment there for why an unanchored grep proves nothing.
 observed=""
 OBSERVED_REQ_ID=""
 for attempt in $(seq 1 40); do
@@ -180,7 +180,7 @@ for attempt in $(seq 1 40); do
   [ "$code" != "200" ] && { observed="$code"; OBSERVED_REQ_ID="$req_id"; break; }
   sleep 0.5
 done
-[ -n "$observed" ] || die "the database was stopped but /api/v2/dags kept answering 200 — every assertion below would be vacuous"
+[ -n "$observed" ] || die "the database was stopped but /api/v2/dags kept answering 200: every assertion below would be vacuous"
 
 echo "==> assertions"
 # The status alone does not say WHICH mechanism answered: a readiness gate, a
@@ -233,7 +233,7 @@ done
 # The scheduler loop ticks every second and its own failures carry the driver's
 # "dial tcp ... connection refused" verbatim, so a grep for driver text over the
 # lines written during the outage passes whether or not either handler recorded
-# anything — which is precisely the defect being locked. Only the line belonging
+# anything, which is precisely the defect being locked. Only the line belonging
 # to the request that was answered proves the request's cause was kept.
 log_records_cause() {
   # StructuredLogger writes its line after the response is flushed, so the body
@@ -249,7 +249,7 @@ log_records_cause() {
 if log_records_cause "$OBSERVED_REQ_ID" && log_records_cause "$RENEW_REQ_ID"; then
   pass "the server log carries the cause the bodies withheld"
 else
-  fail "the log carries no cause for the outage — the diagnosis was lost, not withheld"
+  fail "the log carries no cause for the outage: the diagnosis was lost, not withheld"
   printf '       log tail: %s\n' "$(tail -n 5 "$HOME_DIR/server.log")"
 fi
 
@@ -257,7 +257,7 @@ rz="$(curl -s -m 10 -o "$HOME_DIR/ready.json" -w '%{http_code}' "${BASE}/readyz"
 if [ "$rz" = "503" ] && grep -qi 'postgres' "$HOME_DIR/ready.json"; then
   pass "/readyz is 503 and NAMES the dependency (#1042)"
 else
-  fail "/readyz = $rz, body=$(head -c 160 "$HOME_DIR/ready.json") — want 503 naming postgres"
+  fail "/readyz = $rz, body=$(head -c 160 "$HOME_DIR/ready.json"): want 503 naming postgres"
 fi
 
 echo "==> restarting Postgres"
@@ -269,7 +269,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 if [ -n "$recovered" ]; then
-  pass "the SAME token works again after recovery — the 503 revoked nothing"
+  pass "the SAME token works again after recovery: the 503 revoked nothing"
 else
   fail "the token did not work again after Postgres came back"
 fi

@@ -93,7 +93,7 @@ func (c *aesGCM) Decrypt(ciphertext string) (string, error) {
 }
 
 // LooksLikeHalfEntropyHexKey reports whether a key is 32 characters of pure
-// hexadecimal — the signature of `openssl rand -hex 16`, which the project's own
+// hexadecimal: the signature of `openssl rand -hex 16`, which the project's own
 // docs recommended until they were corrected.
 //
 // ParseKey accepts a 32-character string as 32 RAW bytes, so such a key is used

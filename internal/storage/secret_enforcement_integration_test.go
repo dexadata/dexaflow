@@ -1,12 +1,12 @@
 //go:build integration
 
-// Package storage_test — the end-to-end liveness + scoping round-trip.
+// Package storage_test: the end-to-end liveness + scoping round-trip.
 //
 // This wires the REAL agent gRPC server (agentrpc.Server) over a REAL gRPC
 // channel, backed by the REAL ExecutionStore (task-spec + liveness predicate)
 // and the REAL Repository (secret delivery + audit), against a REAL Postgres.
-// It exercises the whole GetVariables/GetConnections path — identify →
-// liveness gate → scope-by-policy → scoped/whole query — that no fake-store unit
+// It exercises the whole GetVariables/GetConnections path: identify →
+// liveness gate → scope-by-policy → scoped/whole query: that no fake-store unit
 // test can prove, because the scoping filter and the liveness predicate both
 // live in SQL.
 //
@@ -148,7 +148,7 @@ func identityFor(tenantUUID, dagID, runUUID, taskID string) auth.AgentIdentity {
 	}
 }
 
-// TestSecretRoundTripPermissiveNoDeclarationWholeVault: the SAFE default — a task
+// TestSecretRoundTripPermissiveNoDeclarationWholeVault: the SAFE default, a task
 // that declares nothing receives the WHOLE tenant vault, exactly as before this
 // shipment. This is the unchanged-behaviour guarantee.
 func TestSecretRoundTripPermissiveNoDeclarationWholeVault(t *testing.T) {
@@ -177,7 +177,7 @@ func TestSecretRoundTripPermissiveNoDeclarationWholeVault(t *testing.T) {
 }
 
 // TestSecretRoundTripEnforceReturnsOnlyDeclared: under enforce the declaring task
-// receives ONLY its declared subset, filtered in the query — and the bare task
+// receives ONLY its declared subset, filtered in the query, and the bare task
 // receives NOTHING (the load-bearing [] case).
 func TestSecretRoundTripEnforceReturnsOnlyDeclared(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
@@ -212,7 +212,7 @@ func TestSecretRoundTripEnforceReturnsOnlyDeclared(t *testing.T) {
 	}
 }
 
-// TestSecretRoundTripObserveDoesNotDenyNotLive: the observe-mode rollout proof —
+// TestSecretRoundTripObserveDoesNotDenyNotLive: the observe-mode rollout proof,
 // a NOT-live TI (settled terminal) still receives its secrets under observe. A
 // bug that denied here would break every legitimate pipeline, so this is the
 // load-bearing availability assertion.
@@ -221,7 +221,7 @@ func TestSecretRoundTripObserveDoesNotDenyNotLive(t *testing.T) {
 	dagID := fmt.Sprintf("secjrt_observe_%d", time.Now().UnixNano())
 	tenantUUID, runUUID := seedDeclaringRun(t, repo, sched, ctx, dagID)
 
-	// Settle the declaring task terminal — its token is now NOT live.
+	// Settle the declaring task terminal: its token is now NOT live.
 	if err := sched.ApplyTransition(ctx, runUUID, "declares", domain.TaskStateSuccess); err != nil {
 		t.Fatalf("ApplyTransition to success: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestSecretRoundTripObserveDoesNotDenyNotLive(t *testing.T) {
 }
 
 // TestSecretRoundTripEnforceDeniesNotLive: with the liveness gate in enforce
-// mode, a not-live TI is denied with PermissionDenied — the security side.
+// mode, a not-live TI is denied with PermissionDenied: the security side.
 func TestSecretRoundTripEnforceDeniesNotLive(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	dagID := fmt.Sprintf("secjrt_liveenf_%d", time.Now().UnixNano())
@@ -255,7 +255,7 @@ func TestSecretRoundTripEnforceDeniesNotLive(t *testing.T) {
 		t.Fatalf("enforce liveness + not-live TI = %v, want PermissionDenied", err)
 	}
 
-	// The still-live "declares" task in the same run is never denied — the
+	// The still-live "declares" task in the same run is never denied: the
 	// availability side, proving enforce does not over-deny a live sibling.
 	live := dialSecretServer(t, exec, repo, identityFor(tenantUUID, dagID, runUUID, "declares"), "permissive", "enforce")
 	if _, err := live.GetVariables(ctx, &agentv1.GetVariablesRequest{}); err != nil {
@@ -273,7 +273,7 @@ func TestSecretRoundTripTransientLivenessErrorDoesNotDeny(t *testing.T) {
 	tenantUUID, _ := seedDeclaringRun(t, repo, sched, ctx, dagID)
 
 	// A run id that is not a UUID makes IsTaskInstanceLive error rather than
-	// return a definitive not-live — the "DB blip" shape.
+	// return a definitive not-live: the "DB blip" shape.
 	id := identityFor(tenantUUID, dagID, "not-a-uuid", "bare")
 	client := dialSecretServer(t, exec, repo, id, "off", "enforce")
 	vresp, err := client.GetVariables(ctx, &agentv1.GetVariablesRequest{})

@@ -49,7 +49,7 @@ func newFailingStore(msg string) *memStore {
 // the incremental-flush path: the warning must travel through the logger the
 // process configured, not Go's package default. leoflow-server never calls
 // slog.SetDefault, so a warning left on the default handler is plain text on
-// stderr, outside the configured handler and outside its level — which means a
+// stderr, outside the configured handler and outside its level, which means a
 // failing flush is invisible to whatever collects the control plane's logs, and
 // a validation drill that sees no flush errors proves nothing.
 func TestObjectSinkFlushFailureUsesInjectedLogger(t *testing.T) {
@@ -81,7 +81,7 @@ func TestObjectSinkFlushFailureUsesInjectedLogger(t *testing.T) {
 // which is the only place the injection actually has to happen: leoflow-server
 // never calls NewObjectSink itself, it calls NewDurableSink. Every other test in
 // this package passes nil, so dropping the logger on the way through
-// NewDurableSink — NewObjectSink(ctx, store, prefix, nil) — kept the whole
+// NewDurableSink, NewObjectSink(ctx, store, prefix, nil), kept the whole
 // package green while putting the warning straight back on Go's default handler,
 // which is the bug the injection exists to fix. Assert on the injected buffer,
 // reached only through the constructor the server uses.

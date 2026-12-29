@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /scheduler-resilience.html
 # --- end AUTO redirect aliases ---
@@ -10,13 +10,13 @@ description: "How the scheduler survives restarts, leader loss and partial failu
 
 How Dexaflow keeps the scheduler honest when something goes wrong: a process
 dies, an agent goes silent, a dispatch is lost in flight. The control plane
-ships **five reapers** — small, single-purpose backstops that turn stuck state
+ships **five reapers**: small, single-purpose backstops that turn stuck state
 back into observable terminal state, so the dashboard never lies about what's
 actually running.
 
 This applies to **both editions**: Local (single-process) and Cluster
 (multi-replica with [leader election](/project/adrs/0009-leader-election/)). The
-reapers run only on the leader — reaping writes state, and we want one writer
+reapers run only on the leader: reaping writes state, and we want one writer
 across the fleet. On Kubernetes they run from the leader's **maintenance loop**
 (every 30 s, after the pod reconciler's sweep; see below). Dexaflow Local runs its own
 maintenance loop with the subset of reapers that mean something without pods;
@@ -28,7 +28,7 @@ see [Local: which reapers run](#local-which-reapers-run).
 |---|---|---|---|
 | **Task code wedged past its declared `execution_timeout_seconds`** | **Agent itself** ([#194](https://github.com/dexadata/dexaflow/issues/194)) | **`execution_timeout_seconds`** (per-task) | **TI failed with `execution_timeout: task exceeded N`. Retries kick in if budget remains.** |
 | Agent process crashed mid-task (TI in `running`, no heartbeat) | TI heartbeat reaper ([#128](https://github.com/dexadata/dexaflow/issues/128)) | **90 s** | TI failed with `agent_lost`; the TI's pod is deleted so a partitioned-but-alive container stops, unless it has already reached a terminal phase, in which case it is left for the reconciler (see teardown below). Retries kick in if budget remains. When at least 10 attempts, and at least half of the attempts that heartbeat, go silent together, the reaper holds for up to 10 minutes instead (`agent_lost_mass_silence_hold`), until fewer than 5 or under a quarter are silent: that is heartbeat writes failing on the control plane, not lost agents ([#1624](https://github.com/dexadata/dexaflow/issues/1624)). |
-| Scheduler crashed before dispatching (TI stuck in `queued`) | Dispatch-lost reaper ([#202](https://github.com/dexadata/dexaflow/issues/202)) | **3 min** | TI failed with `dispatch_lost` — but only if no live pod for it exists (see below); any pod still Pending/Running for the attempt is torn down, a finished one is left for the reconciler. Frees the run for the orphan reaper on the next maintenance cycle. |
+| Scheduler crashed before dispatching (TI stuck in `queued`) | Dispatch-lost reaper ([#202](https://github.com/dexadata/dexaflow/issues/202)) | **3 min** | TI failed with `dispatch_lost`, but only if no live pod for it exists (see below); any pod still Pending/Running for the attempt is torn down, a finished one is left for the reconciler. Frees the run for the orphan reaper on the next maintenance cycle. |
 | Task pod still `Pending` as its attempt credential nears its end (TI in `queued`; env-var transport only) | Dispatch-lost reaper ([#1126](https://github.com/dexadata/dexaflow/issues/1126)) | **8 min** after `queued_at` (the 10 min attempt token TTL less a 2 min margin) | TI failed with `start_expired`, an infra mark: the Pending pod is deleted, `killed: start_expired …` is appended to the attempt's log, and the planner re-places the task with a fresh credential **without spending a retry**. A pod already `Running` is left alone. |
 | Task pod vanished (TI in `running`, no pod at all for its attempt) | Pod-lost reaper | **60 s** after the running transition, then a live pod read | TI failed with `pod_lost`, and a final `killed: pod_lost (...)` line is appended to the attempt's log. Only when the apiserver holds no pod for the attempt: a pod that is still there in a terminal phase is left for the reconciler to settle from its termination log (`pod_lost_terminal_pod_defer`). |
 | Warm worker died holding attempts (warm pools only) | Warm-worker-lost reaper | next maintenance cycle | Each attempt bound to the dead worker is failed `pod_lost`, and its log ends with a `killed: pod_lost (warm worker <name> is gone or terminated)` line. When the worker's container terminated `OOMKilled` (on cgroup v2 an OOM in a task kills the whole worker), the failure message and the log line name the OOM kill instead, also when the pod is already deleted: the server remembers the terminated reason of each warm worker it saw terminate for 10 minutes; the attempt still counts as an infra failure; refill of the pool is the warm-pool reconciler's job, not the reaper's. |
@@ -41,7 +41,7 @@ see [Local: which reapers run](#local-which-reapers-run).
 Every SLA above is a floor: the reapers run every **30 s**, so detection lands
 up to one cycle after the threshold elapses. Worst case end-to-end: a mid-tick
 scheduler crash that leaves TIs queued is fully reaped within
-**`max(3 min, 5 min) + 30 s`** — the dispatch-lost reaper runs first, then the
+**`max(3 min, 5 min) + 30 s`**: the dispatch-lost reaper runs first, then the
 orphan-run reaper picks up the now-no-active-TI run on a later cycle.
 
 ### Large backlogs: the candidate lists are paged
@@ -66,22 +66,22 @@ staleness and is not paged. The Local passes over running attempts (the
 credential ceiling and the never-heartbeated agent-lost check) page the same
 way.
 
-### Who enforces `execution_timeout` — and why the pod outlives it
+### Who enforces `execution_timeout`, and why the pod outlives it
 
 A task that declares `execution_timeout_seconds` and runs in its **own** pod has
 **two** clocks that could kill it, and only one of them can explain itself. (A
 task served by a **warm pool** has only the agent's: warm pods carry no
 `activeDeadlineSeconds` at all, and their per-attempt wall-clock bound is the
 warm worker's attempt watchdog, derived from
-`auth.max_attempt_credential_lifetime` — so everything below about the kubelet
+`auth.max_attempt_credential_lifetime`, so everything below about the kubelet
 racing the agent does not apply to them.) The **agent** owns the semantic
 timeout: at the declared boundary it **SIGKILLs the task's whole process
 group**, not just the process it started, and reports
 `execution_timeout: task exceeded Ns limit`.
 
 The group matters. Signalling only the direct child left the timeout
-defeatable by anything that outlived it — a backgrounded daemon, a `nohup`, a
-shell that forks — and worse, a descendant that inherited the task's stdout
+defeatable by anything that outlived it: a backgrounded daemon, a `nohup`, a
+shell that forks, and worse, a descendant that inherited the task's stdout
 kept the agent's own wait open, so the timeout fired and *nothing died*
 (#943). The group kill is un-trappable on purpose: a task that handles SIGTERM
 and declines to exit would otherwise be exempt from its own declared limit.
@@ -106,7 +106,7 @@ saw from outside, which cannot name a timeout.
 
 The two clocks do not start together. The kubelet counts from the pod's
 `status.startTime`, stamped **before** the image pull. The agent's own clock
-starts much later, inside its execute step — after the image pull, the volume
+starts much later, inside its execute step: after the image pull, the volume
 attach and mount, container start, its token bootstrap and exchange, the gRPC
 dial, `Register`, `GetTaskSpec`, the environment build (XCom fan-in and secret
 resolution, possibly over calls to an external secret backend) and its `RUNNING`
@@ -124,7 +124,7 @@ activeDeadlineSeconds = execution_timeout_seconds
 The headroom is the dispatch-lost threshold on purpose: that is the window in
 which the control plane still presumes healthy startup and defers reaping, so
 the kubelet should not be spending the author's execution budget inside it. Note
-what the threshold is **not** — a bound on how long startup may take. The
+what the threshold is **not**: a bound on how long startup may take. The
 dispatch-lost reaper checks the pod before failing anything and defers while it
 is `Pending` or `Running`, so a slow image pull is not reaped as a lost
 dispatch; the threshold is where the control plane stops assuming a dispatch
@@ -134,7 +134,7 @@ TTL, so a pod still `Pending` 8 min after it was queued is re-placed with a
 fresh credential as `start_expired` rather than left to start with a dead one
 ([#1126](https://github.com/dexadata/dexaflow/issues/1126)).
 
-The termination grace is added on top rather than folded in — it covers the
+The termination grace is added on top rather than folded in: it covers the
 shutdown tail (stopping the child, delivering the report), not the startup head.
 Only up to 60 s of it is added, however much the DAG declares:
 `termination_grace_period_seconds` is unvalidated, and adding an hour of it
@@ -142,18 +142,18 @@ verbatim would put the pod's deadline an hour past the declared timeout while
 the kubelet grants that same hour of `SIGTERM` grace again on top. The pod spec
 still carries the declared value verbatim; only this arithmetic is capped. The
 sum is also clamped to `2147483647` (`math.MaxInt32`), the largest
-`activeDeadlineSeconds` the apiserver accepts — otherwise a declared timeout
+`activeDeadlineSeconds` the apiserver accepts: otherwise a declared timeout
 near that bound would be rejected at pod `CREATE` rather than merely never
 reached.
 
 Two consequences worth knowing. A pod may outlive its declared timeout by a few
-minutes when its agent is dead — that is the backstop doing its job, and the
+minutes when its agent is dead: that is the backstop doing its job, and the
 reapers above still settle the task instance on their own schedule. And a
 **pathological** startup (a cold node pulling a multi-gigabyte image, a
 throttling registry, or a control-plane outage spanning the `RUNNING`
 pre-flight) can still exceed any fixed headroom; the task then fails with the
 kubelet's generic reason rather than the timeout diagnosis. If you see that,
-the image pull is the thing to fix — and it is worth measuring
+the image pull is the thing to fix, and it is worth measuring
 `status.startTime` → the agent's `task started` log line on a cold node.
 
 The pod deadline of a task that declares **no** `execution_timeout` is a
@@ -167,7 +167,7 @@ leader's maintenance loop, which every 30 s performs **one ordered cycle**:
 
 1. the **pod reconciler** sweeps the task pods, recovers each finished pod's
    durable outcome record (a success whose report was lost during an outage is
-   recorded as a success — [ADR 0052](/project/adrs/0052-durable-task-outcome/)),
+   recorded as a success: [ADR 0052](/project/adrs/0052-durable-task-outcome/)),
    and garbage-collects old finished pods;
 2. **then** the five reapers run.
 
@@ -229,7 +229,7 @@ A control-plane restart manufactures the very signals the reapers act on:
 every in-flight heartbeat looks stale (the receiver was down), a task pod that
 finished during the outage looks lost (its terminal report found no server), a
 run looks quiet. So after this instance acquires leadership **no reaper fires**
-until the leader has **settled** — all three of:
+until the leader has **settled**: all three of:
 
 - the **settling grace** (180 s, twice the agent-lost threshold) has elapsed
   since leadership, giving the whole fleet time to re-heartbeat;
@@ -244,20 +244,20 @@ Measured from leadership acquisition, so a re-election resets it. While it
 holds, every cycle records `reap_settling_skip`.
 
 **Liveness valve.** A gate that could hold forever would trade "reap wrong" for
-"never reap". If the leader has not settled after **2 × grace (360 s)** — the
-reconciler cannot list pods, the informer never syncs — the reapers proceed
+"never reap". If the leader has not settled after **2 × grace (360 s)**: the
+reconciler cannot list pods, the informer never syncs: the reapers proceed
 anyway, with a `WARN` log and a `reap_settling_valve_open` decision on every
 cycle the valve stays open. By then the reconciler has had at least four cycles,
 so a valve that opens means the sweep really is broken; treat it as an alert.
 
 **Why opening it is safe.** The usual reason a sweep never completes is an
-apiserver that cannot be read — unreachable, unauthorized, throttled. The
+apiserver that cannot be read: unreachable, unauthorized, throttled. The
 reconciler's pod LIST and each reaper's own pod-presence LIST hit that same
 apiserver, so that failure usually denies every pod-dependent
 reaper its authorization too: pod-lost and dispatch-lost defer
 (`pod_lost_pod_query_error`, `dispatch_lost_pod_query_error`) and the
 warm-worker-lost reaper aborts its cycle with zero marks. They fail closed on
-their own, valve or no valve. The two reads can still diverge, though — a broad
+their own, valve or no valve. The two reads can still diverge, though: a broad
 namespace-wide LIST can time out where a narrow, server-side-filtered one
 succeeds, an informer that never syncs needs `watch` where the reapers need only
 `list`, and API Priority and Fairness can starve the heavy request while the
@@ -672,7 +672,7 @@ busy agent.
 Each reaper requires a **positive observable signal** before failing
 anything:
 
-- **TI heartbeat reaper** — only fires on TIs that *did* heartbeat at least
+- **TI heartbeat reaper**: only fires on TIs that *did* heartbeat at least
   once and then went silent. A TI that never heartbeated (e.g. a pod that never
   started, so no agent ever reported) is left alone. "At least once" means
   in the current attempt: every rail that starts a new execution of a task
@@ -682,11 +682,11 @@ anything:
   first heartbeat. In Dexaflow Local, a TI that never heartbeated is judged only on the
   positive signal that its agent and its task process group are both gone (see
   "Local: which reapers run").
-- **Dispatch-lost reaper** — requires a non-zero `queued_at` older than the
+- **Dispatch-lost reaper**: requires a non-zero `queued_at` older than the
   threshold AND, on Kubernetes, confirmation that no live pod for the TI
   exists. If a pod for the TI is `Pending`/`Running`, the dispatch actually
   landed and the node is just slow to pull the image (a cold-node false
-  positive, [#461](https://github.com/dexadata/dexaflow/issues/461)) — the
+  positive, [#461](https://github.com/dexadata/dexaflow/issues/461)), the
   reaper defers. If pod liveness can't be determined (K8s API error), it also
   defers. A TI without a `queued_at` stamp is too poorly observed to reap.
   The one exception is a pod still `Pending` once the attempt credential
@@ -697,13 +697,13 @@ anything:
   `Running`), and only for a `Pending` pod with no `Running` one marks the TI
   `start_expired`, an infra failure re-placed off the retry budget, and
   deletes the pod. A read error defers, as above.
-- **Pod-lost reaper** — requires a `running` TI past its 60 s liveness floor
+- **Pod-lost reaper**: requires a `running` TI past its 60 s liveness floor
   AND a live read confirming no Pending/Running pod exists for exactly that
   attempt. A cached "pod present" defers without an API call; a cache miss is
   never trusted and falls through to the live read; a read error defers. And,
-  like every reaper, it waits for the leader-settling gate — so a pod that
+  like every reaper, it waits for the leader-settling gate, so a pod that
   finished during an outage is recovered by the reconciler, not failed.
-- **Warm-worker-lost reaper** — requires a live LIST of the warm pods (not the
+- **Warm-worker-lost reaper**: requires a live LIST of the warm pods (not the
   cache) showing the bound worker gone; a LIST error aborts the pass with zero
   marks. It never deletes a pod: a warm worker outlives its attempts.
 - **Orphan-run reaper**: requires `state = 'running'` AND no live TI on
@@ -775,12 +775,12 @@ durable DB transition, each reaper tears the pod down:
 - **A pod that already reached a terminal phase (`Succeeded`/`Failed`) is
   skipped, not deleted** ([#928](https://github.com/dexadata/dexaflow/issues/928)).
   It has no container left to stop, so deleting it would buy nothing and cost
-  the durable outcome record on its termination message — the only evidence the
+  the durable outcome record on its termination message: the only evidence the
   reconciler can settle the attempt from
   ([ADR 0052](/project/adrs/0052-durable-task-outcome/)). Collecting those pods
   is the reconciler's job: it settles each one, then garbage-collects it once it
   ages past the 10-minute grace. The skip is enforced once, at the teardown
-  itself, so it holds for every reaper — including the heartbeat reaper, which
+  itself, so it holds for every reaper: including the heartbeat reaper, which
   fires on heartbeat staleness alone at 90 s and reads no pod state, and the
   orphan-run reaper, which applies it per pod inside the run. No reaper's
   decision changes: a TI the reaper marked stays marked. Look for
@@ -802,10 +802,10 @@ durable DB transition, each reaper tears the pod down:
   teardown deletes the pod as before and meters `reap_teardown_delete_fallback`.
 - A pod in phase `Unknown` **is** torn down. It may still be running a container,
   which is the case teardown exists for, and the reconciler treats `Unknown` as
-  non-terminal — it neither settles nor collects it — so nothing else would.
+  non-terminal (it neither settles nor collects it) so nothing else would.
 - Belt and suspenders: the control plane also answers a **stale** agent
-  `ReportState`/`Heartbeat` — one whose attempt no longer matches the live
-  row — with `should_terminate`, so a reaped-but-still-alive pod that we
+  `ReportState`/`Heartbeat`: one whose attempt no longer matches the live
+  row: with `should_terminate`, so a reaped-but-still-alive pod that we
   couldn't delete (e.g. during a K8s API outage) cancels its own work. The
   "stale" test is exactly the source-state, `try_number` and attempt-epoch
   guard the state write already uses
@@ -827,8 +827,8 @@ A terminal pod the teardown skips is collected by the reconciler, so a
 reconciler that is not sweeping leaves those pod objects behind. That is not a
 new dependency: every normally-finished task pod has always been the
 reconciler's to collect, and the reap-time delete only ever covered the subset
-belonging to a reaped TI or run. A terminated pod holds no node CPU or memory —
-it costs an API object and a slot against any `count/pods` quota — and
+belonging to a reaped TI or run. A terminated pod holds no node CPU or memory:
+it costs an API object and a slot against any `count/pods` quota, and
 Kubernetes' own terminated-pod GC (`--terminated-pod-gc-threshold`, 12500 by
 default) is the cluster-level floor under it. A reconciler stuck for longer
 than that shows up first as `reap_settling_valve_open`, which is the label to
@@ -862,10 +862,10 @@ backstop.
 
 ## The load-bearing invariant
 
-Recovery is bounded by the slowest reaper that applies, not the fastest —
+Recovery is bounded by the slowest reaper that applies, not the fastest:
 usually fine, sometimes worth tuning
 (ADR [0031](/project/adrs/0031-scheduler-architecture/)). The invariant that governs
-every reap decision is **never fail or tear down the live current attempt —
+every reap decision is **never fail or tear down the live current attempt:
 only one that is genuinely stale or lost**, and **never destroy the evidence of
 one that already finished**. It is preserved end-to-end: the DB
 transitions are guarded on source state (`WHERE state IN (...)`), pod deletes
@@ -888,15 +888,15 @@ your Prometheus dashboard:
 | `credential_ceiling_stop_error` | Dexaflow Local only: such an attempt was failed, but its task could not be stopped (no verifiable task group record, or the signal failed); stop the process by hand |
 | `credential_ceiling_noop`, `credential_ceiling_error`, `credential_ceiling_gate_skip`, `credential_ceiling_process_query_error` | Dexaflow Local only: the attempt's own report settled it first, the mark failed (retried next cycle), the destructive gate closed, or its process liveness could not be read (deferred) |
 | `dispatch_lost` | TI failed by the dispatch-lost reaper |
-| `dispatch_lost_deferred` | Dispatch-lost skipped because the TI's pod is live (slow start, [#461](https://github.com/dexadata/dexaflow/issues/461)) — a healthy signal, not a fault |
+| `dispatch_lost_deferred` | Dispatch-lost skipped because the TI's pod is live (slow start, [#461](https://github.com/dexadata/dexaflow/issues/461)), a healthy signal, not a fault |
 | `pod_lost` | TI failed by the pod-lost reaper (no pod at all for the attempt) |
-| `pod_lost_terminal_pod_defer` | Pod-lost skipped because the attempt's pod is still there in a terminal phase — the reconciler settles it from its termination log; reaping would delete that evidence. Healthy as a *transient*. Sustained past two maintenance cycles means the reconciler is not settling and those task instances are stranded `running`, not about to settle: correlate with `reap_settling_valve_open` and `pod_lost_pod_query_error` |
+| `pod_lost_terminal_pod_defer` | Pod-lost skipped because the attempt's pod is still there in a terminal phase: the reconciler settles it from its termination log; reaping would delete that evidence. Healthy as a *transient*. Sustained past two maintenance cycles means the reconciler is not settling and those task instances are stranded `running`, not about to settle: correlate with `reap_settling_valve_open` and `pod_lost_pod_query_error` |
 | `warm_worker_lost` | TI failed by the warm-worker-lost reaper (its warm worker is gone) |
 | `warm_worker_lost_oomkilled` | Of those, the ones whose warm worker's container was reported `OOMKilled`; the failure message names the OOM kill |
 | `orphan_reaped` | Run failed by the orphan-run reaper |
 | `orphan_reap_noop` | A listed orphan candidate was no longer orphaned when the reap re-checked it (a TI moved, fresh activity landed, or a TI was being written); nothing was written and no pod was torn down |
-| `reap_settling_skip` | The whole reaper pass was held because the leader has not settled yet (grace, informer sync, or a post-leadership reconciler sweep still pending) — expected for ~3 min after every (re-)election |
-| `reap_settling_valve_open` | The leader never settled within 2 × grace and the reapers ran anyway; the reconciler sweep or the pod informer is broken — **alert on this** |
+| `reap_settling_skip` | The whole reaper pass was held because the leader has not settled yet (grace, informer sync, or a post-leadership reconciler sweep still pending): expected for ~3 min after every (re-)election |
+| `reap_settling_valve_open` | The leader never settled within 2 × grace and the reapers ran anyway; the reconciler sweep or the pod informer is broken: **alert on this** |
 | `abandoned_pod_teardown` | The leader stopped the pod of an attempt a verdict ended (a run or task instance marked through the API, a stopped tenant) because its agent did not stop it within 90 seconds: the agent cannot reach the control plane ([#2430](https://github.com/dexadata/dexaflow/issues/2430)). A steady rate means task pods cannot reach the control plane |
 | `abandoned_pod_teardown_error`, `abandoned_pod_read_error` | That stop was refused, or the attempts of the live pods could not be read; the next sweep retries |
 | `reap_teardown_delete_fallback` | A reap could not stop a started pod in place (the `patch` was refused) and deleted it instead, losing its outcome record; grant `patch` on pods to the executor Role |
@@ -905,7 +905,7 @@ your Prometheus dashboard:
 | `agent_lost_mass_silence_hold` | The heartbeat reaper held: at least 10 running attempts, and at least half of those that heartbeat, went silent in the same window, which points at heartbeat writes failing on the control plane rather than lost agents. No attempt is failed as `agent_lost` while it lasts ([#1624](https://github.com/dexadata/dexaflow/issues/1624)). **Alert on this** ([runbook](/operate/runbooks/agent-lost-reaping-held/)) |
 | `agent_lost_mass_silence_valve_open` | The mass silence lasted 10 minutes, and the heartbeat reaper reaped the silent attempts anyway. **Alert on this** |
 | `agent_lost_fleet_count_error` | The heartbeat reaper could not count the running attempts while its list showed at least 10 silent ones, and held as for a mass silence (bounded by the same valve); the next cycle retries |
-| `reap_gate_skip` | The pass was skipped because this instance is stepping down, no longer leads, or is shutting down — a healthy signal during rollouts |
+| `reap_gate_skip` | The pass was skipped because this instance is stepping down, no longer leads, or is shutting down: a healthy signal during rollouts |
 | `agent_lost_gate_skip`, `dispatch_lost_gate_skip`, `orphan_gate_skip`, `pod_lost_gate_skip`, `start_expired_gate_skip`, `warm_worker_lost_gate_skip` | The destructive gate closed between a reaper's list and its write (step-down, lost leadership or shutdown landed mid-pass), so that candidate was not marked. Healthy during rollouts; the new leader re-evaluates it |
 | `agent_lost_teardown_gate_skip`, `dispatch_lost_teardown_gate_skip`, `orphan_teardown_gate_skip`, `pod_lost_teardown_gate_skip`, `start_expired_teardown_gate_skip` | The mark was written but the gate closed before the pod teardown, so this pass did not stop the pod; the attempt is already failed, and the pod is collected later like any finished one. Healthy during rollouts |
 | `agent_lost_list_error`, `dispatch_lost_list_error`, `orphan_list_error`, `pod_lost_list_error`, `warm_worker_lost_list_error` | Reaper's list query failed; the next cycle will retry |
@@ -927,7 +927,7 @@ your Prometheus dashboard:
 | `pending_bound_unguarded` | The reconciler's outcome store cannot fail an attempt only before its start, so the bounds are off; a wiring bug, report it |
 | `agent_lost_log_marker_error`, `pod_lost_log_marker_error`, `warm_worker_lost_log_marker_error` | The final `killed: <reason>` line could not be appended to the reaped attempt's log; the reap stands, and the reason is still in the task's error message and the server log |
 
-A sustained non-zero rate on any of these is worth investigating — reapers
+A sustained non-zero rate on any of these is worth investigating: reapers
 are backstops, not the primary path; if they fire often, something upstream
 is broken.
 
@@ -1038,17 +1038,17 @@ after the next tick.
 
 ## What's NOT a scheduler concern
 
-- **Postgres unreachable** — the scheduler's `Heartbeat()` goes unhealthy;
+- **Postgres unreachable**: the scheduler's `Heartbeat()` goes unhealthy;
   the `/monitor/health` endpoint surfaces it; runs queue up and resume when
   the DB returns.
-- **Agent's task container OOM-killed** — surfaces as a non-zero exit code
+- **Agent's task container OOM-killed**: surfaces as a non-zero exit code
   through the agent (if it survived) or as `agent_lost` (if the agent went
   with it).
-- **K8s API outage** — pods stay where they are; new dispatches fail at the
+- **K8s API outage**: pods stay where they are; new dispatches fail at the
   executor layer and are re-offered for up to 15 minutes without spending
   their dispatch attempts, then fail as `dispatch_failed` (see
   [A pod create that fails](#a-pod-create-that-fails)); the
-  dispatch-lost reaper does NOT fail TIs during the outage — it cannot read
+  dispatch-lost reaper does NOT fail TIs during the outage: it cannot read
   pod liveness, so it defers (`dispatch_lost_pod_query_error`) rather than
   risk a false positive. Reap-time pod teardown is likewise skipped and
   retried once the API returns; a reaped-but-alive pod stops itself via the

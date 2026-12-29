@@ -22,7 +22,7 @@ func TestResolveBaseImageExplicitWins(t *testing.T) {
 // TestResolveBaseImageDefaultsToPublishedBase verifies the base image defaults to
 // the PUBLISHED runtime base (ghcr.io/dexadata/dexaflow-runtime:py<version>) when
 // base_image is unset, so a yaml-driven build produces an image that builds
-// anywhere — no locally-built leoflow-base needed.
+// anywhere: no locally-built leoflow-base needed.
 func TestResolveBaseImageDefaultsToPublishedBase(t *testing.T) {
 	t.Parallel()
 	cfg := &domain.DexaflowConfig{PythonVersion: "3.11"}
@@ -105,7 +105,7 @@ func TestGeneratedDockerfileDbtCopiesProject(t *testing.T) {
 		Dependencies:  []string{"dbt-duckdb==1.8.0"},
 		Dbt:           &domain.DbtConfig{Project: "analytics"},
 	}
-	// A dbt-only project defaults DagSource to dag.py, which does not exist —
+	// A dbt-only project defaults DagSource to dag.py, which does not exist:
 	// the pre-fix COPY dag.py is what fails the build.
 	df, err := generatedDockerfile(cfg, "dag.py")
 	if err != nil {
@@ -142,7 +142,7 @@ func TestGeneratedDockerfileDbtProjectPathCleaned(t *testing.T) {
 }
 
 // TestEnsureDockerfileDbtUsesExisting verifies a dbt project that ships its own
-// Dockerfile still wins — ensureDockerfile honors it verbatim and never generates.
+// Dockerfile still wins: ensureDockerfile honors it verbatim and never generates.
 func TestEnsureDockerfileDbtUsesExisting(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -247,7 +247,7 @@ func TestGeneratedDockerfileInstallsAsRoot(t *testing.T) {
 	if strings.Contains(df[iNonRoot+len("USER 65532:65532"):], "USER ") {
 		t.Errorf("a USER directive follows the final non-root USER:\n%s", df)
 	}
-	// The project stays read-only — no chown makes it task-writable.
+	// The project stays read-only: no chown makes it task-writable.
 	if strings.Contains(df, "chown") {
 		t.Errorf("project must stay read-only (no chown); got:\n%s", df)
 	}
@@ -268,8 +268,8 @@ func TestGeneratedDockerfileNoDepsNoRootSwitch(t *testing.T) {
 }
 
 // TestGeneratedDockerfileMixedCopiesDagSourceAndEveryGroupProject pins the fix
-// for #20. A hybrid DAG — a dag.py with dbt projects as task groups (ADR 0043),
-// which is the authoring shape leoflow targets — must bake BOTH the DAG source
+// for #20. A hybrid DAG: a dag.py with dbt projects as task groups (ADR 0043),
+// which is the authoring shape leoflow targets: must bake BOTH the DAG source
 // and every group's project. generatedDockerfile branched on cfg.Dbt only and
 // had no reference to DbtGroups at all, so a group's tasks ran
 // `dbt --project-dir <project>` from WORKDIR /home/leoflow against a directory
@@ -303,8 +303,8 @@ func TestGeneratedDockerfileMixedCopiesDagSourceAndEveryGroupProject(t *testing.
 	// The USER drop must stay last, because the kubelet resolves the image's
 	// final USER when a task pod sets runAsNonRoot with no runAsUser, and a root
 	// image fails CreateContainerConfigError (#852). Ownership is not the reason
-	// — COPY lands uid=0 gid=0 whatever USER is active, measured on a real build
-	// under both BuildKit and the classic builder — but
+	// COPY lands uid=0 gid=0 whatever USER is active, measured on a real build
+	// under both BuildKit and the classic builder, but
 	// the structure is still worth locking: a COPY emitted below the drop would
 	// mean the drop is no longer last.
 	drop := strings.LastIndex(df, "USER 65532:65532")
@@ -321,7 +321,7 @@ func TestGeneratedDockerfileMixedCopiesDagSourceAndEveryGroupProject(t *testing.
 // TestGeneratedDockerfileMixedGroupCopiesAreDeterministic guards ADR 0003's
 // byte-for-byte reproducibility. DbtGroups is a map and Go randomizes map
 // iteration, so emitting COPY lines in range order would produce a different
-// Dockerfile per compile — a cache-thrashing, unreproducible image.
+// Dockerfile per compile: a cache-thrashing, unreproducible image.
 func TestGeneratedDockerfileMixedGroupCopiesAreDeterministic(t *testing.T) {
 	t.Parallel()
 	cfg := &domain.DexaflowConfig{
@@ -368,7 +368,7 @@ func TestGeneratedDockerfileMixedGroupProjectDotEmitsOneCopy(t *testing.T) {
 		t.Errorf("generatedDockerfile() should COPY the whole context for project \".\":\n%s", df)
 	}
 	if !strings.Contains(df, "ENV PYTHONPATH=/home/leoflow") {
-		t.Errorf("generatedDockerfile() must still set PYTHONPATH — dag.py is imported per task:\n%s", df)
+		t.Errorf("generatedDockerfile() must still set PYTHONPATH: dag.py is imported per task:\n%s", df)
 	}
 }
 

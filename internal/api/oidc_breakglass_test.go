@@ -51,7 +51,7 @@ func breakGlassServer(allow []string, authn auth.Authenticator, audit AuthAuditW
 // Under OIDC, an EMPTY break-glass allowlist must mean SSO-only: every password
 // login is rejected. The bug (ADR 0060 sibling / #826 companion): newBreakGlass
 // returned nil for an empty list, leaving POST /auth/token fully open for every
-// password user (e.g. the seeded admin) — the exact bypass SSO exists to close.
+// password user (e.g. the seeded admin): the exact bypass SSO exists to close.
 func TestBreakGlassOIDCEmptyAllowlistDeniesAllPasswordLogins(t *testing.T) {
 	authn := emailPassAuthn{email: "admin@corp.example", pass: "right"}
 	audit := &fakeAuthAudit{}

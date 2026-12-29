@@ -64,7 +64,7 @@ func (r *fakeResolver) ResolveAgent(_ context.Context, pod ReviewedPod) (auth.Ag
 }
 
 // ctxWithBootstrap carries an opaque projected SA token as the bearer (it is NOT
-// a leoflow JWT — the exchange validates it via the reviewer, not the signer).
+// a leoflow JWT: the exchange validates it via the reviewer, not the signer).
 func ctxWithBootstrap(token string) context.Context {
 	md := metadata.Pairs("authorization", "Bearer "+token)
 	return metadata.NewIncomingContext(context.Background(), md)
@@ -107,7 +107,7 @@ func TestExchangeTokenMintsScopedJWT(t *testing.T) {
 }
 
 // TestExchangeTokenRejectsInvalidProjectedToken: the reviewer rejecting the token
-// (bad signature, expired, or WRONG AUDIENCE — all surfaced by the concrete
+// (bad signature, expired, or WRONG AUDIENCE: all surfaced by the concrete
 // TokenReview client) fails the exchange Unauthenticated. No JWT is minted.
 func TestExchangeTokenRejectsInvalidProjectedToken(t *testing.T) {
 	srv, a := newServer(&fakeStore{})
@@ -124,7 +124,7 @@ func TestExchangeTokenRejectsInvalidProjectedToken(t *testing.T) {
 }
 
 // TestExchangeTokenResolverFailureFailsClosed: a pod that reviews but cannot be
-// resolved to a task instance fails the exchange (Internal) — it must never mint
+// resolved to a task instance fails the exchange (Internal): it must never mint
 // an unscoped or misattributed token.
 func TestExchangeTokenResolverFailureFailsClosed(t *testing.T) {
 	srv, a := newServer(&fakeStore{})
@@ -138,7 +138,7 @@ func TestExchangeTokenResolverFailureFailsClosed(t *testing.T) {
 }
 
 // TestExchangeTokenUnconfiguredIsUnimplemented: the default (env-var) transport
-// never wires the exchanger, so a stray ExchangeToken call is Unimplemented — no
+// never wires the exchanger, so a stray ExchangeToken call is Unimplemented: no
 // panic, no TokenReview.
 func TestExchangeTokenUnconfiguredIsUnimplemented(t *testing.T) {
 	srv, _ := newServer(&fakeStore{})
@@ -158,7 +158,7 @@ func TestExchangeTokenRejectsMissingBearer(t *testing.T) {
 
 // TestNormalRPCsNeverInvokeTokenReview: even with the exchanger configured, the
 // steady-state path (identify() on a real agent JWT) authenticates by signature
-// and NEVER calls the apiserver TokenReview — the exchange is a one-time
+// and NEVER calls the apiserver TokenReview: the exchange is a one-time
 // bootstrap, not a per-RPC capability (ADR 0055: the secret hot path is
 // apiserver-free).
 func TestNormalRPCsNeverInvokeTokenReview(t *testing.T) {

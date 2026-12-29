@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /variables-connections.html
 # --- end AUTO redirect aliases ---
@@ -59,10 +59,10 @@ curl -X POST "$DEXAFLOW_SERVER/api/v2/connections" -H "Authorization: Bearer $TO
 ## In the UI: connection types & editing
 
 The Admin → Connections form offers a catalog of common connection types
-(borrowed from Airflow's providers — Postgres, MySQL, HTTP, AWS, Google Cloud,
+(borrowed from Airflow's providers: Postgres, MySQL, HTTP, AWS, Google Cloud,
 Snowflake, Redis, SSH, …); pick one and edit the fields it needs.
 
-![Add Connection — the connection-type catalog](/assets/screenshots/conn-types.png)
+![Add Connection: the connection-type catalog](/assets/screenshots/conn-types.png)
 
 The form renders the standard fields for the chosen type (host, login, password,
 port, schema, description) plus an Extra JSON block, and an existing connection
@@ -73,8 +73,8 @@ opens pre-filled (the password is write-only and never returned):
 ## Test a connection
 
 The **Test** button (`POST /api/v2/connections/test`) checks the endpoint's
-reachability **from the control plane** — an HTTP(S) request, or a TCP dial to
-`host:port` (the type's well-known port when none is set) — and returns
+reachability **from the control plane**: an HTTP(S) request, or a TCP dial to
+`host:port` (the type's well-known port when none is set), and returns
 `{status, message}`. Note this tests from the control plane, not the task pod, so
 a host only resolvable inside the cluster (e.g. `host.k3d.internal` in dev) reads
 as unreachable there even though pods can reach it. Full per-provider credential
@@ -83,7 +83,7 @@ validation needs the provider hooks (a later addition).
 ## Declare what a task consumes
 
 A task doesn't automatically get the value just because it exists on the
-control plane — the DAG that consumes a Variable or Connection should
+control plane: the DAG that consumes a Variable or Connection should
 **declare** it in `dexaflow.yaml`, the same consumption-declared model
 [declared secrets](/project/adrs/0045-declared-secret-delivery/) use:
 
@@ -114,14 +114,14 @@ The control plane's secret-delivery policy (`auth.secret_scoping`, [ADR
   kind on each control plane replica, not on every attempt. Count distinct DAGs
   with `declared=0` to size the migration backlog
   ([#800](https://github.com/dexadata/dexaflow/issues/800)).
-- **`enforce`** delivers **only** the declared subset — an undeclared name is
+- **`enforce`** delivers **only** the declared subset: an undeclared name is
   not delivered, and `Variable.get`/`BaseHook.get_connection` for it comes back
   empty/missing, exactly like a declared-secrets task that requested nothing.
 
 **Declare anyway, even under `permissive`.** It documents your DAG's real
 dependencies, matches how a deploy already warns you about missing
 *connections* (see [Deploy your first Cluster DAG](/operate/first-cluster-dag/#when-it-doesnt-work)),
-and is what makes the DAG portable to a tenant running `enforce` — the
+and is what makes the DAG portable to a tenant running `enforce`: the
 direction least-privilege delivery is headed (tracked in
 [#59](https://github.com/dexadata/dexaflow/issues/59)). An operator sets the
 policy cluster-wide; it is never a DAG-author setting.

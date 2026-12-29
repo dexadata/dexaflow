@@ -18,7 +18,7 @@ import (
 
 // Datastore backends for Lite's Postgres. The default is "auto": Docker Postgres
 // when Docker is present (the realistic case, since the k3d executor needs Docker
-// too), else a managed relocatable PostgreSQL under ~/.dexaflow on a Unix socket —
+// too), else a managed relocatable PostgreSQL under ~/.dexaflow on a Unix socket:
 // so `dexaflow lite` runs on a Docker-free host with nothing to install. Either can
 // be forced explicitly.
 const (
@@ -142,7 +142,7 @@ func datastoreNote(mode string, host dockerHost) string {
 	case host == dockerNoCompose:
 		return "▸ Docker detected but the Compose v2 plugin is missing (`docker compose`), so using a managed Postgres (no Docker). Install the Compose v2 plugin for the Docker Postgres."
 	case host == dockerUnresponsive:
-		return "▸ Docker detected but not responding — using a managed Postgres (no Docker). Fix Docker, or pass --postgres docker to force it."
+		return "▸ Docker detected but not responding: using a managed Postgres (no Docker). Fix Docker, or pass --postgres docker to force it."
 	default:
 		return "▸ no Docker detected, using a managed Postgres (downloaded under ~/.dexaflow, no Docker). Install Docker for the postgres:18 container instead."
 	}
@@ -186,7 +186,7 @@ func ensureManagedPostgresBinaries(ctx context.Context, out io.Writer, root stri
 
 // startManagedPostgres downloads the relocatable PostgreSQL if needed, initdb's a
 // per-user data dir on first run, and starts it on a Unix socket in that data dir
-// (TCP disabled) — so dev-DB creation, migrations, and the server reach it only
+// (TCP disabled), so dev-DB creation, migrations, and the server reach it only
 // through the per-user socket and never collide with, or connect to, a foreign
 // Postgres bound to localhost:5432. Idempotent: an already-running cluster is
 // left as is. trust auth is safe here: the socket lives in the user's own
@@ -230,7 +230,7 @@ func startManagedPostgres(ctx context.Context, cmd *cobra.Command) (started bool
 	}
 
 	// Our cluster already accepting connections on its socket? leave it (idempotent
-	// across lite runs). Probing the socket dir — not 127.0.0.1 — means a foreign
+	// across lite runs). Probing the socket dir (not 127.0.0.1) means a foreign
 	// Postgres on 5432 is never mistaken for ours.
 	if exec.CommandContext(ctx, filepath.Join(binDir, "pg_isready"), "-h", dataDir, "-p", "5432").Run() == nil { //nolint:gosec // managed binary + fixed args
 		termln(out, "▸ managed Postgres already running")
@@ -382,7 +382,7 @@ func checkSocketPathLen(dataDir string) error {
 
 // pgLocaleEnv returns env with any inherited LANG/LC_* removed and a valid,
 // deterministic LANG=C / LC_ALL=C forced, so initdb and pg_ctl never inherit a
-// locale Linux rejects — e.g. an SSH session from macOS forwards LC_CTYPE=UTF-8,
+// locale Linux rejects: e.g. an SSH session from macOS forwards LC_CTYPE=UTF-8,
 // which is invalid on glibc and made initdb fail ("invalid locale settings").
 func pgLocaleEnv(base []string) []string {
 	out := make([]string, 0, len(base)+2)
@@ -433,11 +433,11 @@ func autoExecutor(cmd *cobra.Command, flag string) string {
 func executorNote(mode string, dockerPresent bool) string {
 	switch {
 	case mode != "subprocess":
-		return "▸ Docker detected — using the k3d executor (pod-per-task). Pass --executor subprocess for a no-Docker run."
+		return "▸ Docker detected: using the k3d executor (pod-per-task). Pass --executor subprocess for a no-Docker run."
 	case dockerPresent:
-		return "⚠ Docker detected but not responding — running tasks via the subprocess executor (no isolation, dev-only). Fix Docker for pod-per-task (k3d), or pass --executor k8s."
+		return "⚠ Docker detected but not responding: running tasks via the subprocess executor (no isolation, dev-only). Fix Docker for pod-per-task (k3d), or pass --executor k8s."
 	default:
-		return "⚠ no Docker detected — running tasks via the subprocess executor (no isolation, dev-only). Install Docker for pod-per-task (k3d), or pass --executor k8s."
+		return "⚠ no Docker detected: running tasks via the subprocess executor (no isolation, dev-only). Install Docker for pod-per-task (k3d), or pass --executor k8s."
 	}
 }
 

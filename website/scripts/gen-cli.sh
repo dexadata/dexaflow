@@ -7,7 +7,7 @@
 #     Cobra emits a bare "## <command>" heading with no front matter and Docsy
 #     needs one to title and order the page;
 #   * the "SEE ALSO" cross-links (`](dexaflow_foo.md)`) are rewritten to the
-#     Hugo pretty URL (`](/reference/cli/dexaflow_foo/)`) — with Goldmark's link
+#     Hugo pretty URL (`](/reference/cli/dexaflow_foo/)`): with Goldmark's link
 #     render hooks disabled (see hugo.toml), a bare `.md` link would 404.
 #
 # Idempotent: reruns overwrite the generated *.md and never touch _index.md.

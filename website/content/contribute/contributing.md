@@ -1,11 +1,11 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /contributing.html
 # --- end AUTO redirect aliases ---
 title: Contributing
 weight: 10
-description: "How to contribute to Dexaflow — workflow, standards, and the TDD gate."
+description: "How to contribute to Dexaflow, workflow, standards, and the TDD gate."
 ---
 
 This page is the **functional path** from zero to a merged pull request. Every
@@ -15,9 +15,9 @@ the design *why* lives in the [ADRs](/project/adrs/).
 
 ## The path at a glance
 
-1. [Clone and see it run](#1-clone-and-see-it-run) — the demo, one command.
-2. [Set up for development](#2-set-up-for-development) — tools, build, gates.
-3. [Know the quality bar](#3-the-quality-bar-non-negotiable) — TDD, A+, GoDocs.
+1. [Clone and see it run](#1-clone-and-see-it-run): the demo, one command.
+2. [Set up for development](#2-set-up-for-development): tools, build, gates.
+3. [Know the quality bar](#3-the-quality-bar-non-negotiable): TDD, A+, GoDocs.
 4. [Pick or open an issue](#4-pick-or-open-an-issue).
 5. [Fork → branch → TDD → PR](#5-fork--branch--tdd--pr).
 6. [Pass the CI gates](#6-the-ci-gates).
@@ -26,8 +26,8 @@ the design *why* lives in the [ADRs](/project/adrs/).
 
 ## 1. Clone and see it run
 
-The full stack — Postgres, Redis, and the control plane with the **embedded
-Airflow 3.2.1 UI** — runs from a single Compose profile. No Go or Python toolchain
+The full stack: Postgres, Redis, and the control plane with the **embedded
+Airflow 3.2.1 UI**: runs from a single Compose profile. No Go or Python toolchain
 needed for this step, just Docker.
 
 ```bash
@@ -72,15 +72,15 @@ dexaflow local dags/my_dag     # hot-reload at http://localhost:8088 (Local edit
 
 ## 3. The quality bar (non-negotiable)
 
-These are enforced by the pre-commit hook **and** CI — a PR that misses them cannot
+These are enforced by the pre-commit hook **and** CI: a PR that misses them cannot
 merge. They are not bureaucracy; they are why the codebase stays an A+.
 
-- **Strict TDD** — every line of production code is written against a *failing*
+- **Strict TDD**: every line of production code is written against a *failing*
   test (red → green → refactor). The preferred shape is two commits: a `test:`
   commit that fails, then the `feat:`/`fix:` that makes it pass. ([ADR 0011](/project/adrs/))
 - **Every bug fix ships a regression test** that reproduces the bug, fails
   without the fix and passes with it. ([Fix a bug](/contribute/recipes/fix-a-bug/))
-- **Go Report Card A+** — gofmt, govet, gocyclo ≤ 15, golint, ineffassign, misspell,
+- **Go Report Card A+**: gofmt, govet, gocyclo ≤ 15, golint, ineffassign, misspell,
   license, plus the extended golangci-lint stack. `make lint` clean every commit.
   ([ADR 0012](/project/adrs/))
 - **Go files stay at or under 1,500 lines**, not counting tests and generated
@@ -96,7 +96,7 @@ merge. They are not bureaucracy; they are why the codebase stays an A+.
   when shellcheck is installed; CI always does). **Dockerfiles pass hadolint**
   at warning severity; a finding that is deliberate gets a
   `# hadolint ignore=<rule>` line with the reason in the comment above it.
-- **GoDocs on every exported identifier** — starting with the name, ending with a period.
+- **GoDocs on every exported identifier**: starting with the name, ending with a period.
 - **English** for all code, comments, commit messages, and docs.
 - **No new dependency** without justification; the supply-chain scans
   (govulncheck, gosec, Trivy, CodeQL) run on every PR. ([ADR 0014](/project/adrs/))
@@ -128,7 +128,7 @@ reproduce.
 
 Open a [new issue](https://github.com/dexadata/dexaflow/issues/new/choose) and
 pick **Feature request**. For anything architectural or cross-cutting, also open
-a PR adding a draft ADR under `website/content/project/adrs/` with status **Proposed** — the design
+a PR adding a draft ADR under `website/content/project/adrs/` with status **Proposed**: the design
 discussion happens there.
 {{% /tab %}}
 {{< /tabpane >}}
@@ -150,7 +150,7 @@ git remote add upstream https://github.com/dexadata/dexaflow.git
 git fetch upstream && git switch -c fix/clear-error-message upstream/main
 
 # 3. Write the FAILING test first, watch it fail, then implement
-#    (commit the test, then the code — red → green → refactor)
+#    (commit the test, then the code: red → green → refactor)
 make lint test
 
 # 4. Record what changed, as a fragment that cannot conflict with anyone else's
@@ -166,11 +166,11 @@ git push -u origin fix/clear-error-message
   [Developer Certificate of Origin](https://developercertificate.org).
   `git commit -s` adds it, and so does the hook `make setup` installs; the
   "DCO" check on the pull request names any commit without it.
-- **Commits:** [Conventional Commits](https://www.conventionalcommits.org/) —
+- **Commits:** [Conventional Commits](https://www.conventionalcommits.org/),
   `feat: add XCom schema validation`, `fix: handle pod OOMKilled`, `test: failing
   test for retry backoff`.
 - **One logical change per PR.** If you write "and also…" in the description, split it.
-- Opening the PR loads a **template** — fill in what changed, how you tested, and
+- Opening the PR loads a **template**: fill in what changed, how you tested, and
   tick the checklist (TDD, lint, GoDocs, ADR compliance).
 - **The changelog entry is a file, not an edit.** `make changelog` (a wrapper
   around `changie new`) asks for a kind and a one-line body and writes
@@ -220,7 +220,7 @@ git push -u origin fix/clear-error-message
 {{% alert title="Security-sensitive areas need extra review" color="danger" %}}
 Changes to `internal/auth/`, `internal/executor/`, `internal/storage/`,
 `migrations/`, `proto/`, or anything touching credentials/secrets are **not
-accepted from first-time contributors** — open a discussion issue first.
+accepted from first-time contributors**: open a discussion issue first.
 {{% /alert %}}
 
 - **Migrations.** `migrations/NNN_name.up.sql` and `.down.sql`, numbered one
@@ -257,7 +257,7 @@ line or label), the **docs guard** (an edit under `website/content/`, or a
 change to `proto/`, the OpenAPI document or `pkg/client`, or the
 `breaking-change` label and a `Changed`/`Removed` fragment). The same
 `make lint test` you run locally is the fast feedback loop; CI is the source of
-truth. Push fixes until everything is green, then a maintainer reviews — we aim
+truth. Push fixes until everything is green, then a maintainer reviews: we aim
 for three business days.
 
 ### Fuzz targets
