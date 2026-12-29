@@ -369,7 +369,9 @@ type Querier interface {
 	// when recording was set.
 	DisablePlanChanges(ctx context.Context) (int64, error)
 	// The consecutive dispatch-failure count of a task still waiting to run
-	// (scheduled or queued); no row means it has moved on.
+	// (scheduled or queued); no row means it has moved on. attempt_epoch, when
+	// set, is the epoch a failed buffered dispatch claimed: a row a clear moved to
+	// a newer attempt reads as moved on, so the late failure touches nothing.
 	DispatchAttemptsForActive(ctx context.Context, arg DispatchAttemptsForActiveParams) (int32, error)
 	// Sets the switch the plan_changes triggers read (ADR 0115 section 1) to
 	// until, and reports whether recording was on before. The feed is
@@ -430,7 +432,9 @@ type Querier interface {
 	// clear restores the budget from the task as usual (#1131), so an operator who
 	// fixes the DAG or the unit can run it again. Guarded to the dispatch states:
 	// the sync path refuses a scheduled task, the buffered path a scheduled or
-	// queued one, and a row that moved on is left alone.
+	// queued one, and a row that moved on is left alone. attempt_epoch, when set,
+	// pins the refusal to the attempt the dispatch claimed, as in
+	// MarkTaskDispatchFailed.
 	FailDispatchRefused(ctx context.Context, arg FailDispatchRefusedParams) error
 	// Fails the queued and running task instances of a tenant suspended in stop
 	// mode (#2181), as a user's mark failed does: the row is the verdict, so the
@@ -1251,6 +1255,10 @@ type Querier interface {
 	// the dispatch failing is left alone (defense in depth).
 	// The failure is dispatch_failed, which is terminal: the retry budget is
 	// spent as in FailDispatchExhausted, so the planner does not retry it.
+	// attempt_epoch, when set, is the epoch the failed dispatch claimed: an
+	// operator's clear may have started a new attempt (a newer epoch) before the
+	// worker reported, and that attempt is left alone. NULL (the dispatch failed
+	// before its claim, or the caller is not a worker) keeps the state guard only.
 	MarkTaskDispatchFailed(ctx context.Context, arg MarkTaskDispatchFailedParams) error
 	// Fails one queued TI with a dispatch_lost error. The WHERE state='queued'
 	// guard makes the operation idempotent: a second call on a TI that has
