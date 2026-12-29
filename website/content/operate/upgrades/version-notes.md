@@ -1167,6 +1167,7 @@ render nothing, as in earlier charts.
 | `executor.kubeClient.qps` / `burst` | `50` / `100` | not rendered (client-go's 5 / 10) |
 | `executor.kubeClient.maintenanceQps` / `maintenanceBurst` | `20` / `40` (a client of its own) | not rendered (shares the dispatch client) |
 | `goMemLimit.enabled` | on, at `goMemLimit.percent` of `resources.limits.memory`, when a limit is set | off |
+| `config.maxPageLimit` / `config.maxRequestBodyBytes` (0.6.5) | `1000` / `33554432` (32 MiB) | not rendered (no cap) |
 
 A fresh install gets `cluster`. An upgrade keeps the profile of the live
 release, read from the `dexaflow.dexadata.ai/profile` annotation on its
@@ -2300,3 +2301,25 @@ now returns `//var/lib/app/warehouse.db`, which `sqlite3.connect` and
 by hand gets the same path with a leading `//`. The dbt profile mapper and
 the dbt lineage reader already read every form. A schema without a leading
 slash is delivered as before.
+
+## Upgrading to 0.6.5: the cluster profile caps list pages and request bodies
+
+A fresh install, and an upgrade of a release on the `cluster` profile, now
+serve at most 1000 rows per list request (`config.maxPageLimit`,
+`server.max_page_limit`, Airflow's `[api] maximum_page_limit`) and answer 413
+to a JSON request body over 32 MiB (`config.maxRequestBodyBytes`,
+`server.max_request_body_bytes`). Before, one request could ask for a whole
+table and hold it in the API's memory. A larger `limit` is served as 1000
+rows; the response's `total_entries` and links page through the rest, as on
+Airflow, whose default cap is 100. The UI asks for at most 100.
+
+A script that reads a list in one request with `limit` above 1000 now gets
+the first 1000 rows: page with `offset`, or set `config.maxPageLimit` to the
+size it needs. `0` keeps the server default, no cap. A release on the `legacy`
+profile renders neither cap, as before; boot now names the legacy defaults it
+runs with (next section).
+
+The chart also has `retention.dagRunsDays`, `retention.auditLogDays` and
+`retention.dryRun` for the retention janitor, which needed `extraEnv` before.
+They render nothing unless set, so nothing is deleted on upgrade. See
+[Data retention](/operate/data-retention/).

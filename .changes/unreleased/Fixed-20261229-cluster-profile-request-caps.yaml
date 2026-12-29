@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **The chart's cluster profile caps list pages at 1000 rows and JSON request bodies at 32 MiB.** Before, one list request could ask for a whole table (`limit=100000000` on the task instances of every DAG) and hold it in the API's memory. A larger `limit` is served as 1000 rows, paged by `total_entries` and the links as on Airflow; set `config.maxPageLimit` or `config.maxRequestBodyBytes` to change either, `0` for no cap. The `legacy` profile renders neither. The chart also gains `retention.dagRunsDays`, `retention.auditLogDays` and `retention.dryRun`, which render nothing unless set.
+time: 2026-12-29T12:30:00.000000+00:00
