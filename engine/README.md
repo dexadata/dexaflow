@@ -105,11 +105,14 @@ from the pod's workload identity: the metadata server on GKE, the web identity
 token of EKS, the container credentials endpoint or the instance metadata.
 `src/stream/store.rs` has the details. A transform is one `SELECT` over the table `source`, planned with the
 DataFusion SQL planner and compiled into physical expressions that run on
-each batch (`src/stream/transform.rs`); only row by row queries and no
-volatile function are accepted, so the result does not depend on the splits.
-Exit codes: 0 done, 1 failed, 3
-contract error, 4 a connector or feature this build lacks, 99 a data task
-with no split (only with the skip file).
+each batch (`src/stream/transform.rs`); only row by row queries and
+immutable functions are accepted (not `random()` or `now()`), so the result
+does not depend on the splits or on when a retry runs.
+Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
+lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
+broken record, a schema mismatch, another generation published first), 4 a
+connector or feature this build lacks, 99 a data task with no split (only
+with the skip file).
 
 Every line on stderr is a JSON object with the attempt's keys (`tenant_id`,
 `dag_id`, `run_id`, `task_id`, `try_number`, plus `stream` and `role`). The

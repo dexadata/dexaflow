@@ -129,8 +129,17 @@ impl Upstream {
         let mut plan = None;
         let mut data = Vec::new();
         for (task, value) in values {
-            let Ok(out) = serde_json::from_value::<Output>(value.clone()) else {
-                continue;
+            // A value of another task is skipped; one tagged as a stream
+            // value that does not decode is an error, so a newer or broken
+            // shape never reads as a missing value.
+            let out = match serde_json::from_value::<Output>(value.clone()) {
+                Ok(out) => out,
+                Err(_) if value.get("dexaflow_stream").is_none() => continue,
+                Err(e) => {
+                    return Err(UpstreamError(format!(
+                        "the value of {task} is a stream value this engine cannot read: {e}"
+                    )));
+                }
             };
             match out {
                 Output::Plan(p) if p.stream == stream => {
@@ -238,6 +247,21 @@ mod tests {
         assert_eq!(
             up.data,
             vec![("orders.data".to_owned(), data("orders", "m1"))]
+        );
+    }
+
+    #[test]
+    fn a_tagged_value_that_does_not_decode_is_an_error_not_a_gap() {
+        let mut values = map(&[("orders.plan", Output::Plan(plan("orders")))]);
+        values.insert(
+            "orders.data".into(),
+            serde_json::json!({"dexaflow_stream": "data", "stream": "orders"}),
+        );
+        values.insert("other".into(), serde_json::json!({"x": 1}));
+        let e = Upstream::of("orders", &values).unwrap_err();
+        assert!(
+            e.0.starts_with("the value of orders.data is a stream value this engine cannot read"),
+            "{e}"
         );
     }
 

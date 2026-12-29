@@ -297,9 +297,11 @@ fn check_expr(expr: &Expr) -> Result<(), String> {
     let mut found: Result<(), String> = Ok(());
     let _ = expr.apply(|e| {
         let verdict = match e {
-            Expr::ScalarFunction(f) if f.func.signature().volatility == Volatility::Volatile => {
+            // A stable function such as now() is folded to the planning time
+            // of each data task attempt, so it is refused like a volatile one.
+            Expr::ScalarFunction(f) if f.func.signature().volatility != Volatility::Immutable => {
                 Err(format!(
-                    "transform: {}() is volatile; a retry of the data task would load other rows",
+                    "transform: {}() is not immutable; a retry of the data task would load other rows",
                     f.func.name()
                 ))
             }

@@ -33,7 +33,7 @@ use dexaflow_source_postgres::{
     ConnectionLimits, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession, PostgresSource,
     contract::Mode as PgMode, contract::Split, sql::TableRef,
 };
-use futures::{StreamExt, TryStreamExt};
+use futures::{StreamExt, TryFutureExt, TryStreamExt};
 use opentelemetry::trace::{SpanKind, TraceContextExt};
 use opentelemetry::{Context, KeyValue};
 use serde_json::json;
@@ -68,8 +68,16 @@ impl std::fmt::Display for RunError {
 }
 
 impl From<Error> for RunError {
+    /// An error a retry gets again (a broken record, a schema mismatch,
+    /// another generation published first, a generation that can no longer
+    /// publish) is a contract error; the rest may pass on a retry.
     fn from(e: Error) -> Self {
-        Self::Failed(e)
+        match e {
+            Error::Invalid(_) | Error::SchemaMismatch(_) | Error::Conflict | Error::Stale(_) => {
+                Self::Contract(e.to_string())
+            }
+            Error::Store(_) | Error::NotLive | Error::Stopped => Self::Failed(e),
+        }
     }
 }
 
@@ -386,6 +394,14 @@ enum Share {
 /// connection count, from the assignment the plan value carries.
 fn data_share(inv: &Invocation, up: &Upstream, planned: &PgPlan) -> Result<Share, RunError> {
     let spec = &inv.stream;
+    if planned.splits().len() != up.plan.splits {
+        return Err(RunError::Contract(format!(
+            "stream {}: the plan value names {} splits but its source plan has {}",
+            spec.name,
+            up.plan.splits,
+            planned.splits().len()
+        )));
+    }
     let assignment = assignment_of(up)?;
     if assignment.data_tasks() != spec.data_tasks() {
         return Err(RunError::Contract(format!(
@@ -469,9 +485,13 @@ async fn data(
         let stage = &stage;
         let splits = planned.splits();
         let batches = futures::stream::iter(share.iter().map(|&i| (i, &splits[i])))
-            .map(|(i, split)| read_split(session, split, i, conn, stage))
-            .buffer_unordered(width)
-            .try_flatten_unordered(width)
+            // A split's read starts only when the flatten takes it, so at
+            // most `width` are open at once: the task's share of the plan's
+            // connections.
+            .map(|(i, split)| {
+                Box::pin(read_split(session, split, i, conn, stage).try_flatten_stream())
+            })
+            .flatten_unordered(width)
             .inspect_ok(|b: &RecordBatch| {
                 use std::sync::atomic::Ordering::Relaxed;
                 rows.fetch_add(b.num_rows() as u64, Relaxed);

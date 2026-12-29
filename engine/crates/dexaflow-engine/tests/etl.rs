@@ -337,9 +337,9 @@ fn a_fanned_out_stream_reads_a_session_snapshot_on_its_first_data_task() {
     );
     assert!(!result.exists(), "a skipped data task returns no value");
     // Without the skip file the agent would read 99 as a failure: the
-    // engine fails instead.
+    // engine fails instead, with the contract code.
     let (code, stderr) = failed(&data(2));
-    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(code, Some(3), "{stderr}");
     assert!(
         stderr.contains("DEXAFLOW_STREAM_SKIP_FILE is not set"),
         "{stderr}"
@@ -494,7 +494,8 @@ fn a_commit_of_an_old_plan_after_a_newer_publish_fails_without_publishing() {
     let (mut cmd, _, _) = c.command();
     let out = cmd.output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    // A retry gets the same answer: a contract error, not a retryable one.
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
     assert!(
         stderr.contains("another generation published first"),
         "{stderr}"

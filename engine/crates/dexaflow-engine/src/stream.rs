@@ -681,7 +681,13 @@ fn execute(
                     )?;
                     Ok(EXIT_SKIP)
                 }
-                Err(why) => fail(log, why),
+                Err(why) => {
+                    // The agent named no usable skip file: its contract,
+                    // which a retry does not change.
+                    crate::telemetry::fail(cx, &why);
+                    log.error("stream task failed", &why)?;
+                    Ok(EXIT_CONTRACT)
+                }
             }
         }
         Ok(etl::Ended::Finished(done)) => {

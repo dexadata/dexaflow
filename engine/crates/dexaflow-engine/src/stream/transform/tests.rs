@@ -137,6 +137,27 @@ fn a_volatile_function_is_refused_because_a_retry_would_load_other_rows() {
 }
 
 #[test]
+fn a_stable_function_is_refused_since_it_folds_to_each_attempts_time() {
+    for (sql, name) in [
+        (
+            "SELECT id FROM source WHERE now() > TIMESTAMP '2026-01-01 00:00:00'",
+            "now",
+        ),
+        ("SELECT id, current_date() AS d FROM source", "current_date"),
+    ] {
+        let e = plan(sql)
+            .err()
+            .unwrap_or_else(|| panic!("{sql} was planned"));
+        assert!(
+            e.contains(name) && e.contains("not immutable"),
+            "{sql}: {e}"
+        );
+    }
+    // An immutable function is fine.
+    assert!(plan("SELECT id, abs(id) AS a FROM source").is_ok());
+}
+
+#[test]
 fn the_query_reads_only_the_source_table() {
     let e = plan("SELECT * FROM orders").err().unwrap();
     assert!(e.contains("orders"), "{e}");

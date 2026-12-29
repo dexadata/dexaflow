@@ -172,8 +172,9 @@ order and in batches of any size, so a query that needs several rows at
 once (an aggregate, `DISTINCT`, a window function, `ORDER BY`, `LIMIT`, a
 join, a union or a subquery) is refused when the plan task runs; compute it
 in a view the source reads, or in a task after the stream over the table
-it published. A volatile function such as `random()` is refused too,
-because the retry of a data task must load the same rows. The plan task
+it published. A function whose result is not fixed by its arguments, such
+as `random()` or `now()`, is refused too, because the retry of a data task
+must load the same rows. The plan task
 checks the SQL against the source's columns, so a query that cannot run
 fails the run before any row is read.
 
