@@ -62,7 +62,7 @@ engine will ([ADR 0126](/project/adrs/0126-native-engine-runtime/)), also
 gives `rows_read`, `rows_written`, `bytes_read` and `bytes_written`. A key
 that is left out was not measured, which is not the same as `0`: an empty
 load read and wrote zero rows. An attempt that never started, or that an
-agent older than 0.6.4 ran, has none of these keys. A later revision of the
+agent older than 0.6.5 ran, has none of these keys. A later revision of the
 attempt carries the same numbers again.
 
 A process reports its volume by writing one JSON object to the file named by

@@ -1,7 +1,7 @@
--- 076_task_outcome_metrics.down.sql
+-- 077_task_outcome_metrics.down.sql
 -- Restores the usage event trigger function of 055, then drops the metrics
 -- columns of usage_events and the task_attempt_metrics table. A binary before
--- 076 never reads either. A rollback loses only the measurements the engine
+-- 077 never reads either. A rollback loses only the measurements the engine
 -- reported, which the previous release did not have.
 -- rollback: lossless
 BEGIN;
