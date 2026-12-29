@@ -57,6 +57,8 @@ type Meta struct {
 	// the step that writes a default duckdb profiles.yml (the zero-config local
 	// warehouse). Ignored on the Pro/image path. See Options.Local.
 	Local bool
+	// LocalDuckDB names that warehouse's file; see Options.LocalDuckDB.
+	LocalDuckDB string
 	// Selected and State make a Slim CI compile (#570); see Options.
 	Selected map[string]bool
 	State    string
@@ -78,6 +80,7 @@ func Compile(manifestJSON []byte, meta Meta) (domain.DAGSpec, error) {
 		ProjectDir:  meta.ProjectDir,
 		ProfilesDir: meta.ProfilesDir,
 		Local:       meta.Local,
+		LocalDuckDB: meta.LocalDuckDB,
 		Resume:      meta.Resume,
 		// So the DAG's declarations survive the managed connection being
 		// stamped on each task (see Options.DagConnections).

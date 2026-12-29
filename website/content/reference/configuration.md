@@ -10,7 +10,7 @@ description: "The DEXAFLOW_* environment variables and config keys for the serve
 
 Two surfaces: **`dexaflow.yaml`** (per-DAG, authoring) and **server environment**
 (`DEXAFLOW_*`, the control plane). The canonical `dexaflow.yaml` schema is
-[`docs/api/leoflow-yaml-schema.json`](https://github.com/dexadata/dexaflow/blob/main/docs/api/leoflow-yaml-schema.json).
+[`docs/api/dexaflow-yaml-schema.json`](https://github.com/dexadata/dexaflow/blob/main/docs/api/dexaflow-yaml-schema.json).
 
 {{% alert title="Deploying Cluster on Kubernetes?" color="info" %}}
 These `DEXAFLOW_*` variables are what the Helm chart sets under the hood. For the
@@ -74,7 +74,7 @@ release cut after it ships no `py<line>` image. A `—` means the line is
 supported with no removal date set. The Status and Published-until cells are
 generated from nothing — they are written by hand — but
 `scripts/check-python-runtime-matrix.sh` reconciles them against the
-`x-leoflow-python-deprecations` block in the authoring schema, so a deprecation
+`x-dexaflow-python-deprecations` block in the authoring schema, so a deprecation
 that moves in the schema and not here fails the build rather than leaving this
 table quietly telling you the opposite.
 
@@ -424,7 +424,7 @@ before rolling back.
 
 Every field in `dexaflow.yaml` is optional. Zero-valued fields are filled by
 `DexaflowConfig.ApplyDefaults()` (`internal/domain/config.go`) from the values
-declared in [`leoflow-yaml-schema.json`](https://github.com/dexadata/dexaflow/blob/main/docs/api/leoflow-yaml-schema.json).
+declared in [`dexaflow-yaml-schema.json`](https://github.com/dexadata/dexaflow/blob/main/docs/api/dexaflow-yaml-schema.json).
 Defaults are hardcoded for v1; making them workspace-configurable is a v2
 roadmap item.
 
@@ -1964,4 +1964,24 @@ to task pods (agents built before the rename only read those), and the
 OpenTelemetry service name `leoflow-server` (traces stay continuous across the
 upgrade), and the internal Python modules `leoflow_runtime` and `leoflow_parser`
 (task images built before the rename run the former, and existing `config.yaml`
-files name the latter in `parser_cmd`).
+files name the latter in `parser_cmd`). Also kept, for the same reason:
+
+- the protobuf package `leoflow.agent.v1`, which is part of every gRPC method
+  name between the server and its agents, so a renamed server would refuse
+  agents of earlier releases;
+- the `leoflow.io/` key prefix that a DAG may not use in `execution.labels` and
+  `execution.annotations`, because it is the prefix of the labels Dexaflow sets
+  on its own pods;
+- the Lite datastore's Docker Compose project and volume (`leoflow-<hash>`),
+  which is how `dexaflow lite` finds the database it created before.
+
+Some files a release writes were renamed in 0.6.5, and the old names keep
+working:
+
+| Current | Before 0.6.5 | What happens to the old one |
+|---|---|---|
+| `dexaflow-backup-<time>.tar.gz`, manifest key `dexaflow_version` | `leoflow-backup-<time>.tar.gz`, `leoflow_version` | `dexaflow lite restore` reads archives of either name and either key. |
+| `dexaflow_local.duckdb` (the zero-config dbt warehouse in the project) | `leoflow_local.duckdb` | A project that has the old file keeps using it, so its tables stay where dbt reads them. |
+| `dexaflow.local` (the friendly host the Lite banner offers) | `leoflow.local` | When only `leoflow.local` resolves on the machine, the banner offers it. |
+| `docs/api/dexaflow-yaml-schema.json` | `docs/api/leoflow-yaml-schema.json` | Kept as an identical copy, so editor settings that point at it keep resolving. |
+| `x-dexaflow-python-retired` and `x-dexaflow-python-deprecations` in that schema | `x-leoflow-python-*` | Not kept: only Dexaflow's own tools read them. |

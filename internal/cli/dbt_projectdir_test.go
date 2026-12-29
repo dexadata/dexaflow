@@ -68,6 +68,7 @@ func TestCompiledEntrypointsAreWiredForTheRightTarget(t *testing.T) {
 		name        string
 		local       bool
 		hasProfiles bool
+		legacyDB    bool
 		want        []string
 		deny        []string
 	}{
@@ -81,7 +82,15 @@ func TestCompiledEntrypointsAreWiredForTheRightTarget(t *testing.T) {
 		{
 			name:  "a Lite compile bakes the absolute workspace path",
 			local: true,
-			want:  []string{"--project-dir /"},
+			want:  []string{"--project-dir /", "/analytics/dexaflow_local.duckdb"},
+			deny:  []string{"leoflow_local.duckdb"},
+		},
+		{
+			name:     "a Lite compile keeps the duckdb file earlier runs created",
+			local:    true,
+			legacyDB: true,
+			want:     []string{"/analytics/leoflow_local.duckdb"},
+			deny:     []string{"dexaflow_local.duckdb"},
 		},
 		{
 			name:        "a project shipping profiles.yml is pointed at it",
@@ -97,6 +106,16 @@ func TestCompiledEntrypointsAreWiredForTheRightTarget(t *testing.T) {
 			}
 			if err := os.WriteFile(filepath.Join(project, "manifest.json"), manifest, 0o600); err != nil {
 				t.Fatal(err)
+			}
+			// A profile name, so a Lite compile with no profiles.yml gets the
+			// default duckdb step this table checks the file name of.
+			if err := os.WriteFile(filepath.Join(project, "dbt_project.yml"), []byte("name: analytics\nprofile: analytics\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if c.legacyDB {
+				if err := os.WriteFile(filepath.Join(project, "leoflow_local.duckdb"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if c.hasProfiles {
 				if err := os.WriteFile(filepath.Join(project, "profiles.yml"), []byte("analytics:\n  target: dev\n"), 0o600); err != nil {
@@ -270,6 +289,7 @@ func TestHybridCompileWiresTheRightTarget(t *testing.T) {
 		name        string
 		local       bool
 		hasProfiles bool
+		legacyDB    bool
 		want        []string
 		deny        []string
 	}{
@@ -281,7 +301,15 @@ func TestHybridCompileWiresTheRightTarget(t *testing.T) {
 		{
 			name:  "a Lite compile bakes the absolute workspace path",
 			local: true,
-			want:  []string{"--project-dir /"},
+			want:  []string{"--project-dir /", "/analytics/dexaflow_local.duckdb"},
+			deny:  []string{"leoflow_local.duckdb"},
+		},
+		{
+			name:     "a Lite compile keeps the duckdb file earlier runs created",
+			local:    true,
+			legacyDB: true,
+			want:     []string{"/analytics/leoflow_local.duckdb"},
+			deny:     []string{"dexaflow_local.duckdb"},
 		},
 		{
 			name:        "a project shipping profiles.yml is pointed at it",
@@ -297,6 +325,14 @@ func TestHybridCompileWiresTheRightTarget(t *testing.T) {
 			}
 			if err := os.WriteFile(filepath.Join(project, "manifest.json"), manifest, 0o600); err != nil {
 				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(project, "dbt_project.yml"), []byte("name: analytics\nprofile: analytics\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if c.legacyDB {
+				if err := os.WriteFile(filepath.Join(project, "leoflow_local.duckdb"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if c.hasProfiles {
 				if err := os.WriteFile(filepath.Join(project, "profiles.yml"), []byte("analytics:\n  target: dev\n"), 0o600); err != nil {

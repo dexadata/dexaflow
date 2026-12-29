@@ -2281,7 +2281,7 @@ Validate refuses a value a deploy could not use, naming the field under prefix \
 <a name="DexaflowConfig"></a>
 ## type [DexaflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L10-L81>)
 
-DexaflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/leoflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
+DexaflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/dexaflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
 
 ```go
 type DexaflowConfig struct {

@@ -149,12 +149,15 @@ dbt needs a `profiles.yml`. Dexaflow resolves it for you — pick the one that f
 ### Zero-config local (Local → duckdb)
 
 On **Local**, a dbt project with **no `connection:` and no `profiles.yml` of its own**
-just runs — against an embedded **duckdb** file (`leoflow_local.duckdb`, in the project)
+just runs against an embedded **duckdb** file (`dexaflow_local.duckdb`, in the project)
 with no setup at all:
 
 ```console
 $ dexaflow local            # write models, hit Trigger, that's it
 ```
+
+A project whose earlier runs created `leoflow_local.duckdb` (the name before 0.6.5)
+keeps using that file, so its tables stay where dbt reads them.
 
 Dexaflow generates the duckdb profile transparently at both compile (`dbt parse`) and run
 time, in the task's working dir — **never touching your global `~/.dbt`**. It's the

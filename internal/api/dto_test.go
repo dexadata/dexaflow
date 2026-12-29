@@ -66,8 +66,9 @@ func TestToTaskInstanceDTO(t *testing.T) {
 
 // TestRenderedFieldsFor: rendered_fields carries the operator's template
 // fields under Airflow's names (#2894): bash_command, env and cwd for a bash
-// task, templates_dict, op_args and op_kwargs for a python task, the captured
-// constructor arguments of a provider operator. Spec keys (entrypoint,
+// task (the operator's own env and cwd when it set them), templates_dict,
+// op_args and op_kwargs for a python task, the captured constructor arguments
+// of a provider operator. Spec keys (entrypoint,
 // depends_on, retries, ...) are not fields of any operator and stay out.
 func TestRenderedFieldsFor(t *testing.T) {
 	retries := 2
@@ -79,6 +80,11 @@ func TestRenderedFieldsFor(t *testing.T) {
 		{TaskID: "plain", Type: domain.TaskTypePython, Entrypoint: "dag:plain"},
 		{TaskID: "say", Type: domain.TaskTypeBash, Entrypoint: "echo {{ ds }}",
 			Env: map[string]string{"GREETING": "hi"}, Retries: &retries},
+		{TaskID: "op", Type: domain.TaskTypeBash, Entrypoint: "ls",
+			Env:  map[string]string{"FROM_TASK": "1"},
+			Bash: &domain.BashSpec{Env: &map[string]string{"DAY": "{{ ds }}"}, Cwd: "/data/{{ ds }}"}},
+		{TaskID: "empty_env", Type: domain.TaskTypeBash, Entrypoint: "env",
+			Bash: &domain.BashSpec{Env: &map[string]string{}}},
 		{TaskID: "load", Type: domain.TaskTypeAirflowOperator,
 			OperatorClass: "airflow.providers.google.cloud.operators.bigquery.BigQueryInsertJobOperator",
 			OperatorArgs:  map[string]any{"configuration": map[string]any{"query": "select 1"}, "location": "US"}},
@@ -88,6 +94,8 @@ func TestRenderedFieldsFor(t *testing.T) {
 		"transform": `{"op_args":[],"op_kwargs":{"limit":5},"templates_dict":{"day":"{{ ds }}"}}`,
 		"plain":     `{"op_args":[],"op_kwargs":{},"templates_dict":null}`,
 		"say":       `{"bash_command":"echo {{ ds }}","cwd":null,"env":{"GREETING":"hi"}}`,
+		"op":        `{"bash_command":"ls","cwd":"/data/{{ ds }}","env":{"DAY":"{{ ds }}"}}`,
+		"empty_env": `{"bash_command":"env","cwd":null,"env":{}}`,
 		"load":      `{"configuration":{"query":"select 1"},"location":"US"}`,
 		"wait":      `{}`,
 		"nope":      `{}`,

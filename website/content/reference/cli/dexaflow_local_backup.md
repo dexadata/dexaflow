@@ -28,7 +28,7 @@ dexaflow local backup [flags]
 
 ```
   -h, --help            help for backup
-  -o, --output string   path for the archive (default: leoflow-backup-<timestamp>.tar.gz in the cwd)
+  -o, --output string   path for the archive (default: dexaflow-backup-<timestamp>.tar.gz in the cwd)
 ```
 
 ### Options inherited from parent commands

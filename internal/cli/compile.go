@@ -418,6 +418,7 @@ func runDbtCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain
 		ProjectDir:  dbtProjectDir(dir, cfg.Dbt.Project, local),
 		ProfilesDir: dbtProfilesDir(dir, cfg.Dbt.Project, local),
 		Local:       local && !dbtProjectHasProfiles(filepath.Join(dir, cfg.Dbt.Project)),
+		LocalDuckDB: dbt.LocalDuckDBFileFor(filepath.Join(dir, cfg.Dbt.Project)),
 		Selected:    selected,
 		State:       cfg.Dbt.State,
 		Resume:      cfg.Dbt.ResumesRetries(),
@@ -525,10 +526,11 @@ func expandDbtGroupsInFile(cmd *cobra.Command, dir, output string, cfg *domain.D
 			ProfilesDir:    dbtProfilesDir(dir, gc.Project, local),
 			// Auto-default duckdb (L4) only when the project has no profiles.yml of its
 			// own — never override a warehouse the user configured.
-			Local:    local && !dbtProjectHasProfiles(filepath.Join(dir, gc.Project)),
-			Selected: selected,
-			State:    gc.State,
-			Resume:   gc.ResumesRetries(),
+			Local:       local && !dbtProjectHasProfiles(filepath.Join(dir, gc.Project)),
+			LocalDuckDB: dbt.LocalDuckDBFileFor(filepath.Join(dir, gc.Project)),
+			Selected:    selected,
+			State:       gc.State,
+			Resume:      gc.ResumesRetries(),
 		})
 	}
 	tasks, err := dbt.ExpandGroups(spec.Tasks, render)
@@ -657,7 +659,7 @@ func writeParseDuckdbProfile(dir string, c *domain.DbtConfig) string {
 	if err != nil {
 		return ""
 	}
-	db := filepath.Join(projectDir, "leoflow_local.duckdb")
+	db := filepath.Join(projectDir, dbt.LocalDuckDBFileFor(projectDir))
 	content := fmt.Sprintf(`{%q:{"target":"dev","outputs":{"dev":{"type":"duckdb","path":%q,"threads":4}}}}`, profile, db)
 	if werr := os.WriteFile(filepath.Join(tmp, "profiles.yml"), []byte(content), 0o600); werr != nil {
 		_ = os.RemoveAll(tmp) //nolint:errcheck // best-effort cleanup of a temp dir

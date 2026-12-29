@@ -85,7 +85,7 @@ cat >"$TMP/parseprofiles/profiles.yml" <<YAML
 shop:
   target: dev
   outputs:
-    dev: { type: duckdb, path: "${PROJ}/leoflow_local.duckdb", threads: 4 }
+    dev: { type: duckdb, path: "${PROJ}/dexaflow_local.duckdb", threads: 4 }
 YAML
 ( cd "$PROJ" && DBT_PROFILES_DIR="$TMP/parseprofiles" "$PARSE_VENV/bin/dbt" parse >/dev/null 2>&1 ) \
   || fail "dbt parse failed"
@@ -135,7 +135,7 @@ done
 pass "all three dbt tasks succeeded (raw, stg, mart)"
 
 echo "==> models actually materialized in the duckdb file"
-DB="$PROJ/leoflow_local.duckdb"
+DB="$PROJ/dexaflow_local.duckdb"
 [ -f "$DB" ] || fail "duckdb file not created at $DB — the zero-config profile step did not run" "$TMP/lite.log"
 ROWS="$("$PARSE_VENV/bin/python" - "$DB" <<'PY'
 import sys, duckdb
@@ -157,7 +157,7 @@ pass "workspace stayed profiles-less after the run (generated profile went to th
 echo "==> Slim CI (#570): a compile against the deployed state renders only what changed"
 SLIM="$TMP/slim"
 cp -R "$PROJ" "$SLIM"
-rm -rf "$SLIM/target" "$SLIM/leoflow_local.duckdb"
+rm -rf "$SLIM/target" "$SLIM/dexaflow_local.duckdb"
 mkdir -p "$SLIM/prod-state"
 cp "$PROJ/target/manifest.json" "$SLIM/prod-state/manifest.json"
 echo "select id, sum(v) as total, count(*) as n from {{ ref('stg') }} group by id" >"$SLIM/models/mart.sql"
