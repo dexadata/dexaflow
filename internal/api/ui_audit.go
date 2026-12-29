@@ -89,19 +89,31 @@ func toEventLogDTO(e domain.AuditLogEntry) eventLogDTO {
 	return dto
 }
 
-// eventLogsHandler implements GET /api/v2/eventLogs (and the per-DAG Audit Log
-// tab via ?dag_id=). limit defaults to 50, capped at 1000 and at
+// eventLogsHandler implements GET /api/v2/eventLogs (and the Audit Log tabs of
+// a DAG, a run and a task instance), with Airflow's filters (auditLogFilterOf;
+// an Airflow event name matches its Dexaflow events too). limit defaults to 50, capped at 1000 and at
 // server.max_page_limit when one is set. An optional cursor
 // replaces offset with keyset paging (see keyset_pagination.go).
 func eventLogsHandler(reader AuditLogReader) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		limit := capPageLimit(c, clampLimit(c.Query("limit"), 50, 1000))
+		filter, ok := auditLogFilterOf(c)
+		if !ok {
+			return
+		}
 		if raw := c.Query("cursor"); raw != "" {
-			listAuditLogsByCursor(c, reader, raw, limit)
+			listAuditLogsByCursor(c, reader, raw, limit, filter)
 			return
 		}
 		offset := atoiOr(c.Query("offset"), 0)
-		entries, total, err := reader.ListAuditLogs(c.Request.Context(), tenantOf(c), c.Query("dag_id"), limit, offset)
+		var entries []domain.AuditLogEntry
+		var total int
+		var err error
+		if fr, ok := reader.(FilteredAuditLogReader); ok {
+			entries, total, err = fr.ListAuditLogsFiltered(c.Request.Context(), tenantOf(c), filter, limit, offset)
+		} else {
+			entries, total, err = reader.ListAuditLogs(c.Request.Context(), tenantOf(c), filter.DagID, limit, offset)
+		}
 		if err != nil {
 			handleRepoError(c, err)
 			return

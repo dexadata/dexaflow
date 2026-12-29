@@ -18,7 +18,7 @@
     "permissionDenied": "Testlauf fehlgeschlagen: Benutzer hat keine Berechtigung, Auffüllungen zu erstellen.",
     "reprocessBehavior": "Auffüll-Modus",
     "run": "Auffüllung starten",
-    "scheduleNotBackfillable": "Der Zeitplan des Dags unterstützt keine Auffüllungen.",
+    "scheduleNotBackfillable": "Dexaflow führt noch keine Auffüllungen aus: Lösen Sie für jedes vergangene Datum einen Lauf aus oder setzen Sie catchup=True am Dag",
     "schedulerPriorityHint": "Dag Läufe von Auffüllungen werden in jedem Planungszyklus nach anderen Dag-Läufen geordnet. Auffüllungs-Läufe können daher länger in der Warteschlange bleiben, wenn andere Läufe aktiv sind.",
     "selectDescription": "Dieses Dag für einen Datumsbereich in der Vergangenheit ausführen",
     "selectLabel": "Auffüllen",

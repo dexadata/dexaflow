@@ -29,13 +29,13 @@ moby/buildkit:v0.33.1-rootless:
 - a read-only root filesystem, every write going to a size-limited emptyDir.
 */ -}}
 {{- if .Values.builder.enabled }}
-{{- $ns := include "leoflow.builderNamespace" . }}
+{{- $ns := include "dexaflow.builderNamespace" . }}
 {{- $keep := .Values.builder.cache.gcKeepStorage | toString | trim }}
 {{- if not (regexMatch "^[0-9]+(,[0-9]+){0,2}$" $keep) }}
 {{- fail (printf "builder.cache.gcKeepStorage=%q must be one to three numbers of MB separated by commas (reserved[,free[,maximum]]), as buildkitd's --oci-worker-gc-keepstorage reads them" $keep) }}
 {{- end }}
-{{- $seccomp := include "leoflow.builderProfile" (dict "value" .Values.builder.seccompProfile "key" "builder.seccompProfile" "types" (list "Unconfined" "RuntimeDefault" "Localhost")) }}
-{{- $apparmor := include "leoflow.builderProfile" (dict "value" .Values.builder.appArmorProfile "key" "builder.appArmorProfile" "types" (list "Unconfined" "RuntimeDefault" "Localhost")) }}
+{{- $seccomp := include "dexaflow.builderProfile" (dict "value" .Values.builder.seccompProfile "key" "builder.seccompProfile" "types" (list "Unconfined" "RuntimeDefault" "Localhost")) }}
+{{- $apparmor := include "dexaflow.builderProfile" (dict "value" .Values.builder.appArmorProfile "key" "builder.appArmorProfile" "types" (list "Unconfined" "RuntimeDefault" "Localhost")) }}
 {{- $image := printf "%s:%s" .Values.builder.image.repository .Values.builder.image.tag }}
 {{- with .Values.builder.image.digest }}
 {{- $image = printf "%s@%s" $image . }}
@@ -43,25 +43,25 @@ moby/buildkit:v0.33.1-rootless:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "leoflow.builderName" . }}
+  name: {{ include "dexaflow.builderName" . }}
   namespace: {{ $ns }}
   labels:
-    {{- include "leoflow.builderLabels" . | nindent 4 }}
+    {{- include "dexaflow.builderLabels" . | nindent 4 }}
 spec:
   replicas: 1
   selector:
     matchLabels:
-      {{- include "leoflow.builderSelectorLabels" . | nindent 6 }}
+      {{- include "dexaflow.builderSelectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "leoflow.builderSelectorLabels" . | nindent 8 }}
+        {{- include "dexaflow.builderSelectorLabels" . | nindent 8 }}
       {{- with .Values.builder.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      serviceAccountName: {{ include "leoflow.builderName" . }}
+      serviceAccountName: {{ include "dexaflow.builderName" . }}
       # Build steps run in this pod: no API token for them to find.
       automountServiceAccountToken: false
       enableServiceLinks: false

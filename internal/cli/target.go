@@ -320,9 +320,9 @@ func printTargets(cmd *cobra.Command, tc *targetContext) error {
 		return err
 	}
 	active, aerr := tc.selectTarget(cmd)
+	// tabwriter buffers: Flush below reports the write error.
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	//nolint:errcheck // tabwriter buffers; Flush reports the write error.
-	fmt.Fprintln(tw, "  NAME\tSERVER\tREGISTRY\tSCOPE\tSIGNED IN")
+	termln(tw, "  NAME\tSERVER\tREGISTRY\tSCOPE\tSIGNED IN")
 	for _, r := range rows {
 		mark := " "
 		if active != nil && active.Name == r.t.Name {
@@ -332,8 +332,7 @@ func printTargets(cmd *cobra.Command, tc *targetContext) error {
 		if r.session {
 			signed = "yes"
 		}
-		//nolint:errcheck // see above.
-		fmt.Fprintf(tw, "%s %s\t%s\t%s\t%s\t%s\n", mark, r.t.Name, r.t.Server, dashIfEmpty(r.t.Defaults.Registry), r.t.Scope, signed)
+		termf(tw, "%s %s\t%s\t%s\t%s\t%s\n", mark, r.t.Name, r.t.Server, dashIfEmpty(r.t.Defaults.Registry), r.t.Scope, signed)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

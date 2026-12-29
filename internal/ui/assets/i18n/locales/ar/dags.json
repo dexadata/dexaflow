@@ -3,7 +3,8 @@
   "dagActions": {
     "delete": {
       "button": "مسح سجل الDag",
-      "warning": "سيؤدي هذا إلى حذف تشغيلات الDag ومهامه وXCom مع إبقاء الDag مسجلاً. يبدأ جدوله من جديد: يُعاد آخر تشغيل، أو مع catchup سجله بالكامل. لإزالة الDag، احذفه من مصدره ثم نفّذ dexaflow dags delete --deregister."
+      "warning": "سيؤدي هذا إلى حذف تشغيلات الDag ومهامه وXCom مع إبقاء الDag مسجلاً. يبدأ جدوله من جديد: يُعاد آخر تشغيل، أو مع catchup سجله بالكامل. لإزالة الDag، احذفه من مصدره ثم نفّذ dexaflow dags delete --deregister.",
+      "resource": "سجل تشغيلات {{dagName}}"
     }
   },
   "favoriteDag": "تفضيل الDag",

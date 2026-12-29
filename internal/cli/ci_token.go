@@ -68,8 +68,7 @@ func runCIToken(cmd *cobra.Command, serverFlag string) error {
 	case s.AccessToken == "":
 		return fmt.Errorf("%s answered no session", choice.URL)
 	}
-	//nolint:errcheck // informational, on stderr so stdout holds the session alone
-	fmt.Fprintf(cmd.ErrOrStderr(), "CI session from issuer %s: role %s of tenant %s, scopes %s, until %s\n",
+	termf(cmd.ErrOrStderr(), "CI session from issuer %s: role %s of tenant %s, scopes %s, until %s\n",
 		printable(s.Issuer), printable(s.Role), printable(s.Tenant), printable(strings.Join(s.Scopes, " ")), s.ExpiresAt.UTC().Format(time.RFC3339))
 	_, err = fmt.Fprintln(cmd.OutOrStdout(), s.AccessToken)
 	return err

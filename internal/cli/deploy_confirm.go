@@ -56,7 +56,7 @@ func confirmDeploy(in io.Reader, out io.Writer, target, serverURL string) bool {
 // confirmPrompt prints question with a [y/N] hint and reads the answer from
 // in, returning true only on an explicit y/yes.
 func confirmPrompt(in io.Reader, out io.Writer, question string) bool {
-	devPrintf(out, "%s [y/N] ", question)
+	termf(out, "%s [y/N] ", question)
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && err != io.EOF { // EOF still yields the typed answer
 		return false

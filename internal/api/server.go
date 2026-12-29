@@ -235,7 +235,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	registerResources(r, deps)
 	registerDbtManifests(r, deps)
 	registerDagCallbacks(r, deps)
-	registerUI(r, deps.Auth.TokenTTLSecs, deps.UI, deps.servesPools(), deps.sessionCookie())
+	registerUI(r, deps.Auth, deps.UI, deps.servesPools(), deps.sessionCookie())
 	registerUIViews(r, deps)
 	registerUIStructure(r, deps.Stores.Specs)
 	registerUISummaries(r, deps.Stores.TaskSummary, deps.Stores.DagRuns, deps.Stores.DagVersions, deps.Stores.Specs, deps.UI.ETagRevalidation, deps.UI.GridSummaries)
@@ -256,7 +256,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	registerIDE(r, deps.UI.Workspace, deps.UI.MonacoDir, deps.UI.ExamplesFS)
 	registerUIStubs(r, deps.Stores.Specs, deps.Stores.DagRuns)
 	registerAPIStubs(r)
-	registerAirflow33Unserved(r)
+	registerAirflow33Unserved(r, deps)
 	registerTaskStateStore(r, deps.Stores.TaskState)
 	if deps.UI.SPA != nil {
 		static := gin.WrapH(http.StripPrefix("/static", deps.UI.SPA.StaticHandler()))

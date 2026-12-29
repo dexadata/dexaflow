@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end gate for Lite's boot self-heal (#404): a reused metadata DB must not
 # leave un-removable ghosts. Two `dexaflow lite` sessions share one external
-# Postgres (--no-up + LEOFLOW_DATABASE_URL). Session 1 registers a valid DAG
+# Postgres (--no-up + DEXAFLOW_DATABASE_URL). Session 1 registers a valid DAG
 # (ghost), a kept DAG (keeper), and a broken DAG (import error); its files for
 # ghost+broken are then removed. Session 2's boot reconcile MUST deregister the
 # ghost DAG and clear the orphan import error, while keeping the valid DAG.
@@ -13,32 +13,32 @@
 # Run from the repo root:  PYTHONPATH=parser bash test/e2e/lite-selfheal.sh
 set -euo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+LITE_FAIL_TAIL=40
+
 PORT=18097
-DB_URL="${LEOFLOW_E2E_DB_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
+DB_URL="$(lite_db_url)"
 BASE="http://127.0.0.1:${PORT}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
 WS="$TMP/ws"
 LITE_PID=""
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; [ -n "${2:-}" ] && tail -40 "$2"; cleanup; exit 1; }
 cleanup() { [ -n "$LITE_PID" ] && kill "$LITE_PID" 2>/dev/null || true; chmod -R u+w "$TMP" 2>/dev/null || true; rm -rf "$TMP"; }
 trap cleanup EXIT
 
 export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
-export LEOFLOW_DATABASE_URL="$DB_URL"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change"
-export LEOFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!"
-export LEOFLOW_LOGS_DIR="$TMP/logs"
+export DEXAFLOW_DATABASE_URL="$DB_URL"
+export DEXAFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change"
+export DEXAFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!"
+export DEXAFLOW_LOGS_DIR="$TMP/logs"
 
 echo "==> building binaries"
-go build -o "$TMP/leoflow" ./cmd/dexaflow
-go build -o "$TMP/leoflow-server" ./cmd/dexaflow-server
-go build -o "$TMP/leoflow-agent" ./cmd/dexaflow-agent
+lite_build "$TMP"
 export PATH="$TMP:$PATH"
 
 echo "==> resetting the database (migrated, empty)"
-"$TMP/leoflow" db reset --yes >/dev/null
+"$TMP/dexaflow" db reset --yes >/dev/null
 
 echo "==> workspace: keeper (kept), ghost (removed later), broken (syntax error)"
 for d in keeper ghost; do
@@ -51,7 +51,7 @@ printf 'schema_version: "1.0"\ndag_id: broken\n' > "$WS/broken/dexaflow.yaml"
 printf 'from airflow.sdk import DAG\nwith DAG("broken", schedule=None)   # missing colon -> SyntaxError\n    pass\n' > "$WS/broken/dag.py"
 
 start_lite() { # $1=logfile
-  "$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
+  "$TMP/dexaflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
   LITE_PID=$!
   # Lite provisions a per-DAG venv (pip-installs the Airflow SDK) before the server
   # serves /readyz, so first boot waits on three venv installs — slow on a cold CI
@@ -89,7 +89,7 @@ grep -q 'cleared stale import error' "$TMP/s2.log" \
 pass "stale import error cleared on boot"
 
 # State check: keeper survives, ghost is gone (it was never re-added on disk).
-TOKEN="$("$TMP/leoflow" auth create-token --server "$BASE" --username admin@dexaflow.local --password x 2>/dev/null || true)"
+TOKEN="$("$TMP/dexaflow" auth create-token --server "$BASE" --username admin@dexaflow.local --password x 2>/dev/null || true)"
 if [ -n "$TOKEN" ]; then
   DAGS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "${BASE}/api/v2/dags?limit=100" 2>/dev/null || true)"
   if [ -n "$DAGS" ]; then

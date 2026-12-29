@@ -277,8 +277,7 @@ type deployWorkspace struct {
 
 // printWorkspace says which workspace a deploy reads, before it starts.
 func printWorkspace(cmd *cobra.Command, ws deployWorkspace) {
-	//nolint:errcheck // informational
-	fmt.Fprintf(cmd.OutOrStdout(), "workspace: %s (from %s)\n", ws.dir, ws.source)
+	termf(cmd.OutOrStdout(), "workspace: %s (from %s)\n", ws.dir, ws.source)
 }
 
 // liteFallbackWorkspace is the Lite workspace: the config's workspace, or
@@ -462,11 +461,11 @@ func deployProjects(cmd *cobra.Command, projects []Project, o deployOptions) []d
 			// (#2830).
 			return append(failed, notStarted(errOut, projects[i:], cerr, o.report)...)
 		}
-		devPrintf(out, "==> %s %s (%s)\n", verb, p.DagID, p.Path)
+		termf(out, "==> %s %s (%s)\n", verb, p.DagID, p.Path)
 		if derr := runDeploy(cmd, p.Path, o); derr != nil {
 			failed = append(failed, deployFailure{dagID: p.DagID, err: derr})
 			o.report.addFailure(p.DagID, derr)
-			devPrintf(errOut, "    FAILED %s: %v\n", p.DagID, derr)
+			termf(errOut, "    FAILED %s: %v\n", p.DagID, derr)
 		}
 	}
 	return failed
@@ -483,7 +482,7 @@ func notStarted(errOut io.Writer, rest []Project, cause error, report *deployRep
 		failed[i] = deployFailure{dagID: p.DagID, err: err}
 		report.addFailure(p.DagID, err)
 	}
-	devPrintf(errOut, "interrupted: %d project(s) not started: %s\n", len(rest), strings.Join(ids, ", "))
+	termf(errOut, "interrupted: %d project(s) not started: %s\n", len(rest), strings.Join(ids, ", "))
 	return failed
 }
 
@@ -522,11 +521,11 @@ func selectChanged(cmd *cobra.Command, ws *WorkspaceSpec, o deployOptions) ([]Pr
 			verdict = cs.projectChanged(ctx, p, o.dockerfile)
 		}
 		if verdict.changed {
-			devPrintf(out, "==> %s: %s\n", p.DagID, verdict.reason)
+			termf(out, "==> %s: %s\n", p.DagID, verdict.reason)
 			keep = append(keep, p)
 			continue
 		}
-		devPrintf(out, "==> skipping %s (%s)\n", p.DagID, verdict.reason)
+		termf(out, "==> skipping %s (%s)\n", p.DagID, verdict.reason)
 		o.report.add(deployResult{DagID: p.DagID, Status: deployStatusSkipped, Reason: verdict.reason})
 	}
 	current := map[string]string{}
@@ -537,11 +536,11 @@ func selectChanged(cmd *cobra.Command, ws *WorkspaceSpec, o deployOptions) ([]Pr
 	}
 	removed, moved := cs.removedProjects(ctx, ws.Path, current)
 	for _, m := range moved {
-		devPrintf(out, "==> %s moved to %s since %s: %s is deployed from there when it changed\n", m.From, m.To, cs.ref, m.DagID)
+		termf(out, "==> %s moved to %s since %s: %s is deployed from there when it changed\n", m.From, m.To, cs.ref, m.DagID)
 		o.report.addMoved(m)
 	}
 	for _, r := range removed {
-		devPrintf(out, "==> %s (%s) %s. Its DAG keeps running on its last version: to retire it, pause it "+
+		termf(out, "==> %s (%s) %s. Its DAG keeps running on its last version: to retire it, pause it "+
 			"(`dexaflow admin dags pause %s`, or `dexaflow sync <dir> --prune`), then, once none of its tasks runs, "+
 			"remove it with `dexaflow dags delete %s --deregister`\n",
 			r.Path, r.DagID, r.Reason, r.DagID, r.DagID)
@@ -830,8 +829,7 @@ func deployClusterDefaults(cmd *cobra.Command, o deployOptions, serverURL, token
 		return nil, nil, err
 	}
 	if unreached != nil {
-		//nolint:errcheck // advisory: the deploy stops once the server answers the preflight
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", unreached)
+		termf(cmd.ErrOrStderr(), "warning: %v\n", unreached)
 	}
 	return cluster, unreached, nil
 }

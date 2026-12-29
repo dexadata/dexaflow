@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -130,14 +131,19 @@ func toDagDetailsDTO(d domain.DAG, now time.Time) dagDetailsDTO {
 // description is null for now — the compiled artifact does not yet carry a
 // per-param description. An empty (or nil) param map yields {}, so a param-free
 // DAG serializes exactly as before and the dialog stays JSON-only.
-func paramsToAirflowDict(params map[string]domain.ParamSpec) json.RawMessage {
+func paramsToAirflowDict(spec *domain.DAGSpec) json.RawMessage {
 	type airflowParam struct {
 		Value       json.RawMessage `json:"value"`
 		Schema      json.RawMessage `json:"schema"`
 		Description *string         `json:"description"`
 	}
-	out := make(map[string]airflowParam, len(params))
-	for name, p := range params {
+	// The object is written by hand, in ParamNames order: the form lists the
+	// params in the order of this object, and json.Marshal of a map would put
+	// them in name order where Airflow keeps the declared one.
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	for i, name := range spec.ParamNames() {
+		p := spec.Params[name]
 		value := json.RawMessage("null")
 		if len(p.Default) > 0 {
 			value = p.Default
@@ -146,15 +152,22 @@ func paramsToAirflowDict(params map[string]domain.ParamSpec) json.RawMessage {
 		if len(p.Schema) > 0 {
 			schema = p.Schema
 		}
-		out[name] = airflowParam{Value: value, Schema: schema, Description: nil}
+		key, kerr := json.Marshal(name)
+		entry, eerr := json.Marshal(airflowParam{Value: value, Schema: schema, Description: nil})
+		if kerr != nil || eerr != nil {
+			// The inputs are already valid raw JSON, so marshaling the wrapper
+			// cannot realistically fail; degrade to {} rather than break details.
+			return json.RawMessage("{}")
+		}
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		buf.Write(key)
+		buf.WriteByte(':')
+		buf.Write(entry)
 	}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		// The inputs are already valid raw JSON, so marshaling the wrapper
-		// cannot realistically fail; degrade to {} rather than break details.
-		return json.RawMessage("{}")
-	}
-	return raw
+	buf.WriteByte('}')
+	return buf.Bytes()
 }
 
 // rfc3339Ptr formats a time pointer as an RFC3339 string pointer (nil-safe).
@@ -189,7 +202,7 @@ func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagS
 		if specs != nil {
 			if spec, serr := specs.GetCurrentSpec(c.Request.Context(), tenantOf(c), dagID); serr == nil {
 				if len(spec.Params) > 0 {
-					raw := paramsToAirflowDict(spec.Params)
+					raw := paramsToAirflowDict(&spec)
 					dto.Params = &raw
 				}
 				dto.IsPausedUponCreation = spec.IsPausedUponCreation

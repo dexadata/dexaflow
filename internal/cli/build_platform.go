@@ -176,13 +176,11 @@ func warnUploadedSecrets(w io.Writer, files []build.LayerFile, cfg *domain.Leofl
 			continue
 		}
 		if inCluster != nil {
-			//nolint:errcheck // a warning that cannot be delivered must not fail the build
-			fmt.Fprintf(w, "warning: %s is sent to the in-cluster builder in namespace %s with the build context, and stays in the build cache "+
+			termf(w, "warning: %s is sent to the in-cluster builder in namespace %s with the build context, and stays in the build cache "+
 				"everyone bound to the builder shares. If it holds credentials, add %q to exclude_paths in dexaflow.yaml.\n", f.Path, inCluster.Namespace, f.Path)
 			continue
 		}
-		//nolint:errcheck // a warning that cannot be delivered must not fail the build
-		fmt.Fprintf(w, "warning: %s is uploaded to Cloud Build with the build context, and the archive stays in %s. "+
+		termf(w, "warning: %s is uploaded to Cloud Build with the build context, and the archive stays in %s. "+
 			"If it holds credentials, add %q to exclude_paths in dexaflow.yaml.\n", f.Path, bucket, f.Path)
 	}
 }

@@ -137,6 +137,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -156,24 +158,7 @@ self_test() {
 		_compose "$d" 3.2.1
 	}
 
-	_case() { # <name> <want-rc> <want-substring> <mutator...>
-		local name="$1" want_rc="$2" want_msg="$3" rc=0 out d
-		shift 3
-		d="$tmp/case"
-		rm -rf "$d"
-		_mkroot "$d"
-		"$@" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	# The motivating mutation: bump the pin, do not re-run the fetch. Nothing
@@ -205,7 +190,7 @@ self_test() {
 	_case "an empty prose scan fails, not passes"   1 "no \`Airflow <X.Y.Z>\` reference found" _nothing_names_the_pin
 	_case "a new file in internal/ui is covered"    1 "internal/ui/handler.go" _a_new_ui_file_is_covered
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

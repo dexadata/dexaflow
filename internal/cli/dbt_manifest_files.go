@@ -110,8 +110,7 @@ func uploadDbtManifests(ctx context.Context, warn io.Writer, serverURL, token, d
 		Version string `json:"version"`
 	}
 	if jerr := json.Unmarshal(registered, &answer); jerr != nil || answer.Version == "" {
-		//nolint:errcheck // advisory
-		fmt.Fprintln(warn, "warning: the server did not name the registered version, so the dbt manifest was not stored with it")
+		termln(warn, "warning: the server did not name the registered version, so the dbt manifest was not stored with it")
 		return
 	}
 	groups := make([]string, 0, len(files))
@@ -121,8 +120,7 @@ func uploadDbtManifests(ctx context.Context, warn io.Writer, serverURL, token, d
 	sort.Strings(groups)
 	for _, g := range groups {
 		if uerr := putDbtManifest(ctx, serverURL, token, dagID, answer.Version, g, files[g]); uerr != nil {
-			//nolint:errcheck // advisory
-			fmt.Fprintf(warn, "warning: the dbt manifest%s was not stored with version %s: %v\n", groupSuffix(g), answer.Version, uerr)
+			termf(warn, "warning: the dbt manifest%s was not stored with version %s: %v\n", groupSuffix(g), answer.Version, uerr)
 		}
 	}
 }

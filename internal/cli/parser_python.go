@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
@@ -115,8 +114,7 @@ func (d declaredParser) pick(ctx context.Context, w io.Writer, command string, c
 	}
 	py, err := resolvePythonFor(ctx, want, d.managed, d.lookPath, d.runVersion)
 	if err != nil || py == "" || strings.ContainsAny(py, " \t") {
-		//nolint:errcheck // a warning that cannot be written changes nothing
-		fmt.Fprintf(w, "warning: the parser runs on python3.%d and this project declares python_version %s, "+
+		termf(w, "warning: the parser runs on python3.%d and this project declares python_version %s, "+
 			"and no python3.%d was found here: syntax newer than 3.%d in dag.py is reported as an error. "+
 			"Install python3.%d to parse with it.\n", have, cfg.PythonVersion, want, have, want)
 		return "", have
@@ -158,8 +156,7 @@ func parseForDeclaredPythonWith(cmd *cobra.Command, d declaredParser, command st
 	if rerr := runParser(cmd, command, a); rerr != nil {
 		return err
 	}
-	//nolint:errcheck // a warning that cannot be written changes nothing
-	fmt.Fprintf(errOut, "warning: %s\n  so dag.py was parsed by the configured parser (python3.%d) instead of python_version %s: "+
+	termf(errOut, "warning: %s\n  so dag.py was parsed by the configured parser (python3.%d) instead of python_version %s: "+
 		"the task image must provide that module, and syntax newer than 3.%d is reported as an error.\n",
 		firstLine(err.Error()), have, a.projectConfig.PythonVersion, have)
 	return nil

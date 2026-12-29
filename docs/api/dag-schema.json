@@ -180,6 +180,11 @@
       "uniqueItems": true,
       "description": "Managed connection ids this DAG declares (ADR 0045, ADR 0055). A task receives a connection only if declared; tasks may narrow further. Distinct from connectors: (pip provider packages, ADR 0038). Absent (empty) declares none."
     },
+    "param_order": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "The names of params in the order the DAG declares them, so the trigger form lists them in that order. Written by the compiler for two or more params. A name params does not have is ignored; a param it leaves out is listed after, by name. Absent means name order (back-compatible)."
+    },
     "params": {
       "type": "object",
       "description": "Author-declared DAG-run parameters (Airflow's params=), keyed by name. Each provides a default merged into a run's conf and an optional JSON Schema validated against the trigger-time value. Absent declares none (back-compatible).",

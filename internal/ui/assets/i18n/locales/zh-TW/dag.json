@@ -199,8 +199,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "Dag 解析請求失敗。可能還有待處理的解析請求。",
-        "title": "Dag 重新解析失敗"
+        "description": "Dexaflow 沒有可重新解析的 Dag 檔案。部署新版本時 Dag 才會變更（dexaflow deploy）；dexaflow local 會在每次儲存檔案時重新載入 Dag。",
+        "title": "無需重新解析"
       },
       "success": {
         "description": "Dag 即將重新解析。",
@@ -251,5 +251,8 @@
       "never": "永不"
     },
     "title": "任務儲存區"
+  },
+  "dagDetails": {
+    "bundleVersion": "套件包版本"
   }
 }

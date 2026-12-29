@@ -7,19 +7,19 @@ expose only the ports their role serves and select only their own pods:
   - scheduler: grpc + metrics   (task pods dial grpc here to report state)
 metrics is exposed in every role so Prometheus can scrape each Deployment.
 */}}
-{{- define "leoflow.controlPlaneService" -}}
+{{- define "dexaflow.controlPlaneService" -}}
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "leoflow.roleName" (dict "ctx" .ctx "role" .role) }}
+  name: {{ include "dexaflow.roleName" (dict "ctx" .ctx "role" .role) }}
   namespace: {{ .ctx.Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" .ctx | nindent 4 }}
+    {{- include "dexaflow.labels" .ctx | nindent 4 }}
   {{- $annotations := deepCopy (.ctx.Values.service.annotations | default dict) -}}
   {{- /* ADR 0120: the http port's backend service gets IAP and a /readyz
   health check. Only the roles that serve http carry it. */ -}}
-  {{- if and (include "leoflow.iapLoadBalancer" .ctx) (or (eq .role "all") (eq .role "api")) -}}
-    {{- $_ := set $annotations "cloud.google.com/backend-config" (printf "{\"ports\": {\"http\": \"%s\"}}" (include "leoflow.iapBackendConfigName" .ctx)) -}}
+  {{- if and (include "dexaflow.iapLoadBalancer" .ctx) (or (eq .role "all") (eq .role "api")) -}}
+    {{- $_ := set $annotations "cloud.google.com/backend-config" (printf "{\"ports\": {\"http\": \"%s\"}}" (include "dexaflow.iapBackendConfigName" .ctx)) -}}
   {{- end }}
   {{- with $annotations }}
   annotations:
@@ -28,7 +28,7 @@ metadata:
 spec:
   type: {{ .ctx.Values.service.type }}
   selector:
-    {{- include "leoflow.roleSelectorLabels" (dict "ctx" .ctx "role" .role) | nindent 4 }}
+    {{- include "dexaflow.roleSelectorLabels" (dict "ctx" .ctx "role" .role) | nindent 4 }}
   ports:
     {{- if or (eq .role "all") (eq .role "api") }}
     - name: http

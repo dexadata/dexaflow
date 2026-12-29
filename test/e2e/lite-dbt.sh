@@ -18,8 +18,11 @@
 # pre-parse. Run from the repo root:  bash test/e2e/lite-dbt.sh
 set -euo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
 PORT=18096
-DB_URL="${LEOFLOW_E2E_DB_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
+DB_URL="$(lite_db_url)"
 BASE="http://127.0.0.1:${PORT}"
 DAG_ID="shopdbt"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,8 +32,6 @@ TMP="$(mktemp -d)"
 WS="$TMP/ws"
 PROJ="$WS/$DAG_ID"
 LITE_PID=""
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; [ -n "${2:-}" ] && tail -60 "$2"; cleanup; exit 1; }
 cleanup() {
   [ -n "$LITE_PID" ] && kill "$LITE_PID" 2>/dev/null || true
   chmod -R u+w "$TMP" 2>/dev/null || true
@@ -40,15 +41,13 @@ trap cleanup EXIT
 
 # Isolate HOME so Lite runs no-auth loopback and owns a clean per-DAG venv root.
 export HOME="$TMP/home"; mkdir -p "$HOME"
-export LEOFLOW_DATABASE_URL="$DB_URL"
-export LEOFLOW_LOGS_DIR="$TMP/logs"
+export DEXAFLOW_DATABASE_URL="$DB_URL"
+export DEXAFLOW_LOGS_DIR="$TMP/logs"
 # leoflow lite spawns the parser via `python3 -m leoflow_parser`; put it on PYTHONPATH.
 export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
 
 echo "==> building binaries"
-go build -o "$TMP/leoflow" ./cmd/dexaflow
-go build -o "$TMP/leoflow-server" ./cmd/dexaflow-server
-go build -o "$TMP/leoflow-agent" ./cmd/dexaflow-agent
+lite_build "$TMP"
 export PATH="$TMP:$PATH"
 
 echo "==> a duckdb dbt project with NO profiles.yml (zero-config), plus dexaflow.yaml"
@@ -95,10 +94,10 @@ YAML
 pass "manifest pre-parsed; project is profiles-less"
 
 echo "==> resetting the database"
-"$TMP/leoflow" db reset --yes >/dev/null
+"$TMP/dexaflow" db reset --yes >/dev/null
 
 start_lite() {
-  "$TMP/leoflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
+  "$TMP/dexaflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
   LITE_PID=$!
   disown "$LITE_PID" 2>/dev/null || true
   for _ in $(seq 1 "${LITE_READY_TRIES:-600}"); do
@@ -171,7 +170,7 @@ dbt:
   state: prod-state
 YAML
 ( export PATH="$PARSE_VENV/bin:$PATH" DBT_PROFILES_DIR="$TMP/parseprofiles"
-  "$TMP/leoflow" compile "$SLIM" --image registry.local/shop:ci -o "$SLIM/dag.json" >"$TMP/slim.log" 2>&1 ) \
+  "$TMP/dexaflow" compile "$SLIM" --image registry.local/shop:ci -o "$SLIM/dag.json" >"$TMP/slim.log" 2>&1 ) \
   || fail "the Slim CI compile failed" "$TMP/slim.log"
 TASKS="$(jq -r '[.tasks[].task_id] | sort | join(",")' "$SLIM/dag.json")"
 [ "$TASKS" = "mart" ] || fail "the Slim CI compile rendered [$TASKS], want only the changed model [mart]" "$TMP/slim.log"

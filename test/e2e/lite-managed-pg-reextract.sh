@@ -18,15 +18,18 @@
 #
 # Opt-in: it downloads a ~11 MB PostgreSQL from GitHub and needs a host where the
 # relocatable build can run (glibc + libxml2/Kerberos). Skipped unless enabled:
-#   LEOFLOW_E2E_MANAGED_PG=1 bash test/e2e/lite-managed-pg-reextract.sh
+#   DEXAFLOW_E2E_MANAGED_PG=1 bash test/e2e/lite-managed-pg-reextract.sh
 set -euo pipefail
 
-if [ "${LEOFLOW_E2E_MANAGED_PG:-0}" != "1" ]; then
-  echo "SKIP lite-managed-pg-reextract: set LEOFLOW_E2E_MANAGED_PG=1 to run (needs network + a host that can run the managed PG)."
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
+if [ "$(e2e_knob MANAGED_PG "0")" != "1" ]; then
+  echo "SKIP lite-managed-pg-reextract: set DEXAFLOW_E2E_MANAGED_PG=1 to run (needs network + a host that can run the managed PG)."
   exit 0
 fi
 
-PORT="${LEOFLOW_E2E_PORT:-18098}"
+PORT="$(e2e_knob PORT "18098")"
 BASE="http://127.0.0.1:${PORT}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
@@ -36,8 +39,6 @@ LEO_HOME="$HOME_DIR/.dexaflow"
 PG_DIR="$LEO_HOME/postgres"
 LITE_PID=""
 
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; [ -n "${2:-}" ] && tail -60 "$2"; cleanup; exit 1; }
 cleanup() {
   [ -n "$LITE_PID" ] && kill "$LITE_PID" 2>/dev/null || true
   # stop any managed PG started under the sandbox home
@@ -50,20 +51,18 @@ cleanup() {
 trap cleanup EXIT
 
 export HOME="$HOME_DIR"
-export LEOFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change"
-export LEOFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!"
-export LEOFLOW_LOGS_DIR="$TMP/logs"
+export DEXAFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change"
+export DEXAFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!"
+export DEXAFLOW_LOGS_DIR="$TMP/logs"
 export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
 mkdir -p "$HOME_DIR" "$WS" "$TMP/logs"
 
 echo "==> building binaries"
-go build -o "$TMP/leoflow" ./cmd/dexaflow
-go build -o "$TMP/leoflow-server" ./cmd/dexaflow-server
-go build -o "$TMP/leoflow-agent" ./cmd/dexaflow-agent
+lite_build "$TMP"
 export PATH="$TMP:$PATH"
 
 start_lite() { # $1=logfile
-  "$TMP/leoflow" lite --postgres managed --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
+  "$TMP/dexaflow" lite --postgres managed --executor subprocess --port "$PORT" "$WS" >"$1" 2>&1 &
   LITE_PID=$!
   for _ in $(seq 1 "${LITE_READY_TRIES:-300}"); do
     curl -fsS "${BASE}/readyz" >/dev/null 2>&1 && return 0

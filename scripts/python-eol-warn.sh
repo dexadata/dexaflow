@@ -167,6 +167,8 @@ fetch_feed() { # <dest>
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -181,17 +183,8 @@ self_test() {
 	}
 
 	_case() { # <name> <want-rc> <want-substring> <today>
-		local name="$1" want_rc="$2" want_msg="$3" today="$4" rc=0 out
-		out="$(report "$tmp/root" "$tmp/feed.json" "$today" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
+		local name="$1" want_rc="$2" want_msg="$3" today="$4"
+		st_expect "$name" "$want_rc" "$want_msg" report "$tmp/root" "$tmp/feed.json" "$today"
 	}
 
 	_case_absent() { # <name> <unwanted-substring> <today>

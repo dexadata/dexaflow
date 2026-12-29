@@ -3,7 +3,8 @@
   "dagActions": {
     "delete": {
       "button": "Clear Dag history",
-      "warning": "This deletes the Dag's runs, task instances and XCom, and keeps the Dag registered. Its schedule starts over: the latest run runs again, or with catchup its whole history. To remove the Dag, remove it from its source and run dexaflow dags delete --deregister."
+      "warning": "This deletes the Dag's runs, task instances and XCom, and keeps the Dag registered. Its schedule starts over: the latest run runs again, or with catchup its whole history. To remove the Dag, remove it from its source and run dexaflow dags delete --deregister.",
+      "resource": "the run history of {{dagName}}"
     }
   },
   "favoriteDag": "Favorite Dag",

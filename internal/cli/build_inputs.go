@@ -103,8 +103,7 @@ func warnUnreadBuildInputs(w io.Writer, cfg *domain.LeoflowConfig, ownDockerfile
 	if len(fields) == 0 {
 		return
 	}
-	//nolint:errcheck // advisory output; a write failure must not fail the build
-	fmt.Fprintf(w, "warning: %s reach the build, but the generated Dockerfile has no ARG or RUN --mount=type=secret line that reads them; "+
+	termf(w, "warning: %s reach the build, but the generated Dockerfile has no ARG or RUN --mount=type=secret line that reads them; "+
 		"only your own Dockerfile does (build.dockerfile)\n", strings.Join(fields, " and "))
 }
 

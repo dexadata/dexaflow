@@ -135,8 +135,7 @@ func noteGeneratedBase(w io.Writer, ownDockerfile bool, b build.Builder, cfg *do
 	if ownDockerfile || b.Path() == build.PathSkip {
 		return
 	}
-	//nolint:errcheck // informational
-	fmt.Fprintln(w, baseImageNote(cfg.BaseImage, source, cfg.PythonVersion, version.Get().Version))
+	termln(w, baseImageNote(cfg.BaseImage, source, cfg.PythonVersion, version.Get().Version))
 }
 
 // resolveBuildImage decides the image reference for a build. An explicit --image
@@ -455,8 +454,7 @@ func ensureDockerignore(w io.Writer, dir string, cfg *domain.LeoflowConfig, ownD
 	//
 	// So strip our block on the way in and treat what remains as theirs.
 	if stripped, found := stripLeoflowBlock(original); found {
-		//nolint:errcheck // the note is best-effort; the build proceeds either way
-		fmt.Fprintf(w, "note: removing a leoflow block in %s left behind by an interrupted build\n", dockerignoreName)
+		termf(w, "note: removing a leoflow block in %s left behind by an interrupted build\n", dockerignoreName)
 		original = stripped
 		had = len(original) > 0
 	}
@@ -696,8 +694,7 @@ func warnUnexcludedSecrets(w io.Writer, dir string, cfg *domain.LeoflowConfig, m
 			if err != nil || info.IsDir() != c.isDir {
 				continue
 			}
-			//nolint:errcheck // a warning that cannot be delivered must not fail the build
-			fmt.Fprintf(w, "warning: %s %s, "+
+			termf(w, "warning: %s %s, "+
 				"which is pushed to a registry and pulled by every pod that runs this DAG. "+
 				"If it holds credentials, add %q to exclude_paths in dexaflow.yaml; "+
 				"if the image needs it, add %q to allow_baked_files.\n", rel, verb, rel, rel)
@@ -783,8 +780,7 @@ func remindBakedSecretsAfterBuild(w io.Writer, found []string) {
 	if len(found) == 0 {
 		return
 	}
-	//nolint:errcheck // a reminder that cannot be delivered must not fail the build
-	fmt.Fprintf(w, "reminder: the image just built carries %s — see the warning above.\n",
+	termf(w, "reminder: the image just built carries %s: see the warning above.\n",
 		strings.Join(found, ", "))
 }
 

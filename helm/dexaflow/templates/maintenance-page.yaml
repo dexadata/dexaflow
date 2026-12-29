@@ -11,7 +11,7 @@ control-plane Service or PodDisruptionBudget selects them.
 */ -}}
 {{- if and .Values.ingress.enabled .Values.ingress.maintenancePage.enabled }}
 {{- $mp := .Values.ingress.maintenancePage }}
-{{- $name := include "leoflow.suffixRole" (dict "base" (include "leoflow.fullname" .) "role" "maintenance") }}
+{{- $name := include "dexaflow.suffixRole" (dict "base" (include "dexaflow.fullname" .) "role" "maintenance") }}
 {{- $refresh := int $mp.refreshSeconds }}
 {{- $image := printf "%s:%s" $mp.image.repository $mp.image.tag }}
 {{- with $mp.image.digest }}
@@ -23,7 +23,7 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.maintenanceLabels" . | nindent 4 }}
+    {{- include "dexaflow.maintenanceLabels" . | nindent 4 }}
 data:
   default.conf: |-
     server {
@@ -146,16 +146,16 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.maintenanceLabels" . | nindent 4 }}
+    {{- include "dexaflow.maintenanceLabels" . | nindent 4 }}
 spec:
   replicas: {{ $mp.replicas }}
   selector:
     matchLabels:
-      {{- include "leoflow.maintenanceSelectorLabels" . | nindent 6 }}
+      {{- include "dexaflow.maintenanceSelectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "leoflow.maintenanceSelectorLabels" . | nindent 8 }}
+        {{- include "dexaflow.maintenanceSelectorLabels" . | nindent 8 }}
       annotations:
         # subPath mounts do not follow ConfigMap updates: roll the pods instead.
         checksum/page: {{ printf "%s%s%s%s%s%d" $mp.message $mp.operatorText $mp.statusUrl $mp.statusText $image $refresh | sha256sum }}
@@ -221,11 +221,11 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.maintenanceLabels" . | nindent 4 }}
+    {{- include "dexaflow.maintenanceLabels" . | nindent 4 }}
 spec:
   type: ClusterIP
   selector:
-    {{- include "leoflow.maintenanceSelectorLabels" . | nindent 4 }}
+    {{- include "dexaflow.maintenanceSelectorLabels" . | nindent 4 }}
   ports:
     - name: http
       port: 80

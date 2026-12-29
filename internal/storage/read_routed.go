@@ -202,6 +202,28 @@ func (r *ReadRouted) ListAuditLogs(ctx context.Context, tenant, dagID string, li
 	return v0, v1, err
 }
 
+// ListAuditLogsFiltered reads from the replica.
+func (r *ReadRouted) ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error) {
+	var v0 []domain.AuditLogEntry
+	var v1 int
+	err := r.route(ctx, func(repo *Repository) (err error) {
+		v0, v1, err = repo.ListAuditLogsFiltered(ctx, tenant, f, limit, offset)
+		return err
+	})
+	return v0, v1, err
+}
+
+// ListAuditLogsFilteredAfter reads from the replica.
+func (r *ReadRouted) ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error) {
+	var v0 []domain.AuditLogEntry
+	var v1 int
+	err := r.route(ctx, func(repo *Repository) (err error) {
+		v0, v1, err = repo.ListAuditLogsFilteredAfter(ctx, tenant, f, after, limit)
+		return err
+	})
+	return v0, v1, err
+}
+
 // ListAuditLogsAfter reads from the replica.
 func (r *ReadRouted) ListAuditLogsAfter(ctx context.Context, tenant, dagID string, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error) {
 	var v0 []domain.AuditLogEntry

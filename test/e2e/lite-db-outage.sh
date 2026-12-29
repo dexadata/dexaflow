@@ -32,23 +32,25 @@
 # Run from the repo root:  bash test/e2e/lite-db-outage.sh
 set -uo pipefail
 
+# shellcheck source=test/e2e/lib-lite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-lite.sh"
+
 # Overridable so a local run can point at a DEDICATED Postgres/Redis pair
 # instead of whatever shared containers the machine happens to be running —
 # this test stops the database, and stopping one somebody else is using is a
 # rude way to find out they were using it.
-PORT="${LEOFLOW_E2E_HTTP_PORT:-18097}"
-DB_URL="${LEOFLOW_E2E_DATABASE_URL:-postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable}"
-REDIS_URL="${LEOFLOW_E2E_REDIS_URL:-redis://localhost:6379/0}"
+PORT="$(e2e_knob HTTP_PORT "18097")"
+DB_URL="$(e2e_knob DATABASE_URL "postgres://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable")"
+REDIS_URL="$(e2e_knob REDIS_URL "redis://localhost:6379/0")"
 # The container to stop. Auto-detected when unset; set it explicitly when more
 # than one Postgres is running, so the test cannot pick the wrong one.
-PG_CONTAINER_OVERRIDE="${LEOFLOW_E2E_PG_CONTAINER:-}"
+PG_CONTAINER_OVERRIDE="$(e2e_knob PG_CONTAINER)"
 BASE="http://127.0.0.1:${PORT}"
 HOME_DIR="$(mktemp -d)"
 SERVER_PID=""
 PG_CONTAINER=""
 FAILURES=0
 
-pass() { printf '  \033[32mPASS\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; FAILURES=$((FAILURES+1)); }
 die()  { printf '  \033[31mFAIL\033[0m %s\n' "$1"; exit 1; }
 
@@ -79,10 +81,10 @@ else
   [ -n "$CANDIDATES" ] || die "no running Postgres container found; this test needs one it can stop"
   # Taking the first of several would stop a database somebody else is using,
   # and docker's ordering decides which one. Refuse instead: the caller knows
-  # which Postgres is theirs, and LEOFLOW_E2E_PG_CONTAINER is how they say so.
+  # which Postgres is theirs, and DEXAFLOW_E2E_PG_CONTAINER is how they say so.
   if [ "$(printf '%s\n' "$CANDIDATES" | grep -c .)" -gt 1 ]; then
     printf '%s\n' "$CANDIDATES" | sed 's/^/      /' >&2
-    die "more than one Postgres container is running (listed above); set LEOFLOW_E2E_PG_CONTAINER to the one this test may stop"
+    die "more than one Postgres container is running (listed above); set DEXAFLOW_E2E_PG_CONTAINER to the one this test may stop"
   fi
   PG_CONTAINER="${CANDIDATES%% *}"
 fi
@@ -90,8 +92,8 @@ fi
 echo "    container: $PG_CONTAINER"
 
 echo "==> building binaries"
-go build -o "$HOME_DIR/leoflow" ./cmd/dexaflow || die "building leoflow"
-go build -o "$HOME_DIR/leoflow-server" ./cmd/dexaflow-server || die "building leoflow-server"
+go build -o "$HOME_DIR/dexaflow" ./cmd/dexaflow || die "building dexaflow"
+go build -o "$HOME_DIR/dexaflow-server" ./cmd/dexaflow-server || die "building dexaflow-server"
 
 mkdir -p "$HOME_DIR/bin"
 # Setup takes a host interpreter only on the version it reports (#1700).
@@ -110,25 +112,25 @@ command -v migrate >/dev/null || die "the golang-migrate CLI is required (go ins
 migrate -path migrations -database "$DB_URL" up >/dev/null 2>&1 || die "applying migrations to $DB_URL"
 
 echo "==> dexaflow setup"
-SETUP_OUT="$(HOME="$HOME_DIR" LEOFLOW_DATABASE_URL="$DB_URL" "$HOME_DIR/leoflow" setup --workspace "$HOME_DIR/ws" </dev/null 2>&1)"
+SETUP_OUT="$(HOME="$HOME_DIR" DEXAFLOW_DATABASE_URL="$DB_URL" "$HOME_DIR/dexaflow" setup --workspace "$HOME_DIR/ws" </dev/null 2>&1)"
 PW="$(printf '%s\n' "$SETUP_OUT" | sed -n 's/^[[:space:]]*password:[[:space:]]*//p' | head -1)"
 HASH="$(sed -n 's/^admin_password_hash:[[:space:]]*"\(.*\)"/\1/p' "$HOME_DIR/.dexaflow/config.yaml")"
 EMAIL="$(sed -n 's/^admin_email:[[:space:]]*"\(.*\)"/\1/p' "$HOME_DIR/.dexaflow/config.yaml")"
 [ -n "$PW" ] && [ -n "$HASH" ] && [ -n "$EMAIL" ] || die "setup did not produce an admin email/password/hash"
 
 echo "==> starting the control plane with REAL auth"
-LEOFLOW_SERVER_HTTP_ADDR="127.0.0.1:${PORT}" \
-LEOFLOW_SERVER_GRPC_ADDR=":$((PORT+1000))" \
-LEOFLOW_SERVER_METRICS_ADDR=":$((PORT+1001))" \
-LEOFLOW_DATABASE_URL="$DB_URL" \
-LEOFLOW_REDIS_URL="$REDIS_URL" \
-LEOFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change" \
-LEOFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!" \
-LEOFLOW_BOOTSTRAP_PASSWORD_HASH="$HASH" \
-LEOFLOW_BOOTSTRAP_EMAIL="$EMAIL" \
-LEOFLOW_EXECUTOR_TYPE="subprocess" \
-LEOFLOW_LOGS_DIR="$HOME_DIR/logs" \
-  "$HOME_DIR/leoflow-server" >"$HOME_DIR/server.log" 2>&1 &
+DEXAFLOW_SERVER_HTTP_ADDR="127.0.0.1:${PORT}" \
+DEXAFLOW_SERVER_GRPC_ADDR=":$((PORT+1000))" \
+DEXAFLOW_SERVER_METRICS_ADDR=":$((PORT+1001))" \
+DEXAFLOW_DATABASE_URL="$DB_URL" \
+DEXAFLOW_REDIS_URL="$REDIS_URL" \
+DEXAFLOW_AUTH_JWT_SECRET="e2e-insecure-jwt-secret-please-change" \
+DEXAFLOW_SECRET_KEY="e2e-insecure-secret-key-32bytes!" \
+DEXAFLOW_BOOTSTRAP_PASSWORD_HASH="$HASH" \
+DEXAFLOW_BOOTSTRAP_EMAIL="$EMAIL" \
+DEXAFLOW_EXECUTOR_TYPE="subprocess" \
+DEXAFLOW_LOGS_DIR="$HOME_DIR/logs" \
+  "$HOME_DIR/dexaflow-server" >"$HOME_DIR/server.log" 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 60); do

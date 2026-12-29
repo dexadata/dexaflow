@@ -59,43 +59,43 @@ func newLiteProvisionCommand() *cobra.Command {
 func runLiteProvision(cmd *cobra.Command, install bool) error {
 	out := cmd.OutOrStdout()
 	ctx := cmdContext(cmd)
-	devPrintln(out, "▸ dexaflow lite provision (contributor machine prep; end users use `dexaflow setup`)")
+	termln(out, "▸ dexaflow lite provision (contributor machine prep; end users use `dexaflow setup`)")
 
 	missing := checkDevTools(cmd, install)
 
 	// Fetch the Monaco editor bundle for the Lite web editor (best-effort).
 	if home, herr := os.UserHomeDir(); herr == nil {
 		if _, mErr := setup.EnsureMonaco(ctx, nil, stateDirIn(home), func(format string, a ...any) {
-			devPrintf(out, "  "+format+"\n", a...)
+			termf(out, "  "+format+"\n", a...)
 		}); mErr != nil {
-			devPrintf(out, "  ! editor assets not fetched (%v) — web editor unavailable until re-run with network\n", mErr)
+			termf(out, "  ! editor assets not fetched (%v): web editor unavailable until re-run with network\n", mErr)
 		}
 	}
 
 	// Ensure the task base image (built from source today; pulled once published, #48).
-	devPrintf(out, "▸ ensuring task base image %s …\n", devBaseImage)
+	termf(out, "▸ ensuring task base image %s …\n", devBaseImage)
 	if berr := ensureBaseImage(ctx, cmd); berr != nil {
-		devPrintf(out, "  ✗ base image: %v\n", berr)
+		termf(out, "  ✗ base image: %v\n", berr)
 		missing = append(missing, "base image")
 	} else {
-		devPrintf(out, "  ✓ %s\n", devBaseImage)
+		termf(out, "  ✓ %s\n", devBaseImage)
 	}
 
 	// Provision the isolated dev database (idempotent).
 	if derr := ensureDevDatabase(ctx, cmd); derr != nil {
-		devPrintf(out, "  ✗ dev database: %v\n", derr)
+		termf(out, "  ✗ dev database: %v\n", derr)
 		missing = append(missing, "dev database")
 	} else if merr := devMigrate(cmd); merr != nil {
-		devPrintf(out, "  ✗ migrating dev database: %v\n", merr)
+		termf(out, "  ✗ migrating dev database: %v\n", merr)
 		missing = append(missing, "dev database")
 	} else {
-		devPrintf(out, "  ✓ %s (created + migrated)\n", devDBName)
+		termf(out, "  ✓ %s (created + migrated)\n", devDBName)
 	}
 
 	if len(missing) > 0 {
 		return fmt.Errorf("provision incomplete; unresolved: %v (see hints above)", missing)
 	}
-	devPrintln(out, "✓ local environment ready — run: dexaflow lite dags/<project>")
+	termln(out, "✓ local environment ready. Run: dexaflow lite dags/<project>")
 	return nil
 }
 
@@ -106,21 +106,21 @@ func checkDevTools(cmd *cobra.Command, install bool) []string {
 	var missing []string
 	for _, t := range devTools {
 		if _, err := exec.LookPath(t.bin); err == nil {
-			devPrintf(out, "  ✓ %s\n", t.bin)
+			termf(out, "  ✓ %s\n", t.bin)
 			continue
 		}
 		if install && t.brewPkg != "" {
 			if _, berr := exec.LookPath("brew"); berr == nil {
-				devPrintf(out, "  ▸ installing %s (brew install %s) …\n", t.bin, t.brewPkg)
+				termf(out, "  ▸ installing %s (brew install %s) …\n", t.bin, t.brewPkg)
 				ic := exec.CommandContext(cmdContext(cmd), "brew", brewInstallArgs(t.brewPkg)...) //nolint:gosec // fixed brew package
 				ic.Stdout, ic.Stderr = out, cmd.ErrOrStderr()
 				if ierr := ic.Run(); ierr == nil {
-					devPrintf(out, "  ✓ %s (installed)\n", t.bin)
+					termf(out, "  ✓ %s (installed)\n", t.bin)
 					continue
 				}
 			}
 		}
-		devPrintf(out, "  ✗ %s — %s\n", t.bin, t.hint)
+		termf(out, "  ✗ %s: %s\n", t.bin, t.hint)
 		missing = append(missing, t.bin)
 	}
 	return missing

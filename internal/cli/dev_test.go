@@ -205,8 +205,8 @@ func TestNewDevCommandFlagDefaults(t *testing.T) {
 func TestDevPrintHelpers(t *testing.T) {
 	t.Parallel()
 	var b bytes.Buffer
-	devPrintf(&b, "x=%d", 7)
-	devPrintln(&b, "line")
+	termf(&b, "x=%d", 7)
+	termln(&b, "line")
 	if b.String() != "x=7line\n" {
 		t.Errorf("print helpers wrote %q", b.String())
 	}

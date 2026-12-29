@@ -15,7 +15,7 @@
     "permissionDenied": "הרצה יבשה (Dry Run) נכשלה: למשתמש אין הרשאה ליצור Backfills.",
     "reprocessBehavior": "התנהגות עיבוד מחדש",
     "run": "הרץ Backfill",
-    "scheduleNotBackfillable": "תזמון ה-Dag הזה אינו תומך בהשלמה למפרע",
+    "scheduleNotBackfillable": "Dexaflow עדיין לא מריץ השלמה למפרע: הפעילו הרצה לכל תאריך שעבר, או הגדירו catchup=True ב-Dag",
     "schedulerPriorityHint": "הרצות Dag של Backfill מסודרות אחרי הרצות Dag שאינן Backfill בכל מחזור של המתזמן. ייתכן שהרצות Backfill יישארו זמן רב יותר בתור אם קיימות הרצות אחרות שאינן Backfill.",
     "selectDescription": "הרץ Dag זה עבור טווח תאריכים",
     "selectLabel": "Backfill",
