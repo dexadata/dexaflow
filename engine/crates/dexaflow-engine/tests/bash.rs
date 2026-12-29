@@ -191,3 +191,47 @@ fn a_non_utf8_argument_elsewhere_is_a_usage_error() {
     assert_eq!(out.status.code(), Some(2));
     assert!(text(&out.stderr).contains("not UTF-8"));
 }
+
+const MARKER: &str = "\x1fdexaflow:bash-output-starts\n";
+
+#[test]
+fn the_marker_comes_after_the_notice_on_both_streams_when_the_agent_asks() {
+    // #2996: the agent counts only the lines after the marker as the task's
+    // output, so the notice is never the last line of an empty command.
+    let out = engine()
+        .env("DEXAFLOW_BASH_OUTPUT_MARKER", "1")
+        .args(["bash", "echo {{ ds }}; echo err >&2"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = text(&out.stdout);
+    let (before, after) = stdout.split_once(MARKER).unwrap();
+    assert!(before.starts_with("[dexaflow]"), "{stdout:?}");
+    assert_eq!(after, "2026-03-04\n");
+    assert_eq!(text(&out.stderr), format!("{MARKER}err\n"));
+}
+
+#[test]
+fn no_marker_unless_the_agent_asks() {
+    let out = run(&["echo hi"]);
+    assert_eq!(text(&out.stdout), "hi\n");
+    assert_eq!(text(&out.stderr), "");
+}
+
+#[test]
+fn the_fallback_writes_its_own_marker() {
+    // The Python runtime marks its own exec; the engine must not mark before
+    // the runtime's lines.
+    let out = engine()
+        .env("DEXAFLOW_BASH_OUTPUT_MARKER", "1")
+        .args(["bash", "{{ var.value.x }}", "--fallback", "echo", "runtime"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(
+        !text(&out.stdout).contains('\x1f'),
+        "{:?}",
+        text(&out.stdout)
+    );
+    assert!(!text(&out.stderr).contains('\x1f'));
+}

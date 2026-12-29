@@ -101,7 +101,7 @@ func TestParseForDeclaredPython(t *testing.T) {
 		cmd.SetOut(&discard)
 		cmd.SetErr(&out)
 		cmd.SetContext(context.Background())
-		cfg := &domain.LeoflowConfig{PythonVersion: declared, PythonVersionDefaulted: defaulted}
+		cfg := &domain.DexaflowConfig{PythonVersion: declared, PythonVersionDefaulted: defaulted}
 		err = parseForDeclaredPythonWith(cmd, d, "env PYTHONPATH=/p "+old+" -m leoflow_parser", parserArgs{
 			source: "dag.py", config: "dexaflow.yaml", output: filepath.Join(dir, "dag.json"),
 			image: "img", dagVersion: "v", projectConfig: cfg,

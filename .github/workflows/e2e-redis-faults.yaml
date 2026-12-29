@@ -19,6 +19,7 @@ on:
     paths:
       - "test/e2e/redis-faults.sh"
       - ".github/workflows/e2e-redis-faults.yaml"
+      - ".github/actions/k3d-e2e/**"
 
 permissions:
   contents: read
@@ -58,22 +59,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-hub-mirror
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        run: make build
+      - uses: ./.github/actions/k3d-e2e
       - name: Run the Redis fault scenarios
         env:
           REDIS_FAULTS_LOG_DIR: ${{ runner.temp }}/redis-faults-logs

@@ -66,14 +66,14 @@ func TestDevDBPortDefault(t *testing.T) {
 	}
 }
 
-// TestLeoflowHomeUnderUserHome anchors leoflowHome() to $HOME/.leoflow. A
+// TestDexaflowHomeUnderUserHome anchors dexaflowHome() to $HOME/.leoflow. A
 // regression would break the docker compose project name (datastore
 // reconnection) and the uninstall target on every machine.
-func TestLeoflowHomeUnderUserHome(t *testing.T) {
+func TestDexaflowHomeUnderUserHome(t *testing.T) {
 	t.Parallel()
-	got, err := leoflowHome()
+	got, err := dexaflowHome()
 	if err != nil {
-		t.Fatalf("leoflowHome: %v", err)
+		t.Fatalf("dexaflowHome: %v", err)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -81,12 +81,12 @@ func TestLeoflowHomeUnderUserHome(t *testing.T) {
 	}
 	want := filepath.Join(home, ".dexaflow")
 	if got != want {
-		t.Errorf("leoflowHome() = %q, want %q", got, want)
+		t.Errorf("dexaflowHome() = %q, want %q", got, want)
 	}
 }
 
 // TestDevProjectNameStableAndShaped asserts devProjectName() returns the
-// `leoflow-<12hex>` shape projectName() produces for the leoflowHome() output.
+// `leoflow-<12hex>` shape projectName() produces for the dexaflowHome() output.
 // The string is the docker-compose project name; drift here would orphan the
 // Postgres volume of every existing install.
 func TestDevProjectNameStableAndShaped(t *testing.T) {

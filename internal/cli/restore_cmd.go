@@ -66,9 +66,9 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 	if home == "" {
 		return fmt.Errorf("could not resolve the user home directory")
 	}
-	leoflowHome := stateDirIn(home)
+	dexaflowHome := stateDirIn(home)
 
-	devPrintf(out, "▸ decoding manifest from %s …\n", input)
+	termf(out, "▸ decoding manifest from %s …\n", input)
 	archive, err := readBackupArchive(input)
 	if err != nil {
 		return err
@@ -78,7 +78,7 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 	if lerr != nil {
 		return fmt.Errorf("reading embedded schema version: %w", lerr)
 	}
-	homeHasData := liteHomeHasDatastore(leoflowHome)
+	homeHasData := liteHomeHasDatastore(dexaflowHome)
 	if serr := decideRestoreSafe(archive.Manifest.SchemaVersion, embedded, homeHasData, force); serr != nil {
 		return serr
 	}
@@ -90,14 +90,14 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 		return werr
 	}
 
-	devPrintf(out, "  archive: dexaflow=%s schema=%d created=%s\n",
-		archive.Manifest.LeoflowVersion, archive.Manifest.SchemaVersion,
+	termf(out, "  archive: dexaflow=%s schema=%d created=%s\n",
+		archive.Manifest.DexaflowVersion, archive.Manifest.SchemaVersion,
 		archive.Manifest.CreatedAt.Format("2006-01-02 15:04:05 UTC"))
 
-	if err := os.MkdirAll(leoflowHome, 0o700); err != nil {
-		return fmt.Errorf("creating %s: %w", leoflowHome, err)
+	if err := os.MkdirAll(dexaflowHome, 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", dexaflowHome, err)
 	}
-	release, lerr := lockConfigDir(leoflowHome, configLockExclusive, false)
+	release, lerr := lockConfigDir(dexaflowHome, configLockExclusive, false)
 	if lerr != nil {
 		return lerr
 	}
@@ -115,37 +115,37 @@ func runRestore(cmd *cobra.Command, input string, force bool, workspaceFlag stri
 	// and on a fresh install nothing has provisioned that cluster yet (#154):
 	// bring it up through the path `dexaflow lite` uses, and stop it on the way
 	// out only when this restore started it.
-	devPrintln(out, "▸ provisioning the managed Postgres …")
+	termln(out, "▸ provisioning the managed Postgres …")
 	d := cmdDeps(cmd)
 	stop, perr := d.provisionForRestore(cmd.Context(), cmd)
 	if perr != nil {
 		return fmt.Errorf("provisioning the managed Postgres to restore into: %w; nothing was restored", perr)
 	}
 	defer stop()
-	devPrintln(out, "▸ applying the datastore dump via psql …")
-	if err := d.psqlRestore(cmd.Context(), leoflowHome, archive.Dump); err != nil {
+	termln(out, "▸ applying the datastore dump via psql …")
+	if err := d.psqlRestore(cmd.Context(), dexaflowHome, archive.Dump); err != nil {
 		return fmt.Errorf("%w; config.yaml was left as it was", err)
 	}
-	if err := restoreConfigFiles(out, leoflowHome, archive); err != nil {
+	if err := restoreConfigFiles(out, dexaflowHome, archive); err != nil {
 		return err
 	}
 
 	if len(archive.Workspace) > 0 {
-		devPrintf(out, "▸ restoring workspace to %s …\n", workspaceDir)
+		termf(out, "▸ restoring workspace to %s …\n", workspaceDir)
 		if err := restoreWorkspaceTree(workspaceDir, archive.Workspace); err != nil {
 			return err
 		}
-		devPrintf(out, "✓ workspace restored to %s (%d files)\n", workspaceDir, len(archive.Workspace))
+		termf(out, "✓ workspace restored to %s (%d files)\n", workspaceDir, len(archive.Workspace))
 	}
 
 	// The restored data lives in the managed Postgres: pin the install to it,
 	// so a plain `dexaflow lite` boots it on a host with Docker too (ADR 0094).
-	if err := writeDatastorePin(filepath.Join(leoflowHome, "dev"), datastoreManaged); err != nil {
-		devPrintf(out, "! %v\n", err)
-		devPrintln(out, "✓ restore complete; run `dexaflow lite --postgres managed` to start.")
+	if err := writeDatastorePin(filepath.Join(dexaflowHome, "dev"), datastoreManaged); err != nil {
+		termf(out, "! %v\n", err)
+		termln(out, "✓ restore complete; run `dexaflow lite --postgres managed` to start.")
 		return nil
 	}
-	devPrintln(out, "✓ restore complete; run `dexaflow lite` to start.")
+	termln(out, "✓ restore complete; run `dexaflow lite` to start.")
 	return nil
 }
 
@@ -176,26 +176,26 @@ func provisionManagedForRestore(ctx context.Context, cmd *cobra.Command) (func()
 // file, gap 4), and the config it replaces is kept as config.yaml.pre-restore
 // until a scan covering every datastore on disk finds every stored secret
 // under the restored keys (removePreRestore, migrateKeyRun.removePreRestore).
-func restoreConfigFiles(out io.Writer, leoflowHome string, archive archiveContents) error {
-	cfgPath := filepath.Join(leoflowHome, "config.yaml")
+func restoreConfigFiles(out io.Writer, dexaflowHome string, archive archiveContents) error {
+	cfgPath := filepath.Join(dexaflowHome, "config.yaml")
 	if len(archive.Config) > 0 {
 		if cur, err := os.ReadFile(cfgPath); err == nil { //nolint:gosec // the user's own config
-			pre := filepath.Join(leoflowHome, preRestoreName)
+			pre := filepath.Join(dexaflowHome, preRestoreName)
 			if werr := atomicfile.WriteWith(pre, cur, atomicfile.Opts{OwnerFrom: cfgPath}); werr != nil {
 				return fmt.Errorf("keeping the current config.yaml before replacing it: %w", werr)
 			}
-			devPrintf(out, "✓ kept the config.yaml this restore replaces at %s (removed once every stored secret is found under the restored keys: by the next `dexaflow lite` with one datastore, else by `dexaflow lite migrate-key`)\n", pre)
+			termf(out, "✓ kept the config.yaml this restore replaces at %s (removed once every stored secret is found under the restored keys: by the next `dexaflow lite` with one datastore, else by `dexaflow lite migrate-key`)\n", pre)
 		}
 		if err := atomicfile.Write(cfgPath, archive.Config); err != nil {
 			return fmt.Errorf("restoring config.yaml: %w", err)
 		}
-		devPrintln(out, "✓ config.yaml restored")
+		termln(out, "✓ config.yaml restored")
 	}
 	if len(archive.Setup) > 0 {
-		if err := atomicfile.Write(filepath.Join(leoflowHome, "setup.json"), archive.Setup); err != nil {
+		if err := atomicfile.Write(filepath.Join(dexaflowHome, "setup.json"), archive.Setup); err != nil {
 			return fmt.Errorf("restoring setup.json: %w", err)
 		}
-		devPrintln(out, "✓ setup.json restored")
+		termln(out, "✓ setup.json restored")
 	}
 	return nil
 }
@@ -278,11 +278,11 @@ func readBackupArchive(path string) (archiveContents, error) {
 // holds no data a restore can lose, since the config it replaces is kept as
 // config.yaml.pre-restore, so the documented `dexaflow setup` then
 // `dexaflow lite restore` on a new machine needs no --force (#154).
-func liteHomeHasDatastore(leoflowHome string) bool {
-	if fileExists(filepath.Join(leoflowHome, "pgdata", "PG_VERSION")) {
+func liteHomeHasDatastore(dexaflowHome string) bool {
+	if fileExists(filepath.Join(dexaflowHome, "pgdata", "PG_VERSION")) {
 		return true
 	}
-	_, docker := readPort(filepath.Join(leoflowHome, "dev", "db-port"))
+	_, docker := readPort(filepath.Join(dexaflowHome, "dev", "db-port"))
 	return docker
 }
 
@@ -343,8 +343,8 @@ func restoreWorkspaceTree(workspace string, files map[string][]byte) error {
 // drops + recreates objects; replaying it on top of an existing DB works as
 // long as the schema is compatible (which the manifest guard already
 // ensured).
-func runPsqlRestore(ctx context.Context, leoflowHome string, dump []byte) error {
-	psql := filepath.Join(leoflowHome, "postgres", "bin", "psql")
+func runPsqlRestore(ctx context.Context, dexaflowHome string, dump []byte) error {
+	psql := filepath.Join(dexaflowHome, "postgres", "bin", "psql")
 	if _, err := os.Stat(psql); err != nil {
 		return fmt.Errorf("managed psql not found at %s — restore needs the managed PG path", psql)
 	}

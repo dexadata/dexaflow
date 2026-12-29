@@ -69,6 +69,8 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ExecutionDeps](<#ExecutionDeps>)
 - [type ExecutorInfo](<#ExecutorInfo>)
 - [type FavoriteStore](<#FavoriteStore>)
+- [type FilteredAuditLogPageReader](<#FilteredAuditLogPageReader>)
+- [type FilteredAuditLogReader](<#FilteredAuditLogReader>)
 - [type GridSummaries](<#GridSummaries>)
 - [type GridSummaryCache](<#GridSummaryCache>)
 - [type HealthChecker](<#HealthChecker>)
@@ -101,12 +103,14 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type ServiceAccountReader](<#ServiceAccountReader>)
 - [type ServiceTenantStore](<#ServiceTenantStore>)
 - [type StoreDeps](<#StoreDeps>)
+- [type TaskInstanceDeleter](<#TaskInstanceDeleter>)
 - [type TaskInstanceRepository](<#TaskInstanceRepository>)
 - [type TaskPodSettings](<#TaskPodSettings>)
 - [type TaskStateStore](<#TaskStateStore>)
 - [type TaskSummaryReader](<#TaskSummaryReader>)
 - [type TenantDagRunLister](<#TenantDagRunLister>)
 - [type TenantTaskInstanceLister](<#TenantTaskInstanceLister>)
+- [type TenantXComLister](<#TenantXComLister>)
 - [type TokenRenewer](<#TokenRenewer>)
 - [type TokenStore](<#TokenStore>)
 - [type TrustedIssuer](<#TrustedIssuer>)
@@ -764,7 +768,7 @@ type DagRunRepository interface {
 ```
 
 <a name="DagSourceReader"></a>
-## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L250-L252>)
+## type [DagSourceReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_tasks.go#L283-L285>)
 
 DagSourceReader reads one version of a DAG and the spec registered with it: the version numbered versionNumber \(the version\_number of the dagVersions listing\), or the newest version when versionNumber is 0. It returns domain.ErrNotFound when the caller's tenant has no such version. The spec may be shared with a cache: callers only read it.
 
@@ -962,6 +966,28 @@ type FavoriteStore interface {
     AddFavorite(ctx context.Context, tenant, userID, dagID string) error
     RemoveFavorite(ctx context.Context, tenant, userID, dagID string) error
     FavoriteDagIDs(ctx context.Context, tenant, userID string) (map[string]bool, error)
+}
+```
+
+<a name="FilteredAuditLogPageReader"></a>
+## type [FilteredAuditLogPageReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_audit_filter.go#L25-L27>)
+
+FilteredAuditLogPageReader is the keyset form of FilteredAuditLogReader.
+
+```go
+type FilteredAuditLogPageReader interface {
+    ListAuditLogsFilteredAfter(ctx context.Context, tenant string, f domain.AuditLogFilter, after domain.PageCursor, limit int) ([]domain.AuditLogEntry, int, error)
+}
+```
+
+<a name="FilteredAuditLogReader"></a>
+## type [FilteredAuditLogReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_audit_filter.go#L20-L22>)
+
+FilteredAuditLogReader lists audit entries with every filter of Airflow's GET /api/v2/eventLogs \(\#2911\). The storage repository implements it; a reader without it is asked for the DAG filter alone.
+
+```go
+type FilteredAuditLogReader interface {
+    ListAuditLogsFiltered(ctx context.Context, tenant string, f domain.AuditLogFilter, limit, offset int) ([]domain.AuditLogEntry, int, error)
 }
 ```
 
@@ -1529,6 +1555,17 @@ type StoreDeps struct {
 }
 ```
 
+<a name="TaskInstanceDeleter"></a>
+## type [TaskInstanceDeleter](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ti_delete.go#L14-L16>)
+
+TaskInstanceDeleter deletes one task instance of a finished run \(\#2909\). The storage repository implements it; a store without it leaves the route answering 501.
+
+```go
+type TaskInstanceDeleter interface {
+    DeleteTaskInstance(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex int) error
+}
+```
+
 <a name="TaskInstanceRepository"></a>
 ## type [TaskInstanceRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L53-L70>)
 
@@ -1620,6 +1657,17 @@ TenantTaskInstanceLister lists the task instances of every DAG of the tenant acr
 ```go
 type TenantTaskInstanceLister interface {
     ListTenantTaskInstances(ctx context.Context, tenant string, filter domain.TaskInstanceFilter) ([]domain.RunTaskInstance, int, error)
+}
+```
+
+<a name="TenantXComLister"></a>
+## type [TenantXComLister](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L124-L126>)
+
+TenantXComLister lists the XCom entries of a tenant across DAGs, runs and tasks, for the XComs page \(\#2915\). The storage XCom reader implements it.
+
+```go
+type TenantXComLister interface {
+    ListTenantXComEntries(ctx context.Context, tenant string, filter domain.XComListFilter) ([]domain.XComListEntry, int, error)
 }
 ```
 
@@ -1909,7 +1957,7 @@ type WorkspaceFS interface {
 ```
 
 <a name="XComReader"></a>
-## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L17-L20>)
+## type [XComReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/xcoms.go#L18-L21>)
 
 XComReader reads stored XCom values and lists a task instance's XCom keys for the read API.
 

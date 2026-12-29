@@ -607,7 +607,7 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 		logger.Info("xcom: backend from options", "type", fmt.Sprintf("%T", fromOptions))
 	}
 	if cfg.PostgresDatastore() {
-		return postgresDatastore(ctx, cfg, pg, fromOptions, logger)
+		return postgresDatastore(ctx, cfg, pg, fromOptions, logger, metrics)
 	}
 	rd, err := storage.NewRedis(ctx, redisOptions(cfg.Redis))
 	if err != nil {
@@ -658,8 +658,8 @@ func selectDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.
 // postgresDatastore is selectDatastore on the Postgres datastore (ADR 0117):
 // XCom on Postgres, read through to Redis while an install moves off it, and
 // the live tail of postgresDatastoreTailer.
-func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, fromOptions xcom.Backend, logger *slog.Logger) (backend xcom.Backend, tailer logs.Tailer, redisHealth api.HealthChecker, cleanup func(), err error) {
-	tailer, stopTail, err := postgresDatastoreTailer(ctx, cfg, pg, logger)
+func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, fromOptions xcom.Backend, logger *slog.Logger, metrics *observability.Metrics) (backend xcom.Backend, tailer logs.Tailer, redisHealth api.HealthChecker, cleanup func(), err error) {
+	tailer, stopTail, err := postgresDatastoreTailer(ctx, cfg, pg, logger, metrics)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -667,7 +667,7 @@ func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storag
 		return fromOptions, tailer, nil, stopTail, nil
 	}
 	pgBackend := xcom.NewPostgresBackend(pg.Pool)
-	startXComSweep(ctx, pgBackend, logger)
+	startXComSweep(ctx, pgBackend, logger, sweepRecorder(metrics))
 	if !cfg.RedisXComFallback() {
 		logger.Info("postgres datastore: XCom on Postgres")
 		return pgBackend, tailer, nil, stopTail, nil
@@ -693,7 +693,7 @@ func postgresDatastore(ctx context.Context, cfg *config.ServerConfig, pg *storag
 // listening connection of its own, so a follower on any replica hears the
 // lines received on any other (ADR 0117, #2733); in a single process such as
 // Lite, the in-process tailer.
-func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, logger *slog.Logger) (logs.Tailer, func(), error) {
+func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, logger *slog.Logger, metrics *observability.Metrics) (logs.Tailer, func(), error) {
 	if !cfg.PostgresTail() {
 		logger.Info("live log tail: in process (Postgres datastore)")
 		return logs.NewMemoryTailer(), func() {}, nil
@@ -704,6 +704,9 @@ func postgresDatastoreTailer(ctx context.Context, cfg *config.ServerConfig, pg *
 	}
 	tctx, stop := context.WithCancel(ctx)
 	tailer := logs.NewPostgresTailer(pg.Pool, listen)
+	if metrics != nil {
+		tailer.SetObserver(metrics)
+	}
 	tailer.Start(tctx)
 	logger.Info("live log tail: Postgres LISTEN/NOTIFY (Postgres datastore)")
 	return tailer, func() {

@@ -133,9 +133,26 @@ func runCLIDeviceSweep(ctx context.Context, ticks <-chan time.Time, store cliDev
 	}
 }
 
+// xcomSweepRecorder is what the XCom sweep reports to (#3012):
+// observability.Metrics, or nothing.
+type xcomSweepRecorder interface {
+	RecordXComSweep(rows int64, failed bool)
+	SetXComTableBytes(values, legacy int64)
+}
+
+// sweepRecorder returns metrics as the sweep's recorder, or nil when the
+// process runs without metrics.
+func sweepRecorder(metrics *observability.Metrics) xcomSweepRecorder {
+	if metrics == nil {
+		return nil
+	}
+	return metrics
+}
+
 // startXComSweep periodically deletes expired rows from the embedded Postgres
-// XCom store (the durable equivalent of Redis's native key expiry, ADR 0026).
-func startXComSweep(ctx context.Context, backend *xcom.PostgresBackend, logger *slog.Logger) {
+// XCom store (the durable equivalent of Redis's native key expiry, ADR 0026),
+// and reports each cycle and the tables' size to rec when it is set.
+func startXComSweep(ctx context.Context, backend *xcom.PostgresBackend, logger *slog.Logger, rec xcomSweepRecorder) {
 	go func() {
 		t := time.NewTicker(xcomSweepInterval)
 		defer t.Stop()
@@ -144,16 +161,30 @@ func startXComSweep(ctx context.Context, backend *xcom.PostgresBackend, logger *
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				gatedtick.SafeCycle("xcom-sweep", logger, func() {
-					if n, err := backend.DeleteExpired(ctx); err != nil {
-						logger.Error("sweeping expired xcom", "error", err)
-					} else if n > 0 {
-						logger.Debug("swept expired xcom", "rows", n)
-					}
-				})
+				gatedtick.SafeCycle("xcom-sweep", logger, func() { sweepXCom(ctx, backend, logger, rec) })
 			}
 		}
 	}()
+}
+
+// sweepXCom runs one cycle of the XCom sweep.
+func sweepXCom(ctx context.Context, backend *xcom.PostgresBackend, logger *slog.Logger, rec xcomSweepRecorder) {
+	n, err := backend.DeleteExpired(ctx)
+	if err != nil {
+		logger.Error("sweeping expired xcom", "rows", n, "error", err)
+	} else if n > 0 {
+		logger.Debug("swept expired xcom", "rows", n)
+	}
+	if rec == nil {
+		return
+	}
+	rec.RecordXComSweep(n, err != nil)
+	values, legacy, serr := backend.TableBytes(ctx)
+	if serr != nil {
+		logger.Debug("measuring the xcom tables failed", "error", serr)
+		return
+	}
+	rec.SetXComTableBytes(values, legacy)
 }
 
 // startRetention starts the retention janitor (D5) when it has work and

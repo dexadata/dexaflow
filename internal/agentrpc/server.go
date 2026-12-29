@@ -91,6 +91,9 @@ type TaskSpec struct {
 	// as dag_run_id (#2839). The agent stamps it as LEOFLOW_RUN_ID for the
 	// task context's run_id; the attempt identity keeps the internal id.
 	AirflowRunID string
+	// Owner is the DAG's owner (#2905). The agent stamps it as
+	// AIRFLOW_CTX_DAG_OWNER; empty means Airflow's default owner.
+	Owner string
 	// FirstRescheduleAt is when a reschedule-mode sensor first entered reschedule,
 	// RFC3339 (#380). The agent stamps LEOFLOW_FIRST_RESCHEDULE_AT so the sensor's
 	// get_first_reschedule_date returns it and cumulative timeout works. Empty on
@@ -135,6 +138,12 @@ type TaskSpec struct {
 	DagCallback       string
 	DagCallbackTIJSON string
 	RunEndDate        string
+	// NoXComPush is set when the task set do_xcom_push=False (#2996): the
+	// agent does not store its return value.
+	NoXComPush bool
+	// Bash is what a BashOperator or a @task.bash task does around its
+	// command (#2996); nil for every other task.
+	Bash *domain.BashSpec
 }
 
 // Authenticator verifies an agent bearer token into a task instance identity.
@@ -418,6 +427,7 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		DagVersion:              spec.DagVersion,
 		RunId:                   id.RunID,
 		AirflowRunId:            spec.AirflowRunID,
+		Owner:                   spec.Owner,
 		TaskId:                  id.TaskID,
 		TryNumber:               clampInt32(id.TryNumber),
 		AttemptEpoch:            int64(id.AttemptEpoch),
@@ -453,7 +463,32 @@ func (s *Server) GetTaskSpec(ctx context.Context, _ *agentv1.GetTaskSpecRequest)
 		DagCallback:             spec.DagCallback,
 		DagCallbackTiJson:       spec.DagCallbackTIJSON,
 		RunEndDate:              spec.RunEndDate,
+		NoXcomPush:              spec.NoXComPush,
+		Bash:                    bashSpecProto(spec.Bash),
 	}, nil
+}
+
+// bashSpecProto turns a task's bash spec into the wire form (#2996); nil
+// stays nil, so a task without one keeps the plain bash behavior.
+func bashSpecProto(b *domain.BashSpec) *agentv1.BashSpec {
+	if b == nil {
+		return nil
+	}
+	skip := make([]int32, 0, len(b.SkipOnExitCode))
+	for _, c := range b.SkipOnExitCode {
+		skip = append(skip, clampInt32(c))
+	}
+	out := &agentv1.BashSpec{
+		SkipOnExitCode:        skip,
+		AppendEnv:             b.AppendEnv,
+		Cwd:                   b.Cwd,
+		OutputProcessorModule: b.OutputProcessor,
+	}
+	if b.Env != nil {
+		out.HasEnv = true
+		out.Env = *b.Env
+	}
+	return out
 }
 
 // ReportState records a state transition the agent observed for its task.

@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**An absolute sqlite or duckdb path in a connection''s schema reads back whole in the task**: the `AIRFLOW_CONN_<ID>` URI was `sqlite:///var/lib/app/db.sqlite`, which Airflow''s `Connection.from_uri` reads as the relative `var/lib/app/db.sqlite`, so a hook that read `conn.schema` opened a file under the task''s working directory. It is now `sqlite:////var/lib/app/db.sqlite`, the form `from_uri` and SQLAlchemy read as the absolute path; `urlparse(uri).path` returns `//var/lib/app/db.sqlite`, which `sqlite3.connect` opens as the same file. A schema without a leading slash is delivered as before.'
+time: 2026-12-26T20:30:00.000000+00:00

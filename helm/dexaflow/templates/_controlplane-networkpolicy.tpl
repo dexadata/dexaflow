@@ -11,20 +11,20 @@ control plane. Real apiserver isolation for the api is enforced by RBAC (the api
 SA is unbound — ADR 0049), with this policy as environment-specific defense in
 depth. metrics ingress is its own rule, sourced from networkPolicy.metricsFrom.
 */ -}}
-{{- define "leoflow.controlPlaneNetworkPolicy" -}}
+{{- define "dexaflow.controlPlaneNetworkPolicy" -}}
 {{- $ctx := .ctx -}}
 {{- $role := .role -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "leoflow.roleName" (dict "ctx" $ctx "role" $role) }}
+  name: {{ include "dexaflow.roleName" (dict "ctx" $ctx "role" $role) }}
   namespace: {{ $ctx.Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" $ctx | nindent 4 }}
+    {{- include "dexaflow.labels" $ctx | nindent 4 }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "leoflow.roleSelectorLabels" (dict "ctx" $ctx "role" $role) | nindent 6 }}
+      {{- include "dexaflow.roleSelectorLabels" (dict "ctx" $ctx "role" $role) | nindent 6 }}
   policyTypes:
     - Ingress
     - Egress

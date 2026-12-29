@@ -12,9 +12,9 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-func renderFor(t *testing.T, mutate func(*domain.LeoflowConfig)) string {
+func renderFor(t *testing.T, mutate func(*domain.DexaflowConfig)) string {
 	t.Helper()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	mutate(cfg)
 	cfg.ApplyDefaults()
 	out, err := generatedDockerfile(cfg, "dag.py")
@@ -48,7 +48,7 @@ func runLineWith(t *testing.T, dockerfile, needle string) string {
 // this failed silently in exactly the case someone was relying on it.
 func TestVersionFloorSurvivesIntoTheRunLine(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.Dependencies = []string{"setuptools>=80.9.0", "msgpack>=1.2.1"}
 	})
 	line := runLineWith(t, df, "pip install")
@@ -73,7 +73,7 @@ func TestVersionFloorSurvivesIntoTheRunLine(t *testing.T) {
 func TestEnvironmentMarkersSurvive(t *testing.T) {
 	t.Parallel()
 	const spec = `requests; python_version < "3.99"`
-	df := renderFor(t, func(c *domain.LeoflowConfig) { c.Dependencies = []string{spec} })
+	df := renderFor(t, func(c *domain.DexaflowConfig) { c.Dependencies = []string{spec} })
 	line := runLineWith(t, df, "pip install")
 	if !strings.Contains(line, "'"+spec+"'") {
 		t.Errorf("a PEP 508 environment marker did not survive quoting:\n%s", line)
@@ -84,7 +84,7 @@ func TestEnvironmentMarkersSurvive(t *testing.T) {
 // be able to close ours and start a new word — the classic quoting escape.
 func TestNothingEscapesTheQuotes(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.Dependencies = []string{`ev'il`}
 	})
 	line := runLineWith(t, df, "pip install")
@@ -98,7 +98,7 @@ func TestNothingEscapesTheQuotes(t *testing.T) {
 // — but the line has the same shape and the field is equally unconstrained.
 func TestSystemPackagesAreQuotedToo(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.SystemPackages = []string{"curl", "libpq-dev"}
 	})
 	line := runLineWith(t, df, "apt-get install")
@@ -124,7 +124,7 @@ func TestNewlineInASpecIsRefused(t *testing.T) {
 		{"carriage return", "requests\rmore"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &domain.LeoflowConfig{DagID: "d"}
+			cfg := &domain.DexaflowConfig{DagID: "d"}
 			cfg.Dependencies = []string{tc.bad}
 			cfg.ApplyDefaults()
 			_, err := generatedDockerfile(cfg, "dag.py")
@@ -207,7 +207,7 @@ func TestShellReceivesTheSpecsIntact(t *testing.T) {
 		"pkg$(id)",       // nor this spelling
 		"pkg&&touch bad", // must not chain a command
 	}
-	df := renderFor(t, func(c *domain.LeoflowConfig) { c.Dependencies = specs })
+	df := renderFor(t, func(c *domain.DexaflowConfig) { c.Dependencies = specs })
 	got := runLineUnderSh(t, df, "pip")
 
 	// pip is called as `pip install --no-cache-dir -- <specs...>`. Sliced after
@@ -240,7 +240,7 @@ func TestShellReceivesTheSpecsIntact(t *testing.T) {
 // layer.
 func TestAptLineStillWorksAsAShellCommand(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.SystemPackages = []string{"curl", "libpq-dev"}
 	})
 	got := runLineUnderSh(t, df, "apt-get")
@@ -280,10 +280,10 @@ func TestOptionInjectionIsStoppedByTheSeparator(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, tool string
-		mutate     func(*domain.LeoflowConfig)
+		mutate     func(*domain.DexaflowConfig)
 	}{
-		{"pip", "pip", func(c *domain.LeoflowConfig) { c.Dependencies = []string{"--dry-run", "six"} }},
-		{"apt-get", "apt-get", func(c *domain.LeoflowConfig) { c.SystemPackages = []string{"-o", "DPkg::Pre-Invoke::=id", "hello"} }},
+		{"pip", "pip", func(c *domain.DexaflowConfig) { c.Dependencies = []string{"--dry-run", "six"} }},
+		{"apt-get", "apt-get", func(c *domain.DexaflowConfig) { c.SystemPackages = []string{"-o", "DPkg::Pre-Invoke::=id", "hello"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			df := renderFor(t, tc.mutate)
@@ -308,7 +308,7 @@ func TestOptionInjectionIsStoppedByTheSeparator(t *testing.T) {
 // suite accepted.
 func TestNewlineIsRefusedInSystemPackagesToo(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.SystemPackages = []string{"curl\nRUN echo surprise"}
 	cfg.ApplyDefaults()
 	_, err := generatedDockerfile(cfg, "dag.py")
@@ -326,7 +326,7 @@ func TestNewlineIsRefusedInSystemPackagesToo(t *testing.T) {
 // a regression test for the quoting. This one is the regression test.
 func TestAptPackagesAreQuotedNotJoinedRaw(t *testing.T) {
 	t.Parallel()
-	df := renderFor(t, func(c *domain.LeoflowConfig) {
+	df := renderFor(t, func(c *domain.DexaflowConfig) {
 		c.SystemPackages = []string{"pkg;touch bad"}
 	})
 	got := runLineUnderSh(t, df, "apt-get")

@@ -43,7 +43,7 @@ func withoutCopies(dockerfile string) string {
 // makes: same base, packages, environment and user.
 func TestDependencyDockerfileIsTheGeneratedOneWithoutItsCopies(t *testing.T) {
 	t.Parallel()
-	cases := map[string]*domain.LeoflowConfig{
+	cases := map[string]*domain.DexaflowConfig{
 		"dag.py with packages": {DagID: "etl", DagSource: "dag.py", BaseImage: "base:1", Dependencies: []string{"pandas==2.2.3"}, SystemPackages: []string{"libpq5"}, IncludePaths: []string{"sql"}},
 		"dag.py alone":         {DagID: "etl", DagSource: "dag.py", BaseImage: "base:1"},
 		"dbt project":          {DagID: "etl", BaseImage: "base:1", Dependencies: []string{"dbt-duckdb==1.9.1"}, Dbt: &domain.DbtConfig{Project: "transform"}},
@@ -65,7 +65,7 @@ func TestDependencyDockerfileIsTheGeneratedOneWithoutItsCopies(t *testing.T) {
 
 func TestDependencyDockerfileRefusesWhatTheGeneratedOneRefuses(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "etl", DagSource: "dag.py", Dependencies: []string{"pandas==1\nRUN curl x"}}
+	cfg := &domain.DexaflowConfig{DagID: "etl", DagSource: "dag.py", Dependencies: []string{"pandas==1\nRUN curl x"}}
 	if _, err := dependencyDockerfile(cfg, "base:1"); err == nil {
 		t.Fatal("a dependency carrying a newline was rendered")
 	}
@@ -163,7 +163,7 @@ func layerPaths(files []build.LayerFile) []string {
 func TestCodeLayerFilesAreWhatTheCopiesTake(t *testing.T) {
 	t.Parallel()
 	dir := layerProject(t)
-	cfg := &domain.LeoflowConfig{DagID: "etl", DagSource: "dag.py", IncludePaths: []string{".", "scripts", "conf/app/settings.yaml"}, ExcludePaths: []string{"*.secret"}}
+	cfg := &domain.DexaflowConfig{DagID: "etl", DagSource: "dag.py", IncludePaths: []string{".", "scripts", "conf/app/settings.yaml"}, ExcludePaths: []string{"*.secret"}}
 	files, err := codeLayerFiles(dir, cfg, filepath.Join(dir, "dag.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestCodeLayerFilesOfADbtProject(t *testing.T) {
 	for _, f := range []string{"transform/dbt_project.yml", "transform/models/a.sql", "transform/target/manifest.json", "transform/logs/dbt.log", "transform/.user.yml", "dag.py"} {
 		writeProjectFile(t, dir, f, "x\n")
 	}
-	cfg := &domain.LeoflowConfig{DagID: "etl", Dbt: &domain.DbtConfig{Project: "transform", Manifest: "target/manifest.json"}}
+	cfg := &domain.DexaflowConfig{DagID: "etl", Dbt: &domain.DbtConfig{Project: "transform", Manifest: "target/manifest.json"}}
 	files, err := codeLayerFiles(dir, cfg, "")
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestCodeLayerFilesFailOnAMissingRoot(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeProjectFile(t, dir, "dag.py", "# dag\n")
-	cfg := &domain.LeoflowConfig{DagID: "etl", DagSource: "dag.py", IncludePaths: []string{"missing"}}
+	cfg := &domain.DexaflowConfig{DagID: "etl", DagSource: "dag.py", IncludePaths: []string{"missing"}}
 	if _, err := codeLayerFiles(dir, cfg, ""); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("err = %v, want one naming the missing root", err)
 	}
@@ -426,7 +426,7 @@ func TestCodeLayerFilesApplyExcludePathsAsDockerDoes(t *testing.T) {
 	for _, f := range []string{"dag.py", "lib/a.py", "lib/certs/deep/k.pem", "lib/data/schema.json", "lib/cache/x.bin", "lib/sub/cache/y.bin"} {
 		writeProjectFile(t, dir, f, "x\n")
 	}
-	cfg := &domain.LeoflowConfig{DagID: "etl", DagSource: "dag.py", IncludePaths: []string{"lib"}, ExcludePaths: []string{"**/*.pem", "data/", "cache"}}
+	cfg := &domain.DexaflowConfig{DagID: "etl", DagSource: "dag.py", IncludePaths: []string{"lib"}, ExcludePaths: []string{"**/*.pem", "data/", "cache"}}
 	files, err := codeLayerFiles(dir, cfg, "")
 	if err != nil {
 		t.Fatal(err)
@@ -443,7 +443,7 @@ func TestCodeLayerFilesFailOnAnExcludedRoot(t *testing.T) {
 	dir := t.TempDir()
 	writeProjectFile(t, dir, "dag.py", "# dag\n")
 	writeProjectFile(t, dir, "secrets/k", "x\n")
-	cfg := &domain.LeoflowConfig{DagID: "etl", DagSource: "dag.py", IncludePaths: []string{"secrets"}, ExcludePaths: []string{"/secrets"}}
+	cfg := &domain.DexaflowConfig{DagID: "etl", DagSource: "dag.py", IncludePaths: []string{"secrets"}, ExcludePaths: []string{"/secrets"}}
 	if _, err := codeLayerFiles(dir, cfg, ""); err == nil || !strings.Contains(err.Error(), "excluded") {
 		t.Fatalf("err = %v, want one saying the root is excluded", err)
 	}

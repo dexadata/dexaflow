@@ -103,7 +103,7 @@ func bringUpKeyDatastores(cmd *cobra.Command, stateDir string) ([]keyDatastore, 
 		stops = append(stops, stop)
 	}
 	if len(dss) == 0 {
-		devPrintln(cmd.OutOrStdout(), "  no Lite datastore found on this machine; only config.yaml is updated.")
+		termln(cmd.OutOrStdout(), "  no Lite datastore found on this machine; only config.yaml is updated.")
 	}
 	return dss, cleanup, nil
 }

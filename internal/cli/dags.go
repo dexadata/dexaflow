@@ -198,8 +198,7 @@ func warnScheduleIgnored(w io.Writer, reset *bool, schedule string) {
 	if *reset {
 		what = "may not have started the schedule over on purpose"
 	}
-	//nolint:errcheck // advisory: the clear succeeded
-	fmt.Fprintf(w, "warning: the server did not confirm the schedule flag (it may predate reset_schedule) and %s; a server before 0.6.4 always starts it over.\n", what)
+	termf(w, "warning: the server did not confirm the schedule flag (it may predate reset_schedule) and %s; a server before 0.6.4 always starts it over.\n", what)
 }
 
 // deleteDagWith is deleteDag that also sends reset_schedule when it is set,

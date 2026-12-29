@@ -302,8 +302,7 @@ func dagStatuses(cmd *cobra.Command, serverURL, token string, projects []statusP
 			"retry, or fix deploy.defaults on the server", serverURL, cerr)
 	}
 	if cerr != nil {
-		//nolint:errcheck // advisory: status reports on with the local settings
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: cannot read the deploy defaults of %s: %v; the labels are computed with the local settings only and may differ from what a deploy registers (a deploy stops until they can be read)\n", serverURL, cerr)
+		termf(cmd.ErrOrStderr(), "warning: cannot read the deploy defaults of %s: %v; the labels are computed with the local settings only and may differ from what a deploy registers (a deploy stops until they can be read)\n", serverURL, cerr)
 	}
 	out := make([]dagStatus, 0, len(projects))
 	for i, p := range projects {

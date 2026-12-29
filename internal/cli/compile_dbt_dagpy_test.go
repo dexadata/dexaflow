@@ -193,9 +193,9 @@ func TestErrDbtBlockWithDagSourceTable(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var cfg *domain.LeoflowConfig
+			var cfg *domain.DexaflowConfig
 			if tc.name != "no config" {
-				cfg = &domain.LeoflowConfig{DagSource: tc.source}
+				cfg = &domain.DexaflowConfig{DagSource: tc.source}
 				if tc.dbt {
 					cfg.Dbt = &domain.DbtConfig{Project: "."}
 				}

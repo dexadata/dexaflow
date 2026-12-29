@@ -145,12 +145,12 @@ func ensureDagVenv(ctx context.Context, cmd *cobra.Command, home, dagID, runtime
 			return "", berr
 		}
 		if stale {
-			devPrintf(cmd.OutOrStdout(), "▸ %q declares python_version %s but its venv was built on 3.%d — rebuilding it (this reinstalls the runtime and every declared dependency)\n", dagID, pythonVersion, staleMinor)
+			termf(cmd.OutOrStdout(), "▸ %q declares python_version %s but its venv was built on 3.%d; rebuilding it (this reinstalls the runtime and every declared dependency)\n", dagID, pythonVersion, staleMinor)
 			if rerr := os.RemoveAll(dir); rerr != nil {
 				return "", fmt.Errorf("removing the %q venv built on Python 3.%d: %w", dagID, staleMinor, rerr)
 			}
 		}
-		devPrintf(cmd.OutOrStdout(), "▸ creating isolated dev venv for %q …\n", dagID)
+		termf(cmd.OutOrStdout(), "▸ creating isolated dev venv for %q …\n", dagID)
 		mk := exec.CommandContext(ctx, base, "-m", "venv", dir) //nolint:gosec // base is the managed CPython or a resolved python3 >= 3.11
 		mk.Stdout, mk.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 		if e := mk.Run(); e != nil {
@@ -174,7 +174,7 @@ func ensureDagVenv(ctx context.Context, cmd *cobra.Command, home, dagID, runtime
 	// Skipped entirely when the project declares none — most quick-demo DAGs
 	// only need runtime + SDK and pay no install cost after the first boot.
 	if len(deps) > 0 && !dagVenvDepsUpToDate(home, dagID, deps) {
-		devPrintf(cmd.OutOrStdout(), "▸ installing %d dep(s) into the %q venv (using %s) …\n", len(deps), dagID, inst)
+		termf(cmd.OutOrStdout(), "▸ installing %d dep(s) into the %q venv (using %s) …\n", len(deps), dagID, inst)
 		runCmd, runArgs := installerCmd(inst, py, deps)
 		install := exec.CommandContext(ctx, runCmd, runArgs...) //nolint:gosec // runCmd is the venv's py or "uv" — both vetted
 		install.Stdout, install.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
@@ -263,7 +263,7 @@ func ensureDagVenvRuntime(ctx context.Context, cmd *cobra.Command, home, dagID, 
 	if !need {
 		return nil
 	}
-	devPrintf(cmd.OutOrStdout(), "▸ installing task runtime + Airflow SDK into the %q venv (using %s) …\n", dagID, inst)
+	termf(cmd.OutOrStdout(), "▸ installing task runtime + Airflow SDK into the %q venv (using %s) …\n", dagID, inst)
 	runCmd, runArgs := installerCmd(inst, py, []string{runtimeSrc, taskSDKVersion})
 	install := exec.CommandContext(ctx, runCmd, runArgs...) //nolint:gosec // runCmd is the venv's py or "uv" — both vetted
 	install.Stdout, install.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
@@ -275,7 +275,7 @@ func ensureDagVenvRuntime(ctx context.Context, cmd *cobra.Command, home, dagID, 
 			// Best-effort marker write: a failure means the next startup
 			// reinstalls (slow, not broken) — better than leaving a stale
 			// marker that masks the upgrade.
-			devPrintf(cmd.OutOrStdout(), "  (warning) recording runtime checksum for %q: %v\n", dagID, e)
+			termf(cmd.OutOrStdout(), "  (warning) recording runtime checksum for %q: %v\n", dagID, e)
 		}
 	}
 	return nil

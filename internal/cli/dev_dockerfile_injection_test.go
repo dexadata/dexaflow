@@ -113,7 +113,7 @@ func TestDevDockerfileRefusesADagSourceWhoseNewlineBaseWouldHide(t *testing.T) {
 func TestEnsureProjectDockerfileRefusesARawDbtGroupPath(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.DbtGroups = map[string]*domain.DbtConfig{"b": {Project: "evil\nstuff/.."}}
 	if err := ensureProjectDockerfile(devTestCmd(), dir, cfg); err == nil {

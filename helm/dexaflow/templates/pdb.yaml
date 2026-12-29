@@ -2,7 +2,7 @@
 PodDisruptionBudget so voluntary disruptions — node drains, cluster and node
 auto-upgrades, autoscaler consolidation / bin-packing — keep at least one
 control-plane replica serving while another is evicted. Rendered automatically
-when the guaranteed replica floor is above one (see leoflow.pdbEnabled), because
+when the guaranteed replica floor is above one (see dexaflow.pdbEnabled), because
 the same budget over a SINGLE replica is a trap: minAvailable 1 over one pod
 blocks every voluntary eviction of it, node drains hang, auto-upgrades stall, and
 platforms that bound the wait eventually override the budget anyway. It protects
@@ -19,12 +19,12 @@ while the standby is up to take the lock. Over its single default replica a
 budget would block every drain, so it never renders there, even with
 podDisruptionBudget.enabled: true; an explicit false turns both off. */ -}}
 {{- $roles := list -}}
-{{- if eq (include "leoflow.pdbEnabled" .) "true" -}}
+{{- if eq (include "dexaflow.pdbEnabled" .) "true" -}}
 {{- $roles = append $roles (ternary "api" "all" .Values.split.enabled) -}}
 {{- end -}}
 {{- $pdbRaw := .Values.podDisruptionBudget.enabled -}}
 {{- $pdbOff := and (not (kindIs "invalid" $pdbRaw)) (eq (lower (toString $pdbRaw)) "false") -}}
-{{- if and .Values.split.enabled (gt (include "leoflow.splitSchedulerReplicas" . | int) 1) (not $pdbOff) -}}
+{{- if and .Values.split.enabled (gt (include "dexaflow.splitSchedulerReplicas" . | int) 1) (not $pdbOff) -}}
 {{- $roles = append $roles "scheduler" -}}
 {{- end -}}
 {{- if $roles }}
@@ -38,10 +38,10 @@ podDisruptionBudget.enabled: true; an explicit false turns both off. */ -}}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "leoflow.roleName" (dict "ctx" $ "role" $role) }}
+  name: {{ include "dexaflow.roleName" (dict "ctx" $ "role" $role) }}
   namespace: {{ $.Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" $ | nindent 4 }}
+    {{- include "dexaflow.labels" $ | nindent 4 }}
 spec:
   {{- with $.Values.podDisruptionBudget.minAvailable }}
   minAvailable: {{ . }}
@@ -58,6 +58,6 @@ spec:
   {{- end }}
   selector:
     matchLabels:
-      {{- include "leoflow.roleSelectorLabels" (dict "ctx" $ "role" $role) | nindent 6 }}
+      {{- include "dexaflow.roleSelectorLabels" (dict "ctx" $ "role" $role) | nindent 6 }}
 {{- end }}
 {{- end }}

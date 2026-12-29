@@ -78,6 +78,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -88,23 +90,7 @@ self_test() {
 		printf 'apache-airflow-task-sdk==1.3.1 \\\n    --hash=sha256:aa\ncertifi==2026.10.19 \\\n    --hash=sha256:bb\ntenacity==9.1.4 \\\n    --hash=sha256:cc\n' >"$1/runtime/data/requirements.txt"
 	}
 
-	_case() { # <name> <want-rc> <want-substring> <mutator>
-		local name="$1" want_rc="$2" want_msg="$3" rc=0 out d
-		d="$tmp/case"
-		rm -rf "$d"
-		_mkroot "$d"
-		"$4" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	_base_bumped_alone() { sed -i.bak 's/CERTIFI_VERSION=2026.10.19/CERTIFI_VERSION=2026.11.1/' "$1/runtime/Dockerfile"; }
@@ -120,7 +106,7 @@ self_test() {
 	_case "a missing lock fails, not skips"    1 "does not exist" _missing_lock
 	_case "a renamed ARG fails, not skips"     1 "0 time(s)" _arg_renamed
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

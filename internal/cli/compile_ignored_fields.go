@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -26,7 +25,7 @@ type dockerfileShadow struct {
 // project Dockerfile is used as-is (ADR 0003), so none of them reaches the
 // image it builds. A base_image the workspace, a target or the cluster filled
 // in is not the project's own declaration, so it is not listed.
-func shadowedByDockerfile(cfg *domain.LeoflowConfig, s dockerfileShadow) []string {
+func shadowedByDockerfile(cfg *domain.DexaflowConfig, s dockerfileShadow) []string {
 	var fields []string
 	if cfg.BaseImage != "" && s.baseImageSource == s.configFile {
 		fields = append(fields, "base_image")
@@ -53,7 +52,7 @@ func shadowedByDockerfile(cfg *domain.LeoflowConfig, s dockerfileShadow) []strin
 // replaces the generated one, so the fields of the config file only the
 // generated one applies are ignored, and names them. Nothing is printed for a
 // generated Dockerfile, nor when the project declares none of them.
-func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.LeoflowConfig) {
+func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.DexaflowConfig) {
 	if !s.own {
 		return
 	}
@@ -66,8 +65,7 @@ func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.Leofl
 		verb, pronoun = "is", "it"
 	}
 	name := filepath.Base(s.configFile)
-	//nolint:errcheck // advisory output; a write failure must not fail the build
-	fmt.Fprintf(w, "warning: the project builds from its own Dockerfile (%s), so %s in %s %s ignored: "+
+	termf(w, "warning: the project builds from its own Dockerfile (%s), so %s in %s %s ignored: "+
 		"only the generated Dockerfile applies %s. Install %s in your Dockerfile, or remove the Dockerfile to build from "+
 		"%s (a project Dockerfile is the escape hatch of ADR 0003)\n",
 		s.dockerfile, strings.Join(fields, ", "), name, verb, pronoun, pronoun, name)
@@ -77,16 +75,14 @@ func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.Leofl
 // (configFile, dexaflow.yaml or a legacy leoflow.yaml) accepts and nothing
 // applies: build.context other than "." (the build always uses the DAG
 // directory, #1062) and build.labels (no label is set on the image).
-func warnIgnoredBuildFields(w io.Writer, configFile string, cfg *domain.LeoflowConfig) {
+func warnIgnoredBuildFields(w io.Writer, configFile string, cfg *domain.DexaflowConfig) {
 	if cfg.Build == nil {
 		return
 	}
 	if c := strings.TrimSpace(cfg.Build.Context); c != "" && filepath.Clean(c) != "." {
-		//nolint:errcheck // advisory output; a write failure must not fail the compile
-		fmt.Fprintf(w, "warning: build.context is ignored: the build always uses the directory holding %s, not %q (#1062)\n", configFile, cfg.Build.Context)
+		termf(w, "warning: build.context is ignored: the build always uses the directory holding %s, not %q (#1062)\n", configFile, cfg.Build.Context)
 	}
 	if len(cfg.Build.Labels) > 0 {
-		//nolint:errcheck // advisory output; a write failure must not fail the compile
-		fmt.Fprintln(w, "warning: build.labels is ignored: no label is set on the image, whichever builder runs")
+		termln(w, "warning: build.labels is ignored: no label is set on the image, whichever builder runs")
 	}
 }

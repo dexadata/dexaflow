@@ -4,9 +4,9 @@ split.enabled, separate api and scheduler Services — ADR 0049. See
 _controlplane-service.tpl for the per-role port/selector split.
 */ -}}
 {{- if .Values.split.enabled }}
-{{- include "leoflow.controlPlaneService" (dict "ctx" . "role" "api") | nindent 0 }}
+{{- include "dexaflow.controlPlaneService" (dict "ctx" . "role" "api") | nindent 0 }}
 ---
-{{- include "leoflow.controlPlaneService" (dict "ctx" . "role" "scheduler") | nindent 0 }}
+{{- include "dexaflow.controlPlaneService" (dict "ctx" . "role" "scheduler") | nindent 0 }}
 {{- else }}
-{{- include "leoflow.controlPlaneService" (dict "ctx" . "role" "all") | nindent 0 }}
+{{- include "dexaflow.controlPlaneService" (dict "ctx" . "role" "all") | nindent 0 }}
 {{- end }}

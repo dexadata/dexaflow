@@ -4,7 +4,7 @@
 #
 # The enforced one is the `python_version` enum in
 # internal/domain/schemas/leoflow-yaml-schema.json: it is embedded into the CLI
-# and `LeoflowConfig.Validate()` rejects anything else. (docs/api/ carries the
+# and `DexaflowConfig.Validate()` rejects anything else. (docs/api/ carries the
 # byte-equal canonical mirror of the same file; TestEmbeddedSchemasMatchDocs
 # already binds the two, so this gate reads the copy that actually ships in the
 # binary.) The other four are the
@@ -449,6 +449,8 @@ PY
 
 self_test() {
 	local fail=0 tmp
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "${tmp:-}"' RETURN
 
@@ -519,24 +521,7 @@ self_test() {
 		_docs "$d" "$_rows_default" "$_prose_default"
 	}
 
-	_case() { # <name> <want-rc> <want-substring> <mutator...>
-		local name="$1" want_rc="$2" want_msg="$3" rc=0 out d
-		shift 3
-		d="$tmp/case"
-		rm -rf "$d"
-		_mkroot "$d"
-		"$@" "$d"
-		out="$(check "$d" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"
-			fail=1
-			return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
-	}
+	_case() { st_root_case "$@"; }
 
 	_noop() { :; }
 	_drop_from_matrix() { _release "$1" 'jobs:\n  runtime-image:\n    strategy:\n      matrix:\n        python: ["3.10"]\n' "$_note_default"; }
@@ -648,7 +633,7 @@ self_test() {
 	_case "a stage-2 FROM with no suite"             1 "pins no Debian suite" _dockerfile_from_omits_the_suite
 	_case "no stage-2 python FROM at all"            1 "no \`FROM python:" _dockerfile_has_no_python_from
 
-	if [ "$fail" -eq 0 ]; then echo "self-test: PASS"; return 0; else echo "self-test: FAIL"; return 1; fi
+	st_summary
 }
 
 [ "${1:-}" = "--self-test" ] && { self_test; exit $?; }

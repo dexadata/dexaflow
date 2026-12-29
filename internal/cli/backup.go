@@ -19,7 +19,7 @@ const backupManifestVersion = 1
 // backupManifestVersion.
 type backupManifest struct {
 	ManifestVersion int       `json:"manifest_version"`
-	LeoflowVersion  string    `json:"leoflow_version"`
+	DexaflowVersion string    `json:"leoflow_version"`
 	SchemaVersion   uint      `json:"schema_version"`
 	PostgresVersion string    `json:"postgres_version,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
@@ -31,10 +31,10 @@ type backupManifest struct {
 
 // newBackupManifest stamps the current binary's view of the world into a
 // manifest ready to write into the archive.
-func newBackupManifest(leoflowVersion string, schemaVersion uint, postgresVersion string) backupManifest {
+func newBackupManifest(dexaflowVersion string, schemaVersion uint, postgresVersion string) backupManifest {
 	return backupManifest{
 		ManifestVersion: backupManifestVersion,
-		LeoflowVersion:  leoflowVersion,
+		DexaflowVersion: dexaflowVersion,
 		SchemaVersion:   schemaVersion,
 		PostgresVersion: postgresVersion,
 		CreatedAt:       time.Now().UTC().Truncate(time.Second),

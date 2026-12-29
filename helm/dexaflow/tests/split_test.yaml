@@ -132,7 +132,7 @@ tests:
 
   # Task pods must dial the scheduler Service for the agent gRPC — not the bare
   # fullname (which is the api Service in split mode and serves no gRPC). The
-  # helper derives this from leoflow.roleName, the same source the scheduler
+  # helper derives this from dexaflow.roleName, the same source the scheduler
   # Service name uses, so the two always agree even under the 63-char truncation.
   - it: task pods are told to dial the scheduler Service for the agent gRPC
     template: deployment.yaml

@@ -277,8 +277,7 @@ type deployWorkspace struct {
 
 // printWorkspace says which workspace a deploy reads, before it starts.
 func printWorkspace(cmd *cobra.Command, ws deployWorkspace) {
-	//nolint:errcheck // informational
-	fmt.Fprintf(cmd.OutOrStdout(), "workspace: %s (from %s)\n", ws.dir, ws.source)
+	termf(cmd.OutOrStdout(), "workspace: %s (from %s)\n", ws.dir, ws.source)
 }
 
 // liteFallbackWorkspace is the Lite workspace: the config's workspace, or
@@ -462,11 +461,11 @@ func deployProjects(cmd *cobra.Command, projects []Project, o deployOptions) []d
 			// (#2830).
 			return append(failed, notStarted(errOut, projects[i:], cerr, o.report)...)
 		}
-		devPrintf(out, "==> %s %s (%s)\n", verb, p.DagID, p.Path)
+		termf(out, "==> %s %s (%s)\n", verb, p.DagID, p.Path)
 		if derr := runDeploy(cmd, p.Path, o); derr != nil {
 			failed = append(failed, deployFailure{dagID: p.DagID, err: derr})
 			o.report.addFailure(p.DagID, derr)
-			devPrintf(errOut, "    FAILED %s: %v\n", p.DagID, derr)
+			termf(errOut, "    FAILED %s: %v\n", p.DagID, derr)
 		}
 	}
 	return failed
@@ -483,7 +482,7 @@ func notStarted(errOut io.Writer, rest []Project, cause error, report *deployRep
 		failed[i] = deployFailure{dagID: p.DagID, err: err}
 		report.addFailure(p.DagID, err)
 	}
-	devPrintf(errOut, "interrupted: %d project(s) not started: %s\n", len(rest), strings.Join(ids, ", "))
+	termf(errOut, "interrupted: %d project(s) not started: %s\n", len(rest), strings.Join(ids, ", "))
 	return failed
 }
 
@@ -522,11 +521,11 @@ func selectChanged(cmd *cobra.Command, ws *WorkspaceSpec, o deployOptions) ([]Pr
 			verdict = cs.projectChanged(ctx, p, o.dockerfile)
 		}
 		if verdict.changed {
-			devPrintf(out, "==> %s: %s\n", p.DagID, verdict.reason)
+			termf(out, "==> %s: %s\n", p.DagID, verdict.reason)
 			keep = append(keep, p)
 			continue
 		}
-		devPrintf(out, "==> skipping %s (%s)\n", p.DagID, verdict.reason)
+		termf(out, "==> skipping %s (%s)\n", p.DagID, verdict.reason)
 		o.report.add(deployResult{DagID: p.DagID, Status: deployStatusSkipped, Reason: verdict.reason})
 	}
 	current := map[string]string{}
@@ -537,11 +536,11 @@ func selectChanged(cmd *cobra.Command, ws *WorkspaceSpec, o deployOptions) ([]Pr
 	}
 	removed, moved := cs.removedProjects(ctx, ws.Path, current)
 	for _, m := range moved {
-		devPrintf(out, "==> %s moved to %s since %s: %s is deployed from there when it changed\n", m.From, m.To, cs.ref, m.DagID)
+		termf(out, "==> %s moved to %s since %s: %s is deployed from there when it changed\n", m.From, m.To, cs.ref, m.DagID)
 		o.report.addMoved(m)
 	}
 	for _, r := range removed {
-		devPrintf(out, "==> %s (%s) %s. Its DAG keeps running on its last version: to retire it, pause it "+
+		termf(out, "==> %s (%s) %s. Its DAG keeps running on its last version: to retire it, pause it "+
 			"(`dexaflow admin dags pause %s`, or `dexaflow sync <dir> --prune`), then, once none of its tasks runs, "+
 			"remove it with `dexaflow dags delete %s --deregister`\n",
 			r.Path, r.DagID, r.Reason, r.DagID, r.DagID)
@@ -555,7 +554,7 @@ func selectChanged(cmd *cobra.Command, ws *WorkspaceSpec, o deployOptions) ([]Pr
 // mandatory. It returns a loud, actionable error (never a silent attempt) when
 // the registry URL or image name is missing — Lite runs locally and needs none,
 // but deploy does, full stop.
-func requireRegistry(cfg *domain.LeoflowConfig) error {
+func requireRegistry(cfg *domain.DexaflowConfig) error {
 	if cfg != nil && cfg.Registry != nil &&
 		strings.TrimSpace(cfg.Registry.URL) != "" && strings.TrimSpace(cfg.Registry.ImageName) != "" {
 		return nil
@@ -608,7 +607,7 @@ func repinImageInSpec(data []byte, digestRef string) ([]byte, error) {
 // registry config, the resolved version, and the project's git revision,
 // applying the tag strategy (so tag_strategy: git_sha yields a genuine commit
 // tag, not the version label).
-func deployImageRef(cfg *domain.LeoflowConfig, version string, rev gitRevision) string {
+func deployImageRef(cfg *domain.DexaflowConfig, version string, rev gitRevision) string {
 	tag := resolveImageTag(cfg.Registry.TagStrategy, version, rev)
 	return composeImageRef(cfg.Registry.URL, cfg.Registry.ImageName, tag)
 }
@@ -678,7 +677,7 @@ func resolveServerChoiceTokenFor(cmd *cobra.Command, serverFlag, tokenFlag strin
 }
 
 // loadDeployProject loads and validates the project config of a deploy.
-func loadDeployProject(dir string) (*domain.LeoflowConfig, error) {
+func loadDeployProject(dir string) (*domain.DexaflowConfig, error) {
 	cfg, err := loadProjectConfig(dir)
 	if err != nil {
 		return nil, err
@@ -694,7 +693,7 @@ func loadDeployProject(dir string) (*domain.LeoflowConfig, error) {
 // advertises (cluster, nil when none; applyDeployDefaults), and enforces the
 // registry a Pro deploy pushes to, unless it runs in source mode, which
 // pushes nothing. It returns where each value came from.
-func settleDeployConfig(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, cluster *defaultsLayer) (defaultsProvenance, error) {
+func settleDeployConfig(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, cluster *defaultsLayer) (defaultsProvenance, error) {
 	prov, err := applyDeployDefaults(cmd, dir, cfg, cluster)
 	if err != nil {
 		return defaultsProvenance{}, err
@@ -711,7 +710,7 @@ func settleDeployConfig(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfi
 // deploySettings says, before anything is built, where the deploy goes,
 // where each setting it did not get from the project in dir came from, and
 // what the cluster advertises about where its tasks run.
-func deploySettings(choice *serverChoice, dir string, cfg *domain.LeoflowConfig, prov defaultsProvenance) string {
+func deploySettings(choice *serverChoice, dir string, cfg *domain.DexaflowConfig, prov defaultsProvenance) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "server:     %s (%s)\n", choice.URL, choice.Source)
 	if sm := prov.sourceMode; sm.on() {
@@ -830,8 +829,7 @@ func deployClusterDefaults(cmd *cobra.Command, o deployOptions, serverURL, token
 		return nil, nil, err
 	}
 	if unreached != nil {
-		//nolint:errcheck // advisory: the deploy stops once the server answers the preflight
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", unreached)
+		termf(cmd.ErrOrStderr(), "warning: %v\n", unreached)
 	}
 	return cluster, unreached, nil
 }
@@ -841,7 +839,7 @@ type deployRun struct {
 	cmd              *cobra.Command
 	dir              string
 	o                deployOptions
-	cfg              *domain.LeoflowConfig
+	cfg              *domain.DexaflowConfig
 	serverURL, token string
 	// cluster is the deploy defaults layer cfg was settled with, nil for
 	// none; the compile applies it again so it builds what was labeled.
@@ -1042,7 +1040,7 @@ func deployOutput(dir string) string {
 // of a source mode deploy ("" for a build), which the label hashes.
 // `dexaflow status` computes the local label with it too, so status and
 // deploy cannot disagree on a DAG's label.
-func deployContentLabel(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, dockerfile, sourceModeImage string) (string, error) {
+func deployContentLabel(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, dockerfile, sourceModeImage string) (string, error) {
 	return contentLabel(cmd, dir, compileOptions{output: deployOutput(dir), dockerfile: dockerfile,
 		sourceMode: sourceModeImage != "", image: sourceModeImage}, cfg)
 }

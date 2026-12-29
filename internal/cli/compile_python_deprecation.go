@@ -81,7 +81,7 @@ type pythonDeprecationHit struct {
 // An explicit base_image pointing anywhere else is somebody else's image and
 // gets no warning, even when python_version is set: the field is unused for the
 // FROM in that case, and nagging about it would train people to ignore this.
-func warnDeprecatedPython(w io.Writer, cfg *domain.LeoflowConfig) {
+func warnDeprecatedPython(w io.Writer, cfg *domain.DexaflowConfig) {
 	hit, ok := deprecatedPythonForBuild(cfg)
 	if !ok {
 		return
@@ -97,7 +97,7 @@ func warnDeprecatedPython(w io.Writer, cfg *domain.LeoflowConfig) {
 	// Deliberately unchecked: a warning that can abort the compile is not a
 	// warning. A closed pipe (`dexaflow compile | head`) must not turn a correct
 	// dag.json into a non-zero exit.
-	_, _ = io.WriteString(w, b.String()) //nolint:errcheck // advisory output; a write failure must not fail the compile
+	termText(w, b.String())
 }
 
 // writeWrapped folds text to deprecationWrapCols and appends it to b.
@@ -126,7 +126,7 @@ func writeWrapped(b *strings.Builder, text string, indentFirst bool) {
 // last screen of a long command, not the first, so the finding has to appear
 // where the eye lands. One line, not the full argument: the argument is above,
 // and repeating it in full is how a warning becomes wallpaper.
-func remindDeprecatedPythonAfterBuild(w io.Writer, cfg *domain.LeoflowConfig) {
+func remindDeprecatedPythonAfterBuild(w io.Writer, cfg *domain.DexaflowConfig) {
 	hit, ok := deprecatedPythonForBuild(cfg)
 	if !ok {
 		return
@@ -140,13 +140,13 @@ func remindDeprecatedPythonAfterBuild(w io.Writer, cfg *domain.LeoflowConfig) {
 		writeWrapped(&b, fmt.Sprintf(
 			"warning: built on the retired Python %s line, selected by %s; %s:py%s is no longer published and gets no security updates. See the warning above this build for the fix.",
 			d.Version, hit.field, publishedBaseRepo, d.Version), false)
-		_, _ = io.WriteString(w, b.String()) //nolint:errcheck // advisory output; a write failure must not fail the compile
+		termText(w, b.String())
 		return
 	}
 	writeWrapped(&b, fmt.Sprintf(
 		"warning: built on the deprecated Python %s line, selected by %s; %s:py%s stops being published after %s — see the warning above this build for the fix.",
 		d.Version, hit.field, publishedBaseRepo, d.Version, d.RemoveAfter), false)
-	_, _ = io.WriteString(w, b.String()) //nolint:errcheck // advisory output; a write failure must not fail the compile
+	termText(w, b.String())
 }
 
 // deprecationHeadline names the deprecated line AND the field that selected it.
@@ -212,7 +212,7 @@ func deprecationRemedy(hit pythonDeprecationHit, d domain.PythonDeprecation) str
 // deprecatedPythonForBuild returns the deprecation-relevant facts about this
 // config's build, and whether a deprecated line is involved at all. See
 // warnDeprecatedPython for why an unrelated base_image opts out.
-func deprecatedPythonForBuild(cfg *domain.LeoflowConfig) (pythonDeprecationHit, bool) {
+func deprecatedPythonForBuild(cfg *domain.DexaflowConfig) (pythonDeprecationHit, bool) {
 	if cfg == nil {
 		return pythonDeprecationHit{}, false
 	}

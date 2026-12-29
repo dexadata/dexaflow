@@ -209,8 +209,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "ניתוח ה-Dag נכשל. ייתכן שישנן בקשות ניתוח ממתינות.",
-        "title": "ניתוח מחדש של ה-Dag נכשל"
+        "description": "ל-Dexaflow אין קובץ Dag לניתוח מחדש. Dag משתנה כאשר נפרסת גרסה חדשה (dexaflow deploy); dexaflow local טוען Dag מחדש בכל שמירה של הקבצים שלו.",
+        "title": "אין מה לנתח מחדש"
       },
       "success": {
         "description": "ה-Dag יתנתח מחדש בקרוב.",
@@ -262,5 +262,8 @@
       "never": "לעולם לא"
     },
     "title": "מאגר מצבי משימות"
+  },
+  "dagDetails": {
+    "bundleVersion": "גרסת החבילה"
   }
 }

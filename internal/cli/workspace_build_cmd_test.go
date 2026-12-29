@@ -364,7 +364,7 @@ func TestBuildCommandDryRunPrintsTheMappingAndBuildsNothing(t *testing.T) {
 // (#1121).
 func TestBuildTreatsABlankRegistryAsNoneLikeDeploy(t *testing.T) {
 	t.Parallel()
-	p := Project{DagID: "x", Path: "/x", Config: &domain.LeoflowConfig{Registry: &domain.RegistryConfig{URL: "  ", ImageName: "x"}}}
+	p := Project{DagID: "x", Path: "/x", Config: &domain.DexaflowConfig{Registry: &domain.RegistryConfig{URL: "  ", ImageName: "x"}}}
 	if hasRegistry(p) {
 		t.Error("hasRegistry() = true for a blank url; deploy's requireRegistry refuses it")
 	}

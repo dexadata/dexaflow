@@ -19,8 +19,8 @@ import (
 // image". Adding is the reading that cannot break a working build.
 func TestIncludePathsCopiesExtraPaths(t *testing.T) {
 	t.Parallel()
-	base := func() *domain.LeoflowConfig {
-		c := &domain.LeoflowConfig{DagID: "d"}
+	base := func() *domain.DexaflowConfig {
+		c := &domain.DexaflowConfig{DagID: "d"}
 		c.ApplyDefaults()
 		return c
 	}
@@ -99,7 +99,7 @@ func TestIncludePathsCopiesExtraPaths(t *testing.T) {
 // to prevent.
 func TestIncludePathsAreScannedForSecrets(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	cfg.IncludePaths = []string{"conf"}
 	roots := copiedRoots(cfg)

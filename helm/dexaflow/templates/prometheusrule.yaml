@@ -23,10 +23,10 @@ file and runs promtool against helm/dexaflow/tests/promtool/.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
-  name: {{ include "leoflow.fullname" . }}
+  name: {{ include "dexaflow.fullname" . }}
   namespace: {{ $rule.namespace | default .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
     {{- with $rule.additionalLabels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
@@ -234,6 +234,23 @@ spec:
             summary: The Dexaflow plan feed keeps growing
             description: The plan_changes feed holds more rows than the prune keeps up with.
             runbook_url: {{ $runbooks }}/plan-feed-rows-high/
+        - alert: DexaflowXComSweepFailing
+          expr: max by (pod) (increase(dexaflow_xcom_sweep_failures_total{ {{- $ns -}} }[35m])) >= 3
+          labels:
+            severity: warning
+          annotations:
+            summary: The Postgres XCom sweep keeps failing
+            description: '{{`The XCom sweep of {{ $labels.pod }} failed on its last three cycles; expired XCom values stay in Postgres and the XCom tables grow.`}}'
+            runbook_url: {{ $runbooks }}/xcom-sweep-failing/
+        - alert: DexaflowLogTailNotifyQueueFilling
+          expr: max(dexaflow_log_tail_notify_queue_usage{ {{- $ns -}} }) > 0.5
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: The Postgres NOTIFY queue of the live log tail is filling
+            description: More than half of the Postgres NOTIFY queue has been in use for 10 minutes; when it is full every live tail publish fails.
+            runbook_url: {{ $runbooks }}/log-tail-notify-queue/
 {{- $slo := $rule.slo | default dict }}
 {{- if ne (toString $slo.enabled) "false" }}
 {{- $obj := $slo.objectives | default dict }}

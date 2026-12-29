@@ -65,8 +65,7 @@ func printNewWarnings(w io.Writer, warnings, shown []string) {
 	}
 	for _, msg := range warnings {
 		if !slices.Contains(shown, msg) {
-			//nolint:errcheck // advisory: the register succeeded
-			fmt.Fprintf(w, "warning: the server: %s\n", msg)
+			termf(w, "warning: the server: %s\n", msg)
 		}
 	}
 }
@@ -82,8 +81,7 @@ func warnPausedIgnored(w io.Writer, asked, got *bool) {
 	if *asked {
 		flag = "--paused"
 	}
-	//nolint:errcheck // advisory: the register succeeded either way
-	fmt.Fprintf(w, "warning: the server did not confirm %s (is_paused); it may predate the parameter. Check the DAG's state, and set it with `dexaflow admin dags pause|unpause`.\n", flag)
+	termf(w, "warning: the server did not confirm %s (is_paused); it may predate the parameter. Check the DAG's state, and set it with `dexaflow admin dags pause|unpause`.\n", flag)
 }
 
 // reportUnchanged reports a register answered 200: the server already had

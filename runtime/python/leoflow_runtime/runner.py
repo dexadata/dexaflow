@@ -519,22 +519,125 @@ def _render_bash(command: str, context: dict) -> str:
         raise TemplateRenderError("bash_command", "the bash task", exc) from exc
 
 
+# BashOperator's own arguments (#2996). The agent passes env, append_env and cwd
+# here as JSON when the command or one of them needs rendering; without it the
+# command runs in the environment and directory the agent gave this process.
+BASH_SPEC_ENV = "LEOFLOW_BASH_SPEC"
+# When the agent keeps the last line of a bash task's output as its return value,
+# it sets this and the runtime writes BASH_OUTPUT_MARKER on stdout and stderr
+# right before bash replaces it: the agent counts only what comes after, so the
+# runtime's own lines (and a @task.bash function's prints) are never the last line.
+BASH_OUTPUT_MARKER_ENV = "DEXAFLOW_BASH_OUTPUT_MARKER"
+BASH_OUTPUT_MARKER = "\x1fdexaflow:bash-output-starts"
+# The file the agent writes the last line to for the --bash-output mode.
+BASH_OUTPUT_PATH_ENV = "LEOFLOW_BASH_OUTPUT_PATH"
+# The task context variables BashOperator.get_env always adds to env.
+_CONTEXT_ENV_PREFIX = "AIRFLOW_CTX_"
+
+
+class BashCwdError(RuntimeError):
+    """BashCwdError fails a bash task whose cwd does not exist or is not a
+    directory, with Airflow's own message."""
+
+
 def run_bash(command: str) -> None:
     """Render a bash command with the run context, then exec ``bash -c`` in place so
     bash's stdout/stderr/exit code flow to the agent unchanged (ADR 0040). The agent
-    only routes a command here when it contains ``{{`` — plain bash stays a direct
-    ``bash -c`` (no Python needed in bash-only images). A command that cannot render
-    fails the attempt without running anything (ADR 0084)."""
+    only routes a command here when it, an env value or cwd is a template; plain
+    bash stays a direct ``bash -c`` (no Python needed in bash-only images). A
+    template that cannot render fails the attempt without running anything (ADR
+    0084), and so does a cwd that is not a directory, as on Airflow (#2996)."""
+    context = _operator_context()
+    spec = _bash_spec()
     try:
-        rendered = _render_bash(command, _operator_context())
-    except TemplateRenderError as exc:
+        rendered = _render_bash(command, context)
+        env = _bash_env(spec, context)
+        cwd = _bash_cwd(spec, context)
+    except (TemplateRenderError, BashCwdError) as exc:
         _lifecycle(str(exc))
         raise
     if rendered != command:
         _lifecycle("rendered bash command from the run context")
+    _mark_bash_output()
+    if cwd is not None:
+        os.chdir(cwd)
     # Intentionally exec bash by PATH (the agent ran the task as `bash -c` before this
     # render hop); replacing the process keeps bash's stdout/stderr/exit code intact.
-    os.execvp("bash", ["bash", "-c", rendered])  # noqa: S606,S607 — deliberate bash exec
+    if env is None:
+        os.execvp("bash", ["bash", "-c", rendered])  # noqa: S606,S607 (deliberate bash exec)
+    else:
+        os.execvpe("bash", ["bash", "-c", rendered], env)  # noqa: S606,S607 (same)
+
+
+def _bash_spec() -> dict:
+    raw = os.environ.get(BASH_SPEC_ENV)
+    return json.loads(raw) if raw else {}
+
+
+def _render_field(value: str, field: str, context: dict) -> str:
+    """Render one BashOperator template field other than bash_command. Unlike
+    the command its values are not shell quoted: env values and cwd reach the
+    process as they are, never through the shell."""
+    if "{{" not in value and "{%" not in value:
+        return value
+    try:
+        from jinja2.sandbox import SandboxedEnvironment
+    except ImportError as exc:
+        raise TemplateRenderError(field, "the bash task", exc) from exc
+    try:
+        return SandboxedEnvironment().from_string(value).render(**context)
+    except Exception as exc:  # noqa: BLE001 (any render failure fails the attempt)
+        raise TemplateRenderError(field, "the bash task", exc) from exc
+
+
+def _bash_env(spec: dict, context: dict) -> dict | None:
+    """The process environment BashOperator.get_env builds: None (keep this
+    process's) without env; env added to it with append_env; otherwise env
+    alone. The AIRFLOW_CTX_ variables are added last, as Airflow does."""
+    if "env" not in spec:
+        return None
+    env = {name: _render_field(value, "env", context) for name, value in spec["env"].items()}
+    if spec.get("append_env"):
+        return {**os.environ, **env}
+    env.update({k: v for k, v in os.environ.items() if k.startswith(_CONTEXT_ENV_PREFIX)})
+    return env
+
+
+def _bash_cwd(spec: dict, context: dict) -> str | None:
+    cwd = spec.get("cwd")
+    if not cwd:
+        return None
+    cwd = _render_field(cwd, "cwd", context)
+    if not os.path.exists(cwd):
+        raise BashCwdError(f"Can not find the cwd: {cwd}")
+    if not os.path.isdir(cwd):
+        raise BashCwdError(f"The cwd {cwd} must be a directory")
+    return cwd
+
+
+def _mark_bash_output() -> None:
+    """Flush this process's output, then mark where bash's starts when the
+    agent asked (BASH_OUTPUT_MARKER_ENV)."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    if os.environ.get(BASH_OUTPUT_MARKER_ENV) != "1":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        stream.write(BASH_OUTPUT_MARKER + "\n")
+        stream.flush()
+
+
+def run_bash_output(module_name: str) -> None:
+    """Pass a bash task's last line of output through its output_processor and
+    write the result as the return value (#2996), as BashOperator.execute
+    returns ``output_processor(output)``. The agent runs this mode after the
+    command succeeded, with the line in BASH_OUTPUT_PATH_ENV. A None result
+    pushes nothing; an error fails the task."""
+    with open(os.environ[BASH_OUTPUT_PATH_ENV], encoding="utf-8") as fh:
+        line = fh.read()
+    task = _task_from_dags(module_name)
+    _lifecycle("passing the last line of output through output_processor")
+    _write_return(task.output_processor(line))
 
 
 # Env var carrying the upstream task_id -> return_value map for ti.xcom_pull. It must

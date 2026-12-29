@@ -3,7 +3,8 @@
   "dagActions": {
     "delete": {
       "button": "清除 Dag 歷史",
-      "warning": "這將刪除此 Dag 的執行、任務與 XCom，但 Dag 仍保持註冊。其排程會從頭開始：最近一次執行會再次執行，啟用 catchup 時會重跑全部歷史。要移除 Dag，請從其來源中刪除並執行 dexaflow dags delete --deregister。"
+      "warning": "這將刪除此 Dag 的執行、任務與 XCom，但 Dag 仍保持註冊。其排程會從頭開始：最近一次執行會再次執行，啟用 catchup 時會重跑全部歷史。要移除 Dag，請從其來源中刪除並執行 dexaflow dags delete --deregister。",
+      "resource": "{{dagName}} 的執行歷史"
     }
   },
   "favoriteDag": "將 Dag 加入最愛",

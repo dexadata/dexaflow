@@ -1011,11 +1011,9 @@ func patchTaskInstanceHandler(repo TaskInstanceRepository, runs DagRunRepository
 			AbortProblem(c, http.StatusNotFound, "not found", "task instance not found")
 			return
 		}
-		switch {
-		case dryRun && patch.setState:
-			s := patch.state
-			dto.State = &s // preview the state the confirm would apply
-		case !dryRun && patch.setState:
+		// A dry run lists the affected instance in its current state, as
+		// Airflow 3.3 does (the Mark-as dialog names the target itself).
+		if !dryRun && patch.setState {
 			recordTaskAudit(c, audit, "taskinstance.mark."+patch.state, runID, taskID, dto.TryNumber)
 		}
 		slog.Info("PATCH /taskInstances mark-state",
@@ -1232,6 +1230,10 @@ func serveXComAction(c *gin.Context, xcoms XComReader, action string) bool {
 		return false
 	}
 	if action == "xcomEntries" {
+		if lister, ok := xcoms.(TenantXComLister); ok && anyXComWildcard(c) {
+			serveTenantXComEntries(c, lister)
+			return true
+		}
 		serveXComEntries(c, xcoms)
 		return true
 	}
@@ -1257,17 +1259,32 @@ func serveSingleTaskInstance(c *gin.Context, tasks TaskInstanceRepository, runs 
 		}
 		dto := toTaskInstanceDTO(ti)
 		enrichTaskInstance(c, &dto, runs, versions)
-		// Populate rendered_fields from the task spec so the Rendered Templates
-		// tab shows the operator's fields rather than empty.
-		if specs != nil {
-			if spec, serr := specs.GetCurrentSpec(c.Request.Context(), tenantOf(c), c.Param("dag_id")); serr == nil {
-				dto.RenderedFields = renderedFieldsFor(spec, ti.TaskID)
-			}
+		// Populate rendered_fields from the spec of the version the run ran, so
+		// the Rendered Templates tab shows the fields this attempt used.
+		if spec, ok := taskInstanceSpec(c, specs, dto.DagVersion); ok {
+			dto.RenderedFields = renderedFieldsFor(spec, ti.TaskID)
 		}
 		c.JSON(http.StatusOK, dto)
 		return
 	}
 	AbortProblem(c, http.StatusNotFound, "not found", "task instance not found")
+}
+
+// taskInstanceSpec is the spec of the DAG version a task instance's run was
+// created with (#2894). It falls back to the DAG's current spec when the run's
+// version is unknown or the store cannot read old versions.
+func taskInstanceSpec(c *gin.Context, specs DagSpecReader, dv *dagVersionDTO) (domain.DAGSpec, bool) {
+	if specs == nil {
+		return domain.DAGSpec{}, false
+	}
+	ctx, tenant, dagID := c.Request.Context(), tenantOf(c), c.Param("dag_id")
+	if sources, ok := specs.(DagSourceReader); ok && dv != nil && dv.VersionNumber > 0 {
+		if _, spec, err := sources.GetDagVersionSpec(ctx, tenant, dagID, dv.VersionNumber); err == nil {
+			return spec, true
+		}
+	}
+	spec, err := specs.GetCurrentSpec(ctx, tenant, dagID)
+	return spec, err == nil
 }
 
 // enrichTaskInstance fills the run-derived fields (logical_date, run_after) and

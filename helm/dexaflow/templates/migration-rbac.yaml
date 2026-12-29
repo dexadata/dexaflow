@@ -10,16 +10,16 @@ pre-install Job runs, and deleted with it once the hooks succeed. The control
 plane's account is not reused: it is a regular resource, which does not exist
 yet when a pre-install hook runs, and it holds the executor's grants.
 */}}
-{{- $name := include "leoflow.migrateServiceAccountName" . }}
+{{- $name := include "dexaflow.migrateServiceAccountName" . }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
   annotations:
-    {{- include "leoflow.migrateRBACHookAnnotations" . | nindent 4 }}
+    {{- include "dexaflow.migrateRBACHookAnnotations" . | nindent 4 }}
 {{- if .Values.rbac.create }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -28,9 +28,9 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
   annotations:
-    {{- include "leoflow.migrateRBACHookAnnotations" . | nindent 4 }}
+    {{- include "dexaflow.migrateRBACHookAnnotations" . | nindent 4 }}
 rules:
   # create cannot be narrowed to a name in Kubernetes RBAC; the wrapper creates
   # only the installation ConfigMap, once, on a first install or an upgrade
@@ -40,7 +40,7 @@ rules:
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: [{{ include "leoflow.installationConfigMapName" . | quote }}]
+    resourceNames: [{{ include "dexaflow.installationConfigMapName" . | quote }}]
     verbs: ["get", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -49,9 +49,9 @@ metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "leoflow.labels" . | nindent 4 }}
+    {{- include "dexaflow.labels" . | nindent 4 }}
   annotations:
-    {{- include "leoflow.migrateRBACHookAnnotations" . | nindent 4 }}
+    {{- include "dexaflow.migrateRBACHookAnnotations" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role

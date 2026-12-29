@@ -280,7 +280,7 @@ type CommandRunner interface {
 ```
 
 <a name="NewExecRunner"></a>
-### func [NewExecRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L113>)
+### func [NewExecRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L116>)
 
 ```go
 func NewExecRunner() CommandRunner
@@ -289,7 +289,7 @@ func NewExecRunner() CommandRunner
 NewExecRunner returns a CommandRunner that executes tasks as child processes.
 
 <a name="NewExecRunnerRecordingGroup"></a>
-### func [NewExecRunnerRecordingGroup](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L123>)
+### func [NewExecRunnerRecordingGroup](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/exec.go#L126>)
 
 ```go
 func NewExecRunnerRecordingGroup(path string) CommandRunner
@@ -316,7 +316,7 @@ func WithStopGrace(c CommandRunner, grace time.Duration) CommandRunner
 WithStopGrace returns c with grace between SIGTERM and SIGKILL when the agent stops the task \(\#2854\). A runner other than the exec runner is returned as is.
 
 <a name="LogSink"></a>
-## type [LogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L44-L47>)
+## type [LogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L45-L48>)
 
 LogSink receives log lines produced by the user task. Sends are best\-effort.
 
@@ -339,7 +339,7 @@ OpenLogSink starts the StreamLogs RPC and returns a sink that forwards lines to 
 It ships the lines in batches on StreamLogBatches \(\#2328\) when the control plane confirms it serves that RPC, and line by line on StreamLogs otherwise: a control plane older than the batches answers Unimplemented at once.
 
 <a name="NoopLogSink"></a>
-## type [NoopLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L52>)
+## type [NoopLogSink](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L53>)
 
 NoopLogSink discards log lines. The agent falls back to it when the control plane log stream is unavailable \(e.g. StreamLogs not yet implemented\), so a task still runs even though its logs are not shipped this run.
 
@@ -348,7 +348,7 @@ type NoopLogSink struct{}
 ```
 
 <a name="NoopLogSink.Close"></a>
-### func \(NoopLogSink\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L58>)
+### func \(NoopLogSink\) [Close](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L59>)
 
 ```go
 func (NoopLogSink) Close() error
@@ -357,7 +357,7 @@ func (NoopLogSink) Close() error
 Close is a no\-op.
 
 <a name="NoopLogSink.Send"></a>
-### func \(NoopLogSink\) [Send](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L55>)
+### func \(NoopLogSink\) [Send](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L56>)
 
 ```go
 func (NoopLogSink) Send(*agentv1.LogLine) error
@@ -366,7 +366,7 @@ func (NoopLogSink) Send(*agentv1.LogLine) error
 Send discards the line.
 
 <a name="Runner"></a>
-## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L64-L203>)
+## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L65-L209>)
 
 Runner orchestrates a single task execution inside the worker container: it registers with the control plane, fetches the task spec and XCom inputs, runs the user process while streaming logs, pushes the return value, and reports the terminal state.
 
@@ -468,7 +468,7 @@ type Runner struct {
 ```
 
 <a name="Runner.Run"></a>
-### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L226>)
+### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L232>)
 
 ```go
 func (r *Runner) Run(ctx context.Context) error
@@ -530,7 +530,7 @@ func (s *TokenSource) Token() string
 Token returns the current bearer.
 
 <a name="WarmRunner"></a>
-## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L42-L197>)
+## type [WarmRunner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L43-L206>)
 
 WarmRunner is the client side of the warm\-worker transport \(ADR 0058 D4\): a long\-lived process that registers once, opens the AwaitAssignment bidi stream, and serves MANY task attempts — one at a time — each in a fresh forked child.
 
@@ -560,6 +560,14 @@ type WarmRunner struct {
     // swapping the minted worker JWT into StreamTokens. It is set under the exchange
     // transport; false under the env-var default (Register uses the seed token as-is).
     ExchangeBootstrap bool
+
+    // Resolver / SecretBackend are the operator's external secrets backend (ADR
+    // 0060), read once from the pod env. Every attempt's Runner gets them, so an
+    // attempt resolves the same chain as a dedicated pod's. The resolver keeps no
+    // cache, so nothing one attempt resolves is seen by the next. Nil keeps each
+    // attempt vault-only.
+    Resolver      secretsource.SecretResolver
+    SecretBackend secretsource.Backend
 
     // NewSink opens a fresh per-attempt log sink on the WorkClient, so each
     // attempt's logs are shipped under its own attempt_token. Nil (or a returned
@@ -661,7 +669,7 @@ type WarmRunner struct {
 ```
 
 <a name="WarmRunner.Run"></a>
-### func \(\*WarmRunner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L246>)
+### func \(\*WarmRunner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/warm.go#L255>)
 
 ```go
 func (w *WarmRunner) Run(ctx context.Context, dagVersionID string) error

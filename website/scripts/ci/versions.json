@@ -4,10 +4,17 @@
   "versions": [
     {
       "id": "latest",
-      "ref": "v0.6.3",
+      "ref": "v0.6.4",
       "subpath": "",
-      "label": "v0.6.3 (latest)",
+      "label": "v0.6.4 (latest)",
       "archived": false
+    },
+    {
+      "id": "v0.6.3",
+      "ref": "v0.6.3",
+      "subpath": "v0.6.3",
+      "label": "v0.6.3",
+      "archived": true
     },
     {
       "id": "v0.6.2",

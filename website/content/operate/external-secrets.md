@@ -167,6 +167,11 @@ to the vault. Resolution runs in the task pod under the pod's **own keyless
 identity** — the control plane never reaches your secret store (ADR 0048). It is
 **off by default**; with no backend configured the vault is the only source.
 
+A task placed on a warm worker (`execution.warm_pools_enabled`) resolves the same chain:
+the worker reads the backend once at start, under the warm workers'
+ServiceAccount (`executor.task_service_account`), and keeps nothing between
+attempts. Before 0.6.5 a warm worker resolved from the vault only.
+
 **Configure (operator, Helm).** Set the provider backend class and its kwargs; a
 kind is served iff its `*_prefix` kwarg is present:
 

@@ -85,7 +85,7 @@ func fileExists(path string) bool {
 // config (DagSource, PythonVersion, exclude paths, Build/Registry defaults).
 // Centralizing the defaults here is what lets the multi-DAG workspace synthesize
 // a working config from a sparse yaml (or none at all — see DiscoverProjects).
-func loadProjectConfig(dir string) (*domain.LeoflowConfig, error) {
+func loadProjectConfig(dir string) (*domain.DexaflowConfig, error) {
 	announceProjectConfig(dir)
 	p := projectConfigPath(dir)
 	data, err := os.ReadFile(p) //nolint:gosec // G304: project path is supplied by the operator on the CLI.
@@ -112,7 +112,7 @@ func loadProjectConfig(dir string) (*domain.LeoflowConfig, error) {
 // it from the workspace entirely — a typo should be reported by compile, with
 // the file and the key, not by a DAG quietly disappearing. Genuine syntax
 // errors still fail.
-func loadProjectConfigLenient(dir string) (*domain.LeoflowConfig, error) {
+func loadProjectConfigLenient(dir string) (*domain.DexaflowConfig, error) {
 	p := projectConfigPath(dir)
 	data, err := os.ReadFile(p) //nolint:gosec // G304: project path is supplied by the operator on the CLI.
 	if err != nil {
@@ -144,7 +144,7 @@ func loadProjectConfigLenient(dir string) (*domain.LeoflowConfig, error) {
 // It returns an error, leaving cfg as it was, when the build's ignore rules
 // cannot be read or a match's own name carries a pattern character, which a
 // COPY line cannot name.
-func expandIncludePatterns(dir string, cfg *domain.LeoflowConfig) error {
+func expandIncludePatterns(dir string, cfg *domain.DexaflowConfig) error {
 	if !slices.ContainsFunc(cfg.IncludePaths, isIncludePattern) {
 		return nil
 	}
@@ -197,7 +197,7 @@ func isIncludePattern(entry string) bool {
 // that — so by the time the schema sees the document, the offending key has
 // already ceased to exist. Every typo, and every key written at the wrong level,
 // was accepted in silence.
-func parseProjectConfig(data []byte) (cfg *domain.LeoflowConfig, unknown, err error) {
+func parseProjectConfig(data []byte) (cfg *domain.DexaflowConfig, unknown, err error) {
 	// The lenient decode runs FIRST and unconditionally, and its own verdict is
 	// the one that decides whether a config exists at all. That ordering is
 	// deliberate, but it is forward insurance rather than a fix for a reachable
@@ -209,7 +209,7 @@ func parseProjectConfig(data []byte) (cfg *domain.LeoflowConfig, unknown, err er
 	// and for a dbt-only project that means discovery drops it and the DAG is
 	// removed from the registry as "folder gone". Now the same bump costs an ugly
 	// message and nothing else.
-	var lenient domain.LeoflowConfig
+	var lenient domain.DexaflowConfig
 	if lerr := yaml.Unmarshal(data, &lenient); lerr != nil {
 		return nil, nil, lerr
 	}
@@ -217,7 +217,7 @@ func parseProjectConfig(data []byte) (cfg *domain.LeoflowConfig, unknown, err er
 
 	// The strict pass is a REPORTER. It never decides whether the config parses,
 	// only what the strict callers are told about it.
-	var strict domain.LeoflowConfig
+	var strict domain.DexaflowConfig
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	switch serr := dec.Decode(&strict); {
@@ -275,7 +275,7 @@ func unknownKeyError(err error) error {
 		}
 		// Marked before the dedup: a key reported at two levels must not lose
 		// its top-level mark to an early continue.
-		if strings.HasSuffix(e, "not found in type "+leoflowConfigTypeName) {
+		if strings.HasSuffix(e, "not found in type "+dexaflowConfigTypeName) {
 			topLevelKeys[m[1]] = true
 		}
 		if seen[m[1]] {
@@ -310,15 +310,15 @@ func unknownKeyError(err error) error {
 
 var unknownFieldRe = regexp.MustCompile(`field (.+) not found in type`)
 
-// leoflowConfigTypeName is how yaml/v3 names the root config in its "not found
+// dexaflowConfigTypeName is how yaml/v3 names the root config in its "not found
 // in type X" errors. Derived from the type so renaming the struct cannot quietly
 // unlink the top-level-key detection above.
-var leoflowConfigTypeName = reflect.TypeOf(domain.LeoflowConfig{}).String()
+var dexaflowConfigTypeName = reflect.TypeOf(domain.DexaflowConfig{}).String()
 
 // dagSourcePath resolves the DAG source file for a project. The caller is
 // expected to have applied schema defaults (cfg.ApplyDefaults), so cfg.DagSource
 // is always populated — loadProjectConfig does this automatically.
-func dagSourcePath(dir string, cfg *domain.LeoflowConfig) string {
+func dagSourcePath(dir string, cfg *domain.DexaflowConfig) string {
 	return filepath.Join(dir, cfg.DagSource)
 }
 
@@ -348,7 +348,7 @@ func regularFileExists(path string) bool {
 // Refusing rather than merging keeps the semantics question ("which wins?
 // how would they compose?") out of the decision: there is no reading of both
 // blocks at once that the author could have intended.
-func errDbtBlockWithDagSource(dir string, cfg *domain.LeoflowConfig) error {
+func errDbtBlockWithDagSource(dir string, cfg *domain.DexaflowConfig) error {
 	if cfg == nil || cfg.Dbt == nil {
 		return nil
 	}

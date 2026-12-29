@@ -13,7 +13,7 @@ import (
 func TestEmbeddedSchemasMatchDocs(t *testing.T) {
 	cases := map[string][]byte{
 		"dag-schema.json":          dagSchemaJSON,
-		"leoflow-yaml-schema.json": leoflowSchemaJSON,
+		"leoflow-yaml-schema.json": dexaflowSchemaJSON,
 	}
 	for file, embedded := range cases {
 		t.Run(file, func(t *testing.T) {

@@ -5,10 +5,10 @@ _controlplane-networkpolicy.tpl for the per-role ingress/selector split.
 */ -}}
 {{- if .Values.networkPolicy.enabled }}
 {{- if .Values.split.enabled }}
-{{- include "leoflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "api") | nindent 0 }}
+{{- include "dexaflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "api") | nindent 0 }}
 ---
-{{- include "leoflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "scheduler") | nindent 0 }}
+{{- include "dexaflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "scheduler") | nindent 0 }}
 {{- else }}
-{{- include "leoflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "all") | nindent 0 }}
+{{- include "dexaflow.controlPlaneNetworkPolicy" (dict "ctx" . "role" "all") | nindent 0 }}
 {{- end }}
 {{- end }}

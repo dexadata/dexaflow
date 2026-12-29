@@ -225,8 +225,8 @@
   "parse": {
     "toaster": {
       "error": {
-        "description": "فشل في إعادة تحليل Dag. يمكن أن يكون بسبب تحليل جاري حالياً",
-        "title": "فشل في إعادة تحليل Dag"
+        "description": "لا يحتوي Dexaflow على ملف Dag لإعادة تحليله. يتغير الDag عند نشر إصدار جديد (dexaflow deploy)؛ ويعيد dexaflow local تحميل الDag في كل مرة تُحفظ فيها ملفاته.",
+        "title": "لا يوجد ما يُعاد تحليله"
       },
       "success": {
         "description": "Dag سوف يعاد تحليله قريباً.",
@@ -281,5 +281,8 @@
       "never": "أبداً"
     },
     "title": "مخزن حالة المهمة"
+  },
+  "dagDetails": {
+    "bundleVersion": "إصدار الحزمة"
   }
 }

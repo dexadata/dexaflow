@@ -479,7 +479,7 @@ func TestTheDependencyLayerSaysWhyItDoesNotApply(t *testing.T) {
 // read as an option, keep the dependency layer out.
 func TestWheelBlockerRefusesWhatIsNotARequirementByName(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{}
+	cfg := &domain.DexaflowConfig{}
 	for _, d := range []string{"./lib", "/opt/pkg", "pkg @ https://x/y.whl", "pkg @ ./local", "git+https://x/y.git", "file:///x.whl", "https://x/y.whl"} {
 		if why := wheelBlocker(context.Background(), cfg, []string{d}, []string{"linux/amd64"}); !strings.Contains(why, "a URL, a path or a VCS reference") {
 			t.Errorf("%q: %q", d, why)

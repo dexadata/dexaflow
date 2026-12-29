@@ -31,8 +31,8 @@ func validDAGSpec() *DAGSpec {
 	}
 }
 
-func validLeoflowConfig() *LeoflowConfig {
-	return &LeoflowConfig{
+func validDexaflowConfig() *DexaflowConfig {
+	return &DexaflowConfig{
 		SchemaVersion: "1.0",
 		DagID:         "etl_sales",
 		PythonVersion: "3.11",
@@ -104,14 +104,14 @@ func TestPythonMayDeclarePodMode(t *testing.T) {
 	}
 }
 
-func TestLeoflowConfigValidateAcceptsValidConfig(t *testing.T) {
-	if err := validLeoflowConfig().Validate(); err != nil {
+func TestDexaflowConfigValidateAcceptsValidConfig(t *testing.T) {
+	if err := validDexaflowConfig().Validate(); err != nil {
 		t.Fatalf("Validate() = %v, want nil", err)
 	}
 }
 
-func TestLeoflowConfigValidateAcceptsTaskOverrides(t *testing.T) {
-	cfg := validLeoflowConfig()
+func TestDexaflowConfigValidateAcceptsTaskOverrides(t *testing.T) {
+	cfg := validDexaflowConfig()
 	cfg.Tasks = map[string]*TaskConfig{
 		"transform": {
 			Retries:   ptr(5),
@@ -124,18 +124,18 @@ func TestLeoflowConfigValidateAcceptsTaskOverrides(t *testing.T) {
 	}
 }
 
-func TestLeoflowConfigValidateRejectsInvalidConfigs(t *testing.T) {
-	cases := map[string]func(*LeoflowConfig){
-		"missing dag_id":     func(c *LeoflowConfig) { c.DagID = "" },
-		"bad python version": func(c *LeoflowConfig) { c.PythonVersion = "2.7" },
-		"bad dag_id pattern": func(c *LeoflowConfig) { c.DagID = "has spaces" },
-		"negative retries": func(c *LeoflowConfig) {
+func TestDexaflowConfigValidateRejectsInvalidConfigs(t *testing.T) {
+	cases := map[string]func(*DexaflowConfig){
+		"missing dag_id":     func(c *DexaflowConfig) { c.DagID = "" },
+		"bad python version": func(c *DexaflowConfig) { c.PythonVersion = "2.7" },
+		"bad dag_id pattern": func(c *DexaflowConfig) { c.DagID = "has spaces" },
+		"negative retries": func(c *DexaflowConfig) {
 			c.Tasks = map[string]*TaskConfig{"t": {Retries: ptr(-1)}}
 		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			cfg := validLeoflowConfig()
+			cfg := validDexaflowConfig()
 			mutate(cfg)
 			if err := cfg.Validate(); err == nil {
 				t.Errorf("Validate() = nil, want error for %q", name)

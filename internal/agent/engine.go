@@ -70,6 +70,12 @@ func engineCommand(env []string, spec *agentv1.TaskSpec, argv []string) []string
 	if spec.GetOperator() != "bash" || !engineBashEnabled(env) {
 		return argv
 	}
+	if b := spec.GetBash(); b.GetHasEnv() || b.GetCwd() != "" {
+		// The engine renders and runs the command alone; BashOperator's env and
+		// cwd (#2996) are applied by the agent or the Python runtime.
+		slog.Info("Dexa Engine pilot: the bash task sets env or cwd, so it runs as before")
+		return argv
+	}
 	engine := engineBinary(env)
 	path, err := exec.LookPath(engine)
 	if err != nil {

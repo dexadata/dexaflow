@@ -64,3 +64,28 @@ FOR UPDATE;
 DELETE FROM xcom_index
 WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
 RETURNING redis_key;
+
+-- name: LockDagRunStateForTaskDelete :one
+-- Locks the run a task instance delete removes a task instance from, in the
+-- order a run delete takes it (run, then children), and reads its state: a
+-- task instance is deleted only from a finished run (#2909).
+SELECT id, state FROM dag_runs
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_id = sqlc.arg(dag_id) AND run_id = sqlc.arg(run_id)
+FOR UPDATE;
+
+-- name: DeleteTaskInstanceOfRun :one
+-- Deletes one task instance (one map index) of a run and returns the state it
+-- had. Its history, state store and usage rows go with it by cascade. The DAG
+-- callback attempt is no task instance of the DAG's and is never deleted here.
+DELETE FROM task_instances
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
+  AND task_id = sqlc.arg(task_id) AND map_index = sqlc.arg(map_index) AND type = 'task'
+RETURNING state;
+
+-- name: CountTaskInstancesOfTask :one
+-- The map indexes of one task a run still holds, so a delete removes the
+-- task's XCom only with its last task instance (the XCom index has no map
+-- index).
+SELECT count(*) FROM task_instances
+WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
+  AND task_id = sqlc.arg(task_id) AND type = 'task';

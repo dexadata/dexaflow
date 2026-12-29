@@ -34,7 +34,7 @@ set:
   auth.jwtSecret: jwt
 tests:
   # The default install, and the only mode where the collision existed: the "all"
-  # role's selector is byte-identical to leoflow.selectorLabels (ADR 0049 keeps it
+  # role's selector is byte-identical to dexaflow.selectorLabels (ADR 0049 keeps it
   # that way so the Deployment's immutable selector survives an upgrade from a
   # pre-split install), so anything carrying that pair is an endpoint.
   - it: "non-split: the Service selector is not a subset of the migrate pod's labels"

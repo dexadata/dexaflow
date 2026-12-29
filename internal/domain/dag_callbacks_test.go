@@ -83,7 +83,7 @@ callbacks:
   start_within: 45m
   timeout: 2m
 `
-	var c LeoflowConfig
+	var c DexaflowConfig
 	if err := yaml.Unmarshal([]byte(y), &c); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -105,7 +105,7 @@ callbacks:
 
 func TestCallbacksConfigRefusesABadDuration(t *testing.T) {
 	for _, v := range []string{"30 minutes", "0s", "-1m", "1d"} {
-		c := &LeoflowConfig{DagID: "sales", Callbacks: &CallbacksConfig{Timeout: v}}
+		c := &DexaflowConfig{DagID: "sales", Callbacks: &CallbacksConfig{Timeout: v}}
 		if err := c.Validate(); err == nil {
 			t.Errorf("Validate() accepted callbacks.timeout %q", v)
 		}

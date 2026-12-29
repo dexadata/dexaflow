@@ -369,3 +369,29 @@ func TestDagCallbackStatementsNeedTheOwningTenantIntegration(t *testing.T) {
 		t.Errorf("ParkDagCallback as the owner = %d, %v; want 1", n, err)
 	}
 }
+
+// TestTaskInstanceDeleteNeedsTheOwningTenantIntegration covers the queries of
+// the Delete Task Instance action (#2909): sent with another tenant's id,
+// they lock, count and delete nothing; the owner's delete applies.
+func TestTaskInstanceDeleteNeedsTheOwningTenantIntegration(t *testing.T) {
+	f, _, ctx := newTenantPredicateFixture(t)
+	q := f.q
+	if _, err := q.LockDagRunStateForTaskDelete(ctx, queries.LockDagRunStateForTaskDeleteParams{TenantID: f.other, DagID: f.dagUUID, RunID: f.runID}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("LockDagRunStateForTaskDelete as another tenant: err = %v, want no rows", err)
+	}
+	if n, err := q.CountTaskInstancesOfTask(ctx, queries.CountTaskInstancesOfTaskParams{TenantID: f.other, DagRunID: f.runUUID, TaskID: f.taskID}); err != nil || n != 0 {
+		t.Errorf("CountTaskInstancesOfTask as another tenant = %d, %v; want 0", n, err)
+	}
+	if _, err := q.DeleteTaskInstanceOfRun(ctx, queries.DeleteTaskInstanceOfRunParams{TenantID: f.other, DagRunID: f.runUUID, TaskID: f.taskID, MapIndex: -1}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("DeleteTaskInstanceOfRun as another tenant: err = %v, want no rows", err)
+	}
+	if n, err := q.CountTaskInstancesOfTask(ctx, queries.CountTaskInstancesOfTaskParams{TenantID: f.owner, DagRunID: f.runUUID, TaskID: f.taskID}); err != nil || n != 1 {
+		t.Fatalf("CountTaskInstancesOfTask as the owner = %d, %v; want 1", n, err)
+	}
+	if _, err := q.LockDagRunStateForTaskDelete(ctx, queries.LockDagRunStateForTaskDeleteParams{TenantID: f.owner, DagID: f.dagUUID, RunID: f.runID}); err != nil {
+		t.Errorf("LockDagRunStateForTaskDelete as the owner: %v", err)
+	}
+	if _, err := q.DeleteTaskInstanceOfRun(ctx, queries.DeleteTaskInstanceOfRunParams{TenantID: f.owner, DagRunID: f.runUUID, TaskID: f.taskID, MapIndex: -1}); err != nil {
+		t.Errorf("DeleteTaskInstanceOfRun as the owner: %v", err)
+	}
+}

@@ -3,6 +3,7 @@ package api
 // The DAG version a run, its task instances and the DAG itself carry on the wire.
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -275,5 +276,68 @@ func TestTaskInstanceDagVersionTieBreak(t *testing.T) {
 		if id != "id-3" {
 			t.Errorf("%s names version %q, want id-3, the highest-numbered dev", path, id)
 		}
+	}
+}
+
+// versionedSpecs serves one spec per version number; the current spec is the
+// newest version's.
+type versionedSpecs struct {
+	specs  map[int]domain.DAGSpec
+	newest int
+}
+
+func (v *versionedSpecs) GetCurrentSpec(context.Context, string, string) (domain.DAGSpec, error) {
+	return v.specs[v.newest], nil
+}
+
+func (v *versionedSpecs) GetDagVersionSpec(_ context.Context, _, _ string, n int) (domain.DagVersion, domain.DAGSpec, error) {
+	if n == 0 {
+		n = v.newest
+	}
+	spec, ok := v.specs[n]
+	if !ok {
+		return domain.DagVersion{}, domain.DAGSpec{}, domain.ErrNotFound
+	}
+	return domain.DagVersion{VersionNumber: n}, spec, nil
+}
+
+// TestTaskInstanceRenderedFieldsComeFromTheRunsVersion: a task instance's
+// rendered_fields are built from the spec of its run's DAG version (#2894), so
+// an old run keeps showing the command it ran after a newer version changed it.
+func TestTaskInstanceRenderedFieldsComeFromTheRunsVersion(t *testing.T) {
+	at := time.Date(2026, 10, 14, 0, 41, 33, 0, time.UTC)
+	bash := func(cmd string) domain.DAGSpec {
+		return domain.DAGSpec{Tasks: []domain.TaskSpec{{TaskID: "extract", Type: domain.TaskTypeBash, Entrypoint: cmd}}}
+	}
+	srv := newTestServer(Dependencies{
+		Observability: ObservabilityDeps{Logger: discardLogger()},
+		Server:        ServerDeps{CORSOrigins: []string{"*"}},
+		Auth: AuthDeps{
+			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+			RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+			TokenTTLSecs:  3600,
+		},
+		Stores: StoreDeps{
+			Tasks:   &fakeTaskRepo{tis: []domain.TaskInstance{{TaskID: "extract", RunID: "r1", State: domain.TaskStateSuccess, MapIndex: -1}}},
+			DagRuns: &fakeRunRepo{runs: []domain.DagRun{{DagID: "etl", RunID: "r1", Version: "label-1"}}},
+			DagVersions: &fakeVersionLister{versions: []domain.DagVersion{
+				{ID: "id-2", VersionNumber: 2, Version: "label-2", CreatedAt: at.Add(time.Minute), IsCurrent: true},
+				{ID: "id-1", VersionNumber: 1, Version: "label-1", CreatedAt: at},
+			}},
+			Specs: &versionedSpecs{newest: 2, specs: map[int]domain.DAGSpec{1: bash("echo one"), 2: bash("echo two")}},
+		},
+	})
+	rec := authGet(srv, http.MethodGet, "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("taskInstance = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		RenderedFields map[string]any `json:"rendered_fields"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.RenderedFields["bash_command"] != "echo one" {
+		t.Errorf("rendered_fields = %v, want the bash_command of version 1, the run's", got.RenderedFields)
 	}
 }

@@ -8,17 +8,17 @@ runs the same untrusted task code but does not carry the run-id label, and a
 podSelector cannot OR two label keys. Both must stay identical: a warm worker is
 a task pod that serves many attempts.
 */ -}}
-{{- define "leoflow.taskNetworkPolicy" -}}
+{{- define "dexaflow.taskNetworkPolicy" -}}
 {{- $suffix := .suffix -}}
 {{- $selectorKey := .selectorKey -}}
 {{- $ctx := .ctx }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "leoflow.fullname" $ctx }}-{{ $suffix }}
-  namespace: {{ include "leoflow.taskNamespace" $ctx }}
+  name: {{ include "dexaflow.fullname" $ctx }}-{{ $suffix }}
+  namespace: {{ include "dexaflow.taskNamespace" $ctx }}
   labels:
-    {{- include "leoflow.labels" $ctx | nindent 4 }}
+    {{- include "dexaflow.labels" $ctx | nindent 4 }}
 spec:
   podSelector:
     matchExpressions:
@@ -44,7 +44,7 @@ spec:
               kubernetes.io/metadata.name: {{ $ctx.Release.Namespace }}
           podSelector:
             matchLabels:
-              {{- include "leoflow.selectorLabels" $ctx | nindent 14 }}
+              {{- include "dexaflow.selectorLabels" $ctx | nindent 14 }}
       ports:
         - port: {{ $ctx.Values.ports.grpc }}
           protocol: TCP
@@ -74,11 +74,11 @@ spec:
     # Workload Identity, EKS Pod Identity). NetworkPolicy egress is additive, so a
     # /32 allow here re-permits exactly that host without opening 169.254.0.0/16;
     # and by the same additivity a broader entry would REMOVE the block above
-    # rather than widen the hatch, so leoflow.taskMetadataEgressPeers refuses
+    # rather than widen the hatch, so dexaflow.taskMetadataEgressPeers refuses
     # anything wider than one host at render time (#958). The peers render only
     # through that helper: the guard cannot be left behind by a template that
     # stops calling it.
     - to:
-        {{- include "leoflow.taskMetadataEgressPeers" $ctx | nindent 8 }}
+        {{- include "dexaflow.taskMetadataEgressPeers" $ctx | nindent 8 }}
     {{- end }}
 {{- end }}

@@ -693,6 +693,9 @@ jobs:
       - name: Branching and short-circuit (#2347)
         if: ${{ !cancelled() }}
         run: bash test/e2e/lite-branch.sh
+      - name: BashOperator return value and arguments (#2996)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-bash-operator.sh
       - name: Task groups built by a helper (#2338)
         if: ${{ !cancelled() }}
         run: bash test/e2e/lite-task-groups.sh
@@ -1001,26 +1004,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        if: steps.gate.outputs.run == 'true'
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        if: steps.gate.outputs.run == 'true'
-        run: make build
+        uses: ./.github/actions/k3d-e2e
       - name: Run the k3d operator e2e
         if: steps.gate.outputs.run == 'true'
         env:
@@ -1113,26 +1097,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        if: steps.gate.outputs.run == 'true'
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        if: steps.gate.outputs.run == 'true'
-        run: make build
+        uses: ./.github/actions/k3d-e2e
       - name: Run the k3d two-process split e2e (ADR 0049)
         if: steps.gate.outputs.run == 'true'
         run: bash test/e2e/split-two-process.sh
@@ -1195,20 +1160,11 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate + dbt
+        uses: ./.github/actions/k3d-e2e
+      - name: Install dbt
         if: steps.gate.outputs.run == 'true'
         run: |
           set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
           # Pinned to 1.9.* to match the adapter version every other dbt install
           # in the repo pins (the three dbt e2e images and the adapter-contracts
           # legs); this step was the one that pinned nothing at all.
@@ -1225,12 +1181,6 @@ jobs:
           # The pin lives in test/e2e/constraints-dbt.txt, shared with every
           # other dbt install of the tests (#957).
           pip install --quiet -c test/e2e/constraints-dbt.txt dbt-core "dbt-postgres==1.9.*"
-      - name: Apply migrations
-        if: steps.gate.outputs.run == 'true'
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        if: steps.gate.outputs.run == 'true'
-        run: make build
       - name: Run the dbt e2e (postgres warehouse)
         if: steps.gate.outputs.run == 'true'
         run: bash test/e2e/dbt-e2e.sh
@@ -1349,26 +1299,7 @@ jobs:
             bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
           fi
       - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - if: steps.gate.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Install k3d + kubectl + migrate
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          bash scripts/ci-install-k3d-kubectl.sh
-          bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
-      - name: Apply migrations
-        if: steps.gate.outputs.run == 'true'
-        run: ~/go/bin/migrate -path migrations -database "postgres://leoflow:leoflow@localhost:5432/leoflow?sslmode=disable" up
-      - name: Build binaries
-        if: steps.gate.outputs.run == 'true'
-        run: make build
+        uses: ./.github/actions/k3d-e2e
       - name: Run the k3d deploy e2e (warm pools ${{ matrix.warm_pools }})
         if: steps.gate.outputs.run == 'true'
         env:
