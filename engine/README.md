@@ -36,10 +36,11 @@ The Bash pilot (issue #2943). The agent routes a `bash` task here when its
 environment has `DEXAFLOW_ENGINE_BASH=1` and it finds the binary
 (`DEXAFLOW_ENGINE_BINARY`, else `dexaflow-engine` on `PATH`). Without the
 flag, or when the binary is missing, the agent runs the task as before and
-logs why. No image ships the binary yet: until the engine image work (#2944)
-puts it in task images, the flag in a cluster only logs that warning and
-keeps today's path. To try it, put the binary in the task image or on the
-agent's `PATH` by hand.
+logs why. The task base image (`runtime/Dockerfile`, and so every DAG image
+built from it) ships the binary at `/usr/local/bin/dexaflow-engine`, built
+from `engine/` at the same commit as the agent (#3046); the build argument
+`ENGINE_IMAGE` takes the binary from an image instead, such as the engine
+image of the same release, to skip the Rust build.
 
 - A command without `{{` or `{%` runs as `bash -c <command>`.
 - A templated command is rendered natively when it only uses

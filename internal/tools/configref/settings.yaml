@@ -2444,8 +2444,9 @@ environment:
       Experimental, off by default. Read by the agent: a true value runs each
       `bash` task through the Dexa Engine binary, which renders the common
       template syntax natively and falls back to the Python runtime for the
-      rest (#2943). Without the binary the task runs as before and the agent
-      logs why. Only `DEXAFLOW_ENGINE_BASH` is read.
+      rest (#2943). The task base image ships the binary on `PATH` (#3046);
+      without it the task runs as before and the agent logs why. Only
+      `DEXAFLOW_ENGINE_BASH` is read.
   - name: ENGINE_BINARY
     group: task
     default: dexaflow-engine
