@@ -53,6 +53,14 @@ image of the same release, to skip the Rust build.
   names or value types) runs the `--fallback` program, which the agent sets
   to the Python runtime's `--bash` mode, after one line naming the reason.
   Without a fallback the engine exits 3 and runs nothing.
+- BashOperator's `env`, `append_env` and `cwd` (#2996) arrive as JSON in
+  `LEOFLOW_BASH_SPEC` and the engine applies them as the agent's plain path
+  and the Python runtime do (#3047): `env` replaces the environment, keeping
+  only the `AIRFLOW_CTX_` variables, unless `append_env`; bash is still found
+  with the engine's `PATH`. A missing `cwd`, or one that is not a directory,
+  fails with Airflow's message and exit 1 before anything runs. An env value
+  or a `cwd` with a template is rendered with the same subset, unquoted;
+  anything else there runs the fallback, which reads the spec itself.
 
 The engine replaces itself with the program it runs (`exec`), so the task's
 pid, signals, streams and exit code are the program's own: SIGTERM and the

@@ -573,24 +573,39 @@ func TestOutputProcessorRunsAfterTheCommand(t *testing.T) {
 	}
 }
 
-// The Dexa Engine pilot runs the command alone, so a task with env or cwd
-// keeps the agent's path.
-func TestTheEnginePilotLeavesEnvAndCwdToTheAgent(t *testing.T) {
+// The Dexa Engine pilot applies env and cwd itself (#3047): a task with them
+// goes through the engine, and a template in them that the engine does not
+// render has the Python runtime as the fallback, as without the engine.
+func TestTheEnginePilotTakesEnvAndCwd(t *testing.T) {
 	engine, err := exec.LookPath("true")
 	if err != nil {
 		t.Skip("no true binary")
 	}
 	env := []string{engineBashEnv + "=1", engineBinaryEnv + "=" + engine}
 	plain := []string{"bash", "-c", "echo"}
-	for _, b := range []*agentv1.BashSpec{{HasEnv: true}, {Cwd: "/tmp"}} {
+	for _, b := range []*agentv1.BashSpec{{HasEnv: true}, {Cwd: "/tmp"}, {HasEnv: true, Env: map[string]string{"A": "1"}, AppendEnv: true}} {
 		spec := &agentv1.TaskSpec{Operator: "bash", Entrypoint: "echo", Bash: b}
-		if got := engineCommand(env, spec, plain); !slices.Equal(got, plain) {
-			t.Errorf("%v: argv = %q", b, got)
+		if got, want := engineCommand(env, spec, plain), []string{engine, "bash", "echo"}; !slices.Equal(got, want) {
+			t.Errorf("%v: argv = %q, want %q", b, got, want)
 		}
 	}
-	spec := &agentv1.TaskSpec{Operator: "bash", Entrypoint: "echo", Bash: &agentv1.BashSpec{SkipOnExitCode: []int32{99}}}
-	if got := engineCommand(env, spec, plain); got[0] != engine {
-		t.Errorf("a task without env or cwd leaves the engine: %q", got)
+	for _, b := range []*agentv1.BashSpec{{HasEnv: true, Env: map[string]string{"D": "{{ ds }}"}}, {Cwd: "/data/{{ ds }}"}} {
+		spec := &agentv1.TaskSpec{Operator: "bash", Entrypoint: "echo", Bash: b}
+		want := append([]string{engine, "bash", "echo", "--fallback"}, runtimeBashArgv("echo")...)
+		if got := engineCommand(env, spec, plain); !slices.Equal(got, want) {
+			t.Errorf("%v: argv = %q, want %q", b, got, want)
+		}
+	}
+	// The engine's argv is not bash -c, so the runner hands it the spec and
+	// asks for the marker, and leaves cwd to it.
+	r := newRunner(&fakeClient{}, &fakeCmd{}, &recordingSink{})
+	spec := &agentv1.TaskSpec{Operator: "bash", Entrypoint: "pwd", Bash: &agentv1.BashSpec{Cwd: "/nope"}}
+	_, out, attempt, err := r.planBash(spec, []string{engine, "bash", "pwd"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lastEnv(out, bashSpecEnv) != `{"cwd":"/nope"}` || lastEnv(out, bashMarkerEnv) != "1" || attempt.cwdCheck != nil {
+		t.Errorf("env %q, cwd check %v", out, attempt.cwdCheck)
 	}
 }
 

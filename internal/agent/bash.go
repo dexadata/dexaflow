@@ -189,7 +189,7 @@ func (b *bashAttempt) skips(code int) bool {
 // planBash prepares a BashOperator task's command and environment. Without a
 // bash spec nothing changes. A command whose env or cwd is a template goes
 // through the runtime's --bash mode, which renders them; the runtime (and the
-// engine) then get the spec in bashSpecEnv and apply it themselves. A plain
+// engine, #3047) then get the spec in bashSpecEnv and apply it themselves. A plain
 // `bash -c` gets env applied here and cwd through the command runner.
 func (r *Runner) planBash(spec *agentv1.TaskSpec, argv, env []string) (outArgv, outEnv []string, attempt *bashAttempt, err error) {
 	b := spec.GetBash()
@@ -197,9 +197,8 @@ func (r *Runner) planBash(spec *agentv1.TaskSpec, argv, env []string) (outArgv, 
 		return argv, env, nil, nil
 	}
 	attempt = &bashAttempt{spec: b, cmd: r.Cmd, taskEnv: env}
-	templated := isTemplate(b.GetCwd()) || slices.ContainsFunc(slices.Collect(maps.Values(b.GetEnv())), isTemplate)
-	if spec.GetOperator() == "bash" && templated && len(argv) > 0 && argv[0] == "bash" {
-		argv = []string{pythonInterpreter(), "-u", "-m", "leoflow_runtime", "--bash", spec.GetEntrypoint()}
+	if spec.GetOperator() == "bash" && bashFieldsTemplated(b) && len(argv) > 0 && argv[0] == "bash" {
+		argv = runtimeBashArgv(spec.GetEntrypoint())
 	}
 	direct := len(argv) > 0 && argv[0] == "bash"
 	attempt.pushes = !spec.GetNoXcomPush() || b.GetOutputProcessorModule() != ""
@@ -217,6 +216,17 @@ func (r *Runner) planBash(spec *agentv1.TaskSpec, argv, env []string) (outArgv, 
 		attempt.cmd = attempt.cwdCheck
 	}
 	return argv, bashProcessEnv(env, b), attempt, nil
+}
+
+// bashFieldsTemplated reports whether b's cwd or one of its env values is a
+// template, which only the Python runtime (or the engine) renders.
+func bashFieldsTemplated(b *agentv1.BashSpec) bool {
+	return isTemplate(b.GetCwd()) || slices.ContainsFunc(slices.Collect(maps.Values(b.GetEnv())), isTemplate)
+}
+
+// runtimeBashArgv runs command through the Python runtime's --bash mode.
+func runtimeBashArgv(command string) []string {
+	return []string{pythonInterpreter(), "-u", "-m", "leoflow_runtime", "--bash", command}
 }
 
 // runtimeBashEnv is env with what the runtime (or the engine) needs to run a

@@ -70,18 +70,18 @@ func engineCommand(env []string, spec *agentv1.TaskSpec, argv []string) []string
 	if spec.GetOperator() != "bash" || !engineBashEnabled(env) {
 		return argv
 	}
-	if b := spec.GetBash(); b.GetHasEnv() || b.GetCwd() != "" {
-		// The engine renders and runs the command alone; BashOperator's env and
-		// cwd (#2996) are applied by the agent or the Python runtime.
-		slog.Info("Dexa Engine pilot: the bash task sets env or cwd, so it runs as before")
-		return argv
-	}
 	engine := engineBinary(env)
 	path, err := exec.LookPath(engine)
 	if err != nil {
 		slog.Warn("Dexa Engine pilot is on but the engine binary cannot run; the bash task runs as before",
 			"binary", engine, "error", err)
 		return argv
+	}
+	if len(argv) > 0 && argv[0] == "bash" && bashFieldsTemplated(spec.GetBash()) {
+		// BashOperator's env and cwd (#2996) reach the engine in bashSpecEnv,
+		// which it applies itself (#3047). A template there that it does not
+		// render goes to the Python runtime, as it would without the engine.
+		argv = runtimeBashArgv(spec.GetEntrypoint())
 	}
 	return bashViaEngine(path, spec.GetEntrypoint(), argv)
 }
