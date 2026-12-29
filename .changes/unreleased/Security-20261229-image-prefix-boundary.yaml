@@ -1,4 +1,0 @@
-kind: Security
-body: |-
-  **An image allowlist prefix no longer admits a sibling repository** (#2827). An `execution_allowlist.images` entry that ends in `*` in the middle of a path component, such as `ghcr.io/acme*`, was a plain string prefix, so it also admitted `ghcr.io/acme-evil/x`. The `*` now stands for the rest of that path component only: `ghcr.io/acme/app` and `ghcr.io/acme-tools:v1` still pass, `ghcr.io/acme-evil/x` is refused. Entries ending in `/*`, `:*` or `@*`, exact references and the lone `*` match as before. Check the boot warnings before upgrading: an image the list now refuses fails at register.
-time: 2026-12-29T14:30:00.000000+00:00

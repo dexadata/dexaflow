@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-  **TaskFlow tasks and EmptyOperator show their Airflow operator name** (#2912). A task compiled from `@task`, `@task.branch`, `@task.short_circuit`, `@task.bash` or `@task.sensor` showed `PythonOperator` in the graph, the task list and `/tasks`, and an `EmptyOperator` showed `BashOperator`, the no-op it runs as. The compiler now records `operator_name` in `dag.json`, and the server shows that name with the `class_ref` Airflow serves for it. Display only; the task runs as before. Deploy DAGs compiled with this CLI once every replica runs this release, since older registrations refuse the new field.
-time: 2026-12-29T15:00:00.000000+00:00
