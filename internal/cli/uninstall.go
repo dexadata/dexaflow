@@ -26,9 +26,9 @@ func newUninstallCommand() *cobra.Command {
 		Long: "uninstall removes the managed Dexaflow home (~/.dexaflow): the binaries, config, " +
 			"managed Python, Monaco assets, and local dev state. It does NOT remove your DAG " +
 			"workspace or your datastore (the managed Postgres data in ~/.dexaflow/pgdata and this " +
-			"install's Docker volume) unless you pass --purge — so a reinstall keeps your data. It " +
+			"install's Docker volume) unless you pass --purge, so a reinstall keeps your data. It " +
 			"asks for confirmation unless --yes is given. (To upgrade instead, just re-run install.sh " +
-			"— it replaces the binaries and keeps your config.)",
+			": it replaces the binaries and keeps your config.)",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runUninstall(cmd, yes, purge)
@@ -93,7 +93,7 @@ func runUninstall(cmd *cobra.Command, yes, purge bool) error {
 	if !purge {
 		termln(out, "  (kept your datastore for a future reinstall; `dexaflow uninstall --purge` removes it)")
 	}
-	// Remove the binaries too — install.sh places them on a PATH dir (e.g.
+	// Remove the binaries too: install.sh places them on a PATH dir (e.g.
 	// /usr/local/bin), NOT under ~/.dexaflow, so removing the home alone left a
 	// working `leoflow` behind.
 	removeBinariesIn(out, installBinDir())
@@ -124,7 +124,7 @@ func warnIfStrandingKey(out io.Writer, root string, purge bool) {
 		filepath.Join(root, "config.yaml"))
 }
 
-// installBinDir is the directory the running leoflow binary lives in — where
+// installBinDir is the directory the running leoflow binary lives in, where
 // install.sh placed the binaries (/usr/local/bin, ~/.local/bin, or ~/.dexaflow/bin).
 func installBinDir() string {
 	exe, err := os.Executable()

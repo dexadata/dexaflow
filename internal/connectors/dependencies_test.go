@@ -49,7 +49,7 @@ func TestEffectiveDependencies_NoConnectorsIsJustDependencies(t *testing.T) {
 // TestEffectiveDependencies_UnknownConnectorIsActionableError is the #2
 // validation: a typo'd / unsupported connector name fails compile with a message
 // that names the offender, lists the known types, and points at the
-// dependencies: escape hatch — never a silent drop that becomes a runtime
+// dependencies: escape hatch, never a silent drop that becomes a runtime
 // ModuleNotFoundError inside the task pod.
 func TestEffectiveDependencies_UnknownConnectorIsActionableError(t *testing.T) {
 	c := &domain.DexaflowConfig{Connectors: []string{"postgres", "potgres"}}

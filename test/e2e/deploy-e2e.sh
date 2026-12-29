@@ -7,7 +7,7 @@
 # login` to persist a token, then a single `dexaflow deploy` that compiles, builds
 # for the cluster arch, PUSHES to the registry, captures the image digest,
 # re-pins dag.json by digest, and registers it. It then triggers a run and
-# asserts the task reaches 'success' — i.e. the cluster pulled the digest-pinned
+# asserts the task reaches 'success': i.e. the cluster pulled the digest-pinned
 # image from the registry and ran it. This is the slice unit tests left to e2e.
 #
 # Then it redeploys while that run is in flight (#1707): a second `dexaflow
@@ -226,7 +226,7 @@ PY
 }
 write_dag v1
 # The DAG image layers FROM the local base; deploy pushes the COMPLETE image
-# (all layers baked in) to the registry, so the cluster pulls it whole — no need
+# (all layers baked in) to the registry, so the cluster pulls it whole: no need
 # to seed the base into the registry.
 cat > "$WORKDIR/$DAG_ID/Dockerfile" <<DOCKER
 FROM ${BASE_IMAGE}

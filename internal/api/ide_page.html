@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Dexaflow Lite — Editor</title>
+<title>Dexaflow Lite: Editor</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -19,7 +19,7 @@
   }
   header .path { color: #94a3b8; font-family: ui-monospace, monospace; font-size: 12px; }
   /* The create-target chip tells the user where "New file" and "New folder"
-     will land — the workspace root, or under the currently selected dir. It
+     will land: the workspace root, or under the currently selected dir. It
      persists across refresh so the user is never surprised. */
   header .ctx {
     background: rgba(59,130,246,.20); color: #bfdbfe; border: 1px solid rgba(59,130,246,.45);
@@ -90,7 +90,7 @@
 <script>
 // Minimal Dexaflow Lite editor: a file tree backed by /api/v2/ide/* and a Monaco
 // editor served from /ide/vs (provisioned by `leoflow setup`). Same-origin, so
-// the auth cookie authenticates every request — no token handling here.
+// the auth cookie authenticates every request: no token handling here.
 const checkAuth = (r) => {
   if (r.status === 401) {
     window.location.replace("/api/v2/auth/login?next=" + encodeURIComponent(window.location.pathname));
@@ -117,18 +117,18 @@ const api = {
   remove: (p) => fetch("/api/v2/ide/file?path=" + encodeURIComponent(p), { method: "DELETE" }).then(checkAuth),
 };
 
-// Currently selected tree node — used as the parent for "New folder/file",
+// Currently selected tree node: used as the parent for "New folder/file",
 // as the drag source, and as the delete target. May be a file or a directory.
 // Persisted across refreshes so the visual "Create target" chip never goes
 // stale; cleared by clicking the empty tree background.
 let selected = null;
 
-// Expanded-folder paths, persisted in localStorage so a refresh — or a
-// reopened tab — restores the user's tree shape. A Set of dir paths.
+// Expanded-folder paths, persisted in localStorage so a refresh, or a
+// reopened tab: restores the user's tree shape. A Set of dir paths.
 // firstLoad is true when the localStorage key is missing entirely (never
 // used the new tree before, OR upgraded from the flat-tree version).
 // The first refreshTree auto-expands every directory so the user sees the
-// whole workspace by default — preserving the pre-collapse behavior. After
+// whole workspace by default: preserving the pre-collapse behavior. After
 // that one auto-expand the user owns their state.
 const EXPANDED_KEY = "leoflow.ide.expanded";
 let firstLoad = false;
@@ -141,7 +141,7 @@ const expanded = (() => {
 })();
 function persistExpanded() {
   try { localStorage.setItem(EXPANDED_KEY, JSON.stringify([...expanded])); }
-  catch { /* private mode / quota — fall through; runtime state still applies */ }
+  catch { /* private mode / quota: fall through; runtime state still applies */ }
 }
 
 const statusEl = document.getElementById("status");
@@ -164,7 +164,7 @@ function parentOf(p) {
   return i < 0 ? "" : p.slice(0, i);
 }
 
-// updateCtx reflects the current selection into the header chip — the user
+// updateCtx reflects the current selection into the header chip: the user
 // can SEE where "New file" / "New folder" will land before clicking.
 function updateCtx() {
   const base = parentPath();
@@ -187,7 +187,7 @@ async function refreshTree() {
     treeEl.innerHTML = "";
     // Group flat entries by parent so the render can emit a real nested tree.
     // The backend returns every descendant with full relative paths, sorted
-    // lexicographically — that ordering puts a parent dir before its
+    // lexicographically: that ordering puts a parent dir before its
     // children, which is what we need to render parent rows that "own" their
     // children's visibility.
     const byParent = new Map();
@@ -199,7 +199,7 @@ async function refreshTree() {
     });
     // First-ever load: auto-expand every directory so a fresh user (or one
     // upgrading from the flat-tree version) sees the whole workspace by
-    // default. This runs exactly once — persistExpanded then locks it in.
+    // default. This runs exactly once: persistExpanded then locks it in.
     if (firstLoad) {
       all.forEach((e) => { if (e.is_dir) expanded.add(e.path); });
       persistExpanded();
@@ -217,7 +217,7 @@ async function refreshTree() {
     };
     renderInto("", 0);
     if (all.length === 0) treeEl.textContent = "empty workspace";
-    // Click on the empty background clears the selection — explicit way to
+    // Click on the empty background clears the selection: explicit way to
     // reset the "create target" back to the workspace root.
     treeEl.onclick = (ev) => {
       if (ev.target !== treeEl) return;
@@ -254,7 +254,7 @@ function renderNode(e, depth) {
     caret.className = "caret";
     caret.textContent = expanded.has(e.path) ? "▾" : "▸";
     // Stop propagation so toggling the caret never also opens / selects the
-    // node — the two gestures are distinct.
+    // node: the two gestures are distinct.
     caret.onclick = (ev) => {
       ev.stopPropagation();
       if (expanded.has(e.path)) expanded.delete(e.path);
@@ -265,7 +265,7 @@ function renderNode(e, depth) {
     div.appendChild(caret);
   } else {
     // Reserve the caret slot so file rows line up under their sibling dir
-    // rows — a row with no caret would visually unindent and read as a
+    // rows: a row with no caret would visually unindent and read as a
     // misnested file.
     const spacer = document.createElement("span");
     spacer.className = "caret";
@@ -278,7 +278,7 @@ function renderNode(e, depth) {
   div.appendChild(label);
 
   // Activate on click. Selecting a dir does NOT auto-expand it (use the
-  // caret) — clicking the body of a dir should be safe to do "just to make
+  // caret): clicking the body of a dir should be safe to do "just to make
   // it the create target."
   div.onclick = (ev) => {
     ev.stopPropagation();
@@ -321,7 +321,7 @@ async function doMove(from, to) {
   const res = await api.move(from, to);
   if (res.ok) {
     if (current === from) { current = to; pathEl.textContent = to; }
-    // The selection followed the moved node — otherwise the chip would point
+    // The selection followed the moved node: otherwise the chip would point
     // at a path that no longer exists.
     if (selected && selected.path === from) selected.path = to;
     setStatus("moved " + from + " → " + to);
@@ -339,8 +339,8 @@ async function openFile(path) {
     current = path;
     pathEl.textContent = path;
     // Dispose the previous model before swapping in the new one. Monaco models are
-    // NOT garbage-collected — they live in the editor's model registry until
-    // disposed — so creating one per file-open without disposing leaks the full
+    // NOT garbage-collected: they live in the editor's model registry until
+    // disposed, so creating one per file-open without disposing leaks the full
     // text buffer + tokenization + undo stack each time. Opening files across a
     // few tabs then exhausts memory and freezes the browser.
     const previous = editor.getModel();
@@ -436,7 +436,7 @@ async function deleteSelected() {
     if (selected && (selected.path === target || selected.path.startsWith(target + "/"))) {
       selected = null;
     }
-    // Drop any expanded entries under the deleted node — keeping them
+    // Drop any expanded entries under the deleted node: keeping them
     // around would silently leak into a future folder of the same name.
     [...expanded].forEach((p) => {
       if (p === target || p.startsWith(target + "/")) expanded.delete(p);

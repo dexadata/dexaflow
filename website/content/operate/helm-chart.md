@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /helm-chart.html
 # --- end AUTO redirect aliases ---
@@ -27,7 +27,7 @@ only, not for production).
 
 Every release tag publishes the chart as a **cosign-signed OCI artifact** to
 `oci://ghcr.io/dexadata/charts/dexaflow` ([ADR 0028](/project/adrs/0028-release-versioning-two-editions/)),
-co-versioned with the release tag — so you can install a pinned version without
+co-versioned with the release tag, so you can install a pinned version without
 cloning the repo. Its signature and its build provenance are checked as shown
 in [Build provenance and SBOMs](/get-started/installation/#build-provenance-and-sboms):
 
@@ -40,7 +40,7 @@ helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> \
 Pass the release tag **without** the leading `v` (tag `vX.Y.Z` → `--version X.Y.Z`):
 the chart `version`/`appVersion` move in lockstep with the tag, so this also pins
 the control-plane image. Installing from a source checkout
-(`helm install ./helm/dexaflow`) is still supported for unreleased branches — see
+(`helm install ./helm/dexaflow`) is still supported for unreleased branches: see
 the [chart README](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md#quick-start)
 for both paths and the full values surface.
 
@@ -56,12 +56,12 @@ the versions are on the [compatibility page](/reference/compatibility/).
 
 ## What the chart gives you
 
-- The `/api/v2/` Airflow-compatible API + UI, and the scheduler — as one process
+- The `/api/v2/` Airflow-compatible API + UI, and the scheduler: as one process
   (`role=all`) or split into `role=api` + `role=scheduler`
   ([ADR 0049](/project/adrs/0049-split-api-and-scheduler-roles/)).
 - A guarded HA posture: `replicaCount > 1` refuses to render onto a single-writer
   log volume, and the PodDisruptionBudget turns itself on exactly when a second
-  replica makes it safe — see
+  replica makes it safe: see
   [Control-plane HA and disruption posture](/operate/control-plane-ha/) and the
   one-switch `examples/values-ha.yaml` profile.
 - Opt-in hardening templates: HPA, NetworkPolicy, and a Prometheus
@@ -74,13 +74,13 @@ the versions are on the [compatibility page](/reference/compatibility/).
   should: the metrics listener is unauthenticated and its series carry
   `dag_id` and `task_id`, so "reachable at all" is not the same bar as the
   mostly JWT-gated API on 8080. Point it at your Prometheus namespace. Setting
-  it to an explicitly empty list closes the port, which is a supported choice —
+  it to an explicitly empty list closes the port, which is a supported choice:
   it was just a very poor *default*, because an Ingress-typed policy denies
   what it does not match, so `networkPolicy` plus
   `metrics.serviceMonitor.enabled` used to give you a target that was created
   and never answered.
 
-  **The HPA needs both of its bounds set together** — see
+  **The HPA needs both of its bounds set together**: see
   [Autoscaling](/operate/control-plane-ha/#autoscaling-set-both-bounds-or-neither).
 - Cluster deploy defaults (`deploy.defaults`), unset by default: the registry
   prefix, platforms and base image `dexaflow deploy` uses for whatever a
@@ -265,8 +265,8 @@ loop interval), or the server refuses to boot. See
 `probes.liveness` and `probes.readiness` are exposed so you can loosen them
 under load: a busy scheduler can miss a 1s `/healthz` during a task-pod burst
 and be kubelet-killed mid-run, which cascades in-flight tasks to `agent_lost`.
-The defaults are deliberately forgiving — 5s liveness and 3s readiness timeouts,
-three failures — rather than Kubernetes' 1s/3.
+The defaults are deliberately forgiving: 5s liveness and 3s readiness timeouts,
+three failures: rather than Kubernetes' 1s/3.
 
 One of those values has a floor the chart enforces:
 
@@ -427,7 +427,7 @@ track, such as cgo allocations and page cache.
 - [Editions & operating modes](/concepts/editions/): what Cluster gives you and its
   validation status.
 - [Deploy your first Cluster DAG](/operate/first-cluster-dag/): the promotion walkthrough.
-- [Upgrades](/operate/upgrades/) — upgrading a chart release safely.
+- [Upgrades](/operate/upgrades/): upgrading a chart release safely.
 - [In-transit encryption](/operate/in-transit-encryption/): a service mesh with
   mTLS, or `httpTLS` for HTTPS on the API listener, and `networkPolicy.grpcFrom`.
 - [SSO with Google Workspace](/operate/sso-google-workspace/) or

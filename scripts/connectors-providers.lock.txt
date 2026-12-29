@@ -1,4 +1,4 @@
-# GENERATED LOCK — exact provider versions the committed internal/connectors/catalog.json
+# GENERATED LOCK: exact provider versions the committed internal/connectors/catalog.json
 # was generated from (Airflow 3.2.x line). Reproduces the catalog byte-for-byte.
 # Regenerate via: make gen-connectors   (verify drift via: make gen-connectors-check)
 # Do not hand-edit; refresh with: /tmp/conngen/bin/pip freeze | grep '^apache-airflow'

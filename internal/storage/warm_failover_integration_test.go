@@ -1,13 +1,13 @@
 //go:build integration
 
-// Package storage_test — the read-side of the warm failover reaper (ADR 0058
+// Package storage_test: the read-side of the warm failover reaper (ADR 0058
 // N1d-a2).
 //
 // Two store reads back the failover reaper and the H3 double-run guard, and both
 // depend on SQL predicates a fake-store unit test cannot prove:
 //
 //   - ListWarmBoundRunningTIs must return exactly the `running` TIs with a
-//     non-null warm_worker_id — never a terminal bound TI (its worker no longer
+//     non-null warm_worker_id: never a terminal bound TI (its worker no longer
 //     matters) and never an unbound running TI (a dedicated task).
 //   - ListStaleQueuedCandidates must now CARRY warm_worker_id, so the
 //     dispatch-lost reaper's H3 defer can see which queued attempt a live warm
@@ -57,14 +57,14 @@ func seedQueuedWarmTask(t *testing.T, repo *storage.Repository, sched *storage.S
 }
 
 // TestListWarmBoundRunningTIsIntegration: only `running` TIs with a non-null
-// warm_worker_id come back. Seed three rows this test owns — a running bound TI,
-// a terminal bound TI, and an unbound running TI — and assert only the first is
+// warm_worker_id come back. Seed three rows this test owns: a running bound TI,
+// a terminal bound TI, and an unbound running TI, and assert only the first is
 // returned.
 func TestListWarmBoundRunningTIsIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	stamp := time.Now().UnixNano()
 
-	// (1) running + bound — the one that must come back.
+	// (1) running + bound: the one that must come back.
 	liveDag := fmt.Sprintf("warm_bound_live_%d", stamp)
 	liveRun := seedRunningTask(t, repo, sched, ctx, liveDag, "load")
 	wantPod := fmt.Sprintf("leoflow-warm-live-%d", stamp)
@@ -72,7 +72,7 @@ func TestListWarmBoundRunningTIsIntegration(t *testing.T) {
 		t.Fatalf("BindWarmAttempt (live): %v", err)
 	}
 
-	// (2) bound-then-terminal — must NOT come back (state moved off `running`,
+	// (2) bound-then-terminal: must NOT come back (state moved off `running`,
 	// even though warm_worker_id is still set).
 	termDag := fmt.Sprintf("warm_bound_term_%d", stamp)
 	termRun := seedRunningTask(t, repo, sched, ctx, termDag, "load")
@@ -83,7 +83,7 @@ func TestListWarmBoundRunningTIsIntegration(t *testing.T) {
 		t.Fatalf("ApplyTransition to failed: %v", err)
 	}
 
-	// (3) running + UNbound (a dedicated task) — must NOT come back.
+	// (3) running + UNbound (a dedicated task): must NOT come back.
 	dedDag := fmt.Sprintf("warm_unbound_run_%d", stamp)
 	dedRun := seedRunningTask(t, repo, sched, ctx, dedDag, "load")
 
@@ -122,7 +122,7 @@ func TestListWarmBoundRunningTIsIntegration(t *testing.T) {
 
 // TestListStaleQueuedCarriesWarmWorkerIDIntegration: a queued warm attempt shows
 // up in ListStaleQueuedCandidates carrying its warm_worker_id, and a queued
-// dedicated attempt carries "" — the exact input the H3 defer keys on.
+// dedicated attempt carries "": the exact input the H3 defer keys on.
 func TestListStaleQueuedCarriesWarmWorkerIDIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	stamp := time.Now().UnixNano()

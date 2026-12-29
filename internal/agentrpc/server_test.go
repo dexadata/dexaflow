@@ -106,7 +106,7 @@ func testIdentity() auth.AgentIdentity {
 }
 
 // ctxWithToken builds an incoming context carrying a freshly minted (task-scoped)
-// agent token — the default per-attempt credential.
+// agent token: the default per-attempt credential.
 func ctxWithToken(t *testing.T, a *auth.JWTAuthenticator) context.Context {
 	t.Helper()
 	token, err := a.IssueAgentToken(testIdentity(), time.Hour)
@@ -126,7 +126,7 @@ func warmTokenIdentity() auth.AgentIdentity {
 }
 
 // ctxWithWarmToken builds an incoming context carrying a freshly minted
-// WARM-WORKER-scoped token — the bootstrap credential that authorizes only
+// WARM-WORKER-scoped token: the bootstrap credential that authorizes only
 // Register + AwaitAssignment.
 func ctxWithWarmToken(t *testing.T, a *auth.JWTAuthenticator) context.Context {
 	t.Helper()
@@ -370,7 +370,7 @@ func TestFetchXComAllowsDependsOnUpstream(t *testing.T) {
 	// A captured operator chains via ti.xcom_pull(<upstream>) (ADR 0040): the
 	// upstream is a declared dependency (depends_on) but not an xcom_input binding.
 	// FetchXCom must authorize it (Airflow lets a task pull an upstream), else the
-	// agent's xcom-by-task delivery fails the task — the k3d operator-e2e regression.
+	// agent's xcom-by-task delivery fails the task: the k3d operator-e2e regression.
 	x := &fakeXCom{entries: map[string]xcom.Entry{
 		"xcom:acme:etl:run-1:compile:return_value": {Value: []byte(`{"name":"abc"}`), ContentType: "application/json"},
 	}}
@@ -547,7 +547,7 @@ func (w *fakeSinkWriter) Close() error { return nil }
 // TestHeartbeatRecordsLivenessOnStore: the Heartbeat RPC stamps
 // last_heartbeat_at via store.RecordHeartbeat so the scheduler's heartbeat
 // reaper (#128) can distinguish live tasks from agent-lost ones. The RPC
-// must still succeed when the store stamp fails (transient DB blip) — see
+// must still succeed when the store stamp fails (transient DB blip): see
 // the comment on Server.Heartbeat: failing the call would risk the agent
 // terminating itself unnecessarily.
 func TestHeartbeatRecordsLivenessOnStore(t *testing.T) {
@@ -569,7 +569,7 @@ func TestHeartbeatRecordsLivenessOnStore(t *testing.T) {
 // transient DB error inside RecordHeartbeat must not surface as an RPC error
 // to the agent. Otherwise the agent could terminate itself on a DB blip.
 // The scheduler reaper would in the worst case fail the TI as agent_lost on
-// the next tick — correct under "do no harm" (ADR 0031).
+// the next tick: correct under "do no harm" (ADR 0031).
 func TestHeartbeatSucceedsWhenStoreFails(t *testing.T) {
 	store := &fakeStore{heartbeatErr: errors.New("db transient blip")}
 	srv, authn := newServer(store)
@@ -582,7 +582,7 @@ func TestHeartbeatSucceedsWhenStoreFails(t *testing.T) {
 // heartbeating agent's attempt no longer matches the live row (a reaper settled
 // it, or try_number moved on), RecordHeartbeat reports ErrStaleReport and the
 // handler answers should_terminate=true so the reaped-but-alive pod stops
-// itself. The predicate is exactly #467's "moved on" guard — no second notion
+// itself. The predicate is exactly #467's "moved on" guard: no second notion
 // of stale. A stale heartbeat must NEVER be a hard RPC error (the agent would
 // then keep running), only a terminate signal.
 func TestHeartbeatSignalsTerminateOnStaleAttempt(t *testing.T) {
@@ -598,7 +598,7 @@ func TestHeartbeatSignalsTerminateOnStaleAttempt(t *testing.T) {
 }
 
 // TestHeartbeatDoesNotTerminateLiveAttempt: the live, matching attempt (the
-// happy path, nil store error) must get should_terminate=false — the invariant
+// happy path, nil store error) must get should_terminate=false: the invariant
 // that a live execution is never told to stop.
 func TestHeartbeatDoesNotTerminateLiveAttempt(t *testing.T) {
 	srv, authn := newServer(&fakeStore{})
@@ -612,7 +612,7 @@ func TestHeartbeatDoesNotTerminateLiveAttempt(t *testing.T) {
 }
 
 // TestHeartbeatTransientErrorDoesNotTerminate: a genuine (non-stale) DB error is
-// logged and swallowed, and must NOT signal terminate — otherwise a DB blip
+// logged and swallowed, and must NOT signal terminate: otherwise a DB blip
 // would kill a live task. Distinct from the stale case above.
 func TestHeartbeatTransientErrorDoesNotTerminate(t *testing.T) {
 	srv, authn := newServer(&fakeStore{heartbeatErr: errors.New("db transient blip")})
@@ -645,7 +645,7 @@ func TestReportStateSignalsTerminateOnStaleReport(t *testing.T) {
 }
 
 // TestReportStateDoesNotTerminateLiveAttempt: a report that applies (live
-// attempt) must not carry should_terminate — the live-execution invariant.
+// attempt) must not carry should_terminate: the live-execution invariant.
 func TestReportStateDoesNotTerminateLiveAttempt(t *testing.T) {
 	srv, authn := newServer(&fakeStore{})
 	resp, err := srv.ReportState(ctxWithToken(t, authn), &agentv1.ReportStateRequest{

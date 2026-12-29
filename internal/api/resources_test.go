@@ -338,7 +338,7 @@ func (f *fakeTaskRepo) ListTaskInstancesWithFilter(_ context.Context, _, _, _ st
 }
 
 // ListTaskInstanceAttempts returns the same TIs as ListTaskInstances filtered
-// to the requested task — the fake has no history awareness; integration
+// to the requested task: the fake has no history awareness; integration
 // tests cover the multi-attempt UNION (see internal/storage TestLimaBug3).
 func (f *fakeTaskRepo) ListTaskInstanceAttempts(_ context.Context, _, _, _, taskID string) ([]domain.TaskInstance, error) {
 	out := make([]domain.TaskInstance, 0, len(f.tis))
@@ -1026,7 +1026,7 @@ func TestTaskInstancesWildcardRunReturnsEmpty(t *testing.T) {
 
 func TestDagRunsWildcardReturnsEmptyCollection(t *testing.T) {
 	// The UI home polls /api/v2/dags/~/dagRuns (all DAGs). It must degrade to an
-	// empty collection (200), not 404 — "~" is not a real DAG.
+	// empty collection (200), not 404: "~" is not a real DAG.
 	rec := authGet(authedServer(), http.MethodGet, "/api/v2/dags/~/dagRuns", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("~/dagRuns = %d, want 200", rec.Code)
@@ -1068,7 +1068,7 @@ func TestTaskInstancesAndClear(t *testing.T) {
 // TestClearAcceptsAirflowTupleTaskIDs is a CONTRACT test against the REAL Airflow
 // 3.2 UI payload: the SPA sends task_ids as [task_id, map_index] tuples (captured
 // from the bundle as task_ids:[[...]]), not plain strings. The clear endpoint must
-// accept that shape. The prior []string DTO 400'd on it — and the older tests used
+// accept that shape. The prior []string DTO 400'd on it, and the older tests used
 // our own invented `["extract"]` shape, so they never caught the mismatch (issue
 // #98). This test posts the real shape, so it fails if the contract breaks again.
 func TestClearAcceptsAirflowTupleTaskIDs(t *testing.T) {
@@ -1095,7 +1095,7 @@ func TestClearAcceptsAirflowTupleTaskIDs(t *testing.T) {
 // catch-all only knew "tries"/"tries/{n}", so "-1/tries" fell through to
 // strconv.Atoi and 400'd with the misleading "map_index must be an integer".
 // This asserts the real URL shape works and that a genuinely unknown action gets
-// a clear 404 — never that misleading 400.
+// a clear 404: never that misleading 400.
 func TestTaskInstanceActionMapIndexSubresources(t *testing.T) {
 	srv := authedServer()
 	base := "/api/v2/dags/etl/dagRuns/r1/taskInstances/extract"
@@ -1125,7 +1125,7 @@ func TestTaskInstanceActionMapIndexSubresources(t *testing.T) {
 //
 // `gone` is what distinguishes the scenario from the mechanism, and the
 // distinction is the whole of #1071. These cases used to run with a healthy
-// request context and assert 499 purely from the error's chain — which is also
+// request context and assert 499 purely from the error's chain, which is also
 // what a pgconn connect timeout looks like, so a database outage was reported to
 // the tenant as their own disconnect. A client that went away has a done
 // context; a dead database does not.
@@ -1336,7 +1336,7 @@ func clearSrv(t *testing.T) (*gin.Engine, *fakeTaskRepo) {
 //
 // Before this, the two were one boolean: re-opening a run always re-bound it to
 // the DAG's current version, so there was no way to re-run a task against the
-// image that produced it — "clear last week's task" always ran today's code.
+// image that produced it: "clear last week's task" always ran today's code.
 // Apache Airflow separates them the same way and calls the second
 // `run_on_latest_version`.
 func TestClearRunOnLatestVersion(t *testing.T) {

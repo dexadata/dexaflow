@@ -75,7 +75,7 @@ func (f *FS) Root() string { return f.root }
 // resolve maps a slash-separated relative path to an absolute path inside the
 // root, refusing absolute inputs and any path that escapes the root via "..".
 //
-// The first gate is the stdlib's filepath.IsLocal — it rejects absolute paths,
+// The first gate is the stdlib's filepath.IsLocal: it rejects absolute paths,
 // empty inputs, paths that climb out via "..", and (on Windows) reserved
 // device names. Using IsLocal here also lets static analyzers (CodeQL's
 // go/path-injection rule, gosec's G304) recognize this function as the
@@ -153,7 +153,7 @@ func (f *FS) Create(rel string, dir bool) error {
 
 // Move renames or relocates a file or directory inside the workspace. It
 // auto-creates any missing parent directories on the destination side, and
-// refuses to clobber an existing destination — the IDE surface (drag-drop /
+// refuses to clobber an existing destination: the IDE surface (drag-drop /
 // rename) asks the user to pick a fresh name on a collision.
 func (f *FS) Move(from, to string) error {
 	src, err := f.resolve(from)

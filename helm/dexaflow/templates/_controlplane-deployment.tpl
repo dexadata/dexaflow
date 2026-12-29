@@ -122,9 +122,9 @@ spec:
       # HA profile ships 60 alongside a 5s sleep). `with` omits the field for nil,
       # 0 and "" alike, so a default install's pod spec is unchanged and Kubernetes
       # applies its own 30s. An explicit 0 landing there is deliberate, not a
-      # dropped value: a literal 0 in the spec is SIGKILL with nothing drained —
+      # dropped value: a literal 0 in the spec is SIGKILL with nothing drained,
       # HTTP cut mid-request, the dispatch pool never settling, log streams never
-      # flushed — and it makes any preStop sleep unsatisfiable. The chart's 0 means
+      # flushed, and it makes any preStop sleep unsatisfiable. The chart's 0 means
       # "the Kubernetes default applies", and the render guard in deployment.yaml
       # reasons about that same 30 (#905).
       terminationGracePeriodSeconds: {{ . }}
@@ -154,7 +154,7 @@ spec:
             {{- end }}
           env:
             {{- if ne .role "all" }}
-            # ADR 0049 — select this process's role. Omitted for the "all"
+            # ADR 0049: select this process's role. Omitted for the "all"
             # Deployment so its rendered env is identical to the pre-split chart.
             - name: DEXAFLOW_SERVER_ROLE
               value: {{ .role | quote }}
@@ -360,7 +360,7 @@ spec:
             {{- if .ctx.Values.executor.defaults.resources.cpu }}
             # L0 per-cluster CPU default (ADR 0023). The server applies it as both
             # request and limit (#725). Guaranteed QoS needs the MEMORY default set
-            # too — cpu alone is Burstable, and the server WARNs at boot (#802).
+            # too: cpu alone is Burstable, and the server WARNs at boot (#802).
             - name: DEXAFLOW_EXECUTOR_DEFAULTS_RESOURCES_CPU
               value: {{ .ctx.Values.executor.defaults.resources.cpu | quote }}
             {{- end }}
@@ -645,7 +645,7 @@ spec:
             {{- if .ctx.Values.taskSecret.name }}
             # Mount a Kubernetes Secret read-only into every task pod so a task can
             # read a credential (e.g. a GCP service-account key referenced by a
-            # connection's key_path) from the cluster's secret store — Dexaflow
+            # connection's key_path) from the cluster's secret store: Dexaflow
             # never stores the key itself (ADR 0035).
             - name: DEXAFLOW_EXECUTOR_TASK_SECRET_NAME
               value: {{ .ctx.Values.taskSecret.name | quote }}
@@ -663,7 +663,7 @@ spec:
             {{- if .ctx.Values.secrets.backend }}
             # External secrets backend (ADR 0060): a declared Connection/Variable is
             # resolved pod-side from the provider store under the pod's own keyless
-            # identity, instead of Dexaflow's vault. Operator-only — delivered to task
+            # identity, instead of Dexaflow's vault. Operator-only: delivered to task
             # pods as LEOFLOW_SECRETS_*, which an author's task env can never set.
             - name: DEXAFLOW_SECRETS_BACKEND
               value: {{ .ctx.Values.secrets.backend | quote }}
@@ -723,7 +723,7 @@ spec:
             # The scope-by-declaration policy (ADR 0055 D9) is stamped alongside
             # them for a different reason: it is coupled to nothing, but it is the
             # knob that decides whether a task receives the whole tenant vault, and
-            # before #803 `extraEnv` was its only route — so values.yaml, the file
+            # before #803 `extraEnv` was its only route, so values.yaml, the file
             # an operator reads to find what is tunable, did not show it or its
             # default. It is deliberately NOT in deployment.yaml's $guarded list:
             # that list is for the variables the chart validates against each
@@ -754,7 +754,7 @@ spec:
             # The D6/D9/M4 pool bounds. Stamped only with the flag on: the server
             # reads none of them while warm pools are off (its boot validation
             # returns before they are looked at), so an OFF install keeps exactly
-            # the env it has today. Durations travel as strings — viper parses
+            # the env it has today. Durations travel as strings: viper parses
             # them, the same way it does the auth credential ceiling.
             - name: DEXAFLOW_EXECUTION_MIN_IDLE_WORKERS
               value: {{ .ctx.Values.execution.minIdleWorkers | quote }}
@@ -1023,7 +1023,7 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- if .ctx.Values.redis.caConfigMap }}
-            # #312 — Verified TLS to managed Redis (Memorystore
+            # #312: Verified TLS to managed Redis (Memorystore
             # SERVER_AUTHENTICATION, ElastiCache in-transit, Azure Cache).
             # The CA bundle from the named ConfigMap is mounted read-only at
             # /etc/dexaflow/redis-ca/ca.crt and the server is told where to
@@ -1217,7 +1217,7 @@ spec:
             # Rendered field by field rather than dumped with toYaml so `value` is
             # always quoted: a Kubernetes env value is a string, and a YAML number
             # or bool (which is what `--set extraEnv[0].value=4` produces) is
-            # rejected by the apiserver on apply — long after the render looked
+            # rejected by the apiserver on apply: long after the render looked
             # fine. name/value/valueFrom is the whole of an EnvVar, so nothing is
             # dropped by being explicit.
             #
@@ -1299,7 +1299,7 @@ spec:
           # terminating, kube-proxy and every already-connected client still hold
           # it in their endpoint set for a propagation window, so task pods keep
           # OPENING new agent log streams against a control plane that is on its
-          # way out — and each one creates an empty log object for an attempt
+          # way out, and each one creates an empty log object for an attempt
           # whose lines then have nowhere to land. Sleeping here spends that
           # window before the process is signalled, so those streams land on a
           # replica that will still be alive to flush them. The sleep runs INSIDE
@@ -1325,7 +1325,7 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- if and .ctx.Values.agentTLS.enabled (ne .role "api") }}
-            # #726 — the private key is mounted only into the role that runs the
+            # #726: the private key is mounted only into the role that runs the
             # agent gRPC server. The api role never builds a gRPC server
             # (startAgentGRPC is reached only from the scheduler side), so mounting
             # tls.key into its internet-facing pod only widens the blast radius
@@ -1397,7 +1397,7 @@ spec:
           emptyDir: {}
           {{- end }}
         {{- if and .ctx.Values.agentTLS.enabled (ne .role "api") }}
-        # #726 — see the matching volumeMount guard above: the api role omits the
+        # #726: see the matching volumeMount guard above: the api role omits the
         # gRPC cert Secret volume entirely so tls.key never reaches its pod.
         - name: grpc-tls
           secret:
@@ -1467,7 +1467,7 @@ spec:
       {{- end }}
       {{- with .ctx.Values.topologySpreadConstraints }}
       # Spread the replicas: consolidation bin-packs both onto one node unless
-      # told otherwise, and two replicas on one node are one replica — a node
+      # told otherwise, and two replicas on one node are one replica: a node
       # failure takes the whole control plane, and the PDB (one of two must stay
       # up, both on the drained node) then blocks the eviction. A constraint that
       # omits labelSelector gets this Deployment's own selector, so a values file

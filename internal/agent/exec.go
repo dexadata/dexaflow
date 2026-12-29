@@ -22,7 +22,7 @@ import (
 //
 // It is a BACKSTOP, not the mechanism. The process-group kill below is what
 // normally ends both, and it leaves nothing holding the pipe, so this timer
-// fires only for a descendant that escaped the group — one that called setsid,
+// fires only for a descendant that escaped the group: one that called setsid,
 // or was handed to a system service manager. Without it that descendant would
 // hold the wait open for as long as it lives, and the agent's clock would stop
 // being the authority on execution_timeout.
@@ -139,9 +139,9 @@ func NewExecRunnerRecordingGroup(path string) CommandRunner {
 // the default otherwise: the default cancel signals the direct child alone, and
 // stdout here is a log writer rather than an *os.File, so the standard library
 // interposes a pipe whose copying goroutine Wait blocks on until EVERY writer
-// closes it. A surviving grandchild holds that pipe — and the bash operator runs
+// closes it. A surviving grandchild holds that pipe, and the bash operator runs
 // its entrypoint under `bash -c`, so any compound command makes the user's real
-// programs grandchildren — so the deadline would fire, the child would die, and
+// programs grandchildren, so the deadline would fire, the child would die, and
 // the task would keep running with the agent still blocked in Wait.
 //
 // Unix-only, deliberately without a build-tagged Windows twin: the agent is
@@ -161,8 +161,8 @@ func (r execRunner) Run(ctx context.Context, argv, env []string, stdout, stderr 
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Same signal the default cancel sends, widened to the group: an immediate
-	// SIGKILL. cmd.Process is always set here — Start installs the watcher that
-	// calls this only after the process exists — but the process may already
+	// SIGKILL. cmd.Process is always set here: Start installs the watcher that
+	// calls this only after the process exists, but the process may already
 	// have been REAPED: os/exec's watcher races its result handoff against the
 	// context, so Wait can collect the child and this still run afterwards. That
 	// is wanted rather than guarded against, because a process group outlives
@@ -338,7 +338,7 @@ func (r execRunner) recordGroup(pid int) error {
 // p alone when no such group exists.
 //
 // A process group is named by its LEADER's pid, so kill(-pid) reaches nothing at
-// all — ESRCH, harming no other group — when the process is not a leader. That
+// all (ESRCH, harming no other group) when the process is not a leader. That
 // is the case whenever the Setpgid above did not take effect, and answering it
 // with "already done" would leave the child running with the cancel reporting
 // success. Falling back to killing the process is what the default cancel does,

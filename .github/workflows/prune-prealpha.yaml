@@ -6,7 +6,7 @@ name: Prune pre-alpha releases
 # (and their tags) on a weekly cadence so only the recent ones remain.
 #
 # Safety:
-#   - Only touches PRE-RELEASES whose tag matches *-prealpha.* — never stable.
+#   - Only touches PRE-RELEASES whose tag matches *-prealpha.*: never stable.
 #   - Always keeps the newest KEEP releases, regardless of age.
 #   - Only deletes the rest when older than MAX_AGE_DAYS.
 #   - Manual runs default to dry-run (report only); the weekly cron prunes for real.

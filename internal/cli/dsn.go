@@ -29,7 +29,7 @@ func devDSNs() dsnSet {
 }
 
 // tcpDSNs builds the Docker datastore DSNs for the given host port. The host port
-// is dynamic (Lite picks a free one when 5432 is taken — see resolveDevDBPort), so
+// is dynamic (Lite picks a free one when 5432 is taken: see resolveDevDBPort), so
 // the DSNs must track it rather than hard-code 5432.
 func tcpDSNs(port int) dsnSet {
 	url := func(db string) string {
@@ -43,7 +43,7 @@ func tcpDSNs(port int) dsnSet {
 }
 
 // socketDSNs builds the managed-cluster DSNs over its per-user Unix socket
-// (host=<socketDir>, trust auth, no TCP) — so the managed cluster is reached only
+// (host=<socketDir>, trust auth, no TCP), so the managed cluster is reached only
 // through its own socket and a foreign Postgres bound to 5432 is never connected
 // to or mistaken for ours.
 func socketDSNs(socketDir string) dsnSet {

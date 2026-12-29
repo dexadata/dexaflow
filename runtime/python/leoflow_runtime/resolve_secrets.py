@@ -2,7 +2,7 @@
 
 The agent drives this module (``python -m leoflow_runtime.resolve_secrets``) to
 resolve a task's declared Connection/Variable names from the operator-configured
-provider secrets backend, under the pod's own workload identity — the agent links
+provider secrets backend, under the pod's own workload identity: the agent links
 no cloud SDK. It reads a request on STDIN and writes hits on STDOUT:
 
     in : {"backend": "<class>", "backend_kwargs": {...},
@@ -11,8 +11,8 @@ no cloud SDK. It reads a request on STDIN and writes hits on STDOUT:
 
 A name the backend does not have is OMITTED (a clean miss → the caller falls back
 to the leoflow vault). Any hard failure (backend init, an unexpected fetch error)
-exits non-zero with a TYPE-ONLY message on stderr — never the exception's text or
-the secret value — so the agent fails the task closed without leaking.
+exits non-zero with a TYPE-ONLY message on stderr: never the exception's text or
+the secret value, so the agent fails the task closed without leaking.
 """
 
 from __future__ import annotations
@@ -74,8 +74,8 @@ def main() -> int:
     providers, alembic, and the secrets masker log to STDOUT (structlog defaults
     there). But stdout is a strict JSON channel the agent parses, so a single log
     line would corrupt the result ("malformed output"). Redirect the stdout
-    descriptor to stderr for the whole resolve — the providers' logs then land on
-    stderr, which the agent routes to its debug log — and emit the JSON result on
+    descriptor to stderr for the whole resolve: the providers' logs then land on
+    stderr, which the agent routes to its debug log, and emit the JSON result on
     the real stdout, so stdout carries the JSON and nothing else.
     """
     req = json.load(sys.stdin)
@@ -103,7 +103,7 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except Exception as exc:  # noqa: BLE001 — fail closed on any error
+    except Exception as exc:  # noqa: BLE001, fail closed on any error
         # Type only: never print the exception text or a secret value, even to
         # stderr (the agent routes it to its debug log). The agent surfaces a
         # generic, sanitized failure to the task.

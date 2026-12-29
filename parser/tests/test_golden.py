@@ -1,5 +1,5 @@
-"""Golden fidelity gate (ADR 0024): the production compiler — now backed by the
-structural shim, no Apache Airflow — must reproduce the exact dag.json the real
+"""Golden fidelity gate (ADR 0024): the production compiler, now backed by the
+structural shim, no Apache Airflow: must reproduce the exact dag.json the real
 Airflow-based compiler produced for every shipped example.
 
 The golden files were generated once with apache-airflow installed

@@ -26,8 +26,8 @@ const (
 
 // ReclaimEvent is emitted when a handed-out assignment must be re-placed. The
 // placement layer consumes it to re-dispatch the attempt on the infra budget. It
-// carries the attempt identity (RunID, TaskID, TryNumber) — populated from the
-// leaseState at every emit site — so the observer can re-place the exact attempt
+// carries the attempt identity (RunID, TaskID, TryNumber): populated from the
+// leaseState at every emit site, so the observer can re-place the exact attempt
 // (ADR 0058 N1d-c, H2) without re-deriving it. It deliberately carries no
 // attempt_token.
 type ReclaimEvent struct {
@@ -46,8 +46,8 @@ type ReclaimEvent struct {
 // worker pod (PodName) now serving a specific attempt (RunID, TaskID, TryNumber).
 // The handler persists it (BindWarmAttempt) so a later failover reaper can match
 // bound attempts against the live warm-pod set (ADR 0058 N1d-a1). PodName is the
-// worker's own downward-API pod name it sent in WorkerRegister — the reaper's join
-// key against ListWarmPods — NOT the registry's authenticated identity.
+// worker's own downward-API pod name it sent in WorkerRegister: the reaper's join
+// key against ListWarmPods: NOT the registry's authenticated identity.
 type WarmBinding struct {
 	RunID     string
 	TaskID    string
@@ -387,7 +387,7 @@ func (r *WorkerRegistry) liveLocked(w *registeredWorker, now time.Time) bool {
 }
 
 // Deregister removes a worker's entry, but only if the registry still points at
-// exactly this entry — a reconnect under the same identity installs a new entry,
+// exactly this entry: a reconnect under the same identity installs a new entry,
 // and the stale stream's later Deregister must not evict the live one. Any
 // in-flight leases the worker still held are reclaimed: a gone worker can never
 // ack them.

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/dbt_cloud.html
 # --- end AUTO redirect aliases ---
@@ -11,7 +11,7 @@ description: dbt Cloud connection
 
 Trigger and monitor dbt Cloud jobs from a task via a managed Dexaflow Connection and
 the dbt Cloud provider hook. The conn_type is `dbt_cloud`. A connection carries the
-**account id** (login) plus an **API token** (password) — there is no host, the hook
+**account id** (login) plus an **API token** (password): there is no host, the hook
 targets the dbt Cloud API.
 
 > The conn_type has an underscore, so the delivered URI scheme is normalized to
@@ -30,7 +30,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `dbt_cloud_default`. |
+| Conn Id | - | e.g. `dbt_cloud_default`. |
 | Login | login | The dbt Cloud **account id**, e.g. `12345`. |
 | Password | password | The **API token**. Encrypted at rest (ADR 0019). |
 
@@ -40,7 +40,7 @@ pinned by `TestDbtCloudConnectionURIShapeIntegration`.
 ## Example DAG (copy-paste)
 
 Docs-only recipe (needs a real dbt Cloud account). The hook is imported **inside**
-the task — a top-level provider import fails the compile (see
+the task: a top-level provider import fails the compile (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)).
 
 ```python
@@ -87,9 +87,9 @@ connectors:
 
 - **Scope the API token** to the minimum permissions and rotate it regularly; it is
   encrypted at rest and never echoed back.
-- **Never `print()` the URI** — it carries the token.
+- **Never `print()` the URI**: it carries the token.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

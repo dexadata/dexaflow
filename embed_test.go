@@ -9,7 +9,7 @@ import (
 // TestEmbeddedAssetsPresent asserts the three embed accessors return populated
 // trees / payloads. A regression here means a binary-only install (no source
 // checkout) cannot bootstrap the parser, the Lite Docker compose, or the
-// example DAGs — silent failures that surface only at first-run.
+// example DAGs: silent failures that surface only at first-run.
 func TestEmbeddedAssetsPresent(t *testing.T) {
 	t.Run("PythonSources contains the parser package", func(t *testing.T) {
 		entries, err := fs.ReadDir(PythonSources(), "parser/leoflow_parser")
@@ -17,7 +17,7 @@ func TestEmbeddedAssetsPresent(t *testing.T) {
 			t.Fatalf("read parser dir: %v", err)
 		}
 		if len(entries) == 0 {
-			t.Fatal("parser/leoflow_parser is empty — go:embed pattern stale")
+			t.Fatal("parser/leoflow_parser is empty: go:embed pattern stale")
 		}
 	})
 
@@ -27,13 +27,13 @@ func TestEmbeddedAssetsPresent(t *testing.T) {
 			t.Fatalf("read runtime dir: %v", err)
 		}
 		if len(entries) == 0 {
-			t.Fatal("runtime/python/leoflow_runtime is empty — go:embed pattern stale")
+			t.Fatal("runtime/python/leoflow_runtime is empty: go:embed pattern stale")
 		}
 	})
 
 	// The authoring package a user's dag.py imports at its top (#17). It is a
-	// SEPARATE go:embed pattern from leoflow_runtime — `all:runtime/python/
-	// leoflow_runtime` cannot match `runtime/python/leoflow` — and missing it is
+	// SEPARATE go:embed pattern from leoflow_runtime, `all:runtime/python/
+	// leoflow_runtime` cannot match `runtime/python/leoflow`, and missing it is
 	// silent twice over: hatchling ships a wheel without a `packages` entry whose
 	// directory is absent, with no error, so a binary-only install builds its Lite
 	// venv from ~/.leoflow/pysrc and gets a runtime with no `leoflow` in it. Every
@@ -51,16 +51,16 @@ func TestEmbeddedAssetsPresent(t *testing.T) {
 		}
 		// The ignore file has to travel with the packages. hatchling finds its
 		// ignore patterns by walking UP from its own root, so a build run from
-		// ~/.leoflow/pysrc — which is every binary-only Lite install — walks
+		// ~/.leoflow/pysrc (which is every binary-only Lite install) walks
 		// past pysrc into $HOME when this file is absent. A developer with a
 		// ~/.gitignore carrying `/leoflow` (this repo's own root line names the
 		// Go binary) then gets a wheel with no authoring package and #17 back,
 		// silently, on the exact path the embed above exists to serve.
 		if _, serr := fs.Stat(PythonSources(), "runtime/python/.gitignore"); serr != nil {
-			t.Errorf("runtime/python/.gitignore is not embedded (%v) — the pysrc build falls back to $HOME's ignore file", serr)
+			t.Errorf("runtime/python/.gitignore is not embedded (%v): the pysrc build falls back to $HOME's ignore file", serr)
 		}
 		if !slices.Contains(names, "__init__.py") {
-			t.Fatalf("runtime/python/leoflow has no __init__.py (got %v) — go:embed pattern stale; the `all:` prefix is required because the file starts with _", names)
+			t.Fatalf("runtime/python/leoflow has no __init__.py (got %v): go:embed pattern stale; the `all:` prefix is required because the file starts with _", names)
 		}
 	})
 
@@ -89,7 +89,7 @@ func TestEmbeddedAssetsPresent(t *testing.T) {
 			t.Fatalf("read examples dir: %v", err)
 		}
 		if len(entries) == 0 {
-			t.Fatal("examples/ is empty — DAG sample bundle missing")
+			t.Fatal("examples/ is empty: DAG sample bundle missing")
 		}
 	})
 }

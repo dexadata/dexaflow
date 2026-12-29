@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /pro-tls.html
 # --- end AUTO redirect aliases ---
@@ -16,7 +16,7 @@ gRPC. In Cluster that channel **must be TLS**: the server refuses to boot withou
 
 {{% alert title="You don't need this for a default install" color="info" %}}
 The chart **auto-generates** a stable self-signed CA + server cert by
-default (`agentTLS.autoGenerate: true`, reused across upgrades) — so
+default (`agentTLS.autoGenerate: true`, reused across upgrades), so
 `helm install` needs **no cert-manager and no pre-created Secret**, and TLS
 is still on. That default is live on `main` today and ships in the first
 release cut after it; see the
@@ -59,11 +59,11 @@ leaf lands in the server cert Secret the control plane mounts, and the CA's
 server. The material is generated **once and reused on every `helm upgrade`** (the
 chart reads the existing objects via Helm `lookup`), so the CA never rotates and
 running agents keep trusting it. That is why a fresh cluster installs with TLS on
-and **no cert-manager and no pre-created Secret** — see the
+and **no cert-manager and no pre-created Secret**: see the
 [Quickstart](/get-started/installation/#quickstart-one-command-any-cloud).
 
-The rest of this page is the **opt-in production path** — cert-manager-issued (or
-externally-rooted) certs with automatic rotation — and the **required** path under
+The rest of this page is the **opt-in production path**: cert-manager-issued (or
+externally-rooted) certs with automatic rotation, and the **required** path under
 GitOps, where a cluster-less `helm template` render cannot `lookup` the live Secret
 and auto-gen would rotate the CA on every sync.
 
@@ -73,7 +73,7 @@ that cert is [cert-manager](https://cert-manager.io).
 
 An operator-ready values file is at
 [`helm/dexaflow/examples/values-pro-tls.yaml`](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/examples/values-pro-tls.yaml)
-— `-f` it after the steps below. (The full chart value reference is the
+`-f` it after the steps below. (The full chart value reference is the
 [Helm chart](/operate/helm-chart/) page.)
 
 ## 1. Install cert-manager
@@ -87,7 +87,7 @@ $ helm install cert-manager jetstack/cert-manager \
 
 ## 2. An Issuer
 
-**Self-signed** (in-cluster / internal — the common case, since the agent channel
+**Self-signed** (in-cluster / internal: the common case, since the agent channel
 never leaves the cluster):
 
 ```yaml
@@ -141,7 +141,7 @@ spec:
 ## 4. The CA trust bundle for task pods
 
 Task pods verify the server cert against `agentTLS.caConfigMap`. Publish the
-signing CA to a ConfigMap — cert-manager's
+signing CA to a ConfigMap: cert-manager's
 [trust-manager](https://cert-manager.io/docs/trust/trust-manager/) `Bundle` is the
 standard way, or copy the issuer's `ca.crt` into a ConfigMap keyed `ca.crt`. Set
 `agentTLS.caConfigMap` to that ConfigMap's name.
@@ -158,7 +158,7 @@ $ helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version <VERSIO
     -f values-pro-tls.yaml
 ```
 
-(Use the chart version for the [latest release](https://github.com/dexadata/dexaflow/releases) —
+(Use the chart version for the [latest release](https://github.com/dexadata/dexaflow/releases),
 the tag with the leading `v` stripped. From a source checkout, swap the OCI
 reference for `./helm/dexaflow`.)
 
@@ -168,14 +168,14 @@ reference for `./helm/dexaflow`.)
   server refused to boot because `DEXAFLOW_SERVER_GRPC_TLS_CERT`/`_KEY` are unset:
   the cert Secret didn't mount, or the server was started outside this chart.
   Provide the cert as above (#281).
-- **`agentTLS.enabled=false is not a supported configuration`** — helm refused the
+- **`agentTLS.enabled=false is not a supported configuration`**: helm refused the
   install. This chart only deploys the cluster edition, and that edition cannot boot
   without a cert, so turning TLS off buys a `CrashLoopBackOff`, not a plaintext
   deployment. Provision the cert as above; for a plaintext local loop use the Local
   dev server (`dexaflow local`), not this chart (#459).
-- **`agentTLS.caConfigMap is required when agentTLS.enabled`** — helm refused the
+- **`agentTLS.caConfigMap is required when agentTLS.enabled`**: helm refused the
   install because the CA ConfigMap is missing. Without it task pods fail the cert
   chain (`x509: certificate signed by unknown authority`) and hang (#280). Do step 4.
-- **Tasks stuck queued, agent logs `certificate signed by unknown authority`** —
+- **Tasks stuck queued, agent logs `certificate signed by unknown authority`**:
   `caConfigMap` points at a ConfigMap that doesn't hold the CA that signed
   `serverCertSecret`. Re-check the trust bundle.

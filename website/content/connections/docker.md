@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/docker.html
 # --- end AUTO redirect aliases ---
@@ -80,11 +80,11 @@ connections:
 - **Use access tokens, not passwords**: Docker Hub and GHCR support
   scoped PATs; prefer them over account passwords.
 - **TLS**: registries should be HTTPS. Plain-HTTP registries require an
-  insecure-registry daemon flag — avoid in production.
+  insecure-registry daemon flag: avoid in production.
 - Never log `AIRFLOW_CONN_DOCKER_REGISTRY`; it carries the password.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- `TestDockerConnectionURIShapeIntegration` — chain-of-custody delivery test.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- `TestDockerConnectionURIShapeIntegration`: chain-of-custody delivery test.

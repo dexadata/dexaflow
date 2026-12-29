@@ -16,7 +16,7 @@ func dbtCfg(project string) *DexaflowConfig {
 
 // dbt.project is resolved with filepath.Join(dagDir, project) and, for a Pro
 // image build, baked into the image at that relative path. Both break for a path
-// that is absolute or leaves the DAG directory — and they break silently, which
+// that is absolute or leaves the DAG directory, and they break silently, which
 // is the part worth catching.
 func TestValidateRejectsUnusableDbtProject(t *testing.T) {
 	for _, tc := range []struct {
@@ -25,7 +25,7 @@ func TestValidateRejectsUnusableDbtProject(t *testing.T) {
 		wants   string
 	}{
 		// filepath.Join("/dags/sales", "/opt/dbt/proj") is
-		// "/dags/sales/opt/dbt/proj" — Join does not treat an absolute second
+		// "/dags/sales/opt/dbt/proj": Join does not treat an absolute second
 		// element specially, so the leading slash is simply swallowed.
 		{"absolute", "/opt/dbt/proj", "absolute"},
 		{"absolute root", "/", "absolute"},
@@ -113,19 +113,19 @@ func TestValidateAcceptsUsableDbtManifest(t *testing.T) {
 
 // TestValidateDbtGroupsProjectRejectsEscapingAndAbsolutePaths extends the ADR
 // 0042 guard to ADR 0043's task groups. It covered cfg.Dbt only and returned
-// early when that was nil — which is every hybrid DAG — so dbt_groups paths fed
+// early when that was nil (which is every hybrid DAG) so dbt_groups paths fed
 // the same filepath.Join chain and the same Docker build context unguarded.
 //
 // Measured against real builds, the silent one is the ABSOLUTE path, not the
 // escaping one: Docker resolves a COPY source against the context root, so
 // "/opt/dbt" builds GREEN against <context>/opt/dbt and bakes a directory nobody
-// named. Go does the mirror thing on the host — filepath.Join swallows the
-// leading slash — which is what the file comment above already describes.
+// named. Go does the mirror thing on the host: filepath.Join swallows the
+// leading slash, which is what the file comment above already describes.
 //
 // "../shared" is loud but misleading rather than silent: the classic builder
 // refuses with "forbidden path outside the build context", and BuildKit clamps
 // to <context>/shared, so it is green only when the DAG dir has its own shared/
-// and then bakes THAT. Neither ever reaches the sibling — while Lite, which
+// and then bakes THAT. Neither ever reaches the sibling, while Lite, which
 // resolves filepath.Abs on the host, does. Lite and Pro diverge on which
 // directory they read, and no message mentions dexaflow.yaml.
 func TestValidateDbtGroupsProjectRejectsEscapingAndAbsolutePaths(t *testing.T) {
@@ -156,7 +156,7 @@ func TestValidateDbtGroupsProjectRejectsEscapingAndAbsolutePaths(t *testing.T) {
 
 // TestValidateDbtGroupsErrorIsDeterministic: DbtGroups is a map, so reporting
 // the first offender found by range order would name a different group on
-// different runs — an error message that changes between identical compiles.
+// different runs: an error message that changes between identical compiles.
 func TestValidateDbtGroupsErrorIsDeterministic(t *testing.T) {
 	cfg := &DexaflowConfig{DbtGroups: map[string]*DbtConfig{
 		"zulu": {Project: "../z"}, "alpha": {Project: "../a"},

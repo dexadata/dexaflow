@@ -26,7 +26,7 @@ func TestPasswordRecoveryLoginIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Ensure the admin exists (creates it on a fresh tenant; a no-op otherwise),
-	// then force a known starting password — robust whether or not the DB already
+	// then force a known starting password: robust whether or not the DB already
 	// has an admin (BootstrapAdminHash only seeds an empty tenant).
 	if _, err := repo.BootstrapAdminHash(ctx, "default", email, oldHash); err != nil {
 		t.Fatalf("bootstrap: %v", err)
@@ -67,8 +67,8 @@ func TestPasswordRecoveryLoginIntegration(t *testing.T) {
 // TestBootstrapAdminHashReconcilesIntegration is the reality-anchored guard for
 // the "can't log in against a stale DB" bug: BootstrapAdminHash must RECONCILE an
 // existing admin to the configured hash (config is Lite's source of truth), so
-// the password the setup printed always logs in — even when the database already
-// has an admin from a previous install — without anyone wiping Docker volumes.
+// the password the setup printed always logs in: even when the database already
+// has an admin from a previous install: without anyone wiping Docker volumes.
 func TestBootstrapAdminHashReconcilesIntegration(t *testing.T) {
 	repo, _, ctx := openRepo(t)
 	const email = "admin@leoflow.local"
@@ -103,7 +103,7 @@ func TestBootstrapAdminHashReconcilesIntegration(t *testing.T) {
 		t.Fatalf("load admin: %v", ferr)
 	}
 	if !auth.VerifyPassword(s2, "second-pw-2") {
-		t.Error("bootstrap did not reconcile the admin to the new config hash — stale-DB login would fail")
+		t.Error("bootstrap did not reconcile the admin to the new config hash: stale-DB login would fail")
 	}
 	if auth.VerifyPassword(s2, "first-pw-1") {
 		t.Error("old password still verifies after reconcile")

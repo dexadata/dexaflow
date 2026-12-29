@@ -7,7 +7,7 @@
 // read it so they never drift: the admin connection form (internal/api), the
 // `connectors:` sugar expansion at compile, and compile-time dependency
 // validation (ADR 0038). Regenerate by installing more providers and re-running
-// the script — never edit catalog.json by hand.
+// the script: never edit catalog.json by hand.
 package connectors
 
 import (
@@ -69,10 +69,10 @@ type connectorOverlay struct {
 }
 
 // fieldOverlay augments generated catalog entries with leoflow-owned form
-// fields — the dbt-auth fields Airflow's provider introspection does not emit
+// fields: the dbt-auth fields Airflow's provider introspection does not emit
 // (BigQuery's leoflow-invented `method` selector, Snowflake's key passphrase,
-// the whole Databricks form). It is loaded from catalog.overlay.json, which —
-// unlike the generated catalog.json — is hand-curated and safe to edit. Keyed
+// the whole Databricks form). It is loaded from catalog.overlay.json, which:
+// unlike the generated catalog.json: is hand-curated and safe to edit. Keyed
 // by conn_type; only StandardFields and ExtraFields are merged.
 var fieldOverlay map[string]connectorOverlay
 
@@ -126,10 +126,10 @@ func mergeFields(base, overlay map[string]any) map[string]any {
 }
 
 // Catalog returns every connector entry, including core types with no pip package
-// — the admin form's connection-type dropdown needs the full set.
+// the admin form's connection-type dropdown needs the full set.
 func Catalog() []Connector { return catalog }
 
-// PackageFor returns the pip package for a connector name — its canonical
+// PackageFor returns the pip package for a connector name: its canonical
 // ConnectionType or any of its sugar Aliases (e.g. "gcp"). ok=false when the name
 // is unknown OR maps to a core type with no package (nothing for `connectors:` to
 // install), so the caller can fall back to dependencies:.

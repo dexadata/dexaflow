@@ -19,7 +19,7 @@ import (
 
 // S3Config configures the S3-compatible object store backing an ObjectSink. It
 // targets AWS S3 and any S3-compatible store (MinIO, Ceph RGW). Google Cloud
-// Storage is NOT reached through here — it has its own native backend (GCSStore)
+// Storage is NOT reached through here: it has its own native backend (GCSStore)
 // because the S3 interop endpoint requires HMAC keys and cannot use Workload
 // Identity, which would forfeit keyless auth. Keyless is the default (ADR 0035):
 // leave AccessKeyID/SecretAccessKey empty to use the ambient credential chain

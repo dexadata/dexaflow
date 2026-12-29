@@ -1,6 +1,6 @@
 //go:build integration
 
-// Package storage_test — the read-only task-instance liveness predicate.
+// Package storage_test: the read-only task-instance liveness predicate.
 //
 // IsTaskInstanceLive answers whether the attempt (dag_run_id, task_id,
 // try_number) is still in an active (non-terminal) state. It is the same
@@ -10,10 +10,10 @@
 //
 // A fake-store unit test cannot prove this: the predicate lives in the SELECT's
 // WHERE clause, so only real Postgres shows that an active row reads live and a
-// terminal / superseded one does not. Every case asserts BOTH sides — a live
+// terminal / superseded one does not. Every case asserts BOTH sides: a live
 // attempt reads live (the availability guard against a false-deny that would
 // break a legitimate pipeline) and a dead attempt reads not-live (the security
-// guard) — per the mandatory two-sided discipline.
+// guard): per the mandatory two-sided discipline.
 package storage_test
 
 import (
@@ -25,7 +25,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-// TestIsTaskInstanceLiveRunningAttemptIsLive: the ordinary path — a running,
+// TestIsTaskInstanceLiveRunningAttemptIsLive: the ordinary path, a running,
 // matching attempt reads live, so a live task's token always resolves secrets
 // (the availability invariant that guards every pipeline).
 func TestIsTaskInstanceLiveRunningAttemptIsLive(t *testing.T) {
@@ -76,7 +76,7 @@ func TestIsTaskInstanceLiveTerminalIsNotLive(t *testing.T) {
 }
 
 // TestIsTaskInstanceLiveSupersededByRetry: after a retry bumps try_number, the
-// old attempt is not live and the new attempt is live — the token follows the
+// old attempt is not live and the new attempt is live: the token follows the
 // work, so a zombie previous-attempt pod stops resolving the instant the retry
 // supersedes it, while the new attempt resolves normally.
 func TestIsTaskInstanceLiveSupersededByRetry(t *testing.T) {
@@ -101,7 +101,7 @@ func TestIsTaskInstanceLiveSupersededByRetry(t *testing.T) {
 		}
 	}
 
-	// Old attempt (try 1) is superseded — not live.
+	// Old attempt (try 1) is superseded: not live.
 	if live, err := exec.IsTaskInstanceLive(ctx, auth.AgentIdentity{TenantID: defaultTenantID(), RunID: runUUID, TaskID: "load", TryNumber: 1}); err != nil || live {
 		t.Fatalf("superseded attempt 1 reads live=%v err=%v, want live=false", live, err)
 	}
@@ -114,14 +114,14 @@ func TestIsTaskInstanceLiveSupersededByRetry(t *testing.T) {
 // TestIsTaskInstanceLiveClearedOldRunReruns is the D3 hazard, pinned: clearing
 // and rerunning an arbitrarily OLD run mints a live new attempt. The predicate
 // carries no run-recency / logical_date term, so an old logical date never
-// spuriously denies the rerun — the exact unacceptable case the ADR warns
+// spuriously denies the rerun: the exact unacceptable case the ADR warns
 // against. Availability side: the reran attempt reads live. Security side: the
 // cleared (superseded) old attempt reads not-live.
 func TestIsTaskInstanceLiveClearedOldRunReruns(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	dagID := fmt.Sprintf("live_cleared_old_%d", time.Now().UnixNano())
 
-	// A run with a logical date a year in the past — the "old run" the hazard is
+	// A run with a logical date a year in the past: the "old run" the hazard is
 	// about. Seed it running, fail it, then clear-and-rerun.
 	tasks := []domain.TaskSpec{{TaskID: "load", Type: domain.TaskTypePython}}
 	registerSpec(t, repo, ctx, dagID, tasks)
@@ -143,12 +143,12 @@ func TestIsTaskInstanceLiveClearedOldRunReruns(t *testing.T) {
 
 	// Clear the failed task: archives try 1 and bumps the live row to try 2 in
 	// state none. RunOnLatestVersion is explicit here because this test is about
-	// liveness, not about which version a clear picks — and it is no longer what
+	// liveness, not about which version a clear picks, and it is no longer what
 	// the UI sends, whose clear dialogs default the field to false.
 	if _, err := repo.ClearTaskInstances(ctx, "default", dagID, "r1", []string{"load"}, true, domain.ClearOptions{ResetDagRun: true, RunOnLatestVersion: true}); err != nil {
 		t.Fatalf("ClearTaskInstances: %v", err)
 	}
-	// none is not an active state — not live yet.
+	// none is not an active state: not live yet.
 	if live, err := exec.IsTaskInstanceLive(ctx, auth.AgentIdentity{TenantID: defaultTenantID(), RunID: runUUID, TaskID: "load", TryNumber: 2}); err != nil || live {
 		t.Fatalf("cleared-but-not-yet-dispatched attempt 2 reads live=%v err=%v, want live=false", live, err)
 	}
@@ -159,7 +159,7 @@ func TestIsTaskInstanceLiveClearedOldRunReruns(t *testing.T) {
 		}
 	}
 
-	// The rerun of a year-old run is live — no recency denial (the hazard).
+	// The rerun of a year-old run is live: no recency denial (the hazard).
 	if live, err := exec.IsTaskInstanceLive(ctx, auth.AgentIdentity{TenantID: defaultTenantID(), RunID: runUUID, TaskID: "load", TryNumber: 2}); err != nil || !live {
 		t.Fatalf("rerun of an old run reads live=%v err=%v, want live=true (a recency clause would wrongly deny this)", live, err)
 	}

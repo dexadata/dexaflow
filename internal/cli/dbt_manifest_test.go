@@ -13,7 +13,7 @@ import (
 )
 
 // TestLiteDbtBin: a Lite compile parses the manifest with the per-DAG venv's dbt
-// (~/.dexaflow/dev/venvs/<dag>/bin/dbt) — the same dbt the task runs — not a system
+// (~/.dexaflow/dev/venvs/<dag>/bin/dbt) (the same dbt the task runs) not a system
 // dbt the user may not have (L1). It returns "" when the venv dbt is absent so the
 // caller falls back to PATH.
 func TestLiteDbtBin(t *testing.T) {
@@ -161,10 +161,10 @@ func TestDbtConnectionProfile(t *testing.T) {
 		t.Errorf("with conn = (%q, %q, %v), want (wh, shop, nil)", conn, prof, err)
 	}
 	if conn, prof, err := dbtConnectionProfile(dir, &domain.DbtConfig{Project: "p"}); err != nil || conn != "" || prof != "shop" {
-		t.Errorf("no conn = (%q, %q, %v), want ('', shop, nil) — the profile name feeds L4", conn, prof, err)
+		t.Errorf("no conn = (%q, %q, %v), want ('', shop, nil): the profile name feeds L4", conn, prof, err)
 	}
 	if conn, prof, err := dbtConnectionProfile(dir, &domain.DbtConfig{Project: "missing"}); err != nil || conn != "" || prof != "" {
-		t.Errorf("no project, no conn = (%q, %q, %v), want ('', '', nil) — graceful fallback", conn, prof, err)
+		t.Errorf("no project, no conn = (%q, %q, %v), want ('', '', nil): graceful fallback", conn, prof, err)
 	}
 	if _, _, err := dbtConnectionProfile(dir, &domain.DbtConfig{Project: "missing", Connection: "wh"}); err == nil {
 		t.Error("conn set but no dbt_project.yml: want a loud error")

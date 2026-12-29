@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Every accepted container-scan finding must say why it is accepted and when
-# that acceptance lapses — and the file holding them must actually be wired to a
+# that acceptance lapses, and the file holding them must actually be wired to a
 # scan.
 #
 # An ignore list is where a scanning policy goes to die. Not through a bad entry:
 # through a reasonable entry added in a hurry that nobody revisits, until the
-# list is the reason the scanner reports clean. Trivy gives us half the cure —
+# list is the reason the scanner reports clean. Trivy gives us half the cure:
 # it honours `expired_at` and stops suppressing once the date passes, so neglect
 # makes a finding COME BACK rather than stay hidden. It does not give us the
 # other half: nothing in Trivy requires an entry to carry an `expired_at` at all,
@@ -15,7 +15,7 @@
 # The wiring check is the part that is easy to leave out and the most likely to
 # fail open. A renamed ignore file, or a `--ignorefile` flag dropped from a
 # workflow during an edit, leaves this gate happily validating a file that no
-# scan reads — entries look accepted and suppress nothing, or worse, a scan runs
+# scan reads: entries look accepted and suppress nothing, or worse, a scan runs
 # with no suppressions and someone "fixes" the noise by disabling the scan.
 # Neither end proves the chain on its own, so both ends are checked here: the
 # workflows must reference an ignore file, and the file they reference must be
@@ -28,7 +28,7 @@
 # left this gate green, because the daily reporting scan still had it. That is
 # the one mutation that mattered and the only one the old shape could not see.
 # So every step that runs a trivy SCAN must carry an ignore-file reference of
-# its own — `--ignorefile` on the command line, the action's `trivyignores:` /
+# its own: `--ignorefile` on the command line, the action's `trivyignores:` /
 # `ignorefile:` input, or `TRIVY_IGNOREFILE` in the environment.
 #
 # A scan that must run with no suppressions (the unfiltered inventory keeps the
@@ -45,7 +45,7 @@
 # documentation; a grep would count those as wiring and pass a workflow that has
 # none. Shell-comment lines inside the parsed `run:` scripts are dropped for the
 # same reason, `\`-continuations are joined before the line is read, and `trivy`
-# counts as an invocation only in command position — `install /tmp/trivy
+# counts as an invocation only in command position: `install /tmp/trivy
 # /usr/local/bin/trivy` installs the binary, it does not scan anything.
 #
 # Classification fails CLOSED: a trivy subcommand this script does not recognise
@@ -94,7 +94,7 @@ PLACEHOLDERS = {"todo", "tbd", "fixme", "xxx", "n/a", "na", "none", "wip",
 FLAG = re.compile(r"--ignorefile[=\s]+(\S+)")
 EXEMPT = re.compile(r"trivy-ignorefile-exempt:\s*(\S.*)")
 
-# Subcommands that read an image/filesystem/repository and report findings —
+# Subcommands that read an image/filesystem/repository and report findings:
 # the ones an ignore file applies to.
 SCAN_SUBCOMMANDS = {"image", "i", "fs", "filesystem", "rootfs", "repo",
                     "repository", "config", "conf", "k8s", "vm", "sbom", "aws"}
@@ -185,8 +185,8 @@ def step_span(lines, step):
     """Raw workflow lines covering a step, plus the comment block above it.
 
     An exemption is an argument a human wrote next to the scan it excuses, and
-    the natural place to write it for an action step — which has no `run:` body
-    — is the comment immediately above. YAML comments are gone by the time the
+    the natural place to write it for an action step, which has no `run:` body
+    is the comment immediately above. YAML comments are gone by the time the
     document is parsed, so the raw text is read back over the step's own range.
     """
     start = step.get("__line__")
@@ -221,8 +221,8 @@ def wiring_refs(step, job, doc):
     with_ = step.get("with")
     if isinstance(with_, dict):
         # aquasecurity/trivy-action names it `trivyignores`, and accepts a
-        # comma-separated list. `args` is a free-form command line — other
-        # actions in this repository use it for entirely unrelated things — so
+        # comma-separated list. `args` is a free-form command line: other
+        # actions in this repository use it for entirely unrelated things, so
         # it is scanned for the flag rather than read as a path.
         for key in ("trivyignores", "ignorefile"):
             val = with_.get(key)
@@ -249,11 +249,11 @@ LineLoader.add_constructor(
 )
 
 if not wf_dir.is_dir():
-    sys.exit(f"FAIL: {wf_dir} is not a directory — the scan target moved, refusing to report clean")
+    sys.exit(f"FAIL: {wf_dir} is not a directory, the scan target moved, refusing to report clean")
 
 wf_files = sorted(list(wf_dir.glob("*.yaml")) + list(wf_dir.glob("*.yml")))
 if not wf_files:
-    sys.exit(f"FAIL: no workflow files under {wf_dir} — refusing to report clean")
+    sys.exit(f"FAIL: no workflow files under {wf_dir}, refusing to report clean")
 
 referenced = set()
 scans_seen = 0
@@ -386,7 +386,7 @@ for section in sorted(KNOWN_SECTIONS & set(doc)):
 
         stmt = e.get("statement")
         if not isinstance(stmt, str) or not stmt.strip():
-            fail.append(f"{where} ({vid}): missing 'statement' — say why this is accepted.")
+            fail.append(f"{where} ({vid}): missing 'statement', say why this is accepted.")
         else:
             s = " ".join(stmt.split())
             low = s.lower().rstrip(".")
@@ -401,7 +401,7 @@ for section in sorted(KNOWN_SECTIONS & set(doc)):
         exp = e.get("expired_at")
         if exp is None:
             fail.append(
-                f"{where} ({vid}): missing 'expired_at' — an acceptance with no end date "
+                f"{where} ({vid}): missing 'expired_at', an acceptance with no end date "
                 "is a permanent one."
             )
             continue
@@ -420,7 +420,7 @@ for section in sorted(KNOWN_SECTIONS & set(doc)):
         if exp < today:
             fail.append(
                 f"{where} ({vid}): 'expired_at' {exp} has lapsed. Trivy already stopped "
-                "honouring it, so the entry is dead weight — renew it deliberately or delete it."
+                "honouring it, so the entry is dead weight: renew it deliberately or delete it."
             )
         elif (exp - today).days > max_days:
             fail.append(
@@ -553,11 +553,11 @@ self_test() {
 	# ── Wiring. Both ends, because neither proves the chain alone. ───────
 	printf 'vulnerabilities: []\n' >"$tmp/.trivyignore.yaml"
 
-	wok() { # <label> — the workflow dir as currently written must pass
+	wok() { # <label>: the workflow dir as currently written must pass
 		check "$tmp/wf" "$tmp/.trivyignore.yaml" >/dev/null 2>&1 ||
 			{ echo "self-test FAIL: rejected $1" >&2; return 1; }
 	}
-	wbad() { # <label> — the workflow dir as currently written must fail
+	wbad() { # <label>: the workflow dir as currently written must fail
 		rc=0; check "$tmp/wf" "$tmp/.trivyignore.yaml" >/dev/null 2>&1 || rc=$?
 		[ "$rc" -ne 0 ] || { echo "self-test FAIL: accepted $1" >&2; return 1; }
 	}
@@ -654,7 +654,7 @@ self_test() {
 		>"$tmp/wf/scan.yaml"
 	wok "an ignore file passed through TRIVY_IGNOREFILE" || return 1
 
-	# Only a SHELL COMMENT mentions the flag — that is documentation, not wiring.
+	# Only a SHELL COMMENT mentions the flag: that is documentation, not wiring.
 	printf 'jobs:\n  scan:\n    steps:\n      - run: |\n          # we used to pass --ignorefile .trivyignore.yaml here\n          trivy image alpine\n' \
 		>"$tmp/wf/scan.yaml"
 	rc=0; check "$tmp/wf" "$tmp/.trivyignore.yaml" >/dev/null 2>&1 || rc=$?

@@ -54,7 +54,7 @@ builds:
     goos: [linux, darwin]
     goarch: [amd64, arm64]
     # dexaflow-mcp carries its version in `package main` (var version), so it needs
-    # the unqualified `main.version` ldflag — the shared *ldflags anchor targets
+    # the unqualified `main.version` ldflag: the shared *ldflags anchor targets
     # internal/version.* and would leave main.version at its "dev" default.
     ldflags:
       - -s -w
@@ -98,14 +98,14 @@ signs:
 # Control-plane container image (the binary embeds the UI). Built per arch and
 # joined into a multi-arch manifest.
 dockers:
-  # Each per-arch image gets BOTH tag forms — `{{ .Version }}` (no `v`, the
+  # Each per-arch image gets BOTH tag forms: `{{ .Version }}` (no `v`, the
   # GoReleaser default) AND `v{{ .Version }}` (the raw git tag). The migrate
   # workflow already publishes both forms via docker/metadata-action; keeping
   # server symmetric means a chart `--set image.tag=<X>` pin works no matter
   # which convention the operator follows.
   #
-  # Signed keyless by the `docker_signs:` block below — both manifest tags, by
-  # digest — so the control-plane image the Helm chart deploys carries the same
+  # Signed keyless by the `docker_signs:` block below, both manifest tags, by
+  # digest, so the control-plane image the Helm chart deploys carries the same
   # supply-chain posture (ADR 0014) as dexaflow-migrate and dexaflow-runtime, which
   # the release workflow signs in their own jobs.
   - id: server-amd64
@@ -235,7 +235,7 @@ docker_manifests:
 
 # Cosign keyless signing of the control-plane, MCP and CLI images. `artifacts: manifests`
 # signs each multi-arch manifest (`:{{ .Version }}` and `:v{{ .Version }}`) by
-# its digest — the reference an operator actually pulls — so both tag shapes are
+# its digest (the reference an operator actually pulls) so both tag shapes are
 # covered. GoReleaser resolves the pushed manifest digest and substitutes it for
 # ${digest}; `${artifact}@${digest}` therefore signs by digest, never by the
 # mutable tag. Requires id-token: write (set in the workflow) for the Sigstore

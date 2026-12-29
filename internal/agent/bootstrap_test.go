@@ -55,7 +55,7 @@ func TestClassifyBootstrapFailureNamesTheCause(t *testing.T) {
 
 // TestClassifyBootstrapFailureNeverEchoesTheError is the security invariant: the
 // reason is an end-user-visible field, so it must be drawn from a closed set of
-// classifications and never carry the raw internal error — which can name
+// classifications and never carry the raw internal error, which can name
 // credentials, token paths, or internal endpoints.
 func TestClassifyBootstrapFailureNeverEchoesTheError(t *testing.T) {
 	const secret = "bearer-eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9-supersecret"

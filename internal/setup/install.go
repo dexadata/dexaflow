@@ -181,7 +181,7 @@ func downloadVerifyExtract(ctx context.Context, client *http.Client, b PythonBui
 }
 
 // fetchVerify downloads url, caps the body at maxBytes, and verifies its SHA-256
-// against wantSHA before returning the bytes — so a managed toolchain (CPython,
+// against wantSHA before returning the bytes, so a managed toolchain (CPython,
 // PostgreSQL) is never extracted unverified. label names the artifact in errors.
 func fetchVerify(ctx context.Context, client *http.Client, url, wantSHA string, maxBytes int64, label string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
@@ -237,7 +237,7 @@ func extractTarGz(data []byte, destDir string) error {
 
 // extractEntry writes a single tar entry (directory, regular file, symlink, or
 // hard link) under destDir. The entry name is sanitized to stay within destDir (Zip Slip),
-// and a symlink whose target would resolve outside destDir is refused — so a
+// and a symlink whose target would resolve outside destDir is refused, so a
 // malicious archive can neither write outside the extraction root nor plant an
 // escaping symlink that a later entry could write through.
 func extractEntry(tr *tar.Reader, hdr *tar.Header, destDir, name string) error {
@@ -347,7 +347,7 @@ func extractHardlink(hdr *tar.Header, destDir, target, name string) error {
 }
 
 // extractSymlink creates one symlink entry safely. It refuses a link whose
-// target would resolve outside destDir — lexically (absolute, or climbing out
+// target would resolve outside destDir: lexically (absolute, or climbing out
 // via "..") and, when the target already exists, by its real on-disk path. The
 // filepath.EvalSymlinks resolution both confirms containment and is what clears
 // go/unsafe-unzip-symlink (the query treats symlink resolution as the barrier).
@@ -375,8 +375,8 @@ func extractSymlink(hdr *tar.Header, destDir, target, name string) error {
 	// os.Symlink fails EEXIST if target is already present, which breaks a
 	// re-extract over an existing install (the regular-file branch overwrites via
 	// O_TRUNC). Remove any prior entry first to match that idempotent behavior.
-	// RemoveAll (not os.Remove) so a TYPE change — a prior extract leaving a
-	// non-empty directory where a symlink now belongs — is cleared too, rather
+	// RemoveAll (not os.Remove) so a TYPE change: a prior extract leaving a
+	// non-empty directory where a symlink now belongs: is cleared too, rather
 	// than failing with a non-IsNotExist ENOTEMPTY. Target is already sanitized by
 	// the containment checks above.
 	if rmErr := os.RemoveAll(target); rmErr != nil {
@@ -387,7 +387,7 @@ func extractSymlink(hdr *tar.Header, destDir, target, name string) error {
 
 // sanitizeArchivePath joins a tar entry name onto destDir, returning the safe
 // path. It refuses any entry that is not a local path (absolute, empty, or
-// escaping via "..") — filepath.IsLocal is the canonical Zip-Slip guard, and
+// escaping via ".."): filepath.IsLocal is the canonical Zip-Slip guard, and
 // returning the path keeps the sanitizer on the same data flow as the sinks.
 func sanitizeArchivePath(destDir, name string) (string, error) {
 	if !filepath.IsLocal(name) {

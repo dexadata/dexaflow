@@ -35,9 +35,9 @@ type breakGlass struct {
 
 // newBreakGlass builds the gate from the allowlist. In JWT mode (oidcEnabled
 // false) the credential path is the primary auth, so an empty allowlist returns
-// nil (ungated) — break-glass is an OIDC concept. Under OIDC it ALWAYS gates: an
+// nil (ungated): break-glass is an OIDC concept. Under OIDC it ALWAYS gates: an
 // empty allowlist yields a gate that admits no one, i.e. SSO-only (every password
-// login rejected). Returning nil for OIDC + empty was the bypass — POST
+// login rejected). Returning nil for OIDC + empty was the bypass: POST
 // /auth/token stayed fully open for every password user (e.g. the seeded admin).
 func newBreakGlass(emails []string, audit AuthAuditWriter, oidcEnabled bool) *breakGlass {
 	if len(emails) == 0 && !oidcEnabled {
@@ -165,7 +165,7 @@ func authTokenHandler(authn auth.Authenticator, limiter *auth.RateLimiter, ttlSe
 			return
 		}
 		// Trim the username/tenant (emails carry no meaningful surrounding space and
-		// autofill/paste often add one), but NEVER the password — trailing/leading
+		// autofill/paste often add one), but NEVER the password: trailing/leading
 		// spaces are valid password characters, and silently trimming them is unsafe.
 		if !checks.acquire(c.Request.Context()) {
 			// The client went away while every password check slot was busy.

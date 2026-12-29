@@ -22,7 +22,7 @@ func TestNewGCSStoreRequiresBucket(t *testing.T) {
 // service-account credentials file, asserting the constructor wires the bucket and
 // satisfies ObjectStore. A service-account token source is built lazily, so this
 // makes no network call. The keyless (ADC) path is not exercised here because it
-// requires ambient GKE Workload Identity — the memStore tests in object_test.go
+// requires ambient GKE Workload Identity: the memStore tests in object_test.go
 // cover the provider-agnostic Put/Get behavior instead.
 func TestNewGCSStoreBuildsClient(t *testing.T) {
 	credFile := writeFakeServiceAccount(t)

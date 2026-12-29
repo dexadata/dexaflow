@@ -123,7 +123,7 @@ func TestPoolCRUDLifecycle(t *testing.T) {
 }
 
 // TestPoolResponseAirflowSlotAccounting: the collection reports occupied/open
-// slots the Airflow UI renders — occupied = running+queued, open = slots−occupied.
+// slots the Airflow UI renders: occupied = running+queued, open = slots−occupied.
 func TestPoolResponseAirflowSlotAccounting(t *testing.T) {
 	store := &fakePoolStore{
 		pools: map[string]domain.Pool{"default_pool": {Name: "default_pool", Slots: 4, IsDefault: true}},
@@ -147,7 +147,7 @@ func TestPoolResponseAirflowSlotAccounting(t *testing.T) {
 }
 
 // TestPoolMutationsAreAdminGated: a viewer (no write:pool) cannot create, update,
-// or delete pools — the same admin gate connections and variables use.
+// or delete pools: the same admin gate connections and variables use.
 func TestPoolMutationsAreAdminGated(t *testing.T) {
 	store := &fakePoolStore{pools: map[string]domain.Pool{"etl": {Name: "etl", Slots: 1}}}
 	srv := poolServer(store, true, "viewer")
@@ -164,7 +164,7 @@ func TestPoolMutationsAreAdminGated(t *testing.T) {
 }
 
 // TestPoolsLiteServesEmptyStub is the Lite-safety lock at the API surface: on a
-// non-Pro edition the real CRUD is NOT mounted — GET returns the graceful empty
+// non-Pro edition the real CRUD is NOT mounted: GET returns the graceful empty
 // collection (so the Pools screen renders) and a write is not routed.
 func TestPoolsLiteServesEmptyStub(t *testing.T) {
 	store := &fakePoolStore{pools: map[string]domain.Pool{"etl": {Name: "etl", Slots: 1}}}
@@ -188,7 +188,7 @@ func TestPoolsLiteServesEmptyStub(t *testing.T) {
 }
 
 // TestPoolDeleteDefaultRejected: the implicit default pool cannot be deleted
-// (Airflow parity) — the store's conflict surfaces as 409.
+// (Airflow parity): the store's conflict surfaces as 409.
 func TestPoolDeleteDefaultRejected(t *testing.T) {
 	store := &fakePoolStore{pools: map[string]domain.Pool{
 		"default_pool": {Name: "default_pool", Slots: 128, IsDefault: true},

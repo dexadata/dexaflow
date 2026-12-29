@@ -17,7 +17,7 @@ func failingK8sClient() (kubernetes.Interface, error) {
 
 // TestBuildTokenExchange_FailsClosedWhenClientUnavailable locks the #700 fix:
 // with the exchange transport explicitly selected on a Kubernetes executor, a
-// Kubernetes client that cannot be built must FAIL BOOT — not warn-and-continue
+// Kubernetes client that cannot be built must FAIL BOOT: not warn-and-continue
 // with the exchange unwired, which turns every task pod's bootstrap into an
 // Unimplemented ExchangeToken while /readyz stays green.
 func TestBuildTokenExchange_FailsClosedWhenClientUnavailable(t *testing.T) {

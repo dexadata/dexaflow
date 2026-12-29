@@ -209,7 +209,7 @@ func TestKubernetesWarmPodsCreateStampsAnchorOwner(t *testing.T) {
 
 // TestKubernetesEnsureWarmAnchorIdempotent proves EnsureWarmAnchor creates the
 // anchor ConfigMap and returns its UID on the first call, and on a second call
-// (AlreadyExists) is NOT an error and returns the SAME UID — so every warm pod
+// (AlreadyExists) is NOT an error and returns the SAME UID, so every warm pod
 // created across ticks is stamped with the same owner UID. The apiserver-assigned
 // UID is simulated by a create reactor (the fake tracker assigns none).
 func TestKubernetesEnsureWarmAnchorIdempotent(t *testing.T) {

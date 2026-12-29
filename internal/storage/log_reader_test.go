@@ -11,9 +11,9 @@ import (
 )
 
 // TestClassifyLogReadError pins the HIGH-3 fix: only a genuine absence maps to
-// domain.ErrNotFound (→ 404 / "no logs"); every other sink error — the ones an
+// domain.ErrNotFound (→ 404 / "no logs"); every other sink error: the ones an
 // object store surfaces (throttling, 5xx, denied creds, wrong region, missing
-// bucket) — must propagate so the API returns 5xx, never a misleading 200.
+// bucket): must propagate so the API returns 5xx, never a misleading 200.
 func TestClassifyLogReadError(t *testing.T) {
 	t.Run("object not-found maps to ErrNotFound", func(t *testing.T) {
 		got := classifyLogReadError(fmt.Errorf("reading log object: %w", logs.ErrObjectNotFound))

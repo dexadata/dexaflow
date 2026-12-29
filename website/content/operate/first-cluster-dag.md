@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /first-pro-dag.html
 # --- end AUTO redirect aliases ---
@@ -14,7 +14,7 @@ control plane, in **one command**. Where the 2-minute [Local loop](/contribute/l
 hides the artifact boundary so you can iterate, Cluster makes it explicit, because that
 boundary is what `dexaflow deploy` automates for you.
 
-A DAG is an **immutable artifact** — a `dag.json` + a container image, versioned
+A DAG is an **immutable artifact**: a `dag.json` + a container image, versioned
 together ([ADR 0003](/project/adrs/0003-dag-as-image/)). `dexaflow deploy` moves it across
 every boundary in one shot:
 

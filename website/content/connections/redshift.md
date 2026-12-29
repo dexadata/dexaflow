@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/redshift.html
 # --- end AUTO redirect aliases ---
@@ -45,7 +45,7 @@ password with reserved characters.
 | Conn Type | yes | `redshift`. |
 | Host | yes | Cluster endpoint, e.g. `mycluster.abc123.eu-central-1.redshift.amazonaws.com`. |
 | Port | optional | Defaults to `5439`. |
-| Login | yes* | DB user. Omit when using IAM auth (keyless — preferred). |
+| Login | yes* | DB user. Omit when using IAM auth (keyless: preferred). |
 | Password | yes* | DB password. Stored encrypted at rest (ADR 0019). Omit for IAM auth. |
 | Schema | optional | The database name. |
 | Extra | optional | JSON, e.g. `{"sslmode":"require"}` or IAM hints (`{"iam":true,"cluster_identifier":"mycluster"}`). |
@@ -57,7 +57,7 @@ mint temporary credentials.
 
 ## Example DAG (doc-only)
 
-The provider import goes **inside** the `@task` body — a top-level provider
+The provider import goes **inside** the `@task` body: a top-level provider
 import runs at parse time and fails the compile (the parser image doesn't carry
 provider deps).
 
@@ -94,12 +94,12 @@ connectors:
   password ([ADR 0035](/project/adrs/0035-cloud-connector-auth-keyless-first/)). The
   Connection then carries only the host + IAM hints, no secret.
 - **TLS in transit.** Pass `sslmode=require` (or `verify-full`) in **Extra**.
-- **Never log the URI** — it carries the password. Log host + login only.
+- **Never log the URI**: it carries the password. Log host + login only.
 - Secrets travel only over the authenticated, TLS agent channel (ADR 0021).
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- ADR 0035 — keyless-first cloud connector auth.
-- [athena.md](/connections/athena/) — the other AWS data service in this batch.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- ADR 0035: keyless-first cloud connector auth.
+- [athena.md](/connections/athena/): the other AWS data service in this batch.

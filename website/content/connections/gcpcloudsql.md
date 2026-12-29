@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/gcpcloudsql.html
 # --- end AUTO redirect aliases ---
@@ -11,7 +11,7 @@ description: Google Cloud SQL connection
 
 Connect to a Google Cloud SQL instance (Postgres / MySQL) from a managed
 Dexaflow Connection. The instance coordinates live in **Extra**; there is no
-password on the Connection — auth flows through the Cloud SQL connector via the
+password on the Connection: auth flows through the Cloud SQL connector via the
 task's ambient identity (ADC).
 
 ## Declare the provider
@@ -49,7 +49,7 @@ using the task's ambient identity (see Security).
 
 ## Example DAG (doc-only)
 
-The provider import goes **inside** the `@task` body — a top-level provider
+The provider import goes **inside** the `@task` body: a top-level provider
 import fails the compile.
 
 ```python
@@ -90,8 +90,8 @@ connectors:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- ADR 0035 — keyless-first cloud connector auth.
-- [google_cloud_platform.md](/connections/google_cloud_platform/) — the generic GCP connection and full keyless background.
-- [gcpbigquery.md](/connections/gcpbigquery/) — the other GCP data service in this batch.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- ADR 0035: keyless-first cloud connector auth.
+- [google_cloud_platform.md](/connections/google_cloud_platform/): the generic GCP connection and full keyless background.
+- [gcpbigquery.md](/connections/gcpbigquery/): the other GCP data service in this batch.

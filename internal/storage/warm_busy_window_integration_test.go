@@ -1,13 +1,13 @@
 //go:build integration
 
-// Package storage_test — the warm busy-window reliability guard (ADR 0058 N1d-b,
+// Package storage_test: the warm busy-window reliability guard (ADR 0058 N1d-b,
 // review finding "Hole A").
 //
 // BindWarmAttempt stamps warm_worker_id the instant a warm worker ACKs an
 // assignment as started, while the TI is still `queued`; the child reports
 // RUNNING (queued->running) only a moment later. The old ListBusyWarmWorkerPods
 // counted a worker busy ONLY when state='running', so between the ack and the
-// RUNNING report the starting worker classified as IDLE — and if that tick had
+// RUNNING report the starting worker classified as IDLE, and if that tick had
 // len(idle) > EffectiveMinIdle (min_idle lowered, a burst subsiding, a draining
 // sibling) the excess-idle-tail delete removed a worker that was actively
 // starting an attempt: an M1 violation that kills a just-started attempt.
@@ -18,7 +18,7 @@
 //   - The full seam (real busy source + real reconciler): a warm pod bound to a
 //     queued (not-yet-running) TI must be classified BUSY and NOT deleted even
 //     when the idle target says to scale down. RED before the fix (the pod was
-//     deleted — the M1 kill), green after.
+//     deleted: the M1 kill), green after.
 //   - The widened busy query + the same-row re-dispatch clear:
 //     ListBusyWarmWorkerPods returns a worker for a queued+bound TI, and does NOT
 //     return one for a row that was bound then re-dispatched (RequeueForRedispatch
@@ -91,14 +91,14 @@ func (f *fakeWarmPodsPG) ListWarmAnchors(_ context.Context) ([]string, error) {
 // TestWarmPoolReconcileKeepsQueuedBoundWorkerIntegration is the load-bearing
 // busy-window regression (Hole A). It drives the REAL warm-pool reconciler with
 // the REAL busy source (SchedulerStore.ListBusyWarmWorkerPods) over a TI that a
-// warm worker has bound while still `queued` — the exact starting-but-not-yet-
+// warm worker has bound while still `queued`: the exact starting-but-not-yet-
 // running window. The reconciler's target says to scale the idle buffer to 0
 // (EffectiveMinIdle=0), so the ONLY thing keeping the pod alive is being seen as
 // busy.
 //
 // Before the fix the busy query filtered state='running', so a queued+bound TI
 // produced an EMPTY busy set: the reconciler saw one IDLE worker over a target of
-// 0 and DELETED it — killing an attempt the worker was starting. After the fix
+// 0 and DELETED it: killing an attempt the worker was starting. After the fix
 // the busy set spans queued+running, so the worker is BUSY and is left to finish.
 func TestWarmPoolReconcileKeepsQueuedBoundWorkerIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
@@ -126,7 +126,7 @@ func TestWarmPoolReconcileKeepsQueuedBoundWorkerIntegration(t *testing.T) {
 
 	for _, d := range pods.deleted {
 		if d == warmPod {
-			t.Fatalf("reconciler deleted %q — a warm worker STARTING a queued+bound attempt "+
+			t.Fatalf("reconciler deleted %q: a warm worker STARTING a queued+bound attempt "+
 				"must be classified busy and never deleted (M1 / Hole A)", warmPod)
 		}
 	}
@@ -137,18 +137,18 @@ func TestWarmPoolReconcileKeepsQueuedBoundWorkerIntegration(t *testing.T) {
 //
 //   - a queued+bound TI's worker IS in the busy set (the widened predicate), and
 //   - a worker whose bound row was re-dispatched via RequeueForRedispatch is NOT
-//     in the busy set (the clear worked — the re-dispatched row carries no stale
+//     in the busy set (the clear worked: the re-dispatched row carries no stale
 //     binding, so the gone worker is not falsely marked busy).
 func TestListBusyWarmWorkerPodsQueuedBoundIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	stamp := time.Now().UnixNano()
 
-	// (1) queued + bound — its worker MUST be in the busy set.
+	// (1) queued + bound: its worker MUST be in the busy set.
 	liveDag := fmt.Sprintf("busy_queued_live_%d", stamp)
 	livePod := fmt.Sprintf("leoflow-warm-bqlive-%d", stamp)
 	seedQueuedWarmTask(t, repo, sched, exec, ctx, liveDag, "load", livePod)
 
-	// (2) bound-then-re-dispatched — its worker must NOT be in the busy set. Bind
+	// (2) bound-then-re-dispatched: its worker must NOT be in the busy set. Bind
 	// while queued, then RequeueForRedispatch moves the SAME row queued->scheduled
 	// and (with the fix) clears warm_worker_id.
 	reDag := fmt.Sprintf("busy_queued_redispatch_%d", stamp)
@@ -164,11 +164,11 @@ func TestListBusyWarmWorkerPodsQueuedBoundIntegration(t *testing.T) {
 	}
 
 	if !busy[livePod] {
-		t.Errorf("busy set is missing %q — a queued+bound worker (starting an attempt) "+
+		t.Errorf("busy set is missing %q: a queued+bound worker (starting an attempt) "+
 			"must be counted busy so the reconciler never deletes it", livePod)
 	}
 	if busy[rePod] {
-		t.Errorf("busy set contains %q — a re-dispatched row must clear warm_worker_id, "+
+		t.Errorf("busy set contains %q: a re-dispatched row must clear warm_worker_id, "+
 			"so the gone worker is not falsely marked busy (stale-binding vector)", rePod)
 	}
 }

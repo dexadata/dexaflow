@@ -17,8 +17,8 @@ import (
 // agent transport, the hole review found in #961's fix and #1068 repeats.
 //
 // agentrpc now sends the task pod a fixed phrase per operation and keeps the
-// real cause in the control-plane log; only a domain.SafeError — an error
-// someone deliberately wrote as client-facing — still contributes text. One
+// real cause in the control-plane log; only a domain.SafeError: an error
+// someone deliberately wrote as client-facing: still contributes text. One
 // message was converted on that basis: "task X not found in run Y", which tells
 // the operator the pod is running a task its dag_version does not declare (a
 // stale image, a mismatched version) rather than that the control plane is

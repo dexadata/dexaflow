@@ -10,8 +10,8 @@ import (
 )
 
 // DecisionRecorder records the reaper's per-tick decision metrics. It is the
-// narrow slice of the scheduler's metrics sink the reapers need — only the one
-// counter — so the executor depends on a capability, not on the observability
+// narrow slice of the scheduler's metrics sink the reapers need: only the one
+// counter, so the executor depends on a capability, not on the observability
 // package. A nil DecisionRecorder is tolerated (tests need not stub it).
 type DecisionRecorder interface {
 	RecordSchedulerDecision(decisionType string)
@@ -34,7 +34,7 @@ type ReaperStore interface {
 // before a backstop reaps it.
 //
 //   - orphan (5m):        a running dag run may stay quiet this long before the
-//     run reaper declares it orphaned — well above any healthy tick or hand-off.
+//     run reaper declares it orphaned: well above any healthy tick or hand-off.
 //   - agent-lost (90s):   6x the default 15s agent heartbeat interval, tolerating
 //     a handful of missed pings before failing the TI as agent_lost.
 //   - dispatch-lost (3m): well above healthy dispatch latency on Lite or Pro, so
@@ -68,13 +68,13 @@ type ReaperConfig struct {
 	// transition, below which the pod-lost reaper does not consult pod liveness.
 	PodLostGrace time.Duration
 	// SettlingGrace is the minimum time after this instance acquires leadership
-	// before ANY reaper may act — one rung of the leader-settling gate, which
+	// before ANY reaper may act: one rung of the leader-settling gate, which
 	// also requires a synced pod informer and a completed reconciler sweep. See
 	// defaultSettlingGrace and Reaper.settling. Zero disables the whole gate.
 	SettlingGrace time.Duration
 }
 
-// DefaultReaperConfig returns the production thresholds — the exact values the
+// DefaultReaperConfig returns the production thresholds: the exact values the
 // scheduler configured before the reapers moved here.
 func DefaultReaperConfig() ReaperConfig {
 	return ReaperConfig{
@@ -86,15 +86,15 @@ func DefaultReaperConfig() ReaperConfig {
 	}
 }
 
-// destructiveGate reports whether a reaper may take a destructive action — mark
-// a TI or run failed, delete a pod — right now. Every reaper consults it
+// destructiveGate reports whether a reaper may take a destructive action: mark
+// a TI or run failed, delete a pod: right now. Every reaper consults it
 // immediately before each such call (not only at the top of the tick), so a
 // shutdown or leader step-down that lands after the candidate list was read
 // still stops the write that would follow. A nil gate is open (Lite / tests).
 //
 // The invariant: a leader that is terminating or stepping down must not mark or
 // delete. Its context is being canceled, its view of the fleet is about to go
-// stale, and the successor redoes every reap under its own settling gate — so
+// stale, and the successor redoes every reap under its own settling gate, so
 // a destructive write on the way out is at best redundant and at worst the
 // false reap the gate exists to prevent.
 type destructiveGate func(ctx context.Context) bool
@@ -167,7 +167,7 @@ type ReaperGates struct {
 // consumers exactly the way pods/cache are threaded: the warm-worker-lost reaper
 // (which recovers a dead worker's attempts) and the dispatch-lost reaper's H3
 // defer. Nil (warm pools off / not wired) makes the warm reaper a no-op and the
-// dispatch-lost warm defer inert — with the flag off no TI ever carries a
+// dispatch-lost warm defer inert: with the flag off no TI ever carries a
 // warm_worker_id either, so both warm paths are doubly inert, byte-for-byte today.
 func NewReaper(store ReaperStore, pods PodManager, cache PodPresenceCache, warmPods WarmPodLister, rec DecisionRecorder, logger *slog.Logger, cfg ReaperConfig, gates ReaperGates) *Reaper {
 	orphan := newOrphanReaper(store, logger, cfg.OrphanThreshold, rec)
@@ -325,7 +325,7 @@ type settlingVerdict struct {
 // stale heartbeat (the receiver was down), a task pod that exited during the
 // outage (its terminal report found no server), a run with no recent activity.
 // Each reaper used to carry its own post-leadership grace; that closes the race
-// per reaper and leaves the class open — the reaper cadence and the reconciler
+// per reaper and leaves the class open: the reaper cadence and the reconciler
 // cadence were independent clocks, so a grace tuned against one sweep interval
 // still allowed zero completed sweeps. One gate over the observable facts (the
 // sweep DID complete; the cache IS synced; the fleet HAD a grace to re-heartbeat)
@@ -339,7 +339,7 @@ type settlingVerdict struct {
 // exist to prevent. By then the reconciler has had at least four cycles, so the
 // diagnosis "the sweep is broken" is real, not a scheduling artifact.
 //
-// Why opening it is safe — the argument the valve rests on. The dominant reason
+// Why opening it is safe: the argument the valve rests on. The dominant reason
 // a sweep never completes is that the apiserver cannot be read: unreachable,
 // unauthorized, throttled. The reconciler's pod LIST and the reapers' own
 // pod-presence LIST hit that same apiserver, so that failure usually denies
@@ -351,14 +351,14 @@ type settlingVerdict struct {
 // would grow a false reputation. RBAC cannot split them (one rule, one verb,
 // one resource, and Kubernetes RBAC has no field or label granularity), yet a
 // broad namespace-wide LIST can time out where a narrow server-side-filtered
-// one succeeds — which is exactly the trigger this whole class was reported
-// under — an informer that never syncs needs `watch` where the reapers need
+// one succeeds, which is exactly the trigger this whole class was reported
+// under: an informer that never syncs needs `watch` where the reapers need
 // only `list`, and API Priority and Fairness can starve the heavy request while
 // the cheap one gets through. That divergence is precisely why the valve must
 // not be the only guard, and why pod-lost reaps on absence alone.
 //
-// The gate covers the remaining case — the apiserver answers but no sweep has
-// yet run under this leadership — and the valve trades that window for not
+// The gate covers the remaining case: the apiserver answers but no sweep has
+// yet run under this leadership, and the valve trades that window for not
 // wedging the reapers forever.
 //
 // The valve must therefore never be the only thing standing between a
@@ -370,13 +370,13 @@ type settlingVerdict struct {
 //
 // The warm-worker-lost reaper is gated too although its signal (a warm pod's
 // own liveness, read by a live LIST that fails closed) is not one a restart
-// manufactures: delaying it by the grace is harmless — a dead worker's attempts
+// manufactures: delaying it by the grace is harmless, a dead worker's attempts
 // are recovered a little later, and warm-pool REFILL is a separate loop that
-// is not gated — and one uniform gate is the point.
+// is not gated, and one uniform gate is the point.
 //
 // Nil inputs are satisfied conditions: Lite wires only the leadership stamp, so
 // it is held by the grace alone. A zero leadership stamp (not leading) also opens the gate
-// here — the destructive gate mayReap owns the not-leading case.
+// here: the destructive gate mayReap owns the not-leading case.
 func (r *Reaper) settling(now time.Time) settlingVerdict {
 	if r.leaderSince == nil || r.settlingGrace <= 0 {
 		return settlingVerdict{}
@@ -417,7 +417,7 @@ func (r *Reaper) settlingPending(since time.Time, elapsed time.Duration) string 
 // a clean stuck-queued -> failed -> orphan-run-failed chain can complete in a
 // single tick once the thresholds elapse.
 //
-// The whole tick is skipped — and the skip metered as reap_gate_skip — when the
+// The whole tick is skipped (and the skip metered as reap_gate_skip) when the
 // destructive gate is closed on entry: a canceled context (SIGTERM drain, the
 // step-down cancel fan-out), a scheduler in step-down, or a lost leadership. It
 // is likewise skipped, metered as reap_settling_skip, while the leader has not
@@ -477,7 +477,7 @@ func (r *Reaper) ReapOnce(ctx context.Context) error {
 // to WARN only when it wraps context.Canceled AND the scheduler is currently in a
 // graceful leader step-down (the run-context is canceled as the leader releases
 // the advisory lock, and every in-flight reaper returns "context canceled"
-// milliseconds later — a non-event). Any other error, or a cancel outside a
+// milliseconds later: a non-event). Any other error, or a cancel outside a
 // known step-down, stays ERROR: the tripwire that catches an unexpected cancel.
 func (r *Reaper) logError(msg string, err error) {
 	if r.inStepDown != nil && r.inStepDown() && errors.Is(err, context.Canceled) {

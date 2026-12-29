@@ -219,7 +219,7 @@ func TestSearchLogsRunWideCaps(t *testing.T) {
 
 // TestSearchLogsRunWideToleratesMissingLog: in run-wide mode a task whose log
 // can't be fetched (never ran, or the endpoint errors) is skipped rather than
-// failing the whole search — the matches from the other tasks still come back.
+// failing the whole search: the matches from the other tasks still come back.
 func TestSearchLogsRunWideToleratesMissingLog(t *testing.T) {
 	h := testHandlers(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -265,7 +265,7 @@ func TestSearchLogsTruncates(t *testing.T) {
 }
 
 // TestDiagnoseRunCapsGiantLine: a single newline-free megabyte line must not
-// slip into the agent context whole — line-count truncation doesn't catch it, so
+// slip into the agent context whole: line-count truncation doesn't catch it, so
 // each line is length-capped (D10 "cap line length").
 func TestDiagnoseRunCapsGiantLine(t *testing.T) {
 	giant := strings.Repeat("A", 5_000_000)
@@ -342,7 +342,7 @@ func TestDiagnoseRunMissingArgs(t *testing.T) {
 }
 
 // TestNewServerRegistersListDags connects a client to the server over an
-// in-memory transport and asserts list_dags is discoverable via tools/list —
+// in-memory transport and asserts list_dags is discoverable via tools/list:
 // the tool has to be REGISTERED, not just implemented (a registered-but-invisible
 // tool is the powerlab UX trap this guards against).
 func TestNewServerRegistersListDags(t *testing.T) {
@@ -383,7 +383,7 @@ func TestNewServerRegistersListDags(t *testing.T) {
 // TestNewServerAdvertisesResources connects a client and asserts every resource
 // is discoverable via resources/list (static) and resources/templates/list
 // (templated). This is the same "registered-but-invisible" guard the tools test
-// applies — a resource clients can't enumerate is a resource they won't use.
+// applies: a resource clients can't enumerate is a resource they won't use.
 func TestNewServerAdvertisesResources(t *testing.T) {
 	ctx := context.Background()
 	api, err := apiclient.New("http://control-plane.invalid", "")
@@ -452,7 +452,7 @@ func testHandlers(t *testing.T, fn http.HandlerFunc) *handlers {
 
 // TestPerRequestTokenPassThrough: in http mode (requireBearer), a request
 // carrying an Authorization header makes the handler build a client with THAT
-// token, and the control plane sees it — the pass-through the Pro transport
+// token, and the control plane sees it: the pass-through the Pro transport
 // relies on (D9).
 func TestPerRequestTokenPassThrough(t *testing.T) {
 	var gotAuth string
@@ -480,7 +480,7 @@ func TestPerRequestTokenPassThrough(t *testing.T) {
 }
 
 // TestHTTPModeRefusesMissingBearer: in http mode a bearer-less request is
-// refused, NOT served with the base client — otherwise an anonymous caller could
+// refused, NOT served with the base client: otherwise an anonymous caller could
 // ride an ambient process token (the D9 defect the review caught). The control
 // plane must never be touched.
 func TestHTTPModeRefusesMissingBearer(t *testing.T) {
@@ -498,7 +498,7 @@ func TestHTTPModeRefusesMissingBearer(t *testing.T) {
 	}
 	h := &handlers{api: base, serverURL: srv.URL, requireBearer: true}
 
-	// No Extra at all, and an explicitly empty header — both must be refused.
+	// No Extra at all, and an explicitly empty header: both must be refused.
 	for _, req := range []*mcpsdk.CallToolRequest{
 		{},
 		{Extra: &mcpsdk.RequestExtra{Header: http.Header{}}},
@@ -515,7 +515,7 @@ func TestHTTPModeRefusesMissingBearer(t *testing.T) {
 
 // TestStdioIgnoresHeader: in stdio mode (requireBearer=false) the base
 // (process-token) client is always used and any inbound Authorization header is
-// ignored — so stdio can't be coaxed into per-request re-tokening.
+// ignored, so stdio can't be coaxed into per-request re-tokening.
 func TestStdioIgnoresHeader(t *testing.T) {
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

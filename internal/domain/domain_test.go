@@ -147,7 +147,7 @@ func TestDexaflowConfigValidateRejectsInvalidConfigs(t *testing.T) {
 // A resource quantity Kubernetes cannot parse must be rejected where the author
 // is still watching. It used to be dropped in silence at pod build
 // (internal/executor/kubernetes.go quantities()), so a DAG asking for a 2 GB
-// memory limit got a pod with NO limit — the opposite of what was requested, on
+// memory limit got a pod with NO limit: the opposite of what was requested, on
 // a shared node, with nothing said. "2GB" is exactly the plausible typo: it is
 // how memory is written everywhere except Kubernetes, which wants 2Gi or 2G.
 func TestDAGSpecValidateRejectsUnparseableResourceQuantities(t *testing.T) {
@@ -178,7 +178,7 @@ func TestDAGSpecValidateRejectsUnparseableResourceQuantities(t *testing.T) {
 	}
 }
 
-// The forms Kubernetes accepts must keep working — this validation must not
+// The forms Kubernetes accepts must keep working: this validation must not
 // become a second, stricter grammar that rejects legitimate specs.
 func TestDAGSpecValidateAcceptsKubernetesQuantities(t *testing.T) {
 	for _, q := range []Resources{

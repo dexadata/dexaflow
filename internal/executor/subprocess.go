@@ -22,7 +22,7 @@ import (
 // `dag.py` file, so the spawned agent's `python -m leoflow_runtime dag:<task>`
 // can importlib it without depending on a globally-correct CWD. Used by the
 // SubprocessExecutor (Lite). An empty source returns ("", no-op cleanup, nil)
-// so the executor falls back to its configured global workdir — preserving the
+// so the executor falls back to its configured global workdir: preserving the
 // Pro/K8s path where the source lives inside the container image.
 //
 // projectDir, when set, is the DAG's project view (resolveLiteProjectForDag):
@@ -164,7 +164,7 @@ func NewSubprocessExecutor(agentPath string, logger *slog.Logger) *SubprocessExe
 // <venvsRoot>/<dagID>/bin/python when both fields are non-empty AND the file
 // exists, and "" otherwise (so the caller keeps the inherited LEOFLOW_PYTHON).
 // Pulled out so it can be unit-tested without spawning a subprocess (the bug
-// class is silent fallback to the wrong venv — exactly what an integration
+// class is silent fallback to the wrong venv: exactly what an integration
 // test would mask).
 func resolveLitePythonForDag(venvsRoot, dagID string) string {
 	if venvsRoot == "" || dagID == "" {
@@ -195,7 +195,7 @@ func (e *SubprocessExecutor) SetStagingRoot(dir string) { e.stagingRoot = dir }
 func (e *SubprocessExecutor) SetStagingStore(s StagingStore) { e.staging = s }
 
 // prependVenvBin puts a per-DAG venv's bin dir ahead of basePATH so
-// venv-installed console scripts (e.g. `dbt`) resolve for bash tasks — the PATH
+// venv-installed console scripts (e.g. `dbt`) resolve for bash tasks: the PATH
 // analog of resolveLitePythonForDag, which only wires `python` for Python
 // tasks. perDagPy is the venv interpreter (…/bin/python); an empty one returns
 // basePATH unchanged. Without this a dbt model task runs bare `dbt` against the
@@ -392,7 +392,7 @@ func (e *SubprocessExecutor) GCStagingDirs(ctx context.Context, ttl time.Duratio
 
 // dbtScratchEnv points dbt's profiles/target/logs at a private per-task scratch
 // dir, mirroring the pod base image's ENV (runtime/Dockerfile) so a Lite dbt task
-// never writes profiles.yml (which carries the connection secret) into its CWD —
+// never writes profiles.yml (which carries the connection secret) into its CWD:
 // the dbt project in the user's working tree, where it would clobber the repo's
 // versioned profiles.yml (#882). Harmless for non-dbt tasks (they ignore it).
 func dbtScratchEnv(scratch string) []string {
@@ -422,14 +422,14 @@ func dbtResumeDir(tenant, dagID, runID string) string {
 // is. The process is reaped in the background.
 //
 // A subprocess dispatch failure is always Rejected: a Lite executor talks to no
-// apiserver, so its errors are never cluster backpressure — this preserves
+// apiserver, so its errors are never cluster backpressure: this preserves
 // today's "every Lite error is permanent" behavior across the typed seam (ADR
 // 0051 Phase 4). Success is Dispatched (the agent reports its terminal state
 // over gRPC).
 func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposition, error) {
 	// Materialize the DAG's source into a per-TI temp dir so `python -m
 	// leoflow_runtime dag:<task>` can importlib it. Mirrors the Pro container's
-	// "source is staged at the worker's CWD" contract — but without Docker.
+	// "source is staged at the worker's CWD" contract, but without Docker.
 	// Empty source falls back to the configured global workdir for backwards
 	// compatibility with the scaffolded single-DAG Lite layout.
 	workDir, cleanupWorkDir, err := materializeWorkDir(req.Source, req.TaskInstanceID, resolveLiteProjectForDag(e.liteVenvsRoot, req.DagID))
@@ -453,7 +453,7 @@ func (e *SubprocessExecutor) Execute(ctx context.Context, req Request) (Disposit
 	// as "signal: killed" and a falsely failed task), mirroring the inline runner.
 	// #882: give the Lite task the SAME private dbt scratch the pod base image
 	// provides (runtime/Dockerfile DBT_PROFILES_DIR/TARGET/LOG), so dbt writes
-	// profiles.yml/target/logs there — never the task's CWD (the dbt project in the
+	// profiles.yml/target/logs there: never the task's CWD (the dbt project in the
 	// user's working tree), where the generated profiles.yml would clobber the
 	// repo's versioned one with the connection secret in clear. A private per-TI
 	// dir (MkdirTemp is 0700), removed with the workdir when the task exits.

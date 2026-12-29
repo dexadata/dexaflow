@@ -15,13 +15,13 @@ import (
 )
 
 // TestPodFailureReasonSurfacesCause asserts the reconciler surfaces a precise,
-// actionable failure reason — what an operator sees on a pod the agent never
+// actionable failure reason: what an operator sees on a pod the agent never
 // reported (OOMKilled, Evicted, image-pull failures), with a generic fallback.
 func TestPodFailureReasonSurfacesCause(t *testing.T) {
 	withReason := func(r string) *corev1.Pod {
 		return &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: r}}
 	}
-	// The reason must NAME the Kubernetes cause — the token an operator greps for
+	// The reason must NAME the Kubernetes cause: the token an operator greps for
 	// and sees in `kubectl describe`. It may carry additional operator-facing
 	// guidance around that token, so the assertion is containment, not equality.
 	cases := map[string]struct {
@@ -86,7 +86,7 @@ func TestReconcileToleratesReporterError(t *testing.T) {
 }
 
 // TestReconcileToleratesGCDeleteError: a failure to garbage-collect a finished
-// pod must be logged, not fatal — the reconcile still completes.
+// pod must be logged, not fatal: the reconcile still completes.
 func TestReconcileToleratesGCDeleteError(t *testing.T) {
 	now := time.Date(2026, 5, 22, 12, 0, 0, 0, time.UTC)
 	cs := fake.NewClientset(agedPod("old-success", corev1.PodSucceeded, now.Add(-30*time.Minute)))
@@ -132,7 +132,7 @@ func TestReconcileKeepsFailedPodWhenReportErrors(t *testing.T) {
 
 // TestReconcileCollectsAgedOrphanFailedPod: a failed pod with no task-instance
 // annotation has no terminal state to preserve, so reportFailure reports "nothing
-// to do" (nil) and the aged orphan is still collected — the report-before-collect
+// to do" (nil) and the aged orphan is still collected: the report-before-collect
 // ordering must not strand orphan garbage.
 func TestReconcileCollectsAgedOrphanFailedPod(t *testing.T) {
 	now := time.Date(2026, 5, 22, 12, 0, 0, 0, time.UTC)

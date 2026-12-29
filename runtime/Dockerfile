@@ -28,20 +28,20 @@ ARG PYTHON_VERSION=3.11
 ARG RUNTIME_VARIANT=base
 
 # ── Stage 1: build the static agent binary ───────────────────────────────────
-# Deliberately still bookworm while stage 2 is trixie — do not "fix" the
+# Deliberately still bookworm while stage 2 is trixie: do not "fix" the
 # inconsistency without re-reading this. Nothing from this stage reaches a task
 # pod: the only thing copied out is /out/leoflow-agent, built CGO_ENABLED=0, so
 # it links no glibc and no OpenSSL from here. Go does not use OpenSSL at all
 # (crypto/tls is pure Go), and crypto/x509 reads the FINAL image's trust store,
 # not this one's. So this stage's suite changes the build environment only,
-# never what a user runs — a different risk class from stage 2, and a change
+# never what a user runs: a different risk class from stage 2, and a change
 # worth making on its own evidence rather than as a rider on a user-facing one.
 #
 # What keeps it current is the Go pin, not Debian's support calendar. GO_VERSION
 # is pinned to a PATCH release, so this image is whatever docker-library/golang
 # published for that exact tag: a Debian security update never reaches it in
 # place, and Debian 12's remaining LTS window buys it nothing. Every bump of
-# GO_VERSION pulls a freshly built image with a current package set — that is
+# GO_VERSION pulls a freshly built image with a current package set: that is
 # the whole refresh mechanism, and it runs on the Go release cadence. The move
 # off bookworm therefore becomes forced, not optional, on the first GO_VERSION
 # bump after upstream stops publishing a `-bookworm` variant.
@@ -69,8 +69,8 @@ RUN CGO_ENABLED=0 go build -trimpath \
 #
 # The reason it is trixie and not bookworm is OpenSSL, not the Debian release
 # calendar on its own. `python:3.x-slim` links CPython's `ssl` module against
-# the SYSTEM OpenSSL, so every TLS call a task makes — every provider hitting an
-# API, every `requests` call, every warehouse driver — terminates in this
+# the SYSTEM OpenSSL, so every TLS call a task makes: every provider hitting an
+# API, every `requests` call, every warehouse driver: terminates in this
 # image's libssl. bookworm ships OpenSSL 3.0.x, whose UPSTREAM support ended
 # 2026-09-07; trixie ships 3.5.x, supported to 2030-04-08. Debian 12 also left
 # regular security support on 2026-06-11 and is now oldstable under the LTS
@@ -89,7 +89,7 @@ LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 # Run as a NUMERIC non-root UID (not a login name). A PodSecurity `restricted`
 # namespace enforces runAsNonRoot by verifying the image's user is non-root, and
-# the kubelet can only verify a numeric UID — a NAME like `leoflow` is
+# the kubelet can only verify a numeric UID: a NAME like `leoflow` is
 # unresolvable, so the container is rejected even though the user is not root.
 # 65532 is the de-facto "nonroot" UID from Google's distroless images, matching
 # the UID the Helm chart pins for the control-plane and migration pods. The home
@@ -100,9 +100,9 @@ LABEL org.opencontainers.image.licenses="Apache-2.0"
 # /etc/login.defs. Debian's `passwd` went 1:4.13 (bookworm) → 1:4.17.4 (trixie)
 # and the HOME_MODE default tightened with it: the identical `useradd` line
 # produced 0755 on bookworm and produces 0700 on trixie. Nothing supported
-# breaks at 0700 — a task pod runs as this very UID (buildSecurityContext sets
+# breaks at 0700: a task pod runs as this very UID (buildSecurityContext sets
 # runAsNonRoot with no runAsUser, so the kubelet uses the image's 65532) and the
-# owner traverses its own home regardless — so the tighter mode is kept. What is
+# owner traverses its own home regardless, so the tighter mode is kept. What is
 # not kept is the silence: a filesystem permission that moves because a distro
 # default moved is the kind of drift that surfaces as an unexplained EACCES
 # three releases later, so it is now stated here and independent of the suite.
@@ -221,7 +221,7 @@ RUN if pip show --quiet setuptools >/dev/null 2>&1; then \
 # dbt defaults its writable artifacts (target/, logs/, profiles.yml) to the project
 # directory, but a compiled DAG image COPYs the project read-only (root-owned), so
 # dbt would explode writing there. Point them at an ephemeral, always-writable /tmp
-# dir instead — keeps the project read-only (a stronger posture) and lets the chart
+# dir instead: keeps the project read-only (a stronger posture) and lets the chart
 # run task pods with readOnlyRootFilesystem + a /tmp emptyDir. Harmless for non-dbt
 # tasks (they never read these). See #852.
 ENV DBT_PROFILES_DIR=/tmp/leoflow/dbt \

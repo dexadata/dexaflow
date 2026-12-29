@@ -94,8 +94,8 @@ func (r *LogReader) ReadLogs(ctx context.Context, tenant, dagID, runID, taskID s
 
 // classifyLogReadError maps a sink read error to the API-facing error. Only a
 // genuine absence becomes domain.ErrNotFound (which the API renders as 404 / "no
-// logs available"); every other failure — throttling, 5xx, denied or expired
-// keyless creds, wrong region, missing bucket — is propagated so the API returns
+// logs available"); every other failure: throttling, 5xx, denied or expired
+// keyless creds, wrong region, missing bucket: is propagated so the API returns
 // 5xx rather than a misleading 200. The disk sink signals absence with
 // os.ErrNotExist; the object sink with logs.ErrObjectNotFound.
 func classifyLogReadError(err error) error {

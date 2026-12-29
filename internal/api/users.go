@@ -17,11 +17,11 @@ import (
 )
 
 // minPasswordLength is the minimum length the create-user API accepts. It is a
-// deliberately conservative floor, not a full password policy — the maintainer
+// deliberately conservative floor, not a full password policy: the maintainer
 // may tighten it later without breaking the endpoint's contract.
 const minPasswordLength = 8
 
-// emailPattern is a deliberately basic sanity check — one "@", a dotted domain,
+// emailPattern is a deliberately basic sanity check: one "@", a dotted domain,
 // and no whitespace. It rejects obvious garbage; it is not a full RFC 5322
 // validator (real deliverability is out of scope for account creation).
 var emailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)

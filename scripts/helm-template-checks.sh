@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# helm-template-checks.sh — render the chart with a minimal Pro-shaped values
+# helm-template-checks.sh: render the chart with a minimal Pro-shaped values
 # set and assert the rendered output contains the env vars and Secret keys the
 # control plane needs at runtime.
 #
@@ -19,7 +19,7 @@ fi
 
 # Minimal Pro-shaped values: external Postgres + external Redis + a jwtSecret
 # and a secretKey (the values the chart will encrypt at rest and inject as env).
-# Fixture keys are NOT real credentials — only used to render the chart.
+# Fixture keys are NOT real credentials: only used to render the chart.
 RENDERED=$(helm template dexaflow-test "$CHART" \
   --set database.url='postgres://leoflow:p@db:5432/leoflow?sslmode=disable' \
   --set redis.url='redis://r:6379/0' \
@@ -100,7 +100,7 @@ expect_in_job 'runAsUser: 65532'   "runAsUser:65532 (distroless nonroot UID)"
 # Connection management 503 for anyone following the recipe verbatim.
 # Validate every YAML fixture under helm/dexaflow/examples/ that sets
 # `secretKey:` so a future fixture edit can't repeat the same class of
-# bug. The check is plain bash — no python / yq dependency.
+# bug. The check is plain bash: no python / yq dependency.
 for fixture in helm/dexaflow/examples/*.yaml; do
   [ -f "$fixture" ] || continue
   # `|| true` because the script runs under `set -o pipefail` and grep exits 1 when
@@ -115,7 +115,7 @@ for fixture in helm/dexaflow/examples/*.yaml; do
     if [ "${#fixture_key}" -eq 32 ]; then
       echo "OK:   $(basename "$fixture") secretKey is exactly 32 bytes (AES-256)"
     else
-      echo "FAIL: $(basename "$fixture") secretKey is ${#fixture_key} bytes, want 32 — ParseKey would reject this and the recipe would break Connection management" >&2
+      echo "FAIL: $(basename "$fixture") secretKey is ${#fixture_key} bytes, want 32, ParseKey would reject this and the recipe would break Connection management" >&2
       fail=1
     fi
   fi
@@ -126,8 +126,8 @@ done
 # `helm install` must still bring up TLS on the agent gRPC channel: the chart
 # auto-generates a stable self-signed CA + server cert by default
 # (agentTLS.autoGenerate=true). Render with ONLY the mandatory Pro datastore /
-# key values — deliberately NOT setting agentTLS.serverCertSecret or
-# agentTLS.caConfigMap — and assert the generated material renders and is wired.
+# key values: deliberately NOT setting agentTLS.serverCertSecret or
+# agentTLS.caConfigMap, and assert the generated material renders and is wired.
 # The release name here is "dexaflow-test", so the chart fullname (and thus the
 # generated resource names) are prefixed with it.
 AUTOGEN_RENDERED=$(helm template dexaflow-test "$CHART" \
@@ -153,7 +153,7 @@ refute_in() { # haystack needle description
   fi
 }
 
-# The default render must NOT fail — that is the whole point of #690 (no
+# The default render must NOT fail: that is the whole point of #690 (no
 # cert-manager, no pre-created Secret required). A `fail` would surface as
 # "Error:" in the captured stderr instead of a rendered Deployment.
 refute_in "$AUTOGEN_RENDERED" 'Error:'      "no render error on the zero-prereq default path (#690)"
@@ -176,7 +176,7 @@ expect_in "$AUTOGEN_RENDERED" 'value: "dexaflow-test-agent-ca"'     "Deployment 
 
 # The generated tls.crt must be a real, parseable X.509 cert (not an empty or
 # malformed PEM). Extract the single-line base64 Secret value, decode it, and
-# let openssl parse it — a non-cert value makes `openssl x509` exit non-zero.
+# let openssl parse it: a non-cert value makes `openssl x509` exit non-zero.
 AUTOGEN_TLS_CRT=$(grep -E '^\s*tls\.crt:' <<<"$AUTOGEN_RENDERED" | head -1 | awk '{print $2}')
 if [ -n "$AUTOGEN_TLS_CRT" ] && printf '%s' "$AUTOGEN_TLS_CRT" | base64 -d 2>/dev/null | openssl x509 -noout -subject >/dev/null 2>&1; then
   echo "OK:   auto-gen tls.crt is a valid, parseable X.509 certificate"

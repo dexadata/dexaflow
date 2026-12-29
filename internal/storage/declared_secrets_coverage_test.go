@@ -9,7 +9,7 @@ import (
 // extended for ADR 0060 B1: a declared name is unknown only if it is neither in
 // the vault (existing) nor covered by a configured external backend. A name
 // covered by an operator-configured external backend is accepted at registration
-// WITHOUT any provider call — its existence is proven pod-side at resolve time
+// WITHOUT any provider call: its existence is proven pod-side at resolve time
 // (fail-closed). This is what lets an externally-sourced DAG register.
 
 func TestUnknownDeclaredNamesNoBackend(t *testing.T) {
@@ -32,7 +32,7 @@ func TestUnknownDeclaredNamesCoveredIsAccepted(t *testing.T) {
 }
 
 func TestUnknownDeclaredNamesVaultWinsOverCoverage(t *testing.T) {
-	// A name present in the vault is known regardless of coverage — no double
+	// A name present in the vault is known regardless of coverage: no double
 	// counting, no error.
 	covered := func(string) bool { return false }
 	got := unknownDeclaredNames([]string{"warehouse"}, []string{"warehouse"}, covered)

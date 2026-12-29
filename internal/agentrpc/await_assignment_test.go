@@ -137,7 +137,7 @@ func TestAwaitAssignmentRefusedOnFollower(t *testing.T) {
 }
 
 // TestAwaitAssignmentProceedsOnLeader: with leaderCheck true the handler proceeds
-// to registration exactly as an unchecked server does — the leader serves.
+// to registration exactly as an unchecked server does: the leader serves.
 func TestAwaitAssignmentProceedsOnLeader(t *testing.T) {
 	srv, a, reg := newWarmServer(t, nil)
 	srv.SetLeaderCheck(func() bool { return true })
@@ -311,7 +311,7 @@ func TestAckRefusedReclaims(t *testing.T) {
 	binding, ok := reg.Ack("as-1", false)
 
 	if ok || binding != nil {
-		t.Fatalf("Ack(started=false) = (%+v, %v), want (nil, false) — a refusal binds nothing", binding, ok)
+		t.Fatalf("Ack(started=false) = (%+v, %v), want (nil, false): a refusal binds nothing", binding, ok)
 	}
 	select {
 	case ev := <-reclaims:
@@ -732,7 +732,7 @@ func TestAwaitAssignmentRetriesFailedBinding(t *testing.T) {
 }
 
 // TestAwaitAssignmentDoesNotPersistOnRefusedAck: a started=false ack reclaims
-// and binds nothing — the store's BindWarmAttempt must not be called.
+// and binds nothing: the store's BindWarmAttempt must not be called.
 func TestAwaitAssignmentDoesNotPersistOnRefusedAck(t *testing.T) {
 	store := &fakeStore{}
 	srv, a := newServer(store)

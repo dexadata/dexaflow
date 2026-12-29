@@ -2,7 +2,7 @@
 must be accepted by that warehouse's *real* dbt adapter.
 
 The mapper (leoflow_runtime.dbt) emits a profile dict; the unit tests in test_dbt.py
-lock its shape, but only the adapter itself knows whether that shape is valid — the
+lock its shape, but only the adapter itself knows whether that shape is valid: the
 right field names, the alias resolution (project→database, catalog→database,
 dataset→schema), the required fields, and the auth-mode wiring. Here we feed our
 emitted profile through the adapter's own credential parsing (translate_aliases +
@@ -12,7 +12,7 @@ a live-query gate needs real secrets and is the maintainer's (see docs/dbt.md).
 
 Each adapter is optional: the test skips when its package is not installed, so the
 default runtime suite (no cloud adapters) is unaffected. CI installs one adapter per
-matrix leg — see .github/workflows/ci.yaml `dbt-adapter-contracts`.
+matrix leg: see .github/workflows/ci.yaml `dbt-adapter-contracts`.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _as_credentials(cls, profile):
     """Feed a Dexaflow-emitted profile through the adapter's real credential parsing:
     drop the profile-level keys the Credentials dataclass doesn't take (type,
     threads), apply the adapter's own alias resolution, and construct. Raises exactly
-    as the adapter would when dbt loads the profile — no network."""
+    as the adapter would when dbt loads the profile: no network."""
     kwargs = {k: v for k, v in profile.items() if k not in ("type", "threads")}
     return cls(**cls.translate_aliases(kwargs))
 

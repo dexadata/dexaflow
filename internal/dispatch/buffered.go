@@ -35,7 +35,7 @@ var ErrDrainTimeout = errors.New("drain timed out")
 // BufferConfig.MaxWait. The task is re-offered instead of dispatched (#1607).
 var ErrBufferWaitExceeded = errors.New("dispatch request waited in the buffer past its bound; re-offering")
 
-// Inner is the underlying synchronous dispatcher BufferedDispatcher wraps —
+// Inner is the underlying synchronous dispatcher BufferedDispatcher wraps:
 // matches scheduler.Dispatcher exactly so production wires through one type.
 type Inner interface {
 	Dispatch(ctx context.Context, runID, dagID, dagVersionID string, task domain.TaskSpec) (execution.Disposition, error)
@@ -123,7 +123,7 @@ type dispatchRequest struct {
 
 // BufferedDispatcher fronts a synchronous Inner dispatcher with a bounded
 // worker pool, so the scheduler tick is never blocked by a slow remote API
-// call. ADR 0031: two-phase scheduler — planning sync, dispatch async.
+// call. ADR 0031: two-phase scheduler, planning sync, dispatch async.
 type BufferedDispatcher struct {
 	inner   Inner
 	sink    FailureSink
@@ -228,7 +228,7 @@ func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVers
 //
 // The wait is bounded by cfg.DrainTimeout (#463). A worker sits in the inner
 // dispatcher with a detached context, so a remote API that accepts the
-// connection and never answers would otherwise block shutdown forever — the
+// connection and never answers would otherwise block shutdown forever: the
 // process then dies by SIGKILL and loses the drain #133 added. On expiry Close
 // returns an error naming how many workers were abandoned; the caller logs it
 // and proceeds with shutdown rather than hanging. The abandoned goroutines die
@@ -368,7 +368,7 @@ func (b *BufferedDispatcher) reofferExpired(req dispatchRequest) bool {
 }
 
 // reportFailure marks the TI failed via the sink if one is configured. A sink
-// error is logged but cannot itself be propagated — the worker has already
+// error is logged but cannot itself be propagated: the worker has already
 // done all it can.
 func (b *BufferedDispatcher) reportFailure(req dispatchRequest, reason string) {
 	if b.sink == nil {

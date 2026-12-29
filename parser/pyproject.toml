@@ -12,7 +12,7 @@ license = { text = "Apache-2.0" }
 # Zero third-party runtime dependencies (ADR 0024 + alpha cleanup): the
 # Airflow shim is bundled under leoflow_parser/_shim, and the per-project
 # config (dexaflow.yaml) is parsed by the Go CLI and handed over as JSON via
-# LEOFLOW_PROJECT_CONFIG_JSON. The parser runs on a bare CPython — no venv,
+# LEOFLOW_PROJECT_CONFIG_JSON. The parser runs on a bare CPython: no venv,
 # no pip, no Airflow, no PyYAML.
 dependencies = []
 

@@ -1,4 +1,4 @@
-"""http_load — call an external HTTP endpoint via a managed Connection.
+"""http_load: call an external HTTP endpoint via a managed Connection.
 
 The base URL and auth come from a managed Dexaflow Connection injected as
 AIRFLOW_CONN_HTTP_TARGET (create it in Admin -> Connections). The DAG echoes a
@@ -27,7 +27,7 @@ def _resolve_target() -> tuple[str, dict[str, str], tuple[str, str] | None]:
     """
     # The fallback targets `localhost:58080` because that's where the README
     # tells operators to run go-httpbin on Local/subprocess (the quick-demo
-    # path). On k3d, port-forward into the cluster or — preferred — create the
+    # path). On k3d, port-forward into the cluster or (preferred) create the
     # AIRFLOW_CONN_HTTP_TARGET Connection. The previous default
     # (`host.k3d.internal:58080`) only resolved *inside* k3d networking and
     # surfaced as `gaierror Errno 8` on Local/macOS, see #348.
@@ -58,7 +58,7 @@ def _resolve_target() -> tuple[str, dict[str, str], tuple[str, str] | None]:
 def call() -> dict[str, str]:
     base, headers, auth = _resolve_target()
     # The diagnostic prints only which delivery path was taken (Connection vs
-    # fallback) — never the URL itself, since the env var may carry basic-auth
+    # fallback): never the URL itself, since the env var may carry basic-auth
     # in `user:password@host` form. Operators can see the configured host in
     # the Admin -> Connections UI.
     src = "managed Connection http_target" if os.environ.get("AIRFLOW_CONN_HTTP_TARGET") else "fallback URI"
@@ -86,9 +86,9 @@ def call() -> dict[str, str]:
             "is anything listening on the target? "
             "Start the echo server (`docker run --rm -d --name dexaflow-httpbin "
             "-p 58080:8080 mccutchen/go-httpbin`) or configure the "
-            "`http_target` Connection — see examples/http_load/README.md"
+            "`http_target` Connection: see examples/http_load/README.md"
         )
-        raise RuntimeError(f"http call failed ({base}/anything): {err} — {hint}") from err
+        raise RuntimeError(f"http call failed ({base}/anything): {err}, {hint}") from err
     echoed = body.get("json")
     if echoed != payload:
         raise AssertionError(f"echo mismatch: sent={payload}, echoed={echoed}")

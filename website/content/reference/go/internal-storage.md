@@ -591,7 +591,7 @@ func AttachRedisObservability(ctx context.Context, r *Redis, m RedisMetrics, int
 
 AttachRedisObservability registers the metrics hook and starts a goroutine that scrapes the pool stats every interval. The returned function cancels the scraper goroutine; the caller defers it \(typically the datastore cleanup chain\). Lite \(Redis nil\) is a no\-op.
 
-The scraper is a closure so the "last seen cumulative timeouts" counter \(used to compute per\-scrape DELTAS for the Prometheus counter, since go\-redis exposes Timeouts as a cumulative value\) is goroutine\-local — no shared mutable state.
+The scraper is a closure so the "last seen cumulative timeouts" counter \(used to compute per\-scrape DELTAS for the Prometheus counter, since go\-redis exposes Timeouts as a cumulative value\) is goroutine\-local: no shared mutable state.
 
 <a name="ConnectSession"></a>
 ## func [ConnectSession](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/application_name.go#L87>)
@@ -990,7 +990,7 @@ OnPool returns a copy of s that runs its queries on pg's pool and keeps everythi
 func (s *ExecutionStore) RecordHeartbeat(ctx context.Context, id auth.AgentIdentity) error
 ```
 
-RecordHeartbeat stamps last\_heartbeat\_at on the agent's TI so the scheduler's heartbeat reaper \(\#128\) can tell a live task from one whose agent has gone silent. The SQL guard skips terminal rows — a late heartbeat after a terminal report is a no\-op, not a regression.
+RecordHeartbeat stamps last\_heartbeat\_at on the agent's TI so the scheduler's heartbeat reaper \(\#128\) can tell a live task from one whose agent has gone silent. The SQL guard skips terminal rows: a late heartbeat after a terminal report is a no\-op, not a regression.
 
 <a name="ExecutionStore.ReportBranchSuccess"></a>
 ### func \(\*ExecutionStore\) [ReportBranchSuccess](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L394>)
@@ -1026,7 +1026,7 @@ ReportState records a state transition reported by the agent, persisting the exi
 func (s *ExecutionStore) RequeueForRedispatch(ctx context.Context, runID, taskID string, tryNumber, attemptEpoch int) error
 ```
 
-RequeueForRedispatch re\-places a reclaimed warm assignment \(ADR 0058 N1d\-c, H2\): an attempt that a warm worker was handed but demonstrably will not run \(its stream ended holding an unacked lease, or it acked started=false\) sits \`queued\` having never run. This moves it back to \`scheduled\` so the planner re\-admits and re\-dispatches it, rather than leaving it stuck until the 3\-minute dispatch\-lost reaper. Guarded to state='queued' and bounded to the exact attempt \(runID, taskID, tryNumber\): zero rows is the guard working \(the TI is running or settled, or the attempt moved on\), a benign no\-op, not an error. It bumps neither try\_number nor infra\_attempts — the attempt never ran, this is a re\-offer of the same attempt.
+RequeueForRedispatch re\-places a reclaimed warm assignment \(ADR 0058 N1d\-c, H2\): an attempt that a warm worker was handed but demonstrably will not run \(its stream ended holding an unacked lease, or it acked started=false\) sits \`queued\` having never run. This moves it back to \`scheduled\` so the planner re\-admits and re\-dispatches it, rather than leaving it stuck until the 3\-minute dispatch\-lost reaper. Guarded to state='queued' and bounded to the exact attempt \(runID, taskID, tryNumber\): zero rows is the guard working \(the TI is running or settled, or the attempt moved on\), a benign no\-op, not an error. It bumps neither try\_number nor infra\_attempts: the attempt never ran, this is a re\-offer of the same attempt.
 
 <a name="ExecutionStore.Reschedule"></a>
 ### func \(\*ExecutionStore\) [Reschedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L407>)
@@ -1107,7 +1107,7 @@ SucceedBranchTaskIfActive settles a branch task succeeded from its durable outco
 func (s *ExecutionStore) SucceedTask(ctx context.Context, taskInstanceID string, tryNumber, attemptEpoch int) error
 ```
 
-SucceedTask marks a task instance succeeded by its ID — recovering a success whose report was lost \(ADR 0052\) — guarded by the attempt and the active states. A settle on an already\-terminal or superseded row is a no\-op.
+SucceedTask marks a task instance succeeded by its ID: recovering a success whose report was lost \(ADR 0052\): guarded by the attempt and the active states. A settle on an already\-terminal or superseded row is a no\-op.
 
 <a name="ExecutionStore.SucceedTaskIfActive"></a>
 ### func \(\*ExecutionStore\) [SucceedTaskIfActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/agent_store.go#L635>)
@@ -2544,7 +2544,7 @@ DeleteExpiredCLIDeviceAuthorizations forgets the device sign\-ins that expired m
 func (r *Repository) DeletePool(ctx context.Context, tenant, name string) error
 ```
 
-DeletePool removes a pool. It returns domain.ErrNotFound when none matched and domain.ErrConflict when the target is the implicit default pool — Airflow parity: the fallback pool the gate resolves to must never be deleted.
+DeletePool removes a pool. It returns domain.ErrNotFound when none matched and domain.ErrConflict when the target is the implicit default pool: Airflow parity: the fallback pool the gate resolves to must never be deleted.
 
 <a name="Repository.DeleteTaskInstance"></a>
 ### func \(\*Repository\) [DeleteTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/task_instance_delete.go#L24>)
@@ -3894,7 +3894,7 @@ ApplyTransitions moves every listed task of a run that is still in the from stat
 func (s *SchedulerStore) ClaimAlertAttempt(ctx context.Context, runID string, maxAttempts int, backoff time.Duration) (int, error)
 ```
 
-ClaimAlertAttempt atomically claims one on\-failure send attempt for a run \(\#431\). The UPDATE consumes an attempt and sets the next\-attempt time, but only while the episode is undelivered, within budget, and past its backoff — see the query for why each predicate exists. pgx.ErrNoRows means the claim was refused on one of those grounds: not an error, just a lost claim, so report won=false.
+ClaimAlertAttempt atomically claims one on\-failure send attempt for a run \(\#431\). The UPDATE consumes an attempt and sets the next\-attempt time, but only while the episode is undelivered, within budget, and past its backoff: see the query for why each predicate exists. pgx.ErrNoRows means the claim was refused on one of those grounds: not an error, just a lost claim, so report won=false.
 
 Claiming an attempt is NOT the same as recording delivery; that is MarkRunAlertDelivered. Conflating the two is what made a failed send a permanently lost page. Returns the attempt number won \(0 when the claim was refused\), which the caller passes back to MarkRunAlertDelivered so a superseded send cannot stamp.
 
@@ -4148,7 +4148,7 @@ MarkQueued moves a task from the scheduled slot this tick planned to queued afte
 func (s *SchedulerStore) MarkRunAlertDelivered(ctx context.Context, runID string, attempt int) error
 ```
 
-MarkRunAlertDelivered stamps a run's on\-failure alert as delivered, for the attempt the caller won. The attempt is part of the predicate so a stamp from a send that an operator clear has since superseded matches no row — see the query.
+MarkRunAlertDelivered stamps a run's on\-failure alert as delivered, for the attempt the caller won. The attempt is part of the predicate so a stamp from a send that an operator clear has since superseded matches no row: see the query.
 
 <a name="SchedulerStore.MarkStagingDeleted"></a>
 ### func \(\*SchedulerStore\) [MarkStagingDeleted](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1020>)
@@ -4184,7 +4184,7 @@ MarkTaskCredentialCeiling fails one running TI whose attempt outlived auth.max\_
 func (s *SchedulerStore) MarkTaskDispatchFailed(ctx context.Context, runID, taskID, reason string) error
 ```
 
-MarkTaskDispatchFailed transitions a TI to \`failed\` after its asynchronous dispatch failed inside the BufferedDispatcher worker \(\#127\). The SQL guard only targets scheduled/queued rows, so a TI that already moved to running or terminal between the worker accepting the request and the dispatch failing is left alone \(defense in depth — the agent's late progress report wins over the dispatcher's "I failed" claim\).
+MarkTaskDispatchFailed transitions a TI to \`failed\` after its asynchronous dispatch failed inside the BufferedDispatcher worker \(\#127\). The SQL guard only targets scheduled/queued rows, so a TI that already moved to running or terminal between the worker accepting the request and the dispatch failing is left alone \(defense in depth: the agent's late progress report wins over the dispatcher's "I failed" claim\).
 
 <a name="SchedulerStore.MarkTaskDispatchLost"></a>
 ### func \(\*SchedulerStore\) [MarkTaskDispatchLost](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L1328>)
@@ -4247,7 +4247,7 @@ PollExternalWaits sets, in one statement, when each deferred wait is looked at n
 func (s *SchedulerStore) PoolBudgets(ctx context.Context) (map[string]int, error)
 ```
 
-PoolBudgets returns every named pool's slot cap keyed by scheduler.PoolKey\(tenantID, name\) — the cross\-DAG admission budget the pool gate enforces \(ADR 0053 Stage 3\). The scheduler calls it once per tick, and only on the Pro path; Lite never loads pool budgets.
+PoolBudgets returns every named pool's slot cap keyed by scheduler.PoolKey\(tenantID, name\): the cross\-DAG admission budget the pool gate enforces \(ADR 0053 Stage 3\). The scheduler calls it once per tick, and only on the Pro path; Lite never loads pool budgets.
 
 <a name="SchedulerStore.ReadViewChanges"></a>
 ### func \(\*SchedulerStore\) [ReadViewChanges](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store_view.go#L90>)
@@ -4301,7 +4301,7 @@ RecordDispatchUnavailable re\-offers a task whose pod create failed because the 
 func (s *SchedulerStore) RecordStagingVolume(ctx context.Context, tenantID, dagID, runID, pvcName, size string) error
 ```
 
-RecordStagingVolume records a per\-run staging volume as active, keyed by PVC name \(idempotent — called per task as the PVC is ensured\). ADR 0022.
+RecordStagingVolume records a per\-run staging volume as active, keyed by PVC name \(idempotent: called per task as the PVC is ensured\). ADR 0022.
 
 <a name="SchedulerStore.RedispatchReschedule"></a>
 ### func \(\*SchedulerStore\) [RedispatchReschedule](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L810>)
@@ -4328,7 +4328,7 @@ RequeueDispatch re\-offers a task whose buffered dispatch failed in the worker: 
 func (s *SchedulerStore) ResetForInfraReplace(ctx context.Context, runID, taskID string) (bool, error)
 ```
 
-ResetForInfraReplace returns a task instance failed by a reaper as infra \(last\_failure\_kind='infra'\) to 'none' so the scheduler re\-runs it, bumping infra\_attempts instead of try\_number — an infrastructure fault must not consume the user's retry budget \(ADR 0051 Phase 1\). It uses the failed\+infra\-guarded query so a late terminal report or a non\-infra failure at state='failed' cannot be re\-placed off\-budget. The bool reports whether the guarded update fired \(exactly one row\): a false means the TI was no longer a failed\-infra candidate, so the caller must not record a re\-placement it did not perform.
+ResetForInfraReplace returns a task instance failed by a reaper as infra \(last\_failure\_kind='infra'\) to 'none' so the scheduler re\-runs it, bumping infra\_attempts instead of try\_number: an infrastructure fault must not consume the user's retry budget \(ADR 0051 Phase 1\). It uses the failed\+infra\-guarded query so a late terminal report or a non\-infra failure at state='failed' cannot be re\-placed off\-budget. The bool reports whether the guarded update fired \(exactly one row\): a false means the TI was no longer a failed\-infra candidate, so the caller must not record a re\-placement it did not perform.
 
 <a name="SchedulerStore.ResetForRetry"></a>
 ### func \(\*SchedulerStore\) [ResetForRetry](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/scheduler_store.go#L616>)

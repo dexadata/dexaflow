@@ -47,7 +47,7 @@ func TestStateCodecRejectsWrongKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A codec derived from a different app secret must not validate the cookie —
+	// A codec derived from a different app secret must not validate the cookie:
 	// this is what stops a state cookie and a session token from cross-verifying.
 	if _, err := NewStateCodec("secret-two").Decode(tok); !errors.Is(err, ErrInvalidState) {
 		t.Errorf("Decode(wrong key) err = %v, want ErrInvalidState", err)

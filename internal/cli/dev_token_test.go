@@ -8,7 +8,7 @@ import (
 
 // TestMakeDeleteDagRemintsToken: the deregister callback mints a FRESH token on
 // every call. A long-running Lite would otherwise reuse the one token it minted at
-// startup, which expires after an hour — silently breaking hot-reload registration
+// startup, which expires after an hour: silently breaking hot-reload registration
 // (#407). The HTTP call fails here (no server), but the mint must still happen per
 // call.
 func TestMakeDeleteDagRemintsToken(t *testing.T) {
@@ -23,7 +23,7 @@ func TestMakeDeleteDagRemintsToken(t *testing.T) {
 }
 
 // TestMakeBootReconcileMintsToken: the boot reconcile mints a fresh token when it
-// runs, rather than capturing one — same #407 guard, on the reconcile path. (The
+// runs, rather than capturing one: same #407 guard, on the reconcile path. (The
 // control plane is unreachable here, so the fetches fail and reconcile no-ops, but
 // the token must still be minted at the top of the pass.)
 func TestMakeBootReconcileMintsToken(t *testing.T) {

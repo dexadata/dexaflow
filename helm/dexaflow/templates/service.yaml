@@ -1,6 +1,6 @@
 {{- /*
 One "all" Service (default, identical to the pre-0049 chart) or, when
-split.enabled, separate api and scheduler Services — ADR 0049. See
+split.enabled, separate api and scheduler Services: ADR 0049. See
 _controlplane-service.tpl for the per-role port/selector split.
 */ -}}
 {{- if .Values.split.enabled }}

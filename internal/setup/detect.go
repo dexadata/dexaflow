@@ -14,7 +14,7 @@ import (
 type Tier int
 
 const (
-	// TierSubprocess runs the agent directly on the host with no isolation — the
+	// TierSubprocess runs the agent directly on the host with no isolation: the
 	// dev-only escape hatch (ADR 0015). Fastest loop; no Docker or Kubernetes.
 	TierSubprocess Tier = iota
 	// TierK8s runs each task in an ephemeral pod via client-go, on a local

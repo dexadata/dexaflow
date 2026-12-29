@@ -12,7 +12,7 @@ import (
 // and replaces the scattered inline `if x == "" { x = ...}` fallbacks.
 //
 // Reason for centralization (user ask 2026-06-01): the multi-DAG workspace
-// design lets subdirs ship without a dexaflow.yaml — they MUST still receive
+// design lets subdirs ship without a dexaflow.yaml: they MUST still receive
 // the same defaults, and "which value did we use?" has to be debuggable.
 func TestApplyDefaults_AllZeroValuesGetSchemaDefaults(t *testing.T) {
 	c := &DexaflowConfig{}

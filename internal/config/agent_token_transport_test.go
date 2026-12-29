@@ -4,7 +4,7 @@ import "testing"
 
 // TestAgentTokenTransportDefault: a fresh config binds
 // auth.agent_token_transport=envvar, so a default deploy keeps the plaintext
-// agent-token env var — the exchange transport is strictly opt-in.
+// agent-token env var: the exchange transport is strictly opt-in.
 func TestAgentTokenTransportDefault(t *testing.T) {
 	c, err := LoadServer("", nil)
 	if err != nil {

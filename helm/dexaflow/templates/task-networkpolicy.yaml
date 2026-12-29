@@ -2,7 +2,7 @@
 Task-pod egress NetworkPolicy (ADR 0047/0048; Argo/KFP both recommend it as the
 network-layer control). Task pods run untrusted, author-supplied code, so this is
 where the "a pod can reach cloud metadata / the apiserver / other services" risk
-is contained — not in the control plane (ADR 0048). The control-plane policy
+is contained: not in the control plane (ADR 0048). The control-plane policy
 (networkpolicy.yaml) does NOT cover task pods; this one selects them by the
 leoflow.io/run-id label every task pod carries (executor/kubernetes.go).
 Warm workers do not carry that label; warm-worker-networkpolicy.yaml applies
@@ -13,7 +13,7 @@ control-plane policy, enforced only by a CNI that enforces NetworkPolicy. When
 enabled:
 - ingress is denied (nothing dials into a task pod);
 - egress allows DNS and the control-plane gRPC (the agent dials back), then all
-  other egress EXCEPT the cloud metadata endpoint (169.254.0.0/16) — always,
+  other egress EXCEPT the cloud metadata endpoint (169.254.0.0/16): always,
   the one unambiguous SSRF target, never a legitimate http_api destination;
 - blockPrivateNetworks additionally denies RFC1918 + the apiserver. It is OPT-IN,
   because a DAG calling an internal service is a legitimate orchestration pattern

@@ -28,7 +28,7 @@ func envVar(c corev1.Container, name string) *corev1.EnvVar {
 }
 
 // TestBuildPodEnvVarTransportUnchanged: the default (and empty) transport sets
-// the plaintext LEOFLOW_AGENT_TOKEN env var exactly as today — no projected
+// the plaintext LEOFLOW_AGENT_TOKEN env var exactly as today: no projected
 // volume, no token-path/transport env vars, no identity annotation. This is the
 // safe default: a deploy that does not opt in is byte-identical to before.
 func TestBuildPodEnvVarTransportUnchanged(t *testing.T) {
@@ -60,7 +60,7 @@ func TestBuildPodEnvVarTransportUnchanged(t *testing.T) {
 }
 
 // TestBuildPodExchangeTransportProjectsToken: under exchange the plaintext token
-// is GONE from the pod object — replaced by a projected ServiceAccount token
+// is GONE from the pod object: replaced by a projected ServiceAccount token
 // volume (bound to the control-plane audience, short-lived) the agent reads from
 // a file and exchanges. The identity annotation lets the control plane resolve
 // pod → task instance after TokenReview.
@@ -119,7 +119,7 @@ func TestBuildPodExchangeTransportProjectsToken(t *testing.T) {
 	}
 
 	// The identity annotation must round-trip the exact (unsanitized) identity the
-	// resolver needs — pod labels are sanitized and lossy, so the resolver reads this.
+	// resolver needs: pod labels are sanitized and lossy, so the resolver reads this.
 	raw, ok := pod.Annotations[AgentIdentityAnnotation]
 	if !ok {
 		t.Fatal("exchange: identity annotation not set")
@@ -158,7 +158,7 @@ func TestBuildPodExchangeExpirationFloor(t *testing.T) {
 // TestBuildPodExchangeSecretKeyRefFallback: for a cluster that cannot project an
 // SA token, the SecretKeyRef fallback sources LEOFLOW_AGENT_TOKEN from a
 // Kubernetes Secret (ValueFrom, not a plaintext Value) and mounts no projected
-// volume — still keeping the credential off the plaintext pod spec.
+// volume: still keeping the credential off the plaintext pod spec.
 func TestBuildPodExchangeSecretKeyRefFallback(t *testing.T) {
 	req := sampleReq()
 	req.AgentTokenTransport = "exchange"

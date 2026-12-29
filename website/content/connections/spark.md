@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/spark.html
 # --- end AUTO redirect aliases ---
@@ -10,7 +10,7 @@ description: Spark connection
 ---
 
 Submit Spark jobs from a task via a managed Dexaflow Connection and the Apache
-Spark provider hooks. The provider exposes a few conn types — all from
+Spark provider hooks. The provider exposes a few conn types: all from
 `apache-airflow-providers-apache-spark`:
 
 | conn_type | Use | Hook |
@@ -94,17 +94,17 @@ Connection only carries where to submit, not the binary.
 ## Security notes
 
 - **Keytab / principal stay in Extra**: for Kerberos-secured clusters keep
-  `principal` and `keytab` in **Extra** (encrypted at rest, ADR 0019) — never
+  `principal` and `keytab` in **Extra** (encrypted at rest, ADR 0019): never
   inline them in the DAG source.
 - **Authenticated submit endpoint**: submit to a master/Connect endpoint that
   enforces auth and TLS where the cluster supports it; the Connection only
   carries where to submit, not the transport policy.
-- **Secrets in logs**: never `print()` the URI — it may carry credentials. Log
+- **Secrets in logs**: never `print()` the URI, it may carry credentials. Log
   the host + port only.
 - **gRPC channel (agent ↔ control plane)**: secrets are served only over an
   authenticated channel (ADR 0021); Cluster must run with TLS.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

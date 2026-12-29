@@ -1,16 +1,16 @@
 //go:build integration
 
-// Package storage_test — the reconciler's attempt-guarded outcome settles (ADR 0052).
+// Package storage_test: the reconciler's attempt-guarded outcome settles (ADR 0052).
 //
 // The pod reconciler recovers a task's outcome from its durable record (or pod
 // phase) and settles it: SucceedTaskInstanceIfActive, FailTaskInstanceIfActive,
 // and RescheduleTaskInstanceByIDIfActive. Each is guarded by BOTH the row id and
-// try_number, because try_number bumps IN PLACE on retry (same row id) — so a
+// try_number, because try_number bumps IN PLACE on retry (same row id), so a
 // stale reconciler acting on a previous attempt's lingering pod must not match the
 // live attempt. Settling SUCCESS through an unguarded path would be the worst
 // shape: a live retry marked succeeded, firing downstream on incomplete work.
 //
-// A fake-store unit test cannot prove this — the guard lives in the UPDATE's WHERE
+// A fake-store unit test cannot prove this: the guard lives in the UPDATE's WHERE
 // clause, so only real Postgres shows the row did not move.
 package storage_test
 
@@ -55,14 +55,14 @@ func TestReconcilerRecoversLostSuccessIntegration(t *testing.T) {
 		t.Fatalf("SucceedTask: %v", err)
 	}
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateSuccess {
-		t.Fatalf("TI 'load' = %q, want success — the reconciler must recover the lost success", st)
+		t.Fatalf("TI 'load' = %q, want success: the reconciler must recover the lost success", st)
 	}
 }
 
 // TestReconcilerSucceedIgnoresStaleTryNumberIntegration is the crux: a success
 // settle for a PREVIOUS attempt must not land on the live retry. Without the
 // try_number guard it would mark a running attempt succeeded and fire downstream
-// on work that never ran — strictly worse than the bug being fixed.
+// on work that never ran: strictly worse than the bug being fixed.
 func TestReconcilerSucceedIgnoresStaleTryNumberIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	dagID := fmt.Sprintf("outcome_stale_try_%d", time.Now().UnixNano())
@@ -83,12 +83,12 @@ func TestReconcilerSucceedIgnoresStaleTryNumberIntegration(t *testing.T) {
 		t.Fatalf("ApplyTransition to queued: %v", err)
 	}
 
-	// The reconciler acts on attempt 1's lingering pod — a stale success settle.
+	// The reconciler acts on attempt 1's lingering pod: a stale success settle.
 	if err := exec.SucceedTask(ctx, tiID, 1, 0); err != nil {
 		t.Fatalf("SucceedTask (stale): %v", err)
 	}
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateQueued {
-		t.Fatalf("TI 'load' = %q, want queued — a stale attempt's success must NOT clobber the live retry", st)
+		t.Fatalf("TI 'load' = %q, want queued: a stale attempt's success must NOT clobber the live retry", st)
 	}
 }
 
@@ -107,12 +107,12 @@ func TestReconcilerSucceedDoesNotClobberTerminalIntegration(t *testing.T) {
 		t.Fatalf("SucceedTask: %v", err)
 	}
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateFailed {
-		t.Fatalf("TI 'load' = %q, want failed — a recovered success must not resurrect a terminal row", st)
+		t.Fatalf("TI 'load' = %q, want failed: a recovered success must not resurrect a terminal row", st)
 	}
 }
 
 // TestReconcilerFailIgnoresStaleTryNumberIntegration: the same attempt guard on
-// the failure settle — a stale reconciler must not fail the live retry.
+// the failure settle: a stale reconciler must not fail the live retry.
 func TestReconcilerFailIgnoresStaleTryNumberIntegration(t *testing.T) {
 	repo, sched, exec, ctx := openExec(t)
 	dagID := fmt.Sprintf("outcome_fail_stale_%d", time.Now().UnixNano())
@@ -135,7 +135,7 @@ func TestReconcilerFailIgnoresStaleTryNumberIntegration(t *testing.T) {
 		t.Fatalf("FailTask (stale): %v", err)
 	}
 	if st := taskInstanceState(t, sched, ctx, runUUID, "load"); st != domain.TaskStateQueued {
-		t.Fatalf("TI 'load' = %q, want queued — a stale attempt's failure must NOT clobber the live retry", st)
+		t.Fatalf("TI 'load' = %q, want queued: a stale attempt's failure must NOT clobber the live retry", st)
 	}
 }
 

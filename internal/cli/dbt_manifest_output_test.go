@@ -13,12 +13,12 @@ import (
 	"github.com/dexadata/dexaflow/internal/domain"
 )
 
-// A dbt parse failure must carry the cause dbt printed — not just "exit status N".
+// A dbt parse failure must carry the cause dbt printed: not just "exit status N".
 // dbt logs parse errors to STDOUT, which the old code dropped, blinding CI (#836).
 func TestLoadDbtManifestParseFailureCarriesCause(t *testing.T) {
 	binDir := t.TempDir()
 	// A fake dbt that logs the real cause to STDOUT (as dbt-core does) and exits
-	// non-zero — the exact shape of the reported failure (missing `dbt deps`).
+	// non-zero: the exact shape of the reported failure (missing `dbt deps`).
 	script := "#!/bin/sh\n" +
 		"echo 'Compilation Error: dbt found 1 package(s) missing, run dbt deps'\n" +
 		"exit 2\n"

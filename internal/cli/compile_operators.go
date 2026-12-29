@@ -45,7 +45,7 @@ var bundledProviderModulePrefixes = []string{
 // validateOperatorProviders rejects an airflow_operator task whose provider
 // package is declared in neither connectors: nor dependencies: (and is not bundled
 // in the base image). This moves the failure from a runtime ModuleNotFoundError in
-// the task pod to compile time, with the exact dexaflow.yaml line to add — ADR 0040
+// the task pod to compile time, with the exact dexaflow.yaml line to add: ADR 0040
 // A5, the import-scan promised by ADR 0038 #2 now that operators are top-level.
 func validateOperatorProviders(spec *domain.DAGSpec, cfg *domain.DexaflowConfig) error {
 	deps, err := connectors.EffectiveDependencies(cfg)

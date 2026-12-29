@@ -1,5 +1,5 @@
 {{- /*
-DRAFT (Production track) — HorizontalPodAutoscaler for the control plane.
+DRAFT (Production track): HorizontalPodAutoscaler for the control plane.
 Safe because the scheduler leader-elects (ADR 0009): scaling the Deployment adds
 API/UI replicas while exactly one scheduler stays active. Disabled by default.
 */ -}}

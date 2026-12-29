@@ -11,7 +11,7 @@ import (
 	apiclient "github.com/dexadata/dexaflow/pkg/client"
 )
 
-// authRoundTripper stamps every outbound request with a bearer token — the job
+// authRoundTripper stamps every outbound request with a bearer token: the job
 // an MCP HTTP client (or a Pro gateway) does for the caller.
 type authRoundTripper struct {
 	token string
@@ -26,8 +26,8 @@ func (a authRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 // TestHTTPTransportPassesTokenThrough is the Streamable-HTTP end-to-end (ADR 0050
 // Phase 3): a real MCP client talks to NewStreamableHTTPHandler over HTTP carrying
 // its own bearer, and the token reaches the control plane on the resulting tool
-// call. This exercises the whole chain server-side — HTTP handler → session →
-// tool handler → per-request client — that the Pro transport depends on (D9),
+// call. This exercises the whole chain server-side: HTTP handler → session →
+// tool handler → per-request client: that the Pro transport depends on (D9),
 // without spawning a binary.
 func TestHTTPTransportPassesTokenThrough(t *testing.T) {
 	ctx := context.Background()

@@ -65,7 +65,7 @@ func TestRunSetupVenvless(t *testing.T) {
 	if err := cmd.ExecuteContext(testCtx(nil)); err != nil {
 		t.Fatalf("setup err = %v\n%s", err, out.String())
 	}
-	// Sources extracted, workspace + manifest + config created — no parser venv.
+	// Sources extracted, workspace + manifest + config created: no parser venv.
 	for _, p := range []string{
 		filepath.Join(home, ".dexaflow", "pysrc", "parser", "pyproject.toml"),
 		filepath.Join(home, ".dexaflow", "setup.json"),
@@ -126,7 +126,7 @@ func TestWriteLiteConfig(t *testing.T) {
 			t.Errorf("config missing %q\n---\n%s", want, s)
 		}
 	}
-	// Only the hash is stored — never a plaintext password field.
+	// Only the hash is stored: never a plaintext password field.
 	if strings.Contains(s, "password:") {
 		t.Errorf("config must not contain a plaintext password field:\n%s", s)
 	}

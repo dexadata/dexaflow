@@ -1,4 +1,4 @@
-# http_load — call an HTTP endpoint via a managed Connection
+# http_load: call an HTTP endpoint via a managed Connection
 
 This example is a **test DAG**: it exercises the connection-delivery contract
 end-to-end against a real HTTP endpoint, mirroring `postgres_load` and
@@ -6,7 +6,7 @@ end-to-end against a real HTTP endpoint, mirroring `postgres_load` and
 chain-of-custody test
 (`TestHTTPConnectionURIShapeIntegration`).
 
-Uses only Python's stdlib (`urllib.request`) — no third-party HTTP client.
+Uses only Python's stdlib (`urllib.request`): no third-party HTTP client.
 
 ## What it tests
 
@@ -36,7 +36,7 @@ docker run --rm -d --name dexaflow-httpbin \
 The DAG's built-in fallback is `http://localhost:58080`, so the quick demo
 on Local/subprocess works out-of-the-box with the command above. Inside k3d,
 either port-forward into the cluster or create the `http_target` Connection
-(below) — the in-cluster hostname is no longer the default.
+(below): the in-cluster hostname is no longer the default.
 
 ### 2. Create the Connection in the UI
 
@@ -48,7 +48,7 @@ Open `http://localhost:8088` → **Admin → Connections → +**.
 | Conn Type | `http` |
 | Host | `localhost` (host) or `host.k3d.internal` (k3d) |
 | Port | `58080` |
-| Schema | _(blank — HTTP has no schema)_ |
+| Schema | _(blank: HTTP has no schema)_ |
 | Login | _(blank, or your basic-auth username)_ |
 | Password | _(blank, or your basic-auth password)_ |
 | Extra | `{"X-Tenant":"acme"}` _(any custom headers go here)_ |
@@ -88,7 +88,7 @@ docker logs dexaflow-httpbin | tail
   `urllib.parse.urlparse(...).username` / `.password`.
 - **HTTPS is a different Conn Type.** `https` uses the same Connection
   shape, just with TLS. See the cookbook page.
-- **Tier 1 in CI** (#162) — the chain-of-custody assertion is the Go
+- **Tier 1 in CI** (#162): the chain-of-custody assertion is the Go
   integration test alone; the example DAG is for operators to validate
   their own deployment. Adding a Python httpbin-driven test to CI is a
   future possibility but not gated here.
@@ -106,9 +106,9 @@ docker logs dexaflow-httpbin | tail
 
 ## Related
 
-- `docs/connections/http.md` — the cookbook entry for the http connector
+- `docs/connections/http.md`: the cookbook entry for the http connector
   (URI shape, Bearer auth via Extra, http-vs-https).
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- Issue #142 — connector cookbook umbrella.
-- Issue #75 — http connector umbrella.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- Issue #142: connector cookbook umbrella.
+- Issue #75: http connector umbrella.

@@ -14,7 +14,7 @@ import (
 )
 
 // ReviewedPod is the pod a validated projected ServiceAccount token identifies.
-// The concrete TokenReviewer fills it from the Kubernetes TokenReview response —
+// The concrete TokenReviewer fills it from the Kubernetes TokenReview response:
 // the bound-token status carries the pod name/uid the token was issued for. The
 // field names the control plane resolves a task instance from are
 // apiserver-version-dependent (ADR 0055 D7): the primary key is PodName in the
@@ -30,7 +30,7 @@ type ReviewedPod struct {
 // plane's audience via the Kubernetes TokenReview API and returns the pod it was
 // issued for. It is the ONE apiserver call in the exchange, made once per pod at
 // bootstrap (never on the secret hot path). It is an interface so it is MOCKED in
-// unit tests — the concrete client needs a real apiserver and is exercised only
+// unit tests: the concrete client needs a real apiserver and is exercised only
 // by the owed real-cluster e2e. An error (bad signature, expired, wrong audience,
 // or authenticated=false) means the token is not a valid bootstrap credential.
 type TokenReviewer interface {
@@ -45,7 +45,7 @@ type TokenReviewer interface {
 // the warm-worker LABEL resolves to a warm-worker identity (Scope ==
 // ScopeWarmWorker, naming its dag_version pool + worker id, no task claims); any
 // other pod resolves to the task-instance identity the control plane stamped on it
-// at dispatch — exactly what ResolveTaskInstance returns. ResolveTaskInstance is
+// at dispatch: exactly what ResolveTaskInstance returns. ResolveTaskInstance is
 // kept for the pure task path and callers that only ever expect a task instance.
 type PodTaskResolver interface {
 	ResolveTaskInstance(ctx context.Context, pod ReviewedPod) (auth.AgentIdentity, error)
@@ -53,7 +53,7 @@ type PodTaskResolver interface {
 }
 
 // AgentTokenMinter issues a task-scoped agent JWT for a resolved identity. It is
-// satisfied by *auth.JWTAuthenticator (IssueAgentToken) — the same minter used at
+// satisfied by *auth.JWTAuthenticator (IssueAgentToken): the same minter used at
 // dispatch and heartbeat renewal, so the exchanged token is indistinguishable
 // from a dispatched one on every downstream path.
 type AgentTokenMinter interface {
@@ -130,7 +130,7 @@ func (s *Server) recordExchange(ctx context.Context, outcome string, pod Reviewe
 // of the minted task-scoped token. allowInsecure permits running the exchange
 // over a non-TLS channel (dev only); production must use TLS (ExchangeToken fails
 // closed otherwise, like the secret path). A nil reviewer leaves the exchange OFF
-// — ExchangeToken then reports Unimplemented — which is the default (env-var)
+// ExchangeToken then reports Unimplemented, which is the default (env-var)
 // transport, so a deployment that does not opt in is byte-identical to today.
 func (s *Server) SetTokenExchange(reviewer TokenReviewer, resolver PodTaskResolver, minter AgentTokenMinter, ttl time.Duration, allowInsecure bool) {
 	s.reviewer = reviewer
@@ -242,7 +242,7 @@ func (s *Server) mintExchanged(id auth.AgentIdentity, since time.Time) (string, 
 }
 
 // guardExchangeChannel refuses to run the exchange over a plaintext channel
-// unless explicitly allowed for dev — the exchange returns a bearer credential,
+// unless explicitly allowed for dev: the exchange returns a bearer credential,
 // so it must not transit an insecure transport by default. Mirrors the secret
 // channel guard.
 func (s *Server) guardExchangeChannel(ctx context.Context) error {

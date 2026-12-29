@@ -10,7 +10,7 @@ import (
 // reachable the way an operator actually configures the control plane: an env
 // var on the deployment. viper's AutomaticEnv only binds keys it has already
 // seen via SetDefault, so a new field added to the struct without a matching
-// entry in serverDefaults is silently unreachable — the struct compiles, the
+// entry in serverDefaults is silently unreachable: the struct compiles, the
 // env var is ignored, and the escape hatch does not exist. This pins both keys
 // against that.
 func TestPodSecurityDefaultsBindFromEnv(t *testing.T) {

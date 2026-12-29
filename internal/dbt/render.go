@@ -1,6 +1,6 @@
 // Package dbt renders a dbt project's manifest.json into Dexaflow tasks (ADR 0042).
 //
-// dbt already compiles a project into target/manifest.json — the canonical DAG of
+// dbt already compiles a project into target/manifest.json: the canonical DAG of
 // nodes (seeds, models, snapshots, tests) with their dependencies. This package
 // reads that file in Go and emits flat Dexaflow tasks, so a dbt project becomes a
 // Dexaflow DAG with no Cosmos at runtime and no Airflow in the parser.
@@ -23,7 +23,7 @@ type Granularity string
 
 // Granularity strategies. node is one task per dbt node; the rest contract a
 // group of nodes into one task (a quotient of the dbt DAG), which must stay
-// acyclic — the semantic strategy (folder) is validated, level is acyclic by
+// acyclic: the semantic strategy (folder) is validated, level is acyclic by
 // construction. Tag/selector grouping is tracked separately (issue #398) because
 // its overlap semantics (a node with several tags) needs a deliberate rule.
 const (
@@ -36,7 +36,7 @@ const (
 type Options struct {
 	// Granularity selects the partition strategy; the empty value means node.
 	Granularity Granularity
-	// Warn, when set, receives advisories that are not build failures — today
+	// Warn, when set, receives advisories that are not build failures: today
 	// only a folder group-key collision (#1114). This package is otherwise pure,
 	// so the caller decides where a warning goes; nil means say nothing.
 	Warn func(string)
@@ -57,13 +57,13 @@ type Options struct {
 	// ships its own profiles.yml gets honored: the base image points
 	// DBT_PROFILES_DIR at an ephemeral /tmp dir so dbt's WRITES stay off the
 	// read-only project (#852), and the side effect is that dbt never looks inside
-	// the project at all (#994). Only reads go through this — DBT_TARGET_PATH and
+	// the project at all (#994). Only reads go through this: DBT_TARGET_PATH and
 	// DBT_LOG_PATH still carry the writes to /tmp. Ignored when Connection is set:
 	// that path generates a profile into DBT_PROFILES_DIR and must win over a
 	// file checked into the project.
 	ProfilesDir string
 	// Local marks a Lite/host build: with no Connection, each task is prefixed with a
-	// step that writes a default duckdb profiles.yml — a zero-config local warehouse,
+	// step that writes a default duckdb profiles.yml: a zero-config local warehouse,
 	// no server and no connection needed (L4). Ignored on the Pro/image path.
 	Local bool
 	// LocalDuckDB is the file name of that default duckdb, relative to the
@@ -74,7 +74,7 @@ type Options struct {
 	// dexaflow.yaml. They are stamped onto each task ALONGSIDE Connection, not
 	// instead of it: declaredConnections (internal/storage) returns the task's
 	// list whenever it is non-empty, so stamping only the managed connection
-	// shadows the DAG's own declarations and they never reach the pod — a
+	// shadows the DAG's own declarations and they never reach the pod: a
 	// pre-hook's connection silently missing under enforce scoping or an
 	// external secrets backend.
 	DagConnections []string
@@ -120,7 +120,7 @@ type manifestNode struct {
 	} `json:"depends_on"`
 }
 
-// isEphemeral reports whether a node is an ephemeral model — inlined by dbt as a
+// isEphemeral reports whether a node is an ephemeral model: inlined by dbt as a
 // CTE, with no table, so it is not a task but a pass-through for dependencies.
 func (m manifest) isEphemeral(id string) bool {
 	n := m.Nodes[id]
@@ -187,7 +187,7 @@ func Render(manifestJSON []byte, opts Options) ([]domain.TaskSpec, error) {
 	for _, id := range sortedSetKeys(nodes) {
 		name := nodes[id].name
 		if prev, dup := seen[name]; dup {
-			return nil, fmt.Errorf("dbt nodes %q and %q share the name %q; task_ids must be unique — rename one (cross-package collisions need unique_id namespacing, issue #398)", prev, id, name)
+			return nil, fmt.Errorf("dbt nodes %q and %q share the name %q; task_ids must be unique: rename one (cross-package collisions need unique_id namespacing, issue #398)", prev, id, name)
 		}
 		seen[name] = id
 	}
@@ -311,7 +311,7 @@ func decorateCommands(tasks []domain.TaskSpec, opts Options) {
 		tasks[i].Entrypoint = prefix + tasks[i].Entrypoint
 		// Declare the managed connection the profile step reads, so the agent
 		// injects AIRFLOW_CONN_<conn> under ANY scoping mode and resolves it from an
-		// external backend — declaration is the scope authority (ADR 0055 / 0060).
+		// external backend: declaration is the scope authority (ADR 0055 / 0060).
 		// Without this, a dbt DAG with a connection breaks under enforce scoping and
 		// with the external secrets backend: the profile step reads an env the agent
 		// never delivered (#10).
@@ -323,7 +323,7 @@ func decorateCommands(tasks []domain.TaskSpec, opts Options) {
 
 // renderNodes emits one task per node, scoped to that node's own dbt verb
 // (`dbt run`/`seed`/`snapshot`/`test`). A model and its tests are therefore
-// SEPARATE tasks — maximum per-model parallelism, retry, and observability. This
+// SEPARATE tasks: maximum per-model parallelism, retry, and observability. This
 // differs from the grouped path (renderGrouped), which uses `dbt build` to run a
 // whole group's mixed resource types in one invocation.
 func renderNodes(nodes map[string]execNode) []domain.TaskSpec {
@@ -349,7 +349,7 @@ func renderNodes(nodes map[string]execNode) []domain.TaskSpec {
 }
 
 // renderGrouped partitions nodes by the strategy and contracts each group into
-// one `dbt build --select <members>` task — build runs the group's seeds, models,
+// one `dbt build --select <members>` task: build runs the group's seeds, models,
 // snapshots, and tests in dbt's own internal order, so a group may mix resource
 // types. It fails if the resulting quotient graph is cyclic (see findCycle).
 func renderGrouped(nodes map[string]execNode, gran Granularity, warn func(string)) ([]domain.TaskSpec, error) {
@@ -365,7 +365,7 @@ func renderGrouped(nodes map[string]execNode, gran Granularity, warn func(string
 	// origins tracks WHY a node landed in a group: the folder segment it came
 	// from, or "" for a node with no folder at all (which falls back to the
 	// resource-type plural). Two different origins reaching the same key is the
-	// collision — a folder literally named `models` plus a model at the root of
+	// collision: a folder literally named `models` plus a model at the root of
 	// models/ both key on `models`, and their two sets merge into one task. The
 	// same holds for any resource type: a folder named `seeds` plus a seed at the
 	// project root collide on `seeds`.
@@ -551,7 +551,7 @@ func checkDerivedTaskIDs(members map[string][]string, gran Granularity) error {
 		}
 		mem := append([]string(nil), members[g]...)
 		sort.Strings(mem)
-		return fmt.Errorf("dbt granularity=%s derives the task id %q from your project, and it is not a usable task id (letters, digits, underscore, then letters/digits/underscore/hyphen, up to 200 chars). It groups %s — rename it in the dbt project, or use granularity=node so each model keeps its own name",
+		return fmt.Errorf("dbt granularity=%s derives the task id %q from your project, and it is not a usable task id (letters, digits, underscore, then letters/digits/underscore/hyphen, up to 200 chars). It groups %s: rename it in the dbt project, or use granularity=node so each model keeps its own name",
 			gran, g, strings.Join(mem, ", "))
 	}
 	return nil
@@ -561,7 +561,7 @@ func checkDerivedTaskIDs(members map[string][]string, gran Granularity) error {
 // than one origin (#1114).
 //
 // The merge is NOT refused. dbt still orders the nodes inside the combined
-// task, so the data is not wrong — what is lost is Dexaflow-level parallelism and
+// task, so the data is not wrong: what is lost is Dexaflow-level parallelism and
 // per-node failure isolation. Refusing would break a project that runs today;
 // staying silent leaves an author looking at one task named after a folder with
 // no indication that a root-level model was folded into it. Saying so loudly is
@@ -582,9 +582,9 @@ func warnFolderCollisions(warn func(string), gran Granularity, members map[strin
 		sort.Strings(mem)
 		// "nodes", not "models": a seed or snapshot at the project root falls
 		// back to the same key (groupKey uses rtype+"s"), so a model in a folder
-		// named `seeds` plus a root seed lands here — and calling the second set
+		// named `seeds` plus a root seed lands here, and calling the second set
 		// models would send the author looking in the wrong place.
-		warn(fmt.Sprintf("dbt granularity=folder: group %q holds nodes from a folder named %q AND nodes with no folder, so they run as ONE task (%s) — dbt still orders them, but they lose per-node isolation and parallelism. Rename the folder, or use granularity=node.",
+		warn(fmt.Sprintf("dbt granularity=folder: group %q holds nodes from a folder named %q AND nodes with no folder, so they run as ONE task (%s), dbt still orders them, but they lose per-node isolation and parallelism. Rename the folder, or use granularity=node.",
 			g, g, strings.Join(mem, ", ")))
 	}
 }
@@ -596,7 +596,7 @@ func warnFolderCollisions(warn func(string), gran Granularity, members map[strin
 // that list is what reaches the pod (declaredConnections, internal/storage,
 // consults the DAG-level list only when the task's is empty). Stamping the
 // managed connection alone therefore silently drops every connection the DAG
-// declared — a pre-hook's warehouse missing under enforce scoping or an external
+// declared: a pre-hook's warehouse missing under enforce scoping or an external
 // secrets backend, failing inside the task.
 func mergeConnections(existing []string, managed string, declared []string) []string {
 	// A fresh slice: appending onto the caller's would share its backing array.

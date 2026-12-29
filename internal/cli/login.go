@@ -23,7 +23,7 @@ import (
 // JWT at a control plane (typically Pro) and persists the token (and server URL)
 // to the config file, so subsequent `push`/`deploy` calls need no auth flags.
 // This is what makes the pipeline-less Lite->Pro loop fluid (login once, deploy
-// many) — ADR 0041. It is distinct from `docker login` (registry auth), which
+// many): ADR 0041. It is distinct from `docker login` (registry auth), which
 // Dexaflow never handles. It is a sibling of `auth create-token`, which prints a
 // token for CI rather than persisting an interactive session.
 func newLoginCommand() *cobra.Command {
@@ -270,7 +270,7 @@ func sessionConfigPath(cmd *cobra.Command) (string, error) {
 }
 
 // resolveCredentials fills missing username/password by prompting when the
-// session is interactive — the password is read hidden so it never lands in
+// session is interactive: the password is read hidden so it never lands in
 // shell history. In a non-interactive session (CI) the values must come from
 // flags/env, so a missing one is a loud error rather than a hang on a prompt.
 func resolveCredentials(cmd *cobra.Command, username, password string) (user, pass string, err error) {
@@ -315,7 +315,7 @@ func hintEmailUsername(username string, err error) error {
 		err, auth.DefaultAdminEmail, auth.LegacyAdminEmail)
 }
 
-// readPasswordStdin reads one line — the password — from r. It backs the
+// readPasswordStdin reads one line (the password) from r. It backs the
 // --password-stdin flag: the CI-safe way to supply a credential without it
 // appearing on argv (visible in `ps` and the shell history) or in an env var. The
 // trailing newline is stripped.
@@ -325,7 +325,7 @@ func readPasswordStdin(r io.Reader) (string, error) {
 	if sc.Scan() {
 		// Treat an empty first line the same as empty stdin: --password-stdin must
 		// never yield a silent empty password (echo '' | ... would otherwise pass
-		// "" downstream). A password is not trimmed — only a truly empty line fails.
+		// "" downstream). A password is not trimmed: only a truly empty line fails.
 		if line := sc.Text(); line != "" {
 			return line, nil
 		}
@@ -340,7 +340,7 @@ func readPasswordStdin(r io.Reader) (string, error) {
 // resolvePassword applies the auth commands' credential-source precedence:
 // --password-stdin (read a line from stdin) wins; otherwise the --password flag
 // or its LEOFLOW_PASSWORD default is used. An explicit --password together with
-// --password-stdin is a conflict — but an env-var default is not, so only a flag
+// --password-stdin is a conflict, but an env-var default is not, so only a flag
 // the user actually set counts. When neither is given the value is returned empty
 // and the caller decides whether to prompt (interactive) or error (CI).
 // passwordFlagHelp is the help of --password. The flag has no default on

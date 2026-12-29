@@ -39,7 +39,7 @@ func (d *schemaDeadlineRecorder) SchemaReady(ctx context.Context) error { d.note
 // TestReadinessProbeIsOneBudgetNotOnePerStep pins #1040: the readiness handler
 // spends ONE deadline across everything it touches.
 //
-// The bound used to be applied per dependency, and only to the schema query —
+// The bound used to be applied per dependency, and only to the schema query:
 // Ping inherited the request context and was not bounded at all. With Postgres
 // and Redis both registered the handler's worst case was Ping(pg) + 2s +
 // Ping(redis), each Ping limited only by whatever the kubelet allowed. A probe
@@ -84,7 +84,7 @@ func TestReadinessProbeIsOneBudgetNotOnePerStep(t *testing.T) {
 	// separates "one deadline shared" from "a fresh one each time".
 	for i, dl := range all[1:] {
 		if !dl.Equal(all[0]) {
-			t.Errorf("deadline %d is %v, want the shared %v — each step got its own allowance", i+1, dl, all[0])
+			t.Errorf("deadline %d is %v, want the shared %v: each step got its own allowance", i+1, dl, all[0])
 		}
 	}
 	// And it is the probe budget, derived once from the request.
@@ -96,7 +96,7 @@ func TestReadinessProbeIsOneBudgetNotOnePerStep(t *testing.T) {
 // TestMonitorHealthSharesTheProbeBudget keeps /api/v2/monitor/health on the same
 // budget as /readyz. The two read the same checks map and must not come to
 // disagree about how long a dependency may take, for the same reason they must
-// not disagree about whether it works — that disagreement was half of #1023's
+// not disagree about whether it works: that disagreement was half of #1023's
 // blast radius.
 func TestMonitorHealthSharesTheProbeBudget(t *testing.T) {
 	gin.SetMode(gin.TestMode)

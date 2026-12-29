@@ -63,7 +63,7 @@ type Record struct {
 	ExitCode     *int32  `json:"exit_code,omitempty"`
 	RescheduleAt string  `json:"reschedule_at,omitempty"`
 	// Reason is a short, human-readable classification of a failure the agent
-	// observed before it could report anything — the pre-registration blind spot
+	// observed before it could report anything: the pre-registration blind spot
 	// where the control plane sees only a dead pod. It is optional and additive:
 	// a reader that does not know the field still decodes the record as a plain
 	// failure, and a writer that never sets it produces today's bytes exactly.
@@ -209,7 +209,7 @@ func FailedBecause(reason string) Record {
 // FailedBecauseWith returns a failure record carrying BOTH the user process exit
 // code and a classified reason. It is the shape a diagnosed failure of a process
 // that did run needs (#930): the reason names the cause the control plane cannot
-// otherwise derive — an execution_timeout the agent enforced itself — while the
+// otherwise derive (an execution_timeout the agent enforced itself) while the
 // exit code keeps the raw signal the operator still wants to see. FailedBecause
 // remains the constructor for a failure where no user process ever ran, and so
 // has no exit code to report.
@@ -287,9 +287,9 @@ func (r Record) At() (time.Time, bool) {
 }
 
 // Decode parses a termination message into a Record. ok is false for anything
-// that is not a valid, current-version record with a known outcome — an empty
+// that is not a valid, current-version record with a known outcome: an empty
 // message, arbitrary text, a log tail, an unknown version, or a reschedule with no
-// parseable time — so the caller falls back to pod phase. Decode never errors; a
+// parseable time, so the caller falls back to pod phase. Decode never errors; a
 // malformed message is simply "no record".
 func Decode(msg string) (Record, bool) {
 	msg = strings.TrimSpace(msg)

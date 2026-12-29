@@ -37,8 +37,8 @@ func TestAgentEnv(t *testing.T) {
 }
 
 // TestDbtScratchEnv: a Lite task gets DBT_PROFILES_DIR/TARGET/LOG pointed at the
-// private scratch, never the CWD (the dbt project), so profiles.yml — which
-// carries the connection secret — can't clobber the repo's versioned file (#882).
+// private scratch, never the CWD (the dbt project), so profiles.yml, which
+// carries the connection secret: can't clobber the repo's versioned file (#882).
 func TestDbtScratchEnv(t *testing.T) {
 	scratch := t.TempDir()
 	got := map[string]string{}
@@ -56,7 +56,7 @@ func TestDbtScratchEnv(t *testing.T) {
 		t.Errorf("DBT_LOG_PATH = %q", got["DBT_LOG_PATH"])
 	}
 	if cwd, _ := os.Getwd(); got["DBT_PROFILES_DIR"] == cwd {
-		t.Error("DBT_PROFILES_DIR must never be the task CWD (the dbt project) — #882")
+		t.Error("DBT_PROFILES_DIR must never be the task CWD (the dbt project): #882")
 	}
 }
 
@@ -77,7 +77,7 @@ func waitForFile(t *testing.T, path string) []byte {
 	// Generous deadline: the executor spawns the agent asynchronously, and under
 	// parallel `go test ./...` with coverage instrumentation that side effect can
 	// land well after Execute returns. Poll up to 10s (returns as soon as the file
-	// has content) so the test is not flaky under load — a fixed 2s wait was.
+	// has content) so the test is not flaky under load: a fixed 2s wait was.
 	//
 	// Waiting for a non-empty read, not merely a successful one: a shell `>`
 	// redirection creates the file before the command writes a byte into it, so
@@ -113,7 +113,7 @@ func TestSubprocessExecuteRunsInWorkDir(t *testing.T) {
 }
 
 // TestSubprocessExecuteInjectsDbtScratch: Execute must actually put a private
-// DBT_PROFILES_DIR into the task's env (not just expose the pure helper) — the
+// DBT_PROFILES_DIR into the task's env (not just expose the pure helper): the
 // wiring that keeps a Lite dbt task's profiles.yml out of the project CWD (#882).
 func TestSubprocessExecuteInjectsDbtScratch(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -144,7 +144,7 @@ func TestSubprocessExecuteSurvivesContextCancel(t *testing.T) {
 	// The agent must outlive the dispatch context, exactly like a Kubernetes pod
 	// outlives the request that created it. Binding the process to the dispatch
 	// ctx (exec.CommandContext(ctx, ...)) SIGKILLs the agent the moment that ctx
-	// is canceled — surfacing as "signal: killed" and a falsely failed task even
+	// is canceled: surfacing as "signal: killed" and a falsely failed task even
 	// for a trivial task that already did its work.
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "marker")

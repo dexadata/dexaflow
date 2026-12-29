@@ -15,7 +15,7 @@ import (
 //
 // The fix inverts the default from allow to deny: a 4xx/5xx detail is a fixed
 // phrase unless the error is a domain.SafeError someone deliberately wrote as
-// client-facing. Seven messages were converted to Safef on that basis — the
+// client-facing. Seven messages were converted to Safef on that basis: the
 // ones a tenant needs in order to fix their own input.
 //
 // Nothing pinned them. Reverting all seven to their pre-fix fmt.Errorf form
@@ -27,7 +27,7 @@ import (
 // unpinned the day after: a refactor could turn a self-service 400 into "the
 // request was rejected by a validation rule" with CI green, and the first
 // report would be a support ticket. These assertions are at the storage layer
-// because that is where the property lives — an API-level test can be satisfied
+// because that is where the property lives: an API-level test can be satisfied
 // by a fake.
 func TestStorageProducesSafeErrorsForClientFacingMessages(t *testing.T) {
 	repo, _, ctx := openRepo(t)

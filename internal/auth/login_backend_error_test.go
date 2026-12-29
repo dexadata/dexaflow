@@ -8,7 +8,7 @@ import (
 )
 
 // A backend (DB) error from the store must PROPAGATE, not be reported as invalid
-// credentials — otherwise a database outage looks like "wrong password" to every
+// credentials: otherwise a database outage looks like "wrong password" to every
 // user and masks the incident (#843).
 func TestIssueTokenPropagatesBackendError(t *testing.T) {
 	dbErr := errors.New("dial tcp 127.0.0.1:5432: connection refused")
@@ -23,7 +23,7 @@ func TestIssueTokenPropagatesBackendError(t *testing.T) {
 }
 
 // A genuine not-found / inactive user (the store returns ErrInvalidCredentials)
-// stays ErrInvalidCredentials — the generic, no-enumeration answer.
+// stays ErrInvalidCredentials: the generic, no-enumeration answer.
 func TestIssueTokenKeepsInvalidCredentials(t *testing.T) {
 	a := NewJWTAuthenticator(&fakeStore{err: ErrInvalidCredentials}, "secret", time.Hour)
 	if _, err := a.IssueToken(context.Background(), Credentials{Tenant: "default", Username: "x", Password: "pw"}); !errors.Is(err, ErrInvalidCredentials) {

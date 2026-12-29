@@ -10,7 +10,7 @@ import (
 )
 
 // TestWarmPodSpecFuncExchangeTransport: under auth.agent_token_transport=exchange
-// the warm pod carries NO plaintext bootstrap token — it projects a ServiceAccount
+// the warm pod carries NO plaintext bootstrap token: it projects a ServiceAccount
 // token instead (the whole point of ADR 0058 D2), with the control-plane audience.
 func TestWarmPodSpecFuncExchangeTransport(t *testing.T) {
 	cfg := &config.ServerConfig{}
@@ -34,7 +34,7 @@ func TestWarmPodSpecFuncExchangeTransport(t *testing.T) {
 
 // TestWarmPodSpecFuncEnvVarFallbackIsWorkerScoped: the env-var fallback mints a
 // bootstrap token that is WORKER-scoped (control-channel only), so even a leaked
-// plaintext warm bootstrap token can never resolve secrets — it names its pool and
+// plaintext warm bootstrap token can never resolve secrets: it names its pool and
 // worker id and carries no task claims.
 func TestWarmPodSpecFuncEnvVarFallbackIsWorkerScoped(t *testing.T) {
 	cfg := &config.ServerConfig{} // transport unset => env-var fallback

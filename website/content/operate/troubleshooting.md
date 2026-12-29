@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /troubleshooting.html
 # --- end AUTO redirect aliases ---
@@ -9,7 +9,7 @@ weight: 60
 description: "Diagnose DAG, scheduler and executor problems; where the logs and signals live."
 ---
 
-Symptoms grouped by where they surface. Start with the diagnostics — most
+Symptoms grouped by where they surface. Start with the diagnostics: most
 issues are one `dexaflow doctor` away from a clear cause. New here? The
 [Quickstart](/get-started/quickstart/) and [Installation](/get-started/installation/)
 guides cover a clean first run; this page is where you land when one goes wrong.
@@ -40,7 +40,7 @@ dexaflow-mcp --version
 
 | Symptom | Cause / fix |
 |---|---|
-| `command not found: dexaflow` | The binary is not on `PATH` — re-run `curl … \| sh`, or open a fresh shell to pick up the install-script's PATH line. Building from source? `go install .../cmd/dexaflow@latest` and add `$(go env GOPATH)/bin` to `PATH`. |
+| `command not found: dexaflow` | The binary is not on `PATH`, re-run `curl … \| sh`, or open a fresh shell to pick up the install-script's PATH line. Building from source? `go install .../cmd/dexaflow@latest` and add `$(go env GOPATH)/bin` to `PATH`. |
 | `dexaflow setup` downloads a CPython although you have a `python3.12` or `python3.13` | Older releases used a host interpreter only when it was named `python3.11`. Update: `setup` now runs the parser on the first of `python3.13`, `python3.12`, `python3.11` and `python3` on `PATH` that reports Python 3.11 to 3.13, and downloads a managed CPython 3.11 into `~/.dexaflow/python` (outbound network needed) only when none does. `dexaflow doctor` and `dexaflow setup --dry-run` name the interpreter setup will use before anything is fetched. A host with only Python 3.14 or newer still gets the download, because setup only takes the minors the parser is tested on. |
 | Install on Alpine / musl fails fetching CPython | The musl-libc relocatable CPython build can be missing system libs. `dexaflow local --postgres docker` falls back to the Docker Postgres path instead of the embedded managed one. |
 | Control plane never becomes ready; logs show `remaining connection slots are reserved` or `too many connections` (SQLSTATE 53300) | Every control-plane pod opens `database.maxIdleConns` + 3 connections at boot and can grow to `database.maxOpenConns` + 3 under load (+ 4 on the Postgres datastore, where the live tail holds a listening connection), plus 1 for the migration Job. On a small managed Postgres (Cloud SQL `db-f1-micro`, the smallest RDS or Azure tiers, about 25 slots) that can exceed `max_connections`, or a per-role or per-database `CONNECTION LIMIT`. The boot error names the setting; lower `database.maxOpenConns` / `database.maxIdleConns` in the chart values, or raise the server's limit. `helm install` prints the estimated boot and peak demand in its notes. |
@@ -183,7 +183,7 @@ recorded and nothing is compared, unless your own migration step runs the
 
 | Symptom | Cause / fix |
 |---|---|
-| `error: duplicate dag_id in workspace — rename one of the colliding projects` | The workspace has two project directories declaring the same `dag_id` — the most common cause is clicking the IDE's "Download examples" while a same-named project already exists at the workspace root. Delete or rename one of the two copies, then re-run `dexaflow lite`. Recent builds skip the example when a collision is detected (#298). |
+| `error: duplicate dag_id in workspace, rename one of the colliding projects` | The workspace has two project directories declaring the same `dag_id`, the most common cause is clicking the IDE's "Download examples" while a same-named project already exists at the workspace root. Delete or rename one of the two copies, then re-run `dexaflow lite`. Recent builds skip the example when a collision is detected (#298). |
 | `the managed Postgres can't run on this host: system libraries are missing: ...` | On glibc 2.36 and later the managed Postgres is a self-contained build and this does not happen. On older glibc (Ubuntu 22.04, RHEL 9) and on musl it is a relocatable build that brings its own PostgreSQL libraries but links a few from the host: libxml2, Kerberos (`libgssapi_krb5`), OpenSSL 3, zstd and lz4. A desktop install has them; a bare container or a minimal server may not (a fresh `ubuntu:22.04` lacks libxml2). The message names each missing library and, on Debian, Ubuntu and Alpine, the command that installs them, such as `sudo apt-get install -y libgssapi-krb5-2 libxml2`; run it and start `dexaflow local` again. The glibc build does not use ICU, so the host's ICU release does not matter, and installing a `libicu` package does not help. Or use `dexaflow local --postgres docker`. Older builds printed a generic `needs system libraries (ICU, Kerberos)` and suggested `libicu-dev`, which never fixed it. |
 | `the Docker Compose v2 plugin is not installed` | The Docker daemon answers, but `docker compose` is missing, and the Docker Postgres is started with it. Install the Docker Compose v2 plugin (Docker Desktop ships it; on Linux, the `docker-compose-plugin` package), or run `dexaflow local --postgres managed`. With the default `--postgres auto`, Dexaflow Local uses the managed Postgres on such a host by itself. |
 | `the Postgres port 5432 is already in use` | Another Postgres holds the port the Docker Postgres maps. Dexaflow Local owns its database and does not run on another Postgres, so stop that one, or run `dexaflow local --postgres managed`, a private Postgres on a Unix socket that needs no port. |
@@ -198,20 +198,20 @@ recorded and nothing is compared, unless your own migration step runs the
 | Symptom | Cause / fix |
 |---|---|
 | `declares unknown connection(s)` on the first `dexaflow local` of a project | Local seeds a declared connection from `AIRFLOW_CONN_<ID>` when your environment already carries it, so this usually means the variable is absent or misspelled, the lookup upper-cases the id, so `my_db` reads `AIRFLOW_CONN_MY_DB`. Only connections the DAG **declares** are considered, a connection already in the vault is never replaced by the environment (use `dexaflow connections set` to change one), and a URI that cannot be parsed is reported by name and not stored. |
-| `dexaflow compile` dumps a Python traceback with internal parser paths first | Recent builds lead the failure with the user-facing line (e.g. `SyntaxError: ...`) and put the parser paths in the bounded tail. If you still see the internal-first dump, you are on an older release — update. |
+| `dexaflow compile` dumps a Python traceback with internal parser paths first | Recent builds lead the failure with the user-facing line (e.g. `SyntaxError: ...`) and put the parser paths in the bounded tail. If you still see the internal-first dump, you are on an older release: update. |
 | `dexaflow validate` reports a `SyntaxError` in code that runs fine on the cluster | The local tool judged your `dag.py` with a different Python minor than the one the project declares. Typical tell: `type Alias[T]`, or any other 3.12+ syntax, flagged on a project declaring `python_version: "3.12"` or later. Recent builds honour the declared version and warn instead of guessing: update, then install that minor (or run `dexaflow setup`). `dexaflow compile` does the same since [#1095](https://github.com/dexadata/dexaflow/issues/1095): it parses on the declared minor when the parser from `dexaflow setup` is older and that minor is installed. See [Which interpreter reads your DAG](/reference/configuration/#which-interpreter-reads-your-dag). |
 | `warning: skipping dag.py syntax check` on `dexaflow validate` | Working as intended: the project declares a `python_version` newer than any interpreter installed here, so the lint is skipped rather than run under an older one and reject valid code. A newer interpreter than the declared one is used without complaint. Install the named interpreter, or run `dexaflow setup`, to turn the check back on. Your `dexaflow.yaml` is still validated. |
 | `dexaflow validate` says the project is valid, then `dexaflow compile` fails with an `AttributeError`, `NameError` or `ModuleNotFoundError` | By default `validate` checks `dexaflow.yaml` and the syntax of `dag.py` without importing it, so errors that only appear when the code runs are left to `compile`. Run `dexaflow validate --parse` to import the DAG the way `compile` does. It needs the DAG's dependencies on the host, which is why it is opt-in. |
 | `dexaflow local` fails with `fetching the managed CPython 3.11 failed` | The project declares `python_version: "3.11"` (the default) and no interpreter on this host reports 3.11, so `dexaflow local` downloads the managed CPython 3.11 the first time it builds that venv. `dexaflow setup` no longer fetches it up front when you have a Python 3.12 or 3.13. Give the machine outbound network once (or set `HTTPS_PROXY`), install `python3.11`, or declare the minor you have in `dexaflow.yaml`. |
 | `dexaflow local` prints `cannot create a venv ... python3-venv package`, then downloads a CPython | The host interpreter has no `venv` or `ensurepip` module (Debian and Ubuntu split them into `python3-venv`), so `dexaflow local` builds the venv of a project declaring `python_version: "3.11"`, or declaring none, on the managed CPython 3.11 instead. Install `python3-venv` to use the host interpreter. For a project declaring another minor, `dexaflow local` stops with `creating dev venv` and the same hint, because it never substitutes a different minor. |
 | `dexaflow local` reinstalls every dependency after you change `python_version` | Expected. The venv is rebuilt on the new interpreter, and the "already installed" markers are discarded with it, because a marker records what one interpreter has, so it cannot outlive that interpreter. |
-| `dexaflow compile` rejects a sensor / Jinja template / branching operator | This is **intentional** — Dexaflow accepts a closed set of task types (`python`, `bash`, `airflow_operator`). See [DAG authoring → Not supported](/author-dags/dag-authoring/#not-supported--dexaflow-compile-rejects-these) for the full list and workarounds (`@task` + poll loop for sensors; build values from `airflow.sdk` context for Jinja). |
-| `Compiled .../dag.py -> dag.json (image , version dev)` (dangling comma) | Older build — update. Recent versions render `(no image, version dev)` when `--image` is unset. |
+| `dexaflow compile` rejects a sensor / Jinja template / branching operator | This is **intentional**: Dexaflow accepts a closed set of task types (`python`, `bash`, `airflow_operator`). See [DAG authoring → Not supported](/author-dags/dag-authoring/#not-supported--dexaflow-compile-rejects-these) for the full list and workarounds (`@task` + poll loop for sensors; build values from `airflow.sdk` context for Jinja). |
+| `Compiled .../dag.py -> dag.json (image , version dev)` (dangling comma) | Older build: update. Recent versions render `(no image, version dev)` when `--image` is unset. |
 | Task pod `ErrImagePull` (cluster mode) | The DAG's image is not in the cluster: rebuild and import it. Cluster-mode rebuilds on save; for a manual push, `dexaflow compile --build --push`. A pull still failing 5 minutes after the pod was placed fails the attempt as `image_pull_failed` on the infra rail, so it is re-placed without spending a retry. |
 | Task stuck in `queued`, its pod `Pending` with `Unschedulable` in `kubectl describe pod` | No node meets the pod's constraints: its `node_selector`, tolerations, resource requests or a volume that never binds. The scheduler's message says which. Under the `exchange` agent credential transport, set `executor.pending_timeout_seconds` (Helm `executor.pendingTimeoutSeconds`, 900 under the `cluster` profile) to fail such a task with `unschedulable:` instead of waiting for a node. Under `envvar` (the default) the task is re-placed as `start_expired` every 8 minutes until its infra budget is spent. |
 | Run stuck at `queued` (subprocess) | The agent must reach the control plane, Dexaflow Local uses `127.0.0.1:<grpc>`. The executor launches async and the agent reports state back. Look for the agent process in `ps`; if it exited, check `/tmp/leoflow-lite.log` for the launch error. |
 | Run stuck at `running` long after the task finished | The agent's heartbeat reaper picks these up after the configured window. Check `DEXAFLOW_TI_HEARTBEAT_TIMEOUT_SECONDS` and look for a `reaped` log line. |
-| A task's outbound TLS call to one endpoint hangs or resets, right after a green build, from inside your network | The task base image moved to Debian 13 (trixie)'s OpenSSL 3.5, which puts a post-quantum key share in the first TLS ClientHello — growing it from ~517 to ~1525 bytes. Some middleboxes and TLS-inspecting proxies mishandle a ClientHello that no longer fits one segment. Restore the classical group list by pointing `OPENSSL_CONF` at a file setting `[system_default_sect]` / `Groups = x25519:secp256r1:x448:secp521r1:secp384r1` (confirmed: puts the ClientHello back to 517 bytes). |
+| A task's outbound TLS call to one endpoint hangs or resets, right after a green build, from inside your network | The task base image moved to Debian 13 (trixie)'s OpenSSL 3.5, which puts a post-quantum key share in the first TLS ClientHello: growing it from ~517 to ~1525 bytes. Some middleboxes and TLS-inspecting proxies mishandle a ClientHello that no longer fits one segment. Restore the classical group list by pointing `OPENSSL_CONF` at a file setting `[system_default_sect]` / `Groups = x25519:secp256r1:x448:secp521r1:secp384r1` (confirmed: puts the ClientHello back to 517 bytes). |
 | Task pod `CreateContainerConfigError: container has runAsNonRoot and image will run as root` | Your task image runs as UID 0; the executor's `taskPodSecurity.runAsNonRoot` default refuses it. Fix: numeric `USER 65532:65532` in your Dockerfile, or an operator sets `taskPodSecurity.runAsNonRoot: false`. See [Deploy prerequisites](/operate/deploy-prerequisites/#4-non-root-task-image). |
 | `deploy` stops with `preflight: Dockerfile runs as root` or `runs as a name` | The server runs task pods as non-root and the final `USER` of your Dockerfile is root or a name, so the pods would not start. End it with a numeric non-root id, such as `USER 65532:65532`. |
 | `deploy` stops with `preflight: task ServiceAccount "<name>" ... does not exist` | A task pod would run as a ServiceAccount the task namespace does not have. Set `execution.service_account` to one that exists, or have the operator create it (`taskServiceAccount.create` in the Helm values). When the line adds `not a valid ServiceAccount name`, the name cannot exist at all: use lower case letters, digits, `-` and `.`. A missing `default` ServiceAccount is only a note, since Kubernetes creates it a moment after the namespace. |
@@ -222,16 +222,16 @@ recorded and nothing is compared, unless your own migration step runs the
 
 | Symptom | Cause / fix |
 |---|---|
-| `Invalid credentials` on the login page even with the right password | Disable autofill or type the password manually — some browsers append a trailing space. Usernames are trimmed, passwords are not (per security best practice). |
+| `Invalid credentials` on the login page even with the right password | Disable autofill or type the password manually: some browsers append a trailing space. Usernames are trimmed, passwords are not (per security best practice). |
 | A page saying **Dexaflow is temporarily unavailable** instead of the UI | The control plane could not reach its database to check your session, so it neither opens the UI nor sends you to sign in (the sign-in would fail for the same reason). The page answers `503` and keeps your session. Check the database and the control-plane log; reload once it is back. See [when the database disappears](/operate/control-plane-ha/#when-the-database-disappears-without-a-reset). |
 | **Sign-in is temporarily unavailable. Try again shortly.** on the login page | `POST /auth/token` answered `503`: the control plane could not reach its database to check the password, so nothing is known about it. Do not reset the password; check the database and the control-plane log, then sign in again once it is back. |
 | Login rate-limits you out after a few typos | Older builds counted *every* attempt against a 5/min cap; the fix splits successful and failed attempts so a typo does not block recovery. Update to the latest release. |
 | A DAG you deleted weeks ago still runs and fails | Dexaflow Local's state lives in `~/.dexaflow/dev` and outlives sessions. Local deregisters every registered DAG whose project is not in the workspace it serves, when it starts and on each tick while it runs, so a DAG that keeps running still has a project in that workspace (look for a forgotten copy, such as downloaded examples). The ready banner reports how many DAGs earlier sessions left (`state: N DAGs registered by earlier sessions`); `dexaflow local --fresh` starts from an empty local database. See [how to remove a DAG](/author-dags/examples/#how-to-remove-a-dag). |
 | No **Local** badge on `http://localhost:8088` | You are likely on the **Demo** (production-shaped reference, port `8080`), Dexaflow Local runs on `8088` with a silver `Dexaflow Local` badge. See [operating modes](/concepts/editions/). |
-| Copy-logs button silently fails over `http://<lan-ip>:8088` | The Clipboard API requires a secure context, so plain HTTP origins (LAN access from another machine) used to break copy. Recent builds inject a polyfill (`document.execCommand('copy')` fallback) — update. |
+| Copy-logs button silently fails over `http://<lan-ip>:8088` | The Clipboard API requires a secure context, so plain HTTP origins (LAN access from another machine) used to break copy. Recent builds inject a polyfill (`document.execCommand('copy')` fallback): update. |
 | A user reports `invalid credentials`, `invalid token`, a `403`, or an SSO refusal with a reference | Search the server log for the reference (the `request_id` of the error body, or the **Reference for the administrator** on the sign-in page): its line carries `auth_reason`. [Why a sign-in or a request was refused](/operate/auth-troubleshooting/) lists every reason and what to change. |
 | `server returned 401` from `push`, `deploy`, `dags`, `runs`, `connections` or `variables` | Usually the saved token belongs to a **different** control plane. `~/.dexaflow/config.yaml` holds one `server_url` and one `token`, written together by `dexaflow auth login`; passing `--server` points the command elsewhere while still sending that token. The error now names both servers and prints `dexaflow auth login --server <the one being called>`. Run it, or unset `DEXAFLOW_TOKEN` if an env token is shadowing the file. Holding several servers' tokens at once is [#1102](https://github.com/dexadata/dexaflow/issues/1102). When the saved session itself expired (unused past `auth.jwt.token_ttl_seconds`, or renewed up to `auth.jwt.max_lifetime_seconds`), the error says `hint: the saved session expired at <time>` and prints the same login command. |
-| Task state badge does not refresh after "Mark as failed/success" | Known upstream Airflow bug — see [apache/airflow#67883](https://github.com/apache/airflow/issues/67883). The server-side mutation persists correctly; the SPA cache update is the gap. Hard-refresh the page (Cmd+Shift+R) to see the new state. |
+| Task state badge does not refresh after "Mark as failed/success" | Known upstream Airflow bug: see [apache/airflow#67883](https://github.com/apache/airflow/issues/67883). The server-side mutation persists correctly; the SPA cache update is the gap. Hard-refresh the page (Cmd+Shift+R) to see the new state. |
 | Browser tab title shows "Airflow" not "Dexaflow Local" | Old build; the SPA shell rewrites the `<title>` to the configured instance name at request time. Update to the latest release. |
 
 ## Single sign-on (OIDC)
@@ -271,14 +271,14 @@ log sink instead. Use the UI, the API route above, or `dexaflow runs logs`.
 {{% /alert %}}
 
 Control-plane logs are structured `slog` (JSON by default), one line per HTTP
-request with a request id — `grep <request_id>` correlates a UI click to its
+request with a request id: `grep <request_id>` correlates a UI click to its
 backend trace.
 
 ### "the request could not be completed; see the server logs"
 
 API error bodies never carry the underlying failure. A storage error carries
-the database's own text — for Postgres, `severity: message (SQLSTATE code)`,
-with the constraint, table and column names of the schema inside the message —
+the database's own text: for Postgres, `severity: message (SQLSTATE code)`,
+with the constraint, table and column names of the schema inside the message:
 and Dexaflow is multi-tenant, so that text stays server-side (CWE-209). The
 response says only which *kind* of failure it was:
 
@@ -341,7 +341,7 @@ your DAG rather than an infrastructure failure, and you can act on them:
 
 | What the pod sees | Means |
 |---|---|
-| `loading task spec: task "x" not found in run "y"` | The pod is running a task its `dag_version` does not declare — usually a stale image, or a run created against a different version. |
+| `loading task spec: task "x" not found in run "y"` | The pod is running a task its `dag_version` does not declare, usually a stale image, or a run created against a different version. |
 | `task "a" may not read xcom from "b" (not a declared input or dependency)` | The task pulled an XCom it never declared as an input or a dependency. |
 | `no xcom for task "x"` | Nothing was pushed under that key. The agent handles this one by status code rather than by text, so you will normally see its effect rather than the sentence. |
 
@@ -437,7 +437,7 @@ reason in the server logs and metrics. The image is
 - **Alerts:** `metrics.prometheusRule.enabled` renders this alert and the rest
   of the page and ticket rules, each with a runbook; see
   [Alerts and runbooks](/operate/runbooks/).
-- **Tracing:** OpenTelemetry — set `DEXAFLOW_OBSERVABILITY_OTEL_ENABLED=true`
+- **Tracing:** OpenTelemetry, set `DEXAFLOW_OBSERVABILITY_OTEL_ENABLED=true`
   and `…_OTEL_ENDPOINT`.
 - **Logs:** structured `slog` (JSON by default), one line per HTTP request
   with a request id.

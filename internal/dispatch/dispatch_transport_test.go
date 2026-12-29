@@ -7,7 +7,7 @@ import (
 
 // TestDispatchDefaultTransportIsEnvVar: with no transport configured the request
 // carries the env-var transport (empty), so BuildPod keeps today's plaintext
-// token env var — the safe default.
+// token env var: the safe default.
 func TestDispatchDefaultTransportIsEnvVar(t *testing.T) {
 	exec := &fakeExecutor{}
 	d := newDispatcher(&fakeResolver{resolved: Resolved{TaskInstanceID: "ti-1"}}, &fakeIssuer{token: "t"}, exec)

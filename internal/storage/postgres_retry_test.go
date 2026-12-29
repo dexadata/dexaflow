@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// TestConnectWithRetrySucceedsAfterTransientFailures: cold-start race —
+// TestConnectWithRetrySucceedsAfterTransientFailures: cold-start race,
 // `pg_isready` says OK before Postgres accepts client connections; the first N
 // pings hit "connection reset by peer", then the server is up. The control
 // plane must retry instead of dying. This is the test that would have caught

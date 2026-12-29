@@ -25,8 +25,8 @@ import (
 // millisecond, so the duration alone proves it was not the token.
 //
 // 401 is not merely the wrong number. A well-behaved client reads it as
-// "re-authenticate", so it retries against /auth/token — which needs the same
-// database — turning a read outage into a retry storm on the dependency that is
+// "re-authenticate", so it retries against /auth/token, which needs the same
+// database: turning a read outage into a retry storm on the dependency that is
 // already down. And a wall of 401s reads to whoever is on call as an auth
 // incident, sending them to rotate credentials during a database outage.
 func TestAuthOutageIsNot401(t *testing.T) {
@@ -51,7 +51,7 @@ func TestAuthOutageIsNot401(t *testing.T) {
 	t.Run("a backend failure is 503, not 401", func(t *testing.T) {
 		rec, _ := run(t, dbDown)
 		if rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("status = %d, want 503 — the token was never judged, the store was unreachable", rec.Code)
+			t.Errorf("status = %d, want 503: the token was never judged, the store was unreachable", rec.Code)
 		}
 		if strings.Contains(rec.Body.String(), "invalid token") {
 			t.Errorf("body blames the caller's token for an outage: %s", rec.Body.String())
@@ -98,7 +98,7 @@ func TestAuthOutageIsNot401(t *testing.T) {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v2/dags", http.NoBody))
 		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("status = %d, want 401 — no credential was presented, so nothing needed the store", rec.Code)
+			t.Errorf("status = %d, want 401: no credential was presented, so nothing needed the store", rec.Code)
 		}
 	})
 }

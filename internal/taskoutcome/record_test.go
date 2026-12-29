@@ -151,8 +151,8 @@ func TestDecodeIgnoresReasonOnNonFailure(t *testing.T) {
 }
 
 // TestFailedBecauseWithKeepsBothExitCodeAndReason: for a diagnosed failure of a
-// process that DID run (#930) the operator needs both halves — the reason names a
-// cause the control plane cannot derive, the exit code is the raw signal — and
+// process that DID run (#930) the operator needs both halves: the reason names a
+// cause the control plane cannot derive, the exit code is the raw signal, and
 // both must survive an encode/decode round trip.
 func TestFailedBecauseWithKeepsBothExitCodeAndReason(t *testing.T) {
 	const reason = "execution_timeout: task exceeded 10s limit"

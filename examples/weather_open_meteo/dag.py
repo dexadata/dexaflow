@@ -1,4 +1,4 @@
-"""weather_open_meteo — fetch current weather from a public API (no key)."""
+"""weather_open_meteo: fetch current weather from a public API (no key)."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task

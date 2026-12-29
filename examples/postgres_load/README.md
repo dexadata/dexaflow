@@ -1,4 +1,4 @@
-# postgres_load — write rows into an external Postgres via a managed Connection
+# postgres_load: write rows into an external Postgres via a managed Connection
 
 This example is a **test DAG**: it exercises the full connection-delivery
 contract end-to-end, from the Admin → Connections UI to user Python reading
@@ -49,7 +49,7 @@ Open `http://localhost:8088` → **Admin → Connections → +**.
 | Password | `etl` |
 | Port | `55432` |
 
-Save. The UI never shows the password again — it is encrypted at rest.
+Save. The UI never shows the password again: it is encrypted at rest.
 
 ### 3. Trigger the DAG
 
@@ -78,20 +78,20 @@ contract.
 - **AIRFLOW_CONN_PG_TARGET not set** → the DAG falls back to the hardcoded
   DSN. If that DSN does not match your target, the connect fails. The log
   line tells you which path was taken.
-- **Password with reserved characters** (`@`, `:`, `/`, `?`, `#`) — should
+- **Password with reserved characters** (`@`, `:`, `/`, `?`, `#`), should
   work; the URI builder percent-escapes them and `psycopg2` un-escapes back.
   The integration test
   (`TestConnectionDeliveryChainOfCustodyIntegration`) pins this; if a real
   run still breaks, file an issue with the password shape that triggered it.
-- **Connection lost between runs** — Connections persist across
+- **Connection lost between runs**: Connections persist across
   `dexaflow local` restarts (they live in the managed Postgres). They survive
   `dexaflow uninstall` (without `--purge`).
 
 ## Related
 
-- `docs/connections/postgres.md` — the cookbook entry for the postgres
+- `docs/connections/postgres.md`: the cookbook entry for the postgres
   connector (URI shape, supported drivers).
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_VAR_<KEY>` /
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_VAR_<KEY>` /
   `AIRFLOW_CONN_<CONN_ID>`).
-- Issue #138 — the contract test this example documents.
+- Issue #138: the contract test this example documents.

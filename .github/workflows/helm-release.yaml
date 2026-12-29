@@ -54,7 +54,7 @@ jobs:
 
       # ── Preflight: gate the OCI publish on a passing chart check ──
       # `helm package` below stamps version/appVersion from the tag, so the
-      # PUBLISHED chart is always correct — but the source Chart.yaml is what
+      # PUBLISHED chart is always correct, but the source Chart.yaml is what
       # the from-source `helm install ./helm/dexaflow` and the RC cluster-
       # validation runbook use, and ADR 0028 says the two move in lockstep.
       # This step FAILS the tag if Chart.yaml lags the tag (arestas #3), so a
@@ -63,13 +63,13 @@ jobs:
       # template-checks, rbac-covers-executor, kubeconform) runs per-PR in
       # helm-ci.yaml; here we run the fast, tag-specific gates that guard the
       # release artifact before it is packaged and pushed.
-      - name: Gate — chart version + appVersion match the tag (ADR 0028)
+      - name: Gate, chart version + appVersion match the tag (ADR 0028)
         run: bash scripts/check-chart-version-matches-tag.sh
 
-      - name: Gate — helm lint
+      - name: Gate, helm lint
         run: helm lint helm/dexaflow
 
-      - name: Gate — chart contract (env + Secret keys render)
+      - name: Gate, chart contract (env + Secret keys render)
         run: bash scripts/helm-template-checks.sh
 
       # ── Sigstore cosign for keyless signing (same pin as release.yaml) ──
@@ -93,7 +93,7 @@ jobs:
       # Derive the chart version from the tag the same way the image tag is
       # derived, then strip the leading `v`: a Helm chart `version` must be
       # SemVer 2 (no `v` prefix), while GoReleaser's `type=semver` image tag
-      # strips it too — so chart `0.0.2-rc.1` lines up with image `0.0.2-rc.1`.
+      # strips it too, so chart `0.0.2-rc.1` lines up with image `0.0.2-rc.1`.
       - name: Derive chart version from tag
         id: ver
         run: |

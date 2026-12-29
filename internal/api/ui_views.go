@@ -14,7 +14,7 @@ import (
 	"github.com/dexadata/dexaflow/internal/version"
 )
 
-// gridRunDTO is the Airflow 3.2.1 GridRunsResponse — a DAG run as a grid column.
+// gridRunDTO is the Airflow 3.2.1 GridRunsResponse: a DAG run as a grid column.
 // duration is wall-clock seconds; run_after maps to the logical date (Dexaflow
 // has no separate run_after); has_missed_deadline is always false (Dexaflow has
 // no Airflow deadline alerts).
@@ -140,7 +140,7 @@ func synthRunID(runID string) uint32 {
 // versionHandler implements GET /api/v2/version (Airflow VersionInfo). The
 // embedded SPA reads `version` to build its documentation links
 // (https://airflow.apache.org/docs/apache-airflow/<version>/…), so this MUST be
-// the pinned Airflow UI version, not leoflow's build version — otherwise the UI
+// the pinned Airflow UI version, not leoflow's build version: otherwise the UI
 // points users at a nonexistent Airflow docs release (#594). leoflow's own
 // version is surfaced on the CLI (`dexaflow version`), the health endpoints, and
 // the MCP `health://control-plane` resource. git_version keeps leoflow's commit
@@ -179,7 +179,7 @@ func gridRunsHandler(repo DagRunRepository, versions DagVersionLister) gin.Handl
 
 // latestRunHandler implements GET /ui/dags/{dag_id}/latest_run. The spec response
 // is DAGRunLightResponse|null, so when the DAG has no runs it returns 200 null
-// (not 404) — the SPA renders an empty header rather than erroring.
+// (not 404): the SPA renders an empty header rather than erroring.
 func latestRunHandler(repo DagRunRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		runs, err := listDagRunsPage(c, repo, c.Param("dag_id"), 1, 0)

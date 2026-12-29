@@ -3,7 +3,7 @@
 Before this migration the parser shipped a 5890-line vendored copy of PyYAML
 just to read ``dexaflow.yaml`` once. The CLI (Go) now parses the YAML with
 ``gopkg.in/yaml.v3`` and hands the result to the parser as JSON via
-``LEOFLOW_PROJECT_CONFIG_JSON`` — single source of truth, zero third-party
+``LEOFLOW_PROJECT_CONFIG_JSON``: single source of truth, zero third-party
 Python deps.
 
 These tests are the regression contract: if anyone reintroduces a YAML read
@@ -57,7 +57,7 @@ def test_compile_dag_reads_config_from_env_var(tmp_path, monkeypatch):
     }
     monkeypatch.setenv("LEOFLOW_PROJECT_CONFIG_JSON", json.dumps(cfg))
 
-    # The config path is intentionally bogus — the parser MUST NOT touch disk
+    # The config path is intentionally bogus: the parser MUST NOT touch disk
     # for config when the env var is set. If it does, this test fails with a
     # FileNotFoundError.
     spec = compile_dag(str(src), "/nonexistent/dexaflow.yaml", "img:v1")
@@ -131,14 +131,14 @@ def test_compile_dag_rejects_yaml_path_with_actionable_error(tmp_path, monkeypat
 
 def test_parser_package_has_no_vendored_yaml():
     """The 5890-line PyYAML vendor was removed at the migration cut. This
-    test fails the build if anyone reintroduces it — keeping the parser at
+    test fails the build if anyone reintroduces it: keeping the parser at
     zero third-party runtime deps (ADR 0024 + the alpha simplification)."""
     import leoflow_parser
 
     pkg_dir = os.path.dirname(os.path.abspath(leoflow_parser.__file__))
     vendor_dir = os.path.join(pkg_dir, "_vendor", "yaml")
     assert not os.path.isdir(vendor_dir), (
-        "_vendor/yaml/ reappeared in the parser — the migration to Go-marshalled "
+        "_vendor/yaml/ reappeared in the parser: the migration to Go-marshalled "
         "JSON config was meant to delete it. If you genuinely need YAML in the "
         "parser, revisit the design instead of re-vendoring."
     )
@@ -147,7 +147,7 @@ def test_parser_package_has_no_vendored_yaml():
 def test_parser_does_not_put_yaml_on_sys_path():
     """The earlier __init__.py inserted ``_vendor`` onto sys.path so
     ``import yaml`` resolved to the vendored copy. After the migration the
-    parser must NOT manipulate sys.path for that purpose — otherwise the
+    parser must NOT manipulate sys.path for that purpose: otherwise the
     package would silently advertise an ``import yaml`` capability that the
     parser itself no longer uses, leaking a fragile coupling to user DAGs."""
     # Reload to defeat any earlier import. We just check the path snapshot.
@@ -155,5 +155,5 @@ def test_parser_does_not_put_yaml_on_sys_path():
     suspects = [p for p in sys_path if p.endswith(os.path.join("leoflow_parser", "_vendor"))]
     assert not suspects, (
         "leoflow_parser put a `_vendor` dir on sys.path: " + repr(suspects) +
-        " — that's the old PyYAML coupling. Remove it."
+        ": that's the old PyYAML coupling. Remove it."
     )

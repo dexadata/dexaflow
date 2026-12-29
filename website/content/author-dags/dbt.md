@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /dbt.html
 # --- end AUTO redirect aliases ---
@@ -12,18 +12,18 @@ description: Drop dbt_group() into a dag.py and your dbt project's models become
 A Dexaflow DAG is a `dag.py` plus a `dexaflow.yaml`. **`dbt_group("name")` puts a dbt
 project inside one**: Dexaflow reads dbt's own `manifest.json` at compile time and
 turns each node (seed, model, snapshot, test) into a task in the same graph as your
-Python and Bash tasks, executed **pod-per-task** against your warehouse — no Apache
+Python and Bash tasks, executed **pod-per-task** against your warehouse: no Apache
 Airflow in the control plane, and no [Cosmos](https://astronomer.github.io/astronomer-cosmos/)
 at runtime.
 
 If your DAG is *only* models, there is a shortcut that skips the `dag.py`
-entirely — see [If your DAG is only models](#if-your-dag-is-only-models). Start
+entirely: see [If your DAG is only models](#if-your-dag-is-only-models). Start
 here either way: the shortcut's exit cost is real, and this section is what you
 will need the day you add one Python task.
 
 {{% pageinfo %}}
 **Your `ref()` graph *is* the DAG.** Dexaflow reads dbt's manifest at compile time
-and emits one task per node — you never write task dependencies, and there is no
+and emits one task per node: you never write task dependencies, and there is no
 library to import and no profile-mapping boilerplate.
 {{% /pageinfo %}}
 
@@ -45,10 +45,10 @@ is the same project. On a cluster, give the group a `connection:` (see
 [The warehouse connection](#3-the-warehouse-connection)).
 
 {{% alert title="Packing models into fewer pods" color="info" %}}
-By default (`granularity: node`) each model is its own pod — like Cosmos. Set
+By default (`granularity: node`) each model is its own pod, like Cosmos. Set
 `granularity: level` or `folder` (as below) to pack models into **grouped tasks**:
-each group compiles to a single `dbt build --select …` task — one pod that dbt runs
-internally — so a project of *N* models needn't become *N* pods. This is Dexaflow's
+each group compiles to a single `dbt build --select …` task: one pod that dbt runs
+internally, so a project of *N* models needn't become *N* pods. This is Dexaflow's
 answer to pod sprawl for dbt; see
 [Core concepts → When you pay for a pod](/concepts/core-concepts/#when-you-pay-for-a-pod-and-when-you-dont).
 {{% /alert %}}
@@ -74,7 +74,7 @@ with DAG("sales", schedule="@daily"):
 
 ```yaml
 # sales/dexaflow.yaml
-# The schedule lives in dag.py's DAG(schedule=…) — there is no top-level
+# The schedule lives in dag.py's DAG(schedule=…): there is no top-level
 # schedule: key, and dexaflow.yaml rejects one.
 dag_id: sales
 dependencies:
@@ -97,14 +97,14 @@ extract → transform__level_0 → transform__level_1 → transform__level_2 →
 
 ---
 
-## 2. Granularity — split vs fused
+## 2. Granularity: split vs fused
 
 `granularity` controls how dbt nodes are packed into pods. It is a knob, not a
 fixed "one model = one pod".
 
 | `granularity` | what it does | pods |
 |---|---|---|
-| **`node`** *(default)* | one task per dbt node — `dbt run/seed/test --select <node>` | many — full per-model isolation, retry, and grid granularity |
+| **`node`** *(default)* | one task per dbt node (`dbt run/seed/test --select <node>` | many) full per-model isolation, retry, and grid granularity |
 | **`level`** | one task per topological wave; safe by construction | few |
 | **`folder`** | one task per **first** folder segment (`staging`, `marts`, …) | few |
 
@@ -112,11 +112,11 @@ The `folder` key is the first segment, not the containing folder: `marts/finance
 and `marts/sales` both become one `marts` task. A model with no folder at all
 falls back to its resource-type plural (`models`, `seeds`), so a project with a
 folder *named* `models` **and** a model at the root of `models/` gets both in a
-single task — the compile warns on stderr when that happens, naming the members.
+single task: the compile warns on stderr when that happens, naming the members.
 Use `granularity: node` if you need them apart.
 
 `node` is **split** (Dexaflow's scheduler parallelizes across pods, one model per
-pod). `level`/`folder` are **fused** — a group runs as a single
+pod). `level`/`folder` are **fused**: a group runs as a single
 `dbt build --select <members>` invocation.
 
 ### Fused is parallel, not sequential
@@ -144,7 +144,7 @@ pod startups**, while keeping in-pod parallelism. Rule of thumb:
 
 ## 3. The warehouse connection
 
-dbt needs a `profiles.yml`. Dexaflow resolves it for you — pick the one that fits:
+dbt needs a `profiles.yml`. Dexaflow resolves it for you: pick the one that fits:
 
 ### Zero-config local (Local → duckdb)
 
@@ -160,16 +160,16 @@ A project whose earlier runs created `leoflow_local.duckdb` (the name before 0.6
 keeps using that file, so its tables stay where dbt reads them.
 
 Dexaflow generates the duckdb profile transparently at both compile (`dbt parse`) and run
-time, in the task's working dir — **never touching your global `~/.dbt`**. It's the
+time, in the task's working dir: **never touching your global `~/.dbt`**. It's the
 ideal way to develop and test transformations before wiring a real warehouse. Add a
-`connection:` (below) or a project `profiles.yml` at any time and that wins instead — the
+`connection:` (below) or a project `profiles.yml` at any time and that wins instead, the
 default only kicks in when there's nothing configured.
 
 ### Managed connection (recommended for Cluster)
 
 {{% alert title="Top-level `connections:` and `variables:` reach dbt tasks too" color="info" %}}
 `dbt.connection` is the one the Python runtime turns into `profiles.yml`. Anything else
-your models need — a connection a pre-hook calls, a variable a macro reads — is
+your models need (a connection a pre-hook calls, a variable a macro reads) is
 declared at the top level of `dexaflow.yaml`, exactly as for a `dag.py` project:
 
 ```yaml
@@ -178,7 +178,7 @@ variables: [env]
 ```
 
 Those declarations are the scope a dbt task is granted, and they are merged with
-the `dbt.connection` above rather than replaced by it — every dbt task is granted
+the `dbt.connection` above rather than replaced by it: every dbt task is granted
 the managed connection **and** everything the DAG declares. (Under the default
 `permissive` scoping a task that declares any Variable or Connection receives
 only the declared names of that kind, as under `enforce`; the declared set is
@@ -196,7 +196,7 @@ and so was never requested at all.
 Set `connection:` to a Dexaflow connection id. Dexaflow delivers the connection to
 the pod (encrypted at rest, decrypted in-pod; on Dexaflow Local read
 [what that protects](/author-dags/variables-connections/#encryption-at-rest-on-dexaflow-local)) and the runtime **generates
-`profiles.yml`** before dbt runs — **no credential is ever baked into the image**.
+`profiles.yml`** before dbt runs: **no credential is ever baked into the image**.
 
 ```yaml
 dbt:
@@ -216,7 +216,7 @@ The compiler **declares** the managed connection on the dbt tasks, so Dexaflow
 validates it at registration: `dexaflow push`/`deploy` is rejected if
 `connection:` names a connection that neither exists in the vault nor is covered
 by an [external secrets backend](/operate/external-secrets/). Create the
-connection first (or configure the backend), then deploy — the same
+connection first (or configure the backend), then deploy: the same
 create-then-deploy order any declared connection follows. This also means the
 connection is delivered under every [secret-scoping](/operate/agent-credential-transport/)
 mode (enforce included) and resolvable from an external backend, not only under
@@ -241,18 +241,18 @@ is a warehouse-side mitigation if it matters for your SLA.
 Omit `connection:` and ship a `profiles.yml` in the project (it is baked into the
 image). Simple for Dexaflow Local; you own the credential delivery.
 
-> Use **one or the other** — a `connection:` makes Dexaflow generate the profile;
+> Use **one or the other**: a `connection:` makes Dexaflow generate the profile;
 > without it, your baked `profiles.yml` is used.
 
 **Adapters:** Postgres, Snowflake, BigQuery, Databricks (the official
 `dbt-databricks` adapter, not the community one), and **duckdb** (embedded, for
-zero-server local dev) are supported — Dexaflow maps the managed connection to each
+zero-server local dev) are supported: Dexaflow maps the managed connection to each
 adapter's profile. Declare the adapter package
 (`dbt-snowflake`, `dbt-bigquery`, `dbt-databricks`, …) as a dependency so it lands
 in the image.
 
-Each cloud adapter supports modern, service-account auth — Dexaflow's recommended
-mode for automation — alongside the legacy password/key-file mode. Everything is
+Each cloud adapter supports modern, service-account auth: Dexaflow's recommended
+mode for automation: alongside the legacy password/key-file mode. Everything is
 driven by the connection's `extra`, so nothing secret is baked into the image, and
 the connection form surfaces these fields with inline help:
 
@@ -263,8 +263,8 @@ the connection form surfaces these fields with inline help:
 | **Databricks** | OAuth M2M (service principal) | `client_id` + `client_secret` (or `auth_type: oauth`) | access token (PAT) |
 
 The recommended mode wins when its fields are present; otherwise the legacy mode
-is used. Per-warehouse setup — required fields (`account`/`warehouse`, `http_path`,
-…), example payloads, and precedence — lives in the connection reference:
+is used. Per-warehouse setup: required fields (`account`/`warehouse`, `http_path`,
+…), example payloads, and precedence: lives in the connection reference:
 [Snowflake](/connections/snowflake/), [BigQuery](/connections/gcpbigquery/),
 [Databricks](/connections/databricks/).
 
@@ -276,7 +276,7 @@ is used. Per-warehouse setup — required fields (`account`/`warehouse`, `http_p
 project on every invocation, so a compilation error in *any* model would, in
 naive setups, break *every* task. Dexaflow stops that at the **build parse-gate**:
 
-`dexaflow compile` runs `dbt parse` on your machine — **both editions**, before it
+`dexaflow compile` runs `dbt parse` on your machine: **both editions**, before it
 writes anything. A broken project never produces a `dag.json` and, on Cluster, never
 produces an image: nothing deploys. So a syntax error fails **loudly and early**,
 never at 5am.
@@ -298,7 +298,7 @@ difference decides whether you need dbt installed on your host at all:
 - Under **`dexaflow local`** the per-DAG venv is provisioned from `dependencies:`
   *before* the project is compiled, and the parse uses **that venv's `dbt`**. So
   a Local project that declares `dbt-core` and its adapter in `dependencies:`
-  compiles with no dbt on your `PATH` — the version that parses your models is
+  compiles with no dbt on your `PATH`: the version that parses your models is
   the same one that will run them.
 - Running **`dexaflow compile` by hand** provisions nothing. It falls back to the
   `dbt` on your `PATH`, and fails with a message naming both ways out if there
@@ -439,8 +439,8 @@ Dexaflow generates each warehouse's `profiles.yml` from your managed
 | **databricks** | personal access token, service-principal OAuth M2M |
 
 Each emitted profile is checked in CI against the real adapter's own credential
-parser — field names, alias resolution, required fields, and every auth mode
-above — so a profile Dexaflow generates is one the adapter accepts.
+parser: field names, alias resolution, required fields, and every auth mode
+above, so a profile Dexaflow generates is one the adapter accepts.
 
 That is not the same as a query succeeding against your account. **Postgres and
 duckdb are the only adapters exercised against a live warehouse in CI**;
@@ -481,13 +481,13 @@ release line.
 
 ## If your DAG is only models
 
-A DAG whose tasks are *only* dbt models has no `dag.py` — and **must not carry
+A DAG whose tasks are *only* dbt models has no `dag.py`, and **must not carry
 one**, even an empty placeholder: `compile` refuses the pair. Declare the project
 under a top-level `dbt:` block and the shape comes from dbt's `ref()`/`source()`
 graph. It is one file fewer to start with.
 
 {{% alert title="Know the exit cost before you start here" color="warning" %}}
-This is a shortcut, not a smaller version of §1 — it has a lower ceiling, and
+This is a shortcut, not a smaller version of §1: it has a lower ceiling, and
 leaving it is a migration rather than an edit.
 
 **It cannot express a task that is not a dbt model.** No sensors, no provider
@@ -497,16 +497,16 @@ operators, no Python or Bash. And because those live on the DAG object a
 is settable in a `dag.py` since 0.5.10, a cap per DAG run
 ([#2427](https://github.com/dexadata/dexaflow/issues/2427)); `end_date` is not
 author-settable on either path yet.)
-A top-level `connections:`/`variables:` is worse than rejected — the schema accepts
+A top-level `connections:`/`variables:` is worse than rejected, the schema accepts
 it and the compiled DAG silently drops it ([#997](https://github.com/dexadata/dexaflow/issues/997)).
 `retries` and `resources` can be scoped per task; `alerts` and `staging` are
-DAG-wide — all four come from `dexaflow.yaml` and apply to both shapes.
+DAG-wide: all four come from `dexaflow.yaml` and apply to both shapes.
 
 **Adding one Python task means rewriting the DAG.** Delete `dbt:`, add
 `dbt_groups:`, write a `dag.py`, and move the schedule from `dbt.schedule` to
 `DAG(schedule=…)`. **Delete `dbt:` in the same change.** A project carrying both
 a top-level `dbt:` block and a `dag.py` is refused by `compile` and `validate`,
-naming which block to remove — the two describe different DAGs and there is no
+naming which block to remove: the two describe different DAGs and there is no
 reading of both at once
 ([#1001](https://github.com/dexadata/dexaflow/issues/1001)).
 
@@ -521,7 +521,7 @@ You write dbt the way you always do, and add one `dexaflow.yaml`:
 sales/                         # the DAG = a dbt project + dexaflow.yaml
 ├── dexaflow.yaml               # the only Dexaflow file
 ├── dbt_project.yml            # dbt
-├── profiles.yml               # dbt (or use a managed connection — see below)
+├── profiles.yml               # dbt (or use a managed connection: see below)
 ├── seeds/raw_orders.csv
 └── models/
     ├── staging/stg_orders.sql #  select … from {{ ref('raw_orders') }}
@@ -557,7 +557,7 @@ Compiled sales -> sales/dag.json (image registry.example.com/sales:v1, version 9
 | `orders` | `dbt run --select orders` (after `stg_orders`) |
 | `unique_orders_id` | `dbt test --select unique_orders_id` (after `orders`) |
 
-You never write task dependencies — `{{ ref('stg_orders') }}` **is** the edge.
+You never write task dependencies: `{{ ref('stg_orders') }}` **is** the edge.
 
 > The manifest comes from `dbt parse`, which `dexaflow compile` runs on your
 > machine. Set `dbt.manifest: target/manifest.json` to point at a pre-built one
@@ -572,11 +572,11 @@ No dbt on this machine, or no wheel of your adapter for your Python? Pre-build
 the manifest in a container and pin it with `dbt.manifest`.
 
 `dexaflow compile`/`--build` shells out to `dbt parse` on your machine (the
-runtime never needs dbt — only compile-time manifest generation does). If your
+runtime never needs dbt: only compile-time manifest generation does). If your
 host has no dbt installed, or your adapter has no prebuilt wheel for your
 Python (a common one: `dbt-databricks` publishes wheels for 3.10–3.12, not the
 Python 3.9 that ships as the default `python3` on some LTS distros/older
-macOS), `dbt parse` fails or the adapter refuses to install — before Dexaflow
+macOS), `dbt parse` fails or the adapter refuses to install: before Dexaflow
 ever gets involved.
 
 **Escape hatch: generate the manifest in a throwaway container with a Python
@@ -584,7 +584,7 @@ ever gets involved.
 
 `dbt parse` does not open a warehouse connection, so a **`profiles.yml` with
 placeholder values** (matching the profile name in `dbt_project.yml`) is
-enough — no real credentials need to enter the container:
+enough: no real credentials need to enter the container:
 
 ```console
 $ docker run --rm -v "$PWD":/proj -w /proj python:3.11-slim bash -c "
@@ -597,14 +597,14 @@ $ ls target/manifest.json     # now sitting in your project dir
 # dexaflow.yaml
 dbt:
   project: .
-  manifest: target/manifest.json   # pinned — dexaflow compile skips `dbt parse` entirely
+  manifest: target/manifest.json   # pinned, dexaflow compile skips `dbt parse` entirely
   connection: warehouse_databricks
 ```
 
-A pinned manifest is used **as-is** (see `loadDbtManifest` — no local dbt
+A pinned manifest is used **as-is** (see `loadDbtManifest`: no local dbt
 required at all from that point on); regenerate it in the container whenever
 you change models. This is the same trick CI runners use when their base image
-doesn't carry a compatible Python for every adapter — see [Python on the
+doesn't carry a compatible Python for every adapter: see [Python on the
 runner](/operate/cicd-deploy/credentials/#python-on-the-runner) for the CI-side version of
 this problem.
 
@@ -624,7 +624,7 @@ this problem.
 | `state` | Slim CI: a directory inside the project with the deployed `manifest.json`; the compile renders only what `select` picks against it and defers the rest ([Slim CI](#slim-ci)) |
 | `select` | Slim CI: the dbt selector to render, `state:modified+` by default; needs `state` |
 | `resume_retries` | `false` makes a retry of a fused group rebuild the whole group instead of resuming it with `dbt retry` ([Retrying a fused group](#retrying-a-fused-group-resumes-it)); default `true` |
-| `schedule` | *(whole-DAG `dbt:` only)* cron/preset; empty = on-demand. Declared **under `dbt:`** — a `dag.py` DAG takes its schedule from `DAG(schedule=…)` instead. There is no top-level `schedule:` key, and `dexaflow.yaml` rejects one. |
+| `schedule` | *(whole-DAG `dbt:` only)* cron/preset; empty = on-demand. Declared **under `dbt:`**, a `dag.py` DAG takes its schedule from `DAG(schedule=…)` instead. There is no top-level `schedule:` key, and `dexaflow.yaml` rejects one. |
 
 ## Cosmos at a glance
 

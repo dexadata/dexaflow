@@ -2,7 +2,7 @@
 title: Concepts
 linkTitle: Concepts
 weight: 50
-description: The model behind Dexaflow — editions and modes, core concepts, the architecture, and UI compatibility.
+description: The model behind Dexaflow, editions and modes, core concepts, the architecture, and UI compatibility.
 cascade: { type: docs }
 menu:
   main:

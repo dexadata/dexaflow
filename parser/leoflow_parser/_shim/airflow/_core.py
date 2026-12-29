@@ -6,7 +6,7 @@ exactly the attribute surface ``leoflow_parser.compiler`` reads, and TaskFlow
 ``@task`` calls only build structure (task bodies never run).
 
 Unsupported operators are simply absent from this package, so importing one
-raises ModuleNotFoundError — which the loader turns into a clear "not supported"
+raises ModuleNotFoundError, which the loader turns into a clear "not supported"
 error (the behavior ADR 0024 specifies).
 """
 from __future__ import annotations
@@ -229,11 +229,11 @@ class Param:
     Records the declared default and its JSON Schema. Airflow treats a Param's
     kwargs as the schema, so they are passed through verbatim (with an explicit
     ``schema=`` dict, if given, as the base) rather than filtered against an
-    allow-list — that way composite keywords (``anyOf``/``allOf``/``oneOf``/
+    allow-list: that way composite keywords (``anyOf``/``allOf``/``oneOf``/
     ``not``), every string/number facet, ``title``, ``examples``, etc. all reach
     trigger-time validation. The compiler reads ``.default`` and ``.schema`` to
     emit the DAG's ``params`` block. Task bodies never run, so nothing is
-    validated here — the control plane validates the run conf against this schema
+    validated here: the control plane validates the run conf against this schema
     at trigger time."""
 
     def __init__(self, default=_UNSET, description=None, **kwargs):

@@ -1,11 +1,11 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /backup-restore.html
 # --- end AUTO redirect aliases ---
 title: "Backup & restore"
 weight: 50
-description: "Back up and restore Dexaflow state — metadata, secrets, and logs."
+description: "Back up and restore Dexaflow state, metadata, secrets, and logs."
 ---
 
 Dexaflow Local ships two commands that snapshot and re-load the whole install in one
@@ -16,7 +16,7 @@ upgrade.
 {{% alert title="Archive format" color="info" %}}
 The archive format is documented as `manifest_version: 1`. We will not
 silently break it, but we may add fields. A future binary will refuse an
-older archive only if `manifest_version` changes — a pure-version mismatch
+older archive only if `manifest_version` changes: a pure-version mismatch
 on `dexaflow_version` is fine. Archives written before 0.6.5 name it
 `leoflow_version`, and `restore` reads either key.
 {{% /alert %}}
@@ -32,7 +32,7 @@ either) contains:
 | `MANIFEST.json` | Format version, `dexaflow_version`, embedded schema version, Postgres version, `created_at` |
 | `config.yaml` | The admin email + password hash, JWT signing secret, the key that decrypts your stored connection secrets (`secret_key`), parser command, workspace path |
 | `setup.json` | Setup metadata (Python interpreter, OS/arch) |
-| `datastore.sql` | A logical `pg_dump` (--clean --if-exists, plain SQL) of the managed Postgres — DAGs, runs, task instances, XCom, Variables, Connections |
+| `datastore.sql` | A logical `pg_dump` (--clean --if-exists, plain SQL) of the managed Postgres: DAGs, runs, task instances, XCom, Variables, Connections |
 | `workspace/` | Your project tree (DAGs, `dexaflow.yaml`, etc.). VCS dirs and virtualenvs are excluded (see below) |
 
 What is **not** included:
@@ -40,8 +40,8 @@ What is **not** included:
 - `~/.dexaflow/python/` (managed CPython): re-fetched on the target machine if
   needed: by `dexaflow setup` when it has no Python 3.11 to 3.13, or by
   `dexaflow local` when a DAG declares 3.11 and the host has none.
-- `~/.dexaflow/postgres/` (managed PG binaries) — same.
-- `~/.dexaflow/venv/` (parser/runtime venv) — re-installed lazily.
+- `~/.dexaflow/postgres/` (managed PG binaries): same.
+- `~/.dexaflow/venv/` (parser/runtime venv): re-installed lazily.
 - VCS metadata (`.git`, `.hg`, `.svn`).
 - Build artifacts (`.venv`, `venv`, `__pycache__`, `.pytest_cache`,
   `node_modules`, `.tox`, `.mypy_cache`).
@@ -109,7 +109,7 @@ and pins the install to it.
 
 The restore command refuses, with a clear error, when:
 
-1. **The archive's schema is newer than this binary supports** — refusing
+1. **The archive's schema is newer than this binary supports**: refusing
    the restore is the inverse of the upgrade-time drift detector (see
    [Upgrades](/operate/upgrades/)). Loading rows into a DB the binary cannot read
    would corrupt them.
@@ -314,8 +314,8 @@ kubectl delete namespace dexaflow-drill
 
 ## Related issues
 
-- #137 — these commands.
-- #136 — upgrade contract (the safety guard inside restore mirrors the
+- #137: these commands.
+- #136: upgrade contract (the safety guard inside restore mirrors the
   drift detector at startup).
-- #150 — CI smoke that exercises a full backup → upgrade → restore cycle
+- #150: CI smoke that exercises a full backup → upgrade → restore cycle
   end-to-end.

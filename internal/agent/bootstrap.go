@@ -56,7 +56,7 @@ const (
 // ClassifyBootstrapFailure maps a pre-registration startup failure to a short,
 // operator-facing classification, or "" when err is nil.
 //
-// It reads only the gRPC status CODE and the stage — never the error's message —
+// It reads only the gRPC status CODE and the stage (never the error's message)
 // so the result is always one of the constants above. That is what makes the
 // reason safe to persist and serve: the control plane deliberately does not echo
 // token details back to the agent, and this classifier must not reintroduce a
@@ -86,7 +86,7 @@ func ClassifyBootstrapFailure(stage BootstrapStage, err error) string {
 	case codes.Unavailable, codes.DeadlineExceeded:
 		return reasonUnreachable
 	default:
-		// A code we have no specific guidance for, including codes.Unknown — which
+		// A code we have no specific guidance for, including codes.Unknown, which
 		// is what a plain non-status error reports. Say plainly that the agent
 		// never registered rather than inventing a cause.
 		return reasonUnknown

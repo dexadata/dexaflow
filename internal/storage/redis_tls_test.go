@@ -47,7 +47,7 @@ func freshCAPEM(t *testing.T) []byte {
 // opts.TLSConfig.RootCAs with the bundle parsed from disk, so the client
 // trusts the per-instance CA managed Redis (Memorystore SERVER_AUTHENTICATION,
 // ElastiCache in-transit, Azure Cache) presents. Without this knob the only
-// reachable TLS posture is "system roots" — empty against any managed
+// reachable TLS posture is "system roots": empty against any managed
 // provider.
 func TestRedisOptionsLoadsCAFromFile(t *testing.T) {
 	dir := t.TempDir()
@@ -65,7 +65,7 @@ func TestRedisOptionsLoadsCAFromFile(t *testing.T) {
 	if opts.TLSConfig.RootCAs == nil {
 		t.Error("expected RootCAs to be populated from the CA file")
 	}
-	// Defensive minimum: the override MUST keep TLS 1.2 as the floor —
+	// Defensive minimum: the override MUST keep TLS 1.2 as the floor,
 	// implicitly via the redis.ParseURL path or explicitly when we
 	// initialize TLSConfig from scratch.
 	if opts.TLSConfig.MinVersion != 0 && opts.TLSConfig.MinVersion < tls.VersionTLS12 {
@@ -103,7 +103,7 @@ func TestRedisOptionsCAFileMalformedFailsLoud(t *testing.T) {
 }
 
 // TestRedisOptionsEmptyCAFilePassesThrough: the default path (no CA file
-// configured) must behave exactly like before this PR — system roots only,
+// configured) must behave exactly like before this PR: system roots only,
 // no TLSConfig surgery. This protects every Lite + non-managed Redis install
 // from a regression caused by the new branch.
 func TestRedisOptionsEmptyCAFilePassesThrough(t *testing.T) {

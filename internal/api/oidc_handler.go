@@ -406,7 +406,7 @@ func (d oidcDeps) resolveUser(c *gin.Context, id *oidc.VerifiedIdentity) (*auth.
 
 	// IdP-authoritative role reconciliation (D5): set the DB roles to EXACTLY the
 	// group-mapped set for BOTH new and returning users, so the per-request authz
-	// reload reflects the IdP's current groups — an IdP demotion or deprovisioning
+	// reload reflects the IdP's current groups: an IdP demotion or deprovisioning
 	// takes effect on the next login instead of stale DB grants winning. A failure
 	// here rejects the login rather than minting a token the DB does not back.
 	if rerr := d.users.ReconcileUserRoles(ctx, resolved.ID, loginRoles); rerr != nil {

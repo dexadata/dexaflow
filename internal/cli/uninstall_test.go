@@ -171,7 +171,7 @@ func TestRemoveHomeExceptPreservesDatastore(t *testing.T) {
 }
 
 // TestRemoveHomeExceptRemovesRootWhenNoDatastore: a Docker-only install (no
-// managed pgdata) has its home removed entirely — its data lives in the Docker
+// managed pgdata) has its home removed entirely: its data lives in the Docker
 // volume, which a plain uninstall also leaves intact (it does not run down -v).
 func TestRemoveHomeExceptRemovesRootWhenNoDatastore(t *testing.T) {
 	t.Parallel()

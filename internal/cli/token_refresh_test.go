@@ -33,7 +33,7 @@ func testJWT(t *testing.T, iat, exp time.Time) string {
 
 // TestAutoRefreshTokenRenewsNearExpiry: a persisted session token past the halfway
 // point of its life is transparently renewed against the control plane, and the
-// fresh token is written back to the config file — no prompt, no re-login (aresta
+// fresh token is written back to the config file: no prompt, no re-login (aresta
 // #5). The renew call carries the current bearer.
 func TestAutoRefreshTokenRenewsNearExpiry(t *testing.T) {
 	t.Parallel()
@@ -78,7 +78,7 @@ func TestAutoRefreshTokenRenewsNearExpiry(t *testing.T) {
 }
 
 // TestAutoRefreshTokenSkipsHealthyToken: a token with plenty of life left is not
-// renewed — no network call, config untouched.
+// renewed: no network call, config untouched.
 func TestAutoRefreshTokenSkipsHealthyToken(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -106,7 +106,7 @@ func TestAutoRefreshTokenSkipsHealthyToken(t *testing.T) {
 // TestAutoRefreshTokenFallsBackOnRenewFailure: when renewal fails (e.g. past
 // max_lifetime -> 401), the original token is returned and the config is left
 // untouched, so the command proceeds and its own 401 handling asks the user to log
-// in again — never worse than today's behavior.
+// in again: never worse than today's behavior.
 func TestAutoRefreshTokenFallsBackOnRenewFailure(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -132,7 +132,7 @@ func TestAutoRefreshTokenFallsBackOnRenewFailure(t *testing.T) {
 }
 
 // TestAutoRefreshTokenIgnoresNonJWT: a token that is not a decodable JWT (e.g. an
-// opaque CI token) is returned as-is with no network call — refresh only applies
+// opaque CI token) is returned as-is with no network call: refresh only applies
 // to leoflow's own expiring JWTs.
 func TestAutoRefreshTokenIgnoresNonJWT(t *testing.T) {
 	t.Parallel()

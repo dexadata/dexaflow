@@ -80,7 +80,7 @@ func gatherLiteConfig(interactive bool, in *bufio.Reader, out io.Writer, def lit
 	termf(out, "\n%sDexaflow Local setup%s: press Enter to accept each [default].\n", p.bold, p.reset)
 	s := def
 	s.Workspace = promptLine(in, out, p, "Where should your DAGs live (workspace)", def.Workspace)
-	// Run mode, in plain language — not the internal "subprocess|k8s" jargon a
+	// Run mode, in plain language: not the internal "subprocess|k8s" jargon a
 	// first-timer can't answer. The named choices map to the executor below.
 	termf(out, "\n  %sHow should tasks run?%s\n", p.bold, p.reset)
 	termf(out, "    %s1)%s local:    %srecommended for everyday use%s: each task runs as a process here; simple, no Docker\n", p.cyan, p.reset, p.green, p.reset)
@@ -200,13 +200,13 @@ func runSetup(cmd *cobra.Command, workspaceFlag string, dryRun bool) error {
 	}
 
 	pal := newPalette(colorEnabled(out))
-	if pal.cyan != "" { // only on a real terminal — keep CI/pipe output clean
+	if pal.cyan != "" { // only on a real terminal: keep CI/pipe output clean
 		termf(out, "%s%s%s\n", pal.cyan, setupWordmark, pal.reset)
 	}
 	termf(out, "dexaflow setup\n\n  platform   %s/%s%s\n", r.OS, r.Arch, libcSuffix(r.Libc))
 
 	// Prompt only on first setup. On a re-run the config already exists and is not
-	// rewritten, so re-asking would silently discard the answers — instead keep the
+	// rewritten, so re-asking would silently discard the answers: instead keep the
 	// recorded settings (and point at reset-password to change the admin).
 	firstRun := !liteConfigExists(dexaflowHome)
 	var lc liteSettings
@@ -292,7 +292,7 @@ func provisionLite(cmd *cobra.Command, out io.Writer, dexaflowHome string, r set
 		termf(out, "  WARNING: editor assets not fetched (%v); the web editor will be unavailable until you re-run setup with network.\n", mErr)
 	}
 
-	// The parser is pure Python with vendored deps (ADR 0024) — no venv, no Airflow.
+	// The parser is pure Python with vendored deps (ADR 0024): no venv, no Airflow.
 	// It executes dag.py, so this interpreter's grammar judges the author's
 	// syntax. compile swaps it for the project's declared python_version when
 	// it is older, which relies on this exact shape (parseForDeclaredPython, #1095).
@@ -379,11 +379,11 @@ func generateAdminCredential() (plaintext, hash string, err error) {
 }
 
 // printSetupSummary closes setup with the admin credentials (shown once) and the
-// network-exposure warning, or — on a re-run — points at reset-password.
+// network-exposure warning, or (on a re-run) points at reset-password.
 func printSetupSummary(out io.Writer, lc liteSettings, generatedPassword string) {
 	p := newPalette(colorEnabled(out))
 	if generatedPassword != "" {
-		// High-contrast credentials block — users reported losing the password in
+		// High-contrast credentials block: users reported losing the password in
 		// the install log ("fico buscando a info e nunca acho", #122). Horizontal
 		// dividers, an uppercased title, and a bold + colored password value make it
 		// unmissable. Stays readable on a non-TTY (palette empties to plain text).
@@ -466,7 +466,7 @@ func liteConfigKeys(path string) (executorKey, portKey string) {
 }
 
 // writeLiteConfig writes the Lite settings to ~/.dexaflow/config.yaml (0600). Only
-// the bcrypt hash of the admin password is stored — never the plaintext. The
+// the bcrypt hash of the admin password is stored: never the plaintext. The
 // per-install JWT secret rotates here (#121): a reinstall invalidates the prior
 // install's tokens, so the SPA stops auto-accepting a stale browser token.
 // writeLiteConfig rewrites ~/.dexaflow/config.yaml.

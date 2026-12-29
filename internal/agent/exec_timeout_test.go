@@ -21,8 +21,8 @@ import (
 
 // grandchildScript is the canonical shape of the task that defeated
 // execution_timeout (#943): a shell that BACKGROUNDS a long-running child and
-// waits. The background subshell inherits the shell's stdout, which — because
-// the agent wires stdout to a log writer rather than to an *os.File — is a pipe
+// waits. The background subshell inherits the shell's stdout, which, because
+// the agent wires stdout to a log writer rather than to an *os.File: is a pipe
 // the standard library's copying goroutine reads until every writer closes it.
 // Killing the direct shell alone therefore does not end the wait.
 //
@@ -34,7 +34,7 @@ func grandchildScript(pidFile, marker string) string {
 	return fmt.Sprintf(
 		// Both, and on one line: the premise "the task leads its own group" has
 		// to be checkable AFTER the kill, and Getpgid on a dead leader returns
-		// ESRCH — which is indistinguishable from "the group is gone".
+		// ESRCH, which is indistinguishable from "the group is gone".
 		"echo \"$$ $(ps -o pgid= -p $$ | tr -d ' ')\" > %[1]s\n"+
 			"( i=0; while [ $i -lt 400 ]; do printf x >> %[2]s; sleep 0.05; i=$((i+1)); done ) &\n"+
 			"echo started\n"+
@@ -42,13 +42,13 @@ func grandchildScript(pidFile, marker string) string {
 }
 
 // readPGID waits for the script above to publish its pid and its pgid, and
-// asserts they are equal — i.e. that the task really did lead its own group.
+// asserts they are equal: i.e. that the task really did lead its own group.
 //
 // That assertion is the premise the kill probe rests on and cannot make for
 // itself: `kill(-pgid, 0)` returns ESRCH both when the group is gone and when
 // it never existed, so without this, dropping Setpgid makes the probe report
 // success having tested nothing. Measured: the wiring test then passed in 1.1s
-// while `ps` still showed the bash tree and its sleep running — the exact
+// while `ps` still showed the bash tree and its sleep running: the exact
 // "returns on time, work keeps going" shape #943 is about, reproduced inside
 // its own regression test.
 func readPGID(t *testing.T, pidFile string) int {
@@ -89,7 +89,7 @@ func requireProcessGroupGone(t *testing.T, pgid int) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("process group %d still has live members 5s after the call returned (kill probe: %v) — "+
+			t.Fatalf("process group %d still has live members 5s after the call returned (kill probe: %v), "+
 				"the timeout returned but the task's work did not stop", pgid, err)
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -188,8 +188,8 @@ func (w *slowWriter) String() string {
 
 // TestExecRunnerCapturesEveryLineOfANormalExit guards the fix's own risk. A
 // bounded WaitDelay closes the child's pipes when the delay expires, and the
-// timer starts when Wait observes the child exit — not when the copying finishes
-// — so a delay set too short truncates the tail of a task that exited perfectly
+// timer starts when Wait observes the child exit: not when the copying finishes
+// so a delay set too short truncates the tail of a task that exited perfectly
 // well. The writer here consumes deliberately slowly, which puts that drain on
 // the clock the WaitDelay bounds; the assertion is the COMPLETE output, in
 // order, with the exit code the task chose.
@@ -221,7 +221,7 @@ func TestExecRunnerCapturesEveryLineOfANormalExit(t *testing.T) {
 // of the WaitDelay: a task whose own process exits 0 but leaves a background
 // child holding stdout. No context is canceled here, so nothing kills the group
 // and the agent would otherwise wait for that child for as long as it lives.
-// The delay stops the wait — and the task's verdict must survive that, because
+// The delay stops the wait, and the task's verdict must survive that, because
 // the leaked pipe is the agent's I/O problem, not a failure of the user's task.
 // os/exec reports the forced pipe close as ErrWaitDelay in exactly this case
 // (successful exit status), which is why it needs mapping rather than passing
@@ -257,8 +257,8 @@ func TestExecRunnerLeakedPipeOnCleanExitKeepsTheTasksVerdict(t *testing.T) {
 // TestRunnerExecutionTimeoutSurvivesAGrandchild drives the REAL entry point:
 // Runner.Run with the production command runner and a bash task, which is the
 // wiring the leaf test cannot prove. The bash operator runs the entrypoint under
-// `bash -c`, so a task doing anything compound — an `&&`, a pipe, a background
-// job — already makes the user's own programs grandchildren of the process the
+// `bash -c`, so a task doing anything compound: an `&&`, a pipe, a background
+// job: already makes the user's own programs grandchildren of the process the
 // agent kills.
 //
 // It asserts what #943 says is missing today: the agent's clock is authoritative
@@ -323,7 +323,7 @@ func TestRunnerExecutionTimeoutSurvivesAGrandchild(t *testing.T) {
 
 // TestKillProcessGroupFallsBackWhenTheChildLeadsNoGroup pins the degrade path.
 // A process group is named by its leader's pid, so kill(-pid) on a process that
-// leads no group reaches NOTHING — it returns ESRCH rather than signaling the
+// leads no group reaches NOTHING: it returns ESRCH rather than signaling the
 // group the process happens to belong to (measured, not assumed). Reporting
 // that as "already done" would leave a live child behind while the cancel
 // claimed success, so the fallback kills the process itself.
@@ -363,7 +363,7 @@ func TestKillProcessGroupFallsBackWhenTheChildLeadsNoGroup(t *testing.T) {
 // rest of the suite does not.
 //
 // Swapping SIGKILL for SIGTERM in killProcessGroup leaves every other test in
-// this file green — measured. That is the shape of a plausible future
+// this file green: measured. That is the shape of a plausible future
 // refactor ("let's shut down gracefully"), and it silently re-opens #943 for
 // any task that traps the signal: a `trap ” TERM` shell, a JVM with a
 // shutdown hook that blocks, a Python process with a SIGTERM handler that

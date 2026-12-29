@@ -35,7 +35,7 @@ export PATH="$HOME_DIR/bin:$PATH"
 echo "==> resetting the leoflow_dev database (migrated, empty)"
 "$HOME_DIR/dexaflow" db reset --yes >/dev/null
 
-echo "==> dexaflow setup (installer path) — generates the admin, prints the password once"
+echo "==> dexaflow setup (installer path): generates the admin, prints the password once"
 SETUP_OUT="$(HOME="$HOME_DIR" "$HOME_DIR/dexaflow" setup --workspace "$HOME_DIR/ws" </dev/null 2>&1)"
 PW="$(printf '%s\n' "$SETUP_OUT" | sed -n 's/^[[:space:]]*password:[[:space:]]*//p' | head -1)"
 HASH="$(sed -n 's/^admin_password_hash:[[:space:]]*"\(.*\)"/\1/p' "$HOME_DIR/.dexaflow/config.yaml")"
@@ -112,7 +112,7 @@ grep -q "monaco" "$HOME_DIR/ide.html" && grep -q "/api/v2/ide/tree" "$HOME_DIR/i
   || fail "/ide page missing expected markers"
 pass "/ide editor page served"
 
-# An unauthenticated visitor must NOT be served the app shell — the gate
+# An unauthenticated visitor must NOT be served the app shell: the gate
 # redirects to the login page (no flash of the logged-in UI before bouncing).
 code="$(curl -s -o /dev/null -w '%{http_code}' "${BASE}/")"
 [ "$code" = "302" ] || fail "unauthenticated / returned $code (want 302 to login)"

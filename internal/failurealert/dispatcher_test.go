@@ -135,7 +135,7 @@ func TestAlertRunFailedSwallowsSendError(t *testing.T) {
 	}
 }
 
-// Each rule records a metric: "sent" on success, "failed" when the send errors —
+// Each rule records a metric: "sent" on success, "failed" when the send errors,
 // so operators can alert on the alerter itself (observability, principle 10).
 func TestAlertRunFailedRecordsMetrics(t *testing.T) {
 	res := &fakeResolver{urls: map[string]string{

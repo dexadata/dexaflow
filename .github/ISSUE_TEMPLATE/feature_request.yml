@@ -32,9 +32,9 @@ body:
         Significant or architectural changes require a draft ADR under `website/content/project/adrs/`
         with status "Proposed" (see CONTRIBUTING.md). Unsure is fine.
       options:
-        - "No — small / local change"
+        - "No: small / local change"
         - "Unsure"
-        - "Yes — architectural or cross-cutting"
+        - "Yes: architectural or cross-cutting"
     validations:
       required: true
   - type: checkboxes

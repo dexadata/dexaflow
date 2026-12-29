@@ -28,6 +28,6 @@ func TestRemoveDagVenv(t *testing.T) {
 	}
 	removed, err = removeDagVenv(home, "my_dag")
 	if err != nil || removed {
-		t.Errorf("second remove = (%v, %v), want (false, nil) — idempotent", removed, err)
+		t.Errorf("second remove = (%v, %v), want (false, nil): idempotent", removed, err)
 	}
 }

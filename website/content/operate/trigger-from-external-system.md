@@ -2,11 +2,11 @@
 title: Trigger a run from an external system
 linkTitle: External trigger (REST)
 weight: 55
-description: Obtain a token, trigger a DAG run with conf over the REST API, and poll it — the raw-HTTP path for an external integrator.
+description: Obtain a token, trigger a DAG run with conf over the REST API, and poll it, the raw-HTTP path for an external integrator.
 ---
 
 Any external system can start a DAG run over the same `/api/v2` REST surface the
-CLI and UI use — no CLI install, no UI dependency. The flow is three calls:
+CLI and UI use: no CLI install, no UI dependency. The flow is three calls:
 **obtain a token → trigger with `conf` → poll the run**. The API is Airflow
 3.2.x-shaped, so an existing Airflow REST integration ports with minimal change.
 
@@ -41,7 +41,7 @@ signing in again.
 ## 2. Trigger a run with conf
 
 `POST /api/v2/dags/{dag_id}/dagRuns`. The `conf` object becomes the run's
-parameters — reachable in tasks as `{{ params.x }}` / `context["params"]`. `conf`
+parameters: reachable in tasks as `{{ params.x }}` / `context["params"]`. `conf`
 must be a JSON **object**; an array or scalar is rejected with `400`.
 
 ```bash
@@ -51,7 +51,7 @@ curl -sS -X POST https://dexaflow.example.com/api/v2/dags/sales/dagRuns \
   -d '{"conf": {"date": "2026-01-01", "limit": 100}}'
 ```
 
-Optional fields: `dag_run_id` (your own idempotency key — see below), and `note`.
+Optional fields: `dag_run_id` (your own idempotency key, see below), and `note`.
 The response carries the created run, including its `dag_run_id` and `state`:
 
 ```json
@@ -70,7 +70,7 @@ poll that never sees the run leave `queued` is the sign. See
 {{% alert title="Declared params are validated and defaulted" color="info" %}}
 If the DAG declares `params=` (Airflow's typed params), the trigger merges your
 `conf` over the declared defaults (your value wins per key) and validates each
-declared value against its schema — a type or constraint violation is a `400`.
+declared value against its schema: a type or constraint violation is a `400`.
 Keys you send that the DAG does not declare are carried through unchanged. A DAG
 that declares no params accepts any object `conf`.
 {{% /alert %}}
@@ -98,7 +98,7 @@ assigns an `manual__<timestamp>` id.
 
 ## See also
 
-- [HTTP API (Scalar) reference](/reference/api/) — every endpoint, interactively.
-- [CI/CD deploy](/operate/cicd-deploy/) — the `dexaflow push` + `DEXAFLOW_TOKEN`
+- [HTTP API (Scalar) reference](/reference/api/): every endpoint, interactively.
+- [CI/CD deploy](/operate/cicd-deploy/): the `dexaflow push` + `DEXAFLOW_TOKEN`
   path when you control the DAG source (vs. only triggering an existing DAG).
-- [ADR 0008 — JWT auth](/project/adrs/0008-jwt-auth/).
+- [ADR 0008: JWT auth](/project/adrs/0008-jwt-auth/).

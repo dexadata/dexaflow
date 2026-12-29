@@ -141,7 +141,7 @@ func TestOverlayProjectAppliesDeclaredSecretNarrowing(t *testing.T) {
 // relying on defaults.resources reaches Guaranteed QoS (requests == limits)
 // instead of silently getting BestEffort (EKS validation aresta #6; the QoS story
 // of #725). Before the fix these keys were accepted by the config and then
-// dropped — never reaching dag.json or the task pod.
+// dropped: never reaching dag.json or the task pod.
 func TestOverlayProjectAppliesDAGDefaults(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)

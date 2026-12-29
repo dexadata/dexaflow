@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# check-values-doc-comments.sh — a chart values.yaml doc comment must not carry a
+# check-values-doc-comments.sh: a chart values.yaml doc comment must not carry a
 # second " --" on its delimiter line.
 #
 # helm-docs treats a space followed by two dashes as the doc-comment delimiter,
 # and it takes the LAST one on the line. So a description that mentions a CLI
-# flag in prose — `helm --set-string`, the shape that actually shipped — has its
+# flag in prose (`helm --set-string`, the shape that actually shipped) has its
 # text and its `(bool)` type hint swallowed: the README row renders with an empty
 # description and the type inferred from a nil value, i.e. `string` for what the
 # chart documents and validates as a tri-state boolean.
@@ -12,7 +12,7 @@
 # The helm-docs CI gate cannot catch this. It diffs the committed README against
 # helm-docs' own output, and helm-docs produces the broken row deterministically,
 # so the gate is SATISFIED by it. Nothing else compares the row against the
-# comment that was meant to produce it — hence this script.
+# comment that was meant to produce it: hence this script.
 #
 # Scope is the delimiter line only, and that is deliberate rather than lazy:
 # continuation lines of a multi-line doc comment carry " --" through to the

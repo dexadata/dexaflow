@@ -1,14 +1,14 @@
 //go:build integration
 
-// Package storage_test — the write-side guard on the durable warm-attempt
+// Package storage_test: the write-side guard on the durable warm-attempt
 // binding (ADR 0058 N1d-a1).
 //
-// BindWarmAttempt stamps warm_worker_id — the warm pod now serving an attempt —
+// BindWarmAttempt stamps warm_worker_id (the warm pod now serving an attempt)
 // but ONLY while the (dag_run_id, task_id, try_number) tuple is still active
 // (queued/running). The guard lives in the UPDATE's WHERE clause, so a fake-store
 // unit test cannot prove it: only real Postgres shows that a settled attempt is
-// never bound. Two cases lock the contract — a live attempt is bound, a terminal
-// attempt is a no-op — so a later failover reaper never matches a stale pod name
+// never bound. Two cases lock the contract: a live attempt is bound, a terminal
+// attempt is a no-op, so a later failover reaper never matches a stale pod name
 // onto an attempt that already moved on.
 package storage_test
 
@@ -24,7 +24,7 @@ import (
 )
 
 // openExecPG mirrors openExec but also hands back the *Postgres so a test can read
-// warm_worker_id directly — no query exposes it, and reading it is the whole point.
+// warm_worker_id directly: no query exposes it, and reading it is the whole point.
 func openExecPG(t *testing.T) (*storage.Postgres, *storage.Repository, *storage.SchedulerStore, *storage.ExecutionStore, context.Context) {
 	t.Helper()
 	url := os.Getenv("DATABASE_URL")
@@ -55,7 +55,7 @@ func warmWorkerID(t *testing.T, pg *storage.Postgres, ctx context.Context, runUU
 	return got
 }
 
-// TestBindWarmAttemptStampsRunningTI: the ordinary path — a running attempt is
+// TestBindWarmAttemptStampsRunningTI: the ordinary path, a running attempt is
 // bound to the warm pod that acked it, so warm_worker_id holds that pod name.
 func TestBindWarmAttemptStampsRunningTI(t *testing.T) {
 	pg, repo, sched, exec, ctx := openExecPG(t)
@@ -76,7 +76,7 @@ func TestBindWarmAttemptStampsRunningTI(t *testing.T) {
 }
 
 // TestBindWarmAttemptNoOpOnTerminalTI: once the attempt has settled terminal, the
-// guarded UPDATE matches zero rows — the pod name must NOT be stamped onto a
+// guarded UPDATE matches zero rows: the pod name must NOT be stamped onto a
 // settled attempt (a benign no-op, not an error), so warm_worker_id stays NULL.
 func TestBindWarmAttemptNoOpOnTerminalTI(t *testing.T) {
 	pg, repo, sched, exec, ctx := openExecPG(t)
@@ -94,6 +94,6 @@ func TestBindWarmAttemptNoOpOnTerminalTI(t *testing.T) {
 	}
 
 	if got := warmWorkerID(t, pg, ctx, runUUID, "load", 1); got != nil {
-		t.Fatalf("warm_worker_id = %q, want NULL — a settled attempt must never be bound", *got)
+		t.Fatalf("warm_worker_id = %q, want NULL: a settled attempt must never be bound", *got)
 	}
 }

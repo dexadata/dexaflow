@@ -9,7 +9,7 @@ import (
 // The /ui endpoints below back screens Dexaflow does not implement yet (dashboards,
 // calendar, backfills, asset/team management). They are hidden from the curated
 // menu, but the SPA may still probe them, so each returns a schema-valid *empty*
-// response (the right shape, zeroed) rather than the catch-all "{}" — an array
+// response (the right shape, zeroed) rather than the catch-all "{}": an array
 // endpoint handed an object, or a stats object missing its counts, would crash
 // the React view. Writes fall through to the NoRoute 501. See ADR 0018 and
 // docs/ui-compatibility.md.

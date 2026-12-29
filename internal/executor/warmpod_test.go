@@ -32,7 +32,7 @@ func warmEnvVar(pod *corev1.Pod, name string) (corev1.EnvVar, bool) {
 // TestBuildWarmPodInjectsPodNameViaDownwardAPI locks the durable-binding key
 // plumbing (ADR 0058 N1d-a1): the worker learns its OWN pod name through the
 // Kubernetes downward API as LEOFLOW_POD_NAME (fieldRef metadata.name), since the
-// name — carrying a random suffix — is unknown at build time. The agent forwards
+// name (carrying a random suffix) is unknown at build time. The agent forwards
 // it in WorkerRegister.pod_name so the control plane can bind a started attempt
 // to it as warm_worker_id.
 func TestBuildWarmPodInjectsPodNameViaDownwardAPI(t *testing.T) {
@@ -83,7 +83,7 @@ func TestBuildWarmPodWarmEnvAndLabels(t *testing.T) {
 	}
 
 	// No task-specific env: the warm worker has no task instance, try number, or
-	// per-attempt outcome path — those arrive in-band per attempt (AwaitAssignment).
+	// per-attempt outcome path: those arrive in-band per attempt (AwaitAssignment).
 	for _, k := range []string{"LEOFLOW_TASK_INSTANCE_ID", "LEOFLOW_TERMINATION_LOG_PATH"} {
 		if _, ok := env[k]; ok {
 			t.Errorf("warm pod must not carry task env %s (got %q)", k, env[k])
@@ -127,7 +127,7 @@ func TestBuildWarmPodWarmEnvAndLabels(t *testing.T) {
 // TestBuildWarmPodStampsTenantLabel locks the M4 tenant attribution: when the spec
 // carries a TenantID, BuildWarmPod stamps it as the leoflow.io/tenant-id label so
 // the reconciler can attribute the pod to its tenant for the per-tenant aggregate
-// cap — even after the version stops being active (the label outlives the target).
+// cap: even after the version stops being active (the label outlives the target).
 func TestBuildWarmPodStampsTenantLabel(t *testing.T) {
 	spec := baseWarmSpec()
 	spec.TenantID = "tenant-xyz"
@@ -204,7 +204,7 @@ func TestBuildWarmPodEnvVarTransport(t *testing.T) {
 
 // TestBuildWarmPodExchangeTransport locks the exchange bootstrap transport reuse:
 // the plaintext token is kept OFF the pod, a ServiceAccount token is projected and
-// pointed at by LEOFLOW_AGENT_TOKEN_PATH, and — crucially — NO task-instance
+// pointed at by LEOFLOW_AGENT_TOKEN_PATH, and (crucially) NO task-instance
 // identity annotation is stamped (a warm worker registers under its bearer's
 // identity, not a task instance).
 func TestBuildWarmPodExchangeTransport(t *testing.T) {
@@ -267,14 +267,14 @@ func TestBuildWarmPodStampsAnchorOwnerReference(t *testing.T) {
 
 // TestBuildWarmPodBarePodWhenAnchorUnset locks the do-no-harm default: with no
 // anchor (or only one of name/UID) BuildWarmPod produces a BARE pod with no
-// ownerReference — exactly today's ephemeral warm pod. This keeps off-cluster /
+// ownerReference: exactly today's ephemeral warm pod. This keeps off-cluster /
 // pre-anchor builds and tests that don't set an anchor unchanged.
 func TestBuildWarmPodBarePodWhenAnchorUnset(t *testing.T) {
 	// Neither set.
 	if refs := BuildWarmPod(baseWarmSpec()).OwnerReferences; len(refs) != 0 {
 		t.Errorf("bare spec produced %d ownerReferences, want 0 (unchanged bare pod)", len(refs))
 	}
-	// Only name set (no UID): still bare — a half-set anchor must not stamp a
+	// Only name set (no UID): still bare, a half-set anchor must not stamp a
 	// dangling owner with an empty UID.
 	nameOnly := baseWarmSpec()
 	nameOnly.AnchorName = "leoflow-pool-dv-abc"

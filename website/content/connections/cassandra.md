@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/cassandra.html
 # --- end AUTO redirect aliases ---
@@ -44,11 +44,11 @@ round-trip is pinned by
 | Login | yes | The Cassandra role. |
 | Password | yes | Stored encrypted at rest (ADR 0019). |
 | Port | optional | Defaults to `9042`. |
-| Extra | optional | JSON — e.g. `{"load_balancing_policy":"DCAwareRoundRobinPolicy"}`. Encrypted at rest. |
+| Extra | optional | JSON: e.g. `{"load_balancing_policy":"DCAwareRoundRobinPolicy"}`. Encrypted at rest. |
 
 ## Example DAG
 
-The provider import must live **inside** the task body — a top-level
+The provider import must live **inside** the task body: a top-level
 provider import fails compilation in the parser sidecar.
 
 ```python
@@ -81,7 +81,7 @@ connectors:
 
 ## Security notes
 
-- **Secrets in logs**: never `print()` the URI itself — it carries the
+- **Secrets in logs**: never `print()` the URI itself, it carries the
   password. Log host + port + keyspace only.
 - **TLS in transit**: pass SSL options in **Extra**; `CassandraHook`
   honours them via the driver's `ssl_context`.
@@ -90,6 +90,6 @@ connectors:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- #142 — connector cookbook umbrella.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- #142: connector cookbook umbrella.

@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// seedSessionConfig writes the config file `dexaflow auth login` produces — a
-// server_url plus the JWT it obtained — and returns its path. Tests point the
+// seedSessionConfig writes the config file `dexaflow auth login` produces: a
+// server_url plus the JWT it obtained, and returns its path. Tests point the
 // CLI at it with --config so nothing reads the developer's real ~/.leoflow.
 func seedSessionConfig(t *testing.T, serverURL, token string) string {
 	t.Helper()

@@ -8,7 +8,7 @@ import (
 
 // TestRoleLadderMigrationDoesNotAssignRoles guards the upgrade-safety invariant
 // that the role-ladder migration ships its roles UNASSIGNED: it may only seed
-// permissions, roles, and role_permissions — never user_roles — so no
+// permissions, roles, and role_permissions (never user_roles) so no
 // pre-existing account (the bootstrap admin above all) silently gains access on
 // upgrade. This is a property of the migration SQL, asserted statically because
 // a shared integration DB cannot: application code (OIDC login reconciliation,
@@ -22,7 +22,7 @@ func TestRoleLadderMigrationDoesNotAssignRoles(t *testing.T) {
 	}
 	// Strip `--` line comments before checking, so a comment that merely mentions
 	// user_roles (e.g. "ships UNASSIGNED, no user_roles rows") is not a false
-	// positive — only executable SQL touching the table must fail the guard.
+	// positive: only executable SQL touching the table must fail the guard.
 	var code strings.Builder
 	for _, line := range strings.Split(string(raw), "\n") {
 		if i := strings.Index(line, "--"); i >= 0 {
@@ -32,6 +32,6 @@ func TestRoleLadderMigrationDoesNotAssignRoles(t *testing.T) {
 		code.WriteByte('\n')
 	}
 	if strings.Contains(code.String(), "user_roles") {
-		t.Errorf("%s must not touch user_roles — the ladder ships unassigned so upgrades grant no pre-existing account access", path)
+		t.Errorf("%s must not touch user_roles: the ladder ships unassigned so upgrades grant no pre-existing account access", path)
 	}
 }

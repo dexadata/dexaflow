@@ -69,7 +69,7 @@ func TestConnectionTestEndpoint(t *testing.T) {
 			}
 			// … and a connector nudge is appended for a known conn_type, since the
 			// probe response is our surface (the form itself is Airflow's SPA). This
-			// is the setup-time reminder that the Connection alone is not enough —
+			// is the setup-time reminder that the Connection alone is not enough:
 			// the DAG must declare the provider. ADR 0038 #1.
 			if !strings.Contains(got.Message, "connectors: [postgres]") {
 				t.Errorf("message %q missing the connectors: nudge", got.Message)
@@ -139,7 +139,7 @@ func jsonString(s string) string {
 	return string(b)
 }
 
-// The connection test is STRUCTURAL ONLY — the control plane makes NO network
+// The connection test is STRUCTURAL ONLY: the control plane makes NO network
 // call (no SSRF / internal port-scan; go/request-forgery). Regression guard: an
 // UNROUTABLE host with a valid shape still validates, which it could not if the
 // probe dialed it. Live reachability/auth is tested where the connection is used

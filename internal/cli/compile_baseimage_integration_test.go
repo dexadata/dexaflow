@@ -15,7 +15,7 @@ import (
 // This file closes the wiring half of the DAG base-image pin. baseImageRef is
 // unit-tested as a pure function (compile_build_baseimage_test.go), but nothing
 // asserted that a REAL binary, stamped the way a release stamps it, actually
-// emits the pinned FROM — and the version stamp is precisely what selects the
+// emits the pinned FROM, and the version stamp is precisely what selects the
 // branch:
 //
 //	a clean release version  → ghcr.io/…/leoflow-runtime:py<ver>-v<X.Y.Z>  (immutable)
@@ -27,13 +27,13 @@ import (
 // hand `compile` their own Dockerfile (`--dockerfile Dockerfile`, FROM a
 // locally-built base), so they never reach generatedDockerfile at all. Which
 // branch the toolchain exercised therefore depended on how far main had drifted
-// from the last tag — `make build` stamps `git describe`, so on the tag commit
+// from the last tag: `make build` stamps `git describe`, so on the tag commit
 // the pinned branch ran and one commit later the moving one did, silently
 // alternating (#1032).
 //
 // The failure that would have shipped: a released CLI resolving the MOVING tag.
 // Users get a base image that changes under them between releases, which
-// defeats the immutability that makes a base bump safe to ship in a patch —
+// defeats the immutability that makes a base bump safe to ship in a patch:
 // and every existing signal stays green, because the unit test tests the
 // function and the e2e may be exercising the other branch that week.
 //
@@ -44,8 +44,8 @@ import (
 // assertVersionStamp exists to make that state impossible to mistake for a pass.
 
 // publishedRuntimeRepo is spelled out rather than read from publishedBaseRepo so
-// this test pins the observable contract — the repository release.yaml actually
-// pushes tags to — instead of agreeing with the constant whatever it becomes.
+// this test pins the observable contract: the repository release.yaml actually
+// pushes tags to: instead of agreeing with the constant whatever it becomes.
 const publishedRuntimeRepo = "ghcr.io/dexadata/dexaflow-runtime"
 
 // scaffoldPythonVersion is what `dexaflow init` writes into dexaflow.yaml, and
@@ -55,9 +55,9 @@ const scaffoldPythonVersion = "3.11"
 // fromLineRe captures the argument of the generated Dockerfile's FROM.
 var fromLineRe = regexp.MustCompile(`(?m)^FROM\s+(\S+)\s*$`)
 
-// TestCompileFromPinsReleaseBaseImage drives the whole chain — link-time version
+// TestCompileFromPinsReleaseBaseImage drives the whole chain: link-time version
 // stamp → version.Get() → resolveBaseImage → generatedDockerfile → the FROM the
-// builder is handed — against a real binary, once per version shape a shipped
+// builder is handed: against a real binary, once per version shape a shipped
 // CLI can carry.
 //
 // Both branches are asserted so neither can silently become the other, which is
@@ -88,7 +88,7 @@ func TestCompileFromPinsReleaseBaseImage(t *testing.T) {
 		},
 		{
 			// `make build` on a clean tag: same tag, leading `v` kept. Must land
-			// on the identical reference — a released CLI and a source build of
+			// on the identical reference: a released CLI and a source build of
 			// the same commit cannot disagree about their base.
 			name:  "makefile stamp on a clean tag pins the same base",
 			stamp: "v9.9.9",
@@ -135,7 +135,7 @@ func moduleRoot(t *testing.T) string {
 
 // versionPkgFromMakefile reads the package path the Makefile stamps
 // (VERSION_PKG) instead of hardcoding it here. Hardcoding would let this test
-// keep stamping a symbol that shipped builds no longer stamp — it would still
+// keep stamping a symbol that shipped builds no longer stamp: it would still
 // go red (assertVersionStamp would see "dev"), but red for a reason that reads
 // as "the ldflag broke" rather than "the test is aimed at the wrong symbol".
 // Reading it keeps the aim automatic and the failure honest.
@@ -172,7 +172,7 @@ func buildStampedCLI(t *testing.T, root, versionPkg, stamp string) string {
 // assertVersionStamp fails BEFORE any base-image assertion if the link-time
 // stamp did not take. An unstamped binary reports "dev" and takes the moving
 // branch for every case, so the moving assertion would pass while proving
-// nothing and the pinned one would fail pointing at baseImageRef — the wrong
+// nothing and the pinned one would fail pointing at baseImageRef: the wrong
 // suspect. A `-X` that misses its symbol is silent by design: the build
 // succeeds and the default stands.
 func assertVersionStamp(t *testing.T, bin, want string) {
@@ -200,7 +200,7 @@ func assertVersionStamp(t *testing.T, bin, want string) {
 //
 // The generated Dockerfile is a temp file that compile deletes as soon as the
 // build returns (ensureDockerfile's cleanup), so the shim has to copy it while
-// the build is in flight — reading it afterwards is a race the CLI always wins.
+// the build is in flight: reading it afterwards is a race the CLI always wins.
 func compiledDockerfileFrom(t *testing.T, bin string) string {
 	t.Helper()
 	home := t.TempDir()

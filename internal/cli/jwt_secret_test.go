@@ -12,7 +12,7 @@ func isLowerHex(r rune) bool {
 }
 
 // TestGenerateJWTSecretLengthAndHex: the secret is 32 random bytes hex-encoded
-// (64 chars, all lowercase hex), and each call returns a new value — so
+// (64 chars, all lowercase hex), and each call returns a new value, so
 // `dexaflow setup` rotates it on every fresh install (#121).
 func TestGenerateJWTSecretLengthAndHex(t *testing.T) {
 	t.Parallel()
@@ -36,7 +36,7 @@ func TestGenerateJWTSecretLengthAndHex(t *testing.T) {
 }
 
 // TestResolveLiteJWTSecretPrefersConfig: a configured per-install secret is
-// returned verbatim — it is what makes a reinstall invalidate prior tokens.
+// returned verbatim: it is what makes a reinstall invalidate prior tokens.
 func TestResolveLiteJWTSecretPrefersConfig(t *testing.T) {
 	t.Parallel()
 	got := resolveLiteJWTSecret("install-X-secret")

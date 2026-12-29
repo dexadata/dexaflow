@@ -65,7 +65,7 @@ func TestDetect(t *testing.T) {
 	// `python3.11` / `python3.12` / `python3.13` on PATH (we trust the binary
 	// name convention; the parser shim is stdlib-only per ADR 0024 so any
 	// 3.11+ works).
-	t.Run("python3.12 alone is enough — no forced download", func(t *testing.T) {
+	t.Run("python3.12 alone is enough: no forced download", func(t *testing.T) {
 		r := Detect(Probe{
 			GOOS: "darwin", GOARCH: "arm64",
 			LookPath: presentPaths("python3.12"),

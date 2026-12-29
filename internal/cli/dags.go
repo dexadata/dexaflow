@@ -31,7 +31,7 @@ func newDagsCommand() *cobra.Command {
 	return cmd
 }
 
-// newDagsListCommand lists registered DAGs — the read counterpart to delete, so
+// newDagsListCommand lists registered DAGs: the read counterpart to delete, so
 // verifying a registration no longer means hitting /api/v2/dags by hand.
 func newDagsListCommand() *cobra.Command {
 	var serverURL, token string
@@ -138,7 +138,7 @@ func newDagsDeleteCommand() *cobra.Command {
 				if _, werr := fmt.Fprintf(out, "Deregistered %q (artifact removed).\n", dagID); werr != nil {
 					return werr
 				}
-				_, werr := fmt.Fprintln(out, "Note: deregister is not permanent while the source exists — in prod the next "+
+				_, werr := fmt.Fprintln(out, "Note: deregister is not permanent while the source exists, in prod the next "+
 					"deploy re-registers it; under `dexaflow local` the next reload does, unless you delete the file.")
 				return werr
 			}

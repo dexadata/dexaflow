@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/influxdb.html
 # --- end AUTO redirect aliases ---
@@ -11,7 +11,7 @@ description: InfluxDB connection
 
 Connect a task to an InfluxDB time-series database (the `InfluxDBHook`) over a
 managed Dexaflow Connection. InfluxDB 2.x authenticates with an **org + token**
-carried in Extra — not login/password.
+carried in Extra: not login/password.
 
 ## Declare the provider
 
@@ -45,14 +45,14 @@ by `TestInfluxdbConnectionURIShapeIntegration` (in `internal/storage/`).
 | Conn Type | yes | `influxdb`. |
 | Host | yes | DNS name or IP of the InfluxDB endpoint. |
 | Port | optional | Defaults to `8086`. |
-| Schema | no | Leave blank — InfluxDB 2.x uses bucket/org, not a DB schema. |
+| Schema | no | Leave blank: InfluxDB 2.x uses bucket/org, not a DB schema. |
 | Login | no | Not used by token auth. |
 | Password | no | Not used by token auth. |
 | Extra | yes | JSON with `org` and `token`, e.g. `{"org":"acme","token":"<token>"}`. Encrypted at rest (ADR 0019). |
 
 ## Example DAG
 
-The provider import must live **inside** the task body — a top-level
+The provider import must live **inside** the task body: a top-level
 provider import fails compilation in the parser sidecar.
 
 ```python
@@ -86,13 +86,13 @@ connectors:
 
 - **Token in Extra**: the API token is the credential. It is encrypted at
   rest (ADR 0019) and delivered only over an authenticated gRPC channel.
-- **Secrets in logs**: never `print()` the URI — its `__extra__` carries the
+- **Secrets in logs**: never `print()` the URI, its `__extra__` carries the
   token. Log host + port only.
 - **gRPC channel (agent ↔ control plane)**: Connections are only served
   over an authenticated channel (see #58 + ADR 0021).
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- #142 — connector cookbook umbrella.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- #142: connector cookbook umbrella.

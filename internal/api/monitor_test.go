@@ -93,8 +93,8 @@ func TestMonitorHealthReflectsSchedulerHeartbeat(t *testing.T) {
 
 // TestMonitorHealthAssertsSchemaInvariant closes the adjacent call site with the
 // identical #1023 bug. /api/v2/monitor/health reads the SAME checks map and did
-// Ping-only, so in the exact state the issue describes — empty database, /readyz
-// 503, pod out of the endpoints, scheduler failing every tick — the
+// Ping-only, so in the exact state the issue describes: empty database, /readyz
+// 503, pod out of the endpoints, scheduler failing every tick: the
 // Airflow-compatible surface the UI's home dashboard renders reported
 // `metadatabase: healthy` at HTTP 200. Two endpoints reading one map must not
 // disagree about whether the database works.
@@ -117,7 +117,7 @@ func TestMonitorHealthAssertsSchemaInvariant(t *testing.T) {
 	t.Run("a pingable database with no schema is unhealthy", func(t *testing.T) {
 		pg := &fakeSchemaHealthCheck{schemaErr: fmt.Errorf("%w: schema_migrations is absent", domain.ErrSchemaNotCurrent)}
 		if got := status(t, pg); got != healthStatusUnhealthy {
-			t.Errorf("metadatabase = %q, want %q — /readyz 503s on this same state", got, healthStatusUnhealthy)
+			t.Errorf("metadatabase = %q, want %q: /readyz 503s on this same state", got, healthStatusUnhealthy)
 		}
 	})
 

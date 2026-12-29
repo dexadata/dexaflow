@@ -1,6 +1,6 @@
-# Dexaflow Pro on GKE — reproducible test cluster
+# Dexaflow Pro on GKE: reproducible test cluster
 
-> **Cloud-portable.** This setup is not GKE-specific — it runs unchanged on
+> **Cloud-portable.** This setup is not GKE-specific: it runs unchanged on
 > **EKS / GKE / AKS** (and vanilla clusters): it needs only cert-manager, the
 > local Dexaflow chart, and the official Postgres/Redis charts. The `gke` scripts
 > here are simply where it started; the directory is named `deploy/k8s` because
@@ -9,7 +9,7 @@
 Scripted, parameterized provisioning of a **GKE cluster for testing & finalizing
 the Dexaflow Pro Helm chart**. Everything is driven by environment variables and
 reads your active `gcloud` project, so **no environment-specific id, account, or
-secret is committed here** — only placeholders.
+secret is committed here**: only placeholders.
 
 > ⚠️ This is sized for an **initial functional test**, not production and not the
 > load test. See [Scaling up later](#scaling-up-later).
@@ -30,15 +30,15 @@ against that:
 
 ## Design
 
-- **GKE Standard, zonal** (single zone) — first zonal cluster's management fee is
+- **GKE Standard, zonal** (single zone): first zonal cluster's management fee is
   covered by the GKE free tier.
-- **`us-central1` (Iowa)** — among the cheapest US regions.
+- **`us-central1` (Iowa)**: among the cheapest US regions.
 - **One Spot node pool**, `e2-standard-2` (2 vCPU / 8 GB), **autoscaling 1→3**,
-  `pd-standard` boot disk — near-zero idle cost.
-- **Dataplane V2** (Cilium) — so the chart's NetworkPolicy template is enforced.
-- **Workload Identity** enabled — for future keyless cloud auth (#56).
+  `pd-standard` boot disk: near-zero idle cost.
+- **Dataplane V2** (Cilium), so the chart's NetworkPolicy template is enforced.
+- **Workload Identity** enabled: for future keyless cloud auth (#56).
 - **Datastores: in-cluster plain official Postgres + Redis** (Pro requires both)
-  — ephemeral emptyDir, cheapest way to iterate on the chart. (We use the
+  ephemeral emptyDir, cheapest way to iterate on the chart. (We use the
   upstream `postgres`/`redis` images rather than the Bitnami charts: Bitnami
   moved versioned images to `docker.io/bitnamilegacy` / behind a paywall in
   Aug 2025, breaking pinned chart installs.) Managed (Cloud SQL + Memorystore)
@@ -60,7 +60,7 @@ cd deploy/k8s
 # 1. Create the cluster (enables APIs, creates cluster + node pool, kubeconfig, namespace)
 ./00-create-cluster.sh
 
-# 2. Install cluster add-ons (cert-manager — required by the Pro agent-TLS channel)
+# 2. Install cluster add-ons (cert-manager: required by the Pro agent-TLS channel)
 ./01-install-addons.sh
 
 # 3. Install Dexaflow Pro (official Postgres + Redis, agent-TLS, generated secrets)
@@ -111,9 +111,9 @@ kubectl -n dexaflow port-forward svc/dexaflow 8080:8080
 # password: bootstrap.password in values.local.yaml
 ```
 
-## 03 — managed datastores (Cloud SQL + Memorystore)
+## 03: managed datastores (Cloud SQL + Memorystore)
 
-The realistic-prod path — **scripted** as `03-managed.sh` (run after `02`):
+The realistic-prod path: **scripted** as `03-managed.sh` (run after `02`):
 
 ```bash
 ./03-managed.sh    # enables APIs, sets up VPC peering, creates Cloud SQL +
@@ -136,29 +136,29 @@ scheduler all `success` against Cloud SQL + Memorystore, and the scheduler showe
 no advisory-lock step-down on managed Postgres.
 
 **Known limitations (tracked upstream):**
-- Redis runs **AUTH + TLS-off** — the client can't verify Memorystore's CA
+- Redis runs **AUTH + TLS-off**: the client can't verify Memorystore's CA
   (issue #312). Security = private-IP VPC + AUTH.
 - Postgres uses `sslmode=require` (encrypted, not cert-verified); `verify-full`
   needs a mounted CA the chart doesn't expose yet (issue #315).
 - The pod is rolled manually because the chart lacks a `checksum/secret`
   annotation (issue #316).
 - Prefer **Workload Identity** over inline credentials once the connector
-  supports it (the cluster already has the workload pool enabled — issue #56).
+  supports it (the cluster already has the workload pool enabled: issue #56).
 
 > ⚠️ **Hardening checklist for `03-managed.sh` (do NOT inherit the test posture).**
 > The in-cluster test runs Redis with **no auth** and Postgres with
-> `sslmode=disable` — fine for a namespace-isolated smoke test, **never** for
+> `sslmode=disable`: fine for a namespace-isolated smoke test, **never** for
 > managed/shared services. The managed path MUST:
-> - **Redis AUTH required** — Memorystore AUTH enabled; URI `rediss://:<token>@…`.
-> - **TLS in transit** — Memorystore in-transit encryption on (`rediss://`),
+> - **Redis AUTH required**: Memorystore AUTH enabled; URI `rediss://:<token>@…`.
+> - **TLS in transit**: Memorystore in-transit encryption on (`rediss://`),
 >   Postgres `sslmode=require` (or `verify-full`).
-> - **Private IP only** — no public IP on either datastore.
-> - **No secrets in git** — endpoints/tokens via generated local values or
+> - **Private IP only**: no public IP on either datastore.
+> - **No secrets in git**: endpoints/tokens via generated local values or
 >   Secret Manager, same as the test flow.
 
 ## Scaling up later (load test)
 
-Re-run with bigger bounds — the script is idempotent for the cluster but you'll
+Re-run with bigger bounds: the script is idempotent for the cluster but you'll
 resize the node pool / machine type:
 
 ```bash

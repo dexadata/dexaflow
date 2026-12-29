@@ -61,14 +61,14 @@ const CRASH_RE = /Cannot read properties|is not a function|client-side exception
 // process.exit, so they can never linger; the pass path fell off the end of
 // the async IIFE and depended on nothing else holding the loop open. A test
 // runner whose two outcomes exit by different mechanisms will eventually
-// differ in behaviour, and the one that can hang is the one that succeeded —
+// differ in behaviour, and the one that can hang is the one that succeeded:
 // which is the hardest case to read from CI, because the log says it passed.
 // (Searched for an actual leak first: one launch, one context, one page, all
 // closed by browser.close(); every API call goes through page.request, which
 // the context owns. Nothing is left open. This is insurance, not a workaround.)
 //
-// Flushing is the part that needs care. console.log to a pipe — which is what
-// CI gives us — is asynchronous, and a bare process.exit() drops whatever has
+// Flushing is the part that needs care. console.log to a pipe, which is what
+// CI gives us: is asynchronous, and a bare process.exit() drops whatever has
 // not reached the OS. That would truncate the result line, the one thing a
 // reader needs. So the exit happens in the write callback, with an unref'd 5s
 // timer as a backstop for a stdout that never drains; unref'd so the timer
@@ -324,7 +324,7 @@ async function resolveUser() {
     const tok = auth.access_token;
     if (!tok) throw new Error('POST /auth/token returned no access_token');
     // NB: the base URL is bound to the module const `URL`, which shadows the
-    // global URL constructor here — parse via Node's url module explicitly.
+    // global URL constructor here: parse via Node's url module explicitly.
     const u = new (require('url').URL)(URL);
     const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
     const res = await (await page.request.post(URL + '/api/v2/connections/test', {
@@ -366,11 +366,11 @@ async function resolveUser() {
     await trig.click({ timeout: 5000 });
     await page.waitForTimeout(1000);
     // (a) a generated form field for a declared param (the enum "Region" or the
-    //     required "Run label") — proves the declared params drove the flexible form.
+    //     required "Run label"): proves the declared params drove the flexible form.
     if (!(await page.getByText(/Run label|Region/i).first().count())) {
       throw new Error('no generated form field rendered from declared params');
     }
-    // (b) the JSON editor is still offered (form + JSON coexist — the "both" requirement).
+    // (b) the JSON editor is still offered (form + JSON coexist: the "both" requirement).
     if (!(await page.getByText(/Configuration JSON|Advanced Options/i).first().count())) {
       throw new Error('Configuration JSON editor not offered alongside the form');
     }
@@ -386,7 +386,7 @@ async function resolveUser() {
     // `element_<param>`. For a plain-string field it renders the <label> with a
     // generated `for` id that does NOT match the input's own id
     // (id="element_run_label"), so the accessible-name association is broken and
-    // getByLabel(/Run label/) resolves nothing — and a generic first-textbox
+    // getByLabel(/Run label/) resolves nothing, and a generic first-textbox
     // fallback lands on the logical-date picker (a datetime-local), leaving the
     // required run_label empty so the dialog's Trigger button stays disabled and no
     // run is ever created. Target the field by its stable, param-specific name; keep
@@ -405,7 +405,7 @@ async function resolveUser() {
     }
     if (!created) throw new Error('form submit did not create a run carrying the submitted run_label conf');
     // The v0.4.1 backend merges declared defaults under the conf, so the untouched
-    // enum defaults to "us" — the form is a faithful preview of what's enforced.
+    // enum defaults to "us": the form is a faithful preview of what's enforced.
     if (created.conf.region !== 'us') {
       throw new Error('declared default region=us not materialized into conf: ' + JSON.stringify(created.conf));
     }

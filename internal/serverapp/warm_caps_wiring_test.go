@@ -12,7 +12,7 @@ import (
 // TestWarmPodSpecFuncCarriesSelfLifecycleCaps locks the wiring (ADR 0058
 // D9/D10/D6/H3): warmPodSpecFunc copies the operator's execution.* caps onto the
 // warm-pod spec, and anchors the per-attempt watchdog to
-// auth.max_attempt_credential_lifetime — an attempt can never validly outlive its
+// auth.max_attempt_credential_lifetime: an attempt can never validly outlive its
 // credential ceiling, so that is the hard upper bound with no separate knob.
 func TestWarmPodSpecFuncCarriesSelfLifecycleCaps(t *testing.T) {
 	cfg := &config.ServerConfig{}

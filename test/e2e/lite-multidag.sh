@@ -9,7 +9,7 @@
 #
 # This script is the regression guard: it builds the CLI, scaffolds a subdir
 # DAG project, runs `dexaflow compile`, and asserts the resulting dag.json
-# carries the source verbatim. No Postgres, no Redis, no agent — just the
+# carries the source verbatim. No Postgres, no Redis, no agent: just the
 # parser→spec contract that multi-DAG depends on. Fast (~3-5 s in CI), so it
 # runs on every PR.
 #
@@ -61,7 +61,7 @@ pass "compile produced a non-empty dag.json"
 # task spec and writes it to a per-TI temp dir, so the spawned agent's
 # `python -m leoflow_runtime dag:<task>` finds the module. An empty Source
 # means materialize is a no-op and the agent's CWD is the workspace root,
-# where `import dag` resolves to nothing — the Lima failure mode.
+# where `import dag` resolves to nothing: the Lima failure mode.
 # ──────────────────────────────────────────────────────────────────────────
 echo "==> contract: dag.json.source carries the DAG source"
 SOURCE_LEN=$(python3 -c "import json; print(len(json.load(open('$OUT')).get('source', '')))")

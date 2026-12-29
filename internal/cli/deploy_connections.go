@@ -47,7 +47,7 @@ func collectConnIDs(dagJSON []byte) []string {
 }
 
 // surfaceConnections reads the compiled dag.json and, when the DAG references any
-// connection, prints a reminder to create them on the control plane — never a
+// connection, prints a reminder to create them on the control plane: never a
 // silent gap between "deploy succeeded" and "the DAG actually runs".
 func surfaceConnections(out io.Writer, dagJSONPath string) {
 	data, err := os.ReadFile(dagJSONPath) //nolint:gosec // path is the operator-controlled DAG dir.

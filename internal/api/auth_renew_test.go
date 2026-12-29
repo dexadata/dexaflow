@@ -107,7 +107,7 @@ func TestRenewTokenInvalidIsUnauthorized(t *testing.T) {
 }
 
 // TestRenewTokenPastMaxLifetimeIsUnauthorized: a token past the session
-// max_lifetime (renewer returns ok=false, no error) is refused with 401 — the
+// max_lifetime (renewer returns ok=false, no error) is refused with 401: the
 // user must re-authenticate.
 func TestRenewTokenPastMaxLifetimeIsUnauthorized(t *testing.T) {
 	r := &fakeRenewer{ok: false}
@@ -123,8 +123,8 @@ func TestRenewTokenPastMaxLifetimeIsUnauthorized(t *testing.T) {
 // same two unrelated reasons every other authenticated route does: the token was
 // judged and rejected, or the store could not be reached to judge it. Collapsing
 // both to 401 "log in again" during a database outage points the client and
-// whoever is on call at the credential instead of the incident, and — because
-// the handler used AbortProblem rather than AbortProblemCause — dropped the
+// whoever is on call at the credential instead of the incident, and, because
+// the handler used AbortProblem rather than AbortProblemCause: dropped the
 // driver's error entirely, leaving the outage invisible on this route.
 func TestRenewTokenDuringAnOutageIsNot401(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -150,7 +150,7 @@ func TestRenewTokenDuringAnOutageIsNot401(t *testing.T) {
 	rec := postRenew(srv, "still-valid-token")
 
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want 503 — the token was never judged, the store was unreachable", rec.Code)
+		t.Errorf("status = %d, want 503: the token was never judged, the store was unreachable", rec.Code)
 	}
 	for _, leak := range []string{"dial tcp", "10.0.0.1", "user=leoflow", "log in again"} {
 		if strings.Contains(rec.Body.String(), leak) {

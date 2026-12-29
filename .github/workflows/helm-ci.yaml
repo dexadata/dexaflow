@@ -1,15 +1,15 @@
 # Helm chart-test gate (#143). Mirrors the Lite install gate but for Kubernetes.
 #
 # Two jobs:
-#   lint     — fast, always-runnable: helm lint + helm-template-checks.sh +
+#   lint: fast, always-runnable: helm lint + helm-template-checks.sh +
 #              kubeconform schema validation. Catches typos / bad refs / missing
 #              env wiring on every PR touching the chart.
-#   kind-e2e — real cluster: bare PG + Redis on kind, helm install, smoke
+#   kind-e2e: real cluster: bare PG + Redis on kind, helm install, smoke
 #              (readyz + RBAC), helm upgrade-in-place, smoke again. Catches
 #              breakage in the chart's runtime contract.
 #
 # Hardening toggles (autoscaling, PDB, NetworkPolicy, ServiceMonitor) are NOT
-# enabled here — those templates live on PR #96. When #96 lands the toggles
+# enabled here: those templates live on PR #96. When #96 lands the toggles
 # get added to the lint render and to the upgrade smoke.
 
 name: Helm CI
@@ -105,7 +105,7 @@ jobs:
 
       # helm-unittest: template-logic unit tests under helm/dexaflow/tests/.
       # Catches regressions the rendered-and-grep contract (helm-template-
-      # checks.sh) can't easily express — e.g. "fails install with the exact
+      # checks.sh) can't easily express: e.g. "fails install with the exact
       # error message when redis.url is empty", "Secret omits keys when
       # existingSecret is set", "Job hook-weight > Secret hook-weight". The
       # plugin install is unverified (the upstream plugin isn't signed) but
@@ -116,7 +116,7 @@ jobs:
           # Helm 4 added `--verify` to `helm plugin install` with a default
           # of strict verification. The helm-unittest plugin source isn't
           # signed, so we explicitly opt out. (On Helm 3.x this flag didn't
-          # exist — see #187 history.)
+          # exist: see #187 history.)
           helm plugin install --version v1.1.0 --verify=false https://github.com/helm-unittest/helm-unittest
           helm unittest helm/dexaflow
 
@@ -130,7 +130,7 @@ jobs:
       # Cross-document contract: the pre-install/pre-upgrade migration hook's pod
       # must not be selectable by any control-plane Service or PodDisruptionBudget,
       # in any deployment mode (#1055). Selection is a SUBSET relation between two
-      # documents, and helm-unittest asserts one document at a time — which is how
+      # documents, and helm-unittest asserts one document at a time, which is how
       # a Job pod carrying the exact control-plane selector survived ~230 cases.
       # This renders the chart in every mode and compares the real label maps.
       - name: Install PyYAML (the gate compares rendered label maps)
@@ -153,7 +153,7 @@ jobs:
         run: bash scripts/prometheus-rules-test.sh
 
       # Contract test in the other direction: the Role must permit every
-      # Kubernetes call the executor makes. Nothing else compares the two — the
+      # Kubernetes call the executor makes. Nothing else compares the two: the
       # staging PVC calls shipped without their permission and every DAG using
       # ADR 0022 staging 403'd, while helm unittest stayed green because it
       # asserts what renders, never what the code needs.
@@ -166,7 +166,7 @@ jobs:
             https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
           tar xzf /tmp/kubeconform.tgz -C /usr/local/bin kubeconform
           # agentTLS.enabled defaults to true (#263), so exercise the TLS-on render
-          # path with BOTH the server cert and the CA trust bundle — the chart now
+          # path with BOTH the server cert and the CA trust bundle: the chart now
           # requires the pair (#280), mirroring a real cert-manager Pro install.
           helm template leoflow helm/dexaflow \
             --set database.url='postgres://x:x@x/x' \
@@ -217,11 +217,11 @@ jobs:
           # redis-cli ping) has succeeded ONCE. Hold the workflow until the
           # postmaster is steadily accepting connections so the migrate Job's
           # first connection doesn't race the postmaster's auth-accepting
-          # state — the migrate binary does NOT retry on connection refused.
+          # state: the migrate binary does NOT retry on connection refused.
           kubectl -n leoflow exec deploy/postgres -- pg_isready -U leoflow -d leoflow -t 60
           kubectl -n leoflow exec deploy/redis -- redis-cli ping | grep -q PONG
           # A CA bundle for database.caConfigMap (#1052). The DSN below stays
-          # sslmode=disable — this is not testing TLS, it is testing that the
+          # sslmode=disable: this is not testing TLS, it is testing that the
           # volume kubelet has to populate is declared correctly. Two of the
           # ways to get that wrong render valid YAML, pass kubeconform and pass
           # helm-unittest: a dangling volumeMount name (apiserver rejects the
@@ -235,11 +235,11 @@ jobs:
           kubectl -n leoflow create configmap leoflow-db-ca-ci --from-file=ca.crt=/tmp/ci-ca.crt
 
       # Zero-prereq agent TLS (#690). This kind cluster has NO cert-manager and
-      # NO pre-created Secret — exactly the fresh-cloud-cluster case #690 is
+      # NO pre-created Secret: exactly the fresh-cloud-cluster case #690 is
       # about. The Pro edition still refuses to boot without TLS on the agent
       # channel (#281), so the chart's default (agentTLS.autoGenerate=true) must
       # mint a stable self-signed CA + server cert itself and wire them. We do
-      # NOT set serverCertSecret / caConfigMap here on purpose — that is the BYO
+      # NOT set serverCertSecret / caConfigMap here on purpose: that is the BYO
       # path, covered by the lint job's kubeconform render. This exercises the
       # REAL default install path a new user hits.
       - name: helm install (auto-gen agent TLS, no cert-manager)
@@ -263,7 +263,7 @@ jobs:
             --wait --timeout 240s
           kubectl -n leoflow rollout status deploy/leoflow --timeout=120s
 
-      # #947 — a HorizontalPodAutoscaler whose maximum is under its minimum is
+      # #947: a HorizontalPodAutoscaler whose maximum is under its minimum is
       # rejected by the APISERVER, not by helm, so a render test cannot see it.
       # The chart now refuses that pair at render time; this proves the pair it
       # DOES render is one the apiserver accepts, which is the other half and
@@ -272,7 +272,7 @@ jobs:
       # A separate step rather than folded into the install above, so a failure
       # here names autoscaling instead of failing the whole install for an
       # unrelated reason. metrics-server is absent on kind, so the HPA reports
-      # unknown metrics — irrelevant: what is asserted is admission.
+      # unknown metrics: irrelevant: what is asserted is admission.
       - name: HPA the apiserver accepts (#947)
         run: |
           set -euo pipefail
@@ -287,7 +287,7 @@ jobs:
 
       # Snapshot the auto-generated CA before the upgrade. The upgrade step below
       # re-renders the chart against the LIVE cluster, so `lookup` must find the
-      # generated Secret and reuse it — the post-upgrade step asserts this CA is
+      # generated Secret and reuse it: the post-upgrade step asserts this CA is
       # byte-identical afterwards. Without lookup-reuse, `helm upgrade` mints a
       # fresh CA and every running agent breaks with x509: unknown authority.
       - name: Capture auto-gen CA (pre-upgrade)
@@ -297,7 +297,7 @@ jobs:
             -o jsonpath='{.data.ca\.crt}' > /tmp/agent-ca-before.crt
           test -s /tmp/agent-ca-before.crt
 
-      - name: Smoke — readyz + RBAC for pod-per-task
+      - name: Smoke, readyz + RBAC for pod-per-task
         run: |
           set -euo pipefail
           kubectl -n leoflow port-forward svc/leoflow 8080:8080 &
@@ -338,7 +338,7 @@ jobs:
       # byte-for-byte: the template uses `lookup` to reuse the already-generated
       # Secret instead of minting a new one. If this diff is non-empty the CA
       # rotated and every already-running agent would fail its gRPC dial with
-      # x509: certificate signed by unknown authority — the exact regression the
+      # x509: certificate signed by unknown authority, the exact regression the
       # lookup-reuse logic exists to prevent.
       - name: Assert auto-gen CA byte-identical across upgrade (lookup-reuse)
         run: |
@@ -347,12 +347,12 @@ jobs:
             -o jsonpath='{.data.ca\.crt}' > /tmp/agent-ca-after.crt
           test -s /tmp/agent-ca-after.crt
           if ! diff -u /tmp/agent-ca-before.crt /tmp/agent-ca-after.crt; then
-            echo "::error::agentTLS auto-gen CA rotated across helm upgrade — lookup-reuse is broken (#690). Running agents would fail x509: certificate signed by unknown authority." >&2
+            echo "::error::agentTLS auto-gen CA rotated across helm upgrade, lookup-reuse is broken (#690). Running agents would fail x509: certificate signed by unknown authority." >&2
             exit 1
           fi
-          echo "auto-gen CA is byte-identical before and after helm upgrade — lookup-reuse holds."
+          echo "auto-gen CA is byte-identical before and after helm upgrade: lookup-reuse holds."
 
-      - name: Smoke — readyz after upgrade
+      - name: Smoke, readyz after upgrade
         run: |
           set -euo pipefail
           kubectl -n leoflow port-forward svc/leoflow 8080:8080 &
@@ -526,7 +526,7 @@ jobs:
       # If anything above failed (helm install, smoke, upgrade, post-upgrade
       # smoke), dump the cluster + helm state so the cause is visible from
       # the workflow log. Lives at the END of the job so `failure()` catches
-      # whichever earlier step tripped. set +e — we want a full snapshot
+      # whichever earlier step tripped. set +e: we want a full snapshot
       # even if a single kubectl invocation fails.
       - name: Diagnostics on failure
         if: failure()

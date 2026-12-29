@@ -103,7 +103,7 @@ func TestLivenessCheckFailsHealthzOnlyWhenSet(t *testing.T) {
 	}
 }
 
-// TestLivenessHandlerAlwaysOK: the liveness probe is intentionally trivial —
+// TestLivenessHandlerAlwaysOK: the liveness probe is intentionally trivial,
 // only an "am I alive" signal that K8s uses to decide whether to restart the
 // pod. It never reaches dependencies (a stuck postgres should NOT restart the
 // pod). This locks that behavior in.

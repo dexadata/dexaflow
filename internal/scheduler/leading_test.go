@@ -3,7 +3,7 @@ package scheduler
 import "testing"
 
 // IsLeading must reflect SetLeading, so background sweeps (pod reconciler,
-// staging GC) can gate on the same leadership signal the scheduler loop uses —
+// staging GC) can gate on the same leadership signal the scheduler loop uses:
 // otherwise at replicaCount>1 every replica sweeps and deletes.
 func TestIsLeadingReflectsSetLeading(t *testing.T) {
 	s := &Scheduler{}

@@ -63,7 +63,7 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 }
 
 // DeletePool removes a pool. It returns domain.ErrNotFound when none matched and
-// domain.ErrConflict when the target is the implicit default pool — Airflow
+// domain.ErrConflict when the target is the implicit default pool: Airflow
 // parity: the fallback pool the gate resolves to must never be deleted.
 func (r *Repository) DeletePool(ctx context.Context, tenant, name string) error {
 	tid, err := r.tenantID(ctx, tenant)

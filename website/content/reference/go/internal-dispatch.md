@@ -167,7 +167,7 @@ type BufferConfig struct {
 <a name="BufferedDispatcher"></a>
 ## type [BufferedDispatcher](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L127-L146>)
 
-BufferedDispatcher fronts a synchronous Inner dispatcher with a bounded worker pool, so the scheduler tick is never blocked by a slow remote API call. ADR 0031: two\-phase scheduler — planning sync, dispatch async.
+BufferedDispatcher fronts a synchronous Inner dispatcher with a bounded worker pool, so the scheduler tick is never blocked by a slow remote API call. ADR 0031: two\-phase scheduler, planning sync, dispatch async.
 
 ```go
 type BufferedDispatcher struct {
@@ -193,7 +193,7 @@ func (b *BufferedDispatcher) Close() error
 
 Close stops accepting new dispatches, drains the in\-flight queue \(each buffered request is still processed by the inner dispatcher, or failed or re\-offered via the sink, so no TI is left stuck \`queued\`\), and waits for every worker to finish. Under mu so a concurrent Dispatch never sends on the closed channel. Idempotent.
 
-The wait is bounded by cfg.DrainTimeout \(\#463\). A worker sits in the inner dispatcher with a detached context, so a remote API that accepts the connection and never answers would otherwise block shutdown forever — the process then dies by SIGKILL and loses the drain \#133 added. On expiry Close returns an error naming how many workers were abandoned; the caller logs it and proceeds with shutdown rather than hanging. The abandoned goroutines die with the process.
+The wait is bounded by cfg.DrainTimeout \(\#463\). A worker sits in the inner dispatcher with a detached context, so a remote API that accepts the connection and never answers would otherwise block shutdown forever: the process then dies by SIGKILL and loses the drain \#133 added. On expiry Close returns an error naming how many workers were abandoned; the caller logs it and proceeds with shutdown rather than hanging. The abandoned goroutines die with the process.
 
 <a name="BufferedDispatcher.Dispatch"></a>
 ### func \(\*BufferedDispatcher\) [Dispatch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L187>)
@@ -393,7 +393,7 @@ SetUnitMisfitRecorder wires the counter for tolerated unit misfits.
 func (d *Dispatcher) SetWarmPlacer(p WarmPlacer)
 ```
 
-SetWarmPlacer wires the warm\-worker placement seam \(ADR 0058 N1b1\-place\). With a placer set, Dispatch tries to place an admitted attempt on a free warm worker of its dag\_version and only falls back to a dedicated pod on a warm miss. Leave it unset \(nil\) — the default — to keep dedicated pod\-per\-task, today's behavior.
+SetWarmPlacer wires the warm\-worker placement seam \(ADR 0058 N1b1\-place\). With a placer set, Dispatch tries to place an admitted attempt on a free warm worker of its dag\_version and only falls back to a dedicated pod on a warm miss. Leave it unset \(nil\) \(the default\) to keep dedicated pod\-per\-task, today's behavior.
 
 <a name="Dispatcher.WarmPolicy"></a>
 ### func \(\*Dispatcher\) [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L608>)
@@ -476,7 +476,7 @@ WarmFields returns what the policy forces, for a warm pod. A nil policy forces n
 <a name="Inner"></a>
 ## type [Inner](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L40-L42>)
 
-Inner is the underlying synchronous dispatcher BufferedDispatcher wraps — matches scheduler.Dispatcher exactly so production wires through one type.
+Inner is the underlying synchronous dispatcher BufferedDispatcher wraps: matches scheduler.Dispatcher exactly so production wires through one type.
 
 ```go
 type Inner interface {
@@ -645,7 +645,7 @@ type WarmFields struct {
 <a name="WarmPlacer"></a>
 ## type [WarmPlacer](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L67-L69>)
 
-WarmPlacer hands a per\-attempt WorkAssignment to a free warm worker of a dag\_version, returning false when none is free \(ADR 0058 N1b1\-place\). It is a narrow structural view of the agentrpc worker registry: the executor package must not import agentrpc, so the seam lives here and main.go passes the registry, which satisfies it. A nil WarmPlacer on the Dispatcher means warm pools are off — every task takes the dedicated pod path, today's behavior.
+WarmPlacer hands a per\-attempt WorkAssignment to a free warm worker of a dag\_version, returning false when none is free \(ADR 0058 N1b1\-place\). It is a narrow structural view of the agentrpc worker registry: the executor package must not import agentrpc, so the seam lives here and main.go passes the registry, which satisfies it. A nil WarmPlacer on the Dispatcher means warm pools are off: every task takes the dedicated pod path, today's behavior.
 
 ```go
 type WarmPlacer interface {

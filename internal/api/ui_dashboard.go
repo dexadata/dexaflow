@@ -46,8 +46,8 @@ var tiStateOrder = []string{
 }
 
 // dagStatsHandler implements GET /ui/dashboard/dag_stats. The result is logged
-// at INFO level (with tenant + the four counts) so Lima debugging — "the
-// dashboard shows 0 failed but I see 2 failed DAGs" — has a server-side trail
+// at INFO level (with tenant + the four counts) so Lima debugging: "the
+// dashboard shows 0 failed but I see 2 failed DAGs": has a server-side trail
 // to compare against the DB. Lima Bug #3 / 2026-06-01.
 func dagStatsHandler(reader DashboardStatsReader) gin.HandlerFunc {
 	return func(c *gin.Context) {

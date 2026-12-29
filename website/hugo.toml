@@ -1,5 +1,5 @@
 ####################################################################################
-# Dexaflow documentation site — Hugo + Docsy (CNCF/enterprise-grade toolchain).
+# Dexaflow documentation site: Hugo + Docsy (CNCF/enterprise-grade toolchain).
 #
 # Docsy is pulled in as a Hugo Module (see the [[module.imports]] block and go.mod);
 # fetch it with `hugo mod get github.com/google/docsy` before the first build.
@@ -16,7 +16,7 @@ title = "Dexaflow"
 # ("/…") href/src in the rendered output to sit under baseURL, uniformly and
 # post-render, so all URL shapes behave the same. It pairs with disabling Goldmark's default link/image render hooks
 # (see [markup.goldmark.renderHooks] below): with the hooks OFF, markdown links stay
-# root-relative and canonify is the single, consistent thing that prefixes them —
+# root-relative and canonify is the single, consistent thing that prefixes them:
 # turning the hooks ON would double-prefix them.
 canonifyURLs = true
 
@@ -24,7 +24,7 @@ canonifyURLs = true
 # language is NOT pushed into a /en/ subdir, so URLs are clean Hugo-natural paths
 # (/docs/architecture/, not /en/docs/architecture/). When locales are added, give
 # each language its own `contentDir` (e.g. content/en, content/pt) under a
-# [languages.*] block — that is the drop-in point, not a rename of this folder.
+# [languages.*] block: that is the drop-in point, not a rename of this folder.
 defaultContentLanguage = "en"
 defaultContentLanguageInSubdir = false
 
@@ -42,7 +42,7 @@ enableGitInfo = true
   # Turn OFF Goldmark's default link/image render hooks. Those hooks resolve
   # page-to-page markdown links to their RelPermalink (already prefixed with the baseURL path)
   # but leave static-asset links, raw-HTML hrefs and shortcode url= params
-  # un-prefixed — an inconsistent split that breaks images and buttons under the
+  # un-prefixed: an inconsistent split that breaks images and buttons under the
   # subpath. With the hooks off, EVERY internal URL stays root-relative and
   # canonifyURLs (above) prefixes all of them uniformly.
   [markup.goldmark.renderHooks]
@@ -227,7 +227,7 @@ enableGitInfo = true
     weight = 1
     title = "Dexaflow"
     [languages.en.params]
-      description = "GitOps-first, container-native workflow orchestrator with an Airflow-compatible UI and REST API — a Go control plane instead of Python's."
+      description = "GitOps-first, container-native workflow orchestrator with an Airflow-compatible UI and REST API: a Go control plane instead of Python's."
 
 # Main navbar entries. The nine IA sections register themselves as navbar items
 # from their own _index.md front matter (menu.main + weight), so the only entry

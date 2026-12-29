@@ -37,7 +37,7 @@ func TestApplyTaskOverrideKeepsDbtConnection(t *testing.T) {
 	}
 }
 
-// A non-dbt task keeps the documented replace semantics — no phantom connection
+// A non-dbt task keeps the documented replace semantics: no phantom connection
 // is invented.
 func TestApplyTaskOverrideNonDbtReplaces(t *testing.T) {
 	t.Parallel()

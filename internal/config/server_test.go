@@ -398,7 +398,7 @@ func TestValidateRejectsDevNoAuthOnNonLoopback(t *testing.T) {
 // TestLoadServerReadsUIAutoRefreshIntervalFromEnv pins the bug that broke #247:
 // `dexaflow lite` exports LEOFLOW_UI_AUTO_REFRESH_INTERVAL_SECONDS=1 so the SPA
 // polls fast in the dev loop, but the server returned 30 (the handler fallback)
-// because `ui.auto_refresh_interval_seconds` was missing from serverDefaults —
+// because `ui.auto_refresh_interval_seconds` was missing from serverDefaults:
 // without an entry there, viper's AutomaticEnv never bound the env key, so the
 // value silently fell back to the zero default. Users had to reload the page
 // to see state changes (observed locally 2026-06-01).
@@ -479,7 +479,7 @@ func TestLoadServerReadsLogsSinkS3FromEnv(t *testing.T) {
 }
 
 // TestLoadServerReadsLogsSinkGCSFromEnv checks the GCS surface binds from the same
-// LEOFLOW_LOGS_SINK_* env vars — a bucket (and optional keyless-escape-hatch
+// LEOFLOW_LOGS_SINK_* env vars: a bucket (and optional keyless-escape-hatch
 // credentials file), with no S3-only region/endpoint required.
 func TestLoadServerReadsLogsSinkGCSFromEnv(t *testing.T) {
 	t.Setenv("LEOFLOW_LOGS_BACKEND", "gcs")

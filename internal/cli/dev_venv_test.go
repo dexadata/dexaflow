@@ -27,7 +27,7 @@ func writeRuntimeFixture(t *testing.T, dir string, files map[string]string) stri
 }
 
 // TestRuntimeSrcChecksum_StableAcrossWalkOrder: the walk MUST be deterministic
-// across runs and OSes — the marker check compares hex strings byte-for-byte, so
+// across runs and OSes: the marker check compares hex strings byte-for-byte, so
 // any nondeterminism would force gratuitous reinstalls (or skip needed ones).
 func TestRuntimeSrcChecksum_StableAcrossWalkOrder(t *testing.T) {
 	t.Parallel()
@@ -53,7 +53,7 @@ func TestRuntimeSrcChecksum_StableAcrossWalkOrder(t *testing.T) {
 }
 
 // TestRuntimeSrcChecksum_ChangesWithContent: editing ANY .py file inside the
-// runtime must change the checksum so the venv reinstalls — this is the core
+// runtime must change the checksum so the venv reinstalls: this is the core
 // invariant Lima bug #239 needs (binary upgrade ships a new runner.py with
 // lifecycle log lines; the venv must pick it up).
 func TestRuntimeSrcChecksum_ChangesWithContent(t *testing.T) {
@@ -111,9 +111,9 @@ func TestDevDepsSignatureOrderIndependent(t *testing.T) {
 
 // TestDagVenvDepsRoundtrip: writing the per-DAG deps marker makes
 // dagVenvDepsUpToDate report true for the same deps (in any order) and false
-// when the deps change — gates the reinstall when one DAG's `dependencies:`
+// when the deps change: gates the reinstall when one DAG's `dependencies:`
 // is edited, without re-running pip for every other DAG in the workspace
-// (#346 — the issue with the shared single-venv layout).
+// (#346: the issue with the shared single-venv layout).
 func TestDagVenvDepsRoundtrip(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -136,7 +136,7 @@ func TestDagVenvDepsRoundtrip(t *testing.T) {
 		t.Errorf("a different dep set must report not up-to-date (forces reinstall on dep edit)")
 	}
 	// And the per-DAG marker is scoped: a *different* DAG with no marker yet
-	// is not up-to-date for the same deps — proves the gate is keyed.
+	// is not up-to-date for the same deps: proves the gate is keyed.
 	if dagVenvDepsUpToDate(home, "other", deps) {
 		t.Errorf("the marker must be per-DAG; an unrelated DAG must not inherit it")
 	}
@@ -144,7 +144,7 @@ func TestDagVenvDepsRoundtrip(t *testing.T) {
 
 // TestDagVenvRuntimeChecksumRoundtrip pins the per-DAG runtime checksum
 // marker: empty when absent, returns the stamped value after a write. The
-// binary-upgrade reinstall (#239) carries over from the single-venv layout —
+// binary-upgrade reinstall (#239) carries over from the single-venv layout:
 // without this, a `dexaflow lite` rerun after `make dev-install` would keep
 // the previous build's runtime in the venv.
 func TestDagVenvRuntimeChecksumRoundtrip(t *testing.T) {

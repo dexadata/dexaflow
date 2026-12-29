@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/mysql.html
 # --- end AUTO redirect aliases ---
@@ -21,7 +21,7 @@ mysql://<login>:<password>@<host>:<port>/<schema>
 ```
 
 The control plane builds this URI from the Connection's fields. The
-percent-escaping is identical to the Postgres path — special characters
+percent-escaping is identical to the Postgres path: special characters
 in the password become `%XX` sequences. The Python side must
 un-escape: see "The PyMySQL gotcha" below.
 
@@ -82,7 +82,7 @@ walks through Docker spin-up, Connection setup, and verification.
 ## Local vs Cluster caveats
 
 - **Local (subprocess)** runs the task on the host. The Connection URI's
-  `host` resolves against the host's name lookup — `localhost` works
+  `host` resolves against the host's name lookup: `localhost` works
   for a host-bound Docker container.
 - **Local (k3d)** runs the task in a pod. Use `host.k3d.internal` to
   reach a host-bound port.
@@ -105,13 +105,13 @@ walks through Docker spin-up, Connection setup, and verification.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Access denied for user 'root'@'host' (using password: YES)` with the right password | The password contains percent-escaped chars and you did NOT call `unquote` | Wrap with `urllib.parse.unquote(url.password)` — see the gotcha above. |
+| `Access denied for user 'root'@'host' (using password: YES)` with the right password | The password contains percent-escaped chars and you did NOT call `unquote` | Wrap with `urllib.parse.unquote(url.password)`, see the gotcha above. |
 | `Authentication plugin 'caching_sha2_password' cannot be loaded` | Old driver, MySQL 8 default | Upgrade PyMySQL to ≥1.1 or use `mysql_native_password` in the MySQL user. |
 | `Can't connect to MySQL server on 'host' (111)` | Network/DNS issue | From the task's pod / host, `mysql 'mysql://...'` to isolate. |
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- #69 — MySQL connector umbrella.
-- #138 — chain-of-custody contract test (covers `mysql` + `mariadb`).
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- #69: MySQL connector umbrella.
+- #138: chain-of-custody contract test (covers `mysql` + `mariadb`).

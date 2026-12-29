@@ -14,7 +14,7 @@ import (
 // runs, task instances, and XCom) from the Lite registry without touching the
 // project files (issue #345). Complements the watcher's automatic set-diff for
 // the case where the operator wants to deregister a DAG but keep the source
-// directory — e.g. pause work on an example, scripted teardown.
+// directory: e.g. pause work on an example, scripted teardown.
 //
 // Implementation talks to the Lite DB directly (same pattern as
 // reset-password). That works whether Lite is currently running or stopped,

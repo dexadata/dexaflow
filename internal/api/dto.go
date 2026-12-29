@@ -63,7 +63,7 @@ func toDagDTO(d domain.DAG, now time.Time) dagDTO {
 }
 
 // dagRunDTO is the Airflow 3.2.1 DAGRunResponse. Every spec-required field is
-// present — notably dag_versions (a required array the UI maps over; omitting it
+// present: notably dag_versions (a required array the UI maps over; omitting it
 // crashes the run view with "undefined.map"). Fields Dexaflow does not model are
 // null/defaults.
 type dagRunDTO struct {
@@ -197,8 +197,8 @@ type taskInstanceDTO struct {
 	TriggererJob     *string         `json:"triggerer_job"`
 	DagVersion       *dagVersionDTO  `json:"dag_version"`
 	// FailureReason is a Dexaflow EXTENSION, not an Airflow field: a short,
-	// human-readable cause for a terminal failure. It is additive — the Airflow
-	// SPA ignores fields it does not know — and exists because an attempt whose
+	// human-readable cause for a terminal failure. It is additive: the Airflow
+	// SPA ignores fields it does not know, and exists because an attempt whose
 	// agent died before it ever registered streams no logs, leaving "failed" with
 	// no cause anywhere reachable from the API. Null when no cause was observed.
 	FailureReason *string `json:"failure_reason"`

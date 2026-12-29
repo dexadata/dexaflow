@@ -1,5 +1,5 @@
 {{- /*
-DRAFT (Production track) — Prometheus Operator ServiceMonitor so the control
+DRAFT (Production track): Prometheus Operator ServiceMonitor so the control
 plane's /metrics (ADR 0010) is scraped automatically. Requires the
 monitoring.coreos.com CRDs (kube-prometheus-stack). Disabled by default.
 */ -}}

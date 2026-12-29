@@ -7,7 +7,7 @@ import (
 
 // The declared secret set (ADR 0055 / ADR 0045) rides the DAG spec: per-DAG on
 // DAGSpec and, for narrowing, per-task on TaskSpec. It serializes under the
-// Airflow-native keys `variables` / `connections`, and is additive — absent
+// Airflow-native keys `variables` / `connections`, and is additive: absent
 // declarations round-trip as empty, so a DAG that declares nothing is unchanged.
 
 func TestDAGSpecDeclaredSecretsRoundTrip(t *testing.T) {
@@ -52,7 +52,7 @@ func TestDAGSpecDeclaredSecretsRoundTrip(t *testing.T) {
 }
 
 // A declaration is optional: an absent one marshals to no key (omitempty) and a
-// spec declaring nothing still validates. This is the Lite/back-compat safety —
+// spec declaring nothing still validates. This is the Lite/back-compat safety:
 // every existing DAG declares nothing, so none changes shape.
 func TestDAGSpecDeclaredSecretsAbsentIsEmpty(t *testing.T) {
 	spec := validDAGSpec()

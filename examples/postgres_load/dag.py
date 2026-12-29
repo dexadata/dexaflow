@@ -1,4 +1,4 @@
-"""postgres_load — compute rows and load them into an external Postgres.
+"""postgres_load: compute rows and load them into an external Postgres.
 
 The target DSN comes from a managed Dexaflow Connection injected as
 AIRFLOW_CONN_PG_TARGET (create it in Admin → Connections); falls back to a local

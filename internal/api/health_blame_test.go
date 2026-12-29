@@ -41,14 +41,14 @@ func (s *slowSchemaChecker) SchemaReady(ctx context.Context) error { return burn
 // defect a shared probe budget introduces and a per-step allowance did not have.
 //
 // With one budget across every dependency, the check that FAILS is whichever one
-// happened to be running when the budget ran out — not the one that consumed it.
+// happened to be running when the budget ran out: not the one that consumed it.
 // A slow-but-working Postgres eating 1.8s of a 2s budget leaves Redis 200ms, so
 // Redis times out and the 503 reads "redis unavailable" while Redis is perfectly
 // healthy. Map iteration order is randomized, so which dependency gets labeled
 // also changes run to run.
 //
-// That is the same failure #1023 and #1040 exist to eliminate — an operator
-// pointed at the wrong dependency — moved one step later, so the fix is not
+// That is the same failure #1023 and #1040 exist to eliminate: an operator
+// pointed at the wrong dependency: moved one step later, so the fix is not
 // worth having without this.
 func TestUnreadyDetailBlamesTheBudgetNotTheBystander(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -113,7 +113,7 @@ func TestReadinessChecksDependenciesInAStableOrder(t *testing.T) {
 			continue
 		}
 		if strings.Join(seen, ",") != strings.Join(first, ",") {
-			t.Fatalf("run %d probed %v, run 0 probed %v — map iteration order is leaking into the verdict", i, seen, first)
+			t.Fatalf("run %d probed %v, run 0 probed %v: map iteration order is leaking into the verdict", i, seen, first)
 		}
 	}
 }

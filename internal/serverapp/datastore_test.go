@@ -15,7 +15,7 @@ import (
 
 // TestSelectDatastoreEmbeddedWhenNoRedis pins the switch that broke the embedded
 // edition: with no Redis URL configured, selectDatastore must pick the embedded
-// backends (Postgres XCom + in-process tailer) and dial no Redis — not fall into
+// backends (Postgres XCom + in-process tailer) and dial no Redis: not fall into
 // the Redis branch (which a non-empty default redis.url once forced, crashing the
 // server on a refused localhost:6379 dial). Guards ADR 0026.
 func TestSelectDatastoreEmbeddedWhenNoRedis(t *testing.T) {

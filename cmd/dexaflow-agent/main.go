@@ -24,7 +24,7 @@ import (
 
 // usage is printed for `--help`. dexaflow-agent takes no positional args; it is
 // configured via environment and normally launched by the control plane.
-const usage = `dexaflow-agent — runs as PID 1 inside a task pod: connects to the control plane
+const usage = `dexaflow-agent: runs as PID 1 inside a task pod: connects to the control plane
 over gRPC, runs the task, streams logs, and reports the result.
 
 Configured via environment (DEXAFLOW_CONTROL_PLANE_ADDR, DEXAFLOW_AGENT_TOKEN, …);
@@ -302,7 +302,7 @@ func run() int {
 // worker that authorizes ONLY Register + AwaitAssignment (never secrets/task).
 //
 // A SECOND dial gives the WorkClient its own connection bound to an attempt-scoped
-// TokenSource, which the loop swaps to each assignment's attempt_token — so the
+// TokenSource, which the loop swaps to each assignment's attempt_token, so the
 // per-attempt work RPCs authenticate as the attempt while the stream keeps the
 // worker identity it was opened with. The work dial is seeded with the bootstrap
 // token only to satisfy Dial's non-empty check; no work RPC fires before the first
@@ -368,7 +368,7 @@ func runWarm(ctx context.Context, streamClient agentv1.AgentServiceClient, strea
 		// so a fresh Service backend can reach the scheduler leader (a single gRPC
 		// connection sticks to one backend). The work connection is untouched. The
 		// returned conn is closed by WarmRunner on the next reconnect / exit, and the
-		// returned TokenSource becomes the new stream bearer — under the exchange
+		// returned TokenSource becomes the new stream bearer: under the exchange
 		// transport WarmRunner re-runs the exchange into it before Register, so a
 		// reconnect gets a FRESH worker JWT (the initial one may have lapsed). The
 		// projected token is re-read from disk so a kubelet-rotated token is honored.

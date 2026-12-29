@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/google_ads.html
 # --- end AUTO redirect aliases ---
@@ -16,7 +16,7 @@ token) lives entirely in **Extra**; there is no host or password field.
 {{% alert title="Underscore conn_type → hyphenated scheme" color="info" %}}
 `google_ads` contains an underscore, which is not a legal URI scheme (RFC
 3986). The Dexaflow URI builder normalizes `_`→`-` for the scheme (delivering
-`google-ads://…`), exactly as Airflow's `Connection.get_uri()` does — and
+`google-ads://…`), exactly as Airflow's `Connection.get_uri()` does, and
 Airflow reverses it in `from_uri`, so the round-trip is faithful. Pinned by
 `TestGoogleAdsConnectionURIShapeIntegration` and
 `TestAirflowConnURISchemeUnderscoreNormalized`.
@@ -53,7 +53,7 @@ ADR 0019).
 
 ## Example DAG (doc-only)
 
-The provider import goes **inside** the `@task` body — a top-level provider
+The provider import goes **inside** the `@task` body: a top-level provider
 import fails the compile.
 
 ```python
@@ -89,13 +89,13 @@ connectors: [google_ads]
 - The refresh token and client secret are long-lived credentials. They are
   encrypted at rest (ADR 0019) and delivered only over the authenticated, TLS
   agent channel (ADR 0021).
-- **Never log the URI** — it carries the full OAuth material.
+- **Never log the URI**: it carries the full OAuth material.
 - Rotate the refresh token periodically; revoke it in the Google Cloud console
   if a DAG image leaks.
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- ADR 0035 — keyless-first cloud connector auth.
-- [gcpbigquery.md](/connections/gcpbigquery/), [gcpcloudsql.md](/connections/gcpcloudsql/) — the other Google data services in this batch.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- ADR 0035: keyless-first cloud connector auth.
+- [gcpbigquery.md](/connections/gcpbigquery/), [gcpcloudsql.md](/connections/gcpcloudsql/): the other Google data services in this batch.

@@ -73,13 +73,13 @@ func loadPythonSupport() (pythonVersionSchema, error) {
 	}
 	if _, deprecated := p.Deprecations[p.Default]; deprecated {
 		return pythonVersionSchema{}, fmt.Errorf(
-			"dexaflow.yaml schema: python_version default %q is deprecated — "+
+			"dexaflow.yaml schema: python_version default %q is deprecated, "+
 				"move the default to a supported line before deprecating it", p.Default)
 	}
 	for v, d := range p.Deprecations {
 		if !slices.Contains(p.Enum, v) {
 			return pythonVersionSchema{}, fmt.Errorf(
-				"dexaflow.yaml schema deprecates python_version %q, which is not in the enum %v — "+
+				"dexaflow.yaml schema deprecates python_version %q, which is not in the enum %v: "+
 					"a deprecation note for a version nobody can select is a note nobody will read", v, p.Enum)
 		}
 		if _, err := time.Parse(time.DateOnly, d.RemoveAfter); err != nil {

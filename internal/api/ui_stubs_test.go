@@ -91,7 +91,7 @@ func TestUIStubsReturnSchemaValidEmpties(t *testing.T) {
 		t.Fatalf("dependencies: %v (%s)", err, rec.Body.String())
 	}
 
-	// next_run_assets is the emptyObject() endpoint — pinning the bare `{}`
+	// next_run_assets is the emptyObject() endpoint: pinning the bare `{}`
 	// shape the SPA expects for the "asset triggers" widget (returning an
 	// empty array instead would break the SPA's typed parser).
 	rec = authGet(srv, http.MethodGet, "/ui/next_run_assets/etl", "")

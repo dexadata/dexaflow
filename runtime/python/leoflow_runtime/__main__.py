@@ -32,7 +32,7 @@ def _dbt_profiles_dir() -> str:
 
     Defense in depth (#882): NEVER fall back to os.getcwd(). In Lite the CWD is the
     dbt project in the user's working tree, and profiles.yml carries the connection
-    secret in clear — writing it there clobbers the repo's versioned file, a git-add
+    secret in clear: writing it there clobbers the repo's versioned file, a git-add
     from leaking a credential. When DBT_PROFILES_DIR is unset, use a private scratch
     dir instead. In practice the Lite executor and the pod base image both set
     DBT_PROFILES_DIR; this guards any path that forgot to.
@@ -41,7 +41,7 @@ def _dbt_profiles_dir() -> str:
     if not d:
         d = tempfile.mkdtemp(prefix="leoflow-dbt-")
     # 0700 so the dir holding profiles.yml (which carries the secret) is not
-    # world-listable — mkdtemp is already 0700, but an env-provided dir (the pod's
+    # world-listable: mkdtemp is already 0700, but an env-provided dir (the pod's
     # /tmp/leoflow/dbt, created fresh) would otherwise inherit the umask (~0755).
     os.makedirs(d, mode=0o700, exist_ok=True)
     try:

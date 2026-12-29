@@ -145,7 +145,7 @@ func TestTriggerDeployRunSurfacesError(t *testing.T) {
 func TestDeployRunsPastGuardThenFailsAtCompile(t *testing.T) {
 	// A project WITH a registry passes the guard, so deploy proceeds to resolve
 	// the image ref and invoke compile. With the parser stubbed to a failing
-	// command, the run fails after the guard — exercising the orchestration
+	// command, the run fails after the guard: exercising the orchestration
 	// middle without a real parser or builder.
 	dir := filepath.Join(t.TempDir(), "proj")
 	if _, _, err := run(t, "init", dir); err != nil {
@@ -265,7 +265,7 @@ func TestDeployByDagIDReachesProjectThenGuard(t *testing.T) {
 
 func TestResolveServerTokenPrecedence(t *testing.T) {
 	cmd := newDeployCommand()
-	// Flags win outright — config is not even consulted.
+	// Flags win outright: config is not even consulted.
 	srv, tok, err := resolveServerToken(cmd, "https://pro", "flag-tok")
 	if err != nil {
 		t.Fatalf("resolveServerToken: %v", err)
@@ -299,7 +299,7 @@ func TestDeployImageRef(t *testing.T) {
 	if got := deployImageRef(base("version"), "v3", gitRevision{sha: "1a2b3c4"}); got != "ghcr.io/org/etl:v3" {
 		t.Errorf("version: ref = %q, want ghcr.io/org/etl:v3", got)
 	}
-	// git_sha strategy tags by the actual commit sha (the #2 fix — it used to
+	// git_sha strategy tags by the actual commit sha (the #2 fix: it used to
 	// collapse to the version label).
 	if got := deployImageRef(base("git_sha"), "v3", gitRevision{sha: "1a2b3c4"}); got != "ghcr.io/org/etl:1a2b3c4" {
 		t.Errorf("git_sha: ref = %q, want ghcr.io/org/etl:1a2b3c4", got)
@@ -347,7 +347,7 @@ func TestDeployCommandRejectsMissingRegistry(t *testing.T) {
 
 func TestRequireRegistryRejectsUnconfigured(t *testing.T) {
 	t.Parallel()
-	// ApplyDefaults instantiates Registry but leaves URL empty — deploy must
+	// ApplyDefaults instantiates Registry but leaves URL empty: deploy must
 	// still reject it, loudly and actionably (ADR 0041).
 	cfg := &domain.DexaflowConfig{}
 	cfg.ApplyDefaults()

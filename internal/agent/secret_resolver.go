@@ -61,7 +61,7 @@ func newSubprocessResolver(cfg secretsource.BackendConfig) *subprocessResolver {
 // ResolverFromEnv builds the external-secrets resolver + its routing Backend from
 // the operator-injected LEOFLOW_SECRETS_* pod env (operator-only: the dispatch
 // filter, #828, keeps an author's task env from setting LEOFLOW_ keys). It returns
-// a nil resolver when no backend is configured — the chain then stays vault-only,
+// a nil resolver when no backend is configured: the chain then stays vault-only,
 // byte-identical to the pre-0060 env-export. A malformed config fails closed
 // (returned error) rather than silently disabling external secrets.
 func ResolverFromEnv(getenv func(string) string) (secretsource.SecretResolver, secretsource.Backend, error) {
@@ -87,8 +87,8 @@ func (r *subprocessResolver) Resolve(ctx context.Context, name string, kind secr
 }
 
 // ResolveBatch resolves all refs in one subprocess call. A hard failure (spawn
-// error, non-zero exit, malformed output) is returned as a SANITIZED error — the
-// raw stderr/err is never surfaced (a provider backend can echo the secret) — so
+// error, non-zero exit, malformed output) is returned as a SANITIZED error: the
+// raw stderr/err is never surfaced (a provider backend can echo the secret), so
 // the caller fails the task closed without leaking (ADR 0060 B6).
 func (r *subprocessResolver) ResolveBatch(ctx context.Context, refs []secretsource.Ref) (map[secretsource.Ref]string, error) {
 	in := resolverInput{Backend: r.cfg.Class, BackendKwargs: r.cfg.Kwargs}
@@ -127,7 +127,7 @@ func (r *subprocessResolver) ResolveBatch(ctx context.Context, refs []secretsour
 // subprocess may inherit: the keyless workload-identity vars a provider webhook
 // injects at admission (IRSA / Pod Identity / Azure WI). Everything else in a
 // cloud/proxy/TLS-override namespace is dropped, so the resolver authenticates and
-// connects ONLY as the pod's own keyless identity — an author cannot divert its
+// connects ONLY as the pod's own keyless identity: an author cannot divert its
 // credential chain, endpoint, proxy, or CA trust. (An author could still pre-set
 // one of these kept vars; that residual is compensated by the target role's OIDC
 // trust policy and the task-pod egress NetworkPolicy, and is a NEEDS-REAL-CLUSTER
@@ -143,7 +143,7 @@ var resolverKeylessAllow = map[string]bool{
 // resolverDropped reports whether an env var must NOT reach the resolver
 // subprocess. It is an ALLOWLIST over the credential/transport-shaping namespaces
 // (a denylist leaks by default): any AWS_/AZURE_/GOOGLE_/GCP_/GCE_METADATA/CLOUDSDK
-// var, any *_PROXY (case-insensitive — Python honors lowercase), and any CA-bundle
+// var, any *_PROXY (case-insensitive: Python honors lowercase), and any CA-bundle
 // / SSL cert-file override is dropped unless it is an explicitly-allowed keyless
 // var. Neutral base env (PATH, HOME, LANG, TZ, …) is untouched, and the system
 // default CA trust is used (no author override).
@@ -183,7 +183,7 @@ func resolverBaseEnv(agentEnv []string) []string {
 // spawn runs the Python resolver synchronously with config on stdin and a base env
 // scrubbed of the agent's LEOFLOW_ secrets and any author-set provider credential /
 // endpoint override (resolverBaseEnv), so it authenticates only as the pod's keyless
-// identity. Its stderr goes to the agent debug log only — never the task log sink —
+// identity. Its stderr goes to the agent debug log only (never the task log sink)
 // since a backend may echo secret material there. It completes before the task
 // process is ever started.
 func (r *subprocessResolver) spawn(ctx context.Context, stdin []byte) ([]byte, error) {

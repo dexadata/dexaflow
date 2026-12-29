@@ -4,7 +4,7 @@
 #
 # check-python-runtime-matrix.sh reconciles the copies of one list: the Python
 # lines Dexaflow publishes a task base image for. These two answer a different
-# question — which interpreter runs on the DEVELOPER's host, in Lite:
+# question, which interpreter runs on the DEVELOPER's host, in Lite:
 #
 #   internal/setup/python.go   the managed CPython we download when the host has none
 #   internal/setup/detect.go   the interpreter binary names we probe for on PATH
@@ -14,9 +14,9 @@
 #   1. The managed CPython's minor is a MEMBER of the published matrix. If it is
 #      not, a Lite user who let us install their interpreter develops on a minor
 #      we publish no base image for, and finds out at `dexaflow compile` when the
-#      pull 404s — inside their build, naming an image they never typed.
+#      pull 404s: inside their build, naming an image they never typed.
 #   2. Every probe candidate is either in the matrix, or carries an explicit
-#      `// lite-only` marker on its line — an author assertion nothing else
+#      `// lite-only` marker on its line: an author assertion nothing else
 #      verifies, so this gate checks it BOTH ways and fails a marker on a line
 #      that IS published, rather than letting it become a mute button.
 #      The probe list is deliberately WIDER:
@@ -26,9 +26,9 @@
 #      thing #1031 actually got wrong: a version in one list, absent from the
 #      other, and nothing saying whether that was a decision or a mistake.
 #   3. The first (highest-priority) probe candidate is the managed CPython's
-#      minor. detect.go's own comment states this — "3.11 wins when present
+#      minor. detect.go's own comment states this: "3.11 wins when present
 #      because it's the version the managed CPython matches, keeping dev/prod
-#      parity" — and it is the arm most likely to rot, because bumping the
+#      parity", and it is the arm most likely to rot, because bumping the
 #      managed interpreter is a one-line change in a different file.
 #
 # The marker is per-line rather than positional on purpose. A gate that assumed
@@ -61,7 +61,7 @@ def fail(msg):
 def read(rel):
 	path = os.path.join(root, rel)
 	if not os.path.exists(path):
-		fail(f"{rel} does not exist — this gate's scan target moved and it would otherwise report OK")
+		fail(f"{rel} does not exist: this gate's scan target moved and it would otherwise report OK")
 	with open(path) as fh:
 		text = fh.read()
 	if not text.strip():
@@ -73,7 +73,7 @@ def read(rel):
 schema = json.loads(read(schema_rel))
 published = ((schema.get("properties") or {}).get("python_version") or {}).get("enum")
 if not published:
-	fail(f"{schema_rel} declares no python_version enum — the published matrix is gone")
+	fail(f"{schema_rel} declares no python_version enum: the published matrix is gone")
 published = [str(v) for v in published]
 
 # ── 1. the managed CPython ───────────────────────────────────────────────────
@@ -121,7 +121,7 @@ for lineno, line in enumerate(m.group(1).splitlines(), 1):
 			# The marker is an author assertion nobody verifies, so it has to be
 			# checked in BOTH directions or it decays into a mute button. The
 			# moment we start publishing a line that carries the marker, the
-			# marker is a false statement sitting in the source — and left
+			# marker is a false statement sitting in the source, and left
 			# one-way this gate would go on printing OK over it forever, which
 			# is the precise shape of the drift #1036 is about.
 			problems.append(
@@ -160,7 +160,7 @@ if ordered[0] != managed_minor:
 		f"    {managed_rel} managed CPython minor: {managed_minor}\n"
 		"    The list is in priority order and its own comment says the managed minor wins when\n"
 		"    present, so a host that has both gets the same interpreter as a host that has\n"
-		"    neither. Reorder the list or bump the managed pin — but not one without the other."
+		"    neither. Reorder the list or bump the managed pin, but not one without the other."
 	)
 
 if problems:

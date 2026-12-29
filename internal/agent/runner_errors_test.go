@@ -50,7 +50,7 @@ func (secretsErrClient) GetConnections(context.Context, *agentv1.GetConnectionsR
 }
 
 // TestSecretsEnvToleratesFetchErrors: Variables/Connections are best-effort
-// (ADR 0021) — a fetch failure must not fail the task; buildEnv still succeeds
+// (ADR 0021): a fetch failure must not fail the task; buildEnv still succeeds
 // (the task simply runs without those env secrets).
 func TestSecretsEnvToleratesFetchErrors(t *testing.T) {
 	base := &fakeClient{spec: &agentv1.TaskSpec{Operator: "python", Entrypoint: "dag:x"}}

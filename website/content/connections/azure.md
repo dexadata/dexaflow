@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/azure.html
 # --- end AUTO redirect aliases ---
@@ -11,7 +11,7 @@ description: Azure connection
 
 Connect a task to Azure (Blob Storage, Data Lake, Data Factory, Synapse, …) via a
 managed Dexaflow Connection and the Microsoft Azure provider hooks. The Azure
-provider exposes **many** conn types — all from
+provider exposes **many** conn types: all from
 `apache-airflow-providers-microsoft-azure`. The common ones:
 
 | conn_type | Service | Primary hook |
@@ -98,10 +98,10 @@ connectors:
 ## Security notes
 
 - **Managed identity beats keys** (ADR 0035): nothing lives in the Dexaflow DB.
-- **Never `print()` the URI** — it carries the account key / SAS token.
+- **Never `print()` the URI**: it carries the account key / SAS token.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0035 — cloud connectors keyless-first.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0035: cloud connectors keyless-first.
+- ADR 0019 / 0021: secret encryption + agent delivery.

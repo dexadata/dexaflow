@@ -25,7 +25,7 @@ var ErrObjectNotFound = errors.New("log object not found")
 // ObjectStore is the minimal object-store API the ObjectSink needs: write a
 // whole object under a key, and read one back. It is deliberately tiny so the
 // sink is testable against an in-memory fake, and so any backend can satisfy it
-// with its own native SDK — the S3 backend (AWS S3, MinIO, Ceph RGW via
+// with its own native SDK: the S3 backend (AWS S3, MinIO, Ceph RGW via
 // aws-sdk-go-v2) and the GCS backend (Google Cloud Storage via its native SDK).
 // Each provider keeps its own keyless auth path this way. Implementations target
 // a single, pre-configured bucket.
@@ -36,7 +36,7 @@ type ObjectStore interface {
 
 // Pruner is implemented by sinks that reclaim their own expired storage: the
 // disk sink deletes old files. An object-store sink deliberately does not
-// implement it — bucket lifecycle policy owns retention there — so the janitor
+// implement it (bucket lifecycle policy owns retention there) so the janitor
 // skips pruning for sinks that manage their own lifecycle.
 type Pruner interface {
 	Prune(now time.Time, retention time.Duration) error
@@ -49,7 +49,7 @@ type Pruner interface {
 // incrementally (by size and on a time cadence) with a final rewrite on Close,
 // so a control plane killed mid-attempt leaves a partial object rather than
 // nothing; the live-tail path (a separate Tailer) still streams lines as they
-// arrive. It is opt-in — the disk sink stays the default (see NewDurableSink).
+// arrive. It is opt-in: the disk sink stays the default (see NewDurableSink).
 type ObjectSink struct {
 	ctx    context.Context
 	store  ObjectStore
@@ -91,12 +91,12 @@ func WithObjectLayout(layout string) ObjectOption {
 // sink hands out (the Sink interface is context-free by design); pass the
 // server's lifecycle context.
 //
-// logger receives the warnings the write path cannot return — a failed
+// logger receives the warnings the write path cannot return: a failed
 // incremental flush is retried, not surfaced to the agent, so the log line is
 // the ONLY evidence it happened. It is injected rather than taken from
 // slog.Default() so the sink honors the handler (format, level, destination) its
 // owner configured without depending on that owner having reassigned a
-// process-wide global — leoflow-server does call slog.SetDefault, which is what
+// process-wide global: leoflow-server does call slog.SetDefault, which is what
 // covers the call sites nothing injects into, but an embedder need not, and a
 // library reaching for its caller's global is the wrong seam either way.
 // nil falls back to slog.Default(), deliberately: making the parameter
@@ -557,7 +557,7 @@ func (r *segmentReader) Close() error {
 // Read-modify-write with no locking, which is safe because of WHEN it runs, not
 // because nothing else can write the key: a live attempt's writer does flush the
 // same object incrementally. The only caller is the agent-lost reaper, and what
-// separates the two writers is the agent-lost threshold — 90s of heartbeat
+// separates the two writers is the agent-lost threshold: 90s of heartbeat
 // silence (executor.defaultAgentLostThreshold), not "minutes" and not the life
 // of the pod. Normally that is enough, because an agent that has stopped
 // heartbeating for 90s has stopped streaming too.
@@ -565,12 +565,12 @@ func (r *segmentReader) Close() error {
 // The exception, and it IS reachable: heartbeats can be refused while the log
 // stream survives. An attempt past max_attempt_credential_lifetime stops getting
 // its token renewed, so its heartbeats start failing authentication, while
-// StreamLogs — authenticated once at Open and never re-checked — keeps receiving
+// StreamLogs (authenticated once at Open and never re-checked) keeps receiving
 // lines and flushing them. Agent-lost then fires at the 90s mark, this function
 // appends the marker, and the live writer's very next flush Puts its own buffer
 // straight over it. Each side Puts the whole object it last read, so the loser
 // loses whole flushes, not one line. Anything that shortens the gap between the
-// two writers — a lower threshold, a caller that is not the reaper — widens this
+// two writers (a lower threshold, a caller that is not the reaper) widens this
 // from an exception into the normal case (#918). In the segmented layout the
 // live writer never writes {try}.log, so the marker there cannot be overwritten;
 // Read serves it after the segments.
@@ -603,7 +603,7 @@ func (o *ObjectSink) AppendEvent(ref Ref, ev Event) error {
 
 // maxBufferedAttemptBytes caps how much of a single task attempt the object sink
 // holds in the control plane. Object stores have no append, so every flush
-// rewrites the whole object from the accumulated content — the writer must keep
+// rewrites the whole object from the accumulated content: the writer must keep
 // the entire attempt in memory until Close, and this bound is the per-attempt
 // ceiling of that memory (not of the unflushed tail). Without it one chatty task
 // could OOM the shared control plane. What the cap no longer decides is
@@ -637,7 +637,7 @@ var (
 	// regardless of the damping fraction. The damping bounds upload
 	// amplification, never staleness: without this cap a task that logs a large
 	// burst and then trickles keeps up to 1/objectFlushDamping of its log
-	// unflushed until Close — minutes of an hour-long chatty task, not the
+	// unflushed until Close: minutes of an hour-long chatty task, not the
 	// seconds the sink promises. Past the cap the tail is flushed; the cost is at
 	// most one extra rewrite per quiet cap, after which nothing is unflushed.
 	objectFlushMaxStaleness = 60 * time.Second
@@ -662,8 +662,8 @@ var (
 
 // shouldFlush reports whether an unflushed tail of the given size, over an
 // object of `flushed` stored bytes, warrants rewriting the object now: the tail
-// reached the size threshold, or the cadence elapsed — in either case only once
-// the tail is at least the damping fraction of the stored object — or the tail
+// reached the size threshold, or the cadence elapsed: in either case only once
+// the tail is at least the damping fraction of the stored object, or the tail
 // has waited the staleness cap, which overrides the damping.
 func shouldFlush(unflushed, flushed int, sinceLast time.Duration) bool {
 	if unflushed == 0 {
@@ -867,7 +867,7 @@ func (w *objectWriter) stopFlusher() {
 	<-w.done
 }
 
-// Close stops the flusher and performs the final flush — skipped when nothing
+// Close stops the flusher and performs the final flush: skipped when nothing
 // arrived since the last one, so Close is the last flush rather than an extra
 // full re-upload. An attempt that logged nothing still stores an empty object.
 // Safe to call more than once.
@@ -926,8 +926,8 @@ func (o *ObjectSink) checkSegmentedLayout(ctx context.Context) error {
 		o.layout, key, err, ObjectLayoutSingle)
 }
 
-// NewDurableSink selects the durable log sink from configuration. The default —
-// an empty or "disk" backend — returns a DiskSink rooted at dir, so Lite and
+// NewDurableSink selects the durable log sink from configuration. The default:
+// an empty or "disk" backend: returns a DiskSink rooted at dir, so Lite and
 // every deployment that does not opt in keep the exact on-disk behavior. The
 // "s3" and "gcs" backends return an ObjectSink over store (which the caller
 // builds with the matching native SDK from the configured bucket/credentials)

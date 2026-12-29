@@ -11,7 +11,7 @@ import (
 )
 
 // TestProjectNameStableAndDistinct: the project name is a pure function of the
-// install path — identical on every call (so a reinstall at the same HOME
+// install path: identical on every call (so a reinstall at the same HOME
 // reconnects to the same volume) and distinct per path (so two users never share
 // or clobber a datastore).
 func TestProjectNameStableAndDistinct(t *testing.T) {
@@ -40,7 +40,7 @@ func TestProjectNameStableAndDistinct(t *testing.T) {
 
 // TestResolveDevDBPortPersistsAndReuses: the first call picks a port and persists
 // it; later calls reuse the persisted port even if pick would choose another (the
-// running container holds it) — so separate processes agree.
+// running container holds it), so separate processes agree.
 func TestResolveDevDBPortPersistsAndReuses(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

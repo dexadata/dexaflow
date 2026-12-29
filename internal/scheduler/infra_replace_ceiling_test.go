@@ -8,7 +8,7 @@ import (
 
 // TestInfraReplaceMaxDelayBoundsEveryReplace: the exported ceiling is a true
 // upper bound on the delay readyToInfraReplace can impose on any infra-failed
-// task still within its re-place budget — the backoff before the last permitted
+// task still within its re-place budget: the backoff before the last permitted
 // re-place plus the whole jitter window. The orphan-run reaper's idle threshold
 // (owned by the executor package) must sit above this value, or a run whose only
 // live task is parked in its longest re-place backoff is reaped as orphaned
@@ -20,7 +20,7 @@ func TestInfraReplaceMaxDelayBoundsEveryReplace(t *testing.T) {
 		t.Fatalf("InfraReplaceMaxDelay() = %v, want backoff(infraMaxAttempts)+jitter window = %v", ceiling, want)
 	}
 	if ceiling != 190*time.Second {
-		t.Errorf("InfraReplaceMaxDelay() = %v; the shipped budget is 190s — if this moved on purpose, re-check it against the orphan threshold", ceiling)
+		t.Errorf("InfraReplaceMaxDelay() = %v; the shipped budget is 190s: if this moved on purpose, re-check it against the orphan threshold", ceiling)
 	}
 	// Every re-placeable attempt count (0..infraMaxAttempts-1, so backoff index
 	// 1..infraMaxAttempts) with every sampled jitter stays strictly under it.

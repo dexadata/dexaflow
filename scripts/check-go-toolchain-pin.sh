@@ -3,7 +3,7 @@
 # deploy/Dockerfile.migrate's pin against security.yaml's GO_VERSION, which this
 # gate in turn reconciles against go.mod. That file is covered here directly too
 # (both its ARG default and its `golang:` literal), so the two overlap rather
-# than depend on each other — but if you change either, read the other.
+# than depend on each other, but if you change either, read the other.
 #
 # The Go toolchain Dexaflow builds with is stated in eleven places. Until #1036 it
 # said three different things: `toolchain go1.26.6` in go.mod, `1.26.3` in
@@ -15,12 +15,12 @@
 # their own literal, so the published artifacts were consistent; the drift only
 # bit `make runtime-images` and `make chaos-dogfood-docker`, which nobody
 # releases. What it did do is make every one of the four a false premise for the
-# next reader — three people read three different files today and reasoned
+# next reader: three people read three different files today and reasoned
 # correctly to three different conclusions about which toolchain ships.
 #
 # Same shape as check-lite-prepull-matches-compose.sh: two copies of a version
 # string with nothing between them. The source of truth here is go.mod's
-# `toolchain` line, because it is the one the `go` command itself honors — every
+# `toolchain` line, because it is the one the `go` command itself honors: every
 # other copy exists to make some other tool agree with it.
 #
 # The prose is reconciled too, not just the declarations. security.yaml's
@@ -75,7 +75,7 @@ def fail(msg):
 def read(rel):
 	path = os.path.join(root, rel)
 	if not os.path.exists(path):
-		fail(f"{rel} does not exist — this gate's scan target moved and it would otherwise report OK")
+		fail(f"{rel} does not exist: this gate's scan target moved and it would otherwise report OK")
 	with open(path) as fh:
 		return fh.read()
 
@@ -112,7 +112,7 @@ if m.group(1) != truth_minor:
 # ── 2. the website module, installed by go-version-file ──────────────────────
 # website-build.yml points actions/setup-go at `website/go.mod`, so this
 # directive IS the toolchain that job gets. website-deploy.yml uses
-# `src/website/go.mod` — the same file under its own checkout path, not a
+# `src/website/go.mod`: the same file under its own checkout path, not a
 # second module. Stated precisely because this gate's whole thesis is that an
 # untested sentence in a comment is the bug: the earlier wording claimed both
 # workflows name the same path, and they do not.
@@ -153,7 +153,7 @@ def walk(node, path, wf_rel, found):
 
 wfdir = os.path.join(root, ".github", "workflows")
 if not os.path.isdir(wfdir):
-	fail(".github/workflows/ does not exist — this gate cannot see the CI pins")
+	fail(".github/workflows/ does not exist: this gate cannot see the CI pins")
 pinned_workflows = 0
 for name in sorted(os.listdir(wfdir)):
 	if not name.endswith((".yaml", ".yml")):
@@ -176,7 +176,7 @@ if pinned_workflows == 0:
 
 # ── 4. the Dockerfile ARG defaults ───────────────────────────────────────────
 # deploy/Dockerfile.migrate arrived with #1039, after this gate was written, and
-# was covered only by the `golang:` literal scan below — its ARG default could be
+# was covered only by the `golang:` literal scan below, its ARG default could be
 # moved alone and this gate still printed OK. Its pin is ALSO reconciled against
 # security.yaml by scripts/check-migrate-cli-build-tags.sh, so the two gates form
 # a two-hop chain; neither header said so, which is how a seam becomes a hole.
@@ -189,7 +189,7 @@ for rel in ("runtime/Dockerfile", "deploy/Dockerfile.server", "deploy/Dockerfile
 		fail(
 			f"{rel} declares no `ARG GO_VERSION=<X.Y.Z>` default.\n"
 			"That default is what a plain `docker build` of this file uses, which is the only\n"
-			"path CI does not override — restore it, or drop this file from REQUIRED deliberately."
+			"path CI does not override: restore it, or drop this file from REQUIRED deliberately."
 		)
 	if not PATCH_RE.match(m.group(1)):
 		problems.append(
@@ -205,7 +205,7 @@ for rel in ("runtime/Dockerfile", "deploy/Dockerfile.server", "deploy/Dockerfile
 makefile = read("Makefile")
 m = re.search(r"^CHAOS_GO_VERSION\s*\?=\s*(\S+)\s*$", makefile, re.M)
 if not m:
-	fail("Makefile declares no `CHAOS_GO_VERSION ?= <X.Y.Z>` — did the chaos target get renamed?")
+	fail("Makefile declares no `CHAOS_GO_VERSION ?= <X.Y.Z>`: did the chaos target get renamed?")
 if m.group(1) != truth:
 	note("Makefile", "CHAOS_GO_VERSION", m.group(1))
 
@@ -214,7 +214,7 @@ if m.group(1) != truth:
 # arguing about `golang:1.27-bookworm` while go.mod said 1.26.6; that comment
 # outlived the mismatch because nothing tested it. A suffix-free or
 # deliberately generalized reference (`golang:1.x-bookworm`) does not match and
-# is always accepted — it cannot go stale.
+# is always accepted: it cannot go stale.
 IMAGE_RE = re.compile(r"golang:(\d+\.\d+(?:\.\d+)?)(?![\w.])(?:-[A-Za-z0-9.]+)?")
 scan = [
 	"runtime/Dockerfile",

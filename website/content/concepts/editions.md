@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /editions.html
   - /operating-modes.html
@@ -15,7 +15,7 @@ Airflow 3.3 UI, and the same DAG format (`dag.py` + `dexaflow.yaml`): **Local**
 (the full control plane on one host: laptop, VM, or internal server) and **Cluster**
 (Helm-installed on Kubernetes). You author a DAG once and it runs on either. A
 third, contributor-facing **Demo** mode is a production-shaped reference
-environment used to validate UI compatibility — it is not an end-user surface.
+environment used to validate UI compatibility: it is not an end-user surface.
 
 {{% alert title="Both editions are supported" color="info" %}}
 **Local** is the local single-host edition; **Cluster** is the Helm/Kubernetes
@@ -39,7 +39,7 @@ edition badge reads CLUSTER either way.
 
 | | **Local** | **Cluster** |
 |---|---|---|
-| Status | **Supported** — single host | **In validation** — Helm on Kubernetes (tested against GKE; pin a tag) |
+| Status | **Supported** (single host | **In validation**) Helm on Kubernetes (tested against GKE; pin a tag) |
 | Install | one command (`curl … \| sh`) on one machine | [Helm chart](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/README.md) on your cluster |
 | Command | `dexaflow local` | the deployed control plane |
 | Auth | a single local **admin** login (password shown once at setup) | SSO/OIDC, full RBAC, one tenant by default and [several when turned on](/operate/multitenancy/) |
@@ -70,12 +70,12 @@ command installs it, [`dexaflow setup`](/get-started/installation/#what-dexaflow
 provisions a managed Python and a single admin, and `dexaflow local <project>`
 serves the UI with hot-reload at <http://localhost:8088> (marked **Dexaflow Local**
 in the navbar, login enabled). Edit `dags/<project>/dag.py` or `dexaflow.yaml`,
-save, and it hot-reloads — fully **isolated** from Demo (own DB, own cluster, own
+save, and it hot-reloads: fully **isolated** from Demo (own DB, own cluster, own
 ports) so there is no split brain.
 
 ![Dexaflow Local, the ETL graph running on a local cluster](/assets/screenshots/dev-graph.png)
 
-- `dexaflow doctor` — check the host (OS, Docker/k3d/kubectl/python3) and report
+- `dexaflow doctor`: check the host (OS, Docker/k3d/kubectl/python3) and report
   the achievable executor tier.
 - `dexaflow local dags/hello`, run a project (k8s executor: real k3d pods).
 - `dexaflow local --executor=subprocess dags/hello`, fast host loop (no image build).
@@ -163,7 +163,7 @@ operate; Redis is a production-scale concern. (See
 
 {{% alert title="Task dispatch is serial on Dexaflow Local (by design)" color="info" %}}
 Dexaflow Local's [BufferedDispatcher](/project/adrs/0031-scheduler-architecture/) uses
-`BufferSize=0` — task dispatch runs synchronously on the scheduler tick, one task
+`BufferSize=0`: task dispatch runs synchronously on the scheduler tick, one task
 at a time. A fan-out DAG with N parallel branches still **executes** in parallel
 inside the cluster (real pods, or subprocesses), but the **launch** of those tasks
 is serialized through one goroutine. This is what makes Local cheap to operate on a
@@ -172,7 +172,7 @@ single machine. For higher launch throughput, Cluster uses `BufferSize>0` +
 {{% /alert %}}
 
 For task execution, the **k3d** path runs real pods and therefore **requires Docker
-to host the cluster** — but Docker is only the *substrate* of k3d, never an
+to host the cluster**, but Docker is only the *substrate* of k3d, never an
 executor: Local talks to the Kubernetes API, and a Docker-socket executor was
 rejected because it is **equivalent to host root**. `subprocess` runs tasks directly
 on the host (no Docker, no isolation) as an explicitly dev-only escape hatch. (See
@@ -263,7 +263,7 @@ the whole system.
 ## Demo *(contributor reference)*
 
 The familiar, production-like environment **for contributors** to validate the
-Airflow-UI compatibility and showcase the product. It serves frozen artifacts — to
+Airflow-UI compatibility and showcase the product. It serves frozen artifacts: to
 change a DAG you `dexaflow compile` + `dexaflow push`. Auth is on; log in normally.
 Demo is the target for [UI compatibility](/concepts/ui-compatibility/) work and is
 referenced from the [contributing guide](/contribute/contributing/).
@@ -279,7 +279,7 @@ referenced from the [contributing guide](/contribute/contributing/).
   (`k3d`) on the same binary, with a durable embedded Postgres.
 - **Choose Cluster** when you need **Kubernetes at scale**, a team (SSO/OIDC + RBAC +
   multi-tenant), high XCom throughput, external managed datastores, and the GitOps
-  deploy flow — delivered as the **Helm chart**.
+  deploy flow: delivered as the **Helm chart**.
 
 Rule of thumb: if it fits on one host and the network is trusted, Dexaflow Local is enough;
 when you need a cluster, multiple users, or scale, that's Cluster. Because both editions

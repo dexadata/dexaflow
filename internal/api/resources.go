@@ -54,7 +54,7 @@ type TaskInstanceRepository interface {
 	ListTaskInstances(ctx context.Context, tenant, dagID, runID string, limit, offset int) ([]domain.TaskInstance, int, error)
 	ListTaskInstancesWithFilter(ctx context.Context, tenant, dagID, runID string, filter domain.TaskInstanceFilter) ([]domain.TaskInstance, int, error)
 	// ListTaskInstanceAttempts returns every attempt for (run, task), oldest
-	// first — the current row UNIONed with the archived history. The UI's
+	// first: the current row UNIONed with the archived history. The UI's
 	// /tries endpoint needs all attempts to render its navigable tabs.
 	ListTaskInstanceAttempts(ctx context.Context, tenant, dagID, runID, taskID string) ([]domain.TaskInstance, error)
 	ClearTaskInstances(ctx context.Context, tenant, dagID, runID string, taskIDs []string, onlyFailed bool, opts domain.ClearOptions) (int, error)
@@ -182,7 +182,7 @@ func tenantOf(c *gin.Context) string {
 }
 
 // statusClientClosedRequest (499, nginx convention) marks a request the client
-// aborted before the server finished — not a server fault.
+// aborted before the server finished: not a server fault.
 const statusClientClosedRequest = 499
 
 // handleRepoError maps a repository failure to a status and a client-safe
@@ -196,7 +196,7 @@ func handleRepoError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrConflict):
 		AbortProblemCause(c, http.StatusConflict, "conflict", safeDetail(err, detailConflict), err)
 	// A canceled/timed-out context means the client went away (the UI routinely
-	// supersedes in-flight grid requests). That is NOT a server error — mapping it
+	// supersedes in-flight grid requests). That is NOT a server error: mapping it
 	// to 500 produced spurious ti_summaries 500s under rapid refresh. Report 499 so
 	// it logs as a client-side 4xx, not a server fault. The detail is fixed rather
 	// than composed: pgconn reports a connect timeout as a ConnectError whose text
@@ -213,7 +213,7 @@ func handleRepoError(c *gin.Context, err error) {
 		(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
 		AbortProblemCause(c, statusClientClosedRequest, "client closed request", detailClientClosed, err)
 	// A business-rule input failure (unknown role, undeclared variable/connection)
-	// is the client's to fix, not a server fault, so the whole class maps to 400 —
+	// is the client's to fix, not a server fault, so the whole class maps to 400:
 	// otherwise it reads as a server error and points users at the logs instead of
 	// their request. The rule that rejected it is stated only when the storage
 	// layer composed the phrase itself with domain.Safef.
@@ -703,7 +703,7 @@ func (p pinnedVersions) name(dto *dagRunDTO, r domain.DagRun) {
 // applyDeclaredParams merges the DAG version's declared param defaults under the
 // supplied conf (conf wins per key), validates each declared value against its
 // JSON Schema, and returns the merged conf to persist. It returns ok=false with
-// no change when the DAG declares no params (or the spec cannot be read) — the
+// no change when the DAG declares no params (or the spec cannot be read): the
 // trigger then proceeds with the raw conf, identical to a param-free DAG. On a
 // schema violation it aborts the request with 400 and returns ok=false. Conf
 // keys with no declared param are carried through unchanged (Airflow's
@@ -714,13 +714,13 @@ func applyDeclaredParams(c *gin.Context, specs DagSpecReader, dagID string, conf
 	}
 	spec, err := specs.GetCurrentSpec(c.Request.Context(), tenantOf(c), dagID)
 	if errors.Is(err, ErrNotFound) {
-		// No registered version yet — nothing to validate against; the create
+		// No registered version yet: nothing to validate against; the create
 		// path handles the missing DAG. Not a validation-skipping error.
 		return nil, false
 	}
 	if err != nil {
 		// A real spec-read failure must NOT silently skip param validation on a
-		// DAG that may declare typed params — fail loud instead of fail open.
+		// DAG that may declare typed params: fail loud instead of fail open.
 		// The read goes to storage, so the error is redacted like any other
 		// (#961) and the cause is logged.
 		AbortProblemCause(c, http.StatusInternalServerError, "internal error", detailInternal, err)
@@ -843,7 +843,7 @@ func createDagRunHandler(repo DagRunRepository, specs DagSpecReader, audit Audit
 		// Merge the DAG version's declared param defaults under the supplied conf
 		// (conf wins per key), validate each declared value against its schema, and
 		// persist the merged result so defaults are materialized into the run. A DAG
-		// that declares no params (or no Specs reader wired) leaves conf untouched —
+		// that declares no params (or no Specs reader wired) leaves conf untouched:
 		// behavior identical to the pre-params conf pipeline.
 		if merged, ok := applyDeclaredParams(c, specs, c.Param("dag_id"), conf); ok {
 			body.Conf = merged

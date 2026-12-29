@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/pinot.html
 # --- end AUTO redirect aliases ---
@@ -44,11 +44,11 @@ round-trip is pinned by `TestPinotConnectionURIShapeIntegration` (in
 | Login | optional | Pinot is often unauthenticated; set if your broker requires it. Encrypted at rest. |
 | Password | optional | Stored encrypted at rest (ADR 0019). |
 | Port | optional | Defaults to `8000` (broker). |
-| Extra | optional | JSON — e.g. `{"endpoint":"query/sql"}`. Encrypted at rest. |
+| Extra | optional | JSON: e.g. `{"endpoint":"query/sql"}`. Encrypted at rest. |
 
 ## Example DAG
 
-The provider import must live **inside** the task body — a top-level
+The provider import must live **inside** the task body: a top-level
 provider import fails compilation in the parser sidecar.
 
 ```python
@@ -89,6 +89,6 @@ connectors:
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- #142 — connector cookbook umbrella.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- #142: connector cookbook umbrella.

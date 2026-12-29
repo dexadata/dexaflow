@@ -20,12 +20,12 @@ type PlannedTransition struct {
 }
 
 // PlanRun computes the task transitions for one dag run. It first handles
-// retries — a failed task with retry budget moves to up_for_retry, and an
-// up_for_retry task resets (none, try_number+1) — then plans the rest off the
+// retries: a failed task with retry budget moves to up_for_retry, and an
+// up_for_retry task resets (none, try_number+1), then plans the rest off the
 // resulting effective states: none -> scheduled (or skipped / upstream_failed
 // per the trigger rule) and scheduled -> queued. A failed task that can still
-// recover — app-retriable, or infra-failed with re-place budget left (even while
-// parked in its re-place backoff) — is treated as still active, so downstream
+// recover: app-retriable, or infra-failed with re-place budget left (even while
+// parked in its re-place backoff): is treated as still active, so downstream
 // tasks wait rather than seeing a failure; a downstream is condemned to
 // upstream_failed only once its upstream is terminally failed. The result is
 // deterministic: identical inputs yield identical output.
@@ -296,7 +296,7 @@ func planRetryTransitions(run RunState, g *TaskGraph, stored, effective []domain
 			switch {
 			case run.InfraFailed[t.TaskID]:
 				// Infra fault (agent/pod/dispatch lost): re-place the task WITHOUT
-				// consuming its retry budget — an infrastructure failure is not the
+				// consuming its retry budget: an infrastructure failure is not the
 				// user's task failing (ADR 0051 Phase 1). Bounded by a separate
 				// infra-attempt limit so a poison placement can't loop forever;
 				// exhausted → terminal (no fallback to the app-retry budget). The
@@ -304,8 +304,8 @@ func planRetryTransitions(run RunState, g *TaskGraph, stored, effective []domain
 				//
 				// The effective state downstream planning sees is decoupled from the
 				// transition emitted this tick. A re-placeable task is ACTIVE for its
-				// downstream from the moment it is re-placeable — not only once its
-				// backoff elapses — mirroring the app-retry branch below. Otherwise a
+				// downstream from the moment it is re-placeable: not only once its
+				// backoff elapses: mirroring the app-retry branch below. Otherwise a
 				// downstream would be persisted upstream_failed (terminal; nothing
 				// reverts it) during the backoff, condemning the run even though the
 				// upstream goes on to re-run and succeed. A downstream may only see
@@ -374,7 +374,7 @@ func retriable(run RunState, taskID string) bool {
 // Returns true when:
 //   - the delay is 0 (no cooldown declared), OR
 //   - the task's EndedAt is not recorded (can't compute, retry immediately), OR
-//   - run.Now is zero (no clock provided — test seam preserves old behavior), OR
+//   - run.Now is zero (no clock provided: test seam preserves old behavior), OR
 //   - run.Now >= EndedAt + delay (cooldown has elapsed)
 func readyToRetry(run RunState, taskID string) bool {
 	delay := RetryDelay(run, taskID)
@@ -462,7 +462,7 @@ func readyToDispatch(run RunState, taskID string) bool {
 //
 // Returns true when:
 //   - the task has no recorded reschedule_at (re-dispatch now), OR
-//   - run.Now is zero (no clock provided — test seam), OR
+//   - run.Now is zero (no clock provided: test seam), OR
 //   - run.Now >= reschedule_at.
 func readyToReschedule(run RunState, taskID string) bool {
 	at := run.RescheduleAt[taskID]
@@ -512,7 +512,7 @@ func triggerRuleOf(t domain.TaskSpec) domain.TriggerRule {
 }
 
 // infraReplaceable reports whether a failed task is an infra fault (agent/pod/
-// dispatch lost) still within its re-place budget — one the scheduler will
+// dispatch lost) still within its re-place budget: one the scheduler will
 // return to 'none' rather than leave terminal (ADR 0051 Phase 1). Such a task is
 // NOT terminal for run finalization, mirroring how a retriable failed task keeps
 // the run active until the retry resolves.
@@ -539,7 +539,7 @@ func awaitingInfraConfirmation(run RunState, taskID string) bool {
 
 // infraReplaceJitterWindow spreads sibling infra re-placements across this window
 // so N tasks reaped in one tick (a control-plane restart marking the whole run
-// agent_lost) do not all re-dispatch simultaneously. 2× the heartbeat interval —
+// agent_lost) do not all re-dispatch simultaneously. 2× the heartbeat interval:
 // enough to de-synchronize the herd without materially delaying recovery.
 const infraReplaceJitterWindow = 30 * time.Second
 
@@ -547,7 +547,7 @@ const infraReplaceJitterWindow = 30 * time.Second
 // exponential backoff as a synchronous dispatch failure, keyed on the
 // infra-attempt count and measured from the reap's ended_at, plus a deterministic
 // per-task jitter (#859). Without it, a mass infra fault re-dispatches every
-// sibling on the next tick — a thundering herd of pod create/delete against the
+// sibling on the next tick: a thundering herd of pod create/delete against the
 // kube-apiserver from the just-recovered scheduler, which re-throttles it. Honors
 // the "absent ended_at / zero clock → immediate" convention (mirroring
 // readyToRetry) so the never-failed common case and tests are unaffected.
@@ -584,7 +584,7 @@ func FinalizeRun(run RunState) (domain.DagRunState, bool) {
 		if st == domain.TaskStateFailed {
 			// Infra faults route EXCLUSIVELY through the infra budget, matching
 			// planRetryTransitions. They preserve try_number, so `retriable` would
-			// wrongly keep the run alive after the infra budget is spent — the
+			// wrongly keep the run alive after the infra budget is spent: the
 			// planner never app-retries an InfraFailed task, so the run would hang.
 			if run.InfraFailed[t.TaskID] {
 				if awaitingInfraConfirmation(run, t.TaskID) || infraReplaceable(run, t.TaskID) {

@@ -19,7 +19,7 @@ func (noopInner) Dispatch(context.Context, string, string, string, domain.TaskSp
 
 // wrapBuffered must hand back a closeable pool ONLY in buffered mode, so run()
 // can drain it on shutdown (#133). Passthrough (Lite, BufferSize=0) has no pool
-// and returns a nil closer — deferring Close() on it would be a nil-pointer bug.
+// and returns a nil closer: deferring Close() on it would be a nil-pointer bug.
 func TestWrapBuffered_ReturnsCloserOnlyWhenBuffered(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 

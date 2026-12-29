@@ -1,10 +1,10 @@
-"""mysql_load — compute rows and load them into an external MySQL/MariaDB.
+"""mysql_load: compute rows and load them into an external MySQL/MariaDB.
 
 The target DSN comes from a managed Dexaflow Connection injected as
 AIRFLOW_CONN_MY_DB (create it in Admin → Connections); falls back to a local
 DSN for a quick demo.
 
-Note: PyMySQL does not accept the Airflow URI string directly — we parse it
+Note: PyMySQL does not accept the Airflow URI string directly, we parse it
 with urllib.parse and pass the fields as kwargs. The cookbook page at
 docs/connections/mysql.md documents this gotcha.
 """

@@ -64,7 +64,7 @@ func TestVersionFloorSurvivesIntoTheRunLine(t *testing.T) {
 	}
 }
 
-// TestEnvironmentMarkersSurvive. `;` is NOT a metacharacter to reject here — it
+// TestEnvironmentMarkersSurvive. `;` is NOT a metacharacter to reject here: it
 // is PEP 508's environment-marker separator, and `requests; python_version <
 // "3.9"` is a legal specifier whose marker also contains `<` and double
 // quotes. Refusing it (the obvious "block shell metacharacters" reflex) would
@@ -81,7 +81,7 @@ func TestEnvironmentMarkersSurvive(t *testing.T) {
 }
 
 // TestNothingEscapesTheQuotes. A value carrying its own single quote must not
-// be able to close ours and start a new word — the classic quoting escape.
+// be able to close ours and start a new word: the classic quoting escape.
 func TestNothingEscapesTheQuotes(t *testing.T) {
 	t.Parallel()
 	df := renderFor(t, func(c *domain.DexaflowConfig) {
@@ -95,7 +95,7 @@ func TestNothingEscapesTheQuotes(t *testing.T) {
 
 // TestSystemPackagesAreQuotedToo. The apt line uses the identical raw join.
 // An apt name rarely carries a metacharacter, so the practical bug is smaller
-// — but the line has the same shape and the field is equally unconstrained.
+// but the line has the same shape and the field is equally unconstrained.
 func TestSystemPackagesAreQuotedToo(t *testing.T) {
 	t.Parallel()
 	df := renderFor(t, func(c *domain.DexaflowConfig) {
@@ -115,7 +115,7 @@ func TestSystemPackagesAreQuotedToo(t *testing.T) {
 
 // TestNewlineInASpecIsRefused. Quoting makes every other character harmless,
 // but a newline ends the RUN instruction itself whatever the quoting, so the
-// only safe answer is to refuse it — and to say which entry, since a stray
+// only safe answer is to refuse it, and to say which entry, since a stray
 // newline in YAML is invisible.
 func TestNewlineInASpecIsRefused(t *testing.T) {
 	t.Parallel()
@@ -140,12 +140,12 @@ func TestNewlineInASpecIsRefused(t *testing.T) {
 
 // runLineUnderSh executes the RUN line's command body under a real /bin/sh
 // with `pip` and `apt-get` replaced by a recorder, and returns the arguments
-// each actually received — one per line.
+// each actually received: one per line.
 //
 // This is the tier the render assertions above cannot reach. They check that
 // the spec appears quoted; they cannot check that it is quoted the way SH
-// reads, and the difference is where the plausible wrong fixes live. `%q` — the
-// reflex fix — emits `"setuptools>=80.9.0"`, which satisfies a "contains the
+// reads, and the difference is where the plausible wrong fixes live. `%q`: the
+// reflex fix: emits `"setuptools>=80.9.0"`, which satisfies a "contains the
 // spec, in quotes" assertion and is still wrong: inside double quotes the
 // shell keeps expanding, so a spec containing `$HOME` becomes a path. Only a
 // shell can tell the two apart, and running one needs no Docker, no network
@@ -179,7 +179,7 @@ func runLineUnderSh(t *testing.T, dockerfile, tool string) []string {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		t.Errorf("the shell created %q — an operator escaped the quoting and became a redirection", e.Name())
+		t.Errorf("the shell created %q: an operator escaped the quoting and became a redirection", e.Name())
 	}
 
 	recorded, err := os.ReadFile(out)
@@ -225,7 +225,7 @@ func TestShellReceivesTheSpecsIntact(t *testing.T) {
 	}
 	args := got[sep+1:]
 	if len(args) != len(specs) {
-		t.Fatalf("pip received %d arguments, want %d — the shell split or ate something:\n%q", len(args), len(specs), got)
+		t.Fatalf("pip received %d arguments, want %d: the shell split or ate something:\n%q", len(args), len(specs), got)
 	}
 	for i, want := range specs {
 		if args[i] != want {
@@ -254,7 +254,7 @@ func TestAptLineStillWorksAsAShellCommand(t *testing.T) {
 	// visible: if quoting had swallowed the chaining, rm would never be called.
 	//
 	// Asserted on the DIRECTORY, not on the literal `/var/lib/apt/lists/*`. The
-	// glob is unquoted on purpose — it is meant to be shell — so whether it
+	// glob is unquoted on purpose (it is meant to be shell) so whether it
 	// expands depends on the machine: on a runner with apt installed it becomes
 	// eighty real paths, on a Mac without /var/lib/apt/lists it stays literal.
 	// The first version of this assertion looked for the literal and passed
@@ -269,7 +269,7 @@ func TestAptLineStillWorksAsAShellCommand(t *testing.T) {
 // element"; it does not guarantee "a package". A leading dash is still an
 // OPTION to the tool being run, and both tools take dangerous ones:
 //
-//   - `dependencies: ["--dry-run", "six"]` built green with six absent —
+//   - `dependencies: ["--dry-run", "six"]` built green with six absent,
 //     confirmed on a real build. That is the identical silent-failure shape as
 //     the bug this whole change exists to fix.
 //   - `system_packages: ["-o", "DPkg::Pre-Invoke::=<cmd>", "hello"]` runs <cmd>
@@ -304,7 +304,7 @@ func TestOptionInjectionIsStoppedByTheSeparator(t *testing.T) {
 
 // TestNewlineIsRefusedInSystemPackagesToo. The newline guard is the one thing
 // quoting cannot substitute for, and there was no test that it applied to
-// system_packages — so restricting it to `dependencies` was a wrong fix the
+// system_packages, so restricting it to `dependencies` was a wrong fix the
 // suite accepted.
 func TestNewlineIsRefusedInSystemPackagesToo(t *testing.T) {
 	t.Parallel()
@@ -322,7 +322,7 @@ func TestNewlineIsRefusedInSystemPackagesToo(t *testing.T) {
 
 // TestAptChainSurvivesQuotingWithTheOriginalBug guards the guard: the apt case
 // above asserts the `&&` chain still runs, and that assertion passes with the
-// ORIGINAL raw join in place — it is a "did I break the shell parts" check, not
+// ORIGINAL raw join in place: it is a "did I break the shell parts" check, not
 // a regression test for the quoting. This one is the regression test.
 func TestAptPackagesAreQuotedNotJoinedRaw(t *testing.T) {
 	t.Parallel()

@@ -26,7 +26,7 @@ const (
 	contextKeyUser      = "leoflow.user"
 	contextKeyRequestID = "leoflow.request_id"
 	// contextKeyProblemDetail carries the AbortProblem detail so StructuredLogger
-	// can surface WHY a 4xx/5xx happened — otherwise a failing request is logged
+	// can surface WHY a 4xx/5xx happened: otherwise a failing request is logged
 	// only as a status code, with no cause (an observability blind spot).
 	contextKeyProblemDetail = "leoflow.problem_detail"
 	// contextKeyProblemCause carries the real error behind a redacted detail.
@@ -142,7 +142,7 @@ func CORS(allowed []string) gin.HandlerFunc {
 // endpoints, health/docs, and the pre-login UI config (read before
 // authentication). "/api/v2/auth/" covers the Airflow UI's login + logout, which
 // must be reachable precisely when the user has no token yet. /metrics is not
-// listed: it is not served on this listener at all (audit H2) — scraping lives on
+// listed: it is not served on this listener at all (audit H2), scraping lives on
 // the dedicated observability listener. "/api/v2/service/" is the operator
 // service API (#1283): it is not open, it authenticates with the service token
 // in its own route group instead of a user session.
@@ -153,9 +153,9 @@ var alwaysPublic = []string{"/auth/", "/api/v2/auth/", "/api/v2/service/", "/hea
 // accepts it as a fallback to the Authorization header.
 const authTokenCookie = "_token"
 
-// dataPlanePrefixes require a bearer token. Everything outside them — the static
+// dataPlanePrefixes require a bearer token. Everything outside them: the static
 // SPA bundle (/static/*) and the index.html shell served on client-side routes
-// — is public: it carries no data, and the APIs it calls enforce auth. Without
+// is public: it carries no data, and the APIs it calls enforce auth. Without
 // this, an unauthenticated first visit to "/" or "/static/*.js" would 401 and
 // the browser could never load the app to reach the login screen.
 var dataPlanePrefixes = []string{"/api/", "/ui/"}
@@ -280,7 +280,7 @@ func jwtAuth(authn auth.Authenticator, bearer *issuerBearerAuth, session session
 		// validates. The cookie is a real fallback even when a bearer is present:
 		// on a full-page refresh the Airflow UI loses its in-memory token and may
 		// send a stale/empty bearer, but a valid _token cookie still authenticates
-		// — otherwise the invalid bearer 401s and the UI bounces to login.
+		// otherwise the invalid bearer 401s and the UI bounces to login.
 		// unavailable holds a backend failure seen while checking a candidate. A
 		// later candidate may still authenticate, so it only decides the answer
 		// once every candidate has been tried.
@@ -423,7 +423,7 @@ func bearerToken(header string) string {
 // candidateTokens returns the JWTs to try authenticating, in order: the
 // Authorization bearer first, then the session cookie named cookieName. Both are
 // returned (not just the first present) so JWTAuth can fall back to the cookie
-// when the bearer is stale/invalid — the SPA-refresh case — rather than failing
+// when the bearer is stale/invalid (the SPA-refresh case) rather than failing
 // on the bearer alone. A cookie holding an API token or a CI session is skipped.
 func candidateTokens(c *gin.Context, cookieName string) []string {
 	var tokens []string

@@ -8,7 +8,7 @@ import (
 // TestDueScheduledSlots covers the catchup decision (#129): given a schedule,
 // the latest run's logical date, "now", a catchup flag, and a start_date floor,
 // returns the list of logical dates the scheduler should create runs for in
-// the current tick — capped at maxSlots so a multi-hour outage cannot stall
+// the current tick: capped at maxSlots so a multi-hour outage cannot stall
 // the tick.
 //
 // The contract pins both Airflow-parity rules:
@@ -91,7 +91,7 @@ func TestDueScheduledSlots(t *testing.T) {
 		},
 		{
 			// start_date floor: even with catchup=true, no run is created
-			// before the DAG's official start_date — protects against
+			// before the DAG's official start_date: protects against
 			// accidentally creating runs against unintended dates.
 			name: "start_date floor blocks pre-start slots",
 			expr: hourly, last: hour(6), startDate: hour(9), catchup: true, maxSlots: 100,
@@ -131,7 +131,7 @@ func TestDueScheduledSlots(t *testing.T) {
 // cron's Next is called on that offset-bearing time. SpecSchedule.Next
 // evaluates "@daily = 0 0 * * *" in the argument's Location, so "next
 // midnight" becomes local midnight (03:00 UTC for -0300) instead of UTC
-// midnight — at-or-before `now`, so a SECOND run is created within the same
+// midnight: at-or-before `now`, so a SECOND run is created within the same
 // calendar day. With the fix, dueScheduledSlots normalises the seed to UTC
 // and emits nothing on the second tick (the real next slot is tomorrow
 // 00:00 UTC).

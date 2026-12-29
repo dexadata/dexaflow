@@ -5,13 +5,13 @@
 # the old binary is healthy, then installs the CURRENT tag and asserts the new
 # version is in place + the binary still runs. Catches the class of bug where
 # install.sh handles a fresh box but breaks on top of an existing ~/.leoflow/
-# (stale config, stale pysrc, leftover PATH entries, etc.) — the failure mode
+# (stale config, stale pysrc, leftover PATH entries, etc.): the failure mode
 # the user would otherwise hit on `leoflow upgrade`.
 #
 # Required env:
-#   LEOFLOW_REPO     — "owner/name"     (typically ${GITHUB_REPOSITORY})
-#   LEOFLOW_VERSION  — the just-pushed tag we are gating
-#   GH_TOKEN         — used by `gh release list` (auto in GitHub Actions)
+#   LEOFLOW_REPO: "owner/name"     (typically ${GITHUB_REPOSITORY})
+#   LEOFLOW_VERSION: the just-pushed tag we are gating
+#   GH_TOKEN: used by `gh release list` (auto in GitHub Actions)
 #
 # Run in a clean container (the release workflow does this; locally use
 # `docker run --rm -it -e LEOFLOW_REPO=... ubuntu:24.04 bash`).
@@ -37,7 +37,7 @@ PREVIOUS="$(gh release list \
   --jq 'map(select(.isDraft == false and .tagName != "'"${LEOFLOW_VERSION}"'")) | .[0].tagName')"
 
 if [ -z "${PREVIOUS}" ] || [ "${PREVIOUS}" = "null" ]; then
-  echo "==> no previous non-draft prerelease available — skipping upgrade smoke"
+  echo "==> no previous non-draft prerelease available: skipping upgrade smoke"
   echo "    (first release on a fresh project; the next tag will exercise this gate)"
   pass "skipped (nothing to upgrade from)"
   exit 0
@@ -45,7 +45,7 @@ fi
 echo "==> upgrading from ${PREVIOUS} → ${LEOFLOW_VERSION}"
 
 echo "==> installing previous version (${PREVIOUS})"
-# `VAR=value cmd1 | cmd2` only exports VAR to cmd1 — the piped sh runs
+# `VAR=value cmd1 | cmd2` only exports VAR to cmd1: the piped sh runs
 # without LEOFLOW_VERSION and install.sh falls back to "latest", which is
 # the just-cut tag we are testing AGAINST, not the previous one. Export
 # explicitly so install.sh inside the `| sh` pipeline sees it. (Previous
@@ -56,7 +56,7 @@ export LEOFLOW_VERSION_FOR_INSTALL="${PREVIOUS}"
 LEOFLOW_VERSION="${LEOFLOW_VERSION_FOR_INSTALL}" \
   sh -c "curl -fsSL \"${INSTALL_URL}\" | LEOFLOW_VERSION=\"${LEOFLOW_VERSION_FOR_INSTALL}\" sh"
 
-# Make the binary discoverable on this shell — install.sh writes a hint to
+# Make the binary discoverable on this shell: install.sh writes a hint to
 # rc files but we cannot rely on those in a sh-only smoke runner.
 export PATH="${HOME}/.local/bin:${HOME}/.dexaflow/bin:${HOME}/.leoflow/bin:${PATH}"
 
@@ -97,7 +97,7 @@ if [ -x "${HOME}/.dexaflow/python/bin/python3.11" ]; then
   "${HOME}/.dexaflow/python/bin/python3.11" --version >/dev/null
   pass "managed CPython runs after upgrade"
 else
-  echo "    (managed CPython not extracted on this distro — skip)"
+  echo "    (managed CPython not extracted on this distro: skip)"
 fi
 
 echo

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/athena.html
 # --- end AUTO redirect aliases ---
@@ -10,7 +10,7 @@ description: Amazon Athena connection
 ---
 
 Run SQL against Amazon Athena (serverless Presto/Trino over S3) from a managed
-Dexaflow Connection. Athena has no host or port — the region, schema, and work
+Dexaflow Connection. Athena has no host or port: the region, schema, and work
 group live in **Extra**.
 
 ## Declare the provider
@@ -51,7 +51,7 @@ Leave Login/Password empty for keyless IAM (the recommended posture).
 
 ## Example DAG (doc-only)
 
-The provider import goes **inside** the `@task` body — a top-level provider
+The provider import goes **inside** the `@task` body: a top-level provider
 import fails the compile.
 
 ```python
@@ -86,13 +86,13 @@ connectors:
 - **Keyless-first.** Prefer an IAM role on the task identity (instance profile,
   IRSA on EKS, or Workload Identity bridge) over storing an AWS secret key in the
   Connection ([ADR 0035](/project/adrs/0035-cloud-connector-auth-keyless-first/)). With
-  keyless, Extra carries only the region/work-group — no secret.
-- **Never log the URI** — it may carry the AWS secret key.
+  keyless, Extra carries only the region/work-group: no secret.
+- **Never log the URI**: it may carry the AWS secret key.
 - Secrets travel only over the authenticated, TLS agent channel (ADR 0021).
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery.
-- ADR 0035 — keyless-first cloud connector auth.
-- [redshift.md](/connections/redshift/) — the other AWS data service in this batch.
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery.
+- ADR 0035: keyless-first cloud connector auth.
+- [redshift.md](/connections/redshift/): the other AWS data service in this batch.

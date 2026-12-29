@@ -53,7 +53,7 @@ func (s *logServer) StreamLogs(stream grpc.BidiStreamingServer[agentv1.LogLine, 
 // persisted by the time Close() returns. The agent closes its gRPC connection
 // immediately after Close(); if Close only half-closed the stream (CloseSend)
 // without draining the server's response, a short task's queued lines were torn
-// down with the connection and never reached disk — a 0-byte log file. Close must
+// down with the connection and never reached disk: a 0-byte log file. Close must
 // block until the server has consumed and flushed every line.
 func TestLogSinkDeliversBeforeClose(t *testing.T) {
 	dir := t.TempDir()
@@ -86,7 +86,7 @@ func TestLogSinkDeliversBeforeClose(t *testing.T) {
 	if cerr := sink.Close(); cerr != nil {
 		t.Fatalf("Close: %v", cerr)
 	}
-	// The agent tears the connection down right after Close — exactly the moment
+	// The agent tears the connection down right after Close: exactly the moment
 	// that used to lose the line.
 	_ = conn.Close()
 

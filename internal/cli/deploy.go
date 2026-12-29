@@ -90,7 +90,7 @@ func (o deployOptions) labelOrigin() labelOrigin {
 
 // newDeployCommand builds `dexaflow deploy [path]`: the pipeline-less promotion of
 // a DAG to a Pro control plane (ADR 0041). It reuses the compile/build/push
-// primitives, then re-pins the image by digest and registers the dag.json — one
+// primitives, then re-pins the image by digest and registers the dag.json: one
 // verb for what is otherwise compile --build --push + push by hand.
 func newDeployCommand() *cobra.Command {
 	var o deployOptions
@@ -342,7 +342,7 @@ func deployAllWorkspace(cmd *cobra.Command) (deployWorkspace, error) {
 }
 
 // resolveProjectDir maps a dag_id to its project directory within the workspace,
-// erroring (with the available ids) when no project matches — so a typo is a
+// erroring (with the available ids) when no project matches, so a typo is a
 // loud, helpful failure rather than a silent wrong-DAG deploy.
 func resolveProjectDir(workspaceDir, dagID string) (string, error) {
 	ws, err := ResolveWorkspace(workspaceDir)
@@ -362,7 +362,7 @@ func resolveProjectDir(workspaceDir, dagID string) (string, error) {
 
 // deployAll deploys every project in the workspace, best-effort: it builds,
 // pushes, and registers each, prints a per-DAG summary, and returns a non-zero
-// error if any failed (so CI catches it) — partial pushes are not rolled back
+// error if any failed (so CI catches it): partial pushes are not rolled back
 // (content-addressed images make a re-deploy idempotent). ADR 0041. With
 // --changed-since it deploys only the projects that changed since the ref.
 func deployAll(cmd *cobra.Command, o deployOptions) error {
@@ -552,7 +552,7 @@ func selectChanged(cmd *cobra.Command, ws *WorkspaceSpec, o deployOptions) ([]Pr
 // requireRegistry enforces ADR 0041's hard prerequisite: a Pro deploy pushes the
 // DAG image to a registry the cluster can pull from, so a configured registry is
 // mandatory. It returns a loud, actionable error (never a silent attempt) when
-// the registry URL or image name is missing — Lite runs locally and needs none,
+// the registry URL or image name is missing: Lite runs locally and needs none,
 // but deploy does, full stop.
 func requireRegistry(cfg *domain.DexaflowConfig) error {
 	if cfg != nil && cfg.Registry != nil &&

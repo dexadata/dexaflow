@@ -79,7 +79,7 @@ func TestParseKey(t *testing.T) {
 }
 
 // A 32-character key made entirely of hex digits is almost certainly the output
-// of `openssl rand -hex 16` — the command the docs used to recommend. ParseKey
+// of `openssl rand -hex 16`: the command the docs used to recommend. ParseKey
 // accepts it as 32 RAW bytes, so the cipher is AES-256 over 128 bits of
 // entropy, and nothing says so. The two shapes are indistinguishable by length,
 // so this cannot be a rejection without also rejecting a legitimate 32-character

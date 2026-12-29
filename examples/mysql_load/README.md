@@ -1,8 +1,8 @@
-# mysql_load — write rows into an external MySQL/MariaDB via a managed Connection
+# mysql_load: write rows into an external MySQL/MariaDB via a managed Connection
 
 This example is a **test DAG** for the MySQL/MariaDB connector. The same
 shape as
-[`postgres_load`](../postgres_load/README.md) — it just exercises the
+[`postgres_load`](../postgres_load/README.md): it just exercises the
 `mysql://` URI path instead of `postgres://`.
 
 ## What it tests
@@ -82,8 +82,8 @@ either equally.
 
 ## Related
 
-- `docs/connections/mysql.md` — cookbook entry for MySQL/MariaDB.
-- `examples/postgres_load/` — the sibling Postgres example.
-- ADR 0021 — agent secret delivery.
-- Issue #138 — chain-of-custody contract test (covers mysql + mariadb).
-- Issue #69 — MySQL connector umbrella.
+- `docs/connections/mysql.md`: cookbook entry for MySQL/MariaDB.
+- `examples/postgres_load/`: the sibling Postgres example.
+- ADR 0021: agent secret delivery.
+- Issue #138: chain-of-custody contract test (covers mysql + mariadb).
+- Issue #69: MySQL connector umbrella.

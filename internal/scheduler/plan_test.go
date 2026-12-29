@@ -104,7 +104,7 @@ func TestPlanRunNoRetryWhenExhausted(t *testing.T) {
 // TestPlanRunInfraFailureDoesNotConsumeRetryBudget pins the Phase-1 fix (ADR 0051):
 // a task whose failure was infra-caused (agent/pod/dispatch lost) re-places WITHOUT
 // consuming the task's retry budget. Here the app-retry budget is exhausted, yet the
-// task still re-places — proof it routes to the infra rail, not `retriable()`.
+// task still re-places: proof it routes to the infra rail, not `retriable()`.
 func TestPlanRunInfraFailureDoesNotConsumeRetryBudget(t *testing.T) {
 	run := RunState{
 		Tasks:         linear(),
@@ -120,7 +120,7 @@ func TestPlanRunInfraFailureDoesNotConsumeRetryBudget(t *testing.T) {
 	}
 }
 
-// TestPlanRunInfraBudgetExhaustedIsTerminal: the infra re-place is bounded — once the
+// TestPlanRunInfraBudgetExhaustedIsTerminal: the infra re-place is bounded, once the
 // separate infra-attempt budget is spent, a poison placement fails terminally rather
 // than looping forever, and it does NOT fall back to the app-retry budget.
 func TestPlanRunInfraBudgetExhaustedIsTerminal(t *testing.T) {
@@ -138,7 +138,7 @@ func TestPlanRunInfraBudgetExhaustedIsTerminal(t *testing.T) {
 }
 
 // TestPlanRunInfraReplaceRespectsBackoff: an infra-failed task is NOT re-placed
-// immediately — it waits out an exponential backoff from its ended_at (#859), so
+// immediately: it waits out an exponential backoff from its ended_at (#859), so
 // a mass infra fault (a control-plane restart marking many TIs agent_lost at
 // once) cannot re-dispatch every sibling on the same tick and stampede the
 // just-recovered kube-apiserver. Within the backoff the task stays parked in
@@ -219,11 +219,11 @@ func TestInfraReplaceJitterSpreadsSiblings(t *testing.T) {
 // TestPlanRunInfraReplaceInBackoffDoesNotCondemnDownstream pins the lazy
 // upstream_failed invariant: a downstream must see its upstream as failed ONLY
 // once the upstream is terminally failed. An infra-failed upstream that is still
-// re-placeable but parked in its re-place backoff is an ACTIVE upstream — the
+// re-placeable but parked in its re-place backoff is an ACTIVE upstream: the
 // downstream waits, exactly as it does for an app-retriable upstream. Before the
 // fix the infra branch left the effective state as `failed` during the backoff,
 // so the downstream was persisted `upstream_failed` (a terminal state nothing
-// ever reverts) while its upstream went on to re-run and succeed — condemning
+// ever reverts) while its upstream went on to re-run and succeed: condemning
 // the run on a control-plane restart that the upstream itself survived.
 func TestPlanRunInfraReplaceInBackoffDoesNotCondemnDownstream(t *testing.T) {
 	now := time.Now().UTC()
@@ -260,7 +260,7 @@ func TestPlanRunInfraReplaceInBackoffDoesNotCondemnDownstream(t *testing.T) {
 }
 
 // TestPlanRunDownstreamSchedulesAfterInfraReplaceSucceeds: once the re-placed
-// upstream runs again and succeeds, the downstream — which was never condemned —
+// upstream runs again and succeeds, the downstream (which was never condemned)
 // plans none→scheduled. The InfraFailed marker of a task that has since
 // succeeded is irrelevant to downstream planning.
 func TestPlanRunDownstreamSchedulesAfterInfraReplaceSucceeds(t *testing.T) {
@@ -276,8 +276,8 @@ func TestPlanRunDownstreamSchedulesAfterInfraReplaceSucceeds(t *testing.T) {
 }
 
 // TestPlanRunInfraExhaustedCondemnsDownstream is the regression guard for the
-// lazy marking: once the upstream is TERMINALLY failed — infra budget spent, and
-// infra faults never fall back to the app-retry budget — the downstream DOES get
+// lazy marking: once the upstream is TERMINALLY failed, infra budget spent, and
+// infra faults never fall back to the app-retry budget: the downstream DOES get
 // upstream_failed. Lazy must not mean never.
 func TestPlanRunInfraExhaustedCondemnsDownstream(t *testing.T) {
 	run := RunState{
@@ -402,7 +402,7 @@ func TestPlanRunReleasesUpForRescheduleAfterTime(t *testing.T) {
 	}
 }
 
-// TestPlanRunRescheduleIgnoresRetryBudget: reschedule is not a retry — re-dispatch
+// TestPlanRunRescheduleIgnoresRetryBudget: reschedule is not a retry, re-dispatch
 // happens even with the retry budget exhausted (try_number is preserved, no budget
 // consumed; #380). This is the key difference from the up_for_retry rail.
 func TestPlanRunRescheduleIgnoresRetryBudget(t *testing.T) {
@@ -411,7 +411,7 @@ func TestPlanRunRescheduleIgnoresRetryBudget(t *testing.T) {
 		Tasks:        linear(),
 		States:       map[string]domain.TaskState{"a": domain.TaskStateUpForReschedule, "b": domain.TaskStateNone},
 		Tries:        map[string]int{"a": 3},
-		MaxTries:     map[string]int{"a": 3}, // exhausted — must not block a reschedule
+		MaxTries:     map[string]int{"a": 3}, // exhausted, must not block a reschedule
 		RescheduleAt: map[string]*time.Time{"a": &at},
 		Now:          at.Add(time.Second),
 	}
@@ -421,7 +421,7 @@ func TestPlanRunRescheduleIgnoresRetryBudget(t *testing.T) {
 }
 
 // TestPlanRunBackwardsCompatNoRetryDelay confirms that when retry_delay_seconds
-// is 0 or absent (legacy behavior), the task transitions immediately — no
+// is 0 or absent (legacy behavior), the task transitions immediately: no
 // regression for DAGs that opted out of backoff.
 func TestPlanRunBackwardsCompatNoRetryDelay(t *testing.T) {
 	run := RunState{
@@ -430,7 +430,7 @@ func TestPlanRunBackwardsCompatNoRetryDelay(t *testing.T) {
 		Tries:             map[string]int{"a": 2},
 		MaxTries:          map[string]int{"a": 3},
 		RetryDelaySeconds: map[string]int{"a": 0}, // no delay
-		// EndedAt absent, Now zero — neither matters when delay == 0
+		// EndedAt absent, Now zero: neither matters when delay == 0
 	}
 	if got := planMap(run); got["a"] != domain.TaskStateNone {
 		t.Errorf("a = %q with no retry_delay; want none (immediate reset, same as existing behavior)", got["a"])
@@ -466,7 +466,7 @@ func TestFinalizeRunWaitsForInfraReplace(t *testing.T) {
 }
 
 // TestFinalizeRunFinalizesExhaustedInfra: an infra fault preserves try_number, so
-// an infra-EXHAUSTED task can still look "retriable" — but the planner routes an
+// an infra-EXHAUSTED task can still look "retriable", but the planner routes an
 // InfraFailed task EXCLUSIVELY and never app-retries it. FinalizeRun must mirror
 // that and finalize the run as failed, never hang forever (ADR 0051 Phase 1).
 func TestFinalizeRunFinalizesExhaustedInfra(t *testing.T) {
@@ -485,7 +485,7 @@ func TestFinalizeRunFinalizesExhaustedInfra(t *testing.T) {
 }
 
 // A scheduled task whose next_dispatch_at is in the future is NOT promoted to
-// queued this tick — its previous dispatch failed and the backoff has not
+// queued this tick: its previous dispatch failed and the backoff has not
 // elapsed (ADR 0031 Amendment A). Mirrors the up_for_reschedule gate.
 func TestPlanRunDefersScheduledDuringDispatchBackoff(t *testing.T) {
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
@@ -529,7 +529,7 @@ func TestPlanRunSchedulesImmediatelyWithoutBackoff(t *testing.T) {
 	}
 }
 
-// independent returns n root tasks with no dependencies — a fan-out whose tasks
+// independent returns n root tasks with no dependencies: a fan-out whose tasks
 // are all simultaneously ready, the shape the per-DAG max_active_tasks cap
 // bounds (ADR 0053 Stage 1).
 func independent(n int) []domain.TaskSpec {
@@ -540,7 +540,7 @@ func independent(n int) []domain.TaskSpec {
 	return tasks
 }
 
-// scheduledStates marks every task `scheduled` — all ready to promote to queued.
+// scheduledStates marks every task `scheduled`: all ready to promote to queued.
 func scheduledStates(tasks []domain.TaskSpec) map[string]domain.TaskState {
 	states := make(map[string]domain.TaskState, len(tasks))
 	for _, t := range tasks {
@@ -607,8 +607,8 @@ func TestPlanRunMaxActiveTasksReleasesAsTasksFinish(t *testing.T) {
 	}
 }
 
-// TestPlanRunMaxActiveTasksUnsetPromotesAll: an unset cap (0) is unlimited —
-// today's behavior — so every ready task promotes. This is the Lite-safety
+// TestPlanRunMaxActiveTasksUnsetPromotesAll: an unset cap (0) is unlimited,
+// today's behavior, so every ready task promotes. This is the Lite-safety
 // invariant: a DAG that never sets max_active_tasks plans byte-identically.
 func TestPlanRunMaxActiveTasksUnsetPromotesAll(t *testing.T) {
 	tasks := independent(5)
@@ -619,7 +619,7 @@ func TestPlanRunMaxActiveTasksUnsetPromotesAll(t *testing.T) {
 }
 
 // TestPlanRunMaxActiveTasksNonPositiveUnlimited: a non-positive cap (defensive,
-// e.g. a hand-edited spec) also means unlimited — fail open, never lock a DAG out.
+// e.g. a hand-edited spec) also means unlimited: fail open, never lock a DAG out.
 func TestPlanRunMaxActiveTasksNonPositiveUnlimited(t *testing.T) {
 	tasks := independent(3)
 	run := RunState{Tasks: tasks, States: scheduledStates(tasks), MaxActiveTasks: -1}
@@ -709,7 +709,7 @@ func TestPlanRunPoolUnsetTaskUsesDefaultPool(t *testing.T) {
 
 // TestPlanRunPoolDisabledIsNoOp is the Lite-safety lock: with PoolsEnabled false,
 // the pool gate never runs even when a budget would otherwise bind, so planning is
-// byte-identical to the max_active_tasks-only path — every ready task promotes.
+// byte-identical to the max_active_tasks-only path: every ready task promotes.
 func TestPlanRunPoolDisabledIsNoOp(t *testing.T) {
 	tasks := pooledTasks(5, "p")
 	run := RunState{

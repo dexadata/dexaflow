@@ -69,7 +69,7 @@ func TestRunnerWritesFailedOutcome(t *testing.T) {
 
 // TestRunnerWritesFailedOutcomeOnTimeout pins that the execution-timeout sink
 // (failWithReason, not fail) also leaves a durable record. The record is keyed off
-// the reported state inside report(), so every failure sink is covered — the exact
+// the reported state inside report(), so every failure sink is covered: the exact
 // gap a "write before each fail()" approach would miss (ADR 0052 review).
 func TestRunnerWritesFailedOutcomeOnTimeout(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "termination-log")
@@ -121,13 +121,13 @@ func TestRunnerWritesRescheduleOutcome(t *testing.T) {
 }
 
 // TestRunnerWritesOutcomeBeforeReport is the durability property: the record is on
-// disk even when the report delivery itself fails. This is the whole point — a pod
+// disk even when the report delivery itself fails. This is the whole point: a pod
 // killed mid-report still leaves the truth behind.
 func TestRunnerWritesOutcomeBeforeReport(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "termination-log")
 	client := &fakeClient{
 		spec: &agentv1.TaskSpec{Operator: "python", Entrypoint: "dag:ok"},
-		// Let the RUNNING report land, then lose the terminal SUCCESS report —
+		// Let the RUNNING report land, then lose the terminal SUCCESS report:
 		// exactly the pod-killed-mid-report case the record exists to survive.
 		failReportState: agentv1.TaskState_TASK_STATE_SUCCESS,
 	}
@@ -145,7 +145,7 @@ func TestRunnerWritesOutcomeBeforeReport(t *testing.T) {
 
 // TestRunnerSuccessPathPushFailureWritesFailedRecord locks the write ordering the
 // design leans on: a task whose user code exited 0 but whose pre-report XCom push
-// fails routes to fail(), which must leave a FAILED record — never a stale SUCCESS.
+// fails routes to fail(), which must leave a FAILED record: never a stale SUCCESS.
 // A recovered success must only ever be written after the pushes were accepted.
 func TestRunnerSuccessPathPushFailureWritesFailedRecord(t *testing.T) {
 	dir := t.TempDir()
@@ -172,7 +172,7 @@ func TestRunnerSuccessPathPushFailureWritesFailedRecord(t *testing.T) {
 
 // TestRunnerBeforeReportHookFiresAfterRecordBeforeReport locks the fault-injection
 // seam the ADR 0052 E2E relies on: BeforeReport is invoked with the terminal state
-// after the durable record is on disk but before the report is delivered — so the
+// after the durable record is on disk but before the report is delivered, so the
 // E2E can simulate a pod killed mid-report with the record already written.
 func TestRunnerBeforeReportHookFiresAfterRecordBeforeReport(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "termination-log")
@@ -210,7 +210,7 @@ func TestRunnerBeforeReportHookFiresAfterRecordBeforeReport(t *testing.T) {
 }
 
 // TestRunnerRunningStateWritesNoRecord: a non-terminal RUNNING report must never
-// write an outcome record — only the terminal states carry a durable outcome.
+// write an outcome record: only the terminal states carry a durable outcome.
 func TestRunnerRunningStateWritesNoRecord(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "termination-log")
 	r := newRunner(&fakeClient{}, &fakeCmd{}, &recordingSink{})
@@ -225,7 +225,7 @@ func TestRunnerRunningStateWritesNoRecord(t *testing.T) {
 }
 
 // TestRunnerNoTerminationLogWhenPathUnset: Lite (subprocess, no pod, in-process
-// report) sets no termination-log path and must be entirely unaffected — no file,
+// report) sets no termination-log path and must be entirely unaffected: no file,
 // no error.
 func TestRunnerNoTerminationLogWhenPathUnset(t *testing.T) {
 	client := &fakeClient{spec: &agentv1.TaskSpec{Operator: "python", Entrypoint: "dag:ok"}}
@@ -238,7 +238,7 @@ func TestRunnerNoTerminationLogWhenPathUnset(t *testing.T) {
 
 // TestRunnerTimeoutOutcomeRecordCarriesReason is the airtight half of the
 // execution_timeout guarantee (#930). #925 made the agent's clock fire before the
-// kubelet's, so the agent produces the diagnosis — but the diagnosis only reached
+// kubelet's, so the agent produces the diagnosis, but the diagnosis only reached
 // the operator through the REPORT. When the control plane is unreachable across
 // the timeout, or the kubelet's SIGTERM lands mid-retry, the report never arrives
 // and the reconciler renders the generic "task failed (exit N)" from the durable
@@ -275,7 +275,7 @@ func TestRunnerTimeoutOutcomeRecordCarriesReason(t *testing.T) {
 // narrow scope (#930): an ordinary non-zero exit leaves NO classification. Its
 // message is either a restatement of the exit code or raw error text whose detail
 // lives in the logs, and the record's own "task failed (exit N)" rendering is the
-// better operator string — so the reason field stays reserved for a diagnosis the
+// better operator string, so the reason field stays reserved for a diagnosis the
 // control plane cannot otherwise derive.
 func TestRunnerNonZeroExitOutcomeRecordCarriesNoReason(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "termination-log")
@@ -334,14 +334,14 @@ func TestRunnerXComFetchErrorOutcomeRecordCarriesNoReason(t *testing.T) {
 
 // TestRunnerReturnValuePushFailureRecordDoesNotRenderBareExitCode: the user
 // process exited 0 and only the delivery of its outputs failed, so a reason-less
-// record renders (executor.recordFailureReason) as "task failed (exit 0)" — a
+// record renders (executor.recordFailureReason) as "task failed (exit 0)": a
 // string that reads as a success and names no cause. This failure is one the
 // agent diagnoses itself, so it carries its own classification (#930).
 // TestRunnerOutputPushFailureRecordsTheClassification covers all THREE
 // post-task push sites, not just the return value. They share one constant and
-// one shape — the user's code has already exited 0, so an unclassified record
+// one shape: the user's code has already exited 0, so an unclassified record
 // renders as a failure naming exit code 0, which reads as a success and names
-// no cause — and a future edit that classifies one and forgets another would
+// no cause, and a future edit that classifies one and forgets another would
 // otherwise go unnoticed. Extra links in particular are neither a return value
 // nor an XCom, which is why the constant names all three.
 func TestRunnerOutputPushFailureRecordsTheClassification(t *testing.T) {
@@ -381,7 +381,7 @@ func TestRunnerOutputPushFailureRecordsTheClassification(t *testing.T) {
 			}
 			rec := readOutcome(t, path)
 			if rec.Reason != reasonOutputUndelivered {
-				t.Errorf("%s: record reason = %q, want the classification constant %q — otherwise the "+
+				t.Errorf("%s: record reason = %q, want the classification constant %q, otherwise the "+
 					"reconciler renders the bare %q", tc.name, rec.Reason, reasonOutputUndelivered, "task failed (exit 0)")
 			}
 			if strings.Contains(rec.Reason, "xcom backend down") {

@@ -1,4 +1,4 @@
-"""duckdb_http_csv — DuckDB reads a remote CSV over HTTP and aggregates it."""
+"""duckdb_http_csv: DuckDB reads a remote CSV over HTTP and aggregates it."""
 from __future__ import annotations
 
 import os

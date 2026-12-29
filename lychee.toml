@@ -1,10 +1,10 @@
-# lychee link/image checker configuration — shared by the CI PR gate
+# lychee link/image checker configuration: shared by the CI PR gate
 # (.github/workflows/link-check.yml, which checks the tracked Markdown, and
 # .github/workflows/website-build.yml, which checks the built Hugo site under
 # website/public). Host-level ignore patterns live in .lycheeignore next to this.
 #
 # Why this exists: two recent breakages shipped because nothing checked links or
-# images — README images 404'd after the Hugo migration moved docs/assets, and
+# images: README images 404'd after the Hugo migration moved docs/assets, and
 # README doc links 404'd. Both are broken *relative* paths a build-time link check
 # catches. Keep this file behaviour-only; put flaky-host regexes in .lycheeignore.
 
@@ -20,14 +20,14 @@ timeout = 20
 # gating on *broken* links (4xx/5xx that mean "gone"), not on throttling.
 accept = ["200..=299", "429", "403"]
 
-# Accept a timed-out request rather than failing on it — a slow external host is a
+# Accept a timed-out request rather than failing on it: a slow external host is a
 # network condition, not a broken link. Local (file://) targets never time out, so
 # the dead-relative-path case we care about is unaffected.
 accept_timeouts = true
 
 ############################  Scope  ###############################
 # Never resolve loopback / localhost examples in docs (curl http://localhost:8080,
-# 127.0.0.1 dev URLs, etc.) — they are illustrative, not live.
+# 127.0.0.1 dev URLs, etc.): they are illustrative, not live.
 exclude_loopback = true
 
 # mailto: links are not reachable over HTTP; don't try (this is lychee's default,

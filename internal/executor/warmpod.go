@@ -23,8 +23,8 @@ const (
 	// the reconciler can group and reconcile counts per version.
 	warmDagVersionLabelKey = "leoflow.io/dag-version-id"
 	// warmTenantLabelKey names the tenant that owns a warm worker's dag_version, so
-	// the reconciler can count a tenant's whole warm footprint — including pods of a
-	// draining/inactive version that are absent from the active targets — and
+	// the reconciler can count a tenant's whole warm footprint: including pods of a
+	// draining/inactive version that are absent from the active targets, and
 	// enforce the per-tenant aggregate cap (M4). It is stamped from
 	// WarmPodSpec.TenantID and read back into WarmPodInfo.TenantID by ListWarmPods.
 	warmTenantLabelKey = "leoflow.io/tenant-id"
@@ -39,7 +39,7 @@ const (
 // Exported warm-worker label contract (ADR 0058 D1/D2). The token-exchange
 // resolver reads these off a reviewed pod to decide whether it is a warm worker
 // (and which pool/tenant it serves), so the SAME label BuildWarmPod stamps is the
-// one the resolver keys on — single-sourced, no drift. They alias the package's
+// one the resolver keys on: single-sourced, no drift. They alias the package's
 // stamping constants above.
 const (
 	// WarmWorkerLabel marks a pod as a warm worker; WarmWorkerLabelValue is its
@@ -54,7 +54,7 @@ const (
 )
 
 // WarmPodSpec is everything BuildWarmPod needs to build one long-lived warm-worker
-// pod: which dag_version pool it serves, the image (the DAG's image — a warm
+// pod: which dag_version pool it serves, the image (the DAG's image, a warm
 // worker runs the agent in warm mode and forks a child per attempt), the
 // control-plane connection, and how its BOOTSTRAP credential reaches it (the same
 // transport a task pod uses). It carries NO task instance: the per-attempt token
@@ -84,7 +84,7 @@ type WarmPodSpec struct {
 	SecretsBackend       string
 	SecretsBackendKwargs string
 
-	// ServiceAccount is the ServiceAccount the warm pod runs as — the operator's
+	// ServiceAccount is the ServiceAccount the warm pod runs as: the operator's
 	// default task ServiceAccount (executor.task_service_account). A warm worker is
 	// pre-created and generic, so it can only carry the operator-wide default, not a
 	// per-DAG execution.service_account; empty leaves it on the namespace default SA.
@@ -95,7 +95,7 @@ type WarmPodSpec struct {
 	// Bootstrap-credential transport (ADR 0055 Fix #3), mirroring Request's token
 	// fields: BootstrapToken rides plaintext on the env-var default; the exchange
 	// transport keeps it off the pod and projects a ServiceAccount token instead.
-	// The credential authorizes only Register + AwaitAssignment (no secret access —
+	// The credential authorizes only Register + AwaitAssignment (no secret access:
 	// secrets resolve per-attempt against the in-band attempt token), so a warm
 	// worker never stamps a task-instance identity annotation.
 	BootstrapToken              string
@@ -115,7 +115,7 @@ type WarmPodSpec struct {
 	//   - WorkerIdleTTLSeconds: idle-recycle after this long awaiting work (D6).
 	//   - AttemptWatchdogSeconds: hard per-attempt ceiling, independent of the task's
 	//     execution_timeout, so a no-timeout wedge cannot pin the slot (H3). main.go
-	//     sets it to auth.max_attempt_credential_lifetime — an attempt can never
+	//     sets it to auth.max_attempt_credential_lifetime: an attempt can never
 	//     validly outlive its credential ceiling.
 	MaxAttemptsPerWorker     int
 	MaxWorkerLifetimeSeconds int64
@@ -142,7 +142,7 @@ type WarmPodSpec struct {
 	// AnchorName / AnchorUID identify the per-dag-version GC-anchor ConfigMap this
 	// warm pod is owned by (ADR 0058 D11). When BOTH are set, BuildWarmPod stamps an
 	// ownerReference to the anchor, so on control-plane loss / namespace teardown the
-	// pod is cascade-GC'd with the anchor — the one orphan class the reconciler (as
+	// pod is cascade-GC'd with the anchor: the one orphan class the reconciler (as
 	// deleter) cannot cover. When either is empty (off-cluster/pre-anchor builds and
 	// tests) the pod is built bare, exactly as before D11.
 	AnchorName string
@@ -172,7 +172,7 @@ type WarmPodSpec struct {
 //
 //   - Env: LEOFLOW_WARM_WORKER=1 + LEOFLOW_DAG_VERSION_ID select the agent's warm
 //     loop, and there is NO task env (no task-instance id, no per-attempt token, no
-//     durable-outcome path) — a warm worker has no task until an attempt is pushed
+//     durable-outcome path): a warm worker has no task until an attempt is pushed
 //     to it in-band.
 //   - Labels: a stable warm-worker label set (warmWorkerLabelKey +
 //     warmDagVersionLabelKey) so the reconciler can list, count, and reap warm
@@ -237,7 +237,7 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 		// placed on it resolves keyless secrets exactly as a dedicated pod does (#2).
 		// AutomountServiceAccountToken stays false: keyless (IRSA / Workload Identity)
 		// works via the cloud webhook's projected token bound to the SA, not the
-		// Kubernetes API token — same as the dedicated task pod.
+		// Kubernetes API token: same as the dedicated task pod.
 		pod.Spec.ServiceAccountName = spec.ServiceAccount
 	}
 	// A read-only rootfs otherwise leaves the warm agent's os.MkdirTemp scratch
@@ -254,8 +254,8 @@ func BuildWarmPod(spec WarmPodSpec) *corev1.Pod {
 }
 
 // warmPodLabels builds the warm worker's stable label set: the warm-worker marker
-// the reconciler lists by, the dag_version pool it serves, and — when the spec
-// carries one — the owning tenant, so the reconciler can attribute the pod to its
+// the reconciler lists by, the dag_version pool it serves, and, when the spec
+// carries one: the owning tenant, so the reconciler can attribute the pod to its
 // tenant for the per-tenant aggregate cap (M4) even once the version is inactive.
 // TenantID is omitted when empty rather than stamped blank, so an "absent" tenant
 // label means exactly "pre-label pod" to the reconciler.
@@ -271,7 +271,7 @@ func warmPodLabels(spec WarmPodSpec) map[string]string {
 }
 
 // warmAnchorOwnerRefs builds the pod's ownerReference to its dag_version's GC
-// anchor (ADR 0058 D11) — but ONLY when the spec carries BOTH the anchor name and
+// anchor (ADR 0058 D11), but ONLY when the spec carries BOTH the anchor name and
 // UID. The controller/blockOwnerDeletion pair makes the anchor the pod's GC owner,
 // so deleting the anchor cascade-deletes the pod (the teardown backstop). When
 // either field is empty the pod is built bare (no ownerReference), exactly as
@@ -324,7 +324,7 @@ func (spec WarmPodSpec) agentToken() agentToken {
 
 // warmPodEnv builds the warm worker's container env: the control-plane address,
 // the bootstrap-token transport env (reused from the task path), the warm-mode
-// selectors, and — when a CA is configured — the TLS env. It deliberately omits
+// selectors, and (when a CA is configured) the TLS env. It deliberately omits
 // every task-specific var.
 func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 	env := make([]corev1.EnvVar, 0, 12)
@@ -341,7 +341,7 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 	// API's metadata.name rather than a literal value.
 	// Warm-mode selectors + the pod's own name via the downward API, then the
 	// self-lifecycle caps (ADR 0058 D9/D10/D6/H3): the worker reads these and bounds
-	// its own life — draining after N attempts or a lifetime, idle-recycling, and
+	// its own life: draining after N attempts or a lifetime, idle-recycling, and
 	// hard-killing a wedged attempt. The caps are emitted verbatim (zero means "no
 	// bound" to the agent), so the contract is explicit on every warm pod.
 	env = append(env,
@@ -363,7 +363,7 @@ func warmPodEnv(spec WarmPodSpec) []corev1.EnvVar {
 	// On a read-only rootfs the warm agent's scratch (os.MkdirTemp("", ...)) would
 	// resolve onto the read-only filesystem and fail before the worker registers
 	// (issue #741). BuildWarmPod mounts a writable emptyDir at /tmp; point TMPDIR at
-	// it so os.MkdirTemp — which honors $TMPDIR — lands the scratch on the emptyDir.
+	// it so os.MkdirTemp (which honors $TMPDIR) lands the scratch on the emptyDir.
 	if spec.PodSecurity.ReadOnlyRootFilesystem {
 		env = append(env, corev1.EnvVar{Name: "TMPDIR", Value: writableTmpMountPath})
 	}

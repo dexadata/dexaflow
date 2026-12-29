@@ -15,7 +15,7 @@ import (
 // and the UI told the user something untrue.
 //
 // The server half is covered by handler and storage tests. This covers the half
-// those cannot see — that the shipped bundle actually sends the field — because
+// those cannot see (that the shipped bundle actually sends the field) because
 // the SPA is vendored: an Airflow upgrade that renamed or dropped it would make
 // the checkbox inert again, silently, and every Go test would stay green.
 //
@@ -57,7 +57,7 @@ func TestSPAClearSendsRunOnLatestVersion(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("no clear request body in the embedded SPA carries run_on_latest_version next to only_failed "+
-			"(%d JS files searched); the Clear dialog's version toggle is inert again — see ADR 0020", checked)
+			"(%d JS files searched); the Clear dialog's version toggle is inert again: see ADR 0020", checked)
 	}
 }
 

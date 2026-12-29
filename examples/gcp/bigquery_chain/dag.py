@@ -1,4 +1,4 @@
-"""gcp_bigquery_chain — BigQuery operators with chaining, through Dexaflow's generic
+"""gcp_bigquery_chain: BigQuery operators with chaining, through Dexaflow's generic
 operator path (ADR 0040). Demonstrates operator-to-operator XCom: ``second_job``
 consumes ``first_job``'s output (its job id) via ``{{ ti.xcom_pull('first_job') }}``,
 which Dexaflow resolves like Airflow.
@@ -35,7 +35,7 @@ with DAG("gcp_bigquery_chain", schedule=None, catchup=False, tags=["example"]):
         task_id="first_job", configuration=_query("SELECT 1 AS x"),
         project_id=PROJECT, location=LOCATION,
     )
-    # second_job consumes first_job's return (its job id) — the Airflow-idiomatic chain.
+    # second_job consumes first_job's return (its job id): the Airflow-idiomatic chain.
     second_job = BigQueryInsertJobOperator(
         task_id="second_job",
         configuration=_query("SELECT '{{ ti.xcom_pull('first_job') }}' AS upstream_job_id"),

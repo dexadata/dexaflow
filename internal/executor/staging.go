@@ -19,7 +19,7 @@ import (
 const stagingLabel = "leoflow.io/staging"
 
 // stagingRunIDAnnotation holds the raw (unsanitized) run_id, which GC uses to
-// check run state — the run-id label is sanitized and may be lossy.
+// check run state: the run-id label is sanitized and may be lossy.
 const stagingRunIDAnnotation = "leoflow.io/run-id"
 
 // defaultStagingSize is used when a DAG enables staging without a size.
@@ -41,7 +41,7 @@ func stagingAccessMode(mode string) corev1.PersistentVolumeAccessMode {
 }
 
 // ensureStagingClaim creates the run's RWX staging PVC if it does not already
-// exist (idempotent — called per task). An existing claim is reused, which is
+// exist (idempotent: called per task). An existing claim is reused, which is
 // what makes a clear+re-run keep the upstream tasks' data.
 func (e *KubernetesExecutor) ensureStagingClaim(ctx context.Context, req Request) error {
 	size := req.StagingSize
@@ -185,7 +185,7 @@ func stagingDeleteDecision(v domain.StagingVolumeState, now time.Time, ttl time.
 		}
 		return "", false
 	case "":
-		// The run did not resolve — usually history was cleared, but it could also
+		// The run did not resolve: usually history was cleared, but it could also
 		// be a transient lookup miss for a still-active run. Only reclaim once the
 		// volume is older than the TTL, so a miss can never delete an active run's
 		// fresh volume (which would strand its pods). This is the prod safety net.
@@ -194,6 +194,6 @@ func stagingDeleteDecision(v domain.StagingVolumeState, now time.Time, ttl time.
 		}
 		return "", false
 	default:
-		return "", false // queued / running / scheduled: still active — keep
+		return "", false // queued / running / scheduled: still active, keep
 	}
 }

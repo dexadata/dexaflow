@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/http.html
 # --- end AUTO redirect aliases ---
@@ -34,7 +34,7 @@ Two non-obvious things:
    correct strip+parse pattern with `urllib.parse`.
 2. **HTTP has no schema/db namespace.** Leave the Schema field blank.
    Path prefixes like `/v2/...` are typically the operator's concern,
-   appended at request time — not stored on the Connection.
+   appended at request time: not stored on the Connection.
 
 ## Fields the UI asks for
 
@@ -80,13 +80,13 @@ with urllib.request.urlopen(req) as resp:
 
 ## Authentication patterns
 
-- **Bearer token** — set `Extra = {"Authorization":"Bearer <token>"}`.
+- **Bearer token**: set `Extra = {"Authorization":"Bearer <token>"}`.
   The Extra blob is encrypted at rest (ADR 0019).
-- **Basic auth** — populate Login + Password. The URI carries them in the
+- **Basic auth**: populate Login + Password. The URI carries them in the
   `user:password@host` form, percent-escaped.
-- **API key in a custom header** — set `Extra =
+- **API key in a custom header**: set `Extra =
   {"X-API-Key":"<value>"}`.
-- **OAuth2** — out of scope for the Connection itself; the DAG performs
+- **OAuth2**: out of scope for the Connection itself; the DAG performs
   the token exchange and caches the token (in XCom or Variables). The
   Connection carries the client secret in Extra.
 
@@ -94,13 +94,13 @@ with urllib.request.urlopen(req) as resp:
 
 For HTTPS, set Conn Type to `https`. The URI builder renders the scheme
 accordingly; `urllib.request.urlopen` handles TLS via the system trust
-store. For self-signed certs, pass an explicit `ssl.SSLContext` — the
+store. For self-signed certs, pass an explicit `ssl.SSLContext`: the
 example DAG doesn't cover this, see the Python `ssl` docs.
 
 ## Example DAG
 
 [`examples/http_load`](https://github.com/dexadata/dexaflow/tree/main/examples/http_load) calls a local `go-httpbin`
-echo server and asserts the JSON round-trips. Stdlib only — no `requests`
+echo server and asserts the JSON round-trips. Stdlib only: no `requests`
 dep. The example's
 [README](https://github.com/dexadata/dexaflow/tree/main/examples/http_load/README.md)
 walks through Connection setup and verification.
@@ -118,12 +118,12 @@ walks through Connection setup and verification.
 ## Tier 1 integration test
 
 `TestHTTPConnectionURIShapeIntegration` (in `internal/storage/`) covers
-this entry. It validates the full delivery chain — Repository ->
+this entry. It validates the full delivery chain: Repository ->
 SecretConnectionURIs -> URI shape -> basic auth round-trip -> `__extra__`
-round-trip — without standing up a real HTTP server. The example DAG is
+round-trip: without standing up a real HTTP server. The example DAG is
 the operator's manual verification step.
 
-Tier 1 cost is zero — no service container needed (see
+Tier 1 cost is zero: no service container needed (see
 [#162](https://github.com/dexadata/dexaflow/issues/162)).
 
 ## Troubleshooting
@@ -138,9 +138,9 @@ Tier 1 cost is zero — no service container needed (see
 
 ## Related
 
-- ADR 0019 — secret encryption at rest.
-- ADR 0021 — agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
-- #75 — http connector umbrella.
-- #138 — chain-of-custody contract test (http has its own dedicated test).
-- #142 — connector cookbook umbrella.
-- #162 — tiered integration-test pipeline (http is Tier 1).
+- ADR 0019: secret encryption at rest.
+- ADR 0021: agent secret delivery (`AIRFLOW_CONN_<CONN_ID>`).
+- #75: http connector umbrella.
+- #138: chain-of-custody contract test (http has its own dedicated test).
+- #142: connector cookbook umbrella.
+- #162: tiered integration-test pipeline (http is Tier 1).

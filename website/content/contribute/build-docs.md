@@ -2,7 +2,7 @@
 title: Build the docs
 linkTitle: Build the docs
 weight: 30
-description: Build and preview the Dexaflow documentation site locally — Hugo + Docsy.
+description: Build and preview the Dexaflow documentation site locally, Hugo + Docsy.
 ---
 
 The documentation site is built with [Hugo](https://gohugo.io/) (extended) and the
@@ -12,14 +12,14 @@ under `website/`.
 ## Prerequisites
 
 - **Hugo extended**, v0.110.0 or newer (`hugo version` must show `+extended`).
-  CI pins `0.165.0`. Docsy needs the *extended* build — the plain build cannot
+  CI pins `0.165.0`. Docsy needs the *extended* build: the plain build cannot
   compile the theme's SCSS.
-- **Go** 1.26+ — used two ways: Hugo fetches Docsy (and its Bootstrap/Font Awesome
+- **Go** 1.26+: used two ways: Hugo fetches Docsy (and its Bootstrap/Font Awesome
   deps) as **Hugo Modules**, and the CLI/Go reference generators run `go run`
   against the root module.
-- **Node.js** 20+ — the PostCSS/autoprefixer toolchain the theme uses. Run
+- **Node.js** 20+: the PostCSS/autoprefixer toolchain the theme uses. Run
   `npm install` (or `npm ci`) inside `website/` once.
-- **Python** 3.12+ — the reference generators post-process markdown and render the
+- **Python** 3.12+: the reference generators post-process markdown and render the
   Python runtime API with `pdoc`. No system packages needed; `gen-python.sh`
   creates its own venv.
 
@@ -31,7 +31,7 @@ npm ci                      # PostCSS toolchain (package-lock.json is committed)
 hugo mod get                # fetch the Docsy module at the version pinned in go.mod
 ```
 
-Do **not** run `hugo mod get -u` — that upgrades past the pinned Docsy version.
+Do **not** run `hugo mod get -u`: that upgrades past the pinned Docsy version.
 `hugo` auto-downloads modules at exactly the pinned versions on the next build.
 
 ## Generate the reference (do this before building)
@@ -78,11 +78,11 @@ resolve, so that is the check to reproduce when a link report surprises you.
 
 ## How it is wired
 
-- **`website/hugo.toml`** — site config: Docsy module import, the dev/latest version
+- **`website/hugo.toml`**: site config: Docsy module import, the dev/latest version
   selector, the compact sidebar, and the top-navbar menu.
-- **`website/layouts/`** — the two local overrides: `index.html` (the landing page)
+- **`website/layouts/`**: the two local overrides: `index.html` (the landing page)
   and `baseof.html` (a one-line Mermaid cache fix; see the comment in the file).
-- **`website/content/`** — the docs tree, one directory per IA section.
+- **`website/content/`**: the docs tree, one directory per IA section.
 - **`website/scripts/`** holds the four reference generators; `migration/` holds
   `build_redirects.py` and the one-time converters kept from the Hugo migration.
 - **`.github/workflows/website-build.yml`** runs on every PR that touches

@@ -73,7 +73,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	deps.Auth.AuthAudit = withClientAudit(deps.Auth.AuthAudit)
 	// Trust only the explicitly-configured proxies for X-Forwarded-For; the empty
 	// default trusts none, so c.ClientIP() is the direct peer and a spoofed XFF
-	// cannot forge it (audit H1). An invalid CIDR fails SECURE — trust none — not
+	// cannot forge it (audit H1). An invalid CIDR fails SECURE (trust none) not
 	// open.
 	trustedProxies := deps.Server.TrustedProxies
 	if err := r.SetTrustedProxies(deps.Server.TrustedProxies); err != nil {
@@ -131,7 +131,7 @@ func newServer(deps Dependencies) *gin.Engine {
 	r.POST("/auth/token", authRequest(), authTokenHandler(deps.Auth.Authenticator, deps.Auth.RateLimiter, deps.Auth.TokenTTLSecs, bg, deps.Auth.AuthAudit, deps.sessionCookie()))
 	// Transparent renewal (aresta #5): a still-valid bearer is re-minted with a
 	// fresh short TTL, bounded by max_lifetime. Under the public /api/v2/auth/
-	// prefix like login, it is self-gating — only a valid signed bearer can be
+	// prefix like login, it is self-gating: only a valid signed bearer can be
 	// renewed. Registered only when a renewer is wired. Rate-limited per client
 	// IP on its own limiter (#801), never the login one, so renewal traffic
 	// cannot spend an address's password-login budget.

@@ -101,7 +101,7 @@ func TestWarnDeprecatedPythonDefaultPath(t *testing.T) {
 // The property the whole warning rests on: following the Fix must make the
 // warning stop. A base_image pin is used verbatim by resolveBaseImage, so a
 // remedy naming python_version is one the author can follow, rebuild, and watch
-// reproduce the identical warning — at which point they filter the message and
+// reproduce the identical warning: at which point they filter the message and
 // the deprecation reaches nobody.
 //
 // This is the case the original test could not see: it built the config with
@@ -283,8 +283,8 @@ func (errWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe"
 // The warning is advisory, and the assertion has to be made where the damage
 // was: checkProjectPreconditions used to `return warnDeprecatedPython(...)`, so
 // a closed stderr aborted a compile that would otherwise have succeeded. The
-// renderer alone cannot show this — a caller is free to discard a returned
-// error — so the test drives the precondition gate the commands actually call.
+// renderer alone cannot show this: a caller is free to discard a returned
+// error, so the test drives the precondition gate the commands actually call.
 func TestDeprecationWarningIsNotFatalOnAFailingWriter(t *testing.T) {
 	t.Parallel()
 	d := deprecatedPythonLine(t)
@@ -364,7 +364,7 @@ func TestWrapWords(t *testing.T) {
 }
 
 // `dexaflow validate` is the sub-second command an author runs in a loop with
-// dexaflow.yaml open — the exact moment this warning is worth something, and the
+// dexaflow.yaml open: the exact moment this warning is worth something, and the
 // one entry point that open-coded its preconditions and so never warned at all.
 // Driving the real cobra command rather than calling the helper is the point:
 // the bug was in the wiring, not in the renderer.

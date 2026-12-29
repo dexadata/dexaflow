@@ -163,7 +163,7 @@ def test_dbt_group_mixed_with_operators(monkeypatch, tmp_path, package):
         a()
     """,
     # NOTE: a top-level provider import (e.g. an amazon S3 operator) is NOT in
-    # this list — it is no longer treated as "unsupported". It gets a dedicated
+    # this list: it is no longer treated as "unsupported". It gets a dedicated
     # actionable message pointing at connectors: (ADR 0038 #2), covered by
     # test_shim_edges.test_top_level_provider_import_gives_actionable_message.
 ])

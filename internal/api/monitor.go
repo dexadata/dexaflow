@@ -39,7 +39,7 @@ func componentHealth(hb Heartbeater) (status, heartbeat string) {
 // HealthInfoResponse). The Airflow UI's home dashboard polls it to color the
 // component health widgets (metadatabase, scheduler, triggerer, dag processor).
 //
-// The metadatabase status is a real probe of the "postgres" checker — the SAME
+// The metadatabase status is a real probe of the "postgres" checker: the SAME
 // check /readyz runs, connection and schema both. It has to be: this endpoint
 // reads the same checks map, and when it did Ping only, the #1023 state produced
 // a control plane answering `metadatabase: healthy` at HTTP 200 here while
@@ -48,7 +48,7 @@ func componentHealth(hb Heartbeater) (status, heartbeat string) {
 // whether the database is fine must not be the one surface that says it is.
 //
 // The scheduler status is a real heartbeat (sched, when wired, reports its last
-// loop tick — a stalled leader goes unhealthy). Dexaflow's single Go control plane
+// loop tick: a stalled leader goes unhealthy). Dexaflow's single Go control plane
 // subsumes the triggerer and DAG-processor roles (no separate Python daemons):
 // triggering is folded into the scheduler, so triggerer mirrors the scheduler
 // heartbeat (the UI labels it as such), and DAG "processing" is GitOps
@@ -63,7 +63,7 @@ func monitorHealthHandler(checks map[string]HealthChecker, sched Heartbeater, bu
 			if err := checkDependency(ctx, hc); err != nil {
 				// Unlike /readyz this endpoint always answers 200 (the Airflow
 				// HealthInfoResponse carries the verdict in the body), so the
-				// error is logged rather than returned — and, as there, never
+				// error is logged rather than returned, and, as there, never
 				// echoed to the caller.
 				slog.WarnContext(c.Request.Context(), "monitor health check failed", "dependency", "postgres", "error", err)
 				dbStatus = healthStatusUnhealthy

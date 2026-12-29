@@ -7,8 +7,8 @@ import (
 )
 
 // TestPrintSetupSummaryHighlightsCredentials: a fresh install's credentials are
-// rendered as a high-contrast block — horizontal dividers, an uppercased title,
-// and the password unmissable on its own line — so users stop losing the
+// rendered as a high-contrast block: horizontal dividers, an uppercased title,
+// and the password unmissable on its own line, so users stop losing the
 // generated password in the install log (#122). Plain-text (no color) here so
 // the assertion is stable on non-TTY (the buffer is not a *os.File).
 func TestPrintSetupSummaryHighlightsCredentials(t *testing.T) {

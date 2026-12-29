@@ -14,7 +14,7 @@ import (
 // TestObservabilityHandler pins the surface the metrics listener serves in every
 // role (ADR 0049): /metrics plus the same /healthz and /readyz the full API
 // exposes. The scheduler role serves no API, so this is the only liveness/
-// readiness surface its pod's kubelet probes can reach — it must behave exactly
+// readiness surface its pod's kubelet probes can reach: it must behave exactly
 // like the API's copy (trivial liveness; readiness pings every dependency).
 func TestObservabilityHandler(t *testing.T) {
 	reg := prometheus.NewRegistry()

@@ -31,7 +31,7 @@ func TestBuildPodFloorsActiveDeadlineWhenNoTimeout(t *testing.T) {
 }
 
 // TestBuildPodUserTimeoutWinsOverFloor: a user-declared timeout is never
-// shortened by the floor — whether it is below the ceiling (the common case) or
+// shortened by the floor: whether it is below the ceiling (the common case) or
 // above it (the user has explicitly asked for a longer bound, which is theirs to
 // make). The deadline is derived from the user's timeout (plus the startup
 // headroom and grace that keep the agent the enforcer), never from the ceiling.
@@ -54,7 +54,7 @@ func TestBuildPodUserTimeoutWinsOverFloor(t *testing.T) {
 				t.Fatal("a declared timeout must produce a pod deadline")
 			}
 			if *got != want {
-				t.Errorf("activeDeadlineSeconds = %d, want %d — derived from the user's %d, not the ceiling %d",
+				t.Errorf("activeDeadlineSeconds = %d, want %d: derived from the user's %d, not the ceiling %d",
 					*got, want, tc.timeout, tc.ceiling)
 			}
 		})
@@ -63,7 +63,7 @@ func TestBuildPodUserTimeoutWinsOverFloor(t *testing.T) {
 
 // TestBuildPodNoDeadlineWhenCeilingDisabled: with no declared timeout AND the
 // credential ceiling disabled (non-positive, the operator's documented "no
-// ceiling"), the pod carries no deadline — the same zero-means-unbounded
+// ceiling"), the pod carries no deadline: the same zero-means-unbounded
 // convention the warm worker's attempt watchdog follows for the same knob.
 func TestBuildPodNoDeadlineWhenCeilingDisabled(t *testing.T) {
 	req := sampleReq()
@@ -76,8 +76,8 @@ func TestBuildPodNoDeadlineWhenCeilingDisabled(t *testing.T) {
 
 // TestBuildPodDeadlineOutlastsDeclaredTimeout locks the layering that keeps the
 // agent, not the kubelet, the enforcer of a declared execution_timeout. The
-// kubelet counts activeDeadlineSeconds from pod.Status.StartTime — stamped
-// before the image pull — while the agent's own deadline starts only inside its
+// kubelet counts activeDeadlineSeconds from pod.Status.StartTime: stamped
+// before the image pull, while the agent's own deadline starts only inside its
 // execute step, after the image pull, the volume mount, container start, the
 // token exchange, the gRPC dial, Register, GetTaskSpec, buildEnv and the RUNNING
 // report. So a deadline equal to the declared timeout makes the kubelet win by
@@ -130,7 +130,7 @@ func TestPodDeadlineLetsTheAgentTimeoutFirst(t *testing.T) {
 		t.Fatal("a declared timeout must produce a pod deadline")
 	}
 	// Worst healthy case: the agent's clock starts a full dispatch-lost threshold
-	// after the kubelet's — a pod still inside that window is one the control
+	// after the kubelet's: a pod still inside that window is one the control
 	// plane itself treats as healthily starting. The agent then fires at
 	// headroom+timeout on the kubelet's clock, and must still have the pod's
 	// termination grace left to shut the child down and deliver its report.
@@ -141,7 +141,7 @@ func TestPodDeadlineLetsTheAgentTimeoutFirst(t *testing.T) {
 			"the kubelet must not preempt the agent's report", *deadline, slack, agentFiresAt)
 	}
 	// The other half of the bug class: when the kubelet DOES win, this is what the
-	// operator gets — no mention of the declared timeout, nothing actionable.
+	// operator gets: no mention of the declared timeout, nothing actionable.
 	killed := &corev1.Pod{Status: corev1.PodStatus{
 		Phase:  corev1.PodFailed,
 		Reason: "DeadlineExceeded",
@@ -159,8 +159,8 @@ func TestPodDeadlineLetsTheAgentTimeoutFirst(t *testing.T) {
 // TestBuildPodDeadlineCapsTerminationGraceTerm bounds the overshoot a DAG can
 // buy itself through the grace term (#910 review F2).
 //
-// Execution.TerminationGracePeriodSeconds is unvalidated — a bare *int64 in
-// internal/domain — so a DAG may declare 3600. Added verbatim, that pushes the
+// Execution.TerminationGracePeriodSeconds is unvalidated: a bare *int64 in
+// internal/domain, so a DAG may declare 3600. Added verbatim, that pushes the
 // pod's deadline an hour past the declared timeout, and the kubelet then grants
 // the same hour of SIGTERM grace again on top: the pod outlives its declared
 // execution_timeout by about two hours. The term is still right to ADD (it
@@ -211,8 +211,8 @@ func TestBuildPodDeadlineCapsTerminationGraceTerm(t *testing.T) {
 //
 // The apiserver validates activeDeadlineSeconds into [1, math.MaxInt32] at pod
 // CREATE. Since the deadline is now the declared timeout PLUS the startup
-// headroom and the grace term, a declared timeout near MaxInt32 — 68 years, so
-// only ever a typo or a generated spec — flips the pod from "created with a
+// headroom and the grace term, a declared timeout near MaxInt32: 68 years, so
+// only ever a typo or a generated spec: flips the pod from "created with a
 // deadline nothing will ever reach" to "create rejected", which the executor
 // surfaces as a permanently Rejected dispatch. The sum is clamped instead, on
 // the credential-ceiling branch too: that value is an operator-configured

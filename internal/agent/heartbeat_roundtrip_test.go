@@ -134,7 +134,7 @@ func TestHeartbeatRenewalRoundTrip(t *testing.T) {
 		t.Fatalf("server saw %d tokens, want >= 2", len(seen))
 	}
 	// Beat #1 carried the dispatch token (5m TTL); beat #2 carried the renewed one
-	// (10m TTL) — proof the agent swapped to the new bearer.
+	// (10m TTL): proof the agent swapped to the new bearer.
 	if got := ttlOf(t, seen[0]); got != dispatchTTL {
 		t.Errorf("beat #1 bearer TTL = %v, want the dispatch TTL %v", got, dispatchTTL)
 	}

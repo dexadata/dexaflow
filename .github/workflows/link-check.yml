@@ -3,12 +3,12 @@ name: Link & image check (Markdown)
 # Link + image checker for the repo's hand-written governance Markdown (README and
 # friends). It exists because two breakages shipped with nothing guarding them:
 # README images 404'd after the Hugo migration moved their assets, and README doc
-# links 404'd — both are dead *relative* paths a build-time check catches instantly.
+# links 404'd: both are dead *relative* paths a build-time check catches instantly.
 #
 # Companion coverage: the built Hugo site (website/public) is link-checked inside
 # website-build.yml, so between the two workflows we cover (a) the rendered site and
 # (b) the tracked Markdown. Behaviour (retries, accepted status codes, loopback) is
-# in lychee.toml; flaky-host ignores are in .lycheeignore — both at the repo root.
+# in lychee.toml; flaky-host ignores are in .lycheeignore: both at the repo root.
 #
 # Scoped to the checked files + the checker's own config so it only fires when a
 # change can actually affect the result.
@@ -44,7 +44,7 @@ on:
     - cron: "17 6 * * 1"
   workflow_dispatch:
 
-# Least-privilege: read-only. No write scopes — this job only reports.
+# Least-privilege: read-only. No write scopes: this job only reports.
 permissions:
   contents: read
 

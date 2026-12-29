@@ -20,14 +20,14 @@ const secretMask = "***"
 
 // redactExtra masks secret-bearing values in a connection's free-form `extra`
 // before it is returned by the read API (#11). The extra is where provider
-// secrets live — Databricks `client_secret`/`token`, Snowflake/`private_key`,
-// BigQuery `keyfile_dict` — so echoing it verbatim leaks credentials on a plain
+// secrets live: Databricks `client_secret`/`token`, Snowflake/`private_key`,
+// BigQuery `keyfile_dict`, so echoing it verbatim leaks credentials on a plain
 // GET. Non-sensitive keys (host, http_path, account, warehouse, schema, method)
 // are preserved so the UI/operator can still read the connection's shape.
 //
 // Keys are matched by name via isSensitiveKey, which also covers Airflow's
 // prefixed form (extra__<type>__client_secret). If the extra is not a JSON
-// object (unexpected), it is redacted wholesale — fail closed rather than risk
+// object (unexpected), it is redacted wholesale: fail closed rather than risk
 // echoing a secret. A masked value written straight back is treated as
 // "unchanged" by the write path (unmaskExtra restores it from the stored blob),
 // so a round-tripped GET never persists the mask over the real secret (#874).
@@ -233,7 +233,7 @@ func (b connectionBody) toPatch(connID string, stored domain.Connection) domain.
 //   - incoming a JSON object → every value (recursively) equal to the mask is
 //     replaced by the stored value at the same key; a masked key with no stored
 //     counterpart is dropped. If any mask survives (e.g. a mask buried in an
-//     array the stored side cannot supply), preserve the whole field — fail
+//     array the stored side cannot supply), preserve the whole field: fail
 //     closed rather than persist a literal mask.
 //   - otherwise (not the mask, not an object; includes "") → persist as-is, so
 //     an explicit "" still clears the field.
@@ -301,7 +301,7 @@ func unmaskMap(in, stored map[string]any, topLevel bool) {
 // is restored from the stored element at the same index when present; map and
 // nested-array elements are recursed. Anything a mask cannot be resolved from
 // (a shorter/absent stored array, a type mismatch) is left as the mask, so
-// containsMask forces the whole field to be preserved — never a silent drop that
+// containsMask forces the whole field to be preserved: never a silent drop that
 // would shift array indices.
 func unmaskSlice(in, stored []any) {
 	for i, v := range in {
@@ -544,7 +544,7 @@ func connectionBulkResource(store ConnectionStore, audit ResourceAuditWriter) bu
 
 // effectiveConnectionDTO re-reads the connection after a write so the response
 // reflects the merged result (preserved + cleared + set fields), with secrets
-// masked — never an echo of the request body, which would show empty for every
+// masked: never an echo of the request body, which would show empty for every
 // field the caller left the store to preserve.
 func effectiveConnectionDTO(c *gin.Context, store ConnectionStore, connID string) (connectionDTO, error) {
 	got, err := store.GetConnection(c.Request.Context(), tenantOf(c), connID)
@@ -566,7 +566,7 @@ func deleteConnectionHandler(store ConnectionStore, audit ResourceAuditWriter) g
 }
 
 // handleConnWriteError reports a missing encryption key as a clear 503 rather
-// than a generic 500 (writes are refused without a key — ADR 0019).
+// than a generic 500 (writes are refused without a key: ADR 0019).
 func handleConnWriteError(c *gin.Context, err error) {
 	if err.Error() == "no encryption key configured" {
 		AbortProblem(c, http.StatusServiceUnavailable, "encryption unavailable",

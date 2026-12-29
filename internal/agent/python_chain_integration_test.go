@@ -92,8 +92,8 @@ func TestE2EPrintReachesSinkIntegration(t *testing.T) {
 }
 
 // TestE2EPrintSurvivesOsExitIntegration is the Defense 1 contract: a task that
-// prints and immediately calls os._exit(0) — which SKIPS atexit handlers and
-// would lose buffered bytes — must still ship every line. With `-u` Python
+// prints and immediately calls os._exit(0), which SKIPS atexit handlers and
+// would lose buffered bytes: must still ship every line. With `-u` Python
 // writes synchronously so the pipe already has the bytes by the time the
 // process dies. WITHOUT `-u` (regression), the bytes might sit in Python's
 // 8 KiB block buffer and never reach the agent.
@@ -141,7 +141,7 @@ for i in range(%d):
 	sink := runPython(t, ctx, code)
 	got := sink.messagesFor("stdout")
 	if len(got) != lines {
-		t.Fatalf("expected %d stdout lines (matching the loop), got %d — "+
+		t.Fatalf("expected %d stdout lines (matching the loop), got %d: "+
 			"pipe back-pressure may have lost lines", lines, len(got))
 	}
 }
@@ -161,7 +161,7 @@ time.sleep(60)  # killed by ctx timeout below
 	defer cancel()
 	sink := runPython(t, ctx, code)
 	if !anyContains(sink.messagesFor("stdout"), "CANARIO_BEFORE_SLEEP") {
-		t.Fatalf("pre-kill print did not reach the sink — exec.Cmd.Wait should drain "+
+		t.Fatalf("pre-kill print did not reach the sink: exec.Cmd.Wait should drain "+
 			"the OS pipe before reporting completion. Captured: %+v", sink.lines)
 	}
 }

@@ -311,7 +311,7 @@ func logsServerWithTasks(reader LogReader, tasks TaskInstanceRepository) *gin.En
 
 // TestNoLogsSurfacesTheFailureReason is the operator-facing half of the fix: an
 // attempt whose agent died before it streamed anything used to render a bare
-// "No logs available for this attempt." — a dead end that sent operators to
+// "No logs available for this attempt.": a dead end that sent operators to
 // `kubectl logs`. When the control plane recorded WHY, the log view says so.
 func TestNoLogsSurfacesTheFailureReason(t *testing.T) {
 	const reason = "the control plane rejected this pod's projected ServiceAccount token."

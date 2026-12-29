@@ -28,7 +28,7 @@ type gridNodeDTO struct {
 
 // structureNodeDTO is the Airflow 3.2.1 NodeResponse for the graph view. The
 // graph's React Flow renderer reads the full node shape, so the optional fields
-// are emitted as null (matching real Airflow) rather than omitted — omitting
+// are emitted as null (matching real Airflow) rather than omitted: omitting
 // them leaves the graph canvas blank.
 type structureNodeDTO struct {
 	ID                 string              `json:"id"`

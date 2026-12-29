@@ -1,12 +1,12 @@
 ---
 title: Validate the native resolver on a real cluster (before enabling)
 weight: 59
-description: A turnkey runbook to prove the keyless external-secrets resolver end-to-end on EKS or GKE — the one thing an emulated store cannot validate — before turning the backend on in production.
+description: A turnkey runbook to prove the keyless external-secrets resolver end-to-end on EKS or GKE (the one thing an emulated store cannot validate) before turning the backend on in production.
 ---
 
-The native external-secrets resolver ([external secrets, section 4]({{< relref "external-secrets" >}})) ships **off by default**. Its whole surface — declaration scoping, the pod-side resolve chain, fail-closed behaviour, and the NetworkPolicy metadata-egress guard — is exercised in CI against an emulated AWS Secrets Manager (LocalStack). The **one** thing an emulator cannot prove is the **keyless identity handshake**: IRSA, EKS Pod Identity, and GKE Workload Identity all depend on the cloud's own OIDC provider and metadata path, injected at pod admission.
+The native external-secrets resolver ([external secrets, section 4]({{< relref "external-secrets" >}})) ships **off by default**. Its whole surface: declaration scoping, the pod-side resolve chain, fail-closed behaviour, and the NetworkPolicy metadata-egress guard, is exercised in CI against an emulated AWS Secrets Manager (LocalStack). The **one** thing an emulator cannot prove is the **keyless identity handshake**: IRSA, EKS Pod Identity, and GKE Workload Identity all depend on the cloud's own OIDC provider and metadata path, injected at pod admission.
 
-This runbook is that missing gate. Run it on a real EKS or GKE cluster and complete the [sign-off checklist](#sign-off-checklist) before you set `secrets.backend` in a production values file. It changes nothing permanent — it deploys one canary DAG and one throwaway secret, then tears both down.
+This runbook is that missing gate. Run it on a real EKS or GKE cluster and complete the [sign-off checklist](#sign-off-checklist) before you set `secrets.backend` in a production values file. It changes nothing permanent: it deploys one canary DAG and one throwaway secret, then tears both down.
 
 ## Before you start
 
@@ -19,14 +19,14 @@ Do this in a **non-production namespace** first.
 
 ## 1. Seed one throwaway secret
 
-Create a secret the canary will resolve, under the prefix you will configure. Keep the value recognisable so the assertion is unambiguous, and note it — you will delete it at the end.
+Create a secret the canary will resolve, under the prefix you will configure. Keep the value recognisable so the assertion is unambiguous, and note it: you will delete it at the end.
 
 - **AWS Secrets Manager:** `aws secretsmanager create-secret --name airflow/variables/canary_region --secret-string "eu-west-canary-42"`
 - **GCP Secret Manager:** `gcloud secrets create airflow-variables-canary_region --data-file=- <<< "eu-west-canary-42"` (map the separator to your `backendKwargs`).
 
 ## 2. Configure the backend + keyless identity (+ egress for GKE / Pod Identity)
 
-Install/upgrade the release in the test namespace with the backend pointed at your store, the task ServiceAccount bound to the reader identity, and — only for the mechanisms that reach the metadata range — the scoped egress exception.
+Install/upgrade the release in the test namespace with the backend pointed at your store, the task ServiceAccount bound to the reader identity, and (only for the mechanisms that reach the metadata range) the scoped egress exception.
 
 ```yaml
 # values-canary.yaml
@@ -44,7 +44,7 @@ taskServiceAccount:
 
 taskNetworkPolicy:
   enabled: true
-  # ONLY for EKS Pod Identity or GKE WI — IRSA needs no exception (public STS).
+  # ONLY for EKS Pod Identity or GKE WI: IRSA needs no exception (public STS).
   allowMetadataEgress: []
     # - 169.254.170.23/32   # EKS Pod Identity agent
     # - 169.254.169.254/32  # GKE metadata server (Dataplane V2)
@@ -61,7 +61,7 @@ Match the `allowMetadataEgress` line to your mechanism:
 
 The `/32` is not a suggestion: the chart **refuses to render** an entry wider
 than one host (IPv4 `/32`, IPv6 `/128`). A `169.254.0.0/16` would not widen the
-exception, it would delete the metadata block — egress rules are additive, so a
+exception, it would delete the metadata block: egress rules are additive, so a
 rule allowing the range overrides the `except` in the allow-all rule.
 
 ## 3. Deploy the canary DAG
@@ -95,11 +95,11 @@ variables:
 
 Compile, push, unpause, and trigger it (`dexaflow compile … && dexaflow push … && dexaflow admin dags unpause canary_secrets && curl -X POST …/dagRuns`). A DAG registered for the first time starts paused, and its triggered run waits in `queued` until the unpause.
 
-## 4. Assert — the four things only a real cluster proves
+## 4. Assert: the four things only a real cluster proves
 
-1. **Keyless resolve works.** The `check` task reaches `success`, and its logs contain `CANARY_RESOLVED=eu-west-canary-42`. This proves the pod authenticated as its ServiceAccount, the cloud injected the token, and the resolver read the store — the whole keyless path.
+1. **Keyless resolve works.** The `check` task reaches `success`, and its logs contain `CANARY_RESOLVED=eu-west-canary-42`. This proves the pod authenticated as its ServiceAccount, the cloud injected the token, and the resolver read the store: the whole keyless path.
 2. **Egress guard holds.** For Pod Identity / GKE WI, confirm the task pod's NetworkPolicy allows **only** the `/32` you listed: a probe to any other `169.254.0.0/16` address from the pod must be refused. For IRSA, confirm no metadata exception was added.
-3. **Fail-closed on missing permission.** Remove the store read permission from the reader role (or point at a name the role cannot read) and re-run. The task must **fail** with a sanitized reason — never the secret value, never a fallback to a wrong value. A clean miss (a name absent from the store) must instead fall through to the vault and, if also absent there, simply not export the name.
+3. **Fail-closed on missing permission.** Remove the store read permission from the reader role (or point at a name the role cannot read) and re-run. The task must **fail** with a sanitized reason: never the secret value, never a fallback to a wrong value. A clean miss (a name absent from the store) must instead fall through to the vault and, if also absent there, simply not export the name.
 4. **Declaration is the scope authority.** A task that does **not** declare `canary_region` must **not** receive it, even with the backend configured.
 
 ## 5. Tear down
@@ -119,9 +119,9 @@ Enable `secrets.backend` in production only when all of these passed on the targ
 - [ ] A permission-denied read failed the task closed with no secret in the error (assertion 3).
 - [ ] An undeclared name was not delivered (assertion 4).
 - [ ] The provider backend package is baked into the production task image.
-- [ ] Both EKS and GKE were validated **separately** if you run both — the keyless mechanisms differ and do not transfer.
+- [ ] Both EKS and GKE were validated **separately** if you run both: the keyless mechanisms differ and do not transfer.
 
 ## See also
 
-- [External secrets (keyless, ESO, mounted)]({{< relref "external-secrets" >}}) — the full option matrix and the resolver's guarantees.
-- [Agent credential transport]({{< relref "agent-credential-transport" >}}) — how the vault path delivers secrets, for contrast.
+- [External secrets (keyless, ESO, mounted)]({{< relref "external-secrets" >}}): the full option matrix and the resolver's guarantees.
+- [Agent credential transport]({{< relref "agent-credential-transport" >}}): how the vault path delivers secrets, for contrast.

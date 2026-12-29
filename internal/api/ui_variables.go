@@ -56,7 +56,7 @@ func maskedValue(key, value string) string {
 // NOT NULL it cannot be preserved at the SQL layer, so "preserve" is resolved
 // here to the stored value (available on update). On create there is nothing to
 // preserve, so an absent or masked value becomes an explicit empty string (fail
-// closed — never persist a literal mask as the real value). An explicit "" for a
+// closed: never persist a literal mask as the real value). An explicit "" for a
 // non-mask value always clears.
 func buildVariablePatch(key string, value, desc *string, stored domain.Variable, isCreate bool) domain.VariablePatch {
 	p := domain.VariablePatch{Key: key, Description: desc}
@@ -304,7 +304,7 @@ func decodeBulkVariable(raw json.RawMessage) (key string, value, desc *string, e
 
 // effectiveVariableDTO re-reads the variable after a write so the response
 // reflects the merged result (preserved + cleared + set fields), with a
-// sensitive-keyed value masked — never an echo of the request body.
+// sensitive-keyed value masked: never an echo of the request body.
 func effectiveVariableDTO(c *gin.Context, store VariableStore, key string) (variableDTO, error) {
 	v, err := store.GetVariable(c.Request.Context(), tenantOf(c), key)
 	if err != nil {

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /installation.html
 # --- end AUTO redirect aliases ---
@@ -8,7 +8,7 @@ weight: 30
 description: Install the dexaflow CLI and provision the managed Python environment.
 ---
 
-Dexaflow ships in **two editions** — pick the install path that matches the one
+Dexaflow ships in **two editions**: pick the install path that matches the one
 you want:
 
 | Edition | Where it runs | Who it's for | Install path |
@@ -46,7 +46,7 @@ Almost nothing. The control plane, CLI, and agent are **static Go binaries**,
 and `dexaflow setup` uses the Python 3.11, 3.12 or 3.13 you have, or provisions
 a Python 3.11 itself if you have none.
 
-There are **two execution paths** — and **no Docker executor**, on purpose
+There are **two execution paths**, and **no Docker executor**, on purpose
 ([ADR 0015](/project/adrs/0015-kubernetes-only-execution/)):
 the Docker Go SDK carries an unfixable advisory (Moby AuthZ bypass,
 GO-2026-4887) that would reach the control-plane binary and fail the security
@@ -57,7 +57,7 @@ gate. So:
 | **subprocess** | just the install (binaries + a managed Python) | none (dev-only) | fast local iteration, small projects |
 | **kubernetes** | + Docker (to host a local **k3d** cluster; k3d/kubectl fetched on demand) | real pods | production parity, the staging volume, resource limits |
 
-Docker, when present, is only the engine that **hosts the local k3d cluster** —
+Docker, when present, is only the engine that **hosts the local k3d cluster**:
 it is never an executor itself. `dexaflow setup` **detects what's present and
 picks the highest path available**; without Docker it uses subprocess. Run
 [`dexaflow doctor`](#dexaflow-doctor) anytime to see where you stand, and see
@@ -65,7 +65,7 @@ picks the highest path available**; without Docker it uses subprocess. Run
 
 ### What `dexaflow setup` does
 
-`setup` is idempotent — re-running is safe. It:
+`setup` is idempotent: re-running is safe. It:
 
 1. **Picks a Python for the parser.** A managed CPython already installed
    under `~/.dexaflow/python` wins. Otherwise it uses the first of
@@ -81,12 +81,12 @@ picks the highest path available**; without Docker it uses subprocess. Run
 2. **Extracts the DAG parser and the Python runtime** (embedded in the binary) to
    `~/.dexaflow/pysrc`.
 3. **Points `parser_cmd` at the parser** in `~/.dexaflow/config.yaml`. The parser is
-   pure Python with its dependencies vendored (the Airflow shim and PyYAML — ADR
-   0024), so there is **no parser venv, no pip, and no Apache Airflow install** — it
+   pure Python with its dependencies vendored (the Airflow shim and PyYAML: ADR
+   0024), so there is **no parser venv, no pip, and no Apache Airflow install**: it
    runs on the interpreter from step 1 directly.
 4. **Creates your workspace** (default `~/dexaflow`, override with `--workspace`)
    for your DAG projects, and asks (on a terminal) for the workspace, executor
-   (`subprocess` for local use, `k8s` for a dev mini-cluster — changeable later),
+   (`subprocess` for local use, `k8s` for a dev mini-cluster: changeable later),
    and UI port. Run non-interactively (e.g. `curl | sh`) it uses sensible defaults.
 5. **Creates the Local admin** (`admin@dexaflow.local`) with a generated,
    human-friendly password, **shown once** at the end (only its hash is stored).
@@ -101,7 +101,7 @@ Production-grade deploys are Cluster's job. See [Editions](/concepts/editions/).
 {{% /alert %}}
 
 Everything Dexaflow manages lives under `~/.dexaflow`; your DAG source lives in
-the workspace — the two are kept separate.
+the workspace: the two are kept separate.
 
 ```bash
 dexaflow setup                      # interactive on a terminal; defaults otherwise (safe to re-run)
@@ -119,7 +119,7 @@ it. The workspace is just a convenient home for those projects.
 
 Dexaflow ships **Linux and macOS** binaries for **amd64 and arm64**. Because
 the install never touches your system package manager, the Linux
-**distribution does not matter** — only the C library and CPU architecture do:
+**distribution does not matter**: only the C library and CPU architecture do:
 
 - **glibc distros** (Ubuntu, Debian, Fedora, RHEL/Rocky/Alma, Arch, openSUSE)
   and **musl** (Alpine) are both supported; `setup` detects musl and fetches
@@ -164,7 +164,7 @@ before `v0.5.0` were cut before the repository moved, and were signed by
 
 ### `dexaflow doctor`
 
-A read-only diagnostic — it changes nothing:
+A read-only diagnostic: it changes nothing:
 
 ```console
 $ dexaflow doctor
@@ -224,7 +224,7 @@ install-script path uses (managed CPython under `~/.dexaflow/`).
 
 ### Uninstalling Local
 
-Use the built-in command — it removes the install directory and (with
+Use the built-in command: it removes the install directory and (with
 `--purge`) your workspace too:
 
 ```bash
@@ -245,11 +245,11 @@ rm -rf ~/dexaflow              # what `--purge` adds (your workspace)
 ## Install Cluster
 
 Cluster installs the **control plane into Kubernetes** via the Dexaflow Helm
-chart. Task pods are scheduled into the cluster by the same control plane —
+chart. Task pods are scheduled into the cluster by the same control plane:
 no host-side process supervisor, no managed Python sidecar. DAGs ship as
 **container images** built in CI ([CI/CD & deploy examples](/operate/cicd-deploy/)).
 
-The chart is **cloud-portable** — the same commands install unchanged on
+The chart is **cloud-portable**: the same commands install unchanged on
 **EKS, GKE, AKS**, or any conformant Kubernetes cluster.
 
 An install runs one tenant, `default`, which is what one organization needs.
@@ -260,7 +260,7 @@ Serving several organizations from one install is an
 
 The chart is published as an **OCI artifact** next to the images, and it
 **auto-generates its own agent-TLS certificate** by default. So there is **no
-cert-manager to install and no TLS Secret to pre-create** — TLS on the agent
+cert-manager to install and no TLS Secret to pre-create**: TLS on the agent
 gRPC channel stays **mandatory**, the chart just mints a stable self-signed CA
 + server cert for you and reuses it across upgrades. Point the chart at your
 external Postgres and Redis and go:
@@ -275,12 +275,12 @@ helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version <VERSION>
   --set bootstrap.password='change-me'
 ```
 
-That's the whole install — **no cert-manager, no pre-created Secret**. The only
+That's the whole install: **no cert-manager, no pre-created Secret**. The only
 values you must supply are your two datastore URLs and the three credentials.
 Using RDS or Cloud SQL? Their certificates are signed by a CA the system trust
 store does not carry, so read [private CA](#if-your-postgres-uses-a-private-ca-rds-cloud-sql)
 below before running this.
-`--version` takes the chart version — the
+`--version` takes the chart version: the
 [latest release](https://github.com/dexadata/dexaflow/releases) tag with the
 leading `v` stripped (per SemVer2).
 
@@ -288,7 +288,7 @@ leading `v` stripped (per SemVer2).
 
 `sslmode=verify-full` above verifies the server certificate against the
 **system** trust store. That is right whenever the Postgres certificate chains
-to a public CA — Azure Database for PostgreSQL Flexible Server does, for
+to a public CA: Azure Database for PostgreSQL Flexible Server does, for
 instance, so the quickstart works there unchanged. It is wrong for offerings
 that sign with a provider or per-instance CA that no system root store carries,
 where you get a certificate-verification failure at connect time.
@@ -308,7 +308,7 @@ helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version <VERSION>
 ```
 
 The chart mounts the bundle at that path in **both** the control plane and the
-pre-install migration Job. Both read the same DSN, so both need the file —
+pre-install migration Job. Both read the same DSN, so both need the file:
 before this was fixed the server started and the migration Job failed, which
 surfaced as `Job Failed` from `helm install` with the real error only in the
 Job pod's log.
@@ -321,7 +321,7 @@ or the Cloud SQL Auth Proxy, or connect via the instance DNS name
 (`<instance>.<region>.<project>.cloudsql.goog`) with a customer-managed CA.
 {{% /alert %}}
 
-The two consumers do not use the same Postgres driver — the control plane uses
+The two consumers do not use the same Postgres driver: the control plane uses
 pgx, the migration Job links lib/pq. Both read `sslrootcert=<path>` identically,
 which is why the recipe above is safe on both. `sslrootcert=system` is **pgx
 only**: put it in this shared DSN and the control plane starts while the
@@ -337,7 +337,7 @@ edge on `main` ahead of the next release.
 ### Install from source
 
 Installing the chart straight from a checkout of **`main`** is the
-**bleeding-edge** alternative to the published OCI chart — use it to pick up
+**bleeding-edge** alternative to the published OCI chart: use it to pick up
 changes that have merged to `main` but not yet been cut into a release. The
 OCI-chart and auto-generated-TLS features are live in released charts too, so
 this is only needed when you want `main`. Same required values, from the
@@ -382,14 +382,14 @@ ServiceMonitor, NetworkPolicy):
   credentials. Skipped when you bring your own via `*.existingSecret`.
 
 Open the UI by port-forwarding the Service, or enable `ingress.enabled=true`
-with a controller of your choice — see the chart's
+with a controller of your choice: see the chart's
 [ingress values](/operate/helm-chart/) for the field shape. Log in as the bootstrap
 admin (`admin@dexaflow.local` / the password you set above) and rotate it. A
 database created before the rename keeps its `admin@leoflow.local`.
 
 ### Prerequisites
 
-Two external datastores and one cluster capability — that's all a default
+Two external datastores and one cluster capability: that's all a default
 install needs. **cert-manager is NOT required** (the chart auto-generates
 agent TLS, above).
 
@@ -398,10 +398,10 @@ agent TLS, above).
 | A **Kubernetes cluster** (1.27 or later and still supported by its provider; see [compatibility](/reference/compatibility/)) | runs the control plane and task pods |
 | `kubectl` + **Helm 3.8+** | apply the chart; Helm 3.8+ is required to `helm install` an OCI chart |
 | An **external Postgres** (PostgreSQL **18**, the only tested version; other majors are best effort, see [compatibility](/reference/compatibility/)) | Cluster datastore: the chart refuses to install without `database.url` (the embedded datastore is Local-only) |
-| An **external Redis** (Redis **6.0+**) | XCom + advisory locks — the chart refuses to install without `redis.url` |
+| An **external Redis** (Redis **6.0+**) | XCom + advisory locks: the chart refuses to install without `redis.url` |
 | A **default StorageClass** | the control-plane logs PVC (`logs.persistence.enabled: true`, on by default) binds to it |
 
-Managed services are first-class — RDS / Cloud SQL / Azure Database for
+Managed services are first-class: RDS / Cloud SQL / Azure Database for
 Postgres on the SQL side; ElastiCache / Memorystore / Azure Cache for Redis.
 See the [compatibility page](/reference/compatibility/) for tested versions; managed providers that present a per-instance or
 provider-specific CA expose a `caConfigMap` knob (Postgres and Redis sides
@@ -409,15 +409,15 @@ respectively) for verified TLS.
 
 {{% alert title="A fresh cluster with no default StorageClass (e.g. EKS Auto Mode)" color="warning" %}}
 The logs PVC binds to the cluster's **default StorageClass**. On a truly
-fresh cluster that has **none** — notably **EKS Auto Mode**, which ships
-without a default — the PVC hangs `Pending` and the control-plane pod never
+fresh cluster that has **none**: notably **EKS Auto Mode**, which ships
+without a default: the PVC hangs `Pending` and the control-plane pod never
 starts. Two fixes:
 
 - **Name a StorageClass:** `--set logs.persistence.storageClass=gp2` on EKS
   (use e.g. `standard-rwo` on GKE, `managed-csi` on AKS), or mark one
   StorageClass as the cluster default.
 - **Ephemeral trial:** `--set logs.persistence.enabled=false` uses an
-  `emptyDir` instead — **logs are lost on every pod restart**; dev only.
+  `emptyDir` instead: **logs are lost on every pod restart**; dev only.
 {{% /alert %}}
 
 {{% alert title="No managed datastore yet? There's a PoC path." color="info" %}}
@@ -454,7 +454,7 @@ The quickstart is production-*shaped* but not production-*hardened*. For a real
 deploy, layer on:
 
 - **cert-manager / BYO TLS.** The default auto-generated cert is a stable
-  self-signed CA — fine for the in-cluster agent channel, but many orgs want
+  self-signed CA: fine for the in-cluster agent channel, but many orgs want
   cert-manager-issued or externally-rooted certs with automatic rotation. Set
   `agentTLS.serverCertSecret` + `agentTLS.caConfigMap` and the chart uses them
   verbatim (skipping auto-gen). Full recipe: [Cluster TLS with cert-manager](/operate/cluster-tls/).
@@ -466,11 +466,11 @@ deploy, layer on:
   Longhorn-rwx / CephFS / EFS / Azure Files / GCP Filestore) or ship logs to an
   object store (`logs.sink`); a `ReadWriteOnce` PVC pins you to a single
   replica.
-- **NetworkPolicy — two independent values, and the task-pod one is the
+- **NetworkPolicy: two independent values, and the task-pod one is the
   containment.** `networkPolicy.enabled=true` restricts the **control plane**,
   and only its **ingress**: `networkPolicy.egress` is **empty by default, and the
   chart then renders a single empty egress *rule* (`- {}`), which matches every
-  destination** — deliberately, so that enabling the policy does not silently
+  destination**: deliberately, so that enabling the policy does not silently
   break Postgres / Redis / kube-apiserver access. (The distinction matters if you
   hand-write policies: an empty egress *list* under `policyTypes: [Egress]` is
   deny-all; an empty *rule* is allow-all.) Egress stays wide open until you
@@ -512,7 +512,7 @@ deploy, layer on:
 - **Both policies need a CNI that *enforces* NetworkPolicy.** A rendered policy
   object is not proof of enforcement: kindnet (the default on `kind`) enforces
   nothing; the AWS VPC CNI enforces policy only when its network-policy agent is
-  enabled — off by default on many EKS clusters; and on GKE, Dataplane V2
+  enabled: off by default on many EKS clusters; and on GKE, Dataplane V2
   (Cilium) enforces natively, while a non-DPv2 Standard cluster needs the
   network-policy addon or nothing enforces. Verify on your own CNI before
   treating either policy as a control.
@@ -528,7 +528,7 @@ deploy, layer on:
 
 {{% alert title="`secretScoping: enforce` denies secrets to a DAG that declares none" color="warning" %}}
 Under `enforce` a task receives **only** the Variables and Connections its
-`dexaflow.yaml` declares — and a DAG that declares **nothing** therefore receives
+`dexaflow.yaml` declares, and a DAG that declares **nothing** therefore receives
 **nothing**, not everything. The declaration schema is new, so most existing DAGs
 declare nothing and would break on the flip. Land it the way any breaking
 security change lands: leave `permissive` on while your DAGs adopt
@@ -545,13 +545,13 @@ The agent↔control-plane gRPC channel is **one-way (server) TLS**: the agent
 verifies the control-plane's **server** certificate, but the agent does
 **not** present a client certificate. The agent's *identity* is a **bearer
 JWT**, not an mTLS client cert. So "provision the cert" only ever concerns
-the server side — there are no per-agent client certs to mint or rotate.
+the server side: there are no per-agent client certs to mint or rotate.
 {{% /alert %}}
 
 {{% alert title="GitOps (ArgoCD / Flux): don't rely on auto-gen" color="warning" %}}
 Auto-generation uses Helm's `lookup` to find and reuse the existing cert
-Secret across upgrades. Cluster-less rendering — ArgoCD/Flux diffing or
-templating **without** live cluster access — can't `lookup`, so it either
+Secret across upgrades. Cluster-less rendering: ArgoCD/Flux diffing or
+templating **without** live cluster access: can't `lookup`, so it either
 regenerates the CA on every sync (breaking every already-running agent's
 trust) or renders an empty cert. Under GitOps, use **BYO / cert-manager**
 (`agentTLS.serverCertSecret` + `agentTLS.caConfigMap`) rather than auto-gen.
@@ -561,8 +561,8 @@ See [Cluster TLS](/operate/cluster-tls/).
 ### Upgrades
 
 `helm upgrade` runs the migrations Job, rolls the Deployment, and respects
-PDB/replica settings. The full upgrade contract — version skew, downtime
-expectations, rollback — lives in [Upgrades](/operate/upgrades/).
+PDB/replica settings. The full upgrade contract: version skew, downtime
+expectations, rollback: lives in [Upgrades](/operate/upgrades/).
 
 ### Verifying the chart and images
 
@@ -635,7 +635,7 @@ cosign verify-attestation "ghcr.io/dexadata/dexaflow-server:${TAG}" \
 ### Full values reference
 
 The chart [README on this site](/operate/helm-chart/) is auto-generated from
-`values.yaml` by `helm-docs` and documents every knob — TLS, observability,
+`values.yaml` by `helm-docs` and documents every knob: TLS, observability,
 networking, autoscaling, secret wiring. Treat it as the source of truth.
 
 ### Uninstalling Cluster
@@ -647,13 +647,13 @@ kubectl delete namespace dexaflow
 
 This removes the chart-managed resources. PVCs (e.g. for control-plane logs
 when `logs.persistence.enabled=true`) and any **external** Postgres / Redis
-data outlive the chart — drop them out of band when you're done.
+data outlive the chart: drop them out of band when you're done.
 
 ---
 
 ## Next
 
-- [Quickstart](/get-started/quickstart/) — run your first DAG.
+- [Quickstart](/get-started/quickstart/): run your first DAG.
 - [The `dexaflow local` workflow](/contribute/local-dev-loop/), the hot-reload inner loop
   (Local).
 - [Helm chart](/operate/helm-chart/): full Cluster values reference.

@@ -175,7 +175,7 @@ class _ConsoleLink:
 
 class ExtraLinkOperator(EchoOperator):
     """An operator that declares an operator_extra_link and persists its params during
-    execute() — exactly how Google/AWS operators expose their UI deep-link buttons."""
+    execute(): exactly how Google/AWS operators expose their UI deep-link buttons."""
     operator_extra_links = (_ConsoleLink(),)
 
     def execute(self, context):
@@ -185,7 +185,7 @@ class ExtraLinkOperator(EchoOperator):
 
 class _GenericLink:
     """A provider-agnostic link, shaped like Airflow's generic BaseOperatorLink: no
-    _format_link, only get_link(op, ti_key) reading BaseXCom.get_value — the path
+    _format_link, only get_link(op, ti_key) reading BaseXCom.get_value: the path
     Amazon/Azure/etc. use (#379)."""
     name = "Generic Console"
 
@@ -260,7 +260,7 @@ class FailingOperator(EchoOperator):
 
 
 class MultiKeyOperator(EchoOperator):
-    """Pushes a custom-keyed XCom during execute (besides its return value) — the
+    """Pushes a custom-keyed XCom during execute (besides its return value): the
     multi-key XCom pattern the runtime ships so it is stored/visible (#XCOM)."""
 
     def execute(self, context):
@@ -466,7 +466,7 @@ def test_run_operator_reschedule_rejects_when_not_wired(tmp_path, monkeypatch):
 def test_run_operator_translates_deferral(tmp_path, monkeypatch):
     # A deferrable operator (deferrable=True) raises TaskDeferred. With no
     # triggerer (Phase C), the runtime must fail with a clear, actionable message
-    # naming deferrable — not leak a raw TaskDeferred traceback.
+    # naming deferrable: not leak a raw TaskDeferred traceback.
     mod = _write_operator_module(tmp_path, monkeypatch)
     with pytest.raises(RuntimeError, match="deferrable"):
         runner.run_operator(f"{mod}.DeferringOperator", {})
@@ -505,7 +505,7 @@ def test_run_operator_tolerates_ti_xcom_push_and_try_number(tmp_path, monkeypatc
 
     # 43 of the google provider's operators persist a UI link via
     # context["ti"].xcom_push(...) at the end of execute(). With ti=None this
-    # crashed AFTER the real side effect (the worst failure — double-exec on
+    # crashed AFTER the real side effect (the worst failure: double-exec on
     # retry). The standalone context must provide a tolerant ti.
     runner.run_operator(f"{mod}.LinkPersistOperator", {})
 
@@ -558,7 +558,7 @@ def test_ti_xcom_pull_resolves_upstream_return_value(monkeypatch):
 def test_run_operator_does_not_inject_xcom_pull_map_as_kwarg(tmp_path, monkeypatch):
     # The upstream-xcom map exposed to ti.xcom_pull must NOT be mistaken by
     # _merge_operator_xcom for a param-bound LEOFLOW_XCOM_<PARAM> and injected as an
-    # operator constructor kwarg — that crashes the operator with an unexpected
+    # operator constructor kwarg: that crashes the operator with an unexpected
     # `by_task=` arg. (Caught by the live GCP compile >> invoke chain test.)
     out = tmp_path / "rv.json"
     monkeypatch.setenv("LEOFLOW_RETURN_VALUE_PATH", str(out))
@@ -572,8 +572,8 @@ def test_run_operator_does_not_inject_xcom_pull_map_as_kwarg(tmp_path, monkeypat
 
 def test_run_operator_writes_extra_links(tmp_path, monkeypatch):
     # Operators expose UI deep-link buttons (operator_extra_links) by persisting
-    # params via ti.xcom_push during execute(). The runtime — which has Airflow in
-    # the pod, unlike the Go control plane — computes each link's URL and writes it
+    # params via ti.xcom_push during execute(). The runtime, which has Airflow in
+    # the pod, unlike the Go control plane: computes each link's URL and writes it
     # out for the agent to ship back, so the UI can render the "open in <provider>"
     # button (ADR 0040, #375).
     out = tmp_path / "rv.json"
@@ -589,7 +589,7 @@ def test_run_operator_writes_extra_links(tmp_path, monkeypatch):
 
 def test_run_operator_generic_extra_links(tmp_path, monkeypatch):
     # The generic path (used in the pod for every provider): reuse each link's own
-    # get_link, bridging BaseXCom to the captured ti.xcom_push params — no metastore,
+    # get_link, bridging BaseXCom to the captured ti.xcom_push params: no metastore,
     # no Google-specific format_str (#379). Validated live against GCP; here via a
     # faked-Airflow generic link so it is covered without installing Airflow.
     _fake_airflow_links(monkeypatch)
@@ -608,7 +608,7 @@ def test_run_operator_generic_extra_links(tmp_path, monkeypatch):
 
 def test_run_operator_writes_custom_xcom_pushes(tmp_path, monkeypatch):
     # Custom-keyed ti.xcom_push during execute is shipped (besides return_value) so the
-    # control plane stores it and it shows in the XCom tab — Airflow parity for operator
+    # control plane stores it and it shows in the XCom tab: Airflow parity for operator
     # XComs. return_value is excluded (it travels via _write_return).
     pushes = tmp_path / "pushes.json"
     monkeypatch.setenv("LEOFLOW_RETURN_VALUE_PATH", str(tmp_path / "rv.json"))

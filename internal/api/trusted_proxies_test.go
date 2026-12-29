@@ -46,7 +46,7 @@ func clientIP(t *testing.T, r *gin.Engine, remoteAddr, xff string) string {
 }
 
 // TestTrustNoProxiesByDefault: with no trusted proxies configured, an
-// X-Forwarded-For header is attacker-controlled and must be ignored — ClientIP
+// X-Forwarded-For header is attacker-controlled and must be ignored: ClientIP
 // resolves to the direct peer. This is what stops a spoofed XFF from evading or
 // poisoning the login rate-limiter and the audit log (audit H1).
 func TestTrustNoProxiesByDefault(t *testing.T) {
@@ -58,7 +58,7 @@ func TestTrustNoProxiesByDefault(t *testing.T) {
 
 // TestTrustedProxyHonorsForwardedFor: when the direct peer IS a configured
 // trusted proxy, the left-most X-Forwarded-For entry is the real client and
-// ClientIP resolves to it — the intended path for a Pro deployment behind a
+// ClientIP resolves to it: the intended path for a Pro deployment behind a
 // known ingress.
 func TestTrustedProxyHonorsForwardedFor(t *testing.T) {
 	r := clientIPServer([]string{"203.0.113.9/32"})

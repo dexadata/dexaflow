@@ -38,7 +38,7 @@ alerts:
 	}
 }
 
-// An unknown alert type is rejected by the schema enum, not silently accepted —
+// An unknown alert type is rejected by the schema enum, not silently accepted:
 // consistent with how dbt granularity and connector names fail loud.
 func TestAlertsConfigRejectsUnknownType(t *testing.T) {
 	c := &DexaflowConfig{

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /connections/hive_cli.html
 # --- end AUTO redirect aliases ---
@@ -29,7 +29,7 @@ connectors:
 
 | Field | Where it goes | Notes |
 |---|---|---|
-| Conn Id | — | e.g. `hive_cli_default`. |
+| Conn Id | - | e.g. `hive_cli_default`. |
 | Host | host | The Hive host, e.g. `hive.example.com`. |
 | Port | port | Default `10000`. |
 | Login | login | The Hive user. |
@@ -42,7 +42,7 @@ pinned by `TestHiveCliConnectionURIShapeIntegration`.
 ## Example DAG (copy-paste)
 
 Docs-only recipe (needs a real Hive cluster). The hook is imported **inside** the
-task — a top-level provider import fails the compile (see
+task: a top-level provider import fails the compile (see
 [Installing a connector's provider](/connections/#installing-a-connectors-provider)).
 
 ```python
@@ -88,9 +88,9 @@ connectors:
 ## Security notes
 
 - **Kerberos**: prefer a keytab/principal over a password for production clusters.
-- **Never `print()` the URI** — it carries the password.
+- **Never `print()` the URI**: it carries the password.
 
 ## Related
 
-- `docs/connections/index.md` — *Installing a connector's provider*.
-- ADR 0019 / 0021 — secret encryption + agent delivery.
+- `docs/connections/index.md`: *Installing a connector's provider*.
+- ADR 0019 / 0021: secret encryption + agent delivery.

@@ -22,15 +22,15 @@ import (
 //   - 429 Too Many Requests: API Priority & Fairness shed the request. Always
 //     transient.
 //   - 403 Forbidden carrying the ResourceQuota admission plugin's "exceeded
-//     quota" marker: the namespace quota is full. Transient — it clears as the
+//     quota" marker: the namespace quota is full. Transient: it clears as the
 //     namespace's running pods complete.
 //
 // A 403 Forbidden WITHOUT the quota marker is an RBAC denial: permanent, and
-// deliberately not conflated with quota (apierrors.IsForbidden covers both — the
+// deliberately not conflated with quota (apierrors.IsForbidden covers both: the
 // message is the only discriminator). An admission-webhook rejection ("denied the
 // request") also arrives as Forbidden and is likewise treated as permanent: a
 // webhook that rejects a spec rejects every re-offer of that same spec, so
-// retrying forever would loop silently — a bounded retry surfaces it as
+// retrying forever would loop silently: a bounded retry surfaces it as
 // dispatch_failed instead. A webhook that is down under a Fail policy is a 500,
 // not a 403, and is Unavailable (isAPIUnavailable): bounded by a time window
 // rather than retried forever, so a poison spec cannot loop silently either.

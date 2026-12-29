@@ -12,7 +12,7 @@
 # is Ready the instant its container starts: on `helm upgrade`, where the Service
 # already exists while the pre-upgrade hook runs, the hook pod was an endpoint of
 # the control plane and a healthy member of its PodDisruptionBudget. `helm install`
-# was unaffected — no Service exists yet.
+# was unaffected: no Service exists yet.
 #
 # The disruption half was the measured loss (a percentage-valued budget fails
 # outright with "jobs.batch does not implement the scale subresource"). The
@@ -26,7 +26,7 @@
 # two rendered documents, and helm-unittest asserts one document at a time. Both
 # maps were individually "correct" for ~246 cases while their relationship was
 # wrong. This renders the chart and compares the real maps, so a future edit to
-# EITHER side — the Job's pod labels or any control-plane selector — is caught by
+# EITHER side (the Job's pod labels or any control-plane selector) is caught by
 # the same gate. helm/dexaflow/tests/migrate_pod_selection_test.yaml pins the
 # shapes; this asserts the property.
 #
@@ -54,7 +54,7 @@ try:
 except ImportError:
 	sys.exit(
 		"FAIL: PyYAML is required to compare the rendered label maps. "
-		"Install it (python3 -m pip install --user pyyaml) — this gate deliberately "
+		"Install it (python3 -m pip install --user pyyaml): this gate deliberately "
 		"does not skip, because a selection bug that renders clean is invisible "
 		"everywhere else."
 	)
@@ -65,7 +65,7 @@ with open(path) as fh:
 
 jobs = [d for d in docs if d.get("kind") == "Job"]
 if not jobs:
-	sys.exit(f"FAIL: {mode}: no Job rendered — the migrate hook is what this gate exists to check, so an empty set is a failure, not a pass.")
+	sys.exit(f"FAIL: {mode}: no Job rendered, the migrate hook is what this gate exists to check, so an empty set is a failure, not a pass.")
 
 # (kind, name, selector-map) for everything that selects control-plane pods.
 selectors = []
@@ -78,10 +78,10 @@ for d in docs:
 	elif kind == "PodDisruptionBudget":
 		sel = spec.get("selector") or {}
 		if sel.get("matchExpressions"):
-			sys.exit(f"FAIL: {mode}: PodDisruptionBudget/{name} uses matchExpressions, which this gate does not evaluate — teach it the expression semantics rather than leave the case unchecked.")
+			sys.exit(f"FAIL: {mode}: PodDisruptionBudget/{name} uses matchExpressions, which this gate does not evaluate, teach it the expression semantics rather than leave the case unchecked.")
 		selectors.append((kind, name, sel.get("matchLabels") or {}))
 if not selectors:
-	sys.exit(f"FAIL: {mode}: nothing selects control-plane pods in this render — the comparison had no left-hand side, which is a broken gate, not a pass.")
+	sys.exit(f"FAIL: {mode}: nothing selects control-plane pods in this render, the comparison had no left-hand side, which is a broken gate, not a pass.")
 
 problems = []
 compared = 0
@@ -90,13 +90,13 @@ for job in jobs:
 	pod = ((job.get("spec") or {}).get("template") or {}).get("metadata") or {}
 	labels = pod.get("labels") or {}
 	if not labels:
-		sys.exit(f"FAIL: {mode}: Job/{jname} pod template has no labels at all — that is unselectable by accident, not by design; give it its own label set.")
+		sys.exit(f"FAIL: {mode}: Job/{jname} pod template has no labels at all, that is unselectable by accident, not by design; give it its own label set.")
 	for kind, name, sel in selectors:
 		if not sel:
 			# An empty selector means opposite things per kind, and skipping both
 			# was the hole: for a Service it is correct (no selector, so the
 			# endpoints controller does nothing), but a PodDisruptionBudget with
-			# `selector: {}` matches EVERY pod in the namespace — including this
+			# `selector: {}` matches EVERY pod in the namespace, including this
 			# one. Skipping it meant the gate could report OK having performed
 			# zero comparisons, which is the "passes while measuring nothing"
 			# shape this repo has shipped twice.
@@ -120,7 +120,7 @@ if problems:
 		f"FAIL: {mode}: the migrate hook pod is selected by the control plane:\n"
 		+ "\n".join(problems)
 		+ "\n  A selector matches every pod whose labels CONTAIN it, so adding a label to the"
-		"\n  pod does not exclude it — the pod must differ on a key the selector carries."
+		"\n  pod does not exclude it: the pod must differ on a key the selector carries."
 		"\n  On `helm upgrade` this puts a container with no listener into the Service's"
 		"\n  EndpointSlice for the whole migration window (#1055)."
 	)
@@ -203,8 +203,8 @@ spec:
       labels: {app.kubernetes.io/name: leoflow, app.kubernetes.io/instance: rel}
 '
 
-	# The fix proposed on the issue — add a distinguishing label and keep the
-	# shared set — does NOT work, and this gate has to say so. A selector matches
+	# The fix proposed on the issue: add a distinguishing label and keep the
+	# shared set: does NOT work, and this gate has to say so. A selector matches
 	# a SUPERSET. If this case ever passes, the comparison has been weakened into
 	# equality and the gate no longer means anything.
 	_case "a merely-extra label does not save it" 1 "is a SUBSET of" '
@@ -313,7 +313,7 @@ spec:
 	# An empty selector means opposite things per kind, and skipping both was a
 	# hole: for a Service it is correct, but a PodDisruptionBudget with
 	# `selector: {}` matches EVERY pod in the namespace. Skipping it let the
-	# gate report OK having compared nothing — the "passes while measuring
+	# gate report OK having compared nothing: the "passes while measuring
 	# nothing" shape this repo has shipped twice.
 	_case "an empty PDB selector matches everything, and is caught" 1 "matches every pod" '
 kind: PodDisruptionBudget
@@ -329,7 +329,7 @@ spec:
       labels: {app.kubernetes.io/name: leoflow-migrate}
 '
 
-	# A Service with no selector is legitimately skipped — but then nothing was
+	# A Service with no selector is legitimately skipped, but then nothing was
 	# compared, and an OK would mean nothing was measured.
 	_case "zero comparisons is a failure, not a pass" 1 "zero selector/pod comparisons" '
 kind: Service

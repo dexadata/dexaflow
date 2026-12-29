@@ -19,7 +19,7 @@ import (
 const StateCookieTTL = 10 * time.Minute
 
 // ErrNoIDToken is returned when the token endpoint's response carries no
-// id_token — a misbehaving or misconfigured IdP. The login fails closed rather
+// id_token: a misbehaving or misconfigured IdP. The login fails closed rather
 // than proceeding without an identity to verify.
 var ErrNoIDToken = errors.New("oidc: token response has no id_token")
 

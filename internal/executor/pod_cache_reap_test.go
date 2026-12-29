@@ -24,7 +24,7 @@ func (c *fakePresenceCache) CachedPodActive(a Attempt) bool {
 // TestPodLostReaper_CacheAbsentButLiveRunning_DoesNotReap is the #461 regression
 // lock, mechanized. The cache says the pod is ABSENT (a lagged/cold read), but the
 // live TaskPodPresence read says it is Running. The reaper MUST fall through to the
-// live read and DEFER — cache absence is never authoritative, so cache lag can
+// live read and DEFER: cache absence is never authoritative, so cache lag can
 // only delay a reap, never cause a false-positive one. Reaping here would kill a
 // live task.
 func TestPodLostReaper_CacheAbsentButLiveRunning_DoesNotReap(t *testing.T) {
@@ -52,7 +52,7 @@ func TestPodLostReaper_CacheAbsentButLiveRunning_DoesNotReap(t *testing.T) {
 }
 
 // TestPodLostReaper_CacheActive_SkipsLiveList: a cache-present Pending/Running pod
-// defers the reap without touching the apiserver — the whole point of PR-10. The
+// defers the reap without touching the apiserver: the whole point of PR-10. The
 // live TaskPodPresence read must not be called.
 func TestPodLostReaper_CacheActive_SkipsLiveList(t *testing.T) {
 	past := time.Now().UTC().Add(-2 * time.Minute)
@@ -76,7 +76,7 @@ func TestPodLostReaper_CacheActive_SkipsLiveList(t *testing.T) {
 }
 
 // TestPodLostReaper_CacheAbsentAndLiveAbsent_Reaps: cache absent AND the live read
-// confirms absent — the pod is genuinely gone, so the TI is failed pod_lost and
+// confirms absent: the pod is genuinely gone, so the TI is failed pod_lost and
 // its pod torn down, pinned to (run, task, try).
 func TestPodLostReaper_CacheAbsentAndLiveAbsent_Reaps(t *testing.T) {
 	past := time.Now().UTC().Add(-2 * time.Minute)
@@ -103,7 +103,7 @@ func TestPodLostReaper_CacheAbsentAndLiveAbsent_Reaps(t *testing.T) {
 }
 
 // TestPodLostReaper_NilCache_UsesLivePathForAll: with no cache wired (Lite, or
-// before the informer warms), every candidate goes straight to the live read —
+// before the informer warms), every candidate goes straight to the live read:
 // today's behavior, unchanged.
 func TestPodLostReaper_NilCache_UsesLivePathForAll(t *testing.T) {
 	past := time.Now().UTC().Add(-2 * time.Minute)
@@ -177,7 +177,7 @@ func TestDispatchLostReaper_CacheActive_SkipsLiveList(t *testing.T) {
 }
 
 // TestDispatchLostReaper_CacheAbsentAndLiveAbsent_Reaps: cache absent AND live
-// confirms absent — the dispatch is genuinely lost, so the TI is failed and any
+// confirms absent: the dispatch is genuinely lost, so the TI is failed and any
 // lingering pod for the attempt torn down.
 func TestDispatchLostReaper_CacheAbsentAndLiveAbsent_Reaps(t *testing.T) {
 	past := time.Now().UTC().Add(-10 * time.Minute)
@@ -204,7 +204,7 @@ func TestDispatchLostReaper_CacheAbsentAndLiveAbsent_Reaps(t *testing.T) {
 }
 
 // TestDispatchLostReaper_NilCache_UsesLivePathForAll: with no cache wired, the
-// reaper uses the live read for every candidate — unchanged behavior.
+// reaper uses the live read for every candidate: unchanged behavior.
 func TestDispatchLostReaper_NilCache_UsesLivePathForAll(t *testing.T) {
 	past := time.Now().UTC().Add(-10 * time.Minute)
 	store := &fakeStaleQueuedStore{candidates: []StaleQueuedCandidate{

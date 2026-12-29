@@ -1,4 +1,4 @@
-# values-ha.yaml — the control plane in HA: two leader-elected replicas spread
+# values-ha.yaml: the control plane in HA: two leader-elected replicas spread
 # across nodes, task logs in object storage, a PodDisruptionBudget that renders
 # itself, and a drain grace sized for the shutdown work that can actually finish.
 #
@@ -6,8 +6,8 @@
 #              -f values-ha.yaml
 #
 # Why HA. A single control-plane replica is evicted as ROUTINE cluster housekeeping
-# — autoscaler consolidation / bin-packing (Karpenter on EKS, GKE Autopilot),
-# node drains, node auto-upgrades — and every eviction costs a full restart:
+# autoscaler consolidation / bin-packing (Karpenter on EKS, GKE Autopilot),
+# node drains, node auto-upgrades, and every eviction costs a full restart:
 # image pull + boot + leadership, tens of seconds during which nothing dispatches
 # and in-flight tasks lean on the scheduler's post-leadership grace. A second
 # replica turns that into seconds of failover with no image pull: the scheduler
@@ -15,7 +15,7 @@
 #
 # Why the chart does not default to this. HA needs a log store every replica can
 # write. The default install keeps task logs on a ReadWriteOnce PVC, which attaches
-# to ONE node — a second replica hangs in ContainerCreating on a Multi-Attach error
+# to ONE node: a second replica hangs in ContainerCreating on a Multi-Attach error
 # while `helm install` reports success. Flipping replicaCount globally would break
 # every existing install on upgrade, so the chart keeps replicaCount: 1 and instead
 # REFUSES to render `replicaCount > 1` onto a single-writer PVC. This file is the
@@ -28,19 +28,19 @@
 replicaCount: 2
 
 # ─── Spread the replicas across nodes ───────────────────────────────────────
-# Without this, consolidation bin-packs both replicas onto one node — and two
+# Without this, consolidation bin-packs both replicas onto one node, and two
 # replicas on one node are one replica: a node failure takes the whole control
 # plane, and the PDB (one of two must stay up, both on the drained node) then
 # BLOCKS the eviction, the single-replica trap one level up. `ScheduleAnyway`,
 # not `DoNotSchedule`: the latter leaves the second replica Pending forever on a
 # single-node cluster, where the PDB then blocks every drain. `labelSelector` is
-# omitted on purpose — the chart fills in the Deployment's own selector.
+# omitted on purpose: the chart fills in the Deployment's own selector.
 topologySpreadConstraints:
   - maxSkew: 1
     topologyKey: kubernetes.io/hostname
     whenUnsatisfiable: ScheduleAnyway
   # Multi-zone clusters: also prefer different zones, so a zonal outage leaves a
-  # replica standing (still best-effort — ScheduleAnyway).
+  # replica standing (still best-effort: ScheduleAnyway).
   # - maxSkew: 1
   #   topologyKey: topology.kubernetes.io/zone
   #   whenUnsatisfiable: ScheduleAnyway
@@ -50,11 +50,11 @@ topologySpreadConstraints:
 # Deployment can roll (RollingUpdate) because no single-writer volume is in the
 # way. Know what is durable and when: the live tail the UI shows while a task runs
 # goes through Redis Streams and works from ANY replica; the durable object is REWRITTEN as
-# the attempt runs — whenever 1 MiB is unflushed, or every 5s while anything is
+# the attempt runs: whenever 1 MiB is unflushed, or every 5s while anything is
 # (damped for very large logs), with a final write when the attempt ends. An
 # orderly shutdown flushes every open stream at SIGTERM; a hard kill loses only
 # each running attempt's unflushed tail (typically the last few seconds), and the
-# task itself is unaffected — the reconciler still recovers its outcome. Each
+# task itself is unaffected: the reconciler still recovers its outcome. Each
 # rewrite is a full overwrite Put: on a VERSIONED bucket, add a lifecycle rule for
 # noncurrent versions.
 #
@@ -63,7 +63,7 @@ topologySpreadConstraints:
 #
 # The RWX alternative (an NFS / EFS / Filestore / Azure Files / CephFS class) is
 # `logs.persistence.enabled: true` + `accessMode: ReadWriteMany` + an RWX
-# `storageClass`, with `logs.sink.provider: disk` — it flushes at 1 MiB without
+# `storageClass`, with `logs.sink.provider: disk`, it flushes at 1 MiB without
 # re-uploading, so keep it for clusters with no object store reachable from the
 # control plane or where even a few seconds of log tail is unacceptable.
 logs:
@@ -86,7 +86,7 @@ serviceAccount:
   annotations: {}
     # EKS (IRSA) for `s3`:
     # eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/dexaflow-control-plane
-    # EKS Pod Identity for `s3` — AWS's current recommendation, and it needs NO
+    # EKS Pod Identity for `s3`: AWS's current recommendation, and it needs NO
     # annotation at all: leave `annotations` empty and create a Pod Identity
     # association between this ServiceAccount and the role instead
     # (`aws eks create-pod-identity-association`, or the EKS Pod Identity Agent addon).
@@ -99,7 +99,7 @@ serviceAccount:
 # re-uploads the whole object, so the full attempt stays resident. Peak memory
 # therefore scales with CONCURRENT attempts × their log volume, not with the
 # chart's 512Mi default limit in mind: a wide fan-out of chatty tasks can OOM a
-# 512Mi control plane, and OOM is a restart. Size the limit for your fan-out —
+# 512Mi control plane, and OOM is a restart. Size the limit for your fan-out:
 # the requests below are a floor for a modest fleet, not a recommendation.
 resources:
   requests:
@@ -111,7 +111,7 @@ resources:
 
 # ─── PodDisruptionBudget: auto ──────────────────────────────────────────────
 # Left unset on purpose. `enabled` is tri-state and the default (auto) renders the
-# PDB exactly when the guaranteed replica floor is above one — which it is here —
+# PDB exactly when the guaranteed replica floor is above one (which it is here)
 # keeping one replica serving while the other is evicted. Do NOT force it on a
 # single replica: a `minAvailable: 1` budget over one pod blocks every voluntary
 # eviction, so node drains hang and auto-upgrades stall. `AlwaysAllow` (the chart
@@ -126,7 +126,7 @@ podDisruptionBudget:
 # grace buys is headroom for the shutdown work that can finish: in-flight HTTP
 # requests get up to 10s, then the dispatch pool drains so in-flight dispatches
 # settle instead of leaving task instances stuck `queued`. It does NOT decide
-# leadership handoff — the scheduler lease is released within a tick of SIGTERM,
+# leadership handoff: the scheduler lease is released within a tick of SIGTERM,
 # and frees anyway when the connection drops. With tasks running, open agent log
 # streams are closed and flushed at SIGTERM and the gRPC stop is bounded (5s, then
 # forced), so the shutdown completes within the grace instead of being SIGKILLed.
@@ -140,13 +140,13 @@ terminationGracePeriodSeconds: 60
 # begins, kube-proxy and every client still hold this replica in their endpoint
 # set, so task pods keep OPENING new agent log streams against a control plane
 # that is on its way out. Sleeping through that window sends them to the other
-# replica instead — which is why this belongs HERE and not in the chart defaults:
+# replica instead, which is why this belongs HERE and not in the chart defaults:
 # it is worth something only when there IS another replica serving agent gRPC,
 # and replicaCount: 2 above is what provides one.
 #
 # It does not save an ALREADY-established stream: those connections are pinned by
 # conntrack and get Unavailable at SIGTERM no matter how long the sleep is. 5s is
-# the low end — raise it if a service-mesh sidecar sits in the path, and keep
+# the low end: raise it if a service-mesh sidecar sits in the path, and keep
 # terminationGracePeriodSeconds above the sleep plus the drain bounds (Kubernetes
 # rejects the pod spec if the sleep alone exceeds the grace). Needs Kubernetes
 # 1.30+, where the native `sleep` hook action is beta and on by default; below
@@ -157,8 +157,8 @@ deployment:
 # ─── EKS / Karpenter only: eviction protection opt-in (NOT set by default) ──
 # `karpenter.sh/do-not-disrupt: "true"` exempts the node running this pod from
 # Karpenter's VOLUNTARY disruption (consolidation, drift, expiration). It trades
-# maintenance friction — that node is never consolidated or upgraded by Karpenter
-# while the pod runs — for eviction protection, and does nothing against
+# maintenance friction: that node is never consolidated or upgraded by Karpenter
+# while the pod runs: for eviction protection, and does nothing against
 # involuntary disruptions (node failure, spot reclamation). A second replica plus
 # the spread and the auto PDB is the platform-neutral answer; reach for this only
 # when you have measured that consolidation still evicts faster than failover on
@@ -183,4 +183,4 @@ auth:
 secretKey: "CHANGEME-dexaflow-secret-key-32b"
 
 # Agent gRPC TLS: the auto-generated CA (default) is fine for a hand-driven install.
-# For GitOps (ArgoCD/Flux) use cert-manager instead — see values-pro-tls.yaml.
+# For GitOps (ArgoCD/Flux) use cert-manager instead: see values-pro-tls.yaml.

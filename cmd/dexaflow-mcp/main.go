@@ -38,8 +38,8 @@ func run() int {
 	envcompat.MirrorProcess()
 	// A GA image promoted from its rc reports the GA version (ADR 0109).
 	version = versioninfo.Promoted(version)
-	// Answer `--version` before parsing flags — flag.Parse would reject an
-	// unknown --version — and before any stdout goes to the MCP channel, so an
+	// Answer `--version` before parsing flags: flag.Parse would reject an
+	// unknown --version, and before any stdout goes to the MCP channel, so an
 	// operator can ask the binary its version (#593). Print main.version: this
 	// binary's own ldflag target.
 	if versioninfo.WantsVersion(os.Args[1:]) {
@@ -92,7 +92,7 @@ func run() int {
 
 	// stdio: the process token IS the caller's identity. http: identity is the
 	// per-request bearer (ADR 0050 D9), so the base client holds NO ambient token
-	// — a bearer-less request is refused, never served with a process credential.
+	// a bearer-less request is refused, never served with a process credential.
 	token := os.Getenv("LEOFLOW_TOKEN")
 	if httpMode {
 		token = ""
@@ -146,7 +146,7 @@ func runHTTP(handler http.Handler, listen, server string) int {
 	httpSrv := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
-		// Fresh deadline for the drain — ctx is already canceled (that's what woke
+		// Fresh deadline for the drain: ctx is already canceled (that's what woke
 		// this goroutine), but WithoutCancel keeps its lineage for contextcheck.
 		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

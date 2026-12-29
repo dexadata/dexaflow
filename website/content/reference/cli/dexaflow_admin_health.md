@@ -11,7 +11,7 @@ Report control-plane health; non-zero exit when unhealthy.
 
 ### Synopsis
 
-Query the monitor endpoints and print a compact status: component health (scheduler, metadatabase, DAG processor, triggerer), executor capability, and version. Exits non-zero when any component is unhealthy or the health endpoint is unreachable — usable as a post-deploy smoke test.
+Query the monitor endpoints and print a compact status: component health (scheduler, metadatabase, DAG processor, triggerer), executor capability, and version. Exits non-zero when any component is unhealthy or the health endpoint is unreachable: usable as a post-deploy smoke test.
 
 ```
 dexaflow admin health [flags]

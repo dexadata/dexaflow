@@ -2,7 +2,7 @@
 the compiled dag.json (ADR 0045, ADR 0055).
 
 These are the Airflow-native words. They are distinct from ``connectors:`` (pip
-provider packages, ADR 0038) one letter away — declaring connections must never
+provider packages, ADR 0038) one letter away: declaring connections must never
 touch connectors, and vice versa.
 """
 from __future__ import annotations

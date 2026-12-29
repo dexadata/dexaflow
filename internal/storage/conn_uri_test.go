@@ -31,7 +31,7 @@ func TestAirflowConnURI(t *testing.T) {
 }
 
 // TestAirflowConnURIGCP pins the google_cloud_platform contract: GCP carries no
-// host/login/password — everything (incl. an inline service-account key) rides
+// host/login/password: everything (incl. an inline service-account key) rides
 // in Extra under __extra__. The service-account private_key contains embedded
 // newlines (PEM), a real round-trip edge case; this asserts they survive intact.
 func TestAirflowConnURIGCP(t *testing.T) {
@@ -96,7 +96,7 @@ func TestAirflowConnURIPasswordHardening(t *testing.T) {
 
 // TestAirflowConnURIExtraWithURL pins that a full URL living in Extra (the common
 // case: webhook endpoints, instance_url, api_host) survives the __extra__
-// round-trip byte-for-byte — including the `//` after the scheme, `//` in the
+// round-trip byte-for-byte: including the `//` after the scheme, `//` in the
 // path, query params, and a fragment. A regression that re-encoded or split the
 // Extra would corrupt the URL and the user-side hook would call the wrong
 // endpoint. This complements the per-connector coverage (slack/salesforce/datadog
@@ -123,7 +123,7 @@ func TestAirflowConnURIExtraWithURL(t *testing.T) {
 // TestAirflowConnURISchemeUnderscoreNormalized pins the RFC 3986 fix: a conn_type
 // with an underscore (google_ads, azure_data_lake, spark_sql, …) is NOT a legal
 // URI scheme. Airflow rewrites `_`→`-` for the scheme (and reverses it in
-// from_uri), so we must too — otherwise the built URI fails url.Parse with a host
+// from_uri), so we must too: otherwise the built URI fails url.Parse with a host
 // ("first path segment cannot contain colon") and Python's urllib reads an empty
 // scheme. This asserts the scheme is hyphenated AND the result is parseable.
 func TestAirflowConnURISchemeUnderscoreNormalized(t *testing.T) {

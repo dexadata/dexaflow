@@ -1,4 +1,4 @@
-"""csv_report — a SCHEDULED daily report: generate a CSV, then summarize it.
+"""csv_report: a SCHEDULED daily report: generate a CSV, then summarize it.
 
 Unlike the other examples (manual trigger), this one runs on a cron schedule
 (06:00 every day), so the scheduler creates a run per logical date.

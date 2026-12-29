@@ -9,7 +9,7 @@ import (
 // The agent-facing task spec carries the declared secret set (ADR 0045, ADR
 // 0055) so a later increment can scope delivery to it. Resolution is
 // inheritance: a task that narrows uses its own declaration, otherwise it
-// inherits the DAG-level declaration. This carries data only — nothing here
+// inherits the DAG-level declaration. This carries data only: nothing here
 // filters what secrets the agent receives.
 func TestDeclaredSecretResolution(t *testing.T) {
 	cases := []struct {
@@ -54,7 +54,7 @@ func TestDeclaredSecretResolution(t *testing.T) {
 }
 
 // declaredSecretNames gathers the DAG-level declaration and every task's
-// narrowing declaration into one deduplicated, order-preserving set — the input
+// narrowing declaration into one deduplicated, order-preserving set: the input
 // to the registration existence check (ADR 0055 D6).
 func TestDeclaredSecretNamesCollectsAndDedupes(t *testing.T) {
 	spec := domain.DAGSpec{
@@ -79,7 +79,7 @@ func TestDeclaredSecretNamesEmpty(t *testing.T) {
 }
 
 // missingNames returns the declared names absent from the existing set, in
-// declaration order — these are what the registration check reports.
+// declaration order: these are what the registration check reports.
 func TestMissingNames(t *testing.T) {
 	declared := []string{"greeting", "nope", "warehouse", "gone"}
 	existing := []string{"greeting", "warehouse"}

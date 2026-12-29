@@ -21,7 +21,7 @@ import (
 
 // WarmRunner is the client side of the warm-worker transport (ADR 0058 D4): a
 // long-lived process that registers once, opens the AwaitAssignment bidi stream,
-// and serves MANY task attempts — one at a time — each in a fresh forked child.
+// and serves MANY task attempts (one at a time) each in a fresh forked child.
 //
 // Two identities are kept deliberately separate:
 //
@@ -69,7 +69,7 @@ type WarmRunner struct {
 
 	// NewSink opens a fresh per-attempt log sink on the WorkClient, so each
 	// attempt's logs are shipped under its own attempt_token. Nil (or a returned
-	// error) falls back to NoopLogSink — logs are best-effort, never fatal.
+	// error) falls back to NoopLogSink: logs are best-effort, never fatal.
 	NewSink func(ctx context.Context) (LogSink, error)
 
 	Cmd      CommandRunner
@@ -121,7 +121,7 @@ type WarmRunner struct {
 	// Self-lifecycle bounds (ADR 0058 D9/D10/D6/H3), populated from the warm-pod env
 	// in main.go. A warm worker that exits is replaced by the reconciler
 	// (RestartPolicy:Never + busy-aware create), so bounding its own life is how a
-	// pool stays fresh and scales down. Each bound is disabled when zero/unset — a
+	// pool stays fresh and scales down. Each bound is disabled when zero/unset: a
 	// defensive default; the operator config values are non-zero.
 	//
 	//   - MaxAttempts: drain after this many completed attempts (D9/D10).
@@ -136,7 +136,7 @@ type WarmRunner struct {
 	AttemptWatchdog time.Duration
 
 	// Reconnect-toward-the-leader bounds (warm-pool Hole B). On a not-leader
-	// rejection (FailedPrecondition — the leader-gate refusal, or warm-pools not
+	// rejection (FailedPrecondition: the leader-gate refusal, or warm-pools not
 	// serving on this endpoint) the worker RECONNECTS with jittered exponential
 	// backoff instead of exiting: a single pod finds the leader across the Service's
 	// rotation without the pod-create-die-recreate churn a fresh pod would cause. The
@@ -155,11 +155,11 @@ type WarmRunner struct {
 	// Redial re-establishes the StreamClient toward the control plane for the next
 	// reconnect. A FRESH dial is what lets the worker reach the leader: a single gRPC
 	// connection sticks to one Service backend, so retrying the same client would
-	// re-hit the same follower forever — only a new connection re-rotates. It returns
+	// re-hit the same follower forever: only a new connection re-rotates. It returns
 	// the new stream client, its TokenSource (so an exchange-transport worker
 	// re-exchanges into the fresh connection's bearer), and a closer for the
 	// connection it opened (closed on the next reconnect / exit). Nil disables
-	// re-dial — the reconnect then retries the existing StreamClient (tests inject a
+	// re-dial: the reconnect then retries the existing StreamClient (tests inject a
 	// fake that eventually serves); production wires a real re-dial via agent.Dial.
 	Redial func() (agentv1.AgentServiceClient, *TokenSource, io.Closer, error)
 
@@ -244,7 +244,7 @@ const (
 // Run serves the warm-worker lifecycle, reconnecting toward the scheduler leader
 // on a not-leader rejection (warm-pool Hole B). Each serve() registers, opens the
 // assignment stream, and serves assignments until the stream ends (server close /
-// drain), ctx is canceled, or a self-lifecycle bound trips — all clean exits
+// drain), ctx is canceled, or a self-lifecycle bound trips: all clean exits
 // (nil). A FailedPrecondition from serve() is the not-leader rejection (the
 // leader-gate, or warm pools not serving on this endpoint): Run re-dials and
 // retries with jittered exponential backoff so one pod finds the leader across the
@@ -347,7 +347,7 @@ func (w *WarmRunner) reconnectHolding(ctx context.Context, base, maxBackoff time
 // serve runs one connection's worth of the warm lifecycle: register the worker,
 // open the assignment stream, and serve assignments until the stream ends (server
 // close / drain, or the control plane's own shutdown while this worker sits idle)
-// or ctx is canceled — returning nil in all those cases. It
+// or ctx is canceled: returning nil in all those cases. It
 // returns a non-nil error only on a registration failure, a stream transport
 // failure, or a failure to guarantee a clean scratch (isolation is fail-closed). A
 // FailedPrecondition-coded error is the not-leader rejection Run reconnects on. A
@@ -372,7 +372,7 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 
 	// D9/D10 accounting: bound the worker by attempts served and wall-clock age.
 	// Both are checked only BETWEEN attempts (after SlotFree), so a recycle is always
-	// graceful — it never interrupts an in-flight attempt.
+	// graceful: it never interrupts an in-flight attempt.
 	workerStart := time.Now()
 	attemptsServed := 0
 
@@ -393,7 +393,7 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 		}
 		if serr := w.serveAssignment(ctx, stream, assignment); serr != nil {
 			// A stream / isolation failure is loop-fatal, EXCEPT a canceled stream
-			// (parent shutdown mid-attempt) — that is a clean shutdown, not an error.
+			// (parent shutdown mid-attempt): that is a clean shutdown, not an error.
 			if status.Code(serr) == codes.Canceled {
 				return nil
 			}
@@ -401,7 +401,7 @@ func (w *WarmRunner) serve(ctx context.Context, dagVersionID string) error {
 		}
 
 		// D9/D10 graceful drain: the attempt above is DONE and its SlotFree is sent, so
-		// stopping here awaits no more work and lets the process exit — the reconciler
+		// stopping here awaits no more work and lets the process exit: the reconciler
 		// then replaces the pod (RestartPolicy:Never). Checked here, never mid-attempt.
 		attemptsServed++
 		if w.drainDue(attemptsServed, workerStart) {
@@ -889,17 +889,17 @@ func (w *WarmRunner) declineAssignment(stream *lockedSendStream, a *agentv1.Work
 
 // serveAssignment claims, runs, and completes a single assignment, then signals
 // availability for the next. The returned error is loop-fatal (a stream or
-// isolation failure); a failed task is NOT such an error — runOneAttempt already
+// isolation failure); a failed task is NOT such an error: runOneAttempt already
 // reported the terminal FAILED state, so it is logged and the worker keeps serving.
 func (w *WarmRunner) serveAssignment(ctx context.Context, stream agentv1.AgentService_AwaitAssignmentClient, a *agentv1.WorkAssignment) error {
 	// D4 isolation, part 1: a fresh, empty agent scratch before the attempt runs.
-	// This is fail-closed — if we cannot guarantee a clean scratch we tear the
+	// This is fail-closed: if we cannot guarantee a clean scratch we tear the
 	// worker down rather than risk one attempt observing another's writable state.
 	// Done BEFORE the ack on purpose: a scratch failure here means we never ack, so
 	// the assignment is reclaimed by lease expiry (the N1b1 path already built),
 	// rather than being acked-as-started and then stranded on the worker teardown
 	// (which would need the N1d reaper to recover). resetScratch is a fast
-	// rm+mkdir, so the pre-ack window stays sub-millisecond — no lease-expiry race.
+	// rm+mkdir, so the pre-ack window stays sub-millisecond: no lease-expiry race.
 	if err := w.resetScratch(); err != nil {
 		return fmt.Errorf("resetting scratch for assignment %q: %w", a.GetAssignmentId(), err)
 	}
@@ -948,7 +948,7 @@ func (w *WarmRunner) serveAssignment(ctx context.Context, stream agentv1.AgentSe
 
 	// H3 per-attempt watchdog: a hard ceiling on this attempt, INDEPENDENT of the
 	// task's execution_timeout (which runOneAttempt still honors inside). A task that
-	// declares no execution_timeout and then wedges is killed here — the child exec
+	// declares no execution_timeout and then wedges is killed here: the child exec
 	// runs on attemptCtx, so the deadline cancel kills it; the attempt then fails and
 	// is reported, SlotFree fires below, and the worker keeps serving. A non-positive
 	// watchdog disables the extra ceiling (fall back to just execution_timeout).
@@ -1052,10 +1052,10 @@ func (w *WarmRunner) settleUnreported(ctx context.Context, r *Runner, a *agentv1
 
 // resetScratch removes and recreates the agent's per-attempt scratch dir. This is
 // the D4 filesystem scrub: it deletes everything the previous attempt (or its user
-// process) wrote UNDER the agent's own scratch — the return-value, extra-links,
+// process) wrote UNDER the agent's own scratch: the return-value, extra-links,
 // xcom-pushes, and reschedule files, the per-attempt TMPDIR (attemptRunner points
 // the child's TMPDIR at a subdir of scratch, #728), plus anything else the runtime
-// staged there — so no attempt observes another attempt's writable fs state under
+// staged there, so no attempt observes another attempt's writable fs state under
 // the agent's control. It deletes ONLY the agent-owned scratch; image-level paths
 // and mounts (and $HOME, unless the pod runs with a read-only root filesystem) are
 // left untouched and persist for the worker's lifetime.

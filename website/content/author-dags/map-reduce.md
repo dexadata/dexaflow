@@ -1,17 +1,17 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /cookbook/map-reduce.html
 # --- end AUTO redirect aliases ---
 title: Map-reduce for ML
 linkTitle: Map-reduce
 weight: 60
-description: Fan-out plus reduce as a Python list comprehension — native map-reduce for ML/AI.
+description: Fan-out plus reduce as a Python list comprehension, native map-reduce for ML/AI.
 ---
 
 > One pattern, every parallel workflow: a fan-out of independent tasks that
 > a single downstream task **reduces** into a result. Hyperparameter search,
-> k-fold cross-validation, batch inference, ETL shard aggregation —
+> k-fold cross-validation, batch inference, ETL shard aggregation:
 > Dexaflow expresses them all in two lines of Python.
 
 ## The pattern
@@ -37,7 +37,7 @@ no special operator.** Just a list comprehension and a function that takes a lis
 
 At runtime:
 
-1. Dexaflow fans out — every `trial(lr=…)` is a separate task instance running
+1. Dexaflow fans out: every `trial(lr=…)` is a separate task instance running
    in parallel (its own pod on Cluster; its own subprocess on Dexaflow Local).
 2. Each map task returns its result; Dexaflow stores it as XCom keyed by
    `(dag_id, run_id, task_id, return_value)`.
@@ -52,13 +52,13 @@ The parser activates fan-in based on the **shape of the argument** at the
 call site, nothing else. Three forms are equivalent:
 
 ```python
-# 1. List comprehension — the common form, scales to N
+# 1. List comprehension: the common form, scales to N
 select_best([trial(lr) for lr in [0.001, 0.01, 0.05, 0.1, 0.5]])
 
 # 2. Explicit list of task calls
 combine([estimate(0), estimate(1), estimate(2)])
 
-# 3. Tuple instead of list — also works
+# 3. Tuple instead of list: also works
 report((extract_a(), extract_b()))
 ```
 
@@ -69,9 +69,9 @@ What does **not** activate fan-in:
 
 | Code | What happens |
 |---|---|
-| `transform(extract())` | Single upstream. The parser captures one task_id (a 1-element list internally) — the function's parameter receives the value directly, not a list. |
+| `transform(extract())` | Single upstream. The parser captures one task_id (a 1-element list internally): the function's parameter receives the value directly, not a list. |
 | `shard(n=0)` | Literal kwarg. Captured as `call_args.n = 0` and delivered via `DEXAFLOW_CALL_ARGS_JSON`. No XCom, no upstream. |
-| `start >> [a, b, c]` | Dependency edge only. No argument binding — downstream gets no list. |
+| `start >> [a, b, c]` | Dependency edge only. No argument binding: downstream gets no list. |
 | `f(items=[1, 2, 3])` | Plain literal list. JSON-serialised into `call_args.items`, not fan-in. |
 | `aggregate([shard(0), 42, foo()])` | Mixed list (XComArg + literal). Currently silently dropped; intended to become a hard error. |
 
@@ -97,7 +97,7 @@ any other operator argument you pass to `.override`) changes.
 - **N is compile-time.** Both `range(SHARDS)` examples below produce
   exactly `SHARDS` tasks; the count is fixed when the DAG is compiled, not
   discovered at runtime. Dynamic mapping (Airflow's `.expand()`) is **not
-  supported yet** — the parser refuses it loudly so you do not get a
+  supported yet**: the parser refuses it loudly so you do not get a
   silent partial run.
 - **N == 1 also flows through the fan-in path.** The schema is uniform
   (always a list), but a 1-element list looks identical to a normal
@@ -112,7 +112,7 @@ any other operator argument you pass to `.override`) changes.
   means a failed upstream blocks the reducer entirely, so you only hit
   `null` when you opt into `trigger_rule="all_done"` (or similar).
 - **The XCom 256 KB ceiling applies per upstream**, and the assembled
-  array is also subject to it on the wire — keep return values small
+  array is also subject to it on the wire: keep return values small
   (metrics dicts, paths to artifacts), not full models or dataframes.
   Tracking issue for spill-to-storage is on the roadmap.
 
@@ -135,13 +135,13 @@ subprocess per task on Dexaflow Local), so every map task gets a clean process w
 GPU slice when you ask for one. No shared interpreter, no GIL contention, no
 "why did training 7 leak memory into training 9."
 
-## Reliability — what fan-in buys you
+## Reliability: what fan-in buys you
 
 - **Per-trial isolation.** A crash in trial 3 doesn't take down trials 0–2 or
   4–9. Their XComs are already pushed; the reducer sees `null` in slot 3 and
   decides what that means.
 - **Per-trial retry.** Trial 7 fails on attempt 1, retries on attempt 2,
-  succeeds. The reducer only runs once everyone's terminal — and only sees
+  succeeds. The reducer only runs once everyone's terminal, and only sees
   successful results unless you opt into `trigger_rule="all_done"`.
 - **Resume after a restart.** XComs are durable; if the reducer crashes or
   the control plane restarts, the next run can clear-and-rerun just the
@@ -178,11 +178,11 @@ the parser writes this into `dag.json`:
 }
 ```
 
-- `depends_on` is the dependency edge — what scheduler waits on.
+- `depends_on` is the dependency edge: what scheduler waits on.
 - `xcom_input.trials` is the chain-of-custody for the reducer's `trials`
-  parameter — the agent fetches each task's return value and assembles them
+  parameter: the agent fetches each task's return value and assembles them
   in this exact order.
-- `call_args.lr` is the literal each trial gets — captured at compile time
+- `call_args.lr` is the literal each trial gets: captured at compile time
   so the worker doesn't need the DAG-build context at runtime.
 
 ## End-to-end example

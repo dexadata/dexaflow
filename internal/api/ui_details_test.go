@@ -81,7 +81,7 @@ func TestDagDetailsFullShape(t *testing.T) {
 		t.Errorf("timetable_description = %q", desc)
 	}
 	// A DAG with no declared params (and no Specs reader) must emit params: {}
-	// exactly as before — back-compatible with the pre-params wiring.
+	// exactly as before: back-compatible with the pre-params wiring.
 	if got := string(d["params"]); got != "{}" {
 		t.Errorf("param-free DAG params = %s, want {}", got)
 	}
@@ -96,7 +96,7 @@ type airflowParam struct {
 }
 
 // paramsFixtureSpec is a DAGSpec declaring one bare-default, one typed-enum
-// (with default), and one required (no-default) param — the three shapes the
+// (with default), and one required (no-default) param: the three shapes the
 // mapper must reshape into Airflow's {value, schema, description} form.
 func paramsFixtureSpec() domain.DAGSpec {
 	return domain.DAGSpec{

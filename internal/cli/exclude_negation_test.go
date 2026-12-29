@@ -11,9 +11,9 @@ import (
 // TestExcludePathsNegationIsDroppedAndSaidSo covers #1081. expandPattern's
 // comment claimed a negation is "passed through untouched"; it returns nil, so
 // the caller appends nothing and the entry contributes nothing at all. The
-// behavior is the defensible one — order matters in a .dockerignore, the
+// behavior is the defensible one: order matters in a .dockerignore, the
 // leoflow block is appended after whatever the author already wrote, and a `!`
-// we emit could resurrect a path an earlier line of THEIRS excluded — but doing
+// we emit could resurrect a path an earlier line of THEIRS excluded, but doing
 // it silently makes exclude_paths a field that accepts input and discards it.
 func TestExcludePathsNegationIsDroppedAndSaidSo(t *testing.T) {
 	t.Parallel()

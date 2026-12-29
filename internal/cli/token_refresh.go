@@ -28,7 +28,7 @@ const absoluteRenewWindow = 15 * time.Minute
 // It is strictly best-effort. When the token is not a near-expiry Dexaflow JWT, or
 // the renew call fails (network, or a 401 because the session is past the
 // server's max_lifetime), the ORIGINAL token is returned unchanged and the config
-// is left untouched — the command then proceeds exactly as it does today and its
+// is left untouched: the command then proceeds exactly as it does today and its
 // own 401 handling asks the user to log in again. It never fails a command.
 func autoRefreshToken(ctx context.Context, configPath, serverURL, token string) string {
 	if configPath == "" || serverURL == "" || token == "" {
@@ -48,7 +48,7 @@ func autoRefreshToken(ctx context.Context, configPath, serverURL, token string) 
 	return renewed
 }
 
-// tokenIssuedExpiry decodes a JWT's iat/exp WITHOUT verifying its signature — the
+// tokenIssuedExpiry decodes a JWT's iat/exp WITHOUT verifying its signature: the
 // CLI holds the token but not the signing secret, and it only needs the timing to
 // decide when to renew (the server re-validates the signature on renew). It
 // returns ok=false for an opaque/non-JWT token or one without an exp claim, so

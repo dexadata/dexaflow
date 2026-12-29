@@ -8,7 +8,7 @@ import (
 
 // TestExecutorDispatchEnabledForRole pins F1 (ADR 0049 pre-RC review): in the
 // split api role the scheduler (which owns the executor) runs in another process,
-// so the runtime podDispatch bool is always false — the /monitor/executor endpoint
+// so the runtime podDispatch bool is always false: the /monitor/executor endpoint
 // must instead report the CONFIGURED capability, or it tells an operator pod
 // dispatch is off when the scheduler has it on. The all/scheduler role keeps the
 // accurate runtime bool.

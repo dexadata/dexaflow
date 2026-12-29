@@ -1,4 +1,4 @@
-"""postgres_hook_load — load rows into an external Postgres via PostgresHook.
+"""postgres_hook_load: load rows into an external Postgres via PostgresHook.
 
 The sibling of examples/postgres_load: same job, but it uses Airflow's
 PostgresHook instead of raw psycopg2. The provider is declared with one line of
@@ -7,7 +7,7 @@ the managed Connection `pg_target` (injected as AIRFLOW_CONN_PG_TARGET).
 
 Note the hook is imported INSIDE the task body, not at module top level: Dexaflow
 parses the DAG without providers installed, so a top-level provider import fails
-the compile. Inside the task it is fine — the parser never executes task bodies,
+the compile. Inside the task it is fine: the parser never executes task bodies,
 and at runtime the provider is installed.
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ def compute() -> list[tuple]:
 
 @task
 def load(rows: list[tuple]) -> None:
-    # Imported here, not at module top level — see the module docstring.
+    # Imported here, not at module top level: see the module docstring.
     from airflow.providers.postgres.hooks.postgres import PostgresHook
 
     hook = PostgresHook(postgres_conn_id="pg_target")

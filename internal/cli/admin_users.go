@@ -26,7 +26,7 @@ func newAdminUsersCommand() *cobra.Command {
 }
 
 // newAdminUsersListCommand builds `dexaflow admin users list`: a single page of
-// the account list, bounded by --limit/--offset — the "who has access?" query.
+// the account list, bounded by --limit/--offset: the "who has access?" query.
 // A Lite control plane returns an empty collection, which lists as no users
 // rather than an error.
 func newAdminUsersListCommand() *cobra.Command {

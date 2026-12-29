@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /configuration.html
 # --- end AUTO redirect aliases ---
@@ -59,20 +59,20 @@ See [DAG authoring](/author-dags/dag-authoring/) for the override layers.
 ### Python version support
 
 Every value the schema accepts has a published, multi-arch, cosign-signed base
-image at `ghcr.io/dexadata/dexaflow-runtime:py<version>`. Nothing else does —
+image at `ghcr.io/dexadata/dexaflow-runtime:py<version>`. Nothing else does:
 if a version is not in the table above, no base image exists for it and the
 build fails on the pull.
 
 | Line | Status | Upstream EOL | Published until |
 |---|---|---|---|
-| `3.11` | Supported *(default)* | 2027-10-31 | — |
-| `3.12` | Supported | 2028-10-31 | — |
-| `3.13` | Supported | 2029-10-31 | — |
+| `3.11` | Supported *(default)* | 2027-10-31 | - |
+| `3.12` | Supported | 2028-10-31 | - |
+| `3.13` | Supported | 2029-10-31 | - |
 
 **Published until** is the last date on which a release publishes that leg; a
-release cut after it ships no `py<line>` image. A `—` means the line is
+release cut after it ships no `py<line>` image. A `-` means the line is
 supported with no removal date set. The Status and Published-until cells are
-generated from nothing — they are written by hand — but
+generated from nothing (they are written by hand) but
 `scripts/check-python-runtime-matrix.sh` reconciles them against the
 `x-dexaflow-python-deprecations` block in the authoring schema, so a deprecation
 that moves in the schema and not here fails the build rather than leaving this
@@ -82,7 +82,7 @@ table quietly telling you the opposite.
 Airflow: `dbt-core` and `dbt-postgres` publish for 3.14, but `dbt-snowflake`,
 `dbt-bigquery`, `dbt-databricks` and `dbt-duckdb` stop at 3.13. A `py3.14` base
 would give you an image where `dbt-postgres` installs and `dbt-snowflake` does
-not — discovered inside your build, not ours — so it is not published.
+not (discovered inside your build, not ours) so it is not published.
 
 **`3.10` is no longer published.** Python 3.10 reaches upstream end-of-life
 in October 2026, after which `docker-library/python` stops rebuilding
@@ -431,14 +431,14 @@ roadmap item.
 | Field | Default | Notes |
 |---|---|---|
 | `schema_version` | `"1.0"` | Stamps every artifact for forward-compat. |
-| `dag_id` | *subdir basename* | If `dexaflow.yaml` is absent, the parent directory name is used. Two subdirs resolving to the same `dag_id` is a hard error — see [Discovery rules](/author-dags/dag-authoring/#discovery-rules). |
+| `dag_id` | *subdir basename* | If `dexaflow.yaml` is absent, the parent directory name is used. Two subdirs resolving to the same `dag_id` is a hard error: see [Discovery rules](/author-dags/dag-authoring/#discovery-rules). |
 | `python_version` | `"3.11"` | Pick `3.11`, `3.12`, or `3.13`. It selects the task base image **and**, when you declare it explicitly, the interpreter every local tool judges the project with; see [Which interpreter reads your DAG](#which-interpreter-reads-your-dag). `dexaflow local` builds that project's venv on it, so the dev loop and the cluster run the same minor. If no interpreter on the host reports that version, `dexaflow local` stops and says so rather than substituting a different one, except for `3.11`, which it fetches as the managed CPython on first use; a venv already built on another minor is rebuilt, which reinstalls the runtime and your dependencies. Leaving the field out keeps the previous behavior (any host Python 3.11+, managed build preferred), because then the image is `3.11` by the same default and the two already agree. A declared `build.base_image` makes this field inert on both sides, and a deprecated version warns and falls back instead of blocking. |
 | `dag_source` | `"dag.py"` | DAG file relative to the project. |
-| `dependencies` | `[]` | pip specifiers baked into the image. Any [PEP 508](https://peps.python.org/pep-0508/) form works, including version floors (`"setuptools>=80.9.0"`) and environment markers (`'requests; python_version < "3.12"'`) — each entry is passed to pip as one literal argument, so shell characters in a specifier are never interpreted. A line break inside an entry is refused, since it would end the generated `RUN` instruction, and every entry is passed after a `--` so an entry beginning with a dash is treated as a package name rather than as an option to pip. |
+| `dependencies` | `[]` | pip specifiers baked into the image. Any [PEP 508](https://peps.python.org/pep-0508/) form works, including version floors (`"setuptools>=80.9.0"`) and environment markers (`'requests; python_version < "3.12"'`), each entry is passed to pip as one literal argument, so shell characters in a specifier are never interpreted. A line break inside an entry is refused, since it would end the generated `RUN` instruction, and every entry is passed after a `--` so an entry beginning with a dash is treated as a package name rather than as an option to pip. |
 | `connectors` | `[]` | Short connector names expanded to provider packages at compile (ADR 0038). |
-| `system_packages` | `[]` | apt packages. `apt-get install`ed into the DAG image at compile, resolving against the task base image's Debian suite — see the `system_packages` row under [dexaflow.yaml](#dexaflowyaml) for which suite that is and what moved. |
-| `include_paths` | `["."]` | Extra paths copied into the image **alongside** `dag_source` — a helper module, a config file, a fixtures directory. Entries are relative to the project directory; an absolute one, or one escaping the context (`../x`), is refused at compile with the entry named, because Docker cannot `COPY` it and failing at build time would name a Docker error instead. The default `["."]` means *no extra paths*, not "everything": it is what every existing project carries, so it must not change what their images contain. Entries already copied (the DAG source, a dbt group directory) are skipped rather than duplicated. Only the **generated** Dockerfile honours it — a project-supplied Dockerfile copies whatever its own `COPY` lines say. Included paths are scanned by the credential warning like everything else that ships. |
-| `exclude_paths` | `[".git", "__pycache__", "*.pyc", ".venv", "venv"]` | Kept out of the image. On `--build` these become a `.dockerignore` in the build context for the duration of the build — merged with yours if you have one, and removed afterwards. Each entry is expanded to the forms Docker actually honours, because a bare name in a `.dockerignore` matches only at the context root: a plain directory name becomes four patterns (`p`, `**/p`, `p/**`, `**/p/**`) so that both the directory and its contents are pruned at any depth; an entry whose last segment contains a glob becomes `p` and `**/p` only, since a glob names files rather than a directory to descend into; and an entry containing a `/` is already anchored, so it becomes `p` and `p/**`. An entry starting with `!` or `#` contributes nothing: it is dropped rather than expanded, so a negation belongs in your own `.dockerignore` (which is merged, never rewritten) and not here. A dropped `!` is **reported by name** at build time — leoflow's block is appended after your own lines, so a negation emitted there could resurrect a path one of your earlier lines excluded. Add anything holding credentials: the image is pushed to a registry and pulled by every pod that runs the DAG. **Not** used by workspace discovery, which has its own hardcoded skip list. |
+| `system_packages` | `[]` | apt packages. `apt-get install`ed into the DAG image at compile, resolving against the task base image's Debian suite: see the `system_packages` row under [dexaflow.yaml](#dexaflowyaml) for which suite that is and what moved. |
+| `include_paths` | `["."]` | Extra paths copied into the image **alongside** `dag_source`: a helper module, a config file, a fixtures directory. Entries are relative to the project directory; an absolute one, or one escaping the context (`../x`), is refused at compile with the entry named, because Docker cannot `COPY` it and failing at build time would name a Docker error instead. The default `["."]` means *no extra paths*, not "everything": it is what every existing project carries, so it must not change what their images contain. Entries already copied (the DAG source, a dbt group directory) are skipped rather than duplicated. Only the **generated** Dockerfile honours it: a project-supplied Dockerfile copies whatever its own `COPY` lines say. Included paths are scanned by the credential warning like everything else that ships. |
+| `exclude_paths` | `[".git", "__pycache__", "*.pyc", ".venv", "venv"]` | Kept out of the image. On `--build` these become a `.dockerignore` in the build context for the duration of the build: merged with yours if you have one, and removed afterwards. Each entry is expanded to the forms Docker actually honours, because a bare name in a `.dockerignore` matches only at the context root: a plain directory name becomes four patterns (`p`, `**/p`, `p/**`, `**/p/**`) so that both the directory and its contents are pruned at any depth; an entry whose last segment contains a glob becomes `p` and `**/p` only, since a glob names files rather than a directory to descend into; and an entry containing a `/` is already anchored, so it becomes `p` and `p/**`. An entry starting with `!` or `#` contributes nothing: it is dropped rather than expanded, so a negation belongs in your own `.dockerignore` (which is merged, never rewritten) and not here. A dropped `!` is **reported by name** at build time: leoflow's block is appended after your own lines, so a negation emitted there could resurrect a path one of your earlier lines excluded. Add anything holding credentials: the image is pushed to a registry and pulled by every pod that runs the DAG. **Not** used by workspace discovery, which has its own hardcoded skip list. |
 | `build.context` | `"."` | **Ignored.** Declared and defaulted, but the build always uses the DAG directory; `validate`, `compile` and `deploy` warn when it is set to anything other than `.`. Tracked in [#1062](https://github.com/dexadata/dexaflow/issues/1062). |
 | `build.dockerfile` | *unset* | A Dockerfile the project ships, used as-is instead of the generated one when the file exists (a missing file falls back to the generated Dockerfile). It is relative to the directory holding `dexaflow.yaml` and must stay inside it: an absolute path, or one escaping the project (`../x`), is refused by `dexaflow validate` and `compile`, and `compile --build` refuses one that a symlink leads out of the project. A Dockerfile outside the project is not reviewed with it, and it skips every check described in [Values that reach the generated Dockerfile](#values-that-reach-the-generated-dockerfile). A project Dockerfile (this one, or a `Dockerfile` in the project) replaces the generated one, so `base_image`, `dependencies`, `connectors`, `system_packages` and `include_paths` do not reach the image; `compile --build` and `deploy` print a warning naming those the project's own file sets (a `base_image` filled from the workspace, a target or the cluster is not named) ([ADR 0003](/project/adrs/0003-dag-as-image/)). The `--dockerfile` flag is not confined: it is the operator's own choice on the command line, and it wins over this field. |
 | `build.platforms` | `["linux/amd64"]` | The platforms the image is built for, `os/arch[/variant]`. `--platform` on `compile`, `build` and `deploy` overrides it, and a target or the workspace defaults fill it when the project sets none. A malformed value is refused before the build, with its source named. Several platforms need a tool that pushes one image per platform under one manifest list, such as docker with buildx or the containerd image store, or podman; the manifest the registry holds for the push, read at the digest the tool reported, is checked to list every platform, and when the tool cannot build it or the check cannot confirm it, the build fails with a hint (see [Builders](/operate/builders/#choosing-the-platform)). |
@@ -456,9 +456,9 @@ roadmap item.
 | `build.remote_builder.buildkit.context` | *unset* | The kubeconfig context that reaches the builder's cluster; kubectl's current context when unset. |
 | `registry.auth_method` | `"auto"` | Where the CLI reads the registry credential for `deploy`, `compile --push` and every registry read. `auto`: the docker config and its credential helpers, then, for an Artifact Registry, GCR, ECR or ACR host, the session of the `gcloud`, `aws` or `az` CLI, so no separate `docker login` is needed. `docker_config`: the docker config and its credential helpers only. `cloud`: the cloud CLI's session only for a registry a cloud owns (for a docker config entry that has expired), the docker config for any other registry. `env` and `iam` are deprecated and still load, with a warning, and read as `auto`. Changing the value among `auto`, `docker_config` and `cloud` does not change the content label, and a project that sets `env` or `iam` keeps the label it had. See [Registry credentials](/operate/builders/#registry-credentials). |
 | `registry.tag_strategy` | `"version"` | How the image tag is picked. `version` and `custom`: the DAG version label, the `--dag-version` you pass or else the default `c-<content hash>` (see [the version label](/operate/deploy-prerequisites/#8-the-version-label-and-its-409)). `git_sha`: the short commit of the project directory. `git_tag`: the git tag on the project's `HEAD`. `git_sha` and `git_tag` fall back to the version label, with a warning, when there is no commit or no tag on `HEAD`. Characters an image tag cannot carry become `-`. |
-| `staging.enabled` | `false` | Opt-in per-run RWX volume — ADR 0022. |
+| `staging.enabled` | `false` | Opt-in per-run RWX volume: ADR 0022. |
 | `min_idle_workers` | `0` | No warm workers are kept for the DAG beyond the operator's `execution.min_idle_workers` floor, and the DAG is not prewarmed. |
-| `defaults.*` | *unset* | DAG-level task defaults; layered under task overrides — ADR 0023. |
+| `defaults.*` | *unset* | DAG-level task defaults; layered under task overrides: ADR 0023. |
 | `compat.deferrable` | `"refuse"` | What `dexaflow compile` does with a task that sets `deferrable=True`. `refuse`: the compile fails, naming the task. `synchronous`: the task compiles with `deferrable=False`, and a sensor also with `mode="reschedule"`, so it waits in its pod (a sensor frees the pod between pokes) instead of in a triggerer; `compile` prints one line per task it changed ([#2444](https://github.com/dexadata/dexaflow/issues/2444)). The result matches Airflow's; only where the wait happens differs. |
 | `tasks.<id>` | *unset* | Per-task overrides; must reference a `task_id` present in the compiled DAG. |
 
@@ -481,7 +481,7 @@ the exception in both directions: no env var can carry them, so `extraEnv` is no
 a route, and the chart delivers them by writing a partial config file into a
 mounted ConfigMap (`auth.oidc.tenantClaims`, `auth.oidc.roleMappings`).
 
-Values resolve in increasing order of precedence — a later source overrides an
+Values resolve in increasing order of precedence: a later source overrides an
 earlier one:
 
 ```mermaid
@@ -1067,7 +1067,7 @@ UI and the CLI too, so it must return what it stored, and an error wrapping
 
 Operator-only ([ADR 0060](/project/adrs/0060-external-secrets-resolution/)):
 delivered to the task pod as `DEXAFLOW_SECRETS_*`, which an author's task env can
-never set. Empty `backend` keeps the Dexaflow vault as the only source —
+never set. Empty `backend` keeps the Dexaflow vault as the only source:
 byte-identical to having no external secrets at all. See
 [External secrets](/operate/external-secrets/) and run the
 [cluster validation runbook](/operate/external-secrets-cluster-validation/)
@@ -1791,14 +1791,14 @@ reached without a reverse proxy.
 
 When the API runs **behind a reverse proxy or ingress**, set
 `server.trusted_proxies` (env `DEXAFLOW_SERVER_TRUSTED_PROXIES`) to the proxy's
-IP or CIDR — e.g. your ingress controller's pod CIDR. Only then is the left-most
+IP or CIDR: e.g. your ingress controller's pod CIDR. Only then is the left-most
 `X-Forwarded-For` entry honored, so rate-limiting and audit see the real client
 instead of the proxy. **Do not** set this to a broad private range (e.g. all of
 `10.0.0.0/8`) in a cluster where task pods run: a task pod inside that range
 could then spoof the client IP. Scope it to the ingress. An invalid value fails
 secure (trust none) with a logged error.
 
-The value is a list. Via the env var (the Helm chart's only override path — it
+The value is a list. Via the env var (the Helm chart's only override path: it
 ships no server config file) set it **comma-separated**, e.g.
 `DEXAFLOW_SERVER_TRUSTED_PROXIES=10.0.0.0/8,192.168.1.1`; viper splits it back
 into a list. In the chart set the `config.trustedProxies` value (a YAML list) and

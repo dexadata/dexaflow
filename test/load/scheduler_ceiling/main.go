@@ -11,7 +11,7 @@
 // It boots no cluster and no executor: it seeds N synthetic DAGs, each with one
 // run pinned in `running` with a `running` task instance. Such a run stays in the
 // active set across ticks and Step's advance is a cheap no-op for it (nothing to
-// dispatch, nothing to finalize) — so what we time is the steady-state read +
+// dispatch, nothing to finalize), so what we time is the steady-state read +
 // per-run advance cost, which is exactly Experiment 1's target.
 //
 // It is harness-only: it imports the storage/scheduler packages the same way the
@@ -135,7 +135,7 @@ func run() error {
 // seedRuns registers `count` synthetic DAGs (ids prefixed with `prefix`, numbered
 // from `startIdx`) and, for each, creates one run pinned in `running` with
 // `tasksPerRun` task instances in the `running` state. Such a run stays in the
-// active set and makes Step's advance a no-op — steady state for measuring the
+// active set and makes Step's advance a no-op: steady state for measuring the
 // per-tick read cost.
 func seedRuns(ctx context.Context, repo *storage.Repository, store *storage.SchedulerStore, prefix string, startIdx, count, tasksPerRun int) error {
 	if count <= 0 {
@@ -310,7 +310,7 @@ func printTable(rows []result, window time.Duration) {
 }
 
 // cleanup removes every DAG (and its cascaded versions/runs/task instances) this
-// run created. Best-effort: a failure is logged, not fatal — `dexaflow db reset`
+// run created. Best-effort: a failure is logged, not fatal, `dexaflow db reset`
 // is always the clean slate.
 func cleanup(ctx context.Context, pg *storage.Postgres, prefix string, logger *slog.Logger) {
 	like := prefix + "%"

@@ -56,7 +56,7 @@ func TestConnectionHookMeta(t *testing.T) {
 // TestConnectionHookMetaExtraFieldsFlexibleFormShape pins the DATA half of the
 // ADR 0039 form-fidelity contract: a credential-rich connector (snowflake) serves
 // its provider-specific custom fields in the exact param-spec shape the Airflow
-// 3.2 SPA's FlexibleForm renders — each field is an object with a `schema` (whose
+// 3.2 SPA's FlexibleForm renders: each field is an object with a `schema` (whose
 // `type` drives the input) and a `value`. (The visual render of these inputs is
 // the one thing only a browser confirms; this guards everything up to the SPA.)
 func TestConnectionHookMetaExtraFieldsFlexibleFormShape(t *testing.T) {
@@ -88,7 +88,7 @@ func TestConnectionHookMetaExtraFieldsFlexibleFormShape(t *testing.T) {
 	}
 	ef, _ := snowflake["extra_fields"].(map[string]any)
 	if len(ef) == 0 {
-		t.Fatal("snowflake extra_fields empty — the form would miss account/warehouse/role (ADR 0039 regression)")
+		t.Fatal("snowflake extra_fields empty: the form would miss account/warehouse/role (ADR 0039 regression)")
 	}
 	for name, raw := range ef {
 		field, ok := raw.(map[string]any)

@@ -12,10 +12,10 @@ import (
 
 // ObservabilityHandler builds the handler served on the metrics listener: the
 // Prometheus /metrics endpoint plus the same /healthz and /readyz the full API
-// exposes (reusing the very same handlers, so the semantics are identical —
+// exposes (reusing the very same handlers, so the semantics are identical:
 // trivial liveness, dependency-pinging readiness).
 //
-// Roles that do not serve the full API — the ADR 0049 scheduler role — still need
+// Roles that do not serve the full API (the ADR 0049 scheduler role) still need
 // a liveness/readiness surface for the kubelet's probes. The metrics listener runs
 // in every role, so mounting health here gives a scheduler-only pod a probe target
 // without exposing the API, auth, or UI. The full API keeps its own /healthz and

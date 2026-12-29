@@ -473,7 +473,7 @@ Read its result after the cut; a failure is fixed in a later pull request.
 ## If the cut dies after the prepare PR merged
 
 The cut is a transaction with an irreversible middle. Once the prepare PR is
-merged, `main` carries the bump and the `release/<tag>` branch is gone — so a
+merged, `main` carries the bump and the `release/<tag>` branch is gone, so a
 failure at the merge-commit gate (which is how a cut fails: the tag gate
 refuses a run that did not finish) cannot be recovered by re-invoking, because
 the re-cut guard sees `main` already carrying the version and cannot tell an
@@ -485,7 +485,7 @@ picks up at the merge-commit gate, on the same base branch the cut used. It
 refuses unless the base's `Chart.yaml`
 carries exactly the version being cut, which is what proves the prepare half
 completed, and it tags the commit that **introduced** that version rather than
-`main`'s tip — a chart version is a plateau, so anything merged since the
+`main`'s tip: a chart version is a plateau, so anything merged since the
 prepare would otherwise be swept into the tag. When they differ it prints what
 it is excluding. There is deliberately no override for the version check: fix
 the reason the gate refused, then resume.
@@ -495,7 +495,7 @@ commit it is excluding, so you can check both by eye before anything is pushed:
 
     scripts/cut-release.sh <version> --resume --dry-run
 
-It is a preview of the *target*, not a full preflight — it exits before the
+It is a preview of the *target*, not a full preflight: it exits before the
 working-tree and on-`main` checks, so a dirty tree still passes it and fails
 the real run.
 
@@ -595,7 +595,7 @@ BRANCH_RED_DRY=1 scripts/branch-red-watch.sh reconcile main
 
 The tag + push (the irreversible publish) never happens without an explicit
 confirmation: the interactive prompt (type the tag back), or `--yes` passed
-deliberately for automation. Everything before the tag — prepare, PR, merge — is
+deliberately for automation. Everything before the tag (prepare, PR, merge) is
 recoverable; nothing is published until you confirm.
 
 ## Release freeze and the Actions queue
@@ -647,7 +647,7 @@ scripts/changelog-sync.sh 0.5.4 --pr --fetch
 # A patch of a minor that already shipped is cut from release-0.5
 scripts/cut-release.sh v0.5.1-rc.1
 
-# Preview the plan — no branch, commit, PR, or tag
+# Preview the plan: no branch, commit, PR, or tag
 scripts/cut-release.sh v0.4.4 --dry-run
 
 # Run the real cut up to its first push: preflight refuses as for real, the
@@ -660,13 +660,13 @@ scripts/cut-release.sh v0.4.4 --force-queue
 # Tag although a check main does not require is red on the merge commit (never a required one)
 scripts/cut-release.sh v0.4.4 --resume --allow-red="coverage badge: GitHub git data API outage"
 
-# Non-interactive (skips the confirm prompt — use only in trusted automation)
+# Non-interactive (skips the confirm prompt: use only in trusted automation)
 scripts/cut-release.sh v0.4.4 --yes
 
 # Mutation floors on the release branch before a candidate (ADR 0101)
 gh workflow run mutation.yaml --ref release-0.5
 
-# Pure-logic self-test (no network) — also runnable in CI
+# Pure-logic self-test (no network): also runnable in CI
 scripts/cut-release.sh --self-test
 ```
 
@@ -726,24 +726,24 @@ anyway, cut with `scripts/cut-release.sh X.Y.Z --rebuild-images`, which writes
 
 ## If something goes wrong
 
-- **PR/main red on a non-flake** — the script stops before tagging; inspect the
+- **PR/main red on a non-flake**: the script stops before tagging; inspect the
   run, fix, re-run the command (it refuses if the tag already exists).
-- **Release retracted to a draft** — the script un-drafts **before** classifying
+- **Release retracted to a draft**: the script un-drafts **before** classifying
   the failure, then re-runs on a flake. That ordering is the fix for #979: the
   un-draft used to sit inside the flake branch, and a retracted release makes
-  most smokes fail on the asset download instead — a failure that matches
+  most smokes fail on the asset download instead: a failure that matches
   nothing in `FLAKE_RE`, so `isflake` went to 0 and the un-draft never ran. The
   deadlock defended itself. If you are watching from the Actions UI rather than
   driving `cut-release.sh`, the gate's step summary prints the two commands:
   `gh release edit <tag> --draft=false`, then re-run the failed jobs once the
   transient clears.
-- **The cut stopped saying "non-flake" but the failure looks transient** — check
+- **The cut stopped saying "non-flake" but the failure looks transient**: check
   whether the failed job died in `Initialize containers`. That step has no log
   for `gh run view --log-failed` to return, so the flake classifier used to read
   the empty output as "no flake pattern matched". It now falls back to the job
   logs API and treats a still-unreadable log as *unknown*, which reruns rather
   than stops (#978, #1007).
-- **`promote` failed** (a registry blip, an image that is not signed) — the
+- **`promote` failed** (a registry blip, an image that is not signed): the
   gate already passed, so nothing needs retracting: the release is public but
   not Latest, and no chart was pushed. Fix the cause and re-run the failed
   `promote` job. The job summary says which pointers it moved, and why it left
@@ -759,7 +759,7 @@ anyway, cut with `scripts/cut-release.sh X.Y.Z --rebuild-images`, which writes
   does not serve the newest release", until the root catches up (#1936).
   Promote the release as [Publishing the docs root](#publishing-the-docs-root-ga)
   says.
-- **`no merge base`** in the heavy-E2E gate — rebase the branch onto current
+- **`no merge base`** in the heavy-E2E gate: rebase the branch onto current
   `main` (tracked: #876).
 
 Related: #878 (light promotion gate), #862 (draft fragility), #876 (merge-base gate).

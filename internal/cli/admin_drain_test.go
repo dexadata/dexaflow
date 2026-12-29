@@ -15,7 +15,7 @@ import (
 
 // drainServer serves a two-DAG control plane. It records pause PATCHes and, for
 // dagRuns, returns `runningPolls` polls' worth of a running run before draining
-// to empty — so a test can prove drain pauses first, then polls until clear.
+// to empty, so a test can prove drain pauses first, then polls until clear.
 func drainServer(t *testing.T, runningPolls int32) (*httptest.Server, *pauseRecorder, *int32) {
 	t.Helper()
 	rec := &pauseRecorder{paused: map[string]bool{}}

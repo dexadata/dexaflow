@@ -78,7 +78,7 @@ func TestDefaultResourcesBuildGuaranteedPod(t *testing.T) {
 }
 
 // TestPlatformDefaultsWarnOnPartialPair: a PARTIAL executor.defaults.resources
-// pair — one quantity set, the other empty — must produce exactly one boot WARN.
+// pair (one quantity set, the other empty) must produce exactly one boot WARN.
 //
 // The chart documents the pair as landing a task that declares no resources of
 // its own in Guaranteed QoS, and that promise holds only when BOTH are set. With
@@ -86,7 +86,7 @@ func TestDefaultResourcesBuildGuaranteedPod(t *testing.T) {
 // dropped from the pod spec, and the task gets one dimension pinned and the
 // other with no request or limit at all: Burstable, first evicted under node
 // pressure, and invisible to the autoscaler on the dimension left out. It is a
-// documented setting, not an error, so boot proceeds — the WARN is the only
+// documented setting, not an error, so boot proceeds: the WARN is the only
 // operator-visible signal, exactly like the disabled credential ceiling (#802).
 //
 // The record must carry the keys and the offending value as ATTRIBUTES so a JSON
@@ -113,8 +113,8 @@ func TestPlatformDefaultsWarnOnPartialPair(t *testing.T) {
 			if strings.Count(out, "level=WARN") != 1 {
 				t.Errorf("want exactly one WARN, got %q", out)
 			}
-			// The sentence must name BOTH keys — the one that is set and the one the
-			// operator has to add — and the QoS class they actually get.
+			// The sentence must name BOTH keys: the one that is set and the one the
+			// operator has to add, and the QoS class they actually get.
 			for _, want := range []string{tc.set, tc.missing, "Burstable"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("WARN must mention %q, got %q", want, out)
@@ -144,7 +144,7 @@ func TestPlatformDefaultsWarnOnPartialPair(t *testing.T) {
 
 	// The platform default is applied by the dispatcher, which is scheduler-side,
 	// so an api-only replica in a split install must not warn about behavior it
-	// does not implement — the same gate the credential-ceiling WARN carries.
+	// does not implement: the same gate the credential-ceiling WARN carries.
 	var buf bytes.Buffer
 	cfg := &config.ServerConfig{}
 	cfg.Auth.MaxAttemptCredentialLifetime = 24 * time.Hour

@@ -885,7 +885,7 @@ type Config struct {
     // hash.
     //
     // Rotating it on every fresh install invalidates browser tokens from a
-    // prior install — so a reinstall greets the user with the login screen and
+    // prior install, so a reinstall greets the user with the login screen and
     // the freshly printed credentials actually do something (#121). Empty on
     // legacy installs; the lite runner falls back to the dev-only constant with
     // a warning so the upgrade does not break existing setups.

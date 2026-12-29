@@ -12,7 +12,7 @@ import (
 // TestNewInjectsBearerToken: a client built with a token carries
 // "Authorization: Bearer <token>" on every request and targets the /api/v2 path
 // the operation maps to. This is the pass-through auth the MCP and CLI rely on
-// (ADR 0050 D9) — the client never mints a token, it forwards the caller's.
+// (ADR 0050 D9): the client never mints a token, it forwards the caller's.
 func TestNewInjectsBearerToken(t *testing.T) {
 	var gotAuth, gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,5 @@
 ---
-# --- AUTO redirect aliases (build_redirects.py) — do not edit by hand ---
+# --- AUTO redirect aliases (build_redirects.py): do not edit by hand ---
 aliases:
   - /examples.html
 # --- end AUTO redirect aliases ---
@@ -21,28 +21,28 @@ dexaflow local examples/<name>      # hot-reload at http://localhost:8088, then 
 
 | Example | Shows | Task type | Deps |
 |---|---|---|---|
-| `taskflow_sales` | TaskFlow ETL, data via XCom | python | — |
-| `xcom_typed` | typed XCom payloads + validation | python | — |
-| `ml_hparam_search` | **map-reduce** ML pattern: parallel trials → pick best | python | — |
-| `fan_out_aggregate` | fan-out to N shards → fan-in aggregate (map-reduce) | python | — |
-| `montecarlo_pi` | parallel π estimate (Monte Carlo map-reduce) | python | — |
+| `taskflow_sales` | TaskFlow ETL, data via XCom | python | - |
+| `xcom_typed` | typed XCom payloads + validation | python | - |
+| `ml_hparam_search` | **map-reduce** ML pattern: parallel trials → pick best | python | - |
+| `fan_out_aggregate` | fan-out to N shards → fan-in aggregate (map-reduce) | python | - |
+| `montecarlo_pi` | parallel π estimate (Monte Carlo map-reduce) | python | - |
 | `http_jsonplaceholder` | call a public JSON API | python | requests |
 | `weather_open_meteo` | public weather API (no key) | python | requests |
 | `api_chain` | chain two API calls | python | requests |
 | `duckdb_http_csv` | DuckDB reads a remote CSV, aggregates | python | duckdb |
 | `postgres_load` | load to external Postgres via a Connection | python | psycopg2 |
-| `csv_report` | **scheduled** (cron `0 6 * * *`) report | python | — |
-| `bash_pipeline` | shell tasks | **bash** (BashOperator) | — |
-| `http_operator` | HTTP request run **in a pod** | **airflow_operator** (HttpOperator, ADR 0047) | — |
+| `csv_report` | **scheduled** (cron `0 6 * * *`) report | python | - |
+| `bash_pipeline` | shell tasks | **bash** (BashOperator) | - |
+| `http_operator` | HTTP request run **in a pod** | **airflow_operator** (HttpOperator, ADR 0047) | - |
 
-The core Dexaflow task types are represented — **python** (TaskFlow `@task` /
+The core Dexaflow task types are represented: **python** (TaskFlow `@task` /
 PythonOperator) and **bash** (BashOperator), both run in a pod. An `HttpOperator`
 compiles to an **`airflow_operator`** and runs in a pod too (ADR 0040); the old
 native inline `http_api` type was removed (ADR 0047/0048, #512).
 For a measured ~1 GB pipeline see the [ETL case study](/author-dags/etl-case-study/).
 
 {{% alert title="Import heavy deps inside the task" color="success" %}}
-`import duckdb` / `import requests` go **inside** the task function — the DAG
+`import duckdb` / `import requests` go **inside** the task function: the DAG
 parser imports the module to extract structure and does not have the task
 image's dependencies.
 {{% /alert %}}

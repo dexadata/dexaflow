@@ -1,14 +1,14 @@
 # Requires a docs update when a PR changes user-facing surface
 # (see scripts/check-docs-updated.sh).
 #
-# A standalone workflow — not a job in ci.yaml — for the same reason as the
+# A standalone workflow (not a job in ci.yaml) for the same reason as the
 # CHANGELOG guard: it triggers on `labeled` / `unlabeled` too, so applying
 # `skip-docs` re-runs THIS guard alone and the exemption takes effect at once.
 # It also triggers on `edited`: a `Skip-docs: <reason>` line in the
 # description is the opt-out, and adding that line has to re-run the guard.
 #
-# Why it exists: taskPodSecurity.readOnlyRootFilesystem — the security hardening
-# of the v0.4.5 tranche — shipped in rc.3 with zero mentions anywhere under
+# Why it exists: taskPodSecurity.readOnlyRootFilesystem, the security hardening
+# of the v0.4.5 tranche: shipped in rc.3 with zero mentions anywhere under
 # website/content/. It had been validated on a real cluster the same day. The
 # CHANGELOG guard was added after the same failure repeated at least eight times
 # with changelog entries; this is that lesson applied one surface earlier.
@@ -44,7 +44,7 @@ jobs:
     name: Docs updated for user-facing changes
     runs-on: ubuntu-26.04
     timeout-minutes: 10
-    # Dependabot is exempt by author, not by label — the same reasoning the
+    # Dependabot is exempt by author, not by label: the same reasoning the
     # CHANGELOG guard documents: keying on the author keeps one mechanism and
     # survives a label being removed. The skip-docs label no longer skips the
     # job: the script accepts it only with a reason in the description.

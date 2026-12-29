@@ -1,4 +1,4 @@
-"""lifecycle — a three-task pipeline that passes data via XCom.
+"""lifecycle: a three-task pipeline that passes data via XCom.
 
 Each task prints, sleeps, and prints again so the run shows real (non-trivial)
 durations and multi-line logs in the UI. The TaskFlow return values flow

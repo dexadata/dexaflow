@@ -109,7 +109,7 @@ func (s *blockingStreamLogsServer) Recv() (*agentv1.LogLine, error) {
 	return nil, s.ctx.Err()
 }
 
-// closeTrackingSink records whether the writer StreamLogs opened was Closed —
+// closeTrackingSink records whether the writer StreamLogs opened was Closed:
 // the flush that a SIGKILL skips and that the shutdown path must now reach.
 type closeTrackingSink struct {
 	mu     sync.Mutex
@@ -193,13 +193,13 @@ func (o *openTrackingSink) openCount() int {
 }
 
 // TestStreamLogsRefusesAfterShutdownBeforeOpeningAWriter pins the LARGER half of
-// the empty-object bug. The gRPC listener is the last thing the server stops —
-// the scheduler stop is deferred behind the HTTP shutdown — so it keeps
+// the empty-object bug. The gRPC listener is the last thing the server stops:
+// the scheduler stop is deferred behind the HTTP shutdown, so it keeps
 // ACCEPTING new StreamLogs for up to the HTTP bound plus the dispatch drain
 // after SIGTERM, far longer than the endpoint-propagation window a preStop sleep
 // covers. Every one of those handlers used to open a writer first and consult
 // the shutdown signal only afterwards, so it returned Unavailable with a
-// deferred Close that Put an EMPTY object — which by the sink's own semantics
+// deferred Close that Put an EMPTY object, which by the sink's own semantics
 // means "the attempt ran and was silent", a lie about an attempt whose lines
 // were going elsewhere. The signal has to be checked BEFORE the writer exists.
 func TestStreamLogsRefusesAfterShutdownBeforeOpeningAWriter(t *testing.T) {
@@ -224,12 +224,12 @@ func TestStreamLogsRefusesAfterShutdownBeforeOpeningAWriter(t *testing.T) {
 		t.Fatal("StreamLogs did not return within 2s although shutdown had already fired")
 	}
 	if n := sink.openCount(); n != 0 {
-		t.Fatalf("StreamLogs opened %d writer(s) after shutdown; want 0 — an opened writer's deferred Close Puts an empty object for an attempt that logged elsewhere", n)
+		t.Fatalf("StreamLogs opened %d writer(s) after shutdown; want 0: an opened writer's deferred Close Puts an empty object for an attempt that logged elsewhere", n)
 	}
 }
 
 // TestStreamLogsWithoutShutdownContextBehavesAsBefore: a server that never wired
-// a shutdown context (tests, embedders) keeps the pre-existing semantics — the
+// a shutdown context (tests, embedders) keeps the pre-existing semantics: the
 // stream ends only when the agent half-closes.
 func TestStreamLogsWithoutShutdownContextBehavesAsBefore(t *testing.T) {
 	srv, a := newServer(&fakeStore{})
@@ -346,7 +346,7 @@ func TestStreamLogsShutdownOverRealTransport(t *testing.T) {
 	}
 }
 
-// failingCloseSink is a closeTrackingSink whose final flush fails — the store
+// failingCloseSink is a closeTrackingSink whose final flush fails: the store
 // rejected or timed out the last Put.
 type failingCloseSink struct{ closeTrackingSink }
 
@@ -357,8 +357,8 @@ func (f *failingCloseSink) Close() error {
 }
 
 // TestStreamLogsShutdownLogsFailedFinalFlush: on the shutdown path StreamLogs
-// already returns Unavailable, so a failed final flush — "this attempt's tail did
-// not reach the store" — cannot ride on the return value. It must be logged, or
+// already returns Unavailable, so a failed final flush: "this attempt's tail did
+// not reach the store": cannot ride on the return value. It must be logged, or
 // the one failure mode this path exists to prevent is invisible to operators.
 func TestStreamLogsShutdownLogsFailedFinalFlush(t *testing.T) {
 	var logBuf syncBuffer

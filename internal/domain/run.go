@@ -285,7 +285,7 @@ type TaskInstance struct {
 	EndedAt     *time.Time
 	Duration    *float64
 	Hostname    string
-	// Note is operational context shown in the UI's task panel — e.g. why a task
+	// Note is operational context shown in the UI's task panel: e.g. why a task
 	// is queued but not running (no executor available).
 	Note string
 	// Pool is the pool the instance is charged to, "default_pool" when the task
@@ -299,7 +299,7 @@ type TaskInstance struct {
 	// reconciler reading the pod (image pull, OOM, exit code), a reaper declaring
 	// the pod or agent lost, or the agent's pre-registration classification. It is
 	// the answer to "why did this fail?" for an attempt that streamed no logs
-	// because its agent never started — the case where the only remaining source
+	// because its agent never started: the case where the only remaining source
 	// of truth used to be `kubectl logs` against the cluster.
 	//
 	// It is best-effort and often empty: a healthy instance has none, and a cause

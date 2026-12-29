@@ -51,7 +51,7 @@ func TestTriggerDagRunDefaultsConfToEmptyObject(t *testing.T) {
 }
 
 // TestTriggerDagRunNormalizesNullConf pins that an explicit JSON null conf is
-// treated as absent and persisted as the empty object, not the literal null —
+// treated as absent and persisted as the empty object, not the literal null:
 // the run's conf is contractually never null.
 func TestTriggerDagRunNormalizesNullConf(t *testing.T) {
 	srv := authedServer()

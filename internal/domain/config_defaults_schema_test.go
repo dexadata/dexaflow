@@ -22,7 +22,7 @@ func TestDefaultsBlockWithNodeSelectorValidates(t *testing.T) {
 }
 
 // An unknown key under `defaults` fails validation loudly
-// (additionalProperties:false) instead of being silently accepted-and-dropped —
+// (additionalProperties:false) instead of being silently accepted-and-dropped,
 // the exact footgun that hid node_selector before it became a wired field. This
 // guards the whole "accepted but never reaches the pod" class: a future unwired
 // default key fails at compile, not at runtime.
@@ -44,7 +44,7 @@ func TestDefaultsBlockUnknownKeyRejected(t *testing.T) {
 	}
 }
 
-// A PARTIAL defaults.resources block — only cpu, or only memory — is rejected at
+// A PARTIAL defaults.resources block (only cpu, or only memory) is rejected at
 // compile, naming the field that is missing.
 //
 // The block's sole documented purpose is the requests == limits expansion, so
@@ -52,7 +52,7 @@ func TestDefaultsBlockUnknownKeyRejected(t *testing.T) {
 // one dimension empty, the empty dimension is dropped from the pod spec, and
 // because the object is non-nil the dispatcher's fallback to the per-cluster
 // platform default never runs (it switches wholesale on task.Resources != nil).
-// The task then ends up worse configured than with no defaults block at all —
+// The task then ends up worse configured than with no defaults block at all:
 // one dimension pinned, the other with no request or limit from anywhere, and
 // the cluster's own default silently suppressed (#802). Rejecting the partial is
 // the fail-loud half: the author sees it on their own machine, at compile time,
@@ -82,7 +82,7 @@ func TestPartialDefaultsResourcesRejected(t *testing.T) {
 }
 
 // The complete pair, and a defaults block that declares no resources at all,
-// both stay valid — the requirement is "both or neither", not "always both".
+// both stay valid: the requirement is "both or neither", not "always both".
 func TestDefaultsResourcesBothOrNeitherValidates(t *testing.T) {
 	both := &DexaflowConfig{
 		DagID:    "sales",

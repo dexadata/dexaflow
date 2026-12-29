@@ -62,7 +62,7 @@ def test_run_injects_full_context_into_kwargs(tmp_path, monkeypatch):
 
 
 def test_run_explicit_binding_overrides_context(tmp_path, monkeypatch):
-    # call_args / XCom win over context — existing behavior preserved, nothing broken.
+    # call_args / XCom win over context: existing behavior preserved, nothing broken.
     out = tmp_path / "rv.json"
     monkeypatch.setenv("LEOFLOW_RETURN_VALUE_PATH", str(out))
     monkeypatch.setenv("LEOFLOW_DS", "ctx-ds")
@@ -76,7 +76,7 @@ def test_run_explicit_binding_overrides_context(tmp_path, monkeypatch):
 
 def test_run_task_ships_custom_xcom_pushes(tmp_path, monkeypatch):
     # A @task that does ti.xcom_push(key=...) (via **context) ships the custom keys
-    # the same way operators do — multi-key XCom parity for native tasks (ADR 0040).
+    # the same way operators do: multi-key XCom parity for native tasks (ADR 0040).
     pushes = tmp_path / "pushes.json"
     monkeypatch.setenv("LEOFLOW_RETURN_VALUE_PATH", str(tmp_path / "rv.json"))
     monkeypatch.setenv("LEOFLOW_PUSHES_PATH", str(pushes))
@@ -394,7 +394,7 @@ def test_run_rejects_bad_entrypoint():
 
 
 def test_run_lifecycle_never_logs_kwargs_values(tmp_path, monkeypatch, capsys):
-    """ADR 0032: the runtime MUST NOT dump kwargs values to stdout — only the
+    """ADR 0032: the runtime MUST NOT dump kwargs values to stdout, only the
     keys. Values can carry XCom-pulled secrets or any user payload; they
     belong in the XCom tab, not in the log file. Regression guard for the Lima
     leak found 2026-06-01 where `resolved kwargs: {'raw': 'SECRET'}` was
@@ -402,7 +402,7 @@ def test_run_lifecycle_never_logs_kwargs_values(tmp_path, monkeypatch, capsys):
     """
     out = tmp_path / "rv.json"
     monkeypatch.setenv("LEOFLOW_RETURN_VALUE_PATH", str(out))
-    secret = "UPSTREAM_SECRET_VALUE_42"  # noqa: S105 — synthetic test marker, not a real secret
+    secret = "UPSTREAM_SECRET_VALUE_42"  # noqa: S105, synthetic test marker, not a real secret
     monkeypatch.setenv("LEOFLOW_XCOM_RAW", f'"{secret}"')
     mod = _write_module(tmp_path, monkeypatch, (
         "def consumer(raw):\n"
@@ -426,7 +426,7 @@ def test_run_lifecycle_never_logs_kwargs_values(tmp_path, monkeypatch, capsys):
 
 def test_run_logs_xcom_pulls_with_size(tmp_path, monkeypatch, capsys):
     """When an upstream XCom is consumed, the runtime MUST log it with the wire
-    size — invaluable when debugging "received None" in a downstream task
+    size: invaluable when debugging "received None" in a downstream task
     (was the upstream silent? did the name match? how big is the payload?).
     The line goes inside the Pre task execution group with the [dexaflow]
     prefix.
@@ -455,7 +455,7 @@ def test_run_emits_flat_lifecycle_lines(tmp_path, monkeypatch, capsys):
 
     The Airflow 3.2 SPA recognizes the markers but renders them as
     <details open={hash-only}> elements whose controlled-component toggle does
-    not respond to clicks — so wrapping our lifecycle in groups made them
+    not respond to clicks, so wrapping our lifecycle in groups made them
     invisible by default with no reliable way to expand. This test pins the
     flat layout (loading / kwargs / returned all visible by default) until the
     SPA-side toggle bug is addressed.
@@ -622,7 +622,7 @@ def test_run_literal_call_args_carry_complex_values(tmp_path, monkeypatch):
 def test_run_xcom_wins_over_literal_call_arg(tmp_path, monkeypatch):
     """XCom precedence: an upstream output supersedes a literal of the same name.
 
-    Matches Airflow semantics — when a parameter is bound to both an upstream
+    Matches Airflow semantics, when a parameter is bound to both an upstream
     XComArg and a literal, the XComArg wins at runtime (the literal is only a
     compile-time placeholder, in practice you would never bind both, but the
     contract has to be deterministic).
@@ -748,11 +748,11 @@ def test_standalone_ti_get_first_reschedule_date(monkeypatch):
 #
 # Reality anchors (regression guards for the two integration bugs the e2e caught):
 #   1. Airflow 3 normalises a task's on_failure_callback to a LIST, e.g.
-#      ``on_failure_callback=[fn]`` — never a bare callable on the operator. The
+#      ``on_failure_callback=[fn]``: never a bare callable on the operator. The
 #      runtime must call each element, not the list.
 #   2. The callback is resolved from the loaded task OBJECT (a @task decorator keeps
 #      it in ``.kwargs``; an operator exposes it as an attribute), NOT by scanning
-#      module globals for a bound DAG — so an unbound ``with DAG():`` still works.
+#      module globals for a bound DAG, so an unbound ``with DAG():`` still works.
 
 def test_normalize_callbacks_accepts_bare_list_and_none():
     def a(_ctx):
@@ -801,7 +801,7 @@ def test_on_failure_callback_skipped_when_retries_remain():
     calls = []
     runner._run_on_failure_callback(
         lambda ctx: calls.append(ctx), {}, try_number=1, max_tries=3)
-    assert calls == []  # a retry will follow — not a terminal failure
+    assert calls == []  # a retry will follow: not a terminal failure
 
 
 def test_on_failure_callback_swallows_error_and_still_runs_the_rest():
@@ -895,14 +895,14 @@ def test_render_bash_quotes_conf_value_blocks_shell_injection(tmp_path):
     # `params` comes from the DAG-run conf, which anyone with execute:dag supplies
     # (a lower bar than write:dag). A value carrying shell metacharacters must be
     # neutralized: only the trusted template text is shell syntax; interpolated
-    # values are quoted. Realistic payload — a command substitution that would
-    # create a file — run through the real bash the task uses (issue #489).
+    # values are quoted. Realistic payload: a command substitution that would
+    # create a file: run through the real bash the task uses (issue #489).
     import subprocess
 
     sentinel = tmp_path / "pwned"
     payload = f"$(touch {sentinel})"
     rendered = runner._render_bash("true {{ params.name }}", {"params": {"name": payload}})
-    subprocess.run(["bash", "-c", rendered], check=False)  # noqa: S603,S607 — deliberately exec bash to prove the payload is inert
+    subprocess.run(["bash", "-c", rendered], check=False)  # noqa: S603,S607, deliberately exec bash to prove the payload is inert
     assert not sentinel.exists(), (
         f"shell injection executed via conf: rendered={rendered!r} created {sentinel}")
 
@@ -915,7 +915,7 @@ def test_render_bash_quotes_metachars_as_single_token(tmp_path):
     sentinel = tmp_path / "pwned2"
     payload = f"x; touch {sentinel}"
     rendered = runner._render_bash("echo {{ params.name }}", {"params": {"name": payload}})
-    subprocess.run(["bash", "-c", rendered], check=False)  # noqa: S603,S607 — deliberately exec bash to prove the payload is inert
+    subprocess.run(["bash", "-c", rendered], check=False)  # noqa: S603,S607, deliberately exec bash to prove the payload is inert
     assert not sentinel.exists(), (
         f"';' in conf started a new command: rendered={rendered!r} created {sentinel}")
 

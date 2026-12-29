@@ -85,7 +85,7 @@ func TestPodLostReaper(t *testing.T) {
 		}
 	})
 
-	t.Run("a live pod defers — never reaped", func(t *testing.T) {
+	t.Run("a live pod defers: never reaped", func(t *testing.T) {
 		store := &fakePodLostStore{candidates: []PodLostCandidate{
 			{TaskInstanceID: "live", DagRunID: "run-a", TaskID: "work", TryNumber: 1, RunningSince: past},
 		}}
@@ -137,7 +137,7 @@ func TestPodLostReaper(t *testing.T) {
 		}
 	})
 
-	t.Run("Lite (nil PodManager) is a no-op — never reaps a subprocess task", func(t *testing.T) {
+	t.Run("Lite (nil PodManager) is a no-op: never reaps a subprocess task", func(t *testing.T) {
 		store := &fakePodLostStore{candidates: []PodLostCandidate{
 			{TaskInstanceID: "subproc", DagRunID: "run-a", TaskID: "work", TryNumber: 1, RunningSince: past},
 		}}
@@ -182,7 +182,7 @@ func TestPodLostReaper(t *testing.T) {
 // separation between "the pod is gone" and "the pod is finished but still
 // there". Pod-lost used to see one bool for both and reap on either: it marked
 // the task instance pod_lost and then DELETED the pod, destroying the
-// termination log the reconciler recovers the attempt's durable outcome from —
+// termination log the reconciler recovers the attempt's durable outcome from:
 // so a task that had SUCCEEDED read as failed, and its run with it. A pod that
 // is present in a terminal phase must therefore produce no state write, no pod
 // delete, and one metered defer; only a genuine absence authorizes the reap.
@@ -252,12 +252,12 @@ func TestPodLostReaper_TerminalPodIsTheReconcilersToSettle(t *testing.T) {
 
 // TestPodLostReaper_UnreadableApiserverFailsClosed locks the CONSEQUENCE the
 // leader-settling gate's liveness valve leans on (see Reaper.settling), not its
-// premise: this reaper never reaps on a failed pod read. The premise — that
-// whatever stops the reconciler's broad sweep also denies this narrow read — is
+// premise: this reaper never reaps on a failed pod read. The premise: that
+// whatever stops the reconciler's broad sweep also denies this narrow read: is
 // usually but not always true (see Reaper.settling for how the two diverge), so
 // what a test can pin is the fail-closed behavior on an apiserver that is
 // unreachable,
-// unauthorized, throttled — also denies pod-lost its only authorization to reap.
+// unauthorized, throttled: also denies pod-lost its only authorization to reap.
 // The valve may therefore open on a broken sweep without pod-lost turning that
 // into a false reap. If this reaper ever reaps on a query error, the valve stops
 // being safe and this test must fail.

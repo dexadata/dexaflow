@@ -21,7 +21,7 @@ func (f *fakeSnapshotter) SnapshotTaskPods() ([]*corev1.Pod, error) { return f.p
 // reconciler classifies and settles from the cache snapshot rather than a live
 // LIST, and every settle still carries the pod's try-number (ADR 0052 attempt
 // guard). The live clientset is deliberately empty, so a settle can only come
-// from the snapshot — proving the 30s LIST was swapped for the cache read.
+// from the snapshot: proving the 30s LIST was swapped for the cache read.
 func TestReconcile_FromSnapshot_AttemptGuarded(t *testing.T) {
 	cs := fake.NewClientset() // no pods live: a live LIST would settle nothing
 	reporter := &fakeReporter{}
@@ -50,7 +50,7 @@ func TestReconcile_FromSnapshot_AttemptGuarded(t *testing.T) {
 }
 
 // TestReconcile_SnapshotError_FallsBackToLiveList: a snapshot error (e.g. the
-// informer never synced — RBAC drift, a broken watch) must NOT stall the
+// informer never synced: RBAC drift, a broken watch) must NOT stall the
 // reconciler. It degrades to the authoritative live LIST, so ADR-0052
 // lost-outcome recovery and finished-pod GC keep running during an informer
 // outage instead of being silently disabled every tick.

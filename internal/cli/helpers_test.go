@@ -50,7 +50,7 @@ func TestLoadProjectConfigAppliesDefaults(t *testing.T) {
 
 // TestDagSourcePathUsesAppliedDefault asserts that dagSourcePath relies on the
 // centralized default (DagSource set to "dag.py" by ApplyDefaults) instead of
-// its own inline fallback — keeping defaults in one place per
+// its own inline fallback: keeping defaults in one place per
 // [[python-minimal-go-max]] / configuration-defaults-table doc.
 func TestDagSourcePathUsesAppliedDefault(t *testing.T) {
 	t.Parallel()

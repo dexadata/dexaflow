@@ -32,7 +32,7 @@ func TestBackendSecretIDEmptyPrefix(t *testing.T) {
 // Covers is the ADR 0055 D6 coverage predicate: whether this backend serves a
 // kind. It derives only from operator config (the enabled flags), so a DAG
 // cannot make an arbitrary name "covered". A backend serves a kind only when the
-// operator enabled it — a prefix alone is not enough, and a zero (unconfigured)
+// operator enabled it: a prefix alone is not enough, and a zero (unconfigured)
 // Backend serves nothing so registration never accepts an undeclared external
 // name by accident.
 func TestBackendCovers(t *testing.T) {

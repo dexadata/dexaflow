@@ -766,7 +766,7 @@ IsDigestPinned reports whether image is pinned by a full sha256 digest: a name, 
 func IsOnceSchedule(expr string) bool
 ```
 
-IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
+IsOnceSchedule reports whether expr is Airflow's "@once": a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
 ## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L457>)
@@ -900,7 +900,7 @@ func ValidateRunID(v string) error
 
 ValidateRunID checks a caller\-supplied dag\_run\_id.
 
-The trigger endpoint accepts dag\_run\_id verbatim from the request body, and a run id ends up as a path segment in the log sink — so a value carrying a separator or a parent reference steers the control plane's own writes outside the log root, with content the caller also controls.
+The trigger endpoint accepts dag\_run\_id verbatim from the request body, and a run id ends up as a path segment in the log sink, so a value carrying a separator or a parent reference steers the control plane's own writes outside the log root, with content the caller also controls.
 
 The sink refuses such a value independently; this exists so the request fails as a readable 400 instead of creating a run that appears to work and then silently produces no logs. Two gates, different jobs: this one is UX, the sink's is the security boundary and must never be relaxed to match this.
 
@@ -940,7 +940,7 @@ type AlertsConfig struct {
 <a name="AuditLogEntry"></a>
 ## type [AuditLogEntry](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/audit.go#L7-L15>)
 
-AuditLogEntry is one recorded action against a resource — the source for the UI's Audit Log table. ResourceID carries the DAG id for dag\-scoped events.
+AuditLogEntry is one recorded action against a resource: the source for the UI's Audit Log table. ResourceID carries the DAG id for dag\-scoped events.
 
 ```go
 type AuditLogEntry struct {
@@ -1582,7 +1582,7 @@ type DAGSpec struct {
     // Variables and Connections are the secret names this DAG declares (ADR 0045,
     // ADR 0055). A task receives a variable or connection only if the DAG declared
     // it; TaskSpec may narrow the set further per task. Absent (empty) is always
-    // valid and means the DAG declares nothing — the additive, back-compatible
+    // valid and means the DAG declares nothing: the additive, back-compatible
     // default. These carry the declaration only; secret delivery still ships the
     // whole tenant vault until enforcement lands on a later increment.
     Variables   []string `json:"variables,omitempty"`
@@ -1600,7 +1600,7 @@ type DAGSpec struct {
     // keyed by name. Each carries a Default (materialized into a run's conf when
     // the trigger omits that key) and an optional JSON Schema the trigger-time
     // conf value is validated against. Absent (empty) means the DAG declares no
-    // params — the additive, back-compatible default, so the compiled shape of a
+    // params: the additive, back-compatible default, so the compiled shape of a
     // param-free DAG is unchanged. Part of the immutable spec (CanonicalHash), so
     // changing a default or schema produces a new DAG version.
     Params map[string]ParamSpec `json:"params,omitempty"`
@@ -1672,7 +1672,7 @@ CallbackTimeoutSeconds is the callback attempt's execution timeout \(callbacks.t
 func (d *DAGSpec) CanonicalHash() (string, error)
 ```
 
-CanonicalHash returns the SHA\-256 of the spec's canonical JSON encoding. Go's struct marshaling is deterministic \(fixed field order, sorted map keys\), so identical specs hash identically — used to deduplicate DAG versions.
+CanonicalHash returns the SHA\-256 of the spec's canonical JSON encoding. Go's struct marshaling is deterministic \(fixed field order, sorted map keys\), so identical specs hash identically: used to deduplicate DAG versions.
 
 <a name="DAGSpec.ClearServerStamps"></a>
 ### func \(\*DAGSpec\) [ClearServerStamps](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L115>)
@@ -2080,7 +2080,7 @@ type DbtConfig struct {
     Schedule string `json:"schedule,omitempty" yaml:"schedule,omitempty"`
     // Connection is a managed Dexaflow connection id (ADR 0043 #2). When set, the
     // dbt task generates its profiles.yml from the connection delivered to the pod
-    // instead of a profiles.yml baked into the image — use one or the other.
+    // instead of a profiles.yml baked into the image: use one or the other.
     Connection string `json:"connection,omitempty" yaml:"connection,omitempty"`
     // Schema overrides the dbt target schema in the generated profile (where models
     // materialize); empty uses the connection's or dbt's default.
@@ -2209,7 +2209,7 @@ func (d *DefaultResources) AsResources() *Resources
 
 AsResources expands the simplified default cpu/memory into a full Resources with requests == limits \(the QoS story of \#725\). This mirrors how the per\-cluster platform default is built at dispatch. Returns nil when the receiver is nil or declares no quantity, so callers can treat a missing default as "leave the task untouched".
 
-Guaranteed QoS is reached only when BOTH cpu and memory are set \(and thus equal across requests and limits\). A partial default — only cpu, or only memory — leaves the other dimension unset, so Kubernetes classifies the pod as Burstable, not Guaranteed.
+Guaranteed QoS is reached only when BOTH cpu and memory are set \(and thus equal across requests and limits\). A partial default: only cpu, or only memory: leaves the other dimension unset, so Kubernetes classifies the pod as Burstable, not Guaranteed.
 
 <a name="DeployDefaults"></a>
 ## type [DeployDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/deploy_defaults.go#L16-L56>)
@@ -2502,7 +2502,7 @@ type Execution struct {
     // from the DAG spec; the executor round-trips it to *corev1.Affinity.
     Affinity map[string]any `json:"affinity,omitempty" yaml:"affinity,omitempty"`
     // ResourceClaims declares the pod-level ResourceClaims (Dynamic Resource
-    // Allocation, GA in Kubernetes 1.34) an accelerator DAG needs — e.g. a GPU from
+    // Allocation, GA in Kubernetes 1.34) an accelerator DAG needs: e.g. a GPU from
     // a claim template. Untyped []map[string]any carried verbatim from the DAG spec;
     // the executor round-trips it to []corev1.PodResourceClaim. A container consumes
     // one by naming it in Resources.Claims.
@@ -2839,8 +2839,8 @@ ParamSpec is one author\-declared DAG\-run parameter: a default value and the JS
 ```go
 type ParamSpec struct {
     // Default is the value merged into a run's conf when the trigger omits this
-    // key. Absent (omitempty, len 0) means the param is REQUIRED — the trigger
-    // must supply it — as distinct from an explicit JSON null default.
+    // key. Absent (omitempty, len 0) means the param is REQUIRED: the trigger
+    // must supply it: as distinct from an explicit JSON null default.
     Default json.RawMessage `json:"default,omitempty"`
     Schema  json.RawMessage `json:"schema,omitempty"`
 }
@@ -3070,7 +3070,7 @@ type Resources struct {
     Requests *ResourceQuantity `json:"requests,omitempty" yaml:"requests,omitempty"`
     Limits   *ResourceQuantity `json:"limits,omitempty" yaml:"limits,omitempty"`
     // Claims lists the ResourceClaims (declared in Execution.ResourceClaims) this
-    // task's container consumes — the container half of Dynamic Resource Allocation
+    // task's container consumes: the container half of Dynamic Resource Allocation
     // (DRA, GA in Kubernetes 1.34). Untyped []map[string]any carried verbatim from
     // the DAG spec; the executor round-trips it to []corev1.ResourceClaim. Each
     // entry names a claim (and optionally a specific request within it) that makes
@@ -3351,7 +3351,7 @@ type TaskInstance struct {
     EndedAt     *time.Time
     Duration    *float64
     Hostname    string
-    // Note is operational context shown in the UI's task panel — e.g. why a task
+    // Note is operational context shown in the UI's task panel: e.g. why a task
     // is queued but not running (no executor available).
     Note string
     // Pool is the pool the instance is charged to, "default_pool" when the task
@@ -3365,7 +3365,7 @@ type TaskInstance struct {
     // reconciler reading the pod (image pull, OOM, exit code), a reaper declaring
     // the pod or agent lost, or the agent's pre-registration classification. It is
     // the answer to "why did this fail?" for an attempt that streamed no logs
-    // because its agent never started — the case where the only remaining source
+    // because its agent never started: the case where the only remaining source
     // of truth used to be `kubectl logs` against the cluster.
     //
     // It is best-effort and often empty: a healthy instance has none, and a cause
@@ -4182,7 +4182,7 @@ type UsagePage struct {
 <a name="User"></a>
 ## type [User](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/user.go#L10-L16>)
 
-User is a control\-plane account as returned by the admin user\-management API. It never carries the password or its hash — those are write\-only. Roles is the full set of role names the user holds: the list path aggregates every role grant, and the create path echoes back the roles it granted \(empty when none were requested\).
+User is a control\-plane account as returned by the admin user\-management API. It never carries the password or its hash: those are write\-only. Roles is the full set of role names the user holds: the list path aggregates every role grant, and the create path echoes back the roles it granted \(empty when none were requested\).
 
 ```go
 type User struct {
@@ -4231,7 +4231,7 @@ type Variable struct {
 <a name="VariablePatch"></a>
 ## type [VariablePatch](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/variable.go#L26-L30>)
 
-VariablePatch is a tri\-state write to a Variable \(\#887\). Description mirrors domain.ConnectionPatch: nil preserves the stored value \(COALESCE\), non\-nil "" clears, and a value sets. Value is subtly different because the \`value\` column is NOT NULL: the caller resolves an omitted or masked \("\*\*\*" for a sensitive key\) value to the stored value BEFORE building the patch, so Value is expected non\-nil here — a non\-nil "" still clears. Key is always written.
+VariablePatch is a tri\-state write to a Variable \(\#887\). Description mirrors domain.ConnectionPatch: nil preserves the stored value \(COALESCE\), non\-nil "" clears, and a value sets. Value is subtly different because the \`value\` column is NOT NULL: the caller resolves an omitted or masked \("\*\*\*" for a sensitive key\) value to the stored value BEFORE building the patch, so Value is expected non\-nil here: a non\-nil "" still clears. Key is always written.
 
 ```go
 type VariablePatch struct {
@@ -4349,7 +4349,7 @@ type WarmVersion struct {
 <a name="XComEntryMeta"></a>
 ## type [XComEntryMeta](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/xcom.go#L8-L12>)
 
-XComEntryMeta is the metadata for one stored XCom value \(without the value payload\) — the source for a task instance's XCom list. Dexaflow XComs are unmapped, so MapIndex is \-1.
+XComEntryMeta is the metadata for one stored XCom value \(without the value payload\): the source for a task instance's XCom list. Dexaflow XComs are unmapped, so MapIndex is \-1.
 
 ```go
 type XComEntryMeta struct {

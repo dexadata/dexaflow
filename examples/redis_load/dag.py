@@ -1,4 +1,4 @@
-"""redis_load — compute a small payload and write it into a Redis hash.
+"""redis_load: compute a small payload and write it into a Redis hash.
 
 The target URI comes from a managed Dexaflow Connection injected as
 AIRFLOW_CONN_REDIS_TARGET (create it in Admin -> Connections); falls back to a

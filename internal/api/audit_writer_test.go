@@ -37,7 +37,7 @@ func (f *fakeAuditWriter) RecordRunActionAudit(_ context.Context, tenant, userID
 
 // TestRecordTaskAuditNonFatal pins the contract on the audit side-channel:
 // audit failure NEVER fails the user action. The function is best-effort by
-// design — a flaky audit DB must not be allowed to flip "clear task instance"
+// design: a flaky audit DB must not be allowed to flip "clear task instance"
 // from 200 to 5xx in the UI. The branches here are: nil writer (no-op);
 // no-user in context (action recorded with empty userID); writer error
 // (logged and dropped). Each is a real production shape during an outage.

@@ -27,7 +27,7 @@ func newRunsCommand() *cobra.Command {
 	// `runs list` is where users instinctively look; it reuses the exact
 	// command the operator alias `admin runs list` is built from, so the two
 	// share one lister, one set of flags (--state/--dag/--older-than), and one
-	// output format — no duplicated API calls.
+	// output format: no duplicated API calls.
 	cmd.AddCommand(newRunsTriggerCommand(), newRunsStatusCommand(), newRunsLogsCommand(), newAdminRunsListCommand())
 	return cmd
 }

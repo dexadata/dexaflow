@@ -8,7 +8,7 @@
 # distinct scheduler-role process (reconciler + dispatch + agent gRPC, no HTTP
 # API) picks it up from the DB, dispatches a task pod, and the pod's agent reports
 # state back over the scheduler's gRPC; then the api process serves the terminal
-# state — all read/written through the shared DB, never in-process.
+# state: all read/written through the shared DB, never in-process.
 #
 # This reuses the host-process harness of e2e.sh (control plane on the host, task
 # pods in k3d dialing back) rather than the Helm chart, so it isolates the Go
@@ -120,7 +120,7 @@ build:
 YAML
 log "DAG image platform pinned to ${HOST_PLATFORM} (host arch)"
 cat > "$WORKDIR/$DAG_ID/dag.py" <<'PY'
-"""splitdag — proves a run flows across two role processes via the DB."""
+"""splitdag: proves a run flows across two role processes via the DB."""
 from __future__ import annotations
 
 from airflow.sdk import DAG, task
@@ -172,7 +172,7 @@ log "Creating k3d cluster '$CLUSTER'"
 k3d cluster create "$CLUSTER" --wait
 kubectl create namespace leoflow
 
-# Shared env for BOTH processes — same DB/Redis/secrets so they are one logical
+# Shared env for BOTH processes: same DB/Redis/secrets so they are one logical
 # control plane split across two processes (mirrors the shared datastores + RWX
 # logs PVC of the Helm split).
 LEOFLOW_AUTH_JWT_SECRET="$(openssl rand -hex 32)"
@@ -191,7 +191,7 @@ else
 fi
 log "datastore: ${DATASTORE}"
 # Both processes write/read task logs from the same dir (the scheduler receives
-# them over gRPC and writes; the api reads them for the UI) — the host-process
+# them over gRPC and writes; the api reads them for the UI): the host-process
 # analogue of the shared RWX logs PVC.
 export LEOFLOW_LOGS_DIR="${WORKDIR}/logs"
 mkdir -p "$LEOFLOW_LOGS_DIR"
@@ -233,10 +233,10 @@ curl -fsS "http://localhost:${API_METRICS_PORT}/healthz" >/dev/null \
 # The scheduler serves /healthz on its metrics port (the kubelet probe target for
 # a scheduler-only pod, since it has no HTTP API) …
 curl -fsS "http://localhost:${SCHED_METRICS_PORT}/healthz" >/dev/null \
-  || fail "scheduler process /healthz (metrics :${SCHED_METRICS_PORT}) not serving — the scheduler pod would have no probe target"
+  || fail "scheduler process /healthz (metrics :${SCHED_METRICS_PORT}) not serving, the scheduler pod would have no probe target"
 # … but binds NO HTTP API: a request to its http port must be refused.
 if curl -fsS --max-time 3 "http://localhost:${SCHED_HTTP_PORT}/healthz" >/dev/null 2>&1; then
-  fail "scheduler process is serving an HTTP API on :${SCHED_HTTP_PORT} — role=scheduler must not serve the API"
+  fail "scheduler process is serving an HTTP API on :${SCHED_HTTP_PORT}, role=scheduler must not serve the API"
 fi
 log "isolation OK: api serves HTTP+metrics-health; scheduler serves metrics-health only (no HTTP API), gRPC on :${GRPC_PORT}"
 
@@ -338,7 +338,7 @@ for try in 0 1 2; do
     "$API/api/v2/dags/$DAG_ID/dagRuns/$RUN_ID/taskInstances/transform/logs/$try" 2>/dev/null || true)"
   if echo "$body" | grep -q "split e2e: transform received payload-split"; then tlog="$body"; break; fi
 done
-[ -n "$tlog" ] || fail "transform did not receive extract's output — the two processes did not cooperate through the DB"
+[ -n "$tlog" ] || fail "transform did not receive extract's output: the two processes did not cooperate through the DB"
 log "value passing OK: transform received payload-split (API served logs the scheduler's pods produced)"
 
 # ── ADR 0105: a standby scheduler takes over a killed leader ─────────────────

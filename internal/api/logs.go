@@ -182,7 +182,7 @@ func (s *replaySkipper) next(line string) (logs.Event, bool) {
 // An empty log view is the operator's dead end for the worst failure class: an
 // agent that died before it registered streams nothing, so "No logs available"
 // is literally true and completely unhelpful. Where the control plane observed a
-// cause, it is appended here as an error-level event — the log view is the one
+// cause, it is appended here as an error-level event: the log view is the one
 // place in the stock Airflow UI an operator is already looking when an attempt
 // failed with nothing to show.
 func serveNoLogs(c *gin.Context, tasks TaskInstanceRepository, try int, ephemeralLogs bool) {

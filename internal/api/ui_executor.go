@@ -7,7 +7,7 @@ import (
 )
 
 // ExecutorInfo describes the control plane's execution capacity. It surfaces
-// whether pod dispatch is available — the cluster-level answer to "why is a task
+// whether pod dispatch is available: the cluster-level answer to "why is a task
 // stuck queued" (#46/#47). The stock Airflow UI has no widget for it, but
 // operators (curl/monitoring) and a future custom Cluster Activity view consume
 // it. Cluster Activity in Airflow 3.2 is otherwise the Home dashboard, already

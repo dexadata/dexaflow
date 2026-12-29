@@ -42,7 +42,7 @@ func TestReviewedPodFromStatus(t *testing.T) {
 }
 
 // TestReviewedPodFromStatusRejectsUnauthenticated: authenticated=false (a bad,
-// expired, or wrong-audience token — the apiserver sets this) is an error, never
+// expired, or wrong-audience token: the apiserver sets this) is an error, never
 // a ReviewedPod.
 func TestReviewedPodFromStatusRejectsUnauthenticated(t *testing.T) {
 	if _, err := reviewedPodFromStatus(authv1.TokenReviewStatus{Authenticated: false, Error: "bad audience"}); err == nil {
@@ -51,7 +51,7 @@ func TestReviewedPodFromStatusRejectsUnauthenticated(t *testing.T) {
 }
 
 // TestReviewedPodFromStatusRejectsMissingPod: an authenticated token that is not
-// pod-bound (no pod-name extra) cannot resolve to a task instance — reject rather
+// pod-bound (no pod-name extra) cannot resolve to a task instance: reject rather
 // than mint a token for an ambiguous caller.
 func TestReviewedPodFromStatusRejectsMissingPod(t *testing.T) {
 	st := authv1.TokenReviewStatus{Authenticated: true, User: authv1.UserInfo{Username: "system:serviceaccount:leoflow:task"}}
@@ -62,7 +62,7 @@ func TestReviewedPodFromStatusRejectsMissingPod(t *testing.T) {
 
 // TestPodResolverReadsIdentityAnnotation: the resolver reads the exact identity
 // the executor stamped on the pod (via the shared AgentIdentityAnnotation
-// contract), so scoping/liveness key on the true attempt — not lossy labels.
+// contract), so scoping/liveness key on the true attempt: not lossy labels.
 func TestPodResolverReadsIdentityAnnotation(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name:      "leoflow-etl-extract-1-abcd",
@@ -85,7 +85,7 @@ func TestPodResolverReadsIdentityAnnotation(t *testing.T) {
 }
 
 // TestPodResolverRejectsStaleUID: a name reused by a different pod (UID mismatch)
-// must not resolve — the reviewed token was issued for a different pod object.
+// must not resolve: the reviewed token was issued for a different pod object.
 func TestPodResolverRejectsStaleUID(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name: "leoflow-etl-extract-1-abcd", Namespace: "leoflow", UID: "current-uid",
@@ -110,8 +110,8 @@ func TestPodResolverRejectsMissingAnnotation(t *testing.T) {
 }
 
 // TestPodResolverResolvesWarmWorkerByLabel: a pod carrying the warm-worker label
-// resolves (via ResolveAgent, DP1) to a WORKER-scoped identity — its dag_version
-// pool + tenant from labels and its worker id from the pod name — with NO task
+// resolves (via ResolveAgent, DP1) to a WORKER-scoped identity: its dag_version
+// pool + tenant from labels and its worker id from the pod name: with NO task
 // claims, even though it has no identity annotation.
 func TestPodResolverResolvesWarmWorkerByLabel(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
@@ -146,7 +146,7 @@ func TestPodResolverResolvesWarmWorkerByLabel(t *testing.T) {
 }
 
 // TestPodResolverResolveAgentTaskPath: a non-warm pod resolves (via ResolveAgent)
-// to its task instance exactly as ResolveTaskInstance does — the DP1 default branch.
+// to its task instance exactly as ResolveTaskInstance does: the DP1 default branch.
 func TestPodResolverResolveAgentTaskPath(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name:      "leoflow-etl-extract-1-abcd",

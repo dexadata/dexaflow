@@ -11,7 +11,7 @@ import (
 // set-diff (issue #345): when a DAG project disappears from the workspace
 // between two ticks, the watcher calls DELETE on the API so the registry stops
 // showing a "ghost" DAG. Without this, you delete the folder from disk and the
-// DAG stays in the UI forever — the exact symptom reported during the
+// DAG stays in the UI forever: the exact symptom reported during the
 // prealpha.29 hands-on.
 func TestRemoveMissingDagsHappyPath(t *testing.T) {
 	t.Parallel()
@@ -46,7 +46,7 @@ func TestRemoveMissingDagsHappyPath(t *testing.T) {
 		t.Errorf("hello should stay in newSeen (still present on disk); got %v", keys(newSeen))
 	}
 	// At least one user-visible log line should name the dropped DAG so the
-	// operator sees what happened — silent removal would be worse than the
+	// operator sees what happened: silent removal would be worse than the
 	// original bug.
 	found := false
 	for _, l := range logs {
@@ -88,7 +88,7 @@ func TestRemoveMissingDagsNewlyAdded(t *testing.T) {
 
 // TestRemoveMissingDagsRetryOnError covers the failure path the production
 // flow has to survive: the control plane returns 500 / network blips / etc.
-// We must NOT drop the DAG from lastSeen on error — otherwise the next tick
+// We must NOT drop the DAG from lastSeen on error: otherwise the next tick
 // thinks it's already gone and never retries. The contract: failures are
 // logged and the DAG stays "seen" so the next tick tries again.
 func TestRemoveMissingDagsRetryOnError(t *testing.T) {
@@ -114,7 +114,7 @@ func TestRemoveMissingDagsRetryOnError(t *testing.T) {
 	if _, kept := newSeen["sticky"]; !kept {
 		t.Error("on delete error, dag must stay in newSeen so the next tick retries")
 	}
-	// The user has to see the error — silent retry would mask a permanent
+	// The user has to see the error: silent retry would mask a permanent
 	// permission problem.
 	found := false
 	for _, l := range logs {
@@ -149,7 +149,7 @@ func TestRemoveMissingDagsNoChange(t *testing.T) {
 	}
 }
 
-// helpers — keep them inline so the test file is self-contained.
+// helpers: keep them inline so the test file is self-contained.
 
 func keys(m map[string]struct{}) []string {
 	out := make([]string, 0, len(m))

@@ -26,7 +26,7 @@ func TestSubprocessExecuteDispositionSuccess(t *testing.T) {
 
 // TestSubprocessExecuteDispositionRejected pins the Lite failure invariant: any
 // subprocess dispatch error is permanent (Rejected), never apiserver backpressure
-// — preserving today's "every Lite error is permanent" behavior.
+// preserving today's "every Lite error is permanent" behavior.
 func TestSubprocessExecuteDispositionRejected(t *testing.T) {
 	e := NewSubprocessExecutor("/no/such/agent-binary", discardLogger())
 	disp, err := e.Execute(context.Background(), Request{TaskID: "t"})

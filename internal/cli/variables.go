@@ -76,7 +76,7 @@ func newVariablesSetCommand() *cobra.Command {
 
 // resolveVariableValue applies the value-source precedence: --value-stdin reads
 // stdin (and conflicts with a positional value); otherwise the positional value
-// is used. A value must be supplied one way or the other — omitting it entirely
+// is used. A value must be supplied one way or the other: omitting it entirely
 // is an error rather than a silent overwrite-to-empty (which would quietly blank
 // an existing variable on an upsert). An explicit empty value is still allowed
 // via `set <key> ""`.
@@ -267,7 +267,7 @@ func printVariableList(w io.Writer, coll *apiclient.VariableCollection) error {
 }
 
 // printVariable prints a single variable's fields as key/value lines. The value
-// is whatever the server returned — already masked when the key looks sensitive.
+// is whatever the server returned: already masked when the key looks sensitive.
 func printVariable(w io.Writer, v apiclient.Variable) error {
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 	rows := [][2]string{

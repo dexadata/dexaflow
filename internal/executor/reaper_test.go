@@ -97,7 +97,7 @@ func (f *fakeReaperStore) ListWarmBoundRunningTIs(context.Context) ([]WarmBoundT
 // TestStepRunsDispatchLostReaperOnLeader in the scheduler package: NewReaper
 // wires the four reapers and ReapOnce runs them, so a stale orphan run and a
 // stale queued TI are both reaped in one call. Nil pods (Lite) exercises the
-// DB-only path — the orphan reaper still reaps and the dispatch-lost reaper
+// DB-only path: the orphan reaper still reaps and the dispatch-lost reaper
 // falls back to its pure time threshold.
 func TestReaperReapOnceDrivesReapers(t *testing.T) {
 	past := time.Now().UTC().Add(-1 * time.Hour)
@@ -151,8 +151,8 @@ func assertNothingDestroyed(t *testing.T, store *fakeReaperStore, pods *fakePodM
 }
 
 // TestReaperReapOnceSkipsOnCanceledContext: a reaper tick that starts under an
-// already-canceled context — the SIGTERM drain, or the run-context fan-out of a
-// leader step-down — must not mark or delete anything. The successor leader
+// already-canceled context: the SIGTERM drain, or the run-context fan-out of a
+// leader step-down: must not mark or delete anything. The successor leader
 // redoes the reap under its own post-leadership grace; a terminating leader
 // marking a TI failed on its way out is the same fault class as reaping before
 // the fleet has settled. The skip is recorded so operators can see it.
@@ -216,7 +216,7 @@ func TestReaperReapOnceSkipsWhenNotLeading(t *testing.T) {
 }
 
 // TestReapersHonorGateMidTick: the gate is re-checked immediately before EVERY
-// destructive call inside each reaper, not only at the top of the tick — a
+// destructive call inside each reaper, not only at the top of the tick: a
 // cancel or step-down that lands after the candidate list was read must still
 // stop the mark/delete that follows. Each reaper is driven directly with a gate
 // that is already closed, so the list succeeds and the write is what gets
@@ -293,7 +293,7 @@ func TestReapersHonorGateMidTick(t *testing.T) {
 // TestReaperThreadsPresenceCacheToDispatchLost is the wiring check re-homed from
 // the scheduler's TestStepThreadsPresenceCacheToReapers: a presence cache passed
 // to NewReaper must reach the dispatch-lost reaper. A stale queued TI whose pod
-// the cache shows as active is deferred, so ReapOnce does NOT fail it — proving
+// the cache shows as active is deferred, so ReapOnce does NOT fail it: proving
 // the cache is threaded, not dropped on the floor.
 func TestReaperThreadsPresenceCacheToDispatchLost(t *testing.T) {
 	store := &fakeReaperStore{
@@ -329,7 +329,7 @@ func gateOpenThenClosed(n int) destructiveGate {
 }
 
 // TestReapersHonorGateAtTeardown: the destructive gate is consulted a SECOND time
-// right before the pod teardown that follows a successful mark — not only at the
+// right before the pod teardown that follows a successful mark: not only at the
 // top of reapOne. With a gate that closes after the first consultation the DB
 // mark applies (it was authorized), but the pod delete is refused and metered as
 // <reaper>_teardown_gate_skip. The always-closed gate in
@@ -438,11 +438,11 @@ func leadingOpenThenClosed(n int) func() bool {
 // TestNewReaperWiresGateIntoEveryReaper: the destructive gate is only a
 // guarantee if NewReaper hands it to all five reapers. TestReapersHonorGateMidTick
 // drives each reaper with its own gate, so it cannot notice a dropped
-// assignment in NewReaper — a reaper with a nil gate is unconditionally open.
+// assignment in NewReaper: a reaper with a nil gate is unconditionally open.
 // Here the whole Reaper is driven through ReapOnce with a leadership predicate
 // that is open exactly once: the entry check consumes that one, so every
 // reaper's own pre-write check finds it closed. Nothing may be destroyed and each
-// reaper must meter its own gate skip exactly once — a reaper whose gate was
+// reaper must meter its own gate skip exactly once: a reaper whose gate was
 // not wired would write instead. The settling gate is open (no leadership
 // stamp), so it does not stand between the entry check and the reapers.
 //
@@ -478,7 +478,7 @@ func TestNewReaperWiresGateIntoEveryReaper(t *testing.T) {
 		"warm_worker_lost_gate_skip",
 	} {
 		if got := rec.count(skip); got != 1 {
-			t.Errorf("%s = %d, want exactly 1 — gateWiringStore serves exactly one candidate per reaper, so is that reaper's gate wired in NewReaper?", skip, got)
+			t.Errorf("%s = %d, want exactly 1: gateWiringStore serves exactly one candidate per reaper, so is that reaper's gate wired in NewReaper?", skip, got)
 		}
 	}
 }

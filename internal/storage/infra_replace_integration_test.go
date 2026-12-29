@@ -93,7 +93,7 @@ func lastFailureKind(t *testing.T, pg *storage.Postgres, ctx context.Context, ru
 // the stale-infra bug: the admin "clear failed" action MUST clear
 // last_failure_kind. Otherwise a later APP failure on the same TI is misread as
 // infra (state='failed' AND last_failure_kind='infra') and re-placed off the
-// retry budget — the exact invariant violation the ADR exists to prevent.
+// retry budget: the exact invariant violation the ADR exists to prevent.
 func TestInfraMarkerClearedByAdminClearFailed(t *testing.T) {
 	repo, sched, pg, ctx := openInfra(t)
 	dagID := fmt.Sprintf("infra_clear_%d", time.Now().UnixNano())
@@ -102,7 +102,7 @@ func TestInfraMarkerClearedByAdminClearFailed(t *testing.T) {
 	if k := lastFailureKind(t, pg, ctx, runUUID); k != "infra" {
 		t.Fatalf("precondition: reaper should stamp last_failure_kind='infra', got %q", k)
 	}
-	// Admin "clear failed" (onlyFailed=true) — the buggy path.
+	// Admin "clear failed" (onlyFailed=true): the buggy path.
 	if _, err := repo.ClearTaskInstances(ctx, "default", dagID, runID, nil, true, domain.ClearOptions{}); err != nil {
 		t.Fatalf("ClearTaskInstances: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestInfraReplacePreservesRetryBudget(t *testing.T) {
 
 // TestInfraReplaceIsAtMostOnce: two concurrent re-place attempts on the same
 // failed+infra TI (a scheduler tick racing a stale duplicate) must result in
-// EXACTLY ONE applied — the guarded UPDATE + row lock makes the loser match zero
+// EXACTLY ONE applied: the guarded UPDATE + row lock makes the loser match zero
 // rows, so infra_attempts is bumped once, never double-counted.
 func TestInfraReplaceIsAtMostOnce(t *testing.T) {
 	repo, sched, pg, ctx := openInfra(t)
@@ -190,7 +190,7 @@ func TestInfraReplaceIsAtMostOnce(t *testing.T) {
 
 // TestChaosInfraReplaceReRunsWithoutFinalizing is the reap→re-place→re-run loop
 // end-to-end (ADR 0051 Phase 1): a running task reaped as infra is re-placed and
-// re-dispatched by the scheduler — the task recovers and the run stays ACTIVE,
+// re-dispatched by the scheduler: the task recovers and the run stays ACTIVE,
 // instead of the run finalizing as failed. Contrast the dispatch-lost chaos path,
 // where a run with no recovery finalizes.
 func TestChaosInfraReplaceReRunsWithoutFinalizing(t *testing.T) {
@@ -231,7 +231,7 @@ func TestChaosInfraReplaceReRunsWithoutFinalizing(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("run must stay ACTIVE after an infra re-place (not finalize) — but it is not in ActiveRuns")
+		t.Error("run must stay ACTIVE after an infra re-place (not finalize), but it is not in ActiveRuns")
 	}
 
 	var tryAfter int
