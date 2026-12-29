@@ -17,6 +17,9 @@ on:
     # 1.0.0 GA (ADR 0133). Its pull requests get the same checks; pushes to
     # it run nothing, so it costs the Actions queue only per pull request.
     branches: [main, "release-*", engine-next]
+  # The weekly sync of main into engine-next dispatches a full run on it
+  # (ADR 0133), since pushes there run nothing.
+  workflow_dispatch: {}
   # Kept so the merge queue (#1569) can be switched back on in the ruleset
   # without a workflow change: a required check has to report on merge_group
   # too. No job reads the pull_request payload unguarded.
