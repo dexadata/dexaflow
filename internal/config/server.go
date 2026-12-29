@@ -479,6 +479,12 @@ type MetricsSection struct {
 	DropLegacyNames bool `mapstructure:"drop_legacy_names"`
 }
 
+// DefaultOTelEndpoint is the default of observability.otel.endpoint, the
+// OTLP/gRPC port of a collector in the same pod. An empty value from the
+// environment does not override it, so tracing turned on with no endpoint
+// exports here; boot warns about it (#3051).
+const DefaultOTelEndpoint = "localhost:4317"
+
 // OTelSection configures OpenTelemetry export.
 type OTelSection struct {
 	Enabled  bool   `mapstructure:"enabled"`

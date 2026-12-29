@@ -901,9 +901,13 @@ observability:
   otel:
     # -- Export OpenTelemetry traces. When false, internal spans are no-ops.
     enabled: false
-    # -- OTLP/gRPC endpoint URL, e.g. `otel-collector:4317`. Required when `otel.enabled: true`.
+    # -- OTLP/gRPC endpoint of the collector, e.g. `otel-collector.monitoring:4317`. Set it whenever `otel.enabled: true`: left empty, the server keeps its default `localhost:4317` (a collector in the same pod) and warns at boot. The exporter speaks plaintext gRPC, so point it at a collector inside the cluster.
     endpoint: ""
-  # -- Log format: `json` (production / log aggregators) or `console` (dev / human-readable).
+    # -- (float) Share of new request traces kept, from 0 to 1 (`observability.otel.sample_ratio`). Null (default) renders nothing: the server keeps every trace.
+    sampleRatio: null
+    # -- Drop the spans of `/healthz`, `/readyz` and `/static/*` before they are recorded (`observability.otel.skip_probe_spans`). False (default) renders nothing.
+    skipProbeSpans: false
+  # -- Log format: `json` (production / log aggregators) or `console` (dev / human-readable; `text` is the same).
   logFormat: json
   # -- Log level: `debug`, `info`, `warn`, `error`. Production default is `info`.
   logLevel: info
@@ -1080,6 +1084,8 @@ networkPolicy:
 # PrometheusRule (ADR 0090). Both require the monitoring.coreos.com CRDs
 # (kube-prometheus-stack).
 metrics:
+  # -- Publish each metric family once, under its `dexaflow_*` name only, and stop the `leoflow_*` twin of every family (`observability.metrics.drop_legacy_names`). Halves the scrape. False (default) renders nothing: both names stay, so dashboards on either keep working.
+  dropLegacyNames: false
   serviceMonitor:
     # -- Enable ServiceMonitor for Prometheus scraping. Requires kube-prometheus-stack CRDs.
     enabled: false

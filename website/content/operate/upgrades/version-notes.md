@@ -2342,3 +2342,29 @@ An install whose `auth.secret_scoping` is unset and resolves to `permissive`
 line: a DAG that declares no variables or connections receives every secret
 of its tenant. Declare what each DAG uses, then set `auth.secretScoping:
 enforce`.
+
+## Upgrading to 0.6.5: metrics and traces you may query
+
+Nothing to do for most installs. Four things change what a dashboard, an alert
+or a trace query sees:
+
+- **Histogram buckets.** `dexaflow_task_duration_seconds`,
+  `dexaflow_task_cold_start_seconds`, `dexaflow_pod_pending_duration_seconds`,
+  `dexaflow_task_pod_creation_duration_seconds` and
+  `dexaflow_dispatch_latency_seconds` have buckets that reach their range (up
+  to 6 h for task duration). Before, they stopped at 10 s and any quantile read
+  the top bucket. Quantiles computed over a window that spans the upgrade mix
+  both sets of buckets, so read them after one window has passed. The bucket
+  count is about the same, so the series count does not grow.
+- **New families.** Every role serves the Go runtime and process families
+  (`go_*`, `process_*`), so memory, GC, goroutines and open files of the control
+  plane show on `/metrics`.
+- **Request spans.** The API request span is a server span with the stable
+  HTTP names `http.request.method` and `http.response.status_code`, and a 5xx
+  marks it failed. `http.method` and `http.status_code` stay until 0.7.0.
+- **Default OTel endpoint.** With tracing on and no endpoint, boot now warns
+  that spans go to `localhost:4317`. Set `observability.otel.endpoint` to your
+  collector. The chart also gains `observability.otel.sampleRatio`,
+  `observability.otel.skipProbeSpans` and `metrics.dropLegacyNames`, each
+  rendering nothing unless set, and `observability.logFormat: console` now
+  gives readable logs instead of JSON. See [Tracing](/operate/tracing/).

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -39,6 +40,9 @@ type Telemetry struct {
 func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 	logger := NewLogger(cfg.LogLevel, cfg.LogFormat)
 	reg := prometheus.NewRegistry()
+	// The process's own memory, GC, goroutines and file descriptors, so an
+	// out of memory kill or a leak shows before the kubelet acts (#3050).
+	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	metrics := NewMetrics(reg)
 
 	shutdown := func() {}
@@ -47,8 +51,11 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		// Empty endpoint with enabled=true is a misconfig: the OTLP/gRPC
 		// exporter would silently fall back to localhost:4317 (the SDK
 		// default), producing the "dial tcp [::1]:4317" log spam #319
-		// reports. Fail loud at boot: operators must opt into a real
-		// endpoint when they opt into OTel.
+		// reports. Fail loud at boot. The server config only reaches here
+		// empty from a config file or a flag: its default is
+		// config.DefaultOTelEndpoint and an empty environment variable (the
+		// chart's empty otel.endpoint) does not override it, so that case is
+		// a boot warning instead (#3051).
 		return nil, nil, errors.New(
 			"observability.otel.enabled=true but observability.otel.endpoint is empty: " +
 				"set the OTLP/gRPC endpoint explicitly (e.g. otel-collector:4317) " +

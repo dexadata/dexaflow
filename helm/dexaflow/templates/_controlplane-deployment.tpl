@@ -648,6 +648,18 @@ spec:
               value: "true"
             - name: DEXAFLOW_OBSERVABILITY_OTEL_ENDPOINT
               value: {{ .ctx.Values.observability.otel.endpoint | quote }}
+            {{- if not (kindIs "invalid" .ctx.Values.observability.otel.sampleRatio) }}
+            - name: DEXAFLOW_OBSERVABILITY_OTEL_SAMPLE_RATIO
+              value: {{ .ctx.Values.observability.otel.sampleRatio | quote }}
+            {{- end }}
+            {{- if .ctx.Values.observability.otel.skipProbeSpans }}
+            - name: DEXAFLOW_OBSERVABILITY_OTEL_SKIP_PROBE_SPANS
+              value: "true"
+            {{- end }}
+            {{- end }}
+            {{- if (.ctx.Values.metrics).dropLegacyNames }}
+            - name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES
+              value: "true"
             {{- end }}
             {{- if .ctx.Values.agentTLS.enabled }}
             # TLS on the agent gRPC channel (issue #58). The server cert is
