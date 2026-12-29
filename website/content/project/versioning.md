@@ -46,8 +46,11 @@ that changes behavior for existing workloads.
 There is no fixed minimum time between the last release candidate and the
 final. The review checklist is the gate.
 
-This rule ends at 1.0.0, which records the patch policy of the stable line in a
-new ADR.
+This rule ends at 1.0.0. From then on a patch of the 1.x line takes fixes only,
+and a default changes in a patch only for security
+([ADR 0133](/project/adrs/0133-the-1.0-contract-and-the-road-to-it/)). Which
+features are Stable, Beta or Experimental is on the
+[stability levels](/project/stability/) page.
 
 ## Support window
 
