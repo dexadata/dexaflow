@@ -189,7 +189,15 @@ fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
     }
     match spec.mode() {
         Mode::Replace => Ok(LoadMode::Replace),
-        Mode::Append => Ok(LoadMode::Append),
+        // Without a cursor an append reads the whole table, so every run,
+        // and every cleared plan of a run, would add every row again: that
+        // breaks "every row once" (ADR 0127). It waits for the incremental
+        // cursor, which reads only the rows past the stored one.
+        Mode::Append => Err(RunError::Unsupported(
+            "mode append needs cursor_column (an incremental stream), which this build does not dispatch yet; \
+             without it every run would add the whole table again, so use mode replace"
+                .into(),
+        )),
         Mode::Merge => Err(RunError::Unsupported(
             "mode merge has no sink in this build".into(),
         )),

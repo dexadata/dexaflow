@@ -49,7 +49,7 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.connection` | yes | Managed connection the stream loads into. |
 | `sink.path` | yes | Location inside the sink, such as a prefix of a bucket. |
 | `sink.format` | no | `parquet`, the default and only format for now. |
-| `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). |
+| `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`, once incremental streams run: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the previous run committed. Only with `append` or `merge`. |
 | `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). Only with `cursor_column`. |

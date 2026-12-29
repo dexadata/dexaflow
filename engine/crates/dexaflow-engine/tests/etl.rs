@@ -504,19 +504,17 @@ fn a_commit_of_an_old_plan_after_a_newer_publish_fails_without_publishing() {
 }
 
 #[test]
-fn an_append_stream_adds_each_generation() {
+fn an_append_stream_without_a_cursor_is_refused_before_it_reads() {
+    // It would add the whole table on every run and every cleared plan.
     let Some(conn) = pg() else { return };
     let fx = Fixture::new(&conn);
-    for (n, run) in ["run1", "run2"].into_iter().enumerate() {
-        let plan = attempt(&fx, run, "plan", "append").ok();
-        let mut d = attempt(&fx, run, "data", "append");
-        d.upstream = vec![("orders.plan", plan.clone())];
-        let staged = d.ok();
-        let mut c = attempt(&fx, run, "commit", "append");
-        c.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
-        assert_eq!(c.ok()["outcome"], "applied");
-        assert_eq!(fx.visible_rows(), ROWS as u64 * (n as u64 + 1));
-    }
+    let (code, stderr) = failed(&attempt(&fx, "run1", "plan", "append"));
+    assert_eq!(code, Some(4), "{stderr}");
+    assert!(
+        stderr.contains("mode append needs cursor_column"),
+        "{stderr}"
+    );
+    assert!(!Path::new(&fx.lake().join("raw/orders/metadata")).exists());
 }
 
 #[test]

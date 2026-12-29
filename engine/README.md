@@ -95,7 +95,9 @@ values only:
   other, then publishes exactly those markers in one atomic step and
   returns `applied` or `already_applied`.
 
-Today a stream reads Postgres (`postgres`) into Parquet on a local directory
+Today a stream runs with mode `replace` only (an append needs the
+incremental cursor, not dispatched yet, or every run would add the whole
+table again) and reads Postgres (`postgres`) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
 bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
