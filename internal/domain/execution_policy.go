@@ -543,7 +543,7 @@ func (p *ExecutionPolicy) CheckImage(image string) error {
 func imageAllowed(list []string, image string) bool {
 	for _, allowed := range list {
 		if prefix, ok := strings.CutSuffix(allowed, "*"); ok {
-			if strings.HasPrefix(image, prefix) {
+			if ImagePrefixMatches(prefix, image) {
 				return true
 			}
 		} else if image == allowed {
@@ -551,6 +551,24 @@ func imageAllowed(list []string, image string) bool {
 		}
 	}
 	return false
+}
+
+// ImagePrefixMatches reports whether image falls under the prefix of an
+// allowlist entry ending in "*" (the prefix is the entry without it). The "*"
+// stands for the rest of the path component it ends, plus a tag or digest, and
+// for everything under that path when the prefix ends where the component
+// does: "ghcr.io/acme*" admits "ghcr.io/acme/app" and "ghcr.io/acme-tools:1",
+// not "ghcr.io/acme-evil/x". A prefix that ends in "/", ":" or "@", or the lone
+// "*", admits everything after it, as before (#2827).
+func ImagePrefixMatches(prefix, image string) bool {
+	rest, ok := strings.CutPrefix(image, prefix)
+	if !ok {
+		return false
+	}
+	if prefix == "" || strings.HasSuffix(prefix, "/") || strings.HasSuffix(prefix, ":") || strings.HasSuffix(prefix, "@") {
+		return true
+	}
+	return strings.HasPrefix(rest, "/") || !strings.Contains(rest, "/")
 }
 
 func (p *ExecutionPolicy) allowedFieldsText() string {

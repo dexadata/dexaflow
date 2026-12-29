@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dexadata/dexaflow/internal/config"
+	"github.com/dexadata/dexaflow/internal/domain"
 )
 
 const (
@@ -58,16 +59,17 @@ func deployWarnings(cfg *config.ServerConfig) []configWarning {
 func unboundedPrefixWarning(key, e string) configWarning {
 	prefix := strings.TrimSuffix(e, "*")
 	return configWarning{
-		Msg: fmt.Sprintf("%s entry %q admits every image whose reference starts with %q, another repository such as %q included; "+
-			"end it with /* (a path) or @* (the digests of one repository) to stop at a boundary; dexaflow deploy registers images by digest, so an entry ending in :* admits none of them", key, e, prefix, prefix+"-other/x"),
+		Msg: fmt.Sprintf("%s entry %q admits every repository whose name starts with %q, another repository such as %q included; "+
+			"end it with /* (a path) or @* (the digests of one repository) to stop at a boundary; dexaflow deploy registers images by digest, so an entry ending in :* admits none of them", key, e, prefix, prefix+"-other"),
 		Key: key, Value: e,
 	}
 }
 
 // unboundedImagePrefixes lists the entries of an image allowlist that end in
-// "*" without a path, tag or digest boundary before it: such an entry is a
-// plain string prefix (domain imageAllowed), so it admits sibling
-// repositories. A lone "*" admits everything on purpose and is left out.
+// "*" without a path, tag or digest boundary before it: the "*" stops at the
+// next "/" (domain.ImagePrefixMatches), but it still admits sibling
+// repositories whose name starts the same. A lone "*" admits everything on
+// purpose and is left out.
 func unboundedImagePrefixes(images []string) []string {
 	var out []string
 	for _, e := range images {
@@ -90,7 +92,7 @@ func registryAdmitted(images []string, reg string) bool {
 	for _, e := range images {
 		e = strings.TrimSpace(e)
 		if prefix, ok := strings.CutSuffix(e, "*"); ok {
-			if strings.HasPrefix(under, prefix) || strings.HasPrefix(prefix, under) {
+			if strings.HasPrefix(prefix, under) || (strings.HasPrefix(under, prefix) && domain.ImagePrefixMatches(prefix, under+"x")) {
 				return true
 			}
 			continue

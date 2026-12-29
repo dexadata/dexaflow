@@ -18,8 +18,9 @@ func keysOf(ws []configWarning) []string {
 }
 
 // An image allowlist entry that ends in "*" with no path boundary before it
-// admits a sibling repository: ghcr.io/acme* admits ghcr.io/acme-evil/x
-// (#2827). Boot warns about each such entry, global and per tenant.
+// admits a sibling repository in the same path component: ghcr.io/acme*
+// admits ghcr.io/acme-tools, though no longer ghcr.io/acme-evil/x (#2827).
+// Boot warns about each such entry, global and per tenant.
 func TestDeployWarningsNameAnUnboundedImagePrefix(t *testing.T) {
 	t.Parallel()
 	cfg := &config.ServerConfig{}
@@ -49,6 +50,10 @@ func TestDeployWarningsNameAnUnboundedImagePrefix(t *testing.T) {
 	if len(ws) > 0 && (!strings.Contains(ws[0].Msg, "@*") || !strings.Contains(ws[0].Msg, "by digest") || strings.Contains(ws[0].Msg, ":* (")) {
 		t.Errorf("advice %q; want @* for what deploy registers, by digest", ws[0].Msg)
 	}
+	// The example must be one the entry admits: the "*" no longer crosses a "/".
+	if len(ws) > 0 && strings.Contains(ws[0].Msg, "-other/x") {
+		t.Errorf("advice %q names a sibling path the entry refuses", ws[0].Msg)
+	}
 }
 
 // deploy.defaults.registry outside execution_allowlist.images means every
@@ -66,6 +71,9 @@ func TestDeployWarningsNameARegistryTheAllowlistRefuses(t *testing.T) {
 		{"one repository inside", "ghcr.io/acme", []string{"ghcr.io/acme/etl:*"}, false},
 		{"one exact image inside", "ghcr.io/acme", []string{"ghcr.io/acme/etl:v1"}, false},
 		{"sibling only", "ghcr.io/acme", []string{"ghcr.io/acme-evil/*"}, true},
+		{"unbounded prefix of the registry", "ghcr.io/acme", []string{"ghcr.io/acme*"}, false},
+		{"prefix inside the registry path", "ghcr.io/acme", []string{"ghcr.io/acme/team-*"}, false},
+		{"prefix that stops mid component", "ghcr.io/acme", []string{"ghcr.io/ac*"}, true},
 		{"no allowlist", "ghcr.io/acme", nil, false},
 		{"no registry", "", []string{"quay.io/acme/*"}, false},
 	} {
