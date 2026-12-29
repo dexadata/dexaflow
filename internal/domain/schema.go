@@ -14,12 +14,12 @@ import (
 var dagSchemaJSON []byte
 
 //go:embed schemas/leoflow-yaml-schema.json
-var leoflowSchemaJSON []byte
+var dexaflowSchemaJSON []byte
 
 // compiledSchemas holds the parsed JSON Schemas used to validate domain types.
 type compiledSchemas struct {
-	dag     *jsonschema.Schema
-	leoflow *jsonschema.Schema
+	dag      *jsonschema.Schema
+	dexaflow *jsonschema.Schema
 }
 
 // schemas compiles the embedded schemas exactly once, on first use.
@@ -30,11 +30,11 @@ func loadSchemas() (compiledSchemas, error) {
 	if err != nil {
 		return compiledSchemas{}, fmt.Errorf("compiling dag schema: %w", err)
 	}
-	leoflow, err := compileSchema("dexaflow.yaml", leoflowSchemaJSON)
+	dexaflow, err := compileSchema("dexaflow.yaml", dexaflowSchemaJSON)
 	if err != nil {
 		return compiledSchemas{}, fmt.Errorf("compiling project schema: %w", err)
 	}
-	return compiledSchemas{dag: dag, leoflow: leoflow}, nil
+	return compiledSchemas{dag: dag, dexaflow: dexaflow}, nil
 }
 
 // validateParamSpec refuses a declared DAG param whose JSON Schema does not

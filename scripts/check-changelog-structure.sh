@@ -44,7 +44,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPTS="$ROOT/scripts"
 # The first section after the last hand-written one that breaks rule 4
-# ([0.4.6] has a "Testing" heading). Never raise it to silence a new failure.
+# ([0.4.6] has a "Testing" heading). The 0.4 series and older now live in
+# docs/changelog/ (#2986), so no section of CHANGELOG.md is older than it; it
+# stays so a section brought back is still judged by the rule it was written
+# under. Never raise it to silence a new failure.
 LEGACY_BELOW="0.4.7"
 
 # shellcheck source=SCRIPTDIR/changelog-sync.sh

@@ -26,8 +26,9 @@ set -euo pipefail
 EM=$(printf '\342\200\224')
 
 # Added lines under these paths are not checked: fixtures may need the
-# character on purpose.
-SKIP_PATHS='(^|/)testdata/'
+# character on purpose, and docs/changelog/ holds released notes moved out of
+# CHANGELOG.md verbatim (#2986), which are never rewritten.
+SKIP_PATHS='(^|/)testdata/|^docs/changelog/'
 
 # added_findings: reads a unified diff (--unified=0) on stdin and prints
 # "<file>:<line>: <rule>" for each added line holding an em dash.
@@ -171,6 +172,8 @@ self_test() {
 	_case "an em dash in a new file names its line" 1 "new.md:2: added text has an em dash" "docs: new" "printf 'one\ntwo %s\n' \"$EM\" >new.md"
 	_case "an existing em dash is not a finding" 0 "OK:" "docs: touch" "printf 'more\n' >>notes.md"
 	_case "an em dash under testdata is skipped" 0 "OK:" "test: fixture" "mkdir -p x/testdata && printf '%s\n' \"$EM\" >x/testdata/f.txt"
+	_case "an em dash in a moved changelog series is skipped" 0 "OK:" "docs: move a series" "mkdir -p docs/changelog && printf '%s\n' \"$EM\" >docs/changelog/0.1.md"
+	_case "an em dash in a docs file outside it is not" 1 "em dash" "docs: note" "mkdir -p docs/other && printf '%s\n' \"$EM\" >docs/other/changelog.md"
 	_case "a person as co-author passes" 0 "OK:" $'fix: a thing\n\nCo-authored-by: Someone <s@example.invalid>' "printf 'x\n' >>notes.md"
 	_case "a person with a GitHub no-reply address passes" 0 "OK:" $'fix: a thing\n\nCo-authored-by: Someone <123+someone@users.noreply.github.com>' "printf 'x\n' >>notes.md"
 	_case "a service no-reply co-author fails" 1 "Co-Authored-By trailer that is not a person" $'fix: a thing\n\nCo-Authored-By: Some Tool <noreply@example.invalid>' "printf 'x\n' >>notes.md"

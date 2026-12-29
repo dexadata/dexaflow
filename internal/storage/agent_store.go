@@ -164,6 +164,8 @@ func (s *ExecutionStore) TaskSpec(ctx context.Context, id auth.AgentIdentity) (a
 		DagTaskIDs:              branchTaskIDs(task, spec),
 		DownstreamTaskIDs:       branchChildren(task, spec),
 		BranchGroups:            branchGroups(task, spec),
+		NoXComPush:              !task.PushesReturnValue(),
+		Bash:                    task.Bash,
 	}, nil
 }
 

@@ -24,22 +24,22 @@ func TestValidateEnforcesTheDeclaredPythonVersion(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
-		cfg  *domain.LeoflowConfig
+		cfg  *domain.DexaflowConfig
 		want string
 	}{
 		{
 			name: "a declared version is honored",
-			cfg:  &domain.LeoflowConfig{PythonVersion: "3.13"},
+			cfg:  &domain.DexaflowConfig{PythonVersion: "3.13"},
 			want: "3.13",
 		},
 		{
 			name: "a defaulted version is not: the author said nothing, so any supported interpreter is fair",
-			cfg:  &domain.LeoflowConfig{PythonVersion: "3.11", PythonVersionDefaulted: true},
+			cfg:  &domain.DexaflowConfig{PythonVersion: "3.11", PythonVersionDefaulted: true},
 			want: "",
 		},
 		{
 			name: "base_image wins: python_version is inert when the FROM is chosen by hand",
-			cfg:  &domain.LeoflowConfig{PythonVersion: "3.13", BaseImage: "ghcr.io/x/y:tag"},
+			cfg:  &domain.DexaflowConfig{PythonVersion: "3.13", BaseImage: "ghcr.io/x/y:tag"},
 			want: "",
 		},
 		{
@@ -69,7 +69,7 @@ func TestValidateDoesNotEnforceADeprecatedVersion(t *testing.T) {
 	if _, ok := domain.DeprecatedPythonVersion(dep); !ok {
 		t.Skipf("%s is no longer marked deprecated", dep)
 	}
-	if got := validateEnforcedPythonVersion(&domain.LeoflowConfig{PythonVersion: dep}); got != "" {
+	if got := validateEnforcedPythonVersion(&domain.DexaflowConfig{PythonVersion: dep}); got != "" {
 		t.Errorf("a deprecated version (%s) must not be enforced, got %q", dep, got)
 	}
 }
@@ -230,7 +230,7 @@ func TestValidateActuallyConsultsPythonVersion(t *testing.T) {
 // over the same configs so the claim is true.
 func TestValidateAndDevAgreeOnTheEnforcedVersion(t *testing.T) {
 	t.Parallel()
-	cfgs := []*domain.LeoflowConfig{
+	cfgs := []*domain.DexaflowConfig{
 		{PythonVersion: "3.13"},
 		{PythonVersion: "3.12"},
 		{PythonVersion: "3.11", PythonVersionDefaulted: true},

@@ -4,7 +4,7 @@ import "testing"
 
 // A dexaflow.yaml declaring a dbt project (ADR 0042) validates against the schema.
 func TestDbtConfigValidates(t *testing.T) {
-	c := &LeoflowConfig{
+	c := &DexaflowConfig{
 		DagID: "sales",
 		Dbt:   &DbtConfig{Project: "./analytics", Granularity: "level"},
 	}
@@ -15,7 +15,7 @@ func TestDbtConfigValidates(t *testing.T) {
 
 // Named dbt groups (embedded in a dag.py, ADR 0043) validate against the schema.
 func TestDbtGroupsConfigValidates(t *testing.T) {
-	c := &LeoflowConfig{
+	c := &DexaflowConfig{
 		DagID: "sales",
 		DbtGroups: map[string]*DbtConfig{
 			"analytics": {Project: "./analytics", Granularity: "level"},
@@ -28,7 +28,7 @@ func TestDbtGroupsConfigValidates(t *testing.T) {
 
 // An unknown granularity is rejected by the schema enum, not silently accepted.
 func TestDbtConfigRejectsUnknownGranularity(t *testing.T) {
-	c := &LeoflowConfig{
+	c := &DexaflowConfig{
 		DagID: "sales",
 		Dbt:   &DbtConfig{Project: "./analytics", Granularity: "bogus"},
 	}

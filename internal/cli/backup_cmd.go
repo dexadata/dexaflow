@@ -52,21 +52,21 @@ func runBackup(cmd *cobra.Command, output string) error {
 	if home == "" {
 		return fmt.Errorf("could not resolve the user home directory")
 	}
-	leoflowHome := stateDirIn(home)
-	if _, err := os.Stat(leoflowHome); err != nil {
-		return fmt.Errorf("no Local install found at %s, run `dexaflow setup` first", leoflowHome)
+	dexaflowHome := stateDirIn(home)
+	if _, err := os.Stat(dexaflowHome); err != nil {
+		return fmt.Errorf("no Local install found at %s: run `dexaflow setup` first", dexaflowHome)
 	}
 	// Shared config lock for the whole backup (ADR 0065 section 3): an archive
 	// never pairs a datastore a key migration has committed with the config
 	// from before it.
-	release, lerr := lockConfigDir(leoflowHome, configLockShared, false)
+	release, lerr := lockConfigDir(dexaflowHome, configLockShared, false)
 	if lerr != nil {
 		return lerr
 	}
 	defer release()
 	cfg := loadUserConfig(home)
 	if cfg == nil {
-		return fmt.Errorf("could not read %s/config.yaml", leoflowHome)
+		return fmt.Errorf("could not read %s/config.yaml", dexaflowHome)
 	}
 	if output == "" {
 		output = defaultBackupOutputPath(time.Now())
@@ -76,7 +76,7 @@ func runBackup(cmd *cobra.Command, output string) error {
 	if err != nil {
 		return fmt.Errorf("reading embedded schema version: %w", err)
 	}
-	pgVersion := detectPostgresVersion(cmd.Context(), leoflowHome)
+	pgVersion := detectPostgresVersion(cmd.Context(), dexaflowHome)
 	manifest := newBackupManifest(version.Get().Version, schema, pgVersion)
 	manifest.Home = home
 	manifestBytes, err := marshalManifest(manifest)
@@ -88,12 +88,12 @@ func runBackup(cmd *cobra.Command, output string) error {
 	termf(out, "▸ snapshotting datastore via pg_dump …\n")
 	dumpPath := filepath.Join(os.TempDir(), fmt.Sprintf("leoflow-backup-dump-%d.sql", os.Getpid()))
 	defer func() { _ = os.Remove(dumpPath) }() //nolint:errcheck // temp file cleanup; the dump path is ours
-	if derr := runPgDump(cmd, leoflowHome, dumpPath); derr != nil {
+	if derr := runPgDump(cmd, dexaflowHome, dumpPath); derr != nil {
 		return derr
 	}
 
 	termf(out, "▸ bundling archive %s …\n", output)
-	if err := writeBackupArchive(output, leoflowHome, cfg.Workspace, dumpPath, manifestBytes); err != nil {
+	if err := writeBackupArchive(output, dexaflowHome, cfg.Workspace, dumpPath, manifestBytes); err != nil {
 		return fmt.Errorf("writing archive: %w", err)
 	}
 	stat, serr := os.Stat(output)
@@ -118,8 +118,8 @@ func defaultBackupOutputPath(now time.Time) string {
 // detectPostgresVersion reads the managed PG version string via `postgres
 // --version`. Empty on failure so the manifest just omits it; the version
 // is informational, not a restore gate (the gate is the schema version).
-func detectPostgresVersion(ctx context.Context, leoflowHome string) string {
-	pg := filepath.Join(leoflowHome, "postgres", "bin", "postgres")
+func detectPostgresVersion(ctx context.Context, dexaflowHome string) string {
+	pg := filepath.Join(dexaflowHome, "postgres", "bin", "postgres")
 	cmd := exec.CommandContext(ctx, pg, "--version") //nolint:gosec // managed binary, fixed argument
 	out, err := cmd.Output()
 	if err != nil {
@@ -131,8 +131,8 @@ func detectPostgresVersion(ctx context.Context, leoflowHome string) string {
 // runPgDump invokes the managed pg_dump against the dev DB and writes a
 // plain SQL file (logical, format=plain) so restore can replay it with psql
 // against any compatible Postgres minor.
-func runPgDump(cmd *cobra.Command, leoflowHome, dumpPath string) error {
-	pgDump := filepath.Join(leoflowHome, "postgres", "bin", "pg_dump")
+func runPgDump(cmd *cobra.Command, dexaflowHome, dumpPath string) error {
+	pgDump := filepath.Join(dexaflowHome, "postgres", "bin", "pg_dump")
 	if _, err := os.Stat(pgDump); err != nil {
 		return fmt.Errorf("managed pg_dump not found at %s — is this a Docker-datastore install? "+
 			"backup currently supports the managed PG path only (see docs)", pgDump)
@@ -157,15 +157,15 @@ func runPgDump(cmd *cobra.Command, leoflowHome, dumpPath string) error {
 // by TestArchiveRoundTrip:
 //
 //	MANIFEST.json
-//	config.yaml          (if present in leoflowHome)
-//	setup.json           (if present in leoflowHome)
+//	config.yaml          (if present in dexaflowHome)
+//	setup.json           (if present in dexaflowHome)
 //	datastore.sql        (the pg_dump produced separately)
 //	workspace/<rel>      (every regular file under workspace, .git etc. skipped)
 //
-// Empty/missing leoflowHome files are tolerated so a partial install can
+// Empty/missing dexaflowHome files are tolerated so a partial install can
 // still be snapshotted; restore knows how to tolerate a partial bundle on
 // the read side.
-func writeBackupArchive(output, leoflowHome, workspace, dumpPath string, manifest []byte) error {
+func writeBackupArchive(output, dexaflowHome, workspace, dumpPath string, manifest []byte) error {
 	f, err := os.Create(output) //nolint:gosec // user-chosen output path
 	if err != nil {
 		return err
@@ -180,7 +180,7 @@ func writeBackupArchive(output, leoflowHome, workspace, dumpPath string, manifes
 		return err
 	}
 	for _, p := range []string{"config.yaml", "setup.json"} {
-		full := filepath.Join(leoflowHome, p)
+		full := filepath.Join(dexaflowHome, p)
 		data, rerr := os.ReadFile(full) //nolint:gosec // managed home; path is fixed
 		if rerr != nil {
 			continue

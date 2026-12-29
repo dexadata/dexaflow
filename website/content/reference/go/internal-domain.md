@@ -46,6 +46,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type AlertsConfig](<#AlertsConfig>)
 - [type AuditLogEntry](<#AuditLogEntry>)
 - [type AuditLogFilter](<#AuditLogFilter>)
+- [type BashSpec](<#BashSpec>)
+  - [func \(b \*BashSpec\) Skips\(code int\) bool](<#BashSpec.Skips>)
 - [type BranchDecision](<#BranchDecision>)
   - [func \(d BranchDecision\) Follows\(taskID string\) bool](<#BranchDecision.Follows>)
 - [type BranchKind](<#BranchKind>)
@@ -123,6 +125,12 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type DeployDefaults](<#DeployDefaults>)
   - [func \(d DeployDefaults\) IsEmpty\(\) bool](<#DeployDefaults.IsEmpty>)
   - [func \(d DeployDefaults\) Validate\(prefix string\) error](<#DeployDefaults.Validate>)
+- [type DexaflowConfig](<#DexaflowConfig>)
+  - [func \(c \*DexaflowConfig\) ApplyDefaults\(\)](<#DexaflowConfig.ApplyDefaults>)
+  - [func \(c \*DexaflowConfig\) BakedFileAllowed\(rel string\) bool](<#DexaflowConfig.BakedFileAllowed>)
+  - [func \(c \*DexaflowConfig\) Validate\(\) error](<#DexaflowConfig.Validate>)
+  - [func \(c \*DexaflowConfig\) ValidateAllowBakedFiles\(\) error](<#DexaflowConfig.ValidateAllowBakedFiles>)
+  - [func \(c \*DexaflowConfig\) ValidateDockerfileValues\(\) error](<#DexaflowConfig.ValidateDockerfileValues>)
 - [type DigestRequirement](<#DigestRequirement>)
   - [func ParseDigestRequirement\(s string\) \(DigestRequirement, error\)](<#ParseDigestRequirement>)
   - [func \(r DigestRequirement\) Active\(\) bool](<#DigestRequirement.Active>)
@@ -152,12 +160,6 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(w \*ExternalWaitSpec\) Timeout\(\) time.Duration](<#ExternalWaitSpec.Timeout>)
 - [type HistoricalMetrics](<#HistoricalMetrics>)
 - [type ImportError](<#ImportError>)
-- [type LeoflowConfig](<#LeoflowConfig>)
-  - [func \(c \*LeoflowConfig\) ApplyDefaults\(\)](<#LeoflowConfig.ApplyDefaults>)
-  - [func \(c \*LeoflowConfig\) BakedFileAllowed\(rel string\) bool](<#LeoflowConfig.BakedFileAllowed>)
-  - [func \(c \*LeoflowConfig\) Validate\(\) error](<#LeoflowConfig.Validate>)
-  - [func \(c \*LeoflowConfig\) ValidateAllowBakedFiles\(\) error](<#LeoflowConfig.ValidateAllowBakedFiles>)
-  - [func \(c \*LeoflowConfig\) ValidateDockerfileValues\(\) error](<#LeoflowConfig.ValidateDockerfileValues>)
 - [type PackageIndex](<#PackageIndex>)
   - [func \(p \*PackageIndex\) IndexURL\(lookup func\(string\) \(string, bool\)\) \(string, error\)](<#PackageIndex.IndexURL>)
 - [type PageCursor](<#PageCursor>)
@@ -203,6 +205,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(t TaskSpec\) AirflowClass\(\) \(module, class string\)](<#TaskSpec.AirflowClass>)
   - [func \(t TaskSpec\) EffectivePoolSlots\(\) int](<#TaskSpec.EffectivePoolSlots>)
   - [func \(t TaskSpec\) OperatorName\(\) string](<#TaskSpec.OperatorName>)
+  - [func \(t TaskSpec\) PushesReturnValue\(\) bool](<#TaskSpec.PushesReturnValue>)
   - [func \(t TaskSpec\) WaitsOnPast\(\) bool](<#TaskSpec.WaitsOnPast>)
 - [type TaskState](<#TaskState>)
   - [func \(s TaskState\) IsTerminal\(\) bool](<#TaskState.IsTerminal>)
@@ -766,7 +769,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once" — a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L449>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L457>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -976,6 +979,45 @@ type AuditLogFilter struct {
     OwnerPrefix          string
 }
 ```
+
+<a name="BashSpec"></a>
+## type [BashSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/bash_spec.go#L15-L36>)
+
+BashSpec is what Airflow's BashOperator does around its command \(\#2996\), carried on a bash task and on the python task a @task.bash function compiles to. Its presence turns on the operator's own semantics: the last line of output is the task's return value, and an exit code in SkipOnExitCode skips the task. A bash task without one \(EmptyOperator, ExternalTaskMarker, or a dag.json compiled before \#2996\) keeps the plain behavior: no return value, and every non\-zero exit fails.
+
+```go
+type BashSpec struct {
+    // SkipOnExitCode lists the exit codes that leave the task skipped, as
+    // BashOperator's skip_on_exit_code (Airflow's default is 99). Empty means
+    // none: every non-zero exit fails.
+    SkipOnExitCode []int `json:"skip_on_exit_code"`
+    // Env is the operator's env. Nil (env=None) inherits the task's
+    // environment; set, it replaces that environment unless AppendEnv, as on
+    // Airflow. A pointer, so env={} (run with no inherited variable) stays
+    // apart from env=None. Values may be templates.
+    Env *map[string]string `json:"env,omitempty"`
+    // AppendEnv is the operator's append_env: Env is added to the task's
+    // environment instead of replacing it.
+    AppendEnv bool `json:"append_env,omitempty"`
+    // Cwd is the operator's cwd, the directory the command runs in; empty
+    // runs it where every task of the image runs. May be a template.
+    Cwd string `json:"cwd,omitempty"`
+    // OutputProcessor names the module (the DAG file) whose task carries an
+    // output_processor. The runtime imports it after the command succeeds and
+    // passes the last line through the callable; the result is the return
+    // value. Empty when the task sets none.
+    OutputProcessor string `json:"output_processor,omitempty"`
+}
+```
+
+<a name="BashSpec.Skips"></a>
+### func \(\*BashSpec\) [Skips](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/bash_spec.go#L40>)
+
+```go
+func (b *BashSpec) Skips(code int) bool
+```
+
+Skips reports whether exit code code leaves the task skipped. A nil spec never skips: without the operator's semantics a non\-zero exit fails.
 
 <a name="BranchDecision"></a>
 ## type [BranchDecision](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/branch.go#L45-L48>)
@@ -1214,7 +1256,7 @@ type CIOIDCIssuer struct {
 ```
 
 <a name="CalendarBucket"></a>
-## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L318-L322>)
+## type [CalendarBucket](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L322-L326>)
 
 CalendarBucket counts a DAG's runs in one state over one day or hour of their logical date, for the calendar tab \(\#1929\).
 
@@ -1227,7 +1269,7 @@ type CalendarBucket struct {
 ```
 
 <a name="CalendarRange"></a>
-## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L326-L328>)
+## type [CalendarRange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L330-L332>)
 
 CalendarRange bounds the logical dates a calendar reads; a nil bound is open.
 
@@ -1698,7 +1740,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L471>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L479>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -1837,7 +1879,7 @@ type DagRegistration struct {
 ```
 
 <a name="DagRun"></a>
-## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L242-L264>)
+## type [DagRun](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L242-L268>)
 
 DagRun is an execution of a DAG, identified by dag\_id \+ run\_id.
 
@@ -1864,6 +1906,10 @@ type DagRun struct {
     // DAG's, and hides it when either is null. With no label the operator cannot
     // ask for the current version at all, whatever the API accepts.
     Version string
+    // TriggeredByTaskID is the task of the run that created this one through a
+    // TriggerDagRunOperator (migration 073), empty for a run created any other
+    // way. The API reports such a run as triggered_by operator.
+    TriggeredByTaskID string
 }
 ```
 
@@ -2232,6 +2278,137 @@ func (d DeployDefaults) Validate(prefix string) error
 
 Validate refuses a value a deploy could not use, naming the field under prefix \(deploy.defaults on the server\). An empty field is valid: it leaves the setting to the project and the built\-in default.
 
+<a name="DexaflowConfig"></a>
+## type [DexaflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L10-L81>)
+
+DexaflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/leoflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
+
+```go
+type DexaflowConfig struct {
+    SchemaVersion string   `json:"schema_version,omitempty" yaml:"schema_version,omitempty"`
+    DagID         string   `json:"dag_id" yaml:"dag_id"`
+    Description   string   `json:"description,omitempty" yaml:"description,omitempty"`
+    Owner         string   `json:"owner,omitempty" yaml:"owner,omitempty"`
+    Tags          []string `json:"tags,omitempty" yaml:"tags,omitempty"`
+    PythonVersion string   `json:"python_version,omitempty" yaml:"python_version,omitempty"`
+    // PythonVersionDefaulted reports that ApplyDefaults supplied PythonVersion
+    // because the config declared none. It is not part of the authoring surface
+    // and never serialized: it exists so a consumer can tell "the author chose
+    // 3.11" from "nobody said anything", which are the same string afterwards.
+    // `dexaflow lite` needs the distinction: enforcing a version the CLI invented
+    // refuses to boot over a choice the user never made (#1092 follow-up).
+    PythonVersionDefaulted bool     `json:"-" yaml:"-"`
+    BaseImage              string   `json:"base_image,omitempty" yaml:"base_image,omitempty"`
+    Dependencies           []string `json:"dependencies,omitempty" yaml:"dependencies,omitempty"`
+    Connectors             []string `json:"connectors,omitempty" yaml:"connectors,omitempty"`
+    // Connections and Variables are the per-DAG declared secret sets (ADR 0045,
+    // ADR 0055). Carried verbatim to the parser, which emits them into dag.json.
+    // Distinct from Connectors (pip provider packages, ADR 0038): a different key
+    // one letter away. Empty declares nothing.
+    Connections    []string `json:"connections,omitempty" yaml:"connections,omitempty"`
+    Variables      []string `json:"variables,omitempty" yaml:"variables,omitempty"`
+    SystemPackages []string `json:"system_packages,omitempty" yaml:"system_packages,omitempty"`
+    DagSource      string   `json:"dag_source,omitempty" yaml:"dag_source,omitempty"`
+    IncludePaths   []string `json:"include_paths,omitempty" yaml:"include_paths,omitempty"`
+    ExcludePaths   []string `json:"exclude_paths,omitempty" yaml:"exclude_paths,omitempty"`
+    // AllowBakedFiles lists credential-shaped paths, relative to the project
+    // file, that the author ships in the image on purpose (a .env read by
+    // load_dotenv). The build stops warning about them; what ships is
+    // unchanged (#1063).
+    AllowBakedFiles []string        `json:"allow_baked_files,omitempty" yaml:"allow_baked_files,omitempty"`
+    Build           *BuildConfig    `json:"build,omitempty" yaml:"build,omitempty"`
+    Registry        *RegistryConfig `json:"registry,omitempty" yaml:"registry,omitempty"`
+    Defaults        *ConfigDefaults `json:"defaults,omitempty" yaml:"defaults,omitempty"`
+    // Staging requests the opt-in per-DAG-run shared volume (ADR 0022). It is a
+    // Dexaflow deployment concern (not an Airflow DAG attribute), so it lives in
+    // dexaflow.yaml and the compiler overlays it onto the produced dag.json.
+    Staging *StagingConfig `json:"staging,omitempty" yaml:"staging,omitempty"`
+    // Dbt declares a dbt project as the DAG source (ADR 0042). Its presence routes
+    // `dexaflow compile` to the dbt renderer instead of the Python parser.
+    Dbt *DbtConfig `json:"dbt,omitempty" yaml:"dbt,omitempty"`
+    // DbtGroups configures dbt projects embedded as task groups in a dag.py (ADR
+    // 0043), keyed by the name passed to `dbt_group(name)`. Schedule does not apply
+    // to a group (the DAG owns the schedule).
+    DbtGroups map[string]*DbtConfig `json:"dbt_groups,omitempty" yaml:"dbt_groups,omitempty"`
+    // Tasks holds per-task overrides bound by task_id (ADR 0023). Each entry's
+    // key must match a task_id in the compiled DAG; the compiler errors on an
+    // unknown id rather than silently dropping it.
+    Tasks map[string]*TaskConfig `json:"tasks,omitempty" yaml:"tasks,omitempty"`
+    // Alerts declares native on-failure alerting (#424): the scheduler fires the
+    // listed rules when a DagRun reaches the terminal failed state, in Go, with no
+    // task pod and no Python in the hot path. A Dexaflow deployment concern (not an
+    // Airflow DAG attribute), so it lives in dexaflow.yaml and the compiler overlays
+    // it onto the produced dag.json.
+    Alerts *AlertsConfig `json:"alerts,omitempty" yaml:"alerts,omitempty"`
+    // Callbacks scopes the secrets of the attempt that runs the DAG's
+    // on_failure_callback and on_success_callback and sets its deadlines
+    // (ADR 0113). The compiler overlays it onto dag.json. Nil takes the
+    // DAG-level connections: and variables: and the default deadlines.
+    Callbacks *CallbacksConfig `json:"callbacks,omitempty" yaml:"callbacks,omitempty"`
+    // MinIdleWorkers is the number of idle warm workers the DAG asks to keep
+    // for its current version (ADR 0058, ADR 0082): with warm pools on, an
+    // unpaused DAG that declares it is prewarmed from the moment a version
+    // becomes current. The compiler overlays it onto dag.json; the server
+    // clamps it to execution.max_pool_size, and with warm pools off it does
+    // nothing. Zero declares none.
+    MinIdleWorkers int `json:"min_idle_workers,omitempty" yaml:"min_idle_workers,omitempty"`
+    // Compat holds the project's opt-ins that relax an Airflow compatibility
+    // refusal (#2444). Nil keeps every refusal.
+    Compat *CompatConfig `json:"compat,omitempty" yaml:"compat,omitempty"`
+}
+```
+
+<a name="DexaflowConfig.ApplyDefaults"></a>
+### func \(\*DexaflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L272>)
+
+```go
+func (c *DexaflowConfig) ApplyDefaults()
+```
+
+ApplyDefaults fills zero\-valued fields with the defaults declared in the canonical JSON Schema \(internal/domain/schemas/leoflow\-yaml\-schema.json\). Explicit user\-set values are preserved; nested structs \(Build, Registry\) are instantiated when nil so their own defaults can be applied. The method is idempotent: a second call after the first is a no\-op.
+
+Centralizing defaults here \(instead of scattered \`if x == ""\` fallbacks at each consumer\) is what lets the multi\-DAG workspace synthesize a working config when a subdir ships no dexaflow.yaml, while keeping the resolved values debuggable from one place.
+
+<a name="DexaflowConfig.BakedFileAllowed"></a>
+### func \(\*DexaflowConfig\) [BakedFileAllowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L206>)
+
+```go
+func (c *DexaflowConfig) BakedFileAllowed(rel string) bool
+```
+
+BakedFileAllowed reports whether rel, a context\-relative slash path as the secret warnings print it, is listed in allow\_baked\_files. An entry matches after cleaning \("./.env" and ".aws/" name .env and .aws\); a bare name only matches at the project root.
+
+<a name="DexaflowConfig.Validate"></a>
+### func \(\*DexaflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L311>)
+
+```go
+func (c *DexaflowConfig) Validate() error
+```
+
+Validate checks the DexaflowConfig against the canonical dexaflow.yaml schema and returns a joined error describing every violation, or nil when valid.
+
+<a name="DexaflowConfig.ValidateAllowBakedFiles"></a>
+### func \(\*DexaflowConfig\) [ValidateAllowBakedFiles](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L184>)
+
+```go
+func (c *DexaflowConfig) ValidateAllowBakedFiles() error
+```
+
+ValidateAllowBakedFiles refuses an allow\_baked\_files entry that could never match a path the build warns about, so an author is not left believing a warning was acknowledged: an entry is one exact path relative to the project file, with forward slashes, no glob, and inside the project.
+
+<a name="DexaflowConfig.ValidateDockerfileValues"></a>
+### func \(\*DexaflowConfig\) [ValidateDockerfileValues](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L148>)
+
+```go
+func (c *DexaflowConfig) ValidateDockerfileValues() error
+```
+
+ValidateDockerfileValues refuses every value a generated Dockerfile \(or its .dockerignore\) would interpolate in a form the Dockerfile format or Docker's operand lexer would give a meaning the author did not write.
+
+It lives here rather than in the renderer because the renderer only runs under \`compile \-\-build\`: \`validate\` and plain \`compile\` used to call such a project valid, and the refusal first arrived on the CI runner about to build it \(\#1268\). Validate calls it, so every command that reads a dexaflow.yaml gets it, and both Dockerfile generators call it too, so a new generator that takes a config cannot skip it by forgetting a helper.
+
+Every check runs on the RAW value, under the name the author wrote, before any filepath.Clean or filepath.Base: those transforms hide the defect rather than solve it \("evil\\nstuff/.." cleans to "."\).
+
 <a name="DigestRequirement"></a>
 ## type [DigestRequirement](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/require_digest.go#L12>)
 
@@ -2294,7 +2471,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L401-L438>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L409-L446>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -2616,137 +2793,6 @@ type ImportError struct {
 }
 ```
 
-<a name="LeoflowConfig"></a>
-## type [LeoflowConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L10-L81>)
-
-LeoflowConfig is the developer\-facing project configuration parsed from dexaflow.yaml. It mirrors docs/api/leoflow\-yaml\-schema.json and is consumed by \`dexaflow compile\` to build an image and emit a DAGSpec.
-
-```go
-type LeoflowConfig struct {
-    SchemaVersion string   `json:"schema_version,omitempty" yaml:"schema_version,omitempty"`
-    DagID         string   `json:"dag_id" yaml:"dag_id"`
-    Description   string   `json:"description,omitempty" yaml:"description,omitempty"`
-    Owner         string   `json:"owner,omitempty" yaml:"owner,omitempty"`
-    Tags          []string `json:"tags,omitempty" yaml:"tags,omitempty"`
-    PythonVersion string   `json:"python_version,omitempty" yaml:"python_version,omitempty"`
-    // PythonVersionDefaulted reports that ApplyDefaults supplied PythonVersion
-    // because the config declared none. It is not part of the authoring surface
-    // and never serialized: it exists so a consumer can tell "the author chose
-    // 3.11" from "nobody said anything", which are the same string afterwards.
-    // `dexaflow lite` needs the distinction: enforcing a version the CLI invented
-    // refuses to boot over a choice the user never made (#1092 follow-up).
-    PythonVersionDefaulted bool     `json:"-" yaml:"-"`
-    BaseImage              string   `json:"base_image,omitempty" yaml:"base_image,omitempty"`
-    Dependencies           []string `json:"dependencies,omitempty" yaml:"dependencies,omitempty"`
-    Connectors             []string `json:"connectors,omitempty" yaml:"connectors,omitempty"`
-    // Connections and Variables are the per-DAG declared secret sets (ADR 0045,
-    // ADR 0055). Carried verbatim to the parser, which emits them into dag.json.
-    // Distinct from Connectors (pip provider packages, ADR 0038) — a different key
-    // one letter away. Empty declares nothing.
-    Connections    []string `json:"connections,omitempty" yaml:"connections,omitempty"`
-    Variables      []string `json:"variables,omitempty" yaml:"variables,omitempty"`
-    SystemPackages []string `json:"system_packages,omitempty" yaml:"system_packages,omitempty"`
-    DagSource      string   `json:"dag_source,omitempty" yaml:"dag_source,omitempty"`
-    IncludePaths   []string `json:"include_paths,omitempty" yaml:"include_paths,omitempty"`
-    ExcludePaths   []string `json:"exclude_paths,omitempty" yaml:"exclude_paths,omitempty"`
-    // AllowBakedFiles lists credential-shaped paths, relative to the project
-    // file, that the author ships in the image on purpose (a .env read by
-    // load_dotenv). The build stops warning about them; what ships is
-    // unchanged (#1063).
-    AllowBakedFiles []string        `json:"allow_baked_files,omitempty" yaml:"allow_baked_files,omitempty"`
-    Build           *BuildConfig    `json:"build,omitempty" yaml:"build,omitempty"`
-    Registry        *RegistryConfig `json:"registry,omitempty" yaml:"registry,omitempty"`
-    Defaults        *ConfigDefaults `json:"defaults,omitempty" yaml:"defaults,omitempty"`
-    // Staging requests the opt-in per-DAG-run shared volume (ADR 0022). It is a
-    // Dexaflow deployment concern (not an Airflow DAG attribute), so it lives in
-    // dexaflow.yaml and the compiler overlays it onto the produced dag.json.
-    Staging *StagingConfig `json:"staging,omitempty" yaml:"staging,omitempty"`
-    // Dbt declares a dbt project as the DAG source (ADR 0042). Its presence routes
-    // `dexaflow compile` to the dbt renderer instead of the Python parser.
-    Dbt *DbtConfig `json:"dbt,omitempty" yaml:"dbt,omitempty"`
-    // DbtGroups configures dbt projects embedded as task groups in a dag.py (ADR
-    // 0043), keyed by the name passed to `dbt_group(name)`. Schedule does not apply
-    // to a group (the DAG owns the schedule).
-    DbtGroups map[string]*DbtConfig `json:"dbt_groups,omitempty" yaml:"dbt_groups,omitempty"`
-    // Tasks holds per-task overrides bound by task_id (ADR 0023). Each entry's
-    // key must match a task_id in the compiled DAG; the compiler errors on an
-    // unknown id rather than silently dropping it.
-    Tasks map[string]*TaskConfig `json:"tasks,omitempty" yaml:"tasks,omitempty"`
-    // Alerts declares native on-failure alerting (#424): the scheduler fires the
-    // listed rules when a DagRun reaches the terminal failed state, in Go, with no
-    // task pod and no Python in the hot path. A Dexaflow deployment concern (not an
-    // Airflow DAG attribute), so it lives in dexaflow.yaml and the compiler overlays
-    // it onto the produced dag.json.
-    Alerts *AlertsConfig `json:"alerts,omitempty" yaml:"alerts,omitempty"`
-    // Callbacks scopes the secrets of the attempt that runs the DAG's
-    // on_failure_callback and on_success_callback and sets its deadlines
-    // (ADR 0113). The compiler overlays it onto dag.json. Nil takes the
-    // DAG-level connections: and variables: and the default deadlines.
-    Callbacks *CallbacksConfig `json:"callbacks,omitempty" yaml:"callbacks,omitempty"`
-    // MinIdleWorkers is the number of idle warm workers the DAG asks to keep
-    // for its current version (ADR 0058, ADR 0082): with warm pools on, an
-    // unpaused DAG that declares it is prewarmed from the moment a version
-    // becomes current. The compiler overlays it onto dag.json; the server
-    // clamps it to execution.max_pool_size, and with warm pools off it does
-    // nothing. Zero declares none.
-    MinIdleWorkers int `json:"min_idle_workers,omitempty" yaml:"min_idle_workers,omitempty"`
-    // Compat holds the project's opt-ins that relax an Airflow compatibility
-    // refusal (#2444). Nil keeps every refusal.
-    Compat *CompatConfig `json:"compat,omitempty" yaml:"compat,omitempty"`
-}
-```
-
-<a name="LeoflowConfig.ApplyDefaults"></a>
-### func \(\*LeoflowConfig\) [ApplyDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L272>)
-
-```go
-func (c *LeoflowConfig) ApplyDefaults()
-```
-
-ApplyDefaults fills zero\-valued fields with the defaults declared in the canonical JSON Schema \(internal/domain/schemas/leoflow\-yaml\-schema.json\). Explicit user\-set values are preserved; nested structs \(Build, Registry\) are instantiated when nil so their own defaults can be applied. The method is idempotent: a second call after the first is a no\-op.
-
-Centralizing defaults here \(instead of scattered \`if x == ""\` fallbacks at each consumer\) is what lets the multi\-DAG workspace synthesize a working config when a subdir ships no dexaflow.yaml, while keeping the resolved values debuggable from one place.
-
-<a name="LeoflowConfig.BakedFileAllowed"></a>
-### func \(\*LeoflowConfig\) [BakedFileAllowed](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L206>)
-
-```go
-func (c *LeoflowConfig) BakedFileAllowed(rel string) bool
-```
-
-BakedFileAllowed reports whether rel, a context\-relative slash path as the secret warnings print it, is listed in allow\_baked\_files. An entry matches after cleaning \("./.env" and ".aws/" name .env and .aws\); a bare name only matches at the project root.
-
-<a name="LeoflowConfig.Validate"></a>
-### func \(\*LeoflowConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L311>)
-
-```go
-func (c *LeoflowConfig) Validate() error
-```
-
-Validate checks the LeoflowConfig against the canonical dexaflow.yaml schema and returns a joined error describing every violation, or nil when valid.
-
-<a name="LeoflowConfig.ValidateAllowBakedFiles"></a>
-### func \(\*LeoflowConfig\) [ValidateAllowBakedFiles](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L184>)
-
-```go
-func (c *LeoflowConfig) ValidateAllowBakedFiles() error
-```
-
-ValidateAllowBakedFiles refuses an allow\_baked\_files entry that could never match a path the build warns about, so an author is not left believing a warning was acknowledged: an entry is one exact path relative to the project file, with forward slashes, no glob, and inside the project.
-
-<a name="LeoflowConfig.ValidateDockerfileValues"></a>
-### func \(\*LeoflowConfig\) [ValidateDockerfileValues](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dockerfile_values.go#L148>)
-
-```go
-func (c *LeoflowConfig) ValidateDockerfileValues() error
-```
-
-ValidateDockerfileValues refuses every value a generated Dockerfile \(or its .dockerignore\) would interpolate in a form the Dockerfile format or Docker's operand lexer would give a meaning the author did not write.
-
-It lives here rather than in the renderer because the renderer only runs under \`compile \-\-build\`: \`validate\` and plain \`compile\` used to call such a project valid, and the refusal first arrived on the CI runner about to build it \(\#1268\). Validate calls it, so every command that reads a dexaflow.yaml gets it, and both Dockerfile generators call it too, so a new generator that takes a config cannot skip it by forgetting a helper.
-
-Every check runs on the RAW value, under the name the author wrote, before any filepath.Clean or filepath.Base: those transforms hide the defect rather than solve it \("evil\\nstuff/.." cleans to "."\).
-
 <a name="PackageIndex"></a>
 ## type [PackageIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L32-L39>)
 
@@ -2912,7 +2958,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L388-L396>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L396-L404>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -3015,7 +3061,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L374-L384>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L382-L392>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3034,7 +3080,7 @@ type Resources struct {
 ```
 
 <a name="RunTaskInstance"></a>
-## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L310-L314>)
+## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L314-L318>)
 
 RunTaskInstance is a task instance listed across a DAG's runs \(\#1929\), with what its run adds: the run's logical date and the label of the version the run is pinned to.
 
@@ -3283,7 +3329,7 @@ type TaskGroupSpec struct {
 ```
 
 <a name="TaskInstance"></a>
-## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L267-L305>)
+## type [TaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L271-L309>)
 
 TaskInstance is an execution of a task within a DagRun.
 
@@ -3353,7 +3399,7 @@ type TaskInstanceFilter struct {
 ```
 
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L261-L371>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L261-L379>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3468,6 +3514,14 @@ type TaskSpec struct {
     // Branch marks a python task whose successful result decides which of its
     // downstream tasks run (ADR 0064). Nil for every other task.
     Branch *BranchSpec `json:"branch,omitempty"`
+    // DoXComPush is Airflow's do_xcom_push (#2996). Nil means true, the
+    // default: the parser writes it only when a task sets it false, and then
+    // the task's return value is not stored. Read it with PushesReturnValue.
+    DoXComPush *bool `json:"do_xcom_push,omitempty"`
+    // Bash is what a BashOperator or a @task.bash task does around its
+    // command (#2996): the last line of output as the return value, the exit
+    // codes that skip, env and cwd. Nil for every other task.
+    Bash *BashSpec `json:"bash,omitempty"`
 }
 ```
 
@@ -3483,7 +3537,7 @@ AirflowClass is the Airflow operator or sensor a task stands for, as the module 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L455>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L463>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3500,8 +3554,17 @@ func (t TaskSpec) OperatorName() string
 
 OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
 
+<a name="TaskSpec.PushesReturnValue"></a>
+### func \(TaskSpec\) [PushesReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/bash_spec.go#L47>)
+
+```go
+func (t TaskSpec) PushesReturnValue() bool
+```
+
+PushesReturnValue reports whether the task's return value becomes its return\_value XCom: Airflow's do\_xcom\_push, true unless the task set it false.
+
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L465>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L473>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool

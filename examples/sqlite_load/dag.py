@@ -3,7 +3,7 @@
 The target DB path comes from a managed Dexaflow Connection injected as
 AIRFLOW_CONN_SQLITE_TARGET (create it in Admin → Connections). The Schema
 field carries the absolute file path; the URI looks like
-`sqlite:///var/lib/leoflow/warehouse.db`.
+`sqlite:////var/lib/leoflow/warehouse.db`.
 
 No third-party driver needed — `sqlite3` is in the Python standard library.
 Falls back to a local DB file under /tmp for a quick demo.

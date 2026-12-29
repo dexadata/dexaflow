@@ -48,7 +48,7 @@ func readIgnore(t *testing.T, dir string) string {
 func TestExcludePathsReachTheBuildContext(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"dag.py": "x", ".git/config": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ExcludePaths = []string{"secrets", "*.pem"}
 	cfg.ApplyDefaults()
 
@@ -78,7 +78,7 @@ func TestExcludePathsReachTheBuildContext(t *testing.T) {
 func TestUserDockerignoreIsMergedNotReplaced(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{".dockerignore": "big.bin\n!keep.me\n", "dag.py": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 
 	cleanup, _, err := ensureDockerignore(&bytes.Buffer{}, dir, cfg, false)
@@ -116,7 +116,7 @@ func TestUserDockerignoreIsMergedNotReplaced(t *testing.T) {
 func TestDbtArtifactsAreScopedToTheirProject(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"dag.py": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.DbtGroups = map[string]*domain.DbtConfig{"a": {Project: "transform"}}
 	cfg.ApplyDefaults()
 
@@ -155,7 +155,7 @@ func TestDbtArtifactsAreScopedToTheirProject(t *testing.T) {
 func TestDbtInputsAreNeverExcluded(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"dag.py": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.Dbt = &domain.DbtConfig{Project: ".", Manifest: "target/manifest.json"}
 	cfg.ApplyDefaults()
 
@@ -177,7 +177,7 @@ func TestDbtInputsAreNeverExcluded(t *testing.T) {
 func TestByoProfilesIsWarnedNotDropped(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"transform/profiles.yml": "password: s3cret", "dag.py": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.DbtGroups = map[string]*domain.DbtConfig{"a": {Project: "transform"}}
 	cfg.ApplyDefaults()
 
@@ -198,7 +198,7 @@ func TestByoProfilesIsWarnedNotDropped(t *testing.T) {
 func TestNoDbtMeansNoDbtExcludes(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"dag.py": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 	if _, _, err := ensureDockerignore(&bytes.Buffer{}, dir, cfg, false); err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestSecretishFilesWarnRatherThanVanish(t *testing.T) {
 	dir := writeCtx(t, map[string]string{".env": "PASSWORD=hunter2", "dag.py": "x"})
 	// A dbt project at "." is what makes the generated Dockerfile a wholesale
 	// `COPY . /home/leoflow/`, which is when .env actually ships.
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.Dbt = &domain.DbtConfig{Project: "."}
 	cfg.ApplyDefaults()
 
@@ -232,7 +232,7 @@ func TestSecretishFilesWarnRatherThanVanish(t *testing.T) {
 	}
 
 	// And it stops once the author acts on it.
-	cfg2 := &domain.LeoflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
+	cfg2 := &domain.DexaflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
 	cfg2.ExcludePaths = []string{".env"}
 	cfg2.ApplyDefaults()
 	var out2 bytes.Buffer
@@ -252,7 +252,7 @@ func TestSecretishFilesWarnRatherThanVanish(t *testing.T) {
 func TestNoWarningWhenNothingCopiesIt(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{".env": "PASSWORD=hunter2", "dag.py": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 
 	var out bytes.Buffer
@@ -272,7 +272,7 @@ func TestAuthorsOwnExclusionSilencesTheWarning(t *testing.T) {
 	dir := writeCtx(t, map[string]string{
 		".env": "PASSWORD=hunter2", "dag.py": "x", ".dockerignore": ".env\n",
 	})
-	cfg := &domain.LeoflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
+	cfg := &domain.DexaflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
 	cfg.ApplyDefaults()
 
 	var out bytes.Buffer
@@ -294,7 +294,7 @@ func TestAuthorsOwnExclusionSilencesTheWarning(t *testing.T) {
 func TestBareNamesPruneNestedCopies(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"dag.py": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 
 	if _, _, err := ensureDockerignore(&bytes.Buffer{}, dir, cfg, false); err != nil {
@@ -318,7 +318,7 @@ func TestOurBlockBeatsAnEarlierNegation(t *testing.T) {
 	dir := writeCtx(t, map[string]string{
 		"dag.py": "x", ".dockerignore": "secrets\n!secrets/keep.pem\n",
 	})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ExcludePaths = []string{"secrets"}
 	cfg.ApplyDefaults()
 
@@ -344,7 +344,7 @@ func TestOurBlockBeatsAnEarlierNegation(t *testing.T) {
 func TestInterruptedBlockIsStrippedNotAdopted(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"dag.py": "x", ".dockerignore": "big.bin\n"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 
 	// Build one: interrupted — no cleanup runs.
@@ -374,7 +374,7 @@ func TestInterruptedBlockIsStrippedNotAdopted(t *testing.T) {
 func TestMergeIsIdempotentAcrossAnInterruptedBuild(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{".dockerignore": "big.bin\n", "dag.py": "x"})
-	cfg := &domain.LeoflowConfig{DagID: "d"}
+	cfg := &domain.DexaflowConfig{DagID: "d"}
 	cfg.ApplyDefaults()
 
 	for range 3 {
@@ -415,7 +415,7 @@ func TestBuildActuallyGetsTheDockerignore(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
-	cfg := &domain.LeoflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
+	cfg := &domain.DexaflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
 	cfg.ApplyDefaults()
 	opts := compileOptions{build: true, builder: probe}
 	if err := buildAndPush(cmd, dir, opts, cfg, "img:t"); err != nil {
@@ -443,7 +443,7 @@ func TestBuildActuallyGetsTheDockerignore(t *testing.T) {
 func TestSecretDirectoriesAreReachable(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"dag.py": "x", ".aws/credentials": "key", ".env.production": "P=1"})
-	cfg := &domain.LeoflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
+	cfg := &domain.DexaflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
 	cfg.ApplyDefaults()
 
 	var out bytes.Buffer
@@ -463,7 +463,7 @@ func TestSecretDirectoriesAreReachable(t *testing.T) {
 func TestFindingsComeBackForThePostBuildReminder(t *testing.T) {
 	t.Parallel()
 	dir := writeCtx(t, map[string]string{"dag.py": "x", ".env": "P=1"})
-	cfg := &domain.LeoflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
+	cfg := &domain.DexaflowConfig{DagID: "d", Dbt: &domain.DbtConfig{Project: "."}}
 	cfg.ApplyDefaults()
 
 	_, baked, err := ensureDockerignore(&bytes.Buffer{}, dir, cfg, false)

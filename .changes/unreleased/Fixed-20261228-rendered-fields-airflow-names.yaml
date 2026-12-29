@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**The Rendered Templates tab shows the operator''s fields under Airflow''s names** (#2894): a task instance''s `rendered_fields` carries `bash_command`, `env` and `cwd` for a bash task, `templates_dict`, `op_args` and `op_kwargs` for a python task and the captured arguments of a provider operator, read from the DAG version of the run, where it listed Dexaflow spec keys (`entrypoint`, `depends_on`, `retries`) of the newest version. `GET /api/v2/dags/{dag_id}/tasks` lists the same names as `template_fields`. The values are the compiled ones, not rendered.'
+time: 2026-12-28T23:30:00.000000+00:00

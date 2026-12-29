@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dexadata/dexaflow/internal/agent/secretsource"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -57,6 +58,14 @@ type WarmRunner struct {
 	// swapping the minted worker JWT into StreamTokens. It is set under the exchange
 	// transport; false under the env-var default (Register uses the seed token as-is).
 	ExchangeBootstrap bool
+
+	// Resolver / SecretBackend are the operator's external secrets backend (ADR
+	// 0060), read once from the pod env. Every attempt's Runner gets them, so an
+	// attempt resolves the same chain as a dedicated pod's. The resolver keeps no
+	// cache, so nothing one attempt resolves is seen by the next. Nil keeps each
+	// attempt vault-only.
+	Resolver      secretsource.SecretResolver
+	SecretBackend secretsource.Backend
 
 	// NewSink opens a fresh per-attempt log sink on the WorkClient, so each
 	// attempt's logs are shipped under its own attempt_token. Nil (or a returned
@@ -1132,6 +1141,8 @@ func (w *WarmRunner) attemptRunner(sink LogSink) *Runner {
 		Hostname:       w.Hostname,
 		Version:        w.Version,
 		Env:            w.Env,
+		Resolver:       w.Resolver,
+		SecretBackend:  w.SecretBackend,
 		ReturnPath:     filepath.Join(w.ScratchDir, "return_value.json"),
 		LinksPath:      filepath.Join(w.ScratchDir, "extra_links.json"),
 		PushesPath:     filepath.Join(w.ScratchDir, "xcom_pushes.json"),

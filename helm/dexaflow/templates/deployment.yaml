@@ -4,7 +4,7 @@ never fall back to Dexaflow Local's embedded backends (embedded Postgres / in-pr
 + tailer — ADR 0026/0027). The server selects embedded backends when no Redis URL
 is set, so fail the install loudly with a clear message if Postgres or Redis is
 not configured, rather than letting a misconfigured Pro deploy run embedded.
-The datastore (ADR 0117, leoflow.datastore) is Postgres unless `datastore`
+The datastore (ADR 0117, dexaflow.datastore) is Postgres unless `datastore`
 says redis or a `redis.*` is set: XCom, the live tail and the sign-in counters
 then live in Postgres, and a Redis still set with `datastore: postgres` only
 serves XCom reads of the values pushed before the move.
@@ -74,11 +74,11 @@ ignored) — leaves the extra pods stuck in ContainerCreating on a Multi-Attach
 error while helm reports success. HA must never deploy onto a single-writer
 volume silently, so refuse at render. The effective ceiling is maxReplicas when
 autoscaling is on, else replicaCount; split adds the scheduler to the api
-replicas (leoflow.logMounterCeiling holds the one definition). The message leads
+replicas (dexaflow.logMounterCeiling holds the one definition). The message leads
 with the recommended HA log path (object-store sink, no PVC at all) and names
 RWX as the alternative.
 */ -}}
-{{- $logMounters := include "leoflow.logMounterCeiling" . | int -}}
+{{- $logMounters := include "dexaflow.logMounterCeiling" . | int -}}
 {{- $logsAccessMode := .Values.logs.persistence.accessMode -}}
 {{- /*
 Both the single-writer refusal below and the `Recreate` strategy auto-selection
@@ -111,13 +111,13 @@ this shape is already refused above; this is the same volume physics at one
 replica, so refuse it here rather than let helm report success over a control
 plane that never comes back (#905).
 
-It judges leoflow.deploymentStrategy, the TRIMMED and validated value the
+It judges dexaflow.deploymentStrategy, the TRIMMED and validated value the
 template renders, not the raw one: comparing the raw value let `RollingUpdate `
 past this refusal into a spec the apiserver accepts once YAML drops the space.
 That helper also records the assumption both sides rest on — that the chart
 renders no maxSurge knob — and what a future PR adding one owes this guard.
 */ -}}
-{{- if and (eq (include "leoflow.deploymentStrategy" .) "RollingUpdate") .Values.logs.persistence.enabled $singleWriter -}}
+{{- if and (eq (include "dexaflow.deploymentStrategy" .) "RollingUpdate") .Values.logs.persistence.enabled $singleWriter -}}
 {{- fail (printf "deployment.strategy=RollingUpdate cannot roll over logs.persistence.accessMode=%s: a RollingUpdate surges a replacement pod before the old one is gone, and a single-writer volume attaches to one node/pod, so the surge pod hangs in ContainerCreating on a Multi-Attach error and the rollout never converges — on a single replica that is a control plane that never comes back, while helm reports success. Leave deployment.strategy empty and the chart auto-selects Recreate for a single-writer logs PVC, or move the logs off it: logs.persistence.enabled=false with logs.sink.provider=s3|gcs (recommended), or logs.persistence.accessMode=ReadWriteMany on an RWX StorageClass. See #905." $logsAccessMode) -}}
 {{- end -}}
 {{- if and (gt $logMounters 1) .Values.logs.persistence.enabled $singleWriter -}}
@@ -497,13 +497,13 @@ and boot would force nothing on any pod.
 {{- /*
 Render one "all" Deployment (default, byte-identical to the pre-0049 monolith) or,
 when split.enabled, separate api and scheduler Deployments (ADR 0049). The
-scheduler runs 1 or 2 replicas (leoflow.splitSchedulerReplicas, ADR 0105): one
+scheduler runs 1 or 2 replicas (dexaflow.splitSchedulerReplicas, ADR 0105): one
 leads (ADR 0009) and a second one stands by on the same lock.
 */ -}}
 {{- if .Values.split.enabled }}
-{{- include "leoflow.controlPlaneDeployment" (dict "ctx" . "role" "api" "replicas" .Values.split.api.replicaCount) | nindent 0 }}
+{{- include "dexaflow.controlPlaneDeployment" (dict "ctx" . "role" "api" "replicas" .Values.split.api.replicaCount) | nindent 0 }}
 ---
-{{- include "leoflow.controlPlaneDeployment" (dict "ctx" . "role" "scheduler" "replicas" (include "leoflow.splitSchedulerReplicas" . | int)) | nindent 0 }}
+{{- include "dexaflow.controlPlaneDeployment" (dict "ctx" . "role" "scheduler" "replicas" (include "dexaflow.splitSchedulerReplicas" . | int)) | nindent 0 }}
 {{- else }}
-{{- include "leoflow.controlPlaneDeployment" (dict "ctx" . "role" "all" "replicas" .Values.replicaCount) | nindent 0 }}
+{{- include "dexaflow.controlPlaneDeployment" (dict "ctx" . "role" "all" "replicas" .Values.replicaCount) | nindent 0 }}
 {{- end }}

@@ -353,7 +353,7 @@ func TestContextFilesListWhatADaemonReads(t *testing.T) {
 			if tc.dockerfile != "" {
 				dockerfile = filepath.Join(dir, tc.dockerfile)
 			}
-			cfg := &domain.LeoflowConfig{DagID: "etl", DagSource: "dag.py", ExcludePaths: tc.exclude}
+			cfg := &domain.DexaflowConfig{DagID: "etl", DagSource: "dag.py", ExcludePaths: tc.exclude}
 			files, err := contextFiles(dir, cfg, dockerfile)
 			if err != nil {
 				t.Fatal(err)
@@ -374,7 +374,7 @@ func TestContextFilesListWhatADaemonReads(t *testing.T) {
 // domain-scoped project.
 func TestUploadedSecretsWarningNamesTheSourceBucket(t *testing.T) {
 	t.Parallel()
-	cfg := &domain.LeoflowConfig{Build: &domain.BuildConfig{RemoteBuilder: &domain.RemoteBuilderConfig{
+	cfg := &domain.DexaflowConfig{Build: &domain.BuildConfig{RemoteBuilder: &domain.RemoteBuilderConfig{
 		CloudBuild: &domain.CloudBuildConfig{Project: "example.com:acme-ci"}}}}
 	var w strings.Builder
 	warnUploadedSecrets(&w, []build.LayerFile{{Path: ".env", Source: "x"}, {Path: "dag.py", Source: "y"}}, cfg)

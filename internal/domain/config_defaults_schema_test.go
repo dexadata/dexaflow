@@ -9,7 +9,7 @@ import (
 // DAG-wide placement/QoS fallback, EKS validation aresta #6) validates against
 // the canonical schema.
 func TestDefaultsBlockWithNodeSelectorValidates(t *testing.T) {
-	c := &LeoflowConfig{
+	c := &DexaflowConfig{
 		DagID: "sales",
 		Defaults: &ConfigDefaults{
 			Resources:    &DefaultResources{CPU: "1", Memory: "1Gi"},
@@ -39,7 +39,7 @@ func TestDefaultsBlockUnknownKeyRejected(t *testing.T) {
 			"nodeselector": map[string]any{"disktype": "ssd"},
 		},
 	}
-	if verr := validateAgainst(s.leoflow, inst); verr == nil {
+	if verr := validateAgainst(s.dexaflow, inst); verr == nil {
 		t.Fatal("expected unknown key under defaults to be rejected (additionalProperties:false)")
 	}
 }
@@ -69,7 +69,7 @@ func TestPartialDefaultsResourcesRejected(t *testing.T) {
 		{"present but empty", &DefaultResources{}, "cpu"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &LeoflowConfig{DagID: "sales", Defaults: &ConfigDefaults{Resources: tc.res}}
+			c := &DexaflowConfig{DagID: "sales", Defaults: &ConfigDefaults{Resources: tc.res}}
 			err := c.Validate()
 			if err == nil {
 				t.Fatalf("a partial defaults.resources (%+v) must be rejected: it suppresses the platform default instead of completing it", *tc.res)
@@ -84,14 +84,14 @@ func TestPartialDefaultsResourcesRejected(t *testing.T) {
 // The complete pair, and a defaults block that declares no resources at all,
 // both stay valid — the requirement is "both or neither", not "always both".
 func TestDefaultsResourcesBothOrNeitherValidates(t *testing.T) {
-	both := &LeoflowConfig{
+	both := &DexaflowConfig{
 		DagID:    "sales",
 		Defaults: &ConfigDefaults{Resources: &DefaultResources{CPU: "1", Memory: "1Gi"}},
 	}
 	if err := both.Validate(); err != nil {
 		t.Errorf("the complete pair must stay valid: %v", err)
 	}
-	neither := &LeoflowConfig{
+	neither := &DexaflowConfig{
 		DagID:    "sales",
 		Defaults: &ConfigDefaults{NodeSelector: map[string]string{"disktype": "ssd"}},
 	}

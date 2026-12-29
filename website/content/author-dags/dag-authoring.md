@@ -641,6 +641,13 @@ How it works, and the Phase-A limits:
   ([ADR 0084](/project/adrs/0084-template-render-errors-fail-the-task/)). For a
   context key Dexaflow does not provide yet, compute the value in a `@task` and
   pass it in.
+- The task instance's **Rendered Templates** tab lists the operator's template
+  fields under Airflow's names, from the DAG version the run used:
+  `bash_command`, `env` and `cwd` for a bash task, `templates_dict`, `op_args`
+  and `op_kwargs` for a python task, and the captured arguments of a provider
+  operator. The values are the ones `dexaflow compile` recorded, not the
+  rendered ones: a `{{ ds }}` shows as written, and the task log has what ran
+  (#2894).
 - A native task type (`bash`/`python`) always wins when it matches, so
   `BashOperator`/`HttpOperator`/`PythonOperator` keep their fast path.
 

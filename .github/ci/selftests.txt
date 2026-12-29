@@ -90,3 +90,4 @@ test/soak/cluster/soak-cluster.sh
 test/soak/soak.sh
 test/soak/warmpool-ab.sh
 website/scripts/ci/render-version-config.py
+scripts/selftest-harness.sh

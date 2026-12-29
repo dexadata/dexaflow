@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const leoflowTemplate = `schema_version: "1.0"
+const dexaflowTemplate = `schema_version: "1.0"
 dag_id: %s
 description: An example Dexaflow DAG.
 python_version: "3.11"
@@ -69,7 +69,7 @@ func newInitCommand() *cobra.Command {
 func scaffoldProject(dir string) (string, error) {
 	dagID := filepath.Base(filepath.Clean(dir))
 	files := map[string]string{
-		projectConfigFile: fmt.Sprintf(leoflowTemplate, dagID),
+		projectConfigFile: fmt.Sprintf(dexaflowTemplate, dagID),
 		"dag.py":          fmt.Sprintf(dagTemplate, dagID, dagID),
 		".gitignore":      gitignoreTemplate,
 	}

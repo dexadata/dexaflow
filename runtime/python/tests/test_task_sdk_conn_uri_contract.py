@@ -57,6 +57,15 @@ def test_sdk_writes_and_reads_the_golden_uri(case):
 
 
 @pytest.mark.parametrize("case", _cases(), ids=lambda c: c["name"])
+def test_delivered_uri_reads_like_airflows_own(case):
+    # Where the URI Dexaflow delivers differs from Airflow's bytes, the SDK
+    # must still read the same connection from it: an absolute sqlite schema
+    # used to come back without its leading slash.
+    ours = _fields(Connection.from_uri(case["dexaflow_uri"], conn_id="x"))
+    assert ours == _fields(Connection.from_uri(case["uri"], conn_id="x"))
+
+
+@pytest.mark.parametrize("case", _cases(), ids=lambda c: c["name"])
 @pytest.mark.parametrize("key", ["uri", "dexaflow_uri"])
 def test_dbt_profile_reader_agrees_with_from_uri(case, key):
     want = Connection.from_uri(case[key], conn_id="x")

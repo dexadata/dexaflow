@@ -34,7 +34,7 @@ type baseReader interface {
 // (registryFor, registry.auth_method). The tests of this package keep the
 // CLI off public registries (cliDeps.baseReader) while still reading
 // through the project's client.
-func baseReaderFor(ctx context.Context, cfg *domain.LeoflowConfig) baseReader {
+func baseReaderFor(ctx context.Context, cfg *domain.DexaflowConfig) baseReader {
 	return depsFrom(ctx).baseReader(registryFor(ctx, cfg))
 }
 
@@ -65,7 +65,7 @@ var exactPin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]
 // holds, and a range would keep the version it resolved first). A reason is
 // empty when nothing is worth printing: no push, no platform, or a project
 // the build itself will refuse with its own message.
-func splitFor(ctx context.Context, dir, dockerfile string, o compileOptions, cfg *domain.LeoflowConfig, image string) (split *build.Split, why string) {
+func splitFor(ctx context.Context, dir, dockerfile string, o compileOptions, cfg *domain.DexaflowConfig, image string) (split *build.Split, why string) {
 	platforms := buildPlatforms(cfg)
 	if !o.push || len(platforms) == 0 {
 		return nil, ""
@@ -114,7 +114,7 @@ func splitFor(ctx context.Context, dir, dockerfile string, o compileOptions, cfg
 // splitBlocker says why the project cannot split whatever its dependencies:
 // its own Dockerfile, a dag_source the code layer does not place, a pattern
 // in include_paths; "" when nothing blocks.
-func splitBlocker(dir, dockerfile string, cfg *domain.LeoflowConfig) string {
+func splitBlocker(dir, dockerfile string, cfg *domain.DexaflowConfig) string {
 	if _, err := os.Stat(filepath.Join(dir, dockerfile)); err == nil {
 		return "the project ships its own Dockerfile, which needs a real build"
 	}
@@ -215,7 +215,7 @@ func depsImage(image, key string) string {
 // so the dependency image plus the code layer has the configuration of the
 // image the generated Dockerfile builds; codeLayerFiles says how the files
 // differ.
-func dependencyDockerfile(cfg *domain.LeoflowConfig, from string) (string, error) {
+func dependencyDockerfile(cfg *domain.DexaflowConfig, from string) (string, error) {
 	if err := cfg.ValidateDockerfileValues(); err != nil {
 		return "", err
 	}
@@ -257,7 +257,7 @@ func dependencyDockerfile(cfg *domain.LeoflowConfig, from string) (string, error
 // dag.json, which no task reads. A root that does not exist or that the
 // .dockerignore excludes fails, as the COPY would. Every directory above a
 // nested root is listed too, as the COPY creates it.
-func codeLayerFiles(dir string, cfg *domain.LeoflowConfig, output string) ([]build.LayerFile, error) {
+func codeLayerFiles(dir string, cfg *domain.DexaflowConfig, output string) ([]build.LayerFile, error) {
 	w, err := newContentWalker(dir, cfg, output, false, sha256.New())
 	if err != nil {
 		return nil, err
@@ -296,7 +296,7 @@ func codeLayerFiles(dir string, cfg *domain.LeoflowConfig, output string) ([]bui
 // code layer of a split build, or the build context of a whole build the
 // remote builder runs, which leaves this machine and so is listed here, with
 // the .dockerignore applied, rather than sent as a directory.
-func buildFiles(dir string, cfg *domain.LeoflowConfig, output, dockerfile string, b build.Builder) (code, ctxFiles []build.LayerFile, err error) {
+func buildFiles(dir string, cfg *domain.DexaflowConfig, output, dockerfile string, b build.Builder) (code, ctxFiles []build.LayerFile, err error) {
 	if _, split := b.(build.CodeLayer); split {
 		code, err = codeLayerFiles(dir, cfg, output)
 		return code, nil, err
@@ -314,7 +314,7 @@ func buildFiles(dir string, cfg *domain.LeoflowConfig, output, dockerfile string
 // directory only when a `!` line may bring something under it back.
 // Symlinks stay links, special files are left out, and so is the generated
 // Dockerfile, which the remote builder adds under its own name.
-func contextFiles(dir string, cfg *domain.LeoflowConfig, dockerfile string) ([]build.LayerFile, error) {
+func contextFiles(dir string, cfg *domain.DexaflowConfig, dockerfile string) ([]build.LayerFile, error) {
 	ignore, err := contextIgnore(dir, cfg, dockerfile)
 	if err != nil {
 		return nil, err
@@ -369,7 +369,7 @@ func contextEntry(files *[]build.LayerFile, file, slash string, d fs.DirEntry) e
 // BuildKit prefers to .dockerignore, merged with exclude_paths and the dbt
 // artifacts as ensureDockerignore merges .dockerignore; buildIgnore
 // otherwise.
-func contextIgnore(dir string, cfg *domain.LeoflowConfig, dockerfile string) (dockerignore.Rules, error) {
+func contextIgnore(dir string, cfg *domain.DexaflowConfig, dockerfile string) (dockerignore.Rules, error) {
 	data, err := os.ReadFile(dockerfile + dockerignoreName) //nolint:gosec // G304: the ignore file next to the build's Dockerfile.
 	if errors.Is(err, fs.ErrNotExist) || dockerfile == "" {
 		return buildIgnore(dir, cfg)
@@ -384,13 +384,13 @@ func contextIgnore(dir string, cfg *domain.LeoflowConfig, dockerfile string) (do
 // buildIgnore parses the .dockerignore the build reads: the project's own
 // file, without a block an interrupted build left, merged with exclude_paths
 // and dbtBuildArtifacts as ensureDockerignore merges them.
-func buildIgnore(dir string, cfg *domain.LeoflowConfig) (dockerignore.Rules, error) {
+func buildIgnore(dir string, cfg *domain.DexaflowConfig) (dockerignore.Rules, error) {
 	file := filepath.Join(dir, dockerignoreName)
 	data, err := os.ReadFile(file) //nolint:gosec // G304: the project's own .dockerignore.
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return dockerignore.Rules{}, fmt.Errorf("reading %s: %w", file, err)
 	}
-	data, _ = stripLeoflowBlock(data)
+	data, _ = stripDexaflowBlock(data)
 	merged, _ := mergeDockerignore(data, slices.Concat(cfg.ExcludePaths, dbtBuildArtifacts(cfg)))
 	return dockerignore.Parse(merged), nil
 }

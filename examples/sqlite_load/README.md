@@ -13,7 +13,7 @@ handles a "no-credentials, file-path-only" shape correctly.
 2. The control plane stores it (no encryption needed since there is no
    password, but the cipher gate still applies).
 3. The agent fetches the URI via gRPC and exports it as
-   `AIRFLOW_CONN_SQLITE_TARGET=sqlite:///path/to/db`.
+   `AIRFLOW_CONN_SQLITE_TARGET=sqlite:////path/to/db`.
 4. The user task `load()` parses the URI with `urllib.parse.urlparse`,
    takes `.path`, and opens it with `sqlite3.connect`.
 5. You can verify the rows exist in the resulting sqlite file.
@@ -47,7 +47,7 @@ Open `http://localhost:8088` → **Admin → Connections → +**.
 | Port | *(leave blank)* |
 
 Save. The resulting `AIRFLOW_CONN_SQLITE_TARGET` env var will be
-`sqlite:///tmp/leoflow_warehouse.db`.
+`sqlite:////tmp/leoflow_warehouse.db`.
 
 ### 3. Trigger the DAG
 

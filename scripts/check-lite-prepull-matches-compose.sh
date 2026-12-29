@@ -130,18 +130,13 @@ PY
 
 self_test() {
 	local fail=0 tmp out
+	# shellcheck source=SCRIPTDIR/selftest-harness.sh
+	. "$(dirname "${BASH_SOURCE[0]}")/selftest-harness.sh"
 	_case() { # <name> <want-rc> <want-substring> <compose-yaml> <workflow-yaml>
-		local name="$1" want_rc="$2" want_msg="$3" cy="$4" wy="$5" rc=0 out
+		local name="$1" want_rc="$2" want_msg="$3" cy="$4" wy="$5"
 		printf '%s' "$cy" >"$tmp/compose.yaml"
 		printf '%s' "$wy" >"$tmp/wf.yaml"
-		out="$(check "$tmp/compose.yaml" "$tmp/wf.yaml" 2>&1)" || rc=$?
-		if [ "$rc" != "$want_rc" ]; then
-			printf '  FAIL %s (exit)\n    got:  %s\n    want: %s\n    out: %s\n' "$name" "$rc" "$want_rc" "$out"; fail=1; return
-		fi
-		case "$out" in
-			*"$want_msg"*) printf '  ok   %s\n' "$name" ;;
-			*) printf '  FAIL %s (message)\n    got: %q\n    want to contain: %q\n' "$name" "$out" "$want_msg"; fail=1 ;;
-		esac
+		st_expect "$name" "$want_rc" "$want_msg" check "$tmp/compose.yaml" "$tmp/wf.yaml"
 	}
 
 	tmp="$(mktemp -d)"

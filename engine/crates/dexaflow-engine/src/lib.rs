@@ -104,8 +104,13 @@ pub fn dispatch(
             Ok(parsed) => parsed,
             Err(why) => return usage_error(stderr, &why),
         };
+        let mark = env(BASH_OUTPUT_MARKER_ENV).as_deref() == Some("1");
         return match bash::plan(&parsed, &bash::Context::from_env(env)) {
-            bash::Plan::Exec { argv, notice } => exec_after(stdout, notice, argv),
+            bash::Plan::Exec { argv, notice } => {
+                // The fallback (the Python runtime) writes its own marker.
+                let mark = mark && argv.first().is_some_and(|program| program == "bash");
+                exec_after(stdout, stderr, notice, mark, argv)
+            }
             bash::Plan::Refuse(why) => refuse(stderr, &why),
         };
     }
@@ -116,13 +121,29 @@ pub fn dispatch(
     }
 }
 
+/// The variable the agent sets when it keeps the last line of a Bash task's
+/// output as the task's return value (#2996).
+pub const BASH_OUTPUT_MARKER_ENV: &str = "DEXAFLOW_BASH_OUTPUT_MARKER";
+
+/// The line written to stdout and stderr right before bash replaces the
+/// engine, so the agent counts only bash's own lines after it. The agent
+/// (`internal/agent/bash.go`) and the Python runtime use the same bytes.
+pub const BASH_OUTPUT_MARKER: &str = "\x1fdexaflow:bash-output-starts";
+
 fn exec_after(
     stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
     notice: Option<String>,
+    mark: bool,
     argv: Vec<OsString>,
 ) -> std::io::Result<Step> {
     if let Some(line) = notice {
         writeln!(stdout, "{line}")?;
+    }
+    if mark {
+        writeln!(stdout, "{BASH_OUTPUT_MARKER}")?;
+        writeln!(stderr, "{BASH_OUTPUT_MARKER}")?;
+        stderr.flush()?;
     }
     stdout.flush()?;
     Ok(Step::Exec(argv))

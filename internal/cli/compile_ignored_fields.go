@@ -25,7 +25,7 @@ type dockerfileShadow struct {
 // project Dockerfile is used as-is (ADR 0003), so none of them reaches the
 // image it builds. A base_image the workspace, a target or the cluster filled
 // in is not the project's own declaration, so it is not listed.
-func shadowedByDockerfile(cfg *domain.LeoflowConfig, s dockerfileShadow) []string {
+func shadowedByDockerfile(cfg *domain.DexaflowConfig, s dockerfileShadow) []string {
 	var fields []string
 	if cfg.BaseImage != "" && s.baseImageSource == s.configFile {
 		fields = append(fields, "base_image")
@@ -52,7 +52,7 @@ func shadowedByDockerfile(cfg *domain.LeoflowConfig, s dockerfileShadow) []strin
 // replaces the generated one, so the fields of the config file only the
 // generated one applies are ignored, and names them. Nothing is printed for a
 // generated Dockerfile, nor when the project declares none of them.
-func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.LeoflowConfig) {
+func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.DexaflowConfig) {
 	if !s.own {
 		return
 	}
@@ -75,7 +75,7 @@ func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.Leofl
 // (configFile, dexaflow.yaml or a legacy leoflow.yaml) accepts and nothing
 // applies: build.context other than "." (the build always uses the DAG
 // directory, #1062) and build.labels (no label is set on the image).
-func warnIgnoredBuildFields(w io.Writer, configFile string, cfg *domain.LeoflowConfig) {
+func warnIgnoredBuildFields(w io.Writer, configFile string, cfg *domain.DexaflowConfig) {
 	if cfg.Build == nil {
 		return
 	}

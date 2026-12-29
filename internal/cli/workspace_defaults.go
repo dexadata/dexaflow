@@ -65,7 +65,7 @@ type defaultsProvenance struct {
 // the target, then the workspace defaults. withTarget is false for Lite, which
 // deploys nowhere. A deploy adds the cluster's defaults after all of these
 // (applyDeployDefaults).
-func applyWorkspaceDefaults(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, withTarget bool) (defaultsProvenance, error) {
+func applyWorkspaceDefaults(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, withTarget bool) (defaultsProvenance, error) {
 	return applyDefaults(cmd, dir, cfg, withTarget, nil)
 }
 
@@ -75,12 +75,12 @@ func applyWorkspaceDefaults(cmd *cobra.Command, dir string, cfg *domain.LeoflowC
 // built-in default: every local source is a choice of the person deploying,
 // so a cluster that starts advertising defaults changes no deploy that
 // already resolved a value (#1704).
-func applyDeployDefaults(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, cluster *defaultsLayer) (defaultsProvenance, error) {
+func applyDeployDefaults(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, cluster *defaultsLayer) (defaultsProvenance, error) {
 	return applyDefaults(cmd, dir, cfg, true, cluster)
 }
 
 // applyDefaults is applyWorkspaceDefaults with an optional cluster layer.
-func applyDefaults(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, withTarget bool, cluster *defaultsLayer) (defaultsProvenance, error) {
+func applyDefaults(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, withTarget bool, cluster *defaultsLayer) (defaultsProvenance, error) {
 	layers, err := defaultsLayers(cmd, dir, withTarget)
 	if err != nil {
 		return defaultsProvenance{}, err
@@ -169,7 +169,7 @@ type registrySources struct {
 
 // applyRegistry settles registry.url and image_name and returns the url's
 // source.
-func applyRegistry(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, src registrySources) string {
+func applyRegistry(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, src registrySources) string {
 	if cfg.Registry == nil {
 		cfg.Registry = &domain.RegistryConfig{}
 	}
@@ -185,7 +185,7 @@ func applyRegistry(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, sr
 }
 
 // pickRegistry returns the registry url by precedence and where it was found.
-func pickRegistry(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, src registrySources) (url, source string) {
+func pickRegistry(cmd *cobra.Command, dir string, cfg *domain.DexaflowConfig, src registrySources) (url, source string) {
 	if f, _ := cmd.Flags().GetString("registry"); f != "" { //nolint:errcheck // only deploy has --registry.
 		return f, "--registry"
 	}
@@ -212,7 +212,7 @@ func pickRegistry(cmd *cobra.Command, dir string, cfg *domain.LeoflowConfig, src
 // applyBuildDefaults fills build.platforms and base_image from the layers when
 // the project sets them not, and returns where each came from: the project's
 // file, a layer, or "" for the built-in default.
-func applyBuildDefaults(dir string, cfg *domain.LeoflowConfig, layers []defaultsLayer) (platforms, baseImage string) {
+func applyBuildDefaults(dir string, cfg *domain.DexaflowConfig, layers []defaultsLayer) (platforms, baseImage string) {
 	if projectSetsPlatforms(dir) {
 		platforms = projectConfigPath(dir)
 	} else {
@@ -257,7 +257,7 @@ func pickSourceMode(layers []defaultsLayer) sourceModeChoice {
 // workspace defaults or the cluster's (#1890), in that order, when the
 // project sets none, and returns where it came from, "" when nothing sets
 // one.
-func applyRemoteBuilder(dir string, cfg *domain.LeoflowConfig, layers []defaultsLayer) string {
+func applyRemoteBuilder(dir string, cfg *domain.DexaflowConfig, layers []defaultsLayer) string {
 	if cfg.Build.RemoteBuilder != nil {
 		return projectConfigPath(dir)
 	}

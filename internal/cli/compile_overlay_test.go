@@ -62,7 +62,7 @@ func TestOverlayProjectAppliesTaskOverrides(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
 	retries := 5
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "proj",
 		Tasks: map[string]*domain.TaskConfig{
 			"transform": {
@@ -104,7 +104,7 @@ func TestOverlayProjectAppliesTaskOverrides(t *testing.T) {
 func TestOverlayProjectAppliesDeclaredSecretNarrowing(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "proj",
 		Tasks: map[string]*domain.TaskConfig{
 			"transform": {
@@ -145,7 +145,7 @@ func TestOverlayProjectAppliesDeclaredSecretNarrowing(t *testing.T) {
 func TestOverlayProjectAppliesDAGDefaults(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "proj",
 		Defaults: &domain.ConfigDefaults{
 			Resources:    &domain.DefaultResources{CPU: "1", Memory: "1Gi"},
@@ -184,7 +184,7 @@ func TestOverlayProjectAppliesDAGDefaults(t *testing.T) {
 func TestOverlayProjectPerTaskOverridesBeatDAGDefaults(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "proj",
 		Defaults: &domain.ConfigDefaults{
 			Resources:    &domain.DefaultResources{CPU: "1", Memory: "1Gi"},
@@ -231,7 +231,7 @@ func TestOverlayProjectPerTaskOverridesBeatDAGDefaults(t *testing.T) {
 func TestOverlayProjectUnknownTaskIDErrors(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "proj",
 		Tasks: map[string]*domain.TaskConfig{"typo": {}},
 	}
@@ -247,7 +247,7 @@ func TestOverlayProjectUnknownTaskIDErrors(t *testing.T) {
 func TestOverlayProjectPreservesStaging(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID:   "proj",
 		Staging: &domain.StagingConfig{Enabled: true, Size: "5Gi"},
 	}
@@ -265,7 +265,7 @@ func TestOverlayProjectPreservesStaging(t *testing.T) {
 func TestOverlayProjectCarriesAlerts(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "proj",
 		Alerts: &domain.AlertsConfig{OnFailure: []domain.AlertRule{
 			{Type: "slack", Conn: "slack_prod", Message: "{{dag}} failed"},
@@ -305,7 +305,7 @@ func writeCallbackDagJSON(t *testing.T) string {
 func TestOverlayProjectCarriesCallbacksScope(t *testing.T) {
 	t.Parallel()
 	path := writeCallbackDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID: "proj",
 		Callbacks: &domain.CallbacksConfig{
 			Connections: []string{"slack_alerts"},
@@ -337,7 +337,7 @@ func TestOverlayProjectCarriesCallbacksScope(t *testing.T) {
 func TestOverlayProjectRefusesCallbacksWithoutADagCallback(t *testing.T) {
 	t.Parallel()
 	path := writeDagJSON(t)
-	cfg := &domain.LeoflowConfig{
+	cfg := &domain.DexaflowConfig{
 		DagID:     "proj",
 		Callbacks: &domain.CallbacksConfig{Connections: []string{"slack_alerts"}},
 	}

@@ -24,8 +24,8 @@ func TestDAGSpecValidateRejectsPoolSlotsOutOfRange(t *testing.T) {
 	}
 }
 
-func TestLeoflowConfigValidateAcceptsSize(t *testing.T) {
-	c := validLeoflowConfig()
+func TestDexaflowConfigValidateAcceptsSize(t *testing.T) {
+	c := validDexaflowConfig()
 	c.Defaults = &ConfigDefaults{Size: ptr(2)}
 	c.Tasks = map[string]*TaskConfig{"extract": {Size: ptr(8)}}
 	if err := c.Validate(); err != nil {
@@ -33,16 +33,16 @@ func TestLeoflowConfigValidateAcceptsSize(t *testing.T) {
 	}
 }
 
-func TestLeoflowConfigValidateRejectsSizeOutOfRange(t *testing.T) {
-	cases := map[string]func(*LeoflowConfig){
-		"task size 0":        func(c *LeoflowConfig) { c.Tasks = map[string]*TaskConfig{"extract": {Size: ptr(0)}} },
-		"task size 1025":     func(c *LeoflowConfig) { c.Tasks = map[string]*TaskConfig{"extract": {Size: ptr(1025)}} },
-		"defaults size 0":    func(c *LeoflowConfig) { c.Defaults = &ConfigDefaults{Size: ptr(0)} },
-		"defaults size 2000": func(c *LeoflowConfig) { c.Defaults = &ConfigDefaults{Size: ptr(2000)} },
+func TestDexaflowConfigValidateRejectsSizeOutOfRange(t *testing.T) {
+	cases := map[string]func(*DexaflowConfig){
+		"task size 0":        func(c *DexaflowConfig) { c.Tasks = map[string]*TaskConfig{"extract": {Size: ptr(0)}} },
+		"task size 1025":     func(c *DexaflowConfig) { c.Tasks = map[string]*TaskConfig{"extract": {Size: ptr(1025)}} },
+		"defaults size 0":    func(c *DexaflowConfig) { c.Defaults = &ConfigDefaults{Size: ptr(0)} },
+		"defaults size 2000": func(c *DexaflowConfig) { c.Defaults = &ConfigDefaults{Size: ptr(2000)} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			c := validLeoflowConfig()
+			c := validDexaflowConfig()
 			mutate(c)
 			if err := c.Validate(); err == nil {
 				t.Errorf("Validate() = nil, want error for %s", name)
