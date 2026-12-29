@@ -85,7 +85,8 @@ type typedConnection struct {
 // engineEnvNames are the variables of the agent's environment the engine
 // gets, by exact name: the process basics, the proxy and CA settings a TLS
 // client reads, the workload identity pointers a cloud SDK reads (files and
-// ids, no key), and the variables of the contract. Everything else, the
+// ids, no key), the trace context and OTLP exporter settings, and the
+// variables of the contract. Everything else, the
 // agent's token, the pod's secrets, cloud keys, the DAG's own environment,
 // stays with the agent. Object storage credentials reach the engine either as
 // the sink connection's typed fields or through the pod's workload identity:
@@ -101,6 +102,18 @@ var engineEnvNames = map[string]bool{
 	"AZURE_CLIENT_ID":                        true, "AZURE_TENANT_ID": true, "AZURE_FEDERATED_TOKEN_FILE": true, "AZURE_AUTHORITY_HOST": true,
 	streamTaskFileEnv: true, streamConnectionsFileEnv: true, streamResultFileEnv: true, attemptEpochEnv: true,
 	TaskStateSocketEnv: true,
+	// The trace the engine's spans join and the OTLP exporter's settings.
+	// The OTEL_EXPORTER_OTLP_*HEADERS variables stay out: they usually carry
+	// a collector's token.
+	"TRACEPARENT": true, "TRACESTATE": true,
+	"OTEL_SDK_DISABLED": true, "OTEL_TRACES_EXPORTER": true, "OTEL_SERVICE_NAME": true, "OTEL_RESOURCE_ATTRIBUTES": true,
+	"OTEL_TRACES_SAMPLER": true, "OTEL_TRACES_SAMPLER_ARG": true,
+	"OTEL_EXPORTER_OTLP_ENDPOINT": true, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": true,
+	"OTEL_EXPORTER_OTLP_PROTOCOL": true, "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL": true,
+	"OTEL_EXPORTER_OTLP_TIMEOUT": true, "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT": true,
+	"OTEL_EXPORTER_OTLP_CERTIFICATE": true, "OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE": true,
+	"OTEL_BSP_SCHEDULE_DELAY": true, "OTEL_BSP_EXPORT_TIMEOUT": true, "OTEL_BSP_MAX_QUEUE_SIZE": true,
+	"OTEL_BSP_MAX_EXPORT_BATCH_SIZE": true,
 }
 
 // engineEnvAllowed reports whether the variable kv, NAME=value, reaches the
