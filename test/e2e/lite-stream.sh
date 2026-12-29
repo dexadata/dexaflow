@@ -11,6 +11,9 @@
 #   - Clearing the commit task finds its commit applied and changes nothing;
 #     clearing the plan task starts a new generation that replaces the data,
 #     so the table still holds every row once.
+#   - A stream fanned out to three data tasks (ADR 0126 item 11) reads its
+#     session snapshot on the first one; the other two skip themselves and
+#     the commit publishes every row once.
 #
 # Needs a local Postgres where the user may create databases (the E2E Lite
 # job's service), Rust to build the engine, and the parser on PYTHONPATH.
@@ -60,6 +63,9 @@ INSERT INTO public.orders
   SELECT g, g * 1.5, 'order ' || g, '2026-01-01'::timestamptz + g * interval '1 second'
   FROM generate_series(1, ${ROWS}) g;
 ANALYZE public.orders;
+CREATE TABLE public.items (id bigint PRIMARY KEY, name text);
+INSERT INTO public.items SELECT g, 'item ' || g FROM generate_series(1, 1000) g;
+ANALYZE public.items;
 SQL
 
 echo "==> resetting the database (migrated, empty)"
@@ -85,6 +91,20 @@ tasks:
   orders.commit:
     retries: 0
 YAML
+mkdir -p "$WS/fan_load"
+cat > "$WS/fan_load/dexaflow.yaml" <<'YAML'
+schema_version: "1.0"
+dag_id: fan_load
+streams:
+  items:
+    data_tasks: 3
+    source:
+      connection: pg
+      table: public.items
+    sink:
+      connection: lake
+      path: raw/items
+YAML
 src_host="$(sed -E 's#^postgres(ql)?://[^@]*@([^:/]+).*#\2#' <<<"$SOURCE_URL")"
 src_port="$(sed -nE 's#^postgres(ql)?://[^@]*@[^:/]+:([0-9]+).*#\2#p' <<<"$SOURCE_URL")"
 export AIRFLOW_CONN_PG="{\"conn_type\":\"postgres\",\"host\":\"${src_host}\",\"port\":${src_port:-5432},\"login\":\"leoflow\",\"password\":\"leoflow\",\"schema\":\"${SOURCE_DB}\",\"extra\":{\"sslmode\":\"disable\"}}"
@@ -104,9 +124,11 @@ start_lite() { # $1=logfile
 
 echo "==> booting Local (subprocess executor, no-auth loopback)"
 start_lite "$TMP/lite.log" || fail "Local did not become ready" "$TMP/lite.log"
-for _ in $(seq 1 120); do grep -q 'registered "lake_load"' "$TMP/lite.log" && break; sleep 1; done
-grep -q 'registered "lake_load"' "$TMP/lite.log" || fail "lake_load was not registered" "$TMP/lite.log"
-pass "Local registered the streams-only project"
+for dag in lake_load fan_load; do
+  for _ in $(seq 1 120); do grep -q "registered \"$dag\"" "$TMP/lite.log" && break; sleep 1; done
+  grep -q "registered \"$dag\"" "$TMP/lite.log" || fail "$dag was not registered" "$TMP/lite.log"
+done
+pass "Local registered the streams-only projects"
 
 wait_run() {
   local state=""
@@ -127,9 +149,9 @@ xcom() { # DAG RUN TASK -> the return value
 }
 
 # The rows of the table's current snapshot, from its newest metadata file.
-visible_rows() {
+visible_rows() { # [TABLE=orders]
   local meta
-  meta="$(ls "$LAKE/raw/orders/metadata/"v*.metadata.json 2>/dev/null | sort -V | tail -1)"
+  meta="$(ls "$LAKE/raw/${1:-orders}/metadata/"v*.metadata.json 2>/dev/null | sort -V | tail -1)"
   [ -n "$meta" ] || { echo 0; return 0; }
   jq -r '.["current-snapshot-id"] as $id | (.snapshots[] | select(."snapshot-id" == $id) | .summary["total-records"]) // "0"' "$meta"
 }
@@ -186,10 +208,22 @@ commit="$(xcom lake_load "$RUN" orders.commit)"
 [ "$(visible_rows)" = "$ROWS" ] || fail "after the rerun plan the table holds $(visible_rows) rows" "$TMP/lite.log"
 pass "the new generation replaced the data, every row still once"
 
+echo "==> a stream fanned out to three data tasks"
+FAN_RUN="$(curl -fsS -X POST "${BASE}/api/v2/dags/fan_load/dagRuns" -H 'content-type: application/json' -d '{}' | jq -r '.dag_run_id')"
+got="$(wait_run fan_load "$FAN_RUN")"
+[ "$got" = success ] || fail "fan out run $got, want success" "$TMP/lite.log"
+states="$(for t in items.data_0 items.data_1 items.data_2 items.commit; do ti fan_load "$FAN_RUN" "$t" | jq -r '.state'; done | paste -sd ' ')"
+[ "$states" = "success skipped skipped success" ] || fail "data_0 data_1 data_2 commit are $states" "$TMP/lite.log"
+commit="$(xcom fan_load "$FAN_RUN" items.commit)"
+[ "$(jq -r '.rows' <<<"$commit")" = 1000 ] || fail "fan out commit returned $commit, want 1000 rows" "$TMP/lite.log"
+[ "$(visible_rows items)" = 1000 ] || fail "the fanned out table holds $(visible_rows items) rows, want 1000" "$TMP/lite.log"
+pass "the snapshot was read on data_0, data_1 and data_2 skipped, every row once"
+
 grep -q 'AIRFLOW_CONN_PG\|"password":"leoflow"' "$TMP/logs" -r 2>/dev/null \
   && fail "a task log carries the source credential" "$TMP/lite.log"
 pass "no task log carries the source credential"
 
 echo
 echo "  Stream verified end to end on Local: Postgres to Parquet with a killed"
-echo "  and retried data task, a rerun commit and a rerun plan (ADR 0127)."
+echo "  and retried data task, a rerun commit and a rerun plan (ADR 0127), and"
+echo "  a stream fanned out to three data tasks."

@@ -81,6 +81,9 @@ pub enum FanOutError {
     UnexpectedMarker(u32),
     /// A connection limit of zero: no read could run.
     ConnectionLimit,
+    /// A plan value's shares that are not an assignment of its splits: a
+    /// split out of range, or one given to no task or to two.
+    Shares(String),
 }
 
 impl fmt::Display for FanOutError {
@@ -98,6 +101,7 @@ impl fmt::Display for FanOutError {
                 "data task {i} got splits from the plan but returned no done marker; clear it to read them before the commit"
             ),
             Self::ConnectionLimit => f.write_str("the connection allows no concurrent read"),
+            Self::Shares(why) => write!(f, "the plan's assignment of splits is not usable: {why}"),
             Self::UnexpectedMarker(i) => write!(
                 f,
                 "data task {i} returned a done marker but the plan gave it no split; clear the plan to start a new generation"
@@ -120,6 +124,51 @@ impl Assignment {
     #[must_use]
     pub fn empty() -> Self {
         Self { shares: Vec::new() }
+    }
+
+    /// The assignment a plan value carries: `shares[t]` are the splits of
+    /// data task `t`, out of `splits`. O(splits + shares).
+    ///
+    /// # Errors
+    ///
+    /// [`FanOutError::DataTasks`] for no share or more than
+    /// [`MAX_DATA_TASKS`], and [`FanOutError::Shares`] unless every split
+    /// below `splits` is in exactly one share.
+    pub fn from_shares(shares: Vec<Vec<usize>>, splits: usize) -> Result<Self, FanOutError> {
+        let n = u32::try_from(shares.len()).unwrap_or(u32::MAX);
+        if n == 0 || n > MAX_DATA_TASKS {
+            return Err(FanOutError::DataTasks(n));
+        }
+        let mut seen = vec![false; splits];
+        for share in &shares {
+            for &split in share {
+                match seen.get_mut(split) {
+                    None => {
+                        return Err(FanOutError::Shares(format!(
+                            "split {split} is outside a plan of {splits} splits"
+                        )));
+                    }
+                    Some(true) => {
+                        return Err(FanOutError::Shares(format!(
+                            "split {split} is given to two data tasks"
+                        )));
+                    }
+                    Some(s) => *s = true,
+                }
+            }
+        }
+        if let Some(missing) = seen.iter().position(|s| !s) {
+            return Err(FanOutError::Shares(format!(
+                "split {missing} is given to no data task"
+            )));
+        }
+        Ok(Self { shares })
+    }
+
+    /// The splits of each data task, by data task index.
+    #[must_use]
+    pub fn shares(&self) -> &[Vec<usize>] {
+        &self.shares
     }
 
     /// The number of data tasks.

@@ -50,6 +50,10 @@ pub struct PlanOutput {
     pub source: Value,
     /// Splits in the plan.
     pub splits: usize,
+    /// The splits of each data task, by data task index: fixed by the plan
+    /// so every data task and retry of the generation reads the same share
+    /// (the static fan out of ADR 0126 item 11).
+    pub assignment: Vec<Vec<usize>>,
     /// Rows the source estimated.
     pub rows_estimate: u64,
     /// Bytes the source estimated.
@@ -63,6 +67,8 @@ pub struct DataOutput {
     pub version: u32,
     /// The stream.
     pub stream: String,
+    /// Which data task of the stream wrote it.
+    pub index: u32,
     /// The done marker's location, which the commit task reads.
     pub marker: String,
     /// Rows written.
@@ -181,6 +187,7 @@ mod tests {
             cursor_to: None,
             source: serde_json::json!({"splits": []}),
             splits: 0,
+            assignment: vec![vec![]],
             rows_estimate: 0,
             bytes_estimate: 0,
         }
@@ -190,6 +197,7 @@ mod tests {
         DataOutput {
             version: VALUE_VERSION,
             stream: stream.into(),
+            index: 0,
             marker: marker.into(),
             rows: 3,
             files: 1,

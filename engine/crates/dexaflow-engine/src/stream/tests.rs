@@ -447,40 +447,27 @@ fn reads_the_fan_out_of_a_data_task() {
 }
 
 #[test]
-fn skip_writes_the_reason_and_returns_the_skip_code() {
+fn skip_writes_the_reason_to_the_skip_file() {
     let scratch = Scratch::new();
     let path = scratch.0.join("skip.txt").display().to_string();
     let env = HashMap::from([(SKIP_FILE_ENV.to_owned(), path.clone())]);
-    let mut stderr = Vec::new();
-    let code = skip(
-        &|k| env.get(k).cloned(),
-        "data task 2 of 3 has no split",
-        &mut stderr,
+    assert_eq!(
+        skip(&|k| env.get(k).cloned(), "data task 2 of 3 has no split"),
+        Ok(())
     );
-    assert_eq!(code.ok(), Some(EXIT_SKIP));
     assert_eq!(EXIT_SKIP, 99, "the agent's skip code");
     assert_eq!(
         fs::read_to_string(&path).ok().as_deref(),
         Some("data task 2 of 3 has no split")
     );
-    assert_eq!(
-        String::from_utf8_lossy(&stderr),
-        "stream: skipped: data task 2 of 3 has no split\n"
-    );
 }
 
 #[test]
-fn skip_without_its_file_is_a_contract_error_not_a_bare_99() {
+fn skip_without_its_file_says_why() {
     // Exit 99 alone is a failure to the agent; an engine that cannot write
-    // the file says why and fails with the contract code instead.
-    let mut stderr = Vec::new();
-    let code = skip(&|_| None, "no split", &mut stderr);
-    assert_eq!(code.ok(), Some(EXIT_CONTRACT));
-    assert!(
-        String::from_utf8_lossy(&stderr).contains(SKIP_FILE_ENV),
-        "{}",
-        String::from_utf8_lossy(&stderr)
-    );
+    // the file says why and fails instead.
+    let err = skip(&|_| None, "no split").err().unwrap_or_default();
+    assert!(err.contains(SKIP_FILE_ENV), "{err}");
     let scratch = Scratch::new();
     let env = HashMap::from([(
         SKIP_FILE_ENV.to_owned(),
@@ -491,14 +478,8 @@ fn skip_without_its_file_is_a_contract_error_not_a_bare_99() {
             .display()
             .to_string(),
     )]);
-    let mut stderr = Vec::new();
-    assert_eq!(
-        skip(&|k| env.get(k).cloned(), "no split", &mut stderr).ok(),
-        Some(EXIT_CONTRACT)
-    );
-    assert!(
-        String::from_utf8_lossy(&stderr).contains("cannot write the skip file"),
-        "{}",
-        String::from_utf8_lossy(&stderr)
-    );
+    let err = skip(&|k| env.get(k).cloned(), "no split")
+        .err()
+        .unwrap_or_default();
+    assert!(err.contains("cannot write the skip file"), "{err}");
 }

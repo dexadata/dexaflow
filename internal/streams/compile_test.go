@@ -468,7 +468,7 @@ func TestExpandFanOutCarriesThePoolToEveryDataTask(t *testing.T) {
 	p := placeholder("orders", "", "extract")
 	p.Pool, p.PoolSlots, p.TriggerRule = "pg_pool", 3, "all_done"
 	after := domain.TaskSpec{TaskID: "report", Type: domain.TaskTypeBash, Entrypoint: "true", DependsOn: []string{"orders"}}
-	cfg := &domain.LeoflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": s}}
+	cfg := &domain.DexaflowConfig{DagID: "m", Streams: map[string]*domain.StreamConfig{"orders": s}}
 	spec := &domain.DAGSpec{Tasks: []domain.TaskSpec{{TaskID: "extract", Type: domain.TaskTypeBash, Entrypoint: "true"}, p, after}}
 	if err := Expand(t.TempDir(), cfg, spec); err != nil {
 		t.Fatal(err)

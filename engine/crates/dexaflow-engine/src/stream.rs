@@ -667,7 +667,24 @@ fn execute(
     });
     let seconds = started.elapsed().as_secs_f64();
     match result {
-        Ok(done) => {
+        Ok(etl::Ended::Skipped(reason)) => {
+            cx.span()
+                .set_attribute(KeyValue::new("dexaflow.skipped", true));
+            match skip(env, &reason) {
+                Ok(()) => {
+                    log.info(
+                        "stream task skipped",
+                        &[
+                            ("reason", Value::from(reason)),
+                            ("duration_seconds", Value::from(seconds)),
+                        ],
+                    )?;
+                    Ok(EXIT_SKIP)
+                }
+                Err(why) => fail(log, why),
+            }
+        }
+        Ok(etl::Ended::Finished(done)) => {
             if let Err(e) = report::write_metrics(env, done.counts) {
                 log.line(
                     "WARN",
@@ -725,37 +742,24 @@ pub mod store;
 pub mod transform;
 pub mod values;
 
-/// Skips this data task: writes `reason` to the skip file and returns
-/// [`EXIT_SKIP`], so the agent reports the attempt skipped. A data task does
-/// this when the plan gave it no split ([`crate::fanout::Work::Skip`]).
-/// Without the skip file it returns [`EXIT_CONTRACT`] instead, since exit
-/// 99 alone reads as a failure.
+/// Skips this data task: writes `reason` to the skip file, so that its exit
+/// with [`EXIT_SKIP`] reads as skipped to the agent. A data task does this
+/// when the plan gave it no split ([`crate::fanout::Work::Skip`]).
 ///
 /// # Errors
 ///
-/// Returns the error of a failed write to `stderr`.
-pub fn skip(
-    env: &dyn Fn(&str) -> Option<String>,
-    reason: &str,
-    stderr: &mut dyn Write,
-) -> std::io::Result<u8> {
+/// Why the skip file could not be written: the task then fails, since exit
+/// 99 alone reads as a failure.
+pub fn skip(env: &dyn Fn(&str) -> Option<String>, reason: &str) -> Result<(), String> {
     let Some(path) = env(SKIP_FILE_ENV).filter(|p| !p.is_empty()) else {
-        writeln!(
-            stderr,
-            "stream: {SKIP_FILE_ENV} is not set; cannot skip: {reason}"
-        )?;
-        return Ok(EXIT_CONTRACT);
+        return Err(format!("{SKIP_FILE_ENV} is not set; cannot skip: {reason}"));
     };
-    if let Err(e) = std::fs::write(&path, reason) {
-        writeln!(
-            stderr,
-            "stream: cannot write the skip file {path}: {}; cannot skip: {reason}",
+    std::fs::write(&path, reason).map_err(|e| {
+        format!(
+            "cannot write the skip file {path}: {}; cannot skip: {reason}",
             e.kind()
-        )?;
-        return Ok(EXIT_CONTRACT);
-    }
-    writeln!(stderr, "stream: skipped: {reason}")?;
-    Ok(EXIT_SKIP)
+        )
+    })
 }
 
 #[cfg(test)]

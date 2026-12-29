@@ -216,3 +216,61 @@ fn the_connection_limit_caps_the_tasks_that_read() {
         "the connection allows no concurrent read"
     );
 }
+
+#[test]
+fn from_shares_round_trips_an_assignment() {
+    let a = assign(View::BoundedWindow, &[5, 4, 3, 2, 1], 3, None)
+        .unwrap_or_else(|_| Assignment::empty());
+    let back = Assignment::from_shares(a.shares().to_vec(), 5);
+    assert_eq!(back.as_ref().map(Assignment::shares), Ok(a.shares()));
+    // An empty share is a data task that skips; no split at all is one
+    // task reading nothing.
+    assert_eq!(
+        Assignment::from_shares(vec![vec![], vec![0]], 1).map(|a| a.data_tasks()),
+        Ok(2)
+    );
+    assert_eq!(
+        Assignment::from_shares(vec![vec![]], 0).map(|a| a.data_tasks()),
+        Ok(1)
+    );
+    // The bound itself is a valid count.
+    assert_eq!(
+        Assignment::from_shares(vec![vec![]; 64], 0).map(|a| a.data_tasks()),
+        Ok(MAX_DATA_TASKS)
+    );
+}
+
+#[test]
+fn from_shares_refuses_what_no_plan_makes() {
+    let cases: [(Vec<Vec<usize>>, usize, FanOutError); 5] = [
+        (vec![], 0, FanOutError::DataTasks(0)),
+        (vec![vec![]; 65], 0, FanOutError::DataTasks(65)),
+        (
+            vec![vec![0, 2]],
+            2,
+            FanOutError::Shares("split 2 is outside a plan of 2 splits".to_owned()),
+        ),
+        (
+            vec![vec![0], vec![0, 1]],
+            2,
+            FanOutError::Shares("split 0 is given to two data tasks".to_owned()),
+        ),
+        (
+            vec![vec![0], vec![2]],
+            3,
+            FanOutError::Shares("split 1 is given to no data task".to_owned()),
+        ),
+    ];
+    for (shares, splits, want) in cases {
+        assert_eq!(
+            Assignment::from_shares(shares.clone(), splits),
+            Err(want),
+            "{shares:?}"
+        );
+    }
+    assert!(
+        FanOutError::Shares("x".to_owned())
+            .to_string()
+            .starts_with("the plan's assignment of splits is not usable: x")
+    );
+}
