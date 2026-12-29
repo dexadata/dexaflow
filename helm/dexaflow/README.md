@@ -2,7 +2,7 @@
 
 ![Version: 0.6.4](https://img.shields.io/badge/Version-0.6.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.6.4](https://img.shields.io/badge/AppVersion-0.6.4-informational?style=flat-square)
 
-Dexaflow control plane: a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
+Dexaflow control plane, a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
 
 Deploys the Dexaflow **control plane** (`dexaflow-server`) into Kubernetes for a
 production-like install: distinct from the host-run `test/e2e/e2e.sh` smoke.
