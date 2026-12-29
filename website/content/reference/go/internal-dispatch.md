@@ -14,6 +14,9 @@ Package dispatch launches pod\-path task instances: it resolves a task's executi
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func ClaimedAttemptEpoch\(ctx context.Context\) \(int, bool\)](<#ClaimedAttemptEpoch>)
+- [func RecordClaimedAttemptEpoch\(ctx context.Context, epoch int\)](<#RecordClaimedAttemptEpoch>)
+- [func WithAttemptClaim\(ctx context.Context\) context.Context](<#WithAttemptClaim>)
 - [type AdmissionOptions](<#AdmissionOptions>)
 - [type AdmissionRecorder](<#AdmissionRecorder>)
 - [type BufferConfig](<#BufferConfig>)
@@ -107,6 +110,33 @@ var ErrBufferWaitExceeded = errors.New("dispatch request waited in the buffer pa
 ```go
 var ErrDrainTimeout = errors.New("drain timed out")
 ```
+
+<a name="ClaimedAttemptEpoch"></a>
+## func [ClaimedAttemptEpoch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/attempt_claim.go#L36>)
+
+```go
+func ClaimedAttemptEpoch(ctx context.Context) (int, bool)
+```
+
+ClaimedAttemptEpoch returns the epoch recorded in ctx, and false when no dispatch claimed one \(none ran, or it failed before the claim\). Without a claim a failure write keeps matching the task's active row, as before.
+
+<a name="RecordClaimedAttemptEpoch"></a>
+## func [RecordClaimedAttemptEpoch](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/attempt_claim.go#L27>)
+
+```go
+func RecordClaimedAttemptEpoch(ctx context.Context, epoch int)
+```
+
+RecordClaimedAttemptEpoch records epoch as the attempt the dispatch running in ctx claimed. It does nothing when ctx did not ask for it.
+
+<a name="WithAttemptClaim"></a>
+## func [WithAttemptClaim](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/attempt_claim.go#L21>)
+
+```go
+func WithAttemptClaim(ctx context.Context) context.Context
+```
+
+WithAttemptClaim returns a context in which a dispatch records the attempt epoch its resolver claims \(ADR 0051 amendment\). The buffered dispatcher's worker reports a failed dispatch after Dispatch returned, and an operator's clear may have started a new attempt by then; the recorded epoch lets the failure write match the attempt it belongs to, so a late report never fails the new one \(ClaimedAttemptEpoch, read by storage\).
 
 <a name="AdmissionOptions"></a>
 ## type [AdmissionOptions](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/admission.go#L60-L69>)
@@ -205,7 +235,7 @@ func (b *BufferedDispatcher) Dispatch(ctx context.Context, runID, dagID, dagVers
 Dispatch hands a task off to the inner dispatcher. In passthrough mode the inner call happens inline. In buffered mode the request is enqueued non\- blockingly: success returns \(Dispatched, nil\) immediately \(the scheduler then records the TI as \`queued\`\); a full or closed channel returns \(Deferred, ErrAtCapacity\). Deferred tells the scheduler nothing was attempted, so the TI stays scheduled for a later tick without touching its dispatch\-attempt budget \(review item S2: a full buffer is backpressure, not a dispatch failure\).
 
 <a name="BufferedDispatcher.SetTermCheck"></a>
-### func \(\*BufferedDispatcher\) [SetTermCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L428>)
+### func \(\*BufferedDispatcher\) [SetTermCheck](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/buffered.go#L432>)
 
 ```go
 func (b *BufferedDispatcher) SetTermCheck(check func(context.Context) bool)
@@ -396,7 +426,7 @@ func (d *Dispatcher) SetWarmPlacer(p WarmPlacer)
 SetWarmPlacer wires the warm\-worker placement seam \(ADR 0058 N1b1\-place\). With a placer set, Dispatch tries to place an admitted attempt on a free warm worker of its dag\_version and only falls back to a dedicated pod on a warm miss. Leave it unset \(nil\) \(the default\) to keep dedicated pod\-per\-task, today's behavior.
 
 <a name="Dispatcher.WarmPolicy"></a>
-### func \(\*Dispatcher\) [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L608>)
+### func \(\*Dispatcher\) [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/dispatch/dispatch.go#L611>)
 
 ```go
 func (d *Dispatcher) WarmPolicy() domain.WarmPolicy
