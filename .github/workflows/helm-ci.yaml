@@ -23,6 +23,7 @@ on:
       - "scripts/helm-template-checks.sh"
       - "scripts/rbac-covers-executor.sh"
       - "scripts/check-values-doc-comments.sh"
+      - "scripts/check-helm-profiled-reads.sh"
       - "scripts/check-migrate-pod-selection.sh"
       - "scripts/prometheus-rules-test.sh"
       - ".github/workflows/helm-ci.yaml"
@@ -82,6 +83,12 @@ jobs:
       # comment meant to produce it, so this runs FIRST and independently.
       - name: check-values-doc-comments (helm-docs cannot see this class)
         run: bash scripts/check-values-doc-comments.sh
+
+      # helm unittest runs Helm 3's engine, which keeps null value keys; Helm 4
+      # drops them, so a profiled value read with `get` turns into "" and the
+      # cluster profile renders nothing for it.
+      - name: check-helm-profiled-reads (Helm 4 drops null keys)
+        run: bash scripts/check-helm-profiled-reads.sh
 
       # helm-docs: ensure the chart README is in sync with values.yaml. If a
       # contributor edits values.yaml (adds/removes keys, changes a `# --`
