@@ -10,7 +10,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead};
+use dexaflow_engine_core::{
+    CommitId, Cursor, Error, Expected, LoadMode, SinkHead, StreamIdentity, StreamRef,
+};
 use dexaflow_sink_bigquery::{
     Granularity, Layout, Partition, Publish, PublishOutcome, RestWarehouse, TableId, Tables,
     TimeType, TokenSource, Warehouse,
@@ -240,6 +242,17 @@ fn commit_id(c: char) -> CommitId {
     CommitId::parse(&c.to_string().repeat(64)).unwrap()
 }
 
+fn identity() -> StreamIdentity {
+    StreamIdentity {
+        stream: StreamRef::new("t", "d", "orders").unwrap(),
+        mode: LoadMode::Append,
+        cursor_column: Some("id".into()),
+    }
+}
+
+const IDENTITY: &str =
+    r#"{"stream":{"tenant":"t","dag":"d","stream":"orders"},"mode":"append","cursor_column":"id"}"#;
+
 fn publish() -> Publish {
     let tables = tables();
     Publish {
@@ -250,6 +263,7 @@ fn publish() -> Publish {
         expected: Expected::Cursor(None),
         commit_id: commit_id('b'),
         cursor_to: Some(Cursor("7".into())),
+        identity: identity(),
         stream: "t/d/orders".into(),
         generation: "run.1.1".into(),
         rows: 3,
@@ -265,6 +279,14 @@ async fn a_publish_waits_for_its_job_and_reads_the_script_answer() {
                 .unwrap()
                 .contains("BEGIN TRANSACTION")
         );
+        // The head row records who publishes.
+        let identity = config["query"]["queryParameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == "identity")
+            .map(|p| p["parameterValue"]["value"].clone());
+        assert_eq!(identity, Some(json!(IDENTITY)));
         Reply {
             polls: 3,
             ..Reply::rows(vec![vec![Some("applied")]])
@@ -447,8 +469,18 @@ async fn the_head_is_one_row_or_nothing() {
         Reply::rows(vec![vec![
             Some(Box::leak(id.clone().into_boxed_str())),
             Some("9"),
+            Some(IDENTITY),
         ]]),
-        Reply::rows(vec![vec![Some(Box::leak(id.into_boxed_str())), None]]),
+        Reply::rows(vec![vec![
+            Some(Box::leak(id.clone().into_boxed_str())),
+            None,
+            None,
+        ]]),
+        Reply::rows(vec![vec![
+            Some(Box::leak(id.into_boxed_str())),
+            None,
+            Some("nope"),
+        ]]),
         Reply::rows(vec![vec![Some("x")], vec![Some("y")]]),
         Reply::rows(vec![vec![Some("not-an-id"), None]]),
     ]));
@@ -466,14 +498,20 @@ async fn the_head_is_one_row_or_nothing() {
         Some(SinkHead {
             commit_id: commit_id('c'),
             cursor: Some(Cursor("9".into())),
+            identity: Some(identity()),
         })
     );
+    // A head row written before identities were recorded.
     assert_eq!(
         w.head(&t).await.unwrap(),
         Some(SinkHead {
             commit_id: commit_id('c'),
             cursor: None,
+            identity: None,
         })
+    );
+    assert!(
+        matches!(w.head(&t).await, Err(Error::Invalid(m)) if m.contains("identity does not decode"))
     );
     assert!(matches!(w.head(&t).await, Err(Error::Invalid(m)) if m.contains("holds 2 rows")));
     assert!(matches!(w.head(&t).await, Err(Error::Invalid(_))));

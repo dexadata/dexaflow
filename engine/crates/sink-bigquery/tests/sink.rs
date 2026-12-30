@@ -120,6 +120,7 @@ fn plan(g: &Generation, mode: LoadMode, expected: Expected, to: Option<&str>) ->
         mode,
         expected,
         cursor_to: to.map(|c| Cursor(c.into())),
+        cursor_column: to.map(|_| "at".to_owned()),
     }
 }
 
@@ -776,4 +777,73 @@ fn a_layout_the_service_would_refuse_is_refused_up_front() {
     });
     assert!(f.sink(1).with_layout(bad, vec![]).is_err());
     assert_eq!(MAX_CLUSTER_COLUMNS, 4);
+}
+
+/// The head row records who published, and a plan of another stream, mode
+/// or cursor column on the same table is refused before the source plans.
+#[tokio::test]
+async fn the_head_row_records_the_stream_and_refuses_another() {
+    use dexaflow_engine_commit::{PlanTask, run_plan_task};
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g1 = generation("r1");
+    let m = stage(&sink, &g1, &[1, 2]).await;
+    run_commit_task(
+        &sink,
+        plan(&g1, LoadMode::Append, Expected::Cursor(None), Some("2")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let task = PlanTask {
+        stream: stream(),
+        generation: generation("r2"),
+        mode: LoadMode::Append,
+        cursor_column: Some("at".into()),
+    };
+    let head = sink.read_cursor().await.unwrap().unwrap();
+    assert_eq!(head.identity, Some(task.identity()));
+    let mut other = task.clone();
+    other.cursor_column = Some("n".into());
+    let err = run_plan_task(&sink, &NoCopy, &other, |_| async {
+        panic!("the source planned from another column's bound");
+        #[allow(unreachable_code)]
+        Ok(NoRows)
+    })
+    .await;
+    assert!(
+        matches!(&err, Err(Error::Invalid(m)) if m.contains("cursor column at")),
+        "{err:?}"
+    );
+}
+
+/// A source plan with nothing to read.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct NoRows;
+
+impl dexaflow_engine_core::SourcePlan for NoRows {
+    type Split = i64;
+    fn view(&self) -> dexaflow_engine_core::ViewKind {
+        dexaflow_engine_core::ViewKind::BoundedWindow
+    }
+    fn splits(&self) -> &[i64] {
+        &[]
+    }
+    fn max_data_tasks(&self) -> usize {
+        1
+    }
+    fn connections(&self) -> usize {
+        1
+    }
+    fn estimate(&self) -> dexaflow_engine_core::Estimate {
+        dexaflow_engine_core::Estimate::default()
+    }
+    fn planning_cost(&self) -> dexaflow_engine_core::SourceCost {
+        dexaflow_engine_core::SourceCost::default()
+    }
+    fn bound(&self) -> Option<Cursor> {
+        None
+    }
 }
