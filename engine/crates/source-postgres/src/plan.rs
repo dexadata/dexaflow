@@ -10,12 +10,17 @@
 //!   the last one open so rows appended after planning are still read.
 //!   O(splits). Read by TID range scans, which need no index and read each
 //!   block once.
-//! - Key ranges, for relations without physical ranges: equal width ranges
-//!   of an indexed integer key, accepted only when the planner statistics
-//!   say each range holds at most twice its fair share. The share of a range
-//!   is its most common values' frequencies plus the histogram buckets it
-//!   covers, weighted by the rest. O(splits x (histogram + common values)),
-//!   both bounded by the statistics target (100 by default).
+//! - Key ranges, for relations without physical ranges: ranges of an
+//!   indexed integer key between the smallest and largest key of the read
+//!   (the window's, in a bounded window), cut where the planner statistics
+//!   put an equal share of the rows (equal depth, so a gap in the keys or a
+//!   crowded stretch does not unbalance them), and accepted only when each
+//!   range holds at most twice its fair share. The share of a range is its
+//!   most common values' frequencies plus the histogram buckets it covers,
+//!   weighted by the rest. When the statistics see no row of the read (keys
+//!   past the histogram, as new rows are until the next ANALYZE), the ranges
+//!   have equal width. O(splits x log(keys) x (histogram + common values)),
+//!   the last two bounded by the statistics target (100 by default).
 //! - Anything the statistics cannot vouch for (nulls in the key, no index,
 //!   no statistics, a sparse or skewed key) is one read, never a guess.
 
@@ -60,8 +65,12 @@ pub(crate) struct KeyStats {
     pub(crate) indexed: bool,
     /// `pg_stats.null_frac`, `None` without statistics.
     pub(crate) null_frac: Option<f64>,
-    /// Smallest and largest key.
+    /// Smallest and largest key of the read: of the window, in a bounded
+    /// window.
     pub(crate) min_max: Option<(i64, i64)>,
+    /// Rows of the read by the server's estimate, when it differs from the
+    /// relation's (a window); `None` is the relation's.
+    pub(crate) rows: Option<u64>,
     /// `pg_stats.histogram_bounds`.
     pub(crate) histogram: Vec<i64>,
     /// `pg_stats.most_common_vals` with their frequencies.
@@ -157,7 +166,12 @@ pub(crate) fn plan_splits(
             "one read: no block ranges under this view and no split key".into(),
         );
     };
-    match key_splits(column, key_stats, count, stats.rows) {
+    match key_splits(
+        column,
+        key_stats,
+        count,
+        key_stats.rows.unwrap_or(stats.rows),
+    ) {
         Ok(splits) => {
             let reason = format!("{} ranges of key {column:?}", splits.len());
             (splits, reason)
@@ -183,7 +197,7 @@ pub(crate) fn block_splits(blocks: u32, count: usize) -> Vec<Split> {
         .collect()
 }
 
-/// Equal width ranges of an integer key, when the statistics vouch for them.
+/// Ranges of an integer key, when the statistics vouch for them.
 fn key_splits(column: &str, key: &KeyStats, count: usize, rows: u64) -> Result<Vec<Split>, String> {
     if !key.indexed {
         return Err(format!(
@@ -199,22 +213,46 @@ fn key_splits(column: &str, key: &KeyStats, count: usize, rows: u64) -> Result<V
     let Some((min, max)) = key.min_max else {
         return Err("the relation is empty".into());
     };
-    let span = i128::from(max) - i128::from(min) + 1;
-    if span > MAX_SPARSITY * i128::from(rows.max(1)) {
-        return Err(format!(
-            "{column:?} is sparse ({span} keys for {rows} rows)"
-        ));
-    }
     if key.histogram.len() < 2 && key.common.is_empty() {
         return Err(format!("no histogram for {column:?}"));
     }
+    let (min, end) = (i128::from(min), i128::from(max) + 1);
+    let span = end - min;
     let count = i128::try_from(count).unwrap_or(i128::MAX).min(span).max(1);
-    let bounds: Vec<i128> = (0..=count)
-        .map(|i| i128::from(min) + span * i / count)
-        .collect();
+    // The share of the read the statistics see; zero when every key of the
+    // read is past them.
+    let total = range_share(key, min, end);
+    let bounds: Vec<i128> = if total > 0.0 {
+        let mut b = vec![min];
+        b.extend((1..count).map(|i| {
+            let target = total * to_f64(i) / to_f64(count);
+            first_key_reaching(key, min, end, target)
+        }));
+        b.push(end);
+        b.dedup();
+        b
+    } else {
+        // Nothing to weigh the keys by: equal widths, as long as the keys
+        // are dense enough that each width holds rows.
+        if span > MAX_SPARSITY * i128::from(rows.max(1)) {
+            return Err(format!(
+                "{column:?} is sparse ({span} keys for {rows} rows)"
+            ));
+        }
+        (0..=count).map(|i| min + span * i / count).collect()
+    };
+    if bounds.len() < 3 {
+        return Err(format!(
+            "the statistics put every row of {column:?} in one range"
+        ));
+    }
     let fair = 1.0 / to_f64(count);
+    let share_of = |low, high| {
+        let share = range_share(key, low, high);
+        if total > 0.0 { share / total } else { share }
+    };
     for w in bounds.windows(2) {
-        let share = range_share(key, w[0], w[1]);
+        let share = share_of(w[0], w[1]);
         if share > MAX_SKEW * fair {
             return Err(format!(
                 "{column:?} is skewed: a range of [{}, {}) holds {:.0}% of the rows",
@@ -234,6 +272,25 @@ fn key_splits(column: &str, key: &KeyStats, count: usize, rows: u64) -> Result<V
             high: (i < last).then(|| to_i64(w[1])),
         })
         .collect())
+}
+
+/// The smallest key `k` in `(min, end]` whose range `[min, k)` holds at
+/// least `target` of the rows. The share only grows with `k`, so a binary
+/// search finds it.
+fn first_key_reaching(key: &KeyStats, min: i128, end: i128, target: f64) -> i128 {
+    // A bound a hair under the target, so a share that float rounding puts
+    // just below it still counts.
+    let target = target - 1e-9;
+    let (mut lo, mut hi) = (min + 1, end);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if range_share(key, min, mid) >= target {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    lo
 }
 
 /// Estimated fraction of rows with a key in `[low, high)`.
@@ -471,6 +528,7 @@ mod tests {
             min_max: Some((min, max)),
             histogram: (0..=100).map(|i| min + i * step).collect(),
             common: vec![],
+            rows: None,
         }
     }
 
@@ -528,6 +586,7 @@ mod tests {
             min_max: Some((1, 2)),
             histogram: vec![],
             common: vec![(1, 0.5), (2, 0.5)],
+            rows: None,
         };
         let (s, _) = plan_splits(
             &view_stats(2),
@@ -571,7 +630,15 @@ mod tests {
                 },
                 "empty",
             ),
-            (uniform_key(1, 4_000_002), "sparse"),
+            (
+                KeyStats {
+                    // The statistics see none of these keys, and they are
+                    // spread over more than 4 x the rows.
+                    min_max: Some((2_000_000, 6_000_001)),
+                    ..good.clone()
+                },
+                "sparse",
+            ),
             (
                 KeyStats {
                     histogram: vec![1],
@@ -587,14 +654,6 @@ mod tests {
                 },
                 "skewed",
             ),
-            (
-                KeyStats {
-                    // The histogram crowds the first quarter.
-                    histogram: (0..=100).map(|i| 1 + i * 100).collect(),
-                    ..good.clone()
-                },
-                "skewed",
-            ),
         ];
         for (key, want) in cases {
             let (s, why) = plan_splits(&rel, ViewKind::SessionSnapshot, 4, Some(("id", &key)));
@@ -603,7 +662,10 @@ mod tests {
             assert!(why.contains(want), "{want}: {why}");
         }
         // Exactly 4x the rows is not sparse yet.
-        let edge = uniform_key(1, 4_000_000);
+        let edge = KeyStats {
+            min_max: Some((2_000_001, 6_000_000)),
+            ..good.clone()
+        };
         assert_eq!(
             plan_splits(&rel, ViewKind::SessionSnapshot, 4, Some(("id", &edge)))
                 .0
@@ -645,6 +707,7 @@ mod tests {
             min_max: Some((1, 100)),
             histogram: vec![1, 100],
             common: vec![],
+            rows: None,
         };
         assert_eq!(
             plan_splits(&rel, ViewKind::SessionSnapshot, 2, Some(("k", &one_bucket)))
@@ -684,8 +747,21 @@ mod tests {
             .len(),
             4
         );
-        // 40% gives 0.4 + 0.15 = 55%, above 50%.
+        // 40% gets a range of its own and the rest share the others.
         key.common = vec![(10, 0.4)];
+        assert_eq!(
+            plan_splits(
+                &view_stats(1_000_000),
+                ViewKind::SessionSnapshot,
+                4,
+                Some(("id", &key))
+            )
+            .0
+            .len(),
+            4
+        );
+        // One value holding 60% is more than any range may hold.
+        key.common = vec![(10, 0.6)];
         assert_eq!(
             plan_splits(
                 &view_stats(1_000_000),
@@ -696,6 +772,101 @@ mod tests {
             .0,
             vec![Split::Whole]
         );
+    }
+
+    fn highs(s: &[Split]) -> Vec<Option<i64>> {
+        s.iter()
+            .map(|s| match s {
+                Split::KeyRange { high, .. } => *high,
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_gap_in_the_keys_and_rows_past_the_statistics_still_split_evenly() {
+        // 100M keys from 1, analyzed, then 3M more above 200M that the
+        // statistics have not seen yet: equal widths would put half of the
+        // rows in the first of four ranges.
+        let mut key = uniform_key(1, 100_000_001);
+        key.min_max = Some((1, 203_000_000));
+        let (s, why) = plan_splits(
+            &view_stats(100_000_000),
+            ViewKind::BoundedWindow,
+            4,
+            Some(("id", &key)),
+        );
+        assert_eq!(why, "4 ranges of key \"id\"");
+        assert_eq!(
+            highs(&s),
+            vec![Some(25_000_001), Some(50_000_001), Some(75_000_001), None]
+        );
+    }
+
+    #[test]
+    fn a_crowded_stretch_of_keys_is_cut_where_the_rows_are() {
+        let mut key = uniform_key(1, 10_001);
+        key.min_max = Some((1, 1_000_001));
+        let (s, _) = plan_splits(
+            &view_stats(10_000),
+            ViewKind::SessionSnapshot,
+            4,
+            Some(("id", &key)),
+        );
+        assert_eq!(highs(&s), vec![Some(2_501), Some(5_001), Some(7_501), None]);
+    }
+
+    #[test]
+    fn a_window_past_the_statistics_gets_equal_widths_of_its_own_keys() {
+        let mut key = uniform_key(1, 100_000_001);
+        key.min_max = Some((200_000_001, 201_000_000));
+        key.rows = Some(1_000_000);
+        let (s, _) = plan_splits(
+            &view_stats(100_000_000),
+            ViewKind::BoundedWindow,
+            4,
+            Some(("id", &key)),
+        );
+        assert_eq!(
+            highs(&s),
+            vec![
+                Some(200_250_001),
+                Some(200_500_001),
+                Some(200_750_001),
+                None
+            ]
+        );
+        // The window's own rows decide whether its keys are sparse, not the
+        // relation's.
+        key.min_max = Some((200_000_001, 210_000_000));
+        let (s, why) = plan_splits(
+            &view_stats(100_000_000),
+            ViewKind::BoundedWindow,
+            4,
+            Some(("id", &key)),
+        );
+        assert_eq!(s, vec![Split::Whole]);
+        assert!(why.contains("sparse"), "{why}");
+    }
+
+    #[test]
+    fn one_value_holding_every_row_is_one_range() {
+        let key = KeyStats {
+            indexed: true,
+            null_frac: Some(0.0),
+            min_max: Some((5, 5)),
+            histogram: vec![],
+            common: vec![(5, 1.0)],
+            rows: None,
+        };
+        let (s, why) = plan_splits(
+            &view_stats(10),
+            ViewKind::SessionSnapshot,
+            4,
+            Some(("k", &key)),
+        );
+        assert_eq!(s, vec![Split::Whole]);
+        assert!(why.contains("one range"), "{why}");
     }
 
     #[test]

@@ -236,7 +236,10 @@ impl PostgresSource {
         let key_stats = match (&split_key, plan::needs_key_stats(&stats, view, count)) {
             (Some(key), true) => Some((
                 key.as_str(),
-                key_stats(client, &req.table, key, &all).await?,
+                KeyStats {
+                    rows: window.is_some().then_some(rows),
+                    ..key_stats(client, &req.table, key, &all, &predicates).await?
+                },
             )),
             _ => None,
         };
@@ -1042,6 +1045,7 @@ async fn key_stats(
     table: &TableRef,
     key: &str,
     all: &[Described],
+    predicates: &[String],
 ) -> Result<KeyStats> {
     let ty = &all
         .iter()
@@ -1091,8 +1095,13 @@ async fn key_stats(
     let row = client
         .query_one(
             &format!(
-                "SELECT min({col})::int8, max({col})::int8 FROM {}",
-                table.sql()
+                "SELECT min({col})::int8, max({col})::int8 FROM {}{}",
+                table.sql(),
+                if predicates.is_empty() {
+                    String::new()
+                } else {
+                    format!(" WHERE {}", predicates.join(" AND "))
+                }
             ),
             &[],
         )
