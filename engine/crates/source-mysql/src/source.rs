@@ -60,7 +60,8 @@ use crate::decode::RowDecoder;
 use crate::error::{ER_LOCK_WAIT_TIMEOUT, ER_TABLE_DEF_CHANGED, Error, Result};
 use crate::plan::{KeyStats, Split, plan_splits};
 use crate::sql::{
-    KeyRange, TableRef, ident, literal, parse_datetime, parse_epoch_micros, split_select,
+    KeyRange, TableRef, cursor_sql, ident, literal, parse_datetime, parse_epoch_micros,
+    split_select,
 };
 use crate::types::{Decoder, PlannedColumn, SourceColumn, arrow_schema, map_column, parse_cast};
 use crate::wire::{Config, Conn};
@@ -110,8 +111,14 @@ pub struct PlanRequest {
     /// The columns the previous plan of this stream recorded.
     pub previous_schema: Option<Vec<PlannedColumn>>,
     /// A column with a single column unique index to cut key ranges on,
-    /// when the primary key is not one integer column.
+    /// when the primary key is not one integer column. Unset, an
+    /// incremental stream's integer cursor cuts its window.
     pub split_key: Option<String>,
+    /// The read is spread over separate data tasks (ADR 0126 item 11): an
+    /// incremental read plans a bounded window even when one snapshot would
+    /// fit, since a snapshot cannot cross pods.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spread: bool,
 }
 
 impl PlanRequest {
@@ -126,6 +133,7 @@ impl PlanRequest {
             on_schema_change: OnSchemaChange::Fail,
             previous_schema: None,
             split_key: None,
+            spread: false,
         }
     }
 }
@@ -313,12 +321,16 @@ impl MySqlSource {
         );
         let estimate_secs =
             estimate_seconds(bytes, self.limits.read_bytes_per_second, readers_wanted);
-        let view = choose_view(incremental, estimate_secs, self.limits.max_snapshot_age).map_err(
-            |(estimate_seconds, max_seconds)| Error::SnapshotTooLong {
-                estimate_seconds,
-                max_seconds,
-            },
-        )?;
+        let view = if request.spread && incremental {
+            ViewKind::BoundedWindow
+        } else {
+            choose_view(incremental, estimate_secs, self.limits.max_snapshot_age).map_err(
+                |(estimate_seconds, max_seconds)| Error::SnapshotTooLong {
+                    estimate_seconds,
+                    max_seconds,
+                },
+            )?
+        };
         if view == ViewKind::SessionSnapshot && !is_view && !engine.eq_ignore_ascii_case("InnoDB") {
             return Err(Error::InvalidRequest(format!(
                 "{table} uses the {engine} engine, which has no consistent snapshot; \
@@ -326,33 +338,21 @@ impl MySqlSource {
             )));
         }
 
-        let window = match &request.mode {
-            Mode::FullRefresh => None,
-            Mode::Incremental {
-                cursor,
-                safety_lag,
-                previous_bound,
-            } => {
-                cursor_window(
-                    &mut c,
-                    table,
-                    &columns,
-                    cursor,
-                    *safety_lag,
-                    *previous_bound,
-                )
-                .await?
-            }
-        };
+        let window = request_window(&mut c, request, &columns).await?;
         let nothing = incremental && window.is_none();
 
         let readers = reader_connections(view, self.max_connections(view));
-        let count = split_count(bytes, self.limits.target_split_bytes, readers);
-        let key = if wants_split_key(count, is_view) {
-            split_key(&mut c, table, request.split_key.as_deref()).await?
-        } else {
-            None
-        };
+        let (key, rows_read, bytes_read) = self
+            .key_for(
+                &mut c,
+                request,
+                &columns,
+                window.as_ref(),
+                (is_view, rows, bytes),
+                readers,
+            )
+            .await?;
+        let count = split_count(bytes_read, self.limits.target_split_bytes, readers);
         let (splits, split_reason) = if nothing {
             (
                 Vec::new(),
@@ -364,7 +364,7 @@ impl MySqlSource {
                 "one read: views have no physical ranges".into(),
             )
         } else {
-            plan_splits(count, key.as_ref(), rows)
+            plan_splits(count, key.as_ref(), rows_read)
         };
         let planning_cost = meter.finish(&mut c).await?;
         c.quit().await?;
@@ -380,13 +380,44 @@ impl MySqlSource {
             window,
             splits,
             estimate: Estimate {
-                bytes,
-                rows,
-                seconds: estimate_seconds(bytes, self.limits.read_bytes_per_second, readers),
+                bytes: bytes_read,
+                rows: rows_read,
+                seconds: estimate_seconds(bytes_read, self.limits.read_bytes_per_second, readers),
             },
             split_reason,
             planning_cost,
         })
+    }
+
+    /// The key to cut ranges on, and the rows and bytes the read covers.
+    /// An integer cursor cuts the window itself: ranges of the cursor within
+    /// the window's bounds, sized by the rows inside it, so a window over the
+    /// newest rows does not spread as if it held the whole table.
+    async fn key_for(
+        &self,
+        conn: &mut Conn,
+        request: &PlanRequest,
+        columns: &[PlannedColumn],
+        window: Option<&Window>,
+        (is_view, rows, bytes): (bool, u64, u64),
+        readers: usize,
+    ) -> Result<(Option<KeyStats>, u64, u64)> {
+        if let Some(w) = window
+            && request.split_key.is_none()
+            && !is_view
+            && is_integer_cursor(columns, &w.column)
+        {
+            let (stats, inside) = window_key_stats(conn, &request.table, w).await?;
+            let per_row = bytes / rows.max(1);
+            return Ok((Some(stats), inside, inside.saturating_mul(per_row)));
+        }
+        let count = split_count(bytes, self.limits.target_split_bytes, readers);
+        let key = if wants_split_key(count, is_view) {
+            split_key(conn, &request.table, request.split_key.as_deref()).await?
+        } else {
+            None
+        };
+        Ok((key, rows, bytes))
     }
 
     async fn reader(&self) -> Result<Conn> {
@@ -595,6 +626,33 @@ fn schema_changed(table: &TableRef, change: SchemaChange) -> Error {
 }
 
 /// The cursor window of an incremental stream (ADR 0128 item 3).
+/// The cursor window of an incremental request, `None` for a full refresh
+/// or when the cursor column has no values.
+async fn request_window(
+    c: &mut Conn,
+    request: &PlanRequest,
+    columns: &[PlannedColumn],
+) -> Result<Option<Window>> {
+    match &request.mode {
+        Mode::FullRefresh => Ok(None),
+        Mode::Incremental {
+            cursor,
+            safety_lag,
+            previous_bound,
+        } => {
+            cursor_window(
+                c,
+                &request.table,
+                columns,
+                cursor,
+                *safety_lag,
+                *previous_bound,
+            )
+            .await
+        }
+    }
+}
+
 async fn cursor_window(
     c: &mut Conn,
     table: &TableRef,
@@ -686,6 +744,62 @@ async fn cursor_window(
 
 fn first(rows: &[Vec<Option<String>>]) -> Option<&str> {
     rows.first()?.first()?.as_deref()
+}
+
+/// Whether `cursor` is one of the integer columns a window can be cut on.
+fn is_integer_cursor(columns: &[PlannedColumn], cursor: &str) -> bool {
+    columns.iter().any(|c| {
+        c.name == cursor
+            && matches!(
+                c.decoder,
+                Decoder::Int8
+                    | Decoder::UInt8
+                    | Decoder::Int16
+                    | Decoder::UInt16
+                    | Decoder::Int32
+                    | Decoder::UInt32
+                    | Decoder::Int64
+            )
+    })
+}
+
+/// The cursor's range and row count inside an integer window. The cursor
+/// needs no unique index to cut on: the ranges partition its values, and a
+/// writer only moves a row's cursor upward, past the window's top, so an
+/// update between two split reads leaves the row for the next run and
+/// never puts it in two splits.
+async fn window_key_stats(
+    conn: &mut Conn,
+    table: &TableRef,
+    window: &Window,
+) -> Result<(KeyStats, u64)> {
+    let q = ident(&window.column);
+    let mut predicate = format!("{q} <= {}", cursor_sql(window.upper_inclusive));
+    if let Some(low) = window.lower_exclusive {
+        predicate = format!("{q} > {} AND {predicate}", cursor_sql(low));
+    }
+    let rows = conn
+        .query(&format!(
+            "SELECT CAST(MIN({q}) AS SIGNED), CAST(MAX({q}) AS SIGNED), COUNT(*) FROM {} WHERE {predicate}",
+            table.quoted()
+        ))
+        .await?;
+    let row = rows.first();
+    let get = |i: usize| {
+        row.and_then(|r| r[i].as_deref())
+            .and_then(|v| v.parse::<i64>().ok())
+    };
+    let inside = row
+        .and_then(|r| r[2].as_deref())
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    Ok((
+        KeyStats {
+            column: window.column.clone(),
+            min_max: get(0).zip(get(1)),
+        },
+        inside,
+    ))
 }
 
 /// The unique, not null integer key to cut ranges on: the named split key,
@@ -820,6 +934,10 @@ impl SourcePlan for Plan {
 
     fn planning_cost(&self) -> SourceCost {
         self.planning_cost
+    }
+
+    fn bound(&self) -> Option<dexaflow_engine_core::Cursor> {
+        self.window.as_ref().map(|w| w.upper_inclusive.to_cursor())
     }
 }
 

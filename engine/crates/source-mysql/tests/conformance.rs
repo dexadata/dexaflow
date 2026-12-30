@@ -712,6 +712,76 @@ async fn key_ranges_cover_every_row_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_integer_cursor_cuts_its_window_into_ranges() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    // A cursor with repeated values and no index of its own: the ranges
+    // partition its values, so no unique key is needed.
+    db.exec(
+        "CREATE TABLE e (id bigint PRIMARY KEY, seq int NOT NULL);
+         INSERT INTO e WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+           SELECT i, i DIV 2 FROM n;
+         ANALYZE TABLE e",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        target_split_bytes: 1,
+        ..ConnectionLimits::default()
+    });
+    let mut r = full(db.table("e"));
+    r.mode = Mode::Incremental {
+        cursor: "seq".into(),
+        safety_lag: Duration::ZERO,
+        previous_bound: Some(CursorValue::Integer(4000)),
+    };
+    // One data task: a snapshot on one connection, one read.
+    let plan = source.plan(&r).await.unwrap();
+    assert_eq!(plan.view, ViewKind::SessionSnapshot);
+    assert_eq!(plan.splits, vec![Split::Whole], "{}", plan.split_reason);
+    // Spread over data tasks: a bounded window, each range its own read.
+    r.spread = true;
+    let plan = source.plan(&r).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert_eq!(plan.splits.len(), 4, "{}", plan.split_reason);
+    for s in &plan.splits {
+        let Split::KeyRange { column, low, high } = s else {
+            panic!("{s:?}");
+        };
+        assert_eq!(column, "seq");
+        for cut in [low, high].into_iter().flatten() {
+            assert!((4001..=5000).contains(cut), "{plan:#?}");
+        }
+    }
+    // Sized by the window's rows, not the table's.
+    assert_eq!(plan.estimate.rows, 1999);
+    let b = concat(&read_all(&source, &plan).await);
+    let mut ids: Vec<i64> = b.column(0).as_primitive::<Int64Type>().values().to_vec();
+    ids.sort_unstable();
+    assert_eq!(ids, (8002..=10_000).collect::<Vec<_>>());
+    // The bound the stream stores is the window's top.
+    {
+        use dexaflow_source_mysql::SourcePlan as _;
+        assert_eq!(plan.bound(), Some(CursorValue::Integer(5000).to_cursor()));
+        let full_plan = source.plan(&full(db.table("e"))).await.unwrap();
+        assert_eq!(full_plan.bound(), None);
+    }
+    // A named split key keeps the table's own ranges.
+    r.split_key = Some("id".into());
+    let plan = source.plan(&r).await.unwrap();
+    assert!(
+        plan.splits
+            .iter()
+            .any(|s| matches!(s, Split::KeyRange { column, .. } if column == "id")),
+        "{}",
+        plan.split_reason
+    );
+    assert_eq!(rows(&read_all(&source, &plan).await), 1999);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn reads_never_exceed_the_connection_limit() {
     let Some(mut db) = Db::new().await else {
         return;
