@@ -387,6 +387,33 @@
               },
               "additionalProperties": false
             },
+            "requests": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
             "staging": {
               "type": [
                 "object",
@@ -2512,6 +2539,15 @@
                 "boolean",
                 "null"
               ]
+            },
+            "sampleRatio": {},
+            "skipProbeSpans": {
+              "type": [
+                "boolean",
+                "string",
+                "null"
+              ],
+              "pattern": "^(true|false)$"
             }
           },
           "additionalProperties": false
@@ -3056,6 +3092,14 @@
         "null"
       ],
       "properties": {
+        "dropLegacyNames": {
+          "type": [
+            "boolean",
+            "string",
+            "null"
+          ],
+          "pattern": "^(true|false)$"
+        },
         "serviceMonitor": {
           "type": [
             "object",

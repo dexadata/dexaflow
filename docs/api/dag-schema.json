@@ -470,6 +470,11 @@
           "type": "string",
           "description": "For type=airflow_operator: the dotted Airflow operator/sensor class the runtime imports and executes (ADR 0040)."
         },
+        "operator_name": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The operator name Airflow shows for the task when its type names another class: a TaskFlow decorator (@task, @task.branch, ...) or EmptyOperator, which runs as a bash no-op (#2912). Display only; the task runs as its type says. A name the server does not know is ignored."
+        },
         "operator_args": {
           "type": "object",
           "description": "For type=airflow_operator: the operator's constructor kwargs captured at compile time."

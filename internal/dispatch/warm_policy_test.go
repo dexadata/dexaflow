@@ -61,7 +61,7 @@ func TestDispatchPlacesWhatItsWarmPolicySays(t *testing.T) {
 		}), want: "resources set (a warm pod is 1 unit)"},
 		{name: "above the default limits", placer: true, limits: limits, task: with(func(t *domain.TaskSpec) {
 			t.Resources = &domain.Resources{Limits: &domain.ResourceQuantity{CPU: "2"}}
-		}), want: "resources above the warm pod's default limits"},
+		}), want: "cpu limit differs from the warm pod's"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -378,3 +378,22 @@ func globToLike(pattern string) string {
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(pattern)
 	return strings.NewReplacer(`*`, `%`, `?`, `_`).Replace(escaped)
 }
+
+// OnPool returns backend with its Postgres store opened on db instead: a
+// PostgresBackend is rebuilt over db, and a fallback keeps its previous store
+// with its primary moved. A store that keeps values elsewhere (Redis, one an
+// embedder supplied) is returned unchanged. The agent handlers use it to push
+// and pull on their own pool when database.agent_max_conns is set, so API
+// traffic holding every main pool connection cannot block a task's XCom.
+func OnPool(backend Backend, db pgxQuerier) Backend {
+	switch b := backend.(type) {
+	case *PostgresBackend:
+		return &PostgresBackend{db: db, now: b.now}
+	case *indexedFallbackBackend:
+		return NewFallbackBackend(OnPool(b.primary, db), b.previous)
+	case *FallbackBackend:
+		return NewFallbackBackend(OnPool(b.primary, db), b.previous)
+	default:
+		return backend
+	}
+}

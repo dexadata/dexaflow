@@ -26,6 +26,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [func CheckTaskPoolSlots\(spec DAGSpec, maxSlots int\) error](<#CheckTaskPoolSlots>)
 - [func ClientMessageOr\(err error, fallback string\) string](<#ClientMessageOr>)
 - [func DAGSchemaJSON\(\) \[\]byte](<#DAGSchemaJSON>)
+- [func ImagePrefixMatches\(prefix, image string\) bool](<#ImagePrefixMatches>)
 - [func IsCronlessSchedule\(expr string\) bool](<#IsCronlessSchedule>)
 - [func IsDigestPinned\(image string\) bool](<#IsDigestPinned>)
 - [func IsOnceSchedule\(expr string\) bool](<#IsOnceSchedule>)
@@ -122,9 +123,8 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type DefaultArgs](<#DefaultArgs>)
 - [type DefaultLimits](<#DefaultLimits>)
   - [func ParseDefaultLimits\(cpu, memory string\) \(\*DefaultLimits, error\)](<#ParseDefaultLimits>)
+  - [func ParseTaskDefaults\(c TaskDefaultsConfig\) \(\*DefaultLimits, error\)](<#ParseTaskDefaults>)
   - [func \(l \*DefaultLimits\) Apply\(r Resources\) Resources](<#DefaultLimits.Apply>)
-  - [func \(l \*DefaultLimits\) WarmEligible\(t TaskSpec\) bool](<#DefaultLimits.WarmEligible>)
-  - [func \(l \*DefaultLimits\) WarmResources\(\) \*Resources](<#DefaultLimits.WarmResources>)
 - [type DefaultResources](<#DefaultResources>)
   - [func \(d \*DefaultResources\) AsResources\(\) \*Resources](<#DefaultResources.AsResources>)
 - [type DeployDefaults](<#DeployDefaults>)
@@ -184,10 +184,9 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(u \*ResourceUnit\) Apply\(t TaskSpec\) \*Resources](<#ResourceUnit.Apply>)
   - [func \(u \*ResourceUnit\) Check\(t TaskSpec\) \(warned, refused error\)](<#ResourceUnit.Check>)
   - [func \(u \*ResourceUnit\) CheckSpec\(d \*DAGSpec\) \(warned \[\]error, refused error\)](<#ResourceUnit.CheckSpec>)
-  - [func \(u \*ResourceUnit\) WarmEligible\(t TaskSpec\) bool](<#ResourceUnit.WarmEligible>)
-  - [func \(u \*ResourceUnit\) WarmResources\(\) \*Resources](<#ResourceUnit.WarmResources>)
 - [type ResourceUnitConfig](<#ResourceUnitConfig>)
 - [type Resources](<#Resources>)
+  - [func FillDimensions\(r Resources, base \*Resources\) Resources](<#FillDimensions>)
 - [type RunTaskInstance](<#RunTaskInstance>)
 - [type SafeError](<#SafeError>)
   - [func \(e \*SafeError\) ClientMessage\(\) string](<#SafeError.ClientMessage>)
@@ -217,6 +216,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type SuspensionMode](<#SuspensionMode>)
   - [func \(m SuspensionMode\) HoldsDispatch\(\) bool](<#SuspensionMode.HoldsDispatch>)
 - [type TaskConfig](<#TaskConfig>)
+- [type TaskDefaultsConfig](<#TaskDefaultsConfig>)
 - [type TaskGroupSpec](<#TaskGroupSpec>)
 - [type TaskInstance](<#TaskInstance>)
 - [type TaskInstanceFilter](<#TaskInstanceFilter>)
@@ -224,6 +224,10 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(m TaskOutcomeMetrics\) Equal\(o TaskOutcomeMetrics\) bool](<#TaskOutcomeMetrics.Equal>)
   - [func \(m TaskOutcomeMetrics\) IsZero\(\) bool](<#TaskOutcomeMetrics.IsZero>)
   - [func \(m TaskOutcomeMetrics\) Validate\(\) error](<#TaskOutcomeMetrics.Validate>)
+- [type TaskSizing](<#TaskSizing>)
+  - [func \(s TaskSizing\) Resolve\(t TaskSpec\) Resources](<#TaskSizing.Resolve>)
+  - [func \(s TaskSizing\) WarmPod\(\) \*Resources](<#TaskSizing.WarmPod>)
+  - [func \(s TaskSizing\) WarmReason\(t TaskSpec\) string](<#TaskSizing.WarmReason>)
 - [type TaskSpec](<#TaskSpec>)
   - [func \(t TaskSpec\) AirflowClass\(\) \(module, class string\)](<#TaskSpec.AirflowClass>)
   - [func \(t TaskSpec\) EffectivePoolSlots\(\) int](<#TaskSpec.EffectivePoolSlots>)
@@ -799,6 +803,15 @@ func DAGSchemaJSON() []byte
 
 DAGSchemaJSON returns a copy of the embedded dag.json JSON Schema that DAGSpec.Validate applies \(pkg/dagspec serves it, \#1877\).
 
+<a name="ImagePrefixMatches"></a>
+## func [ImagePrefixMatches](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/execution_policy.go#L563>)
+
+```go
+func ImagePrefixMatches(prefix, image string) bool
+```
+
+ImagePrefixMatches reports whether image falls under the prefix of an allowlist entry ending in "\*" \(the prefix is the entry without it\). The "\*" stands for the rest of the path component it ends, plus a tag or digest, and for everything under that path when the prefix ends where the component does: "ghcr.io/acme\*" admits "ghcr.io/acme/app" and "ghcr.io/acme\-tools:1", not "ghcr.io/acme\-evil/x". A prefix that ends in "/", ":" or "@", or the lone "\*", admits everything after it, as before \(\#2827\).
+
 <a name="IsCronlessSchedule"></a>
 ## func [IsCronlessSchedule](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/schedule.go#L19>)
 
@@ -827,7 +840,7 @@ func IsOnceSchedule(expr string) bool
 IsOnceSchedule reports whether expr is Airflow's "@once": a DAG that runs exactly one time \(on first scheduler sight\) and never again.
 
 <a name="IsReservedMetadataKey"></a>
-## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L465>)
+## func [IsReservedMetadataKey](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L471>)
 
 ```go
 func IsReservedMetadataKey(key string) bool
@@ -836,7 +849,7 @@ func IsReservedMetadataKey(key string) bool
 IsReservedMetadataKey reports whether a label or annotation key falls under ReservedMetadataPrefix and therefore may only be set by Dexaflow itself.
 
 <a name="LegacyOperatorName"></a>
-## func [LegacyOperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L106>)
+## func [LegacyOperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L126>)
 
 ```go
 func LegacyOperatorName(stored string) string
@@ -1848,7 +1861,7 @@ func (d *DAGSpec) TaskStreamJSON(t TaskSpec) ([]byte, error)
 TaskStreamJSON is the stream spec the agent hands the engine for task t \(ADR 0126 item 3\): its stream's definition with the stream's name and the task's role, one JSON object. It is nil for a task that is not a stream task.
 
 <a name="DAGSpec.Validate"></a>
-### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L487>)
+### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L493>)
 
 ```go
 func (d *DAGSpec) Validate() error
@@ -2250,9 +2263,11 @@ type DefaultArgs struct {
 ```
 
 <a name="DefaultLimits"></a>
-## type [DefaultLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L16-L19>)
+## type [DefaultLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L20-L26>)
 
 DefaultLimits is the operator's default task limit \(executor.defaults.limits\_cpu and limits\_memory, \#537\): the CPU and memory limit a task pod gets in a dimension where its resources set none. It closes the gap the L0 resource default \(ADR 0023\) leaves open: that default applies only to a task that declares no resources at all, so a task declaring requests alone, or any task on a cluster without the default, runs with no limit. A nil \*DefaultLimits means none is configured and Apply is a no\-op.
+
+It may also carry a default request below each limit \(\#3121\): a dimension the task leaves entirely empty then reserves that request and may burst up to the limit, instead of Kubernetes setting the request to the limit.
 
 ```go
 type DefaultLimits struct {
@@ -2261,7 +2276,7 @@ type DefaultLimits struct {
 ```
 
 <a name="ParseDefaultLimits"></a>
-### func [ParseDefaultLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L24>)
+### func [ParseDefaultLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L75>)
 
 ```go
 func ParseDefaultLimits(cpu, memory string) (*DefaultLimits, error)
@@ -2269,32 +2284,23 @@ func ParseDefaultLimits(cpu, memory string) (*DefaultLimits, error)
 
 ParseDefaultLimits parses the configured default limits. Both empty means none \(nil, nil\). Either may be set alone; a set value must be a valid, positive Kubernetes quantity.
 
+<a name="ParseTaskDefaults"></a>
+### func [ParseTaskDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L39>)
+
+```go
+func ParseTaskDefaults(c TaskDefaultsConfig) (*DefaultLimits, error)
+```
+
+ParseTaskDefaults parses the default limits and the default requests below them. All empty means none \(nil, nil\). A default request needs a default limit in its dimension, at least as large: without one it would leave the task with no ceiling, and the API server refuses a request above its limit.
+
 <a name="DefaultLimits.Apply"></a>
-### func \(\*DefaultLimits\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L49>)
+### func \(\*DefaultLimits\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L101>)
 
 ```go
 func (l *DefaultLimits) Apply(r Resources) Resources
 ```
 
-Apply returns r with every empty CPU or memory limit filled from the defaults. A declared limit is never changed, and requests are left as they are: where a request is empty Kubernetes sets it to the limit, as it does for a LimitRange default. A filled limit is raised to the request of the same dimension when that is larger, because the API server rejects a request above its limit. r is not modified.
-
-<a name="DefaultLimits.WarmEligible"></a>
-### func \(\*DefaultLimits\) [WarmEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L94>)
-
-```go
-func (l *DefaultLimits) WarmEligible(t TaskSpec) bool
-```
-
-WarmEligible reports whether a task fits a warm pod sized by WarmResources: in every dimension with a default limit, the limit the task would get on a dedicated pod \(its declared limit, or the default raised to its request\) is not above the default. A larger task takes a dedicated pod, where it keeps that limit, instead of running under the warm pod's smaller one. Without default limits every task is eligible, as before.
-
-<a name="DefaultLimits.WarmResources"></a>
-### func \(\*DefaultLimits\) [WarmResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L80>)
-
-```go
-func (l *DefaultLimits) WarmResources() *Resources
-```
-
-WarmResources is what a warm pod \(ADR 0058\) gets from the default limits when no executor.unit is set: the limits of a task that declares nothing, with Kubernetes setting the requests to them. A warm pod is created before any task is known, so this is the only way the default limits reach a task placed on a warm worker. Nil without default limits, leaving warm pods unsized as before.
+Apply returns r with every empty CPU or memory limit filled from the defaults. A declared limit is never changed, and a declared request is left as it is. Where the request of a filled dimension is empty too, it gets the default request when one is set \(\#3121\); otherwise Kubernetes sets it to the limit, as it does for a LimitRange default. A filled limit is raised to the request of the same dimension when that is larger, because the API server rejects a request above its limit. r is not modified.
 
 <a name="DefaultResources"></a>
 ## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L245-L248>)
@@ -2596,7 +2602,7 @@ func (r DigestRequirement) CheckImage(image string) (warning string, err error)
 CheckImage applies r to the image of a version being registered. A pinned image \(IsDigestPinned\), and any image while r is off, returns nothing. Under warn an unpinned image returns the warning to give; under enforce it returns the refusal, which is the client's to fix.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L417-L454>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L423-L460>)
 
 Execution carries executor\-specific placement and scheduling hints for a task. Every field beyond NodeSelector/Tolerations/ServiceAccount is applied only by the Kubernetes executor; Lite \(subprocess, no pods\) ignores them.
 
@@ -3083,7 +3089,7 @@ func (r *RemoteBuilderConfig) Validate(prefix string) error
 Validate refuses a remote builder a build could not use, naming the field under prefix \(build.remote\_builder in dexaflow.yaml\).
 
 <a name="ResourceQuantity"></a>
-## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L404-L412>)
+## type [ResourceQuantity](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L410-L418>)
 
 ResourceQuantity expresses CPU, memory, and ephemeral\-storage in Kubernetes notation.
 
@@ -3153,24 +3159,6 @@ func (u *ResourceUnit) CheckSpec(d *DAGSpec) (warned []error, refused error)
 
 CheckSpec runs Check on every task of the DAG: refused is the first refusal, warned every tolerated misfit. Nil unit: both nil.
 
-<a name="ResourceUnit.WarmEligible"></a>
-### func \(\*ResourceUnit\) [WarmEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L253>)
-
-```go
-func (u *ResourceUnit) WarmEligible(t TaskSpec) bool
-```
-
-WarmEligible reports whether a task may be placed on a warm pod. A warm pod is one unit, so with a unit set only a size\-1 task that declares no resources fits on it; any other task takes a dedicated pod. Without a unit every task is eligible, as before.
-
-<a name="ResourceUnit.WarmResources"></a>
-### func \(\*ResourceUnit\) [WarmResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L238>)
-
-```go
-func (u *ResourceUnit) WarmResources() *Resources
-```
-
-WarmResources is what a warm pod \(ADR 0058\) gets while a unit is set: one unit as requests and limits. Nil without a unit, leaving warm pods as before.
-
 <a name="ResourceUnitConfig"></a>
 ## type [ResourceUnitConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L27-L32>)
 
@@ -3186,7 +3174,7 @@ type ResourceUnitConfig struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L390-L400>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L396-L406>)
 
 Resources holds Kubernetes\-style resource requests and limits for a task.
 
@@ -3203,6 +3191,15 @@ type Resources struct {
     Claims []map[string]any `json:"claims,omitempty" yaml:"claims,omitempty"`
 }
 ```
+
+<a name="FillDimensions"></a>
+### func [FillDimensions](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L117>)
+
+```go
+func FillDimensions(r Resources, base *Resources) Resources
+```
+
+FillDimensions copies into r, for each of cpu, memory and ephemeral storage, the request and limit of base when r sets neither for that dimension. A dimension r sets at all stays entirely r's: taking base's request beside r's own limit could ask for more than the limit, which the API server refuses. Without this, a task declaring only an ephemeral\-storage limit \(ADR 0054\) dropped the platform cpu and memory default and ran BestEffort.
 
 <a name="RunTaskInstance"></a>
 ## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L314-L318>)
@@ -3674,6 +3671,18 @@ type TaskConfig struct {
 }
 ```
 
+<a name="TaskDefaultsConfig"></a>
+## type [TaskDefaultsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L30-L33>)
+
+TaskDefaultsConfig is executor.defaults.limits\_\* and requests\_\* as configured.
+
+```go
+type TaskDefaultsConfig struct {
+    LimitsCPU, LimitsMemory     string
+    RequestsCPU, RequestsMemory string
+}
+```
+
 <a name="TaskGroupSpec"></a>
 ## type [TaskGroupSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L248-L262>)
 
@@ -3810,8 +3819,50 @@ func (m TaskOutcomeMetrics) Validate() error
 
 Validate refuses a negative count or size and a CPU time that is negative, infinite or not a number.
 
+<a name="TaskSizing"></a>
+## type [TaskSizing](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L19-L23>)
+
+TaskSizing is the one rule that decides a task pod's CPU, memory and ephemeral storage \(\#3127\). A dedicated pod, the warm worker pod \(ADR 0058\) and the choice of which tasks may run on a warm worker all derive from it, so they cannot disagree: before, each kept its own copy, and a default one of them forgot gave the same task a different ceiling depending on where it landed \(\#3124\).
+
+Unit is executor.unit \(ADR 0066 §3\), Base the L0 default of executor.defaults.resources \(ADR 0023\), Limits executor.defaults.limits\_\* \(\#537\). Any of them may be nil.
+
+```go
+type TaskSizing struct {
+    Unit   *ResourceUnit
+    Base   *Resources
+    Limits *DefaultLimits
+}
+```
+
+<a name="TaskSizing.Resolve"></a>
+### func \(TaskSizing\) [Resolve](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L29>)
+
+```go
+func (s TaskSizing) Resolve(t TaskSpec) Resources
+```
+
+Resolve is what task t gets on a dedicated pod. With a unit the unit sizes every task \(ResourceUnit.Apply\). Without one the task's own resources win per dimension, Base fills each dimension the task left empty \(\#802\), and the default limits fill any CPU or memory limit still empty.
+
+<a name="TaskSizing.WarmPod"></a>
+### func \(TaskSizing\) [WarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L44>)
+
+```go
+func (s TaskSizing) WarmPod() *Resources
+```
+
+WarmPod is what a warm worker pod gets. A warm pod is created before any task is known, so it is sized for a task that declares nothing: one unit with a unit set, otherwise Resolve of an empty task. Nil when that sets nothing, leaving the pod unsized.
+
+<a name="TaskSizing.WarmReason"></a>
+### func \(TaskSizing\) [WarmReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L70>)
+
+```go
+func (s TaskSizing) WarmReason(t TaskSpec) string
+```
+
+WarmReason is why task t may not run on a warm worker, or "" when it may. With a unit a warm pod is one unit, so only a size 1 task that declares no resources fits \(ADR 0066 §3, unchanged\). Without one, t fits only when it would run on the warm pod exactly as on a dedicated pod: the same limit in every dimension \(CPU, memory and ephemeral storage, an empty limit matching only an empty one\), and no request above what the warm pod reserves in a dimension it reserves. So a task never gets a larger or a smaller ceiling, or a dropped one, by landing on a warm worker. Where the warm pod reserves nothing, the limit is empty on both pods too \(the limits are equal\), so the task runs unbounded either way and only the scheduler's reservation for its request differs; it stays warm, as before.
+
 <a name="TaskSpec"></a>
-## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L265-L387>)
+## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L265-L393>)
 
 TaskSpec describes a single unit of work within a DAG.
 
@@ -3918,6 +3969,12 @@ type TaskSpec struct {
     // airflow_operator task (ADR 0040), e.g.
     // "airflow.providers.snowflake.operators.snowflake.SQLExecuteQueryOperator".
     OperatorClass string `json:"operator_class,omitempty"`
+    // OperatorDisplayName is the name Airflow shows for a task whose type
+    // names another class (#2912): a TaskFlow decorator ("@task",
+    // "@task.branch", ...) or "EmptyOperator", which runs as a bash no-op.
+    // Display only: OperatorName and AirflowClass read it, nothing that runs
+    // the task does. A name outside operatorDisplayClasses is ignored.
+    OperatorDisplayName string `json:"operator_name,omitempty"`
     // OperatorArgs are the operator's constructor kwargs captured at compile time.
     // The agent serializes them as the env var LEOFLOW_OPERATOR_ARGS; the runtime
     // instantiates the operator with them.
@@ -3953,7 +4010,7 @@ AirflowClass is the Airflow operator or sensor a task stands for, as the module 
 A captured provider operator carries its own dotted class \(ADR 0040\). The other task types name the standard provider class they were compiled from. module is empty when no Airflow class stands behind the task \(a native type, or a captured class with no module\); class is then the best name there is, the task type itself when nothing else is known.
 
 <a name="TaskSpec.EffectivePoolSlots"></a>
-### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L471>)
+### func \(TaskSpec\) [EffectivePoolSlots](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L477>)
 
 ```go
 func (t TaskSpec) EffectivePoolSlots() int
@@ -3971,13 +4028,13 @@ func (t TaskSpec) IsEngineTask() bool
 IsEngineTask reports whether the engine runtime runs t \(ADR 0126 item 1\).
 
 <a name="TaskSpec.OperatorName"></a>
-### func \(TaskSpec\) [OperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L97>)
+### func \(TaskSpec\) [OperatorName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L114>)
 
 ```go
 func (t TaskSpec) OperatorName() string
 ```
 
-OperatorName is the short operator class the UI shows for a task, as Airflow does: BigQueryInsertJobOperator, ExternalTaskSensor, PythonOperator.
+OperatorName is the operator the UI shows for a task, as Airflow does: the decorator name of a TaskFlow task \("@task"\), else the short class \(BigQueryInsertJobOperator, ExternalTaskSensor, EmptyOperator\).
 
 <a name="TaskSpec.PushesReturnValue"></a>
 ### func \(TaskSpec\) [PushesReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/bash_spec.go#L47>)
@@ -3989,7 +4046,7 @@ func (t TaskSpec) PushesReturnValue() bool
 PushesReturnValue reports whether the task's return value becomes its return\_value XCom: Airflow's do\_xcom\_push, true unless the task set it false.
 
 <a name="TaskSpec.WaitsOnPast"></a>
-### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L481>)
+### func \(TaskSpec\) [WaitsOnPast](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L487>)
 
 ```go
 func (t TaskSpec) WaitsOnPast() bool
@@ -4697,7 +4754,7 @@ type VariablePatch struct {
 ```
 
 <a name="WarmPolicy"></a>
-## type [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L36-L58>)
+## type [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L34-L54>)
 
 WarmPolicy is what decides whether a task attempt may run on a warm worker: whether warm pools are on, and the operator settings a warm pod is created with before any task is known. Dispatch places an attempt with it, and the register response reports each task's mode with it, so the report says what dispatch does.
 
@@ -4709,11 +4766,9 @@ type WarmPolicy struct {
     // ServiceAccount is the operator's default task ServiceAccount, the one a
     // warm worker runs as for its whole life.
     ServiceAccount string
-    // Unit is executor.unit (ADR 0066 §3): with it a warm pod is one unit.
-    Unit *ResourceUnit
-    // Limits is executor.defaults.limits_* (#537): without a unit they size
-    // the warm pod.
-    Limits *DefaultLimits
+    // Sizing is the task sizing rule (#3127): it sizes the warm pod and
+    // decides which tasks run on one exactly as on a dedicated pod.
+    Sizing TaskSizing
     // SourceModeImage is the runtime image when source mode is on, "" when it
     // is off (ADR 0067 §3).
     SourceModeImage string
@@ -4728,7 +4783,7 @@ type WarmPolicy struct {
 ```
 
 <a name="WarmPolicy.DedicatedReason"></a>
-### func \(WarmPolicy\) [DedicatedReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L90>)
+### func \(WarmPolicy\) [DedicatedReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L86>)
 
 ```go
 func (p WarmPolicy) DedicatedReason(v WarmVersion, t TaskSpec) string
@@ -4737,7 +4792,7 @@ func (p WarmPolicy) DedicatedReason(v WarmVersion, t TaskSpec) string
 DedicatedReason says why an attempt of task t of version v takes a dedicated pod, or "" when it may be placed on a warm worker. Warm placement degrades, it never strands: a task the warm pod could not run as its own pod would takes the dedicated path.
 
 <a name="WarmPolicy.HasWarmTask"></a>
-### func \(WarmPolicy\) [HasWarmTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L102>)
+### func \(WarmPolicy\) [HasWarmTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L98>)
 
 ```go
 func (p WarmPolicy) HasWarmTask(tasks []TaskSpec) bool
@@ -4746,7 +4801,7 @@ func (p WarmPolicy) HasWarmTask(tasks []TaskSpec) bool
 HasWarmTask reports whether at least one of tasks may be placed on a warm worker of a version VersionReason accepts: the per\-task half of DedicatedReason. A version with no such task keeps no warm pool, since its idle workers would serve none of its tasks \(\#2065\); a version with no task has none.
 
 <a name="WarmPolicy.VersionReason"></a>
-### func \(WarmPolicy\) [VersionReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L72>)
+### func \(WarmPolicy\) [VersionReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L68>)
 
 ```go
 func (p WarmPolicy) VersionReason(v WarmVersion) string
@@ -4787,7 +4842,7 @@ EffectiveMinIdle resolves the warm\-worker target for one dag\_version under mod
 - The resolved value is clamped to \[0, max\_pool\_size\] so an author can never provision more warmth than the operator's per\-version cap allows, and a nonsensical negative never underflows.
 
 <a name="WarmVersion"></a>
-## type [WarmVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L62-L68>)
+## type [WarmVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L58-L64>)
 
 WarmVersion is what of a DAG version the warm decision reads: the image its tasks run, whether it carries its dag.py, and its staging block.
 

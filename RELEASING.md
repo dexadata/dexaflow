@@ -140,6 +140,24 @@ to `release-*` as they do on `main`, and CI and the security scans also run on
 pushes to `release-*`, so the merge commit a patch is tagged from has a run to
 gate on.
 
+## The engine-next integration branch (until 1.0.0)
+
+From the 0.6.5 rc.1 to the 1.0.0 GA, experimental Dexa Engine work merges
+to `engine-next`, not to `main`
+([ADR 0133](https://dexaflow.dexadata.ai/project/adrs/0133-the-1.0-contract-and-the-road-to-it/), point 6.1):
+
+- Open engine pull requests against `engine-next`. They get the same review
+  and the same `ci.yaml` and Engine checks as a pull request to `main`.
+- Merge `main` into `engine-next` at least once a week (`git merge
+  origin/main`, never a rebase, since the branch is shared), push, and
+  dispatch a full run: `gh workflow run ci.yaml --ref engine-next`. Resolve a
+  conflict on `engine-next` the same week.
+- Nothing goes from `engine-next` to `main`, a release branch or a tag before
+  the 1.0.0 GA. Preview images for measurement or demos are built from it by
+  hand and are not releases.
+- After the GA, one pull request from `engine-next` to `main` opens 1.1, with
+  the full regression and the upgrade test from 1.0.
+
 ## How the changelog flows
 
 `CHANGELOG.md` is assembled, not edited. Each pull request records its change

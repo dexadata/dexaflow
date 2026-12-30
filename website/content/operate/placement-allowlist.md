@@ -107,9 +107,13 @@ DEXAFLOW_EXECUTOR_DEFAULTS_EXECUTION_ALLOWLIST_IMAGES=registry.example.com/team-
   account is bound to.
 - `images`, when set, is the list of DAG images that may run. An entry is an
   exact image reference, or a prefix ending in `*` (`*` is allowed only at the
-  end). Prefer a prefix that ends in `/` so `registry.example.com/team-a*` does
-  not also match `team-ab`: the server logs a warning at boot for each entry
-  that ends in `*` with no `/`, `:` or `@` before it, global or per tenant.
+  end). A `*` right after `/`, `:` or `@` admits everything after it, so
+  `registry.example.com/team-a/*` admits every image under that path. A `*` in
+  the middle of a path component stands for the rest of that component only:
+  `registry.example.com/team-a*` admits `team-a/etl` and `team-ab:v1`, but not
+  `team-ab/etl`. Prefer a prefix that ends in `/`: the server logs a warning
+  at boot for each entry that ends in `*` with no `/`, `:` or `@` before it,
+  global or per tenant.
   It also warns when `deploy.defaults.registry` is set and no entry admits an
   image under it, since every project that pushes there would be refused at
   register.

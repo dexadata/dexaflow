@@ -1,0 +1,50 @@
+# A pull request from outside the project names an issue that was assigned to
+# its author first (CONTRIBUTING.md, "Discuss first"). The decision and its
+# exemptions live in scripts/pr-issue-claim.sh, which has a self-test.
+#
+# Runs on `pull_request` with a read-only token, so it is safe for forks
+# (#1560): it only reads the pull request and the issue it names. After a
+# maintainer assigns the issue, editing the description or pushing re-runs it.
+name: Issue claim guard
+on:
+  pull_request:
+    branches: [main, "release-*", engine-next]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  issue-claim:
+    name: Linked issue claimed by the author
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the linked issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if out=$(bash scripts/pr-issue-claim.sh "$GITHUB_REPOSITORY" "$PR"); then
+            echo "$out"
+            exit 0
+          fi
+          echo "::error::${out#fail: }"
+          {
+            echo "### The linked issue is not claimed yet"
+            echo
+            echo "${out#fail: }."
+            echo
+            echo "See CONTRIBUTING.md, \"Discuss first\": comment on the issue to take it, a maintainer assigns it to you, then edit this description or push to re-run the check."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1

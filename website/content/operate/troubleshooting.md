@@ -437,8 +437,8 @@ reason in the server logs and metrics. The image is
 - **Alerts:** `metrics.prometheusRule.enabled` renders this alert and the rest
   of the page and ticket rules, each with a runbook; see
   [Alerts and runbooks](/operate/runbooks/).
-- **Tracing:** OpenTelemetry, set `DEXAFLOW_OBSERVABILITY_OTEL_ENABLED=true`
-  and `…_OTEL_ENDPOINT`.
+- **Tracing:** OpenTelemetry, off by default: see [Tracing](/operate/tracing/)
+  for how to turn it on, where spans go and what is traced.
 - **Logs:** structured `slog` (JSON by default), one line per HTTP request
   with a request id.
 

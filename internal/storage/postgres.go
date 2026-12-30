@@ -508,7 +508,8 @@ func (p *Postgres) ForScheduler(ctx context.Context, cfg DatabaseOptions) (*Post
 // the API statement timeout, so API traffic that holds every main pool
 // connection cannot block a heartbeat write while the reapers, on the
 // scheduler pool, read last_heartbeat_at and judge the agent silent. The
-// dedicated handle shares p's spec cache.
+// handlers' XCom pushes and reads use it too. The dedicated handle shares p's
+// spec cache.
 func (p *Postgres) ForAgents(ctx context.Context, cfg DatabaseOptions) (*Postgres, func(), error) {
 	if cfg.AgentMaxConns <= 0 {
 		return p, func() {}, nil

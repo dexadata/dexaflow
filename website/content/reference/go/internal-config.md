@@ -78,6 +78,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
 - [type ObjectLogSection](<#ObjectLogSection>)
 - [type ObservabilitySection](<#ObservabilitySection>)
 - [type PlatformDefaultsSection](<#PlatformDefaultsSection>)
+  - [func \(c PlatformDefaultsSection\) TaskDefaultsConfig\(\) domain.TaskDefaultsConfig](<#PlatformDefaultsSection.TaskDefaultsConfig>)
 - [type PoolsSection](<#PoolsSection>)
 - [type RedisClusterSection](<#RedisClusterSection>)
 - [type RedisSection](<#RedisSection>)
@@ -325,6 +326,12 @@ const (
 )
 ```
 
+<a name="DefaultOTelEndpoint"></a>DefaultOTelEndpoint is the default of observability.otel.endpoint, the OTLP/gRPC port of a collector in the same pod. An empty value from the environment does not override it, so tracing turned on with no endpoint exports here; boot warns about it \(\#3051\).
+
+```go
+const DefaultOTelEndpoint = "localhost:4317"
+```
+
 <a name="DefaultSessionCookieName"></a>DefaultSessionCookieName is the browser session cookie's name when auth.session\_cookie\_name is unset: the name every earlier release used.
 
 ```go
@@ -422,7 +429,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L791>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L798>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -926,7 +933,7 @@ func Load(configFile string, flags *pflag.FlagSet) (*Config, error)
 Load assembles configuration from defaults, the given file \(when non\-empty\), LEOFLOW\_\* environment variables, and the provided flag set, in increasing order of precedence. A nil flag set or empty file path is ignored.
 
 <a name="DatabaseSection"></a>
-## type [DatabaseSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L257-L317>)
+## type [DatabaseSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L257-L318>)
 
 DatabaseSection configures the Postgres connection pool.
 
@@ -951,10 +958,11 @@ type DatabaseSection struct {
     SchedulerMaxConns int `mapstructure:"scheduler_max_conns"`
     // AgentMaxConns, when positive, gives the agent gRPC handlers' execution
     // store (heartbeats, state reports, reschedules and the attempt liveness
-    // check) a pool of their own with this many connections; XCom, connection
-    // and secret reads stay on the main pool. API traffic that saturates the
-    // main pool then cannot block a heartbeat write while the reapers judge
-    // liveness from last_heartbeat_at (#1624). Only a process that serves the
+    // check) and their XCom pushes and reads a pool of their own with this
+    // many connections; connection and secret reads stay on the main pool. API
+    // traffic that saturates the main pool then cannot block a heartbeat write
+    // while the reapers judge liveness from last_heartbeat_at (#1624), nor a
+    // task's XCom. Only a process that serves the
     // agent endpoint (a scheduler role) opens it. 0 (the default) keeps them
     // on the main pool.
     AgentMaxConns int `mapstructure:"agent_max_conns"`
@@ -1051,7 +1059,7 @@ type DeploySection struct {
 ```
 
 <a name="DispatchSection"></a>
-## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L440-L459>)
+## type [DispatchSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L447-L466>)
 
 DispatchSection sizes the BufferedDispatcher \(\#127\). BufferSize=0 keeps the scheduler tick synchronous with the inner dispatcher, the right shape for Lite \(subprocess fork is microseconds\). BufferSize\>0 enables the worker pool, the right shape for Pro \(Kubernetes API calls add real latency\). The defaults are set per\-edition by configsetup so the user does not have to think about this; an operator can still tune the knobs.
 
@@ -1079,7 +1087,7 @@ type DispatchSection struct {
 ```
 
 <a name="ExecutionAllowlistSection"></a>
-## type [ExecutionAllowlistSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L234-L261>)
+## type [ExecutionAllowlistSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L241-L268>)
 
 ExecutionAllowlistSection is executor.defaults.execution\_allowlist. A DAG that sets a field \(or priority class\) outside it is refused at registration and, for a DAG registered before the list changed, at dispatch.
 
@@ -1115,7 +1123,7 @@ type ExecutionAllowlistSection struct {
 ```
 
 <a name="ExecutionAllowlistSection.ExecutionPolicyConfig"></a>
-### func \(ExecutionAllowlistSection\) [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L264>)
+### func \(ExecutionAllowlistSection\) [ExecutionPolicyConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L271>)
 
 ```go
 func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolicyConfig
@@ -1124,7 +1132,7 @@ func (s ExecutionAllowlistSection) ExecutionPolicyConfig() domain.ExecutionPolic
 ExecutionPolicyConfig is the section as the domain parser takes it.
 
 <a name="ExecutionSection"></a>
-## type [ExecutionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L279-L355>)
+## type [ExecutionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L286-L362>)
 
 ExecutionSection configures warm worker pools, Pro\-gated N:1 pod reuse \(ADR 0058\). Every field is operator\-set \(never DAG\-author\-set\), consistent with the secret\-scoping stance: whether a pod may be reused across attempts is an operator's security decision, not a DAG author's. All fields default to a byte\-for\-byte no\-op, warm pools OFF means dedicated pod\-per\-task, today's behavior, and are read for runtime behavior only in a later brick; N1a introduces the knobs plus the fail\-closed boot guard \(validateExecution\).
 
@@ -1209,7 +1217,7 @@ type ExecutionSection struct {
 ```
 
 <a name="ExecutionSection.EffectiveMinIdle"></a>
-### func \(ExecutionSection\) [EffectiveMinIdle](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L364>)
+### func \(ExecutionSection\) [EffectiveMinIdle](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L371>)
 
 ```go
 func (e ExecutionSection) EffectiveMinIdle(dagMinIdle int) int
@@ -1218,7 +1226,7 @@ func (e ExecutionSection) EffectiveMinIdle(dagMinIdle int) int
 EffectiveMinIdle resolves the warm\-worker target for one dag\_version \(domain.WarmPoolDefaults.EffectiveMinIdle\).
 
 <a name="ExecutionSection.WarmPoolDefaults"></a>
-### func \(ExecutionSection\) [WarmPoolDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L358>)
+### func \(ExecutionSection\) [WarmPoolDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L365>)
 
 ```go
 func (e ExecutionSection) WarmPoolDefaults() domain.WarmPoolDefaults
@@ -1332,7 +1340,7 @@ func (e ExecutorSection) PendingTimeout() time.Duration
 PendingTimeout is PendingTimeoutSeconds as a duration; zero when unset.
 
 <a name="ExecutorSection.PodGC"></a>
-### func \(ExecutorSection\) [PodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L676>)
+### func \(ExecutorSection\) [PodGC](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L685>)
 
 ```go
 func (e ExecutorSection) PodGC() (share float64, workers int)
@@ -1378,7 +1386,7 @@ type ExperimentalSection struct {
 ```
 
 <a name="HTTPExecutorSection"></a>
-## type [HTTPExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L370-L374>)
+## type [HTTPExecutorSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L377-L381>)
 
 HTTPExecutorSection configures HTTP\-related executor knobs.
 
@@ -1655,7 +1663,7 @@ type LogsSection struct {
 ```
 
 <a name="MetricsSection"></a>
-## type [MetricsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L476-L481>)
+## type [MetricsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L477-L482>)
 
 MetricsSection configures the Prometheus scrape.
 
@@ -1789,7 +1797,7 @@ type OIDCSection struct {
 ```
 
 <a name="OTelSection"></a>
-## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L484-L495>)
+## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L491-L502>)
 
 OTelSection configures OpenTelemetry export.
 
@@ -1851,7 +1859,7 @@ type ObjectLogSection struct {
 ```
 
 <a name="ObservabilitySection"></a>
-## type [ObservabilitySection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L464-L473>)
+## type [ObservabilitySection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L465-L474>)
 
 ObservabilitySection configures logging, metrics, and tracing.
 
@@ -1869,7 +1877,7 @@ type ObservabilitySection struct {
 ```
 
 <a name="PlatformDefaultsSection"></a>
-## type [PlatformDefaultsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L186-L229>)
+## type [PlatformDefaultsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L186-L236>)
 
 PlatformDefaultsSection configures the lowest\-precedence \(L0\) task defaults, applied at dispatch to fill gaps the DAG left empty \(ADR 0023\).
 
@@ -1894,6 +1902,13 @@ type PlatformDefaultsSection struct {
     // executor.unit, which always sets both limits.
     LimitsCPU    string `mapstructure:"limits_cpu"`
     LimitsMemory string `mapstructure:"limits_memory"`
+    // RequestsCPU/RequestsMemory are the default requests below those limits
+    // (#3121): a dimension a task leaves entirely empty reserves this request
+    // and may burst up to the default limit, instead of Kubernetes setting its
+    // request to the limit. Each needs the default limit of its dimension.
+    // Empty (the default) keeps request = limit.
+    RequestsCPU    string `mapstructure:"requests_cpu"`
+    RequestsMemory string `mapstructure:"requests_memory"`
     // RunTasksAsNonRoot refuses to start a task container whose image resolves
     // to UID 0, completing Pod Security Admission's `restricted` set. On by
     // default now that the images this repo ships carry a numeric non-root UID:
@@ -1920,8 +1935,17 @@ type PlatformDefaultsSection struct {
 }
 ```
 
+<a name="PlatformDefaultsSection.TaskDefaultsConfig"></a>
+### func \(PlatformDefaultsSection\) [TaskDefaultsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L744>)
+
+```go
+func (c PlatformDefaultsSection) TaskDefaultsConfig() domain.TaskDefaultsConfig
+```
+
+TaskDefaultsConfig is the default task limits and requests as the domain parses them \(\#537, \#3121\).
+
 <a name="PoolsSection"></a>
-## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L426-L432>)
+## type [PoolsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L433-L439>)
 
 PoolsSection is scheduler.pools \(\#2173\).
 
@@ -1936,7 +1960,7 @@ type PoolsSection struct {
 ```
 
 <a name="RedisClusterSection"></a>
-## type [RedisClusterSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L372-L376>)
+## type [RedisClusterSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L373-L377>)
 
 RedisClusterSection lists the seed nodes of a Redis Cluster.
 
@@ -1949,7 +1973,7 @@ type RedisClusterSection struct {
 ```
 
 <a name="RedisSection"></a>
-## type [RedisSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L320-L358>)
+## type [RedisSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L321-L359>)
 
 RedisSection configures the Redis connection.
 
@@ -1996,7 +2020,7 @@ type RedisSection struct {
 ```
 
 <a name="RedisSection.Configured"></a>
-### func \(RedisSection\) [Configured](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L380>)
+### func \(RedisSection\) [Configured](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L381>)
 
 ```go
 func (r RedisSection) Configured() bool
@@ -2005,7 +2029,7 @@ func (r RedisSection) Configured() bool
 Configured reports whether a Redis is configured at all, by URL, Sentinel or Cluster. None means the embedded datastore \(Lite, ADR 0026\).
 
 <a name="RedisSection.Validate"></a>
-### func \(RedisSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L423>)
+### func \(RedisSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L424>)
 
 ```go
 func (r RedisSection) Validate() error
@@ -2014,7 +2038,7 @@ func (r RedisSection) Validate() error
 Validate refuses a Redis configuration the client cannot use.
 
 <a name="RedisSentinelSection"></a>
-## type [RedisSentinelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L361-L369>)
+## type [RedisSentinelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L362-L370>)
 
 RedisSentinelSection names a Sentinel\-managed Redis master.
 
@@ -2098,7 +2122,7 @@ func (r RequestRateSection) Budget() reqlimit.Budget
 Budget is the bucket as the limiter takes it.
 
 <a name="RetentionSection"></a>
-## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L466-L498>)
+## type [RetentionSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L473-L505>)
 
 RetentionSection configures the leader\-only retention janitor, which deletes metadata rows past a per\-class age. Runs and the audit log are kept by default \(0 days\); the usage events keep 30 days, and they exist only once an operator turns their recording on. The pacing knobs keep each statement small and each cycle bounded.
 
@@ -2139,7 +2163,7 @@ type RetentionSection struct {
 ```
 
 <a name="RetentionSection.Active"></a>
-### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L518>)
+### func \(RetentionSection\) [Active](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L525>)
 
 ```go
 func (r RetentionSection) Active(usageRecording bool) bool
@@ -2148,7 +2172,7 @@ func (r RetentionSection) Active(usageRecording bool) bool
 Active reports whether the janitor has work: a run or audit class, or the usage events window while recording is on. With recording off the table only holds what an earlier recording left, pruned whenever the janitor runs for another class.
 
 <a name="RetentionSection.Enabled"></a>
-### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L510>)
+### func \(RetentionSection\) [Enabled](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L517>)
 
 ```go
 func (r RetentionSection) Enabled() bool
@@ -2157,7 +2181,7 @@ func (r RetentionSection) Enabled() bool
 Enabled reports whether the runs or the audit log class is configured.
 
 <a name="RetentionSection.Validate"></a>
-### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L523>)
+### func \(RetentionSection\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L530>)
 
 ```go
 func (r RetentionSection) Validate() error
@@ -2166,7 +2190,7 @@ func (r RetentionSection) Validate() error
 Validate is ValidateWith for an install that does not record usage events.
 
 <a name="RetentionSection.ValidateWith"></a>
-### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L530>)
+### func \(RetentionSection\) [ValidateWith](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L537>)
 
 ```go
 func (r RetentionSection) ValidateWith(usageRecording bool) error
@@ -2175,7 +2199,7 @@ func (r RetentionSection) ValidateWith(usageRecording bool) error
 ValidateWith rejects a negative window always, and pacing that would make the janitor unbounded or a busy loop when it has work \(Active\): a run or audit class, or the usage events window while usageRecording is on. So the default 30 day window checks nothing new on an install that does not record.
 
 <a name="SchedulerSection"></a>
-## type [SchedulerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L377-L423>)
+## type [SchedulerSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L384-L430>)
 
 SchedulerSection configures the scheduler loop.
 
@@ -2230,7 +2254,7 @@ type SchedulerSection struct {
 ```
 
 <a name="SchedulerSection.IncrementalTickMode"></a>
-### func \(SchedulerSection\) [IncrementalTickMode](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L699>)
+### func \(SchedulerSection\) [IncrementalTickMode](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_execution.go#L708>)
 
 ```go
 func (s SchedulerSection) IncrementalTickMode() string
@@ -2351,7 +2375,7 @@ type ServerConfig struct {
 ```
 
 <a name="LoadServer"></a>
-### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L499>)
+### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L506>)
 
 ```go
 func LoadServer(configFile string, flags *pflag.FlagSet) (*ServerConfig, error)
@@ -2396,7 +2420,7 @@ func (c *ServerConfig) PoolsEnabled() bool
 PoolsEnabled reports whether named pools are on: scheduler.pools.enabled when it is set, otherwise the cluster edition \(\#2173\).
 
 <a name="ServerConfig.PostgresDatastore"></a>
-### func \(\*ServerConfig\) [PostgresDatastore](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L395>)
+### func \(\*ServerConfig\) [PostgresDatastore](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L396>)
 
 ```go
 func (c *ServerConfig) PostgresDatastore() bool
@@ -2414,7 +2438,7 @@ func (c *ServerConfig) PostgresTail() bool
 PostgresTail reports whether the live tail runs on Postgres LISTEN/NOTIFY: a server on the Postgres datastore that is the Cluster edition or is split into api and scheduler processes \(ADR 0117, \#2733, \#2735\). A split process cannot keep the tail in its own memory: the scheduler receives the lines and an api process serves the follower. A single process outside the Cluster edition, such as Lite, keeps the in\-process tailer.
 
 <a name="ServerConfig.RedisXComFallback"></a>
-### func \(\*ServerConfig\) [RedisXComFallback](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L402>)
+### func \(\*ServerConfig\) [RedisXComFallback](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L403>)
 
 ```go
 func (c *ServerConfig) RedisXComFallback() bool
@@ -2455,7 +2479,7 @@ func (c *ServerConfig) SourcePackagesOn() bool
 SourcePackagesOn reports whether this server runs source packages: the packages setting is on \(PackagesOn\) and tasks run in pods. The subprocess executor of a local install runs the agent on the host, in the project directory, which never reads a package, so it neither advertises nor takes one \(ADR 0125\).
 
 <a name="ServerConfig.Validate"></a>
-### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L703>)
+### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L710>)
 
 ```go
 func (c *ServerConfig) Validate() error

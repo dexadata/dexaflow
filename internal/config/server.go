@@ -274,10 +274,11 @@ type DatabaseSection struct {
 	SchedulerMaxConns int `mapstructure:"scheduler_max_conns"`
 	// AgentMaxConns, when positive, gives the agent gRPC handlers' execution
 	// store (heartbeats, state reports, reschedules and the attempt liveness
-	// check) a pool of their own with this many connections; XCom, connection
-	// and secret reads stay on the main pool. API traffic that saturates the
-	// main pool then cannot block a heartbeat write while the reapers judge
-	// liveness from last_heartbeat_at (#1624). Only a process that serves the
+	// check) and their XCom pushes and reads a pool of their own with this
+	// many connections; connection and secret reads stay on the main pool. API
+	// traffic that saturates the main pool then cannot block a heartbeat write
+	// while the reapers judge liveness from last_heartbeat_at (#1624), nor a
+	// task's XCom. Only a process that serves the
 	// agent endpoint (a scheduler role) opens it. 0 (the default) keeps them
 	// on the main pool.
 	AgentMaxConns int `mapstructure:"agent_max_conns"`
@@ -479,6 +480,12 @@ type MetricsSection struct {
 	// dashboards and alerts written against the old names keep working.
 	DropLegacyNames bool `mapstructure:"drop_legacy_names"`
 }
+
+// DefaultOTelEndpoint is the default of observability.otel.endpoint, the
+// OTLP/gRPC port of a collector in the same pod. An empty value from the
+// environment does not override it, so tracing turned on with no endpoint
+// exports here; boot warns about it (#3051).
+const DefaultOTelEndpoint = "localhost:4317"
 
 // OTelSection configures OpenTelemetry export.
 type OTelSection struct {

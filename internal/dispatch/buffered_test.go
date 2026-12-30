@@ -534,3 +534,81 @@ func TestBuffered_MaxWaitNegativeDisablesTheBound(t *testing.T) {
 		t.Errorf("inner dispatched %v, want both requests", got)
 	}
 }
+
+// claimingInner claims an attempt epoch, as the real dispatcher's resolver
+// does, and then fails the dispatch.
+type claimingInner struct{ epoch int }
+
+func (c claimingInner) Dispatch(ctx context.Context, _, _, _ string, _ domain.TaskSpec) (executor.Disposition, error) {
+	dispatch.RecordClaimedAttemptEpoch(ctx, c.epoch)
+	return executor.Rejected, errors.New("pod create failed")
+}
+
+// epochSink records the claimed epoch each failure report carries.
+type epochSink struct {
+	mu     sync.Mutex
+	marked []int
+	retry  []int
+}
+
+func claimOf(ctx context.Context) int {
+	if n, ok := dispatch.ClaimedAttemptEpoch(ctx); ok {
+		return n
+	}
+	return -1
+}
+
+func (s *epochSink) MarkTaskDispatchFailed(ctx context.Context, _, _, _ string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.marked = append(s.marked, claimOf(ctx))
+	return nil
+}
+
+type epochRetrySink struct{ epochSink }
+
+func (s *epochRetrySink) HandleDispatchFailure(ctx context.Context, _, _ string, _ executor.Disposition, _ error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.retry = append(s.retry, claimOf(ctx))
+	return nil
+}
+
+// TestBuffered_FailureReportCarriesTheClaimedEpoch: the worker's failure
+// report reaches the sink with the attempt epoch the failed dispatch claimed,
+// so storage can refuse to fail an attempt an operator's clear started while
+// the worker was still busy. Both sink shapes see it.
+func TestBuffered_FailureReportCarriesTheClaimedEpoch(t *testing.T) {
+	t.Run("retry sink", func(t *testing.T) {
+		sink := &epochRetrySink{}
+		bd := dispatch.NewBuffered(claimingInner{epoch: 7}, sink, discardLogger(), nil,
+			dispatch.BufferConfig{BufferSize: 1, Workers: 1})
+		if _, err := bd.Dispatch(context.Background(), "r1", "etl", "v1", domain.TaskSpec{TaskID: "a"}); err != nil {
+			t.Fatalf("Dispatch: %v", err)
+		}
+		if err := bd.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		if len(sink.retry) != 1 || sink.retry[0] != 7 {
+			t.Errorf("re-offer epochs = %v, want [7]", sink.retry)
+		}
+	})
+	t.Run("failure sink", func(t *testing.T) {
+		sink := &epochSink{}
+		bd := dispatch.NewBuffered(claimingInner{epoch: 9}, sink, discardLogger(), nil,
+			dispatch.BufferConfig{BufferSize: 1, Workers: 1})
+		if _, err := bd.Dispatch(context.Background(), "r1", "etl", "v1", domain.TaskSpec{TaskID: "a"}); err != nil {
+			t.Fatalf("Dispatch: %v", err)
+		}
+		if err := bd.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		sink.mu.Lock()
+		defer sink.mu.Unlock()
+		if len(sink.marked) != 1 || sink.marked[0] != 9 {
+			t.Errorf("failure epochs = %v, want [9]", sink.marked)
+		}
+	})
+}

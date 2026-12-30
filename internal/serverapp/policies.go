@@ -21,11 +21,12 @@ func resourceUnit(cfg *config.ServerConfig) *domain.ResourceUnit {
 	return unit
 }
 
-// defaultLimits is the configured default task limits (#537). Config
+// defaultLimits is the configured default task limits (#537), with the
+// default requests below them (#3121). Config
 // validation already refused an invalid value at boot, so the error branch is
 // unreachable on a running server; nil (no default limits) is its safe reading.
 func defaultLimits(c config.PlatformDefaultsSection) *domain.DefaultLimits {
-	limits, err := domain.ParseDefaultLimits(c.LimitsCPU, c.LimitsMemory)
+	limits, err := domain.ParseTaskDefaults(c.TaskDefaultsConfig())
 	if err != nil {
 		return nil
 	}

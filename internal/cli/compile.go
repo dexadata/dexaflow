@@ -1109,7 +1109,7 @@ func runParser(cmd *cobra.Command, command string, a parserArgs) error {
 		// Lead with the user-actionable summary line (e.g. `SyntaxError: ...`)
 		// when present, so the cause is visible above the bounded traceback
 		// instead of buried under our internal parser file paths (#D9).
-		if summary := parserErrorSummary(raw); summary != "" {
+		if summary := parserErrorSummaryAt(raw, a.source); summary != "" {
 			if detail != "" {
 				return fmt.Errorf("%s\n\n%s", summary, detail)
 			}
@@ -1159,6 +1159,40 @@ func parserErrorSummary(stderr string) string {
 		}
 	}
 	return last
+}
+
+// pythonFrameRe matches a traceback frame line, `File "<path>", line <n>`.
+var pythonFrameRe = regexp.MustCompile(`^File "(.+)", line (\d+)`)
+
+// parserErrorSummaryAt is parserErrorSummary with the DAG file and line of the
+// deepest traceback frame in source appended, as `(dag.py, line 4)`, so an
+// exception dag.py raises while it is imported names where (#3084). A summary
+// that already names a line (a compile refusal does), or a traceback with no
+// frame in source, is returned as parserErrorSummary gives it.
+func parserErrorSummaryAt(stderr, source string) string {
+	summary := parserErrorSummary(stderr)
+	if summary == "" || source == "" || strings.Contains(summary, ", line ") {
+		return summary
+	}
+	want := cleanAbs(source)
+	line := ""
+	for _, raw := range strings.Split(stderr, "\n") {
+		if m := pythonFrameRe.FindStringSubmatch(strings.TrimSpace(raw)); len(m) == 3 && cleanAbs(m[1]) == want {
+			line = m[2]
+		}
+	}
+	if line == "" {
+		return summary
+	}
+	return fmt.Sprintf("%s (%s, line %s)", summary, filepath.Base(source), line)
+}
+
+// cleanAbs is path made absolute and clean, or path cleaned when it cannot be.
+func cleanAbs(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return filepath.Clean(path)
 }
 
 // overlayProject writes the dexaflow.yaml Dexaflow-specific config (staging,

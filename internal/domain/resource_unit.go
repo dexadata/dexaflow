@@ -233,27 +233,6 @@ func (u *ResourceUnit) CheckSpec(d *DAGSpec) (warned []error, refused error) {
 	return warned, nil
 }
 
-// WarmResources is what a warm pod (ADR 0058) gets while a unit is set: one
-// unit as requests and limits. Nil without a unit, leaving warm pods as before.
-func (u *ResourceUnit) WarmResources() *Resources {
-	if u == nil {
-		return nil
-	}
-	cpu, memory := u.times(1)
-	return &Resources{
-		Requests: &ResourceQuantity{CPU: cpu, Memory: memory},
-		Limits:   &ResourceQuantity{CPU: cpu, Memory: memory},
-	}
-}
-
-// WarmEligible reports whether a task may be placed on a warm pod. A warm pod
-// is one unit, so with a unit set only a size-1 task that declares no
-// resources fits on it; any other task takes a dedicated pod. Without a unit
-// every task is eligible, as before.
-func (u *ResourceUnit) WarmEligible(t TaskSpec) bool {
-	return u == nil || (t.EffectivePoolSlots() == 1 && t.Resources == nil)
-}
-
 // unitsFor is how many units a quantity takes, rounded up; 0 for an empty,
 // unparsable or non-positive value. milli reads the quantity in millis (CPU)
 // instead of whole units (memory), matching how the unit was stored. A quantity

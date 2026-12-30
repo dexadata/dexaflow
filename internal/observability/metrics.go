@@ -197,6 +197,13 @@ type Metrics struct {
 func NewMetrics(reg prometheus.Registerer) *Metrics {
 	f := promauto.With(reg)
 	sizeBuckets := prometheus.ExponentialBuckets(64, 4, 8)
+	// Duration families set their own buckets: the client default stops at
+	// 10 s, and tasks and Pending pods take minutes, so every observation
+	// landed in +Inf (#3053). Each keeps about the default's 11 buckets, since
+	// the task duration family is labeled per task.
+	taskBuckets := []float64{5, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600}
+	podBuckets := []float64{0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600}
+	dispatchBuckets := []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60}
 	return &Metrics{
 		schema: newSchemaState(f),
 		SchedulerLoopDuration: f.NewHistogram(prometheus.HistogramOpts{
@@ -251,16 +258,16 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "dexaflow_task_state_transitions_total", Help: "Task state transitions.",
 		}, []string{"from_state", "to_state", "dag_id"}),
 		TaskDuration: f.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "dexaflow_task_duration_seconds", Help: "Task execution duration.",
+			Name: "dexaflow_task_duration_seconds", Help: "Task execution duration.", Buckets: taskBuckets,
 		}, []string{"dag_id", "task_id", "task_type"}),
 		TaskRetries: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_task_retries_total", Help: "Task retries.",
 		}, []string{"dag_id", "task_id"}),
 		TaskPodCreationDuration: f.NewHistogram(prometheus.HistogramOpts{
-			Name: "dexaflow_task_pod_creation_duration_seconds", Help: "Time to create a task pod.",
+			Name: "dexaflow_task_pod_creation_duration_seconds", Help: "Time to create a task pod.", Buckets: dispatchBuckets,
 		}),
 		TaskColdStart: f.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "dexaflow_task_cold_start_seconds", Help: "Task cold start time.",
+			Name: "dexaflow_task_cold_start_seconds", Help: "Task cold start time.", Buckets: podBuckets,
 		}, []string{"dag_id"}),
 
 		XComSize: f.NewHistogramVec(prometheus.HistogramOpts{
@@ -310,7 +317,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "dexaflow_pods_created_total", Help: "Pods created by dag and result.",
 		}, []string{"dag_id", "result"}),
 		PodPendingDuration: f.NewHistogram(prometheus.HistogramOpts{
-			Name: "dexaflow_pod_pending_duration_seconds", Help: "Pod pending duration.",
+			Name: "dexaflow_pod_pending_duration_seconds", Help: "Pod pending duration.", Buckets: podBuckets,
 		}),
 		KubernetesAPICalls: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_kubernetes_api_calls_total", Help: "Kubernetes API calls.",
@@ -323,7 +330,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Name: "dexaflow_dispatch_at_capacity_total", Help: "Dispatch requests rejected because the buffer was full.",
 		}),
 		DispatchLatency: f.NewHistogram(prometheus.HistogramOpts{
-			Name: "dexaflow_dispatch_latency_seconds", Help: "End-to-end latency of one buffered dispatch (enqueue to worker completion).",
+			Name: "dexaflow_dispatch_latency_seconds", Help: "End-to-end latency of one buffered dispatch (enqueue to worker completion).", Buckets: dispatchBuckets,
 		}),
 		DispatchInnerErrors: f.NewCounter(prometheus.CounterOpts{
 			Name: "dexaflow_dispatch_inner_errors_total", Help: "Errors returned by the inner dispatcher inside a worker.",

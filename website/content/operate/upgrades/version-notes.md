@@ -2325,6 +2325,65 @@ The chart also has `retention.dagRunsDays`, `retention.auditLogDays` and
 They render nothing unless set, so nothing is deleted on upgrade. See
 [Data retention](/operate/data-retention/).
 
+## Upgrading to 0.6.5: boot warns about a timeout the scheduler shares
+
+Nothing changes in behavior. A server with `database.statement_timeout_ms` set
+whose scheduler shares the main pool (no `scheduler.lease_fencing`, no
+`database.scheduler_max_conns`) now logs a warning at boot: the scheduler's
+tick and reaper queries are canceled at the same bound as the API's. Set
+`database.schedulerMaxConns` or turn lease fencing on.
+
+## Upgrading to 0.6.5: task XCom moves to the agent pool
+
+Nothing changes unless `database.agentMaxConns` is set. Then the agent
+handlers' XCom pushes and reads run on that pool, next to heartbeats and
+state reports, instead of on the main pool, so API traffic that holds every
+main pool connection cannot block a task's XCom. The UI and the API still
+read XCom on the main pool. Size the agent pool for the pushes at the same
+time: `8` serves a few hundred running tasks that push XCom on the Postgres
+datastore. See [Sizing the database](/operate/datastore/#sizing-the-database-for-the-postgres-profile).
+
+## Upgrading to 0.6.5: a late dispatch failure spares a cleared task
+
+Nothing to do. With buffered dispatch, a worker reports a failed pod create
+after the tick moved on. A clear in that window starts a new attempt, and the
+late report used to fail it as `dispatch_failed`, spending its retries. The
+report now names the attempt it belongs to, so it leaves the new one alone.
+
+## Upgrading to 0.6.5: TaskFlow tasks and EmptyOperator keep their Airflow name
+
+A 0.6.5 CLI writes `operator_name` on a task compiled from a TaskFlow
+decorator (`@task`, `@task.branch`, `@task.short_circuit`, `@task.bash`,
+`@task.sensor`) or from `EmptyOperator`, so the graph, the task list and
+`GET /api/v2/dags/{dag_id}/tasks` show `@task` and `EmptyOperator`, with the
+`class_ref` Airflow serves for them, instead of `PythonOperator` and
+`BashOperator` ([#2912](https://github.com/dexadata/dexaflow/issues/2912)).
+The field is display only: the task runs as before. Task instances created
+from then on store the same name in `operator`.
+
+A registration before 0.6.5 refuses the unknown field, so deploy a DAG
+compiled with a 0.6.5 CLI only once every replica runs 0.6.5, and before a
+rollback below 0.6.5 redeploy such DAGs with the older CLI. The field is part
+of the spec, so the first deploy of each DAG with such a task from the 0.6.5
+CLI registers a new version. A DAG registered before keeps the old names
+until it is redeployed.
+
+## Upgrading to 0.6.5: an image prefix stops at the next path segment
+
+An `executor.defaults.execution_allowlist.images` entry that ends in `*` in
+the middle of a path component, such as `ghcr.io/acme*`, no longer admits an
+image under another repository whose name starts the same:
+`ghcr.io/acme-evil/x` is refused, while `ghcr.io/acme/app` and
+`ghcr.io/acme-tools:v1` still pass. The same holds for the per tenant lists.
+An entry that ends in `/*`, `:*` or `@*`, an exact reference and the lone `*`
+match as before.
+
+Boot has warned about such an entry since 0.6.4. If it is in your list, check
+that every image you run is still admitted before you upgrade: a DAG version
+whose image the list now refuses fails at register, and its tasks are refused
+at dispatch. The fix is to list the repository it lives in, such as
+`ghcr.io/acme-tools/*`.
+
 ## Upgrading to 0.6.5: boot names the legacy defaults
 
 Nothing changes in behavior. A Kubernetes server now logs one warning per
@@ -2363,3 +2422,76 @@ measurements. The agent of a DAG image built before 1.1 sends no metrics,
 and a 1.0 server ignores the ones a newer agent sends. If the migration is
 interrupted, follow the 077 row of
 [An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 0.6.5: metrics and traces you may query
+
+Nothing to do for most installs. Four things change what a dashboard, an alert
+or a trace query sees:
+
+- **Histogram buckets.** `dexaflow_task_duration_seconds`,
+  `dexaflow_task_cold_start_seconds`, `dexaflow_pod_pending_duration_seconds`,
+  `dexaflow_task_pod_creation_duration_seconds` and
+  `dexaflow_dispatch_latency_seconds` have buckets that reach their range (up
+  to 6 h for task duration). Before, they stopped at 10 s and any quantile read
+  the top bucket. Quantiles computed over a window that spans the upgrade mix
+  both sets of buckets, so read them after one window has passed. The bucket
+  count is about the same, so the series count does not grow.
+- **New families.** Every role serves the Go runtime and process families
+  (`go_*`, `process_*`), so memory, GC, goroutines and open files of the control
+  plane show on `/metrics`.
+- **Request spans.** The API request span is a server span with the stable
+  HTTP names `http.request.method` and `http.response.status_code`, and a 5xx
+  marks it failed. `http.method` and `http.status_code` stay until 0.7.0.
+- **Default OTel endpoint.** With tracing on and no endpoint, boot now warns
+  that spans go to `localhost:4317`. Set `observability.otel.endpoint` to your
+  collector. The chart also gains `observability.otel.sampleRatio`,
+  `observability.otel.skipProbeSpans` and `metrics.dropLegacyNames`, each
+  rendering nothing unless set, and `observability.logFormat: console` now
+  gives readable logs instead of JSON. See [Tracing](/operate/tracing/).
+
+## Upgrading to 0.7.0: warm workers run a task only with its own limits
+
+Nothing changes with `executor.unit` set, or without warm pools
+(`execution.warmPoolsEnabled`). With warm pools on and no unit, a task now
+runs on a warm worker only when it would get there exactly the CPU, memory and
+ephemeral storage limits it gets on a dedicated pod. These tasks move from
+warm workers to dedicated pods:
+
+- a task whose declared limit is below the warm pod's (it ran under the larger
+  one);
+- a task that declares an ephemeral storage limit the warm pod does not have
+  (it ran without it);
+- a task that declares only requests, when `executor.defaults.limits` differs
+  from `executor.defaults.resources`;
+- with neither `executor.defaults.resources` nor `executor.defaults.limits`
+  set, a task that declares any limit (it ran unbounded on a warm worker).
+
+Check: the register response of `dexaflow deploy` lists each task's
+execution mode; a task that moved shows `dedicated` with the reason. To keep a
+task warm, declare the same limits the warm pod has, or none. Warm pods that
+are already running keep their old spec until their lifetime or idle TTL
+ends them.
+
+## Upgrading to 0.7.0: task pods get a default ceiling
+
+The chart now sets a default limit and a default request for every task pod
+(`executor.defaults.limits`: 2 CPU and 4Gi, `executor.defaults.requests`:
+250m and 512Mi). Before, with the chart's empty defaults, a task that declared
+nothing ran with no limit, and a task that declared only a small request
+escaped every limit.
+
+Affects you when your values leave `executor.defaults.limits` unset and
+`executor.unit` is not set. Check:
+
+- A task that needs more than 2 CPU or 4Gi of memory and declares no limit of
+  its own is now throttled or OOM killed at that ceiling. Declare its
+  `resources`, or raise the defaults.
+- Each task pod now reserves 250m and 512Mi where it declares nothing. A
+  namespace `ResourceQuota` on `requests.*` counts that.
+- With warm pools on, each idle warm worker reserves the same 250m and 512Mi.
+
+To keep the old behaviour, set `executor.defaults.limits.cpu` and `.memory`
+to `""`; the chart then drops the default request of each dimension too.
+`executor.defaults.limits: {}` is not enough, because Helm merges a map with
+the chart's defaults. Outside Helm nothing changes: the server's own defaults
+stay empty.

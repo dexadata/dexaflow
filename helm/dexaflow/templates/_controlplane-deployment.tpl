@@ -395,6 +395,21 @@ spec:
               value: {{ .memory | quote }}
             {{- end }}
             {{- end }}
+            {{- $defaultLimits := .ctx.Values.executor.defaults.limits | default dict }}
+            {{- with .ctx.Values.executor.defaults.requests }}
+            {{- /* A default request renders only beside the default limit of its
+                   dimension: the server refuses a request without one (#3121),
+                   so setting the limit to "" drops the request with it. */}}
+            {{- if and .cpu $defaultLimits.cpu }}
+            # Default task CPU request below the default limit (#3121).
+            - name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU
+              value: {{ .cpu | quote }}
+            {{- end }}
+            {{- if and .memory $defaultLimits.memory }}
+            - name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_MEMORY
+              value: {{ .memory | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .ctx.Values.executor.unit }}
             {{- if or .cpu .memory }}
             # Resource unit of one pool slot (ADR 0066): tasks are sized
@@ -429,7 +444,7 @@ spec:
                  maintenance shares the dispatch client. */}}
             {{- $kc := .ctx.Values.executor.kubeClient | default dict }}
             {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 200) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS" "exchangeQps" 0) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_BURST" "exchangeBurst" 0) }}
-            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (get $kc (index $k 1)) "cluster" (index $k 2)) }}
+            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (index $kc (index $k 1)) "cluster" (index $k 2)) }}
             {{- if and $v (or (ne $v "0") (eq (index $k 1) "maintenanceQps")) }}
             - name: {{ index $k 0 }}
               value: {{ $v | quote }}
@@ -523,7 +538,7 @@ spec:
                  16 workers. 0 renders nothing. */}}
             {{- $disp := .ctx.Values.config.scheduler.dispatch | default dict }}
             {{- range $k := list (list "DEXAFLOW_SCHEDULER_DISPATCH_BUFFER_SIZE" "bufferSize" 512) (list "DEXAFLOW_SCHEDULER_DISPATCH_WORKERS" "workers" 16) }}
-            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (get $disp (index $k 1)) "cluster" (index $k 2)) }}
+            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (index $disp (index $k 1)) "cluster" (index $k 2)) }}
             {{- if and $v (ne $v "0") }}
             - name: {{ index $k 0 }}
               value: {{ $v | quote }}
@@ -648,6 +663,18 @@ spec:
               value: "true"
             - name: DEXAFLOW_OBSERVABILITY_OTEL_ENDPOINT
               value: {{ .ctx.Values.observability.otel.endpoint | quote }}
+            {{- if not (kindIs "invalid" .ctx.Values.observability.otel.sampleRatio) }}
+            - name: DEXAFLOW_OBSERVABILITY_OTEL_SAMPLE_RATIO
+              value: {{ .ctx.Values.observability.otel.sampleRatio | quote }}
+            {{- end }}
+            {{- if .ctx.Values.observability.otel.skipProbeSpans }}
+            - name: DEXAFLOW_OBSERVABILITY_OTEL_SKIP_PROBE_SPANS
+              value: "true"
+            {{- end }}
+            {{- end }}
+            {{- if (.ctx.Values.metrics).dropLegacyNames }}
+            - name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES
+              value: "true"
             {{- end }}
             {{- if .ctx.Values.agentTLS.enabled }}
             # TLS on the agent gRPC channel (issue #58). The server cert is

@@ -324,7 +324,7 @@ Roles that do not serve the full API \(the ADR 0049 scheduler role\) still need 
 This handler is intentionally unauthenticated \(probes carry no token\) and does not run the API middleware chain; it is the same trust level as scraping /metrics, which is already public.
 
 <a name="Observe"></a>
-## func [Observe](<https://github.com/dexadata/dexaflow/blob/main/internal/api/observe.go#L20>)
+## func [Observe](<https://github.com/dexadata/dexaflow/blob/main/internal/api/observe.go#L22>)
 
 ```go
 func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc
@@ -1187,7 +1187,7 @@ type MarkerRunFinder interface {
 ```
 
 <a name="Metrics"></a>
-## type [Metrics](<https://github.com/dexadata/dexaflow/blob/main/internal/api/observe.go#L13-L15>)
+## type [Metrics](<https://github.com/dexadata/dexaflow/blob/main/internal/api/observe.go#L15-L17>)
 
 Metrics records HTTP request metrics. observability.Metrics implements it.
 

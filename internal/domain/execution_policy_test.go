@@ -249,3 +249,36 @@ func TestExecutionPolicyRejectsBadIdentityConfig(t *testing.T) {
 		}
 	}
 }
+
+// A prefix entry without a path boundary must not admit an image of a sibling
+// repository (#2827): "ghcr.io/acme*" admits "ghcr.io/acme/app" and
+// "ghcr.io/acme-tools:1", but not "ghcr.io/acme-evil/x", whose path leaves the
+// component the "*" ends.
+func TestImagePrefixStopsAtTheComponentItEnds(t *testing.T) {
+	cases := []struct {
+		entry, image string
+		want         bool
+	}{
+		{"ghcr.io/acme*", "ghcr.io/acme/app:v1", true},
+		{"ghcr.io/acme*", "ghcr.io/acme/team/app@sha256:ab", true},
+		{"ghcr.io/acme*", "ghcr.io/acme:v1", true},
+		{"ghcr.io/acme*", "ghcr.io/acme-tools:v1", true},
+		{"ghcr.io/acme*", "ghcr.io/acme-evil/x:v1", false},
+		{"ghcr.io/acme*", "ghcr.io/acmeevil/x", false},
+		{"ghcr.io/acme/team-*", "ghcr.io/acme/team-a:v1", true},
+		{"ghcr.io/acme/team-*", "ghcr.io/acme/team-a/sub:v1", false},
+		{"ghcr.io/acme/*", "ghcr.io/acme/a/b:v1", true},
+		{"ghcr.io/acme/*", "ghcr.io/acme-evil/x", false},
+		{"ghcr.io/acme/app:*", "ghcr.io/acme/app:v1", true},
+		{"ghcr.io/acme/app@*", "ghcr.io/acme/app@sha256:ab", true},
+		{"ghcr.io/acme/app@*", "ghcr.io/acme/app-evil@sha256:ab", false},
+		{"*", "anything.example.com/x/y:z", true},
+		{"busybox:1.36", "busybox:1.36", true},
+		{"busybox:1.36", "busybox:1.36-evil", false},
+	}
+	for _, c := range cases {
+		if got := imageAllowed([]string{c.entry}, c.image); got != c.want {
+			t.Errorf("imageAllowed([%q], %q) = %v, want %v", c.entry, c.image, got, c.want)
+		}
+	}
+}

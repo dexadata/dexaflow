@@ -35,10 +35,11 @@ import (
 // the caller defers unconditionally. The stop func fires drain-then-gRPC-stop,
 // matching the pre-0049 defer order (LIFO: drainDispatch before the bounded
 // graceful stop, see stopGRPCWithin).
-func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, xcomSvc *xcom.Service, logSink logs.Sink, logTailer logs.Tailer, allowInsecureSecrets bool, servesScheduler bool, extraHooks []admission.Hook, logger *slog.Logger, metrics *observability.Metrics) (health api.Heartbeater, podDispatch bool, stop func(), err error) {
+func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, xcoms serverXCom, logSink logs.Sink, logTailer logs.Tailer, allowInsecureSecrets bool, servesScheduler bool, extraHooks []admission.Hook, logger *slog.Logger, metrics *observability.Metrics) (health api.Heartbeater, podDispatch bool, stop func(), err error) {
 	if !servesScheduler {
 		return nil, false, func() {}, nil
 	}
+	xcomSvc := xcoms.svc
 	// Warm-worker assignment registry (ADR 0058 N1b1-place). Built ONCE here, only
 	// when warm pools are enabled, and shared between the gRPC handler (workers
 	// register/ack on it via SetWarmPools) and the dispatcher's placer (Assign).
@@ -74,11 +75,13 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 	// Heartbeats and state reports write through their own pool when
 	// database.agent_max_conns is set (#1624), so API traffic that holds every
 	// main pool connection cannot silence them while the reapers keep reaping.
-	agentExec, releaseAgentPG, aerr := agentExecStore(ctx, pg, execStore, cfg.Database, logger)
+	// XCom pushes and pulls follow them onto that pool (agentXCom).
+	agentExec, agentPG, releaseAgentPG, aerr := agentExecStore(ctx, pg, execStore, cfg.Database, logger)
 	if aerr != nil {
 		return nil, false, nil, aerr
 	}
-	grpcSrv, agentSrv, gerr := startAgentGRPC(ctx, cfg.Server.GRPCAddr, authn, agentExec, repo, xcomSvc, logSink, logTailer, cfg.Logs.Tail.OnDemand(cfg.SharedTail()), cfg.Logs.Tail.ReplayBudgetBytes, allowInsecureSecrets, cfg.Auth.SecretScoping, cfg.Auth.SecretLivenessMode, cfg.Auth.MaxAttemptCredentialLifetime, xchg, cfg.Server.GRPCTLSCert, cfg.Server.GRPCTLSKey, warmReg, inflight, metrics, logger)
+	agentXComSvc := agentXCom(xcomSvc, xcoms.backend, xcoms.embedded, pg, agentPG)
+	grpcSrv, agentSrv, gerr := startAgentGRPC(ctx, cfg.Server.GRPCAddr, authn, agentExec, repo, agentXComSvc, logSink, logTailer, cfg.Logs.Tail.OnDemand(cfg.SharedTail()), cfg.Logs.Tail.ReplayBudgetBytes, allowInsecureSecrets, cfg.Auth.SecretScoping, cfg.Auth.SecretLivenessMode, cfg.Auth.MaxAttemptCredentialLifetime, xchg, cfg.Server.GRPCTLSCert, cfg.Server.GRPCTLSKey, warmReg, inflight, metrics, logger)
 	if gerr != nil {
 		releaseAgentPG()
 		return nil, false, nil, gerr
@@ -174,19 +177,41 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 	return health, podDispatch, stop, nil
 }
 
+// serverXCom is the server's XCom service with the store it was built on;
+// embedded marks a store an embedder supplied (Options.XComBackend).
+type serverXCom struct {
+	svc      *xcom.Service
+	backend  xcom.Backend
+	embedded bool
+}
+
 // agentExecStore returns the execution store the agent gRPC handlers use and
 // a func that releases its pool: execStore itself while database.agent_max_conns
 // is unset, else a store over the dedicated agent pool (#1624).
-func agentExecStore(ctx context.Context, pg *storage.Postgres, execStore *storage.ExecutionStore, db config.DatabaseSection, logger *slog.Logger) (*storage.ExecutionStore, func(), error) {
+func agentExecStore(ctx context.Context, pg *storage.Postgres, execStore *storage.ExecutionStore, db config.DatabaseSection, logger *slog.Logger) (*storage.ExecutionStore, *storage.Postgres, func(), error) {
 	agentPG, release, err := pg.ForAgents(ctx, dbOptions(db))
 	if err != nil {
-		return nil, nil, fmt.Errorf("agent pool: %w", err)
+		return nil, nil, nil, fmt.Errorf("agent pool: %w", err)
 	}
 	if agentPG == pg {
-		return execStore, release, nil
+		return execStore, pg, release, nil
 	}
 	logger.Info("agent handlers use a dedicated database pool", "max_conns", db.AgentMaxConns)
-	return execStore.OnPool(agentPG), release, nil
+	return execStore.OnPool(agentPG), agentPG, release, nil
+}
+
+// agentXCom returns the XCom service the agent handlers push and pull
+// through: svc itself while they share the main pool, else svc with its index
+// and, on the Postgres datastore, its value store on agentPG (Redis review
+// R-06), so API traffic that holds every main pool connection cannot block a
+// task's push. A store an embedder supplied (embedded) keeps the whole
+// service as it was built: its index and values stay where the embedder put
+// them.
+func agentXCom(svc *xcom.Service, backend xcom.Backend, embedded bool, pg, agentPG *storage.Postgres) *xcom.Service {
+	if agentPG == pg || embedded {
+		return svc
+	}
+	return svc.WithStores(xcom.OnPool(backend, agentPG.Pool), storage.NewXComIndex(agentPG))
 }
 
 func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.Postgres, repo *storage.Repository, execStore *storage.ExecutionStore, authn *auth.JWTAuthenticator, warmPools *agentrpc.WorkerRegistry, podCaches podCacheSink, logSink logs.Sink, xcoms lineage.XComFetcher, extraHooks []admission.Hook, lease *storage.SchedulerLease, closeLease func(), logger *slog.Logger, metrics *observability.Metrics) (*scheduler.Scheduler, bool, io.Closer, error) {

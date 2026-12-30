@@ -45,6 +45,9 @@ func validateStartup(cfg *config.ServerConfig) error {
 // warning about behavior it does not implement, and a WARN operators learn to
 // ignore is worse than none.
 func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
+	for _, w := range otelEndpointWarnings(cfg.Observability.OTel) {
+		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
+	}
 	// Role resolution is API-side, so this one is gated on the API rather than the
 	// scheduler: an api-only replica is the process that reconciles roles.
 	if cfg.Server.ServesAPI() {
@@ -75,6 +78,9 @@ func warnStartup(cfg *config.ServerConfig, logger *slog.Logger) {
 		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value, "missing_config_key", w.MissingKey)
 	}
 	for _, w := range schedulerDefaultWarnings(cfg) {
+		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
+	}
+	for _, w := range statementTimeoutWarnings(cfg) {
 		logger.Warn(w.Msg, "config_key", w.Key, "value", w.Value)
 	}
 	for _, w := range logPersistenceWarnings(cfg.Logs) {

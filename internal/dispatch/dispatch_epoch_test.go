@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -43,4 +44,37 @@ func TestDispatchMintsAttemptEpoch(t *testing.T) {
 			t.Errorf("warm attempt token epoch has=%v n=%d, want 5", iss.id.HasAttemptEpoch, iss.id.AttemptEpoch)
 		}
 	})
+}
+
+// TestDispatchRecordsTheClaimedEpoch: a dispatch whose context asks for it
+// records the epoch the resolver claimed, so a failure reported after the
+// dispatch returns can name the attempt it belongs to (a late report must
+// never fail an attempt a clear started since). A dispatch that failed
+// before any claim records nothing.
+func TestDispatchRecordsTheClaimedEpoch(t *testing.T) {
+	res := &fakeResolver{resolved: Resolved{
+		TaskInstanceID: "ti-1", TenantID: "acme", Image: "etl:v1", TryNumber: 2, AttemptEpoch: 5,
+	}}
+	ctx := WithAttemptClaim(context.Background())
+	if _, err := newDispatcher(res, &fakeIssuer{token: "t"}, &fakeExecutor{}).Dispatch(ctx, "run-uuid", "etl", "", pythonTask()); err != nil {
+		t.Fatalf("Dispatch: %v", err)
+	}
+	if n, ok := ClaimedAttemptEpoch(ctx); !ok || n != 5 {
+		t.Errorf("claimed epoch = %d, %v; want 5, true", n, ok)
+	}
+
+	failing := &fakeResolver{err: errors.New("not dispatchable")}
+	ctx = WithAttemptClaim(context.Background())
+	if _, err := newDispatcher(failing, &fakeIssuer{token: "t"}, &fakeExecutor{}).Dispatch(ctx, "run-uuid", "etl", "", pythonTask()); err == nil {
+		t.Fatal("Dispatch with a failing resolver succeeded")
+	}
+	if n, ok := ClaimedAttemptEpoch(ctx); ok {
+		t.Errorf("a dispatch that claimed nothing recorded epoch %d", n)
+	}
+
+	// A context that never asked records nothing and reads as no claim.
+	if _, ok := ClaimedAttemptEpoch(context.Background()); ok {
+		t.Error("a bare context reads as a claim")
+	}
+	RecordClaimedAttemptEpoch(context.Background(), 3) // must not panic
 }

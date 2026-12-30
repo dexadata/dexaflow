@@ -1,7 +1,5 @@
 package domain
 
-import "strconv"
-
 // The execution modes of a task attempt: on a warm worker of its DAG version
 // (ADR 0058) or on a dedicated pod of its own (ADR 0002).
 const (
@@ -40,11 +38,9 @@ type WarmPolicy struct {
 	// ServiceAccount is the operator's default task ServiceAccount, the one a
 	// warm worker runs as for its whole life.
 	ServiceAccount string
-	// Unit is executor.unit (ADR 0066 §3): with it a warm pod is one unit.
-	Unit *ResourceUnit
-	// Limits is executor.defaults.limits_* (#537): without a unit they size
-	// the warm pod.
-	Limits *DefaultLimits
+	// Sizing is the task sizing rule (#3127): it sizes the warm pod and
+	// decides which tasks run on one exactly as on a dedicated pod.
+	Sizing TaskSizing
 	// SourceModeImage is the runtime image when source mode is on, "" when it
 	// is off (ADR 0067 §3).
 	SourceModeImage string
@@ -165,22 +161,8 @@ func warmPlacementField(t TaskSpec) string {
 	return ""
 }
 
-// sizeReason refuses a task larger than a warm pod: with a unit a warm pod is
-// one unit, so only a size-1 task that declares no resources fits; without
-// one the warm pod gets the default limits, so a task that would get a larger
-// limit on a dedicated pod takes one.
+// sizeReason refuses a task that would not run on a warm pod exactly as on a
+// dedicated one (TaskSizing.WarmReason).
 func (p WarmPolicy) sizeReason(t TaskSpec) string {
-	if p.Unit != nil {
-		switch {
-		case p.Unit.WarmEligible(t):
-			return ""
-		case t.EffectivePoolSlots() != 1:
-			return "size " + strconv.Itoa(t.EffectivePoolSlots()) + " is above the warm pod's 1 unit"
-		}
-		return "resources set (a warm pod is 1 unit)"
-	}
-	if !p.Limits.WarmEligible(t) {
-		return "resources above the warm pod's default limits"
-	}
-	return ""
+	return p.Sizing.WarmReason(t)
 }

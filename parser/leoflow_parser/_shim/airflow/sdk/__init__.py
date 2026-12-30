@@ -79,6 +79,7 @@ class _TaskBranchOperator(PythonOperator):
     so a subclass is not taken for a supported branch operator."""
 
     __leoflow_branch__ = "branch"
+    custom_operator_name = "@task.branch"
 
 
 class _TaskShortCircuitOperator(PythonOperator):
@@ -86,6 +87,7 @@ class _TaskShortCircuitOperator(PythonOperator):
     its downstream (ADR 0064)."""
 
     __leoflow_branch__ = "short_circuit"
+    custom_operator_name = "@task.short_circuit"
 
 
 class _TaskBashOperator(PythonOperator):
@@ -94,6 +96,7 @@ class _TaskBashOperator(PythonOperator):
     to a python task; the marker tells the compiler which one it is."""
 
     __leoflow_task_bash__ = True
+    custom_operator_name = "@task.bash"
 
 
 class _TaskSensorOperator(PythonOperator):
@@ -104,6 +107,7 @@ class _TaskSensorOperator(PythonOperator):
     become op_args and op_kwargs, which must be JSON values."""
 
     __leoflow_operator_class__ = "airflow.providers.standard.sensors.python.PythonSensor"
+    custom_operator_name = "@task.sensor"
 
     def __init__(self, task_id, **kwargs):
         self._sensor_kwargs = {k: v for k, v in kwargs.items() if k != "dag"}
@@ -159,6 +163,10 @@ def _task_factory(func, op_class, dec_kwargs, *, mappable):
         op_kwargs = dict(dec_kwargs)
         task_id = op_kwargs.pop("task_id", None) or func.__name__
         op = op_class(task_id=task_id, **op_kwargs)
+        if op_class is PythonOperator:
+            # Airflow's _PythonDecoratedOperator names itself "@task"; a
+            # classic PythonOperator keeps its class name (#2912).
+            op.custom_operator_name = "@task"
         op.python_callable = func
         op.op_args = args
         op.op_kwargs = kwargs

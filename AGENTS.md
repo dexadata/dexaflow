@@ -296,6 +296,41 @@ about ninety minutes: fix, pick, prepare, tag, release run).
   types live in `pkg/`, and the `internal/` packages alias them; implementations
   stay internal.
 
+### Observability conventions
+
+Principle 10 in practice. Every new feature, component and binary ships with
+metrics, OpenTelemetry tracing and structured logs that follow these rules
+from its first pull request, the Dexa Engine and any other new runtime
+included; a pull request that adds a code path without them says why in
+"How it was tested". Existing gaps are tracked in the `area/observability`
+issues, so new code does not copy them.
+
+- **Metrics.** Prometheus families named `dexaflow_<area>_<what>_<unit>`
+  (`_seconds`, `_bytes`, `_total` for counters), with help text and bounded
+  labels: `dag_id`, `task_id`, `tenant`, `pool`, `state`, a route template,
+  never a raw id, URL or error message. A duration histogram sets buckets for
+  the range it measures; the client default stops at 10 s. Run
+  `make gen-metrics-reference` and say in the pull request which question the
+  family answers, and if an Airflow metric answers it too, add the row to
+  "Coming from Airflow metrics" on that page.
+- **Traces.** Spans come from the global OpenTelemetry tracer, so they cost
+  nothing when tracing is off. Name a span `<component>.<operation>`, set its
+  kind (server for an inbound request, client for a call out), use the stable
+  semantic convention attribute names and `dexaflow.*` for our own
+  (`dexaflow.dag_id`, `dexaflow.run_id`, `dexaflow.task_id`,
+  `dexaflow.try_number`), record the error and set the error status on a
+  failure, and pass the context on so the next span is a child.
+- **Logs.** `log/slog`, JSON in production, the context-taking calls
+  (`InfoContext` and the rest) on any path that has a context, and these keys
+  for the same things everywhere: `dag_id`, `run_id`, `task_id`,
+  `try_number`, `tenant_id`, `error`.
+- **Components outside the Go server** (the agent, the Python runtime, the Dexa
+  Engine) follow the same contract: JSON logs with the attempt keys above,
+  trace context read from `TRACEPARENT` and spans exported over OTLP with the
+  standard `OTEL_*` variables, and their numbers reported to the control
+  plane, which publishes them as `dexaflow_*` families. A new component does
+  not get its own metrics endpoint when a short-lived pod could not be scraped.
+
 ### Testing discipline
 
 - **Show the result.** `make lint` and `go test ./...` run before a change is
