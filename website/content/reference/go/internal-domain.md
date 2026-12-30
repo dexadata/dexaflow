@@ -1967,13 +1967,14 @@ const (
     DagRunStateRunning DagRunState = "running"
     // DagRunStateSuccess means every leaf task reached a successful terminal state.
     DagRunStateSuccess DagRunState = "success"
-    // DagRunStateFailed means the run finished with at least one failure.
+    // DagRunStateFailed means the run finished with a leaf task failed or
+    // upstream_failed (scheduler.FinalizeRun, #3097).
     DagRunStateFailed DagRunState = "failed"
 )
 ```
 
 <a name="DagRunState.IsTerminal"></a>
-### func \(DagRunState\) [IsTerminal](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L79>)
+### func \(DagRunState\) [IsTerminal](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L80>)
 
 ```go
 func (s DagRunState) IsTerminal() bool
@@ -1982,7 +1983,7 @@ func (s DagRunState) IsTerminal() bool
 IsTerminal reports whether the dag run state is final.
 
 <a name="DagRunState.Valid"></a>
-### func \(DagRunState\) [Valid](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L69>)
+### func \(DagRunState\) [Valid](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L70>)
 
 ```go
 func (s DagRunState) Valid() bool
