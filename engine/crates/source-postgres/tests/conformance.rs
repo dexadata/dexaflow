@@ -26,7 +26,7 @@ use arrow_array::types::{
 use arrow_array::{Array, RecordBatch};
 use arrow_buffer::i256;
 use common::{Db, full, read_all, rows};
-use dexaflow_source_postgres::contract::{ConnectionLimits, CursorValue, Mode, Window};
+use dexaflow_source_postgres::contract::{ConnectionLimits, CursorValue, Mode, Plan, Window};
 use dexaflow_source_postgres::error::SchemaChange;
 use dexaflow_source_postgres::{
     CostMode, Error, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls, ViewKind,
@@ -1549,6 +1549,106 @@ async fn an_integer_cursor_is_the_split_key_of_a_bounded_window() {
     let plan = source.plan(&window("at")).await.unwrap();
     assert_eq!(plan.view, ViewKind::BoundedWindow);
     assert_eq!(plan.splits.len(), 1, "{}", plan.split_reason);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn key_ranges_follow_the_rows_across_a_gap_and_within_the_window() {
+    let Some(db) = Db::new().await else { return };
+    // 40,000 analyzed keys, then a gap, then rows the statistics have not
+    // seen: equal widths over 1..101,200 would put most rows in one range.
+    // A statistics target of 1000 makes ANALYZE sample 300,000 rows, so it
+    // reads every row and the cuts do not vary with its random sample.
+    db.exec(
+        "CREATE TABLE gapped (id int8 PRIMARY KEY, pad text NOT NULL);
+         ALTER TABLE gapped ALTER COLUMN id SET STATISTICS 1000;
+         INSERT INTO gapped SELECT g, repeat('p', 100) FROM generate_series(1, 40000) g;
+         ANALYZE gapped;
+         INSERT INTO gapped SELECT g, repeat('p', 100) FROM generate_series(100001, 101200) g;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        read_bytes_per_second: 1,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let window = |previous: Option<i64>| {
+        let mut req = full(db.table("gapped"));
+        req.mode = Mode::Incremental {
+            cursor: "id".into(),
+            safety_lag: Duration::from_secs(0),
+            previous_bound: previous.map(CursorValue::Integer),
+        };
+        req
+    };
+    let highs = |plan: &Plan| -> Vec<Option<i64>> {
+        plan.splits
+            .iter()
+            .map(|s| match s {
+                Split::KeyRange { high, .. } => *high,
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let plan = source.plan(&window(None)).await.unwrap();
+    assert_eq!(plan.splits.len(), 4, "{}", plan.split_reason);
+    let h = highs(&plan);
+    // Cut where the analyzed rows are, near 10,000, 20,000 and 30,000.
+    for (got, want) in h.iter().take(3).zip([10_001, 20_001, 30_001]) {
+        let got = got.unwrap();
+        assert!((got - want).abs() <= 100, "{h:?}");
+    }
+    // The next run's window holds only new keys: its ranges cover its own
+    // keys, not the relation's. (Analyzed: the server's estimate of rows it
+    // has no statistics for is too small to ask for more than one split.)
+    db.exec(
+        "INSERT INTO gapped SELECT g, repeat('p', 100) FROM generate_series(200001, 240000) g;
+         ANALYZE gapped;",
+    )
+    .await;
+    let plan = source.plan(&window(Some(101_200))).await.unwrap();
+    assert_eq!(plan.splits.len(), 4, "{}", plan.split_reason);
+    let h = highs(&plan);
+    assert_eq!(h[3], None, "{h:?}");
+    for (got, want) in h.iter().take(3).zip([210_001, 220_001, 230_001]) {
+        let got = got.unwrap();
+        assert!((got - want).abs() <= 100, "{h:?}");
+    }
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_window_the_statistics_do_not_see_is_sparse_by_its_own_rows() {
+    let Some(db) = Db::new().await else { return };
+    // New keys past the statistics, 1 in 50: dense next to the relation's
+    // 40,000 rows, sparse next to the window's own 400.
+    db.exec(
+        "CREATE TABLE unseen (id int8 PRIMARY KEY, pad text NOT NULL);
+         INSERT INTO unseen SELECT g, repeat('p', 100) FROM generate_series(1, 40000) g;
+         ANALYZE unseen;
+         INSERT INTO unseen SELECT 100000 + g * 50, repeat('p', 100) FROM generate_series(1, 400) g;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        read_bytes_per_second: 1,
+        target_split_bytes: 1,
+        ..ConnectionLimits::default()
+    });
+    let mut req = full(db.table("unseen"));
+    req.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::from_secs(0),
+        previous_bound: Some(CursorValue::Integer(40_000)),
+    };
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.splits.len(), 1, "{}", plan.split_reason);
+    assert!(
+        plan.split_reason.contains("sparse"),
+        "{}",
+        plan.split_reason
+    );
     db.drop().await;
 }
 
