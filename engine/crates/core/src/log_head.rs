@@ -23,6 +23,10 @@ const VERSION: u32 = 1;
 /// The largest head a publish may store, in bytes of its JSON form.
 pub const LOG_HEAD_MAX_BYTES: usize = 1024 * 1024;
 
+/// The size past which the reader that publishes a head logs a warning
+/// with the table count: the head is rewritten on every publish.
+pub const LOG_HEAD_WARN_BYTES: usize = 64 * 1024;
+
 /// How a source orders two of its own log positions. A position is opaque
 /// to the engine: only the source that wrote it can compare it.
 pub trait PositionOrder {

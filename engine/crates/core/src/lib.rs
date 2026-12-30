@@ -20,7 +20,9 @@ pub use error::{BoxError, Error};
 /// item 6, amendment of 2026-12-30). A sink records it with the column.
 pub const SOURCE_TYPE_KEY: &str = "dexaflow.source_type";
 pub use ids::{Attempt, CommitId, Generation, StreamRef, check_name};
-pub use log_head::{LOG_HEAD_MAX_BYTES, LogHead, PositionOrder, Snapshot, TableState};
+pub use log_head::{
+    LOG_HEAD_MAX_BYTES, LOG_HEAD_WARN_BYTES, LogHead, PositionOrder, Snapshot, TableState,
+};
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{
     ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest, SinkHead,
