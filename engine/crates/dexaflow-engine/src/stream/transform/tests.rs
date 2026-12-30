@@ -123,6 +123,21 @@ fn a_query_over_many_rows_at_once_is_refused_with_why() {
 }
 
 #[test]
+fn a_subquery_is_refused_as_one_before_the_optimizer_turns_it_into_a_join() {
+    for sql in [
+        "SELECT id FROM source WHERE id IN (SELECT id FROM source WHERE amount > 1)",
+        "SELECT id FROM source WHERE EXISTS (SELECT 1 FROM source)",
+        "SELECT id, (SELECT abs(id) FROM source LIMIT 1) AS m FROM source",
+    ] {
+        let e = plan(sql).err().unwrap_or_default();
+        assert!(
+            e.contains("a subquery needs more than one row at once"),
+            "{sql}: {e}"
+        );
+    }
+}
+
+#[test]
 fn a_volatile_function_is_refused_because_a_retry_would_load_other_rows() {
     for sql in [
         "SELECT id, random() AS r FROM source",
@@ -180,4 +195,55 @@ fn a_statement_that_is_not_a_query_is_refused() {
 fn a_cast_that_fails_on_a_row_fails_the_batch() {
     let t = plan("SELECT CAST(note AS BIGINT) AS n FROM source").unwrap();
     assert!(t.apply(&batch(0, 3)).is_err());
+}
+
+#[test]
+fn an_empty_sql_says_so() {
+    assert_eq!(
+        plan("").err().as_deref(),
+        Some("transform: the SQL is empty")
+    );
+}
+
+#[test]
+fn a_misspelled_function_names_the_one_meant() {
+    let e = plan("SELECT abss(id) AS a FROM source")
+        .err()
+        .unwrap_or_default();
+    assert!(e.contains("Did you mean 'abs'?"), "{e}");
+}
+
+#[test]
+fn sql_forms_that_need_the_expression_planners_plan_and_run() {
+    // POSITION ... IN and SUBSTRING ... FROM are rewritten by the unicode
+    // planner; without it they do not plan.
+    let t = plan("SELECT id, position('1' IN note) AS p, substring(note FROM 2) AS s FROM source")
+        .unwrap();
+    let out = t.apply(&batch(10, 12)).unwrap();
+    let p = out
+        .column(1)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .map(|a| a.value(0));
+    let p = p.or_else(|| {
+        out.column(1)
+            .as_any()
+            .downcast_ref::<arrow_array::Int32Array>()
+            .map(|a| i64::from(a.value(0)))
+    });
+    assert_eq!(p, Some(2), "{out:?}");
+    let s = out
+        .column(2)
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap();
+    assert_eq!(s.value(0), "10");
+}
+
+#[test]
+fn a_transform_debugs_as_its_step_count_and_schema() {
+    let t = plan("SELECT id FROM source WHERE amount > 0").unwrap();
+    let shown = format!("{t:?}");
+    assert!(shown.starts_with("Transform { steps: "), "{shown}");
+    assert!(shown.contains("\"id\""), "{shown}");
 }

@@ -1,0 +1,11 @@
+# Mutants that cannot change behavior, so no test can catch them. Each entry
+# says why; keep the list short and specific.
+exclude_re = [
+  # The transform's planner options are the defaults, so a fresh default is
+  # the same value.
+  'replace <impl ContextProvider for Provider>::options -> &ConfigOptions with Box::leak\(Box::new\(Default::default\(\)\)\)',
+  # The transform registers no aggregate, window or higher order function:
+  # these lists only feed the planner's "Did you mean" hint, and the empty
+  # list they return is what the mutants return or close to it.
+  '<impl ContextProvider for Provider>::(udaf_names|udwf_names|higher_order_function_names)',
+]

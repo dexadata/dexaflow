@@ -117,3 +117,28 @@ pub fn write_metrics(env: &dyn Fn(&str) -> Option<String>, counts: Counts) -> st
     });
     std::fs::write(path, body.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn an_error_line_carries_the_level_the_message_and_the_error() {
+        let mut out = Vec::new();
+        let task = Identity {
+            dag_id: "etl".into(),
+            ..Identity::default()
+        };
+        Log::new(&mut out, &task, "orders", Role::Data)
+            .error("stage failed", "disk full")
+            .unwrap();
+        let line: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(line["level"], "ERROR");
+        assert_eq!(line["msg"], "stage failed");
+        assert_eq!(line["error"], "disk full");
+        assert_eq!(line["dag_id"], "etl");
+        assert_eq!(line["stream"], "orders");
+    }
+}

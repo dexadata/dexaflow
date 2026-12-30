@@ -1,0 +1,103 @@
+name: Engine test environment
+description: >-
+  The servers, toolchain, cargo tools and readers the engine tests and the
+  mutation shards need: a Postgres with TLS for the conformance kit, the S3
+  bucket of the stream tests (the job declares the LocalStack service), the
+  pinned Rust toolchain, the cached cargo tools and build, and the Iceberg
+  readers of the kill injection suite. Run after checkout.
+runs:
+  using: composite
+  steps:
+    - name: Start a Postgres server with TLS for the conformance kit
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        # A service container cannot take server options, so the server
+        # runs here. A throwaway root signs a certificate for localhost:
+        # the kit checks that reads verify it and that the public roots
+        # refuse it. The key is copied inside the container so the server
+        # user owns it, as Postgres requires.
+        mkdir pg-tls && cd pg-tls
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+          -keyout root.key -out root.pem -days 1 -subj "/CN=engine CI root"
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+          -keyout server.key -out server.csr -subj "/CN=localhost"
+        printf 'subjectAltName=DNS:localhost\n' > san.cnf
+        openssl x509 -req -in server.csr -CA root.pem -CAkey root.key -CAcreateserial \
+          -out server.crt -days 1 -extfile san.cnf
+        chmod 644 server.key
+        docker run -d --name engine-pg -p 5432:5432 -e POSTGRES_PASSWORD=postgres \
+          -v "$PWD:/certs:ro" --entrypoint bash mirror.gcr.io/library/postgres:18 -c \
+          'install -o postgres -m 600 /certs/server.key /tmp/server.key &&
+           install -o postgres -m 644 /certs/server.crt /tmp/server.crt &&
+           exec docker-entrypoint.sh postgres -c ssl=on \
+             -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key'
+        echo "DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT=$PWD/root.pem" >> "$GITHUB_ENV"
+        # Over TCP: the server the image runs while it initializes listens
+        # on its socket only.
+        for _ in $(seq 1 30); do
+          if docker exec engine-pg pg_isready -h 127.0.0.1 -U postgres; then exit 0; fi
+          sleep 2
+        done
+        docker logs engine-pg
+        exit 1
+
+    - name: Create the S3 bucket of the stream tests
+      shell: bash
+      working-directory: engine
+      run: |
+        for _ in $(seq 1 30); do
+          if curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" --user test:test \
+            -X PUT http://127.0.0.1:4566/engine-lake; then exit 0; fi
+          sleep 2
+        done
+        exit 1
+
+    - name: Install the pinned toolchain
+      shell: bash
+      working-directory: engine
+      run: |
+        # rustup reads engine/rust-toolchain.toml and installs exactly that
+        # release with its components.
+        rustup show active-toolchain || rustup toolchain install
+        rustc --version
+        cargo --version
+
+    - name: Cache cargo tools, registry and build
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/bin/cargo-llvm-cov
+          ~/.cargo/bin/cargo-deny
+          ~/.cargo/bin/cargo-mutants
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          engine/target
+        # The tool versions live in this file, so the file is part of the key.
+        key: engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml', '.github/actions/engine-test-env/action.yaml') }}-${{ hashFiles('engine/Cargo.lock') }}
+        restore-keys: |
+          engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml', '.github/actions/engine-test-env/action.yaml') }}-
+
+    - name: Install cargo-llvm-cov, cargo-deny and cargo-mutants
+      shell: bash
+      working-directory: engine
+      run: |
+        # Built from source at an exact version with the lock file each tool
+        # publishes. The versions are written in the install lines so
+        # scripts/check-workflow-pins.sh can read them. The cache above
+        # makes this a no-op after the first run.
+        have() { cargo "$1" --version 2>/dev/null | grep -qF "$2"; }
+        have llvm-cov 0.9.4 || cargo install --locked cargo-llvm-cov@0.9.4
+        have deny 0.22.3 || cargo install --locked cargo-deny@0.22.3
+        have mutants 27.1.0 || cargo install --locked cargo-mutants@27.1.0
+
+    - name: Install the Iceberg readers the kill injection suite checks against
+      shell: bash
+      working-directory: engine
+      run: |
+        # Two independent readers of the table the Parquet sink publishes
+        # (ADR 0127 consequences). The suite reads it back with both when
+        # DEXAFLOW_ICEBERG_READERS names this interpreter.
+        python3 -m venv "$RUNNER_TEMP/readers"
+        "$RUNNER_TEMP/readers/bin/pip" install --quiet duckdb==2.0.1 'pyiceberg[pyarrow]==0.12.0'
+        echo "DEXAFLOW_ICEBERG_READERS=$RUNNER_TEMP/readers/bin/python" >> "$GITHUB_ENV"

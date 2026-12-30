@@ -718,3 +718,6 @@ where
         )
         .boxed()
 }
+
+#[cfg(test)]
+mod tests;

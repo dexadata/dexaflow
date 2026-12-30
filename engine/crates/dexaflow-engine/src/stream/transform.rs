@@ -308,9 +308,6 @@ fn check_expr(expr: &Expr) -> Result<(), String> {
             Expr::ScalarSubquery(_) | Expr::InSubquery(_) | Expr::Exists(_) => Err(format!(
                 "transform: {ROW_BY_ROW}; a subquery needs more than one row at once"
             )),
-            Expr::AggregateFunction(_) | Expr::WindowFunction(_) => Err(format!(
-                "transform: {ROW_BY_ROW}; {e} needs more than one row at once"
-            )),
             _ => Ok(()),
         };
         match verdict {

@@ -1008,9 +1008,17 @@ async fn reads_never_exceed_the_connection_limit() {
 async fn a_role_that_cannot_measure_still_reads() {
     let Some(db) = Db::new().await else { return };
     let role = format!("{}_reader", db.schema);
+    // The role logs in like the test's own user: with its password where the
+    // server asks for one (the CI service does), with none under trust.
+    let password = db.config.get_password().map_or_else(String::new, |p| {
+        format!(
+            " PASSWORD '{}'",
+            String::from_utf8_lossy(p).replace('\'', "''")
+        )
+    });
     db.exec(&format!(
         "CREATE TABLE r (id int); INSERT INTO r VALUES (1), (2);
-         DROP ROLE IF EXISTS {role}; CREATE ROLE {role} LOGIN;
+         DROP ROLE IF EXISTS {role}; CREATE ROLE {role} LOGIN{password};
          GRANT USAGE ON SCHEMA {s} TO {role}; GRANT SELECT ON r TO {role};",
         s = db.schema
     ))
