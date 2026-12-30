@@ -1099,6 +1099,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "dexaflow-sink-bigquery"
+version = "0.0.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "bytes",
+ "dexaflow-engine-commit",
+ "dexaflow-engine-core",
+ "dexaflow-sink-parquet",
+ "futures",
+ "object_store",
+ "parquet",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "dexaflow-sink-parquet"
 version = "0.0.0"
 dependencies = [
