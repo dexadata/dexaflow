@@ -1548,7 +1548,12 @@ main() {
       pending="$(git ls-tree --name-only "origin/$base" .changes/unreleased/ 2>/dev/null | grep -cE '\.ya?ml$')"
     fi
     local base_note="" from_chart
-    [ "$base_ok" = 1 ] || base_note=" (MISSING on origin: create it from v$(minor_of "$version").0 before the real cut)"
+    if [ "$base_ok" != 1 ]; then
+      case "$version" in
+        *.0|*.0-rc.*) base_note=" (MISSING on origin: create it from v$(minor_of "$version").0-rc.1 before the real cut)" ;;
+        *) base_note=" (MISSING on origin: create it from v$(minor_of "$version").0 before the real cut)" ;;
+      esac
+    fi
     from_chart="$(git show "origin/$base:helm/dexaflow/Chart.yaml" 2>/dev/null | awk '/^version:/{print $2; exit}')"
     printf '  base:          %s%s\n  branch:        release/%s\n  tag:           %s\n  chart version: %s -> %s\n  kind:          %s\n  fragments:     %s\n  changelog:     %s\n  main sync:     %s\n' \
       "$base" "$base_note" "$tag" "$tag" "${from_chart:-$(read_chart_version)}" "$cv" \
