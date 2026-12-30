@@ -2458,3 +2458,9 @@ The migrate Job also follows `image.tag` now. With only `image.tag` set, it
 used to run the migrate image of the chart's `appVersion`, so a newer server
 could start over an older schema. Set `migrations.image.tag` to run another
 migrate image on purpose.
+
+The render also refuses a control-plane `resources.requests` above its
+`resources.limits`, which the apiserver refused with only the two numbers.
+Values that set `resources.requests` alone keep the chart's default limits
+(cpu 1, memory 512Mi), so a memory request of `1Gi` needs
+`resources.limits.memory` too.

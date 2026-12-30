@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **The chart refuses a control-plane request above its limit, naming the value to set.** Values that set `resources.requests` alone keep the default limits (cpu 1, memory 512Mi), and the apiserver refused the Deployment with only the two numbers.
+time: 2026-12-30T11:10:00.000000+00:00

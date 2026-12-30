@@ -853,6 +853,53 @@ DEXAFLOW_CONFIG and the policy's own env entry has to.
 {{- end -}}
 
 {{/*
+dexaflow.quantity: a Kubernetes resource quantity in base units (cores or
+bytes) as a float, or "" when the value is not one the chart can read (the
+apiserver then judges it). Reads a whole or decimal number with a binary
+suffix (Ki to Ei), a decimal suffix (m, k to E) or a decimal exponent.
+*/}}
+{{- define "dexaflow.quantity" -}}
+{{- $raw := . -}}
+{{- if kindIs "float64" $raw -}}{{- $raw = printf "%f" $raw -}}{{- end -}}
+{{- $raw = toString $raw | trim -}}
+{{- if regexMatch "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(m|Ki|Mi|Gi|Ti|Pi|Ei|k|M|G|T|P|E|[eE][+-]?[0-9]{1,2})?$" $raw -}}
+{{- $num := regexFind "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)" $raw -}}
+{{- $unit := trimPrefix $num $raw -}}
+{{- $v := float64 (printf "0%s" $num) -}}
+{{- if regexMatch "^[eE][+-]?[0-9]" $unit -}}
+{{- $exp := int (substr 1 -1 $unit | trimPrefix "+") -}}
+{{- range until (int (max $exp (sub 0 $exp))) -}}
+{{- if gt $exp 0 -}}{{- $v = mulf $v 10 -}}{{- else -}}{{- $v = divf $v 10 -}}{{- end -}}
+{{- end -}}
+{{- else -}}
+{{- $v = mulf $v (get (dict "" 1 "m" 0.001 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "P" 1e15 "E" 1e18 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "Pi" 1125899906842624 "Ei" 1152921504606846976) $unit) -}}
+{{- end -}}
+{{- printf "%f" $v -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+dexaflow.requestsWithinLimits fails the render when a control-plane request is
+above its limit. The apiserver refuses that Deployment naming only the two
+numbers, and it is what values that set resources.requests alone produce:
+Helm merges them over the chart's default limits.
+*/}}
+{{- define "dexaflow.requestsWithinLimits" -}}
+{{- $res := .Values.resources | default dict -}}
+{{- range $kind := list "cpu" "memory" -}}
+{{- $req := dig "requests" $kind "" $res -}}
+{{- $lim := dig "limits" $kind "" $res -}}
+{{- if and $req $lim -}}
+{{- $r := include "dexaflow.quantity" $req -}}
+{{- $l := include "dexaflow.quantity" $lim -}}
+{{- if and $r $l (gt (float64 $r) (float64 $l)) -}}
+{{- fail (printf "resources.requests.%s %q is above resources.limits.%s %q, which Kubernetes refuses. Values that set resources.requests alone keep the chart's default limits (cpu 1, memory 512Mi): set resources.limits.%s too." $kind (toString $req) $kind (toString $lim) $kind) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 GOMEMLIMIT for the control-plane container: goMemLimit.percent of
 resources.limits.memory, in whole MiB. The Go runtime does not read the cgroup
 limit on its own; without this variable the GC paces on heap growth alone, so a

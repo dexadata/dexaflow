@@ -18,6 +18,7 @@ serves XCom reads of the values pushed before the move.
 {{- if and (not .Values.auth.existingSecret) (not .Values.auth.jwtSecret) -}}
 {{- fail "auth.jwtSecret or auth.existingSecret is required: the control plane signs every session and agent token with it. Generate one with: openssl rand -hex 32" -}}
 {{- end -}}
+{{- include "dexaflow.requestsWithinLimits" . -}}
 {{- /* The example values ship CHANGEME placeholders, and one of them is a valid
      32 character secretKey: an install copied verbatim would encrypt every
      Connection with a key printed in the repository (0.7.0 chart review, B3).
