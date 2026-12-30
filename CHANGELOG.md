@@ -42,6 +42,8 @@ The 0.4 series and older are in docs/changelog/, one file per series: [0.4](docs
 
 ### Security
 
+- **The data runtime image ships pyarrow 26.0.1.** The `py3.11-data` task image locked pyarrow 26.0.0, affected by CVE-2026-111497 (critical, fixed in 26.0.1). The lock moves to 26.0.1 and nothing else changes. Rebuild DAG images based on the data image to pick it up.
+
 - **An image allowlist prefix no longer admits a sibling repository** (#2827). An `execution_allowlist.images` entry that ends in `*` in the middle of a path component, such as `ghcr.io/acme*`, was a plain string prefix, so it also admitted `ghcr.io/acme-evil/x`. The `*` now stands for the rest of that path component only: `ghcr.io/acme/app` and `ghcr.io/acme-tools:v1` still pass, `ghcr.io/acme-evil/x` is refused. Entries ending in `/*`, `:*` or `@*`, exact references and the lone `*` match as before. Check the boot warnings before upgrading: an image the list now refuses fails at register.
 
 ## [0.6.4] - 2026-12-28
