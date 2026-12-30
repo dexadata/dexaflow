@@ -1772,8 +1772,9 @@ and do not use the `HTTP_PROXY` / `HTTPS_PROXY` environment, since through a
 proxy the real destination could not be checked. A refused alert is logged and
 counted as a failed delivery, like any other send error.
 
-The Helm chart turns the block on under the `cluster` install profile, which a
-fresh install gets, and leaves it to the server default (off) under `legacy`.
+The Helm chart turns the block on under the `cluster` install profile, which
+every release gets since 0.7.0 unless its values set `profile: legacy`, and
+leaves it to the server default (off) under `legacy`.
 A value set in `config.alerts.blockPrivateDestinations` wins over the profile.
 
 If an alert endpoint legitimately lives on a private network (an on-premises
