@@ -85,7 +85,7 @@ pending_announced() {
 	local head="$1" f
 	for f in "$head/$FRAGMENT_DIR"/*.yaml "$head/$FRAGMENT_DIR"/*.yml; do
 		[ -f "$f" ] || continue
-		fragment_kind "$f" | grep -qE "$ANNOUNCE_KINDS_RE" && return 0
+		[[ "$(fragment_kind "$f")" =~ $ANNOUNCE_KINDS_RE ]] && return 0
 	done
 	[ -f "$head/CHANGELOG.md" ] || return 1
 	awk '/^## \[Unreleased\]/ { u = 1; next } u && /^## / { exit } u && /^### (Breaking|Changed|Removed)[[:space:]]*$/ { found = 1 } END { exit !found }' "$head/CHANGELOG.md"
