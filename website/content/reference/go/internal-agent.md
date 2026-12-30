@@ -188,7 +188,7 @@ PrepareSourcePackage extracts the task's source package \(ADR 0125\) into a new 
 It reads the projected file once, refuses one larger than the annotation cap, checks the decoded bytes against the digest in the environment, which a later patch of the pod's annotation cannot change, and extracts with sourcepkg.Extract, the checks the register ran. The task then runs from that copy, so a later refresh of the projected file reaches nothing.
 
 <a name="ReadReturnValue"></a>
-## func [ReadReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L155>)
+## func [ReadReturnValue](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L160>)
 
 ```go
 func ReadReturnValue(path string) (value []byte, ok bool, err error)
@@ -235,7 +235,7 @@ func TaskStopGraceFromEnv() time.Duration
 TaskStopGraceFromEnv reads the stop grace from TaskStopGraceEnv: whole seconds, negative read as zero, capped at MaxTaskStopGrace, and DefaultTaskStopGrace when unset or not a number.
 
 <a name="XComEnvVar"></a>
-## func [XComEnvVar](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L138>)
+## func [XComEnvVar](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/command.go#L143>)
 
 ```go
 func XComEnvVar(name string, value []byte) string
@@ -366,7 +366,7 @@ func (NoopLogSink) Send(*agentv1.LogLine) error
 Send discards the line.
 
 <a name="Runner"></a>
-## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L65-L209>)
+## type [Runner](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L65-L219>)
 
 Runner orchestrates a single task execution inside the worker container: it registers with the control plane, fetches the task spec and XCom inputs, runs the user process while streaming logs, pushes the return value, and reports the terminal state.
 
@@ -415,6 +415,13 @@ type Runner struct {
     // leaves TMPDIR untouched: a single-shot pod is already destroyed per task, so
     // its /tmp needs no in-process reset.
     TmpDir string
+    // EngineDir, when set, is where a stream task's contract files go, the
+    // connections file with its credentials among them (ADR 0126 item 3). The
+    // Local edition points it at a directory the server removes once the
+    // agent process exits, however it exits. Empty uses TmpDir, which a warm
+    // worker wipes between attempts, then the system's temp directory (a
+    // single-shot pod is destroyed with the task).
+    EngineDir string
     // HomeDir, when set, is exported to the task as HOME, with the XDG base dirs
     // under it, so the child's dotfiles, caches and user site-packages land in a
     // per-attempt directory the caller wipes between attempts. A warm worker on a
@@ -468,7 +475,7 @@ type Runner struct {
 ```
 
 <a name="Runner.Run"></a>
-### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L232>)
+### func \(\*Runner\) [Run](<https://github.com/dexadata/dexaflow/blob/main/internal/agent/runner.go#L242>)
 
 ```go
 func (r *Runner) Run(ctx context.Context) error

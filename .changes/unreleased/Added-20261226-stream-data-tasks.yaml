@@ -1,0 +1,3 @@
+kind: Added
+body: '**Parallel data tasks for a stream, experimental** (#2961): `data_tasks: N` under a stream in `dexaflow.yaml` compiles it to N data tasks (`<name>.data_0` to `<name>.data_<N-1>`) between its plan and its commit, with no scheduler change. The plan spreads its splits over them, a data task with no split skips itself, and the commit publishes once none failed. A source view that cannot leave one transaction (a Postgres full refresh) reads on the first data task only. A `tasks:` override of `<name>.data` reaches every data task. See [Streams](https://dexaflow.dexadata.ai/author-dags/streams/#parallel-data-tasks).'
+time: 2026-12-26T19:00:00.000000+00:00

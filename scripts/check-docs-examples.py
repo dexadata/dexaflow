@@ -165,9 +165,10 @@ def check(root: pathlib.Path) -> int:
                 failures.append(f"{rel}:{line}: DAG does not compile: {err}")
                 continue
             # A dbt_group placeholder is expanded by the CLI from the dbt
-            # project (ADR 0042), which the page does not carry; the parser's
-            # part, compiling the DAG around it, is what is checked here.
-            spec["tasks"] = [t for t in spec.get("tasks", []) if t.get("type") != "dbt_group"]
+            # project (ADR 0042), and a stream_group from the streams: of
+            # dexaflow.yaml (#2948), which the page does not carry; the
+            # parser's part, compiling the DAG around it, is what is checked.
+            spec["tasks"] = [t for t in spec.get("tasks", []) if t.get("type") not in ("dbt_group", "stream_group")]
             for e in _schema_errors(dag_v, spec):
                 failures.append(f"{rel}:{line}: compiled DAG: {e}")
 

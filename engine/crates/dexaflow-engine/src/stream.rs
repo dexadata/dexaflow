@@ -1,0 +1,772 @@
+//! The stream mode: the engine's side of the agent's child contract for a
+//! `stream` task (ADR 0126 item 3).
+//!
+//! The agent writes two files and names them in the environment: the task
+//! file, with the attempt's identity and the stream spec exactly as
+//! `dag.json` holds it, and the connections file, with the typed fields of
+//! the connections the task declares (ADR 0129 item 5), which must include
+//! the ones the stream names. Both are read
+//! whole once at start; they are a few kilobytes, so the cost is one read and
+//! one parse each, and nothing here sits on a data path.
+//!
+//! Nothing in this module shows a credential: `Secret` has no `Display` and a
+//! redacted `Debug`, extras show their keys only, and a parse error reports a
+//! position, never the text around it.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::io::Write;
+
+use crate::EXIT_OK;
+
+use opentelemetry::trace::{SpanKind, TraceContextExt};
+use opentelemetry::{Context, KeyValue};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+
+use crate::fanout::MAX_DATA_TASKS;
+
+/// Names the task file.
+pub const TASK_FILE_ENV: &str = "DEXAFLOW_STREAM_TASK_FILE";
+
+/// Names the connections file.
+pub const CONNECTIONS_FILE_ENV: &str = "DEXAFLOW_STREAM_CONNECTIONS_FILE";
+
+/// Names the file a successful run writes its result to; the agent pushes it
+/// as the task's return value.
+pub const RESULT_FILE_ENV: &str = "DEXAFLOW_STREAM_RESULT_FILE";
+
+/// Names the file a data task the plan left without a split writes its
+/// reason to before it exits with [`EXIT_SKIP`]; the agent then reports the
+/// attempt skipped (the static fan out of ADR 0126 item 11).
+pub const SKIP_FILE_ENV: &str = "DEXAFLOW_STREAM_SKIP_FILE";
+
+/// The task file shape this engine reads.
+pub const TASK_FILE_VERSION: u32 = 1;
+
+/// Exit code of a task or connections file the engine refuses. A retry reads
+/// the same files, so it fails the same way.
+pub const EXIT_CONTRACT: u8 = 3;
+
+/// Exit code of a stream whose source or sink has no connector in this build.
+pub const EXIT_UNSUPPORTED: u8 = 4;
+
+/// Exit code of a stream task that failed while it ran: a connector, the
+/// sink's atomic step or a stop. The agent's retries apply.
+pub const EXIT_FAILED: u8 = 1;
+
+/// Exit code of a data task that skips itself, with its reason in the skip
+/// file. It is the agent's skip code for every task kind; without the file
+/// the agent reads it as a failure.
+pub const EXIT_SKIP: u8 = 99;
+
+/// A credential. It is read from the connections file and handed to a
+/// connector; it is never displayed, and its `Debug` is redacted.
+#[derive(Deserialize, Clone, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl Secret {
+    /// The credential, for the connector that authenticates with it.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+/// One connection's typed fields, as the agent derives them from the
+/// connection the task was given.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Connection {
+    /// The Airflow `conn_type`, which selects the connector.
+    pub conn_type: String,
+    /// The host, possibly a whole URL.
+    #[serde(default)]
+    pub host: Option<String>,
+    /// The port.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// The database, schema or path.
+    #[serde(default)]
+    pub database: Option<String>,
+    /// The user or key id.
+    #[serde(default)]
+    pub user: Option<String>,
+    /// The password or secret key.
+    #[serde(default)]
+    pub secret: Option<Secret>,
+    /// The connection's extra, as a JSON object.
+    #[serde(default)]
+    pub extras: Map<String, Value>,
+}
+
+impl fmt::Debug for Connection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Connection")
+            .field("conn_type", &self.conn_type)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("database", &self.database)
+            .field("user", &self.user)
+            .field("secret", &self.secret)
+            .field("extras", &self.extras.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// Who the attempt is: the inputs of the commit protocol's generation and
+/// staging paths (ADR 0127 items 2 and 3). Fields a newer agent adds are
+/// ignored; they carry identity, not behavior.
+#[derive(Debug, Deserialize, Clone, Default)]
+pub struct Identity {
+    /// The tenant.
+    #[serde(default)]
+    pub tenant_id: String,
+    /// The DAG.
+    #[serde(default)]
+    pub dag_id: String,
+    /// The DAG version the run uses.
+    #[serde(default)]
+    pub dag_version: String,
+    /// The run's internal id.
+    #[serde(default)]
+    pub run_id: String,
+    /// The run's Airflow run id.
+    #[serde(default)]
+    pub airflow_run_id: String,
+    /// The task.
+    #[serde(default)]
+    pub task_id: String,
+    /// The try number.
+    #[serde(default)]
+    pub try_number: u32,
+    /// The attempt epoch of the try (ADR 0051).
+    #[serde(default)]
+    pub attempt_epoch: u64,
+    /// The run's logical date, RFC 3339.
+    #[serde(default)]
+    pub logical_date: String,
+    /// The run's data interval start, RFC 3339.
+    #[serde(default)]
+    pub data_interval_start: String,
+    /// The run's data interval end, RFC 3339.
+    #[serde(default)]
+    pub data_interval_end: String,
+}
+
+/// The part of the commit protocol a task performs (ADR 0127 item 1).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Fixes the view, the schema and the splits.
+    Plan,
+    /// Reads its splits into attempt scoped staging.
+    Data,
+    /// Publishes the staged files in the sink's atomic step.
+    Commit,
+}
+
+impl Role {
+    /// The name of the task's span: `engine.<role>`.
+    #[must_use]
+    pub const fn span_name(self) -> &'static str {
+        match self {
+            Self::Plan => "engine.plan",
+            Self::Data => "engine.data",
+            Self::Commit => "engine.commit",
+        }
+    }
+}
+
+impl fmt::Display for Role {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Plan => "plan",
+            Self::Data => "data",
+            Self::Commit => "commit",
+        })
+    }
+}
+
+/// How rows land in the sink (ADR 0127 item 11).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// Swap the previous generation's data for the new one.
+    Replace,
+    /// Add the rows of each window.
+    Append,
+    /// Upsert by key.
+    Merge,
+}
+
+/// What a new plan does with a changed source schema (ADR 0128 item 7).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SchemaChange {
+    /// Fail the plan.
+    Fail,
+    /// Add the new columns to the sink.
+    AddColumns,
+    /// Read the planned columns only.
+    IgnoreNew,
+}
+
+/// The file format of a file sink.
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    /// Apache Parquet.
+    Parquet,
+}
+
+/// What a stream reads: a table or a query, exactly one.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    /// The connection.
+    pub conn_id: String,
+    /// The table.
+    #[serde(default)]
+    pub table: Option<String>,
+    /// The query.
+    #[serde(default)]
+    pub query: Option<String>,
+}
+
+/// Where a stream writes.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Sink {
+    /// The connection.
+    pub conn_id: String,
+    /// The path under the connection.
+    pub path: String,
+    /// The format; absent is Parquet.
+    #[serde(default)]
+    pub format: Option<Format>,
+}
+
+/// The SQL applied between source and sink.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Transform {
+    /// The resolved SQL text.
+    pub sql: String,
+}
+
+/// A stream task's spec, the `stream` property of its `dag.json` task. An
+/// unknown field is refused: a field this engine does not know may change
+/// what a load does, and ignoring it would do the wrong thing quietly.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct StreamSpec {
+    /// The stream, also its task group.
+    pub name: String,
+    /// This task's role.
+    pub role: Role,
+    /// What the stream reads.
+    pub source: Source,
+    /// The optional transform.
+    #[serde(default)]
+    pub transform: Option<Transform>,
+    /// Where the stream writes.
+    pub sink: Sink,
+    /// The load mode; absent is replace.
+    #[serde(default)]
+    pub mode: Option<Mode>,
+    /// The merge key.
+    #[serde(default)]
+    pub key: Vec<String>,
+    /// The cursor column of an incremental stream.
+    #[serde(default)]
+    pub cursor_column: Option<String>,
+    /// The safety lag, in seconds.
+    #[serde(default)]
+    pub safety_lag_seconds: Option<u64>,
+    /// The schema change setting; absent is fail.
+    #[serde(default)]
+    pub on_schema_change: Option<SchemaChange>,
+    /// The stream's data task count (static fan out); absent is one.
+    #[serde(default)]
+    pub data_tasks: Option<u32>,
+    /// Which data task this is; absent is the first. Only a data task has
+    /// one.
+    #[serde(default)]
+    pub index: Option<u32>,
+}
+
+impl StreamSpec {
+    /// The load mode, replace when absent.
+    #[must_use]
+    pub fn mode(&self) -> Mode {
+        self.mode.unwrap_or(Mode::Replace)
+    }
+
+    /// The schema change setting, fail when absent.
+    #[must_use]
+    pub fn on_schema_change(&self) -> SchemaChange {
+        self.on_schema_change.unwrap_or(SchemaChange::Fail)
+    }
+
+    /// The stream's data task count, one when absent.
+    #[must_use]
+    pub fn data_tasks(&self) -> u32 {
+        self.data_tasks.unwrap_or(1)
+    }
+
+    /// This data task's index, 0 when absent.
+    #[must_use]
+    pub fn index(&self) -> u32 {
+        self.index.unwrap_or(0)
+    }
+
+    /// Checks what the Go side checks at register, since the engine also runs
+    /// a stream on its own.
+    fn validate(&self) -> Result<(), String> {
+        if self.name.is_empty() {
+            return Err("the stream name is empty".into());
+        }
+        if self.source.conn_id.is_empty() {
+            return Err("source.conn_id is empty".into());
+        }
+        if self.source.table.is_some() == self.source.query.is_some() {
+            return Err("the source needs exactly one of table or query".into());
+        }
+        if self.sink.conn_id.is_empty() {
+            return Err("sink.conn_id is empty".into());
+        }
+        if self.sink.path.is_empty() {
+            return Err("sink.path is empty".into());
+        }
+        if self.transform.as_ref().is_some_and(|t| t.sql.is_empty()) {
+            return Err("transform.sql is empty".into());
+        }
+        let merge = self.mode() == Mode::Merge;
+        if merge == self.key.is_empty() || self.key.iter().any(String::is_empty) {
+            return Err(
+                "key is required with mode merge, only with it, and has no empty column".into(),
+            );
+        }
+        if self.cursor_column.is_some() && self.mode() == Mode::Replace {
+            return Err("cursor_column needs mode append or merge".into());
+        }
+        if self.safety_lag_seconds.is_some() && self.cursor_column.is_none() {
+            return Err("safety_lag_seconds needs cursor_column".into());
+        }
+        self.validate_fan_out()
+    }
+
+    fn validate_fan_out(&self) -> Result<(), String> {
+        let n = self.data_tasks();
+        if n == 0 || n > MAX_DATA_TASKS {
+            return Err(format!(
+                "data_tasks {n} is not between 1 and {MAX_DATA_TASKS}"
+            ));
+        }
+        if self.index.is_some() && self.role != Role::Data {
+            return Err(format!(
+                "a {} task has index {}; only a data task has an index",
+                self.role,
+                self.index()
+            ));
+        }
+        if self.index() >= n {
+            return Err(format!(
+                "data task index {} is outside a stream of {n} data tasks",
+                self.index()
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+struct TaskFile {
+    version: u32,
+    #[serde(default)]
+    task: Identity,
+    stream: StreamSpec,
+    /// The recorded return values of the tasks this one depends on, by
+    /// task id: the plan's for a data task, the plan's and the data tasks'
+    /// for a commit task. An agent that predates the map sends none.
+    #[serde(default)]
+    upstream: BTreeMap<String, Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectionsFile {
+    connections: BTreeMap<String, Connection>,
+}
+
+/// Why the engine refuses its contract files. No variant carries a file's
+/// content.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ContractError {
+    /// A variable of the contract is unset or empty.
+    MissingVariable(&'static str),
+    /// A contract file cannot be read.
+    Unreadable {
+        /// Which file.
+        what: &'static str,
+        /// Its path.
+        path: String,
+        /// The read error's kind.
+        kind: std::io::ErrorKind,
+    },
+    /// A contract file does not parse.
+    Malformed {
+        /// Which file.
+        what: &'static str,
+        /// Where it stopped, as serde reports it, without the text there.
+        line: usize,
+        /// The column.
+        column: usize,
+    },
+    /// The task file has a version this engine does not read.
+    Version(u32),
+    /// The stream spec breaks a rule.
+    Invalid(String),
+    /// The connections file lacks a connection the stream names.
+    MissingConnection(String),
+}
+
+impl fmt::Display for ContractError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingVariable(name) => write!(f, "{name} is not set"),
+            Self::Unreadable { what, path, kind } => {
+                write!(f, "cannot read the {what} {path}: {kind}")
+            }
+            Self::Malformed { what, line, column } => {
+                write!(f, "the {what} is not valid at line {line} column {column}")
+            }
+            Self::Version(v) => write!(
+                f,
+                "the task file has version {v}; this engine reads version {TASK_FILE_VERSION}"
+            ),
+            Self::Invalid(why) => write!(f, "the task file's stream is invalid: {why}"),
+            Self::MissingConnection(id) => write!(
+                f,
+                "the connections file has no connection {id:?}, which the stream names; declare it under the task's connections"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ContractError {}
+
+/// One stream task as the agent hands it over.
+#[derive(Debug)]
+pub struct Invocation {
+    /// The attempt.
+    pub task: Identity,
+    /// The stream spec.
+    pub stream: StreamSpec,
+    /// The return values of the tasks this one depends on, by task id.
+    pub upstream: BTreeMap<String, Value>,
+    connections: BTreeMap<String, Connection>,
+}
+
+impl Invocation {
+    /// Reads and checks the contract files named by `env`, a lookup of the
+    /// process environment.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the files are refused.
+    pub fn load(env: &dyn Fn(&str) -> Option<String>) -> Result<Self, ContractError> {
+        let task: TaskFile = read_json(env, TASK_FILE_ENV, "task file")?;
+        if task.version != TASK_FILE_VERSION {
+            return Err(ContractError::Version(task.version));
+        }
+        task.stream.validate().map_err(ContractError::Invalid)?;
+        let conns: ConnectionsFile = read_json(env, CONNECTIONS_FILE_ENV, "connections file")?;
+        // The agent hands over every connection the task declares, so a
+        // connector that needs a third one (staging, catalog) reads it by
+        // name; the two the stream names must be among them.
+        for id in [&task.stream.source.conn_id, &task.stream.sink.conn_id] {
+            if !conns.connections.contains_key(id) {
+                return Err(ContractError::MissingConnection(id.clone()));
+            }
+        }
+        Ok(Self {
+            task: task.task,
+            stream: task.stream,
+            upstream: task.upstream,
+            connections: conns.connections,
+        })
+    }
+
+    /// The source's connection.
+    ///
+    /// # Panics
+    ///
+    /// Never: `load` refuses a connections file without it.
+    #[must_use]
+    pub fn source_connection(&self) -> &Connection {
+        &self.connections[&self.stream.source.conn_id]
+    }
+
+    /// The sink's connection.
+    ///
+    /// # Panics
+    ///
+    /// Never: `load` refuses a connections file without it.
+    #[must_use]
+    pub fn sink_connection(&self) -> &Connection {
+        &self.connections[&self.stream.sink.conn_id]
+    }
+
+    /// A connection the task declares, by id.
+    #[must_use]
+    pub fn connection(&self, id: &str) -> Option<&Connection> {
+        self.connections.get(id)
+    }
+}
+
+fn read_json<T: for<'de> Deserialize<'de>>(
+    env: &dyn Fn(&str) -> Option<String>,
+    var: &'static str,
+    what: &'static str,
+) -> Result<T, ContractError> {
+    let path = env(var)
+        .filter(|p| !p.is_empty())
+        .ok_or(ContractError::MissingVariable(var))?;
+    let body = std::fs::read(&path).map_err(|e| ContractError::Unreadable {
+        what,
+        path: path.clone(),
+        kind: e.kind(),
+    })?;
+    serde_json::from_slice(&body).map_err(|e| ContractError::Malformed {
+        what,
+        line: e.line(),
+        column: e.column(),
+    })
+}
+
+/// Runs one stream task: reads the contract, runs the task's role on its
+/// connectors (see [`etl`]), writes the return value to the result file and
+/// the counts to the metrics file, and returns the exit code. Every line on
+/// `stderr` is a JSON object with the attempt's keys.
+///
+/// # Errors
+///
+/// Returns the error of a failed write to `stderr`.
+pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std::io::Result<u8> {
+    let inv = match Invocation::load(env) {
+        Ok(inv) => inv,
+        Err(e) => {
+            writeln!(stderr, "stream: {e}")?;
+            return Ok(EXIT_CONTRACT);
+        }
+    };
+    let mut log = report::Log::new(stderr, &inv.task, &inv.stream.name, inv.stream.role);
+    log.info(
+        "stream task started",
+        &[
+            (
+                "source_conn_id",
+                Value::from(inv.stream.source.conn_id.clone()),
+            ),
+            (
+                "source_conn_type",
+                Value::from(inv.source_connection().conn_type.clone()),
+            ),
+            ("sink_conn_id", Value::from(inv.stream.sink.conn_id.clone())),
+            (
+                "sink_conn_type",
+                Value::from(inv.sink_connection().conn_type.clone()),
+            ),
+            ("attempt_epoch", Value::from(inv.task.attempt_epoch)),
+        ],
+    )?;
+    let telemetry = match crate::telemetry::Telemetry::init(env) {
+        Ok(t) => t,
+        Err(e) => {
+            log.line(
+                "WARN",
+                "tracing is off for this task",
+                &[("error", Value::from(e))],
+            )?;
+            crate::telemetry::Telemetry::off()
+        }
+    };
+    let cx = crate::telemetry::start(
+        &crate::telemetry::parent(env),
+        inv.stream.role.span_name(),
+        SpanKind::Internal,
+        span_attributes(&inv),
+    );
+    let code = execute(env, &inv, &mut log, &cx);
+    if let Ok(code) = &code {
+        cx.span()
+            .set_attribute(KeyValue::new("process.exit.code", i64::from(*code)));
+    }
+    cx.span().end();
+    drop(cx);
+    telemetry.shutdown();
+    code
+}
+
+/// The attributes of the task's span: the attempt keys under `dexaflow.*`.
+fn span_attributes(inv: &Invocation) -> Vec<KeyValue> {
+    vec![
+        KeyValue::new("dexaflow.tenant_id", inv.task.tenant_id.clone()),
+        KeyValue::new("dexaflow.dag_id", inv.task.dag_id.clone()),
+        KeyValue::new("dexaflow.run_id", inv.task.run_id.clone()),
+        KeyValue::new("dexaflow.task_id", inv.task.task_id.clone()),
+        KeyValue::new("dexaflow.try_number", i64::from(inv.task.try_number)),
+        KeyValue::new(
+            "dexaflow.attempt_epoch",
+            i64::try_from(inv.task.attempt_epoch).unwrap_or(i64::MAX),
+        ),
+        KeyValue::new("dexaflow.stream", inv.stream.name.clone()),
+        KeyValue::new("dexaflow.stream.role", inv.stream.role.to_string()),
+    ]
+}
+
+/// Runs the task under `cx` and returns its exit code.
+fn execute(
+    env: &dyn Fn(&str) -> Option<String>,
+    inv: &Invocation,
+    log: &mut report::Log<'_>,
+    cx: &Context,
+) -> std::io::Result<u8> {
+    let fail = |log: &mut report::Log<'_>, msg: String| -> std::io::Result<u8> {
+        crate::telemetry::fail(cx, &msg);
+        log.error("stream task failed", &msg)?;
+        Ok(EXIT_FAILED)
+    };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => return fail(log, format!("starting the runtime: {e}")),
+    };
+    let started = std::time::Instant::now();
+    let result = runtime.block_on(async {
+        let stop = async {
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(mut term) => {
+                    term.recv().await;
+                }
+                Err(_) => std::future::pending::<()>().await,
+            }
+        };
+        etl::run(inv, log, stop, cx).await
+    });
+    let seconds = started.elapsed().as_secs_f64();
+    match result {
+        Ok(etl::Ended::Skipped(reason)) => {
+            cx.span()
+                .set_attribute(KeyValue::new("dexaflow.skipped", true));
+            match skip(env, &reason) {
+                Ok(()) => {
+                    log.info(
+                        "stream task skipped",
+                        &[
+                            ("reason", Value::from(reason)),
+                            ("duration_seconds", Value::from(seconds)),
+                        ],
+                    )?;
+                    Ok(EXIT_SKIP)
+                }
+                Err(why) => {
+                    // The agent named no usable skip file: its contract,
+                    // which a retry does not change.
+                    crate::telemetry::fail(cx, &why);
+                    log.error("stream task failed", &why)?;
+                    Ok(EXIT_CONTRACT)
+                }
+            }
+        }
+        Ok(etl::Ended::Finished(done)) => {
+            if let Err(e) = report::write_metrics(env, done.counts) {
+                log.line(
+                    "WARN",
+                    "writing the outcome metrics failed",
+                    &[("error", Value::from(e.to_string()))],
+                )?;
+            }
+            cx.span().set_attribute(KeyValue::new(
+                "dexaflow.rows_written",
+                i64::try_from(done.counts.rows_written).unwrap_or(i64::MAX),
+            ));
+            cx.span().set_attribute(KeyValue::new(
+                "dexaflow.bytes_written",
+                i64::try_from(done.counts.bytes_written).unwrap_or(i64::MAX),
+            ));
+            let body = match serde_json::to_string(&done.output) {
+                Ok(b) => b,
+                Err(e) => return fail(log, format!("encoding the result: {e}")),
+            };
+            if let Some(path) = env(RESULT_FILE_ENV).filter(|p| !p.is_empty())
+                && let Err(e) = std::fs::write(&path, body)
+            {
+                return fail(log, format!("writing the result file: {e}"));
+            }
+            log.info(
+                "stream task succeeded",
+                &[("duration_seconds", Value::from(seconds))],
+            )?;
+            Ok(EXIT_OK)
+        }
+        Err(e) => {
+            let code = match &e {
+                etl::RunError::Unsupported(_) => EXIT_UNSUPPORTED,
+                etl::RunError::Contract(_) => EXIT_CONTRACT,
+                etl::RunError::Failed(_) => EXIT_FAILED,
+            };
+            crate::telemetry::fail(cx, &e);
+            log.line(
+                "ERROR",
+                "stream task failed",
+                &[
+                    ("error", Value::from(e.to_string())),
+                    ("exit_code", Value::from(code)),
+                    ("duration_seconds", Value::from(seconds)),
+                ],
+            )?;
+            Ok(code)
+        }
+    }
+}
+
+pub mod etl;
+pub mod report;
+pub mod store;
+pub mod transform;
+pub mod values;
+
+/// Skips this data task: writes `reason` to the skip file, so that its exit
+/// with [`EXIT_SKIP`] reads as skipped to the agent. A data task does this
+/// when the plan gave it no split ([`crate::fanout::Work::Skip`]).
+///
+/// # Errors
+///
+/// Why the skip file could not be written: the task then fails, since exit
+/// 99 alone reads as a failure.
+pub fn skip(env: &dyn Fn(&str) -> Option<String>, reason: &str) -> Result<(), String> {
+    let Some(path) = env(SKIP_FILE_ENV).filter(|p| !p.is_empty()) else {
+        return Err(format!("{SKIP_FILE_ENV} is not set; cannot skip: {reason}"));
+    };
+    std::fs::write(&path, reason).map_err(|e| {
+        format!(
+            "cannot write the skip file {path}: {}; cannot skip: {reason}",
+            e.kind()
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests;

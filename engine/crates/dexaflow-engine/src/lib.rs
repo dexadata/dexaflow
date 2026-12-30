@@ -5,13 +5,17 @@
 //! whole binary behind a function that takes its arguments and its output
 //! streams, so every path is tested without starting a process.
 //!
-//! The engine reports its version and runs the `bash` pilot (issue #2943),
+//! The engine reports its version, runs the stream mode the agent starts for
+//! a `stream` task ([`stream`]), and runs the `bash` pilot (issue #2943),
 //! which the agent calls only when its experimental flag is on.
 
 use std::ffi::OsString;
 use std::io::Write;
 
 pub mod bash;
+pub mod fanout;
+pub mod stream;
+pub mod telemetry;
 
 /// The version this binary reports.
 ///
@@ -31,7 +35,8 @@ pub const EXIT_OK: u8 = 0;
 pub const EXIT_USAGE: u8 = 2;
 
 /// The usage line every usage error prints.
-pub const USAGE: &str = "usage: dexaflow-engine --version | dexaflow-engine bash <command> [--fallback <program> <arg>...]";
+pub const USAGE: &str =
+    "usage: dexaflow-engine --version | stream | bash <command> [--fallback <program> <arg>...]";
 
 /// Runs one invocation of the engine and returns its exit code.
 ///
@@ -54,11 +59,12 @@ where
             writeln!(stdout, "dexaflow-engine {VERSION}")?;
             Ok(EXIT_OK)
         }
+        (Some("stream"), None) => stream::run(&|k| std::env::var(k).ok(), stderr),
         (None, _) => {
             writeln!(stderr, "{USAGE}")?;
             Ok(EXIT_USAGE)
         }
-        (Some("--version"), Some(extra)) => {
+        (Some("--version" | "stream"), Some(extra)) => {
             writeln!(stderr, "unknown argument: {}", extra.as_ref())?;
             writeln!(stderr, "{USAGE}")?;
             Ok(EXIT_USAGE)
