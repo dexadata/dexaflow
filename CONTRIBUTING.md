@@ -32,6 +32,7 @@ We welcome pull requests. To make the review process fast and pleasant:
 
 Every pull request works on an issue that was assigned to its author first:
 
+- **A first answer within 7 days.** An issue or a pull request from someone outside the maintainers gets a first answer from a maintainer within 7 days: a question, a label and a milestone, or a review. Issues labelled [`good first issue`](https://github.com/dexadata/dexaflow/labels/good%20first%20issue) are small and well described, a good place to start.
 - **Take an issue before starting.** Comment on it to say you want to work on it; a maintainer assigns it to you. An issue already assigned to someone is being worked on, and a pull request for it may be closed. If there is no issue for what you want to change, open one first.
 - **Name the issue in the description** (`Fixes #123`). The "Linked issue claimed by the author" check verifies that the issue is open and assigned to you; after you are assigned, edit the description or push to re-run it.
 - **Trivial documentation fixes** (a typo, a broken link) need no issue: add a line `Trivial: <reason>` to the description. It works only when the pull request changes documentation alone.

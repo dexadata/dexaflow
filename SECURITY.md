@@ -106,4 +106,7 @@ The following are NOT considered security vulnerabilities:
 
 ## Public Disclosure
 
+How a fix moves from the private advisory to a published patch is on the
+[security patch fast path](website/content/project/security-patches.md) page.
+
 We follow coordinated disclosure. We will publish a GitHub Security Advisory and a CVE (when applicable) only after a fix is available, unless evidence of active exploitation requires earlier disclosure to protect users.
