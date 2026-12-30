@@ -73,6 +73,8 @@ struct Fixture {
     policy: Option<&'static str>,
     /// The stream's unknown type setting, when it names one.
     unknown_types: Option<&'static str>,
+    /// The stream's bad value setting, when it names one.
+    on_bad_value: Option<&'static str>,
 }
 
 impl Fixture {
@@ -105,6 +107,7 @@ impl Fixture {
             cursor: None,
             policy: None,
             unknown_types: None,
+            on_bad_value: None,
         }
     }
 
@@ -169,6 +172,9 @@ impl Fixture {
         }
         if let Some(u) = self.unknown_types {
             s["unknown_types"] = json!(u);
+        }
+        if let Some(b) = self.on_bad_value {
+            s["on_bad_value"] = json!(b);
         }
         if let Some((column, lag)) = self.cursor {
             s["cursor_column"] = json!(column);
@@ -965,6 +971,108 @@ fn types_with_no_mapping_load_as_the_sources_own_text() {
         );
     }
     assert_eq!(docs.get("note"), None, "a mapped column has no doc");
+}
+
+#[test]
+fn a_value_no_column_holds_fails_the_data_task_unless_the_stream_rescues_it() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    // A stream that rescues but meets no bad value says nothing of it.
+    fx.on_bad_value = Some("rescue");
+    let plan = attempt(&fx, "run0", "plan", "replace").ok();
+    let mut data = attempt(&fx, "run0", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    let (staged, log) = data.ok_logged();
+    assert!(staged.get("rescued").is_none(), "{staged}");
+    assert!(data.metrics().get("values_rescued").is_none());
+    assert!(!log.contains("values rescued"));
+    fx.on_bad_value = None;
+    psql(
+        &conn,
+        &format!(
+            "ALTER TABLE {s}.orders ADD COLUMN due date DEFAULT '2026-02-01'; \
+             UPDATE {s}.orders SET due = 'infinity', amount = 'NaN' WHERE id = 7",
+            s = fx.schema
+        ),
+    );
+    // Postgres fails by default, and the failure is one no retry fixes.
+    let plan = attempt(&fx, "run1", "plan", "replace").ok();
+    let mut data = attempt(&fx, "run1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    let (code, stderr) = failed(&data);
+    assert_eq!(code, Some(3), "{stderr}");
+    assert!(
+        stderr.contains("infinite date") || stderr.contains("NaN"),
+        "{stderr}"
+    );
+    // A stream that asks keeps every row and says what it rescued.
+    fx.on_bad_value = Some("rescue");
+    let plan = attempt(&fx, "run2", "plan", "replace").ok();
+    let mut data = attempt(&fx, "run2", "data", "replace");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    let (staged, log) = data.ok_logged();
+    assert_eq!(staged["rows"], ROWS, "{staged}");
+    assert_eq!(staged["rescued"], json!({"amount": 1, "due": 1}));
+    assert_eq!(data.metrics()["values_rescued"], 2);
+    let warning = log
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|l| l["msg"] == "values rescued")
+        .unwrap();
+    assert_eq!(warning["level"], "WARN");
+    assert_eq!(warning["values_rescued"], 2);
+    let mut commit = attempt(&fx, "run2", "commit", "replace");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+    assert_eq!(commit.ok()["rows"], ROWS);
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let table = fx.lake().join("raw/orders");
+    let files = rt.block_on(fx.sink().visible_files()).unwrap();
+    let file = std::fs::File::open(table.join(&files[0].path)).unwrap();
+    let reader = parquet::file::reader::SerializedFileReader::new(file).unwrap();
+    let rescued: Vec<String> = parquet::file::reader::FileReader::get_row_iter(&reader, None)
+        .unwrap()
+        .filter_map(|r| {
+            let r = r.unwrap();
+            r.get_column_iter()
+                .find(|(n, _)| n.as_str() == "_rescued_data")
+                .and_then(|(_, f)| match f {
+                    parquet::record::Field::Str(v) => Some(v.clone()),
+                    _ => None,
+                })
+        })
+        .collect();
+    assert_eq!(rescued.len(), 1, "{rescued:?}");
+    let row: Value = serde_json::from_str(&rescued[0]).unwrap();
+    assert_eq!(row, json!({"amount": "NaN", "due": "infinity"}));
+}
+
+#[test]
+fn rescue_on_a_table_published_without_it_fails_the_plan_and_names_the_way_out() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    let before = objects(&fx);
+    // The rescue column would be a new column of a published table.
+    fx.on_bad_value = Some("rescue");
+    let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
+    assert_eq!(code, Some(3), "{log}");
+    assert!(
+        log.contains("on_bad_value: rescue adds the column _rescued_data"),
+        "{log}"
+    );
+    assert!(log.contains("new sink path"), "{log}");
+    assert_eq!(objects(&fx), before, "the plan wrote nothing");
+    // A table published with it keeps it: leaving rescue drops the column.
+    let mut fx = Fixture::new(&conn);
+    fx.on_bad_value = Some("rescue");
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    assert_eq!(replace_run(&fx, "run2")["outcome"], "applied");
+    fx.on_bad_value = None;
+    let (code, log) = failed(&attempt(&fx, "run3", "plan", "replace"));
+    assert_eq!(code, Some(3), "{log}");
+    assert!(log.contains("on_bad_value: rescue"), "{log}");
+    assert_eq!(fx.visible_rows(), ROWS as u64);
 }
 
 /// The doc of each field of the newest schema of the table at `table`, by

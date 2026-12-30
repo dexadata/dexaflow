@@ -107,6 +107,8 @@ pub struct Counts {
     pub bytes_read: u64,
     /// Bytes of the files written.
     pub bytes_written: u64,
+    /// Values the read kept in `_rescued_data` (ADR 0128 item 6).
+    pub values_rescued: u64,
 }
 
 /// Writes `counts` to the metrics file `env` names, if any.
@@ -118,12 +120,17 @@ pub fn write_metrics(env: &dyn Fn(&str) -> Option<String>, counts: Counts) -> st
     let Some(path) = env(METRICS_FILE_ENV).filter(|p| !p.is_empty()) else {
         return Ok(());
     };
-    let body = json!({
+    let mut body = json!({
         "rows_read": counts.rows_read,
         "rows_written": counts.rows_written,
         "bytes_read": counts.bytes_read,
         "bytes_written": counts.bytes_written,
     });
+    // Only a run that rescued values says so, so every other run writes
+    // the file it always wrote.
+    if counts.values_rescued > 0 {
+        body["values_rescued"] = json!(counts.values_rescued);
+    }
     std::fs::write(path, body.to_string())
 }
 

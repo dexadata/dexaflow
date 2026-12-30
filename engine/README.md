@@ -289,6 +289,18 @@ text is the server's own rendering (`$12.34` for `money`, `1 day 02:00:00`
 for `interval`, `{1,2}` for an array). It does so for every type its table
 has no mapping for, and for a mapped type the sink cannot hold.
 
+A value its column cannot hold (a Postgres `'infinity'` date, a `NaN` in a
+`numeric(p,s)`) fails the data task with exit 3, since a retry reads it
+again. A stream with `on_bad_value: rescue` keeps the row instead: the
+column is null and the batch's last column, `_rescued_data`, holds a JSON
+object of column name to the value's text (`infinity`, `NaN`, the digits of
+a number too wide for its column, or `\x` and hex for bytes with no text
+form). The data task reports the count as `rescued` in its value,
+`values_rescued` in its metrics file and one warning line. A stream keeps the
+setting for the life of its table: turning it on for a table published
+without `_rescued_data`, or off for one published with it, fails the plan
+with exit 3, and a new sink path is the way out.
+
 ## Rules
 
 The bar is the one the Go code has (ADR 0126 item 7).

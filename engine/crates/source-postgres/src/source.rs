@@ -41,10 +41,10 @@ use tokio_postgres::{Client, Config, CopyOutStream};
 
 use crate::connection::{CostMode, Session, Tls};
 use crate::contract::{
-    ConnectionLimits, CursorValue, DiscoveredColumn, Estimate, Mode, Plan, PlanRequest,
+    ConnectionLimits, CursorValue, DiscoveredColumn, Estimate, Mode, OnBadValue, Plan, PlanRequest,
     PlannedColumn, PlannedSchema, Relation, SourceCost, Split, UnknownTypes, ViewKind, Window,
 };
-use crate::decode::{BatchLimits, CopyDecoder, DecodeColumn};
+use crate::decode::{BatchLimits, CopyDecoder, DecodeColumn, RESCUED_DATA};
 use crate::error::{Error, Result, SchemaChange};
 use crate::plan::{self, KeyStats, RelationStats};
 use crate::sql::{self, Cast, SelectColumn, TableRef, quote_ident};
@@ -432,8 +432,15 @@ impl PostgresSession {
             })
             .collect();
         Ok(SplitReader {
-            decoder: CopyDecoder::new(&columns, self.batch)?
-                .with_schema(self.plan.schema.arrow_schema())?,
+            decoder: {
+                let d = CopyDecoder::new(&columns, self.batch)?;
+                let d = if self.plan.schema.rescue {
+                    d.with_rescue()
+                } else {
+                    d
+                };
+                d.with_schema(self.plan.schema.arrow_schema())?
+            },
             stream: Box::pin(stream),
             conn: Some(conn),
             costs: Arc::clone(&self.costs),
@@ -700,7 +707,14 @@ async fn plan_schema(
             change,
         })?;
     }
-    Ok(PlannedSchema { columns })
+    let rescue = req.on_bad_value == OnBadValue::Rescue;
+    if rescue && columns.iter().any(|c| c.name == RESCUED_DATA) {
+        return Err(Error::InvalidRequest(format!(
+            "the stream reads a column named {RESCUED_DATA}, the name of the column that \
+             rescues bad values; rename it in a view, or set on_bad_value: fail"
+        )));
+    }
+    Ok(PlannedSchema { columns, rescue })
 }
 
 /// The view of a plan: a bounded window for a spread incremental read,

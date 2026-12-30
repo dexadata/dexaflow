@@ -74,6 +74,20 @@ const (
 	StreamUnknownTypesFail StreamUnknownTypes = "fail"
 )
 
+// StreamOnBadValue is what a read does with a value its column cannot hold
+// (ADR 0128 item 6, amendment of 2026-12-30).
+type StreamOnBadValue string
+
+// The bad value settings. Empty means the source's own default: fail for
+// Postgres.
+const (
+	// StreamOnBadValueRescue keeps the row: the column is null and the
+	// value's text goes to the _rescued_data column.
+	StreamOnBadValueRescue StreamOnBadValue = "rescue"
+	// StreamOnBadValueFail fails the read, naming the column and the row.
+	StreamOnBadValueFail StreamOnBadValue = "fail"
+)
+
 // StreamFormat is what a sink writes: files of a format, or a warehouse
 // table loaded from them. Empty means StreamFormatParquet.
 type StreamFormat string
@@ -140,6 +154,9 @@ type StreamSpec struct {
 	// UnknownTypes is what a plan does with a column type that has no
 	// mapping; empty is text.
 	UnknownTypes StreamUnknownTypes `json:"unknown_types,omitempty"`
+	// OnBadValue is what a read does with a value its column cannot hold;
+	// empty is the source's default.
+	OnBadValue StreamOnBadValue `json:"on_bad_value,omitempty"`
 	// DataTasks is how many data tasks the stream has, fixed at compile
 	// time (the static fan out of ADR 0126 item 11); zero means one. The
 	// plan spreads its splits over them and a data task left with no split
@@ -470,6 +487,11 @@ func (s *StreamSpec) validate() error {
 	case "", StreamUnknownTypesText, StreamUnknownTypesFail:
 	default:
 		return fmt.Errorf("unknown_types %q is not text or fail", s.UnknownTypes)
+	}
+	switch s.OnBadValue {
+	case "", StreamOnBadValueRescue, StreamOnBadValueFail:
+	default:
+		return fmt.Errorf("on_bad_value %q is not rescue or fail", s.OnBadValue)
 	}
 	if s.Transform != nil && s.Transform.SQL == "" {
 		return fmt.Errorf("transform.sql is empty")

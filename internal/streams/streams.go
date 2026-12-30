@@ -227,6 +227,7 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 		CursorColumn:     s.CursorColumn,
 		OnSchemaChange:   orDefault(s.OnSchemaChange, domain.StreamSchemaFail),
 		UnknownTypes:     s.UnknownTypes,
+		OnBadValue:       s.OnBadValue,
 		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
 	}
 	if p := s.Sink.PartitionBy; p != nil {

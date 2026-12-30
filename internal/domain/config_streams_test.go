@@ -65,6 +65,7 @@ func TestStreamConfigAcceptsEveryOptionalField(t *testing.T) {
 	s.SafetyLagSeconds = &lag
 	s.OnSchemaChange = "add_columns"
 	s.UnknownTypes = StreamUnknownTypesFail
+	s.OnBadValue = StreamOnBadValueRescue
 	s.DataTasks = MaxStreamDataTasks
 	if err := streamsConfig(s).Validate(); err != nil {
 		t.Fatalf("valid stream rejected: %v", err)
@@ -88,6 +89,7 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 		{"unknown mode", func(s *StreamConfig) { s.Mode = "upsert" }, "/streams/orders/mode"},
 		{"unknown schema policy", func(s *StreamConfig) { s.OnSchemaChange = "drop" }, "/streams/orders/on_schema_change"},
 		{"unknown type policy", func(s *StreamConfig) { s.UnknownTypes = "skip" }, "/streams/orders/unknown_types"},
+		{"unknown bad value policy", func(s *StreamConfig) { s.OnBadValue = "drop" }, "/streams/orders/on_bad_value"},
 		{"negative lag", func(s *StreamConfig) {
 			s.Mode = StreamModeAppend
 			s.CursorColumn = "u"

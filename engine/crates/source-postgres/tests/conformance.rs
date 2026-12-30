@@ -29,8 +29,8 @@ use common::{Db, full, read_all, rows};
 use dexaflow_source_postgres::contract::{ConnectionLimits, CursorValue, Mode, Plan, Window};
 use dexaflow_source_postgres::error::SchemaChange;
 use dexaflow_source_postgres::{
-    CostMode, Error, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls, UnknownTypes,
-    ViewKind,
+    CostMode, Error, OnBadValue, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls,
+    UnknownTypes, ViewKind,
 };
 
 fn one_conn() -> ConnectionLimits {
@@ -400,6 +400,47 @@ async fn values_a_column_cannot_hold_fail_the_read_with_their_row() {
             other => panic!("{column}: {other:?}"),
         }
     }
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_that_asks_keeps_the_row_and_rescues_the_value() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE inf (id int NOT NULL, d date, n numeric(10,2), t timestamptz);
+         INSERT INTO inf VALUES (1, '2020-01-01', 1, '2020-01-01'),
+           (2, 'infinity', 'NaN', '-infinity'), (3, '2021-01-01', 2.5, NULL)",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let mut req = full(db.table("inf"));
+    req.on_bad_value = OnBadValue::Rescue;
+    let plan = source.plan(&req).await.unwrap();
+    assert!(plan.schema.rescue);
+    let schema = plan.schema.arrow_schema();
+    let last = schema.fields().last().unwrap();
+    assert_eq!(last.name(), "_rescued_data");
+    assert!(last.is_nullable());
+    let b = concat(&read_all(&source, &plan).await);
+    assert_eq!(b.num_rows(), 3);
+    assert!(b.column(1).is_null(1) && b.column(2).is_null(1) && b.column(3).is_null(1));
+    let rescued = b.column(4).as_string::<i32>();
+    assert!(rescued.is_null(0) && rescued.is_null(2));
+    let row: serde_json::Value = serde_json::from_str(rescued.value(1)).unwrap();
+    assert_eq!(
+        row,
+        serde_json::json!({"d": "infinity", "n": "NaN", "t": "-infinity"})
+    );
+    // A source column with the rescue column's name is refused while the
+    // stream rescues, and read as any column when it does not.
+    db.exec("ALTER TABLE inf RENAME COLUMN n TO _rescued_data")
+        .await;
+    match source.plan(&req).await {
+        Err(Error::InvalidRequest(m)) => assert!(m.contains("on_bad_value: fail"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    req.on_bad_value = OnBadValue::Fail;
+    assert!(!source.plan(&req).await.unwrap().schema.rescue);
     db.drop().await;
 }
 

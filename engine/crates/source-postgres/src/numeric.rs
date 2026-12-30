@@ -14,6 +14,7 @@
 //! allocation.
 
 use arrow_buffer::i256;
+use std::fmt::Write as _;
 
 const SIGN_POSITIVE: u16 = 0x0000;
 const SIGN_NEGATIVE: u16 = 0x4000;
@@ -223,6 +224,64 @@ fn too_many_digits(precision: u8) -> String {
     format!("numeric value has more than the {precision} digits of the column")
 }
 
+/// The text Postgres prints for the binary numeric `raw`, for a value a
+/// decimal column cannot hold (ADR 0128 item 6): `NaN`, `Infinity`,
+/// `-Infinity`, or the digits with the value's display scale. `None` when
+/// `raw` is malformed.
+pub(crate) fn to_text(raw: &[u8]) -> Option<String> {
+    let word = |i: usize| raw.get(i..i + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let ndigits = usize::from(word(0)?);
+    let weight = i32::from(word(2)?.cast_signed());
+    let sign = word(4)?;
+    let dscale = usize::from(word(6)?);
+    if raw.len() != 8 + 2 * ndigits {
+        return None;
+    }
+    let negative = match sign {
+        SIGN_POSITIVE => false,
+        SIGN_NEGATIVE => true,
+        SIGN_NAN => return Some("NaN".into()),
+        SIGN_PLUS_INFINITY => return Some("Infinity".into()),
+        SIGN_MINUS_INFINITY => return Some("-Infinity".into()),
+        _ => return None,
+    };
+    // Digits past the last one stored are zero: the length check above
+    // makes `word` answer `None` there.
+    let digit = |k: i32| -> u16 {
+        usize::try_from(k)
+            .ok()
+            .and_then(|k| word(8 + 2 * k))
+            .unwrap_or(0)
+    };
+    // Base 10000 digit k stands for 10000^(weight - k).
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    if weight < 0 {
+        out.push('0');
+    } else {
+        for k in 0..=weight {
+            let d = digit(k);
+            if k == 0 {
+                out.push_str(&d.to_string());
+            } else {
+                let _ = write!(out, "{d:04}");
+            }
+        }
+    }
+    if dscale > 0 {
+        out.push('.');
+        let mut frac = String::new();
+        for k in (weight + 1..).take(dscale.div_ceil(4)) {
+            let _ = write!(frac, "{:04}", digit(k));
+        }
+        frac.truncate(dscale);
+        out.push_str(&frac);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -272,6 +331,40 @@ pub(crate) mod tests {
             out.extend_from_slice(&g.to_be_bytes());
         }
         out
+    }
+
+    #[test]
+    fn to_text_prints_what_postgres_prints() {
+        for t in [
+            "0",
+            "7",
+            "1.5",
+            "0.5",
+            "0.00001",
+            "-12345.6789",
+            "10000",
+            "123456789012345678901234567890123456789012.12",
+            "-0.10",
+            "2.000",
+        ] {
+            assert_eq!(to_text(&encode(t)).as_deref(), Some(t), "{t}");
+        }
+        assert_eq!(to_text(&special(SIGN_NAN)).as_deref(), Some("NaN"));
+        assert_eq!(
+            to_text(&special(SIGN_PLUS_INFINITY)).as_deref(),
+            Some("Infinity")
+        );
+        assert_eq!(
+            to_text(&special(SIGN_MINUS_INFINITY)).as_deref(),
+            Some("-Infinity")
+        );
+        assert_eq!(to_text(&special(0x1234)), None);
+        assert_eq!(
+            to_text(&[0, 1, 0, 0, 0, 0, 0, 0]),
+            None,
+            "a digit is missing"
+        );
+        assert_eq!(to_text(&[0, 0]), None);
     }
 
     fn special(sign: u16) -> Vec<u8> {

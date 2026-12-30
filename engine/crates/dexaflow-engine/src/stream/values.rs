@@ -94,6 +94,10 @@ pub struct DataOutput {
     pub files: u64,
     /// Bytes written.
     pub bytes: u64,
+    /// Values its column could not hold that the read kept in
+    /// `_rescued_data`, by column (ADR 0128 item 6). Absent when none.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub rescued: std::collections::BTreeMap<String, u64>,
 }
 
 /// The commit task's value.
@@ -231,6 +235,7 @@ mod tests {
             rows: 3,
             files: 1,
             bytes: 10,
+            rescued: std::collections::BTreeMap::new(),
         }
     }
 

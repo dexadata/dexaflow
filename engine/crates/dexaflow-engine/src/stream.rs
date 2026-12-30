@@ -235,6 +235,17 @@ pub enum UnknownTypes {
     Fail,
 }
 
+/// What a read does with a value its column cannot hold (ADR 0128 item 6,
+/// amendment of 2026-12-30).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OnBadValue {
+    /// Keep the row; the value's text goes to `_rescued_data`.
+    Rescue,
+    /// Fail the read, naming the column and the row.
+    Fail,
+}
+
 /// What the sink writes: files of a format, or a warehouse table loaded
 /// from them.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -409,6 +420,9 @@ pub struct StreamSpec {
     /// The unknown type setting; absent is text.
     #[serde(default)]
     pub unknown_types: Option<UnknownTypes>,
+    /// The bad value setting; absent is the source's default.
+    #[serde(default)]
+    pub on_bad_value: Option<OnBadValue>,
     /// The stream's data task count (static fan out); absent is one.
     #[serde(default)]
     pub data_tasks: Option<u32>,

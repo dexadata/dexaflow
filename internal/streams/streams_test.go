@@ -178,6 +178,7 @@ func TestRenderTasks(t *testing.T) {
 	s.SafetyLagSeconds = &lag
 	s.OnSchemaChange = "add_columns"
 	s.UnknownTypes = "fail"
+	s.OnBadValue = "rescue"
 	s.Sink.Format = ""
 	tasks, group, def := Render(Input{Name: "orders", Config: s, SQL: "select 1", Upstream: []string{"extract"}})
 
@@ -211,7 +212,7 @@ func TestRenderTasks(t *testing.T) {
 		Mode:         domain.StreamModeMerge,
 		Key:          []string{"id"},
 		CursorColumn: "updated_at", SafetyLagSeconds: &lag, OnSchemaChange: "add_columns",
-		UnknownTypes: "fail",
+		UnknownTypes: "fail", OnBadValue: "rescue",
 	}
 	if !reflect.DeepEqual(def, want) {
 		t.Errorf("definition = %+v\nwant %+v", def, want)

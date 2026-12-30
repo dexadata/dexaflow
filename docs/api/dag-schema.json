@@ -282,6 +282,7 @@
         "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "The longest time a source transaction may stay open (ADR 0128 item 3); only with cursor_column." },
         "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "description": "Default fail (ADR 0128 item 7)." },
         "unknown_types": { "type": "string", "enum": ["text", "fail"], "description": "Default text: a column type with no mapping is read as text; fail refuses it (ADR 0128 item 6)." },
+        "on_bad_value": { "type": "string", "enum": ["rescue", "fail"], "description": "Default is the source's: fail for Postgres. rescue keeps a row whose value its column cannot hold and puts the value's text in _rescued_data (ADR 0128 item 6)." },
         "data_tasks": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Number of data tasks, fixed at compile time (static fan out, ADR 0126 item 11). Default 1." }
       }
     },

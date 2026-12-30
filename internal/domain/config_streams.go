@@ -46,6 +46,11 @@ type StreamConfig struct {
 	// mapping in the source's or the sink's type table (ADR 0128 item 6):
 	// text (the default) reads it as the source's own text, fail refuses it.
 	UnknownTypes StreamUnknownTypes `json:"unknown_types,omitempty" yaml:"unknown_types,omitempty"`
+	// OnBadValue is what a read does with a value its column cannot hold
+	// (ADR 0128 item 6): rescue keeps the row and puts the value's text in
+	// the _rescued_data column, fail stops the read. Absent is the source's
+	// default, fail for Postgres.
+	OnBadValue StreamOnBadValue `json:"on_bad_value,omitempty" yaml:"on_bad_value,omitempty"`
 	// DataTasks is how many data tasks read the stream in parallel, fixed at
 	// compile time (ADR 0126 item 11): 1 (the default) to MaxStreamDataTasks.
 	// The plan spreads its splits over them, a data task with no split skips

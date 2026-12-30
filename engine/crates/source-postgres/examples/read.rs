@@ -64,6 +64,7 @@ async fn run(
             spread: false,
             unknown_types: dexaflow_source_postgres::UnknownTypes::default(),
             text_columns: std::collections::BTreeSet::new(),
+            on_bad_value: dexaflow_source_postgres::OnBadValue::Fail,
             query: None,
         })
         .await?;

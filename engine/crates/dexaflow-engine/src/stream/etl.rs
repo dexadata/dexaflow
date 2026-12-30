@@ -32,10 +32,11 @@ use dexaflow_engine_core::{
     Source, SourcePlan, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
+use dexaflow_source_postgres::decode::RESCUED_DATA;
 use dexaflow_source_postgres::{
-    ConnectionLimits, CursorValue, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession,
-    PostgresSource, UnknownTypes as PgUnknownTypes, contract::Mode as PgMode, contract::Split,
-    sql::TableRef,
+    ConnectionLimits, CursorValue, Error as PgError, OnBadValue as PgOnBadValue, OnSchemaChange,
+    Plan as PgPlan, PlanRequest, PostgresSession, PostgresSource, UnknownTypes as PgUnknownTypes,
+    contract::Mode as PgMode, contract::Split, sql::TableRef,
 };
 use futures::{StreamExt, TryFutureExt};
 use opentelemetry::trace::{SpanKind, TraceContextExt};
@@ -50,7 +51,9 @@ use super::budget::{self, Budget};
 use super::report::{Counts, Log};
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
-use super::{Connection, Format, Invocation, Mode, Role, SchemaChange, StreamSpec, UnknownTypes};
+use super::{
+    Connection, Format, Invocation, Mode, OnBadValue, Role, SchemaChange, StreamSpec, UnknownTypes,
+};
 
 /// Why a stream task failed after its contract was read.
 #[derive(Debug)]
@@ -409,6 +412,34 @@ async fn published_columns<S: Sink>(
     })
 }
 
+/// The published columns the source compares its own with: the rescue
+/// column is the stream's, not the source's, so it is left out. A stream
+/// keeps its rescue setting for the life of its table: turning it on adds
+/// a column, turning it off drops one, and either fails the plan.
+fn with_rescue(
+    spec: &StreamSpec,
+    published: Option<Vec<String>>,
+) -> Result<Option<Vec<String>>, Error> {
+    let Some(mut columns) = published else {
+        return Ok(None);
+    };
+    let rescue = matches!(spec.on_bad_value, Some(OnBadValue::Rescue));
+    match (rescue, columns.iter().any(|c| c == RESCUED_DATA)) {
+        (true, false) => Err(Error::SchemaMismatch(format!(
+            "on_bad_value: rescue adds the column {RESCUED_DATA}, which the table published at \
+             this sink path does not have; write the stream to a new sink path to rescue values"
+        ))),
+        (false, true) => Err(Error::SchemaMismatch(format!(
+            "the table published at this sink path has the column {RESCUED_DATA}, written with \
+             on_bad_value: rescue; keep on_bad_value: rescue, or write the stream to a new sink path"
+        ))),
+        _ => {
+            columns.retain(|c| c != RESCUED_DATA);
+            Ok(Some(columns))
+        }
+    }
+}
+
 /// A source's plan error as the core's: a schema change the policy refused
 /// is a mismatch, since a retry reads the same schema.
 fn plan_error(e: dexaflow_source_postgres::Error) -> Error {
@@ -477,6 +508,13 @@ async fn plan_source<S: Sink>(
             UnknownTypes::Fail => PgUnknownTypes::Fail,
         },
         text_columns: std::collections::BTreeSet::new(),
+        // Postgres yields such a value only for infinities, NaN and values
+        // out of the Arrow range, so its default is to fail: its streams
+        // keep their schema unless they ask for the rescue column.
+        on_bad_value: match spec.on_bad_value {
+            Some(OnBadValue::Rescue) => PgOnBadValue::Rescue,
+            Some(OnBadValue::Fail) | None => PgOnBadValue::Fail,
+        },
     };
     let plan_once = |request: PlanRequest| async move {
         traced(
@@ -562,7 +600,7 @@ async fn plan<S: Sink>(
     // The sink's head is the truth every plan starts from (ADR 0127 item
     // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
     // copy of the cursor yet, so there is none to repair.
-    let published = published_columns(spec, sink).await?;
+    let published = with_rescue(spec, published_columns(spec, sink).await?)?;
     let generated = run_plan_task(sink, &NoCopy, &task, |from| {
         plan_source(inv, source, sink, table, from, published, cx)
     })
@@ -725,6 +763,25 @@ fn upstream(inv: &Invocation) -> Result<Upstream, RunError> {
     Upstream::of(&inv.stream.name, &inv.upstream).map_err(|e| RunError::Contract(e.to_string()))
 }
 
+/// The stream's transform, planned on the read's schema, and the schema
+/// the data task stages: the transform's, or the read's without one.
+fn data_transform(
+    inv: &Invocation,
+    planned: &PgPlan,
+) -> Result<(Option<Transform>, arrow_schema::SchemaRef), RunError> {
+    let transform = inv
+        .stream
+        .transform
+        .as_ref()
+        .map(|t| Transform::plan(&t.sql, planned.schema.arrow_schema()))
+        .transpose()
+        .map_err(RunError::Contract)?;
+    let schema = transform
+        .as_ref()
+        .map_or_else(|| planned.schema.arrow_schema(), Transform::schema);
+    Ok((transform, schema))
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "the parts of one task invocation and the budget it reads within"
@@ -755,16 +812,7 @@ async fn data<S: Sink>(
     let allocator = std::env::var(budget::ALLOCATOR_ENV.0).ok();
     fields.push(("malloc_mmap_threshold", json!(allocator)));
     let _ = log.info("memory budget", &fields);
-    let transform = inv
-        .stream
-        .transform
-        .as_ref()
-        .map(|t| Transform::plan(&t.sql, planned.schema.arrow_schema()))
-        .transpose()
-        .map_err(RunError::Contract)?;
-    let schema = transform
-        .as_ref()
-        .map_or_else(|| planned.schema.arrow_schema(), Transform::schema);
+    let (transform, schema) = data_transform(inv, &planned)?;
     let shaping = Arc::new(Shaping::new(transform));
     let task = data_task(inv, &up, stream, schema)?;
     let conn = inv.source_connection();
@@ -801,6 +849,8 @@ async fn data<S: Sink>(
     let marker = marker?;
     let done = sink.read_marker(&marker).await?;
     let (read, rows, bytes) = shaping.counts();
+    let rescued = shaping.rescued();
+    let values_rescued = say_rescued(&rescued, log, cx);
     let files = done.files.len() as u64;
     let written: u64 = done.files.iter().map(|f| f.bytes).sum();
     let fields = staged_fields(
@@ -822,12 +872,14 @@ async fn data<S: Sink>(
             rows,
             files,
             bytes: written,
+            rescued,
         }),
         counts: Counts {
             rows_read: read,
             rows_written: rows,
             bytes_read: bytes,
             bytes_written: written,
+            values_rescued,
         },
     })))
 }
@@ -967,6 +1019,8 @@ struct Shaping {
     read: std::sync::atomic::AtomicU64,
     kept: std::sync::atomic::AtomicU64,
     bytes: std::sync::atomic::AtomicU64,
+    /// Values kept in the rescue column, by source column.
+    rescued: std::sync::Mutex<std::collections::BTreeMap<String, u64>>,
 }
 
 impl Shaping {
@@ -976,6 +1030,7 @@ impl Shaping {
             read: 0.into(),
             kept: 0.into(),
             bytes: 0.into(),
+            rescued: std::sync::Mutex::default(),
         }
     }
 
@@ -985,6 +1040,7 @@ impl Shaping {
         self.read.fetch_add(b.num_rows() as u64, Relaxed);
         self.bytes
             .fetch_add(b.get_array_memory_size() as u64, Relaxed);
+        count_rescued(&b, &self.rescued);
         let b = match &self.transform {
             Some(t) => t.apply(&b).map_err(Error::Invalid)?,
             None => b,
@@ -1002,6 +1058,14 @@ impl Shaping {
             self.kept.load(Relaxed),
             self.bytes.load(Relaxed),
         )
+    }
+
+    /// The values each source column sent to the rescue column.
+    fn rescued(&self) -> std::collections::BTreeMap<String, u64> {
+        self.rescued
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -1030,15 +1094,78 @@ async fn read_split<'a>(
     }
 }
 
+/// The values rescued in all, said in one warning line and a span
+/// attribute when there are any.
+fn say_rescued(
+    rescued: &std::collections::BTreeMap<String, u64>,
+    log: &mut Log<'_>,
+    cx: &Context,
+) -> u64 {
+    let total: u64 = rescued.values().sum();
+    if total > 0 {
+        cx.span()
+            .set_attribute(KeyValue::new("dexaflow.values_rescued", count(total)));
+        let _ = log.warn(
+            "values rescued",
+            &[
+                ("values_rescued", json!(total)),
+                ("columns", json!(rescued)),
+            ],
+        );
+    }
+    total
+}
+
+/// Adds the values `b` rescued, by column, to `into`: the keys of each
+/// JSON object in its `_rescued_data` column.
+fn count_rescued(
+    b: &RecordBatch,
+    into: &std::sync::Mutex<std::collections::BTreeMap<String, u64>>,
+) {
+    use arrow_array::Array as _;
+    use arrow_array::cast::AsArray as _;
+    let Some(column) = b.column_by_name(RESCUED_DATA) else {
+        return;
+    };
+    let Some(texts) = column.as_string_opt::<i32>() else {
+        return;
+    };
+    if texts.null_count() == texts.len() {
+        return;
+    }
+    let mut into = into
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for text in texts.iter().flatten() {
+        if let Ok(serde_json::Value::Object(m)) = serde_json::from_str(text) {
+            for k in m.keys() {
+                *into.entry(k.clone()).or_default() += 1;
+            }
+        }
+    }
+}
+
+/// A read error as the core sees it: a value or a schema the plan cannot
+/// take fails every retry the same way, so it is invalid (exit 3); the
+/// rest, a lost connection or a server error, may pass on a retry.
+fn read_error(e: PgError) -> Error {
+    match e {
+        PgError::Value { .. }
+        | PgError::Refused { .. }
+        | PgError::SchemaChanged { .. }
+        | PgError::InvalidRequest(_) => Error::Invalid(e.to_string()),
+        e => Error::store(e),
+    }
+}
+
 /// The batches of one split, as [`Error`]s, with the split's span: the rows
 /// it read on success, the error otherwise, ended at the stream's end.
-fn split_stream<'a, S, E>(
+fn split_stream<'a, S>(
     reader: S,
     span: Context,
 ) -> futures::stream::BoxStream<'a, Result<RecordBatch, Error>>
 where
-    S: futures::Stream<Item = Result<RecordBatch, E>> + Send + 'a,
-    E: std::error::Error + Send + Sync + 'static,
+    S: futures::Stream<Item = Result<RecordBatch, PgError>> + Send + 'a,
 {
     let rows = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let done = Arc::clone(&rows);
@@ -1051,7 +1178,7 @@ where
                 }
                 Err(e) => telemetry::fail(&span, e),
             }
-            item.map_err(Error::store)
+            item.map_err(read_error)
         })
         .chain(
             futures::stream::once(async move {
