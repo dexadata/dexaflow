@@ -784,6 +784,7 @@
               "additionalProperties": false
             },
             "leaseFencing": {},
+            "incrementalTick": {},
             "poolStarvationThreshold": {
               "type": [
                 "string",

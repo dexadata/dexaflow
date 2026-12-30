@@ -517,6 +517,25 @@ spec:
             - name: DEXAFLOW_SCHEDULER_LEASE_FENCING
               value: {{ $fence | quote }}
             {{- end }}
+            {{- /* Incremental tick (ADR 0115): on under the cluster profile, which
+                 also fences, unless lease fencing was turned off; a set value wins.
+                 Any mode but off without fencing is refused, as the server would. */}}
+            {{- $incSet := .ctx.Values.config.scheduler.incrementalTick }}
+            {{- $inc := include "dexaflow.profiled" (dict "ctx" .ctx "value" $incSet "cluster" "on") }}
+            {{- if and $inc (not (has $inc (list "off" "shadow" "on"))) }}
+            {{- fail (printf "config.scheduler.incrementalTick must be off, shadow or on (got %q)" $inc) }}
+            {{- end }}
+            {{- if and $inc (ne $inc "off") (ne $fence "true") }}
+            {{- if kindIs "invalid" $incSet }}
+            {{- $inc = "" }}
+            {{- else }}
+            {{- fail (printf "config.scheduler.incrementalTick=%q requires config.scheduler.leaseFencing (ADR 0115): only a leader whose writes are fenced may plan from its kept view" $inc) }}
+            {{- end }}
+            {{- end }}
+            {{- if $inc }}
+            - name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK
+              value: {{ $inc | quote }}
+            {{- end }}
             {{- /* Buffered dispatch (ADR 0031, #127): the tick enqueues, workers create
                  the pods. Unset under the legacy profile keeps the server default,
                  synchronous dispatch; the cluster profile (#2323) buffers 512 with
