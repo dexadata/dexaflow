@@ -188,10 +188,10 @@ func (c *checker) expectedStepDowns(s sample, since float64) float64 {
 
 // leaderWindowKinds are the declared faults that take leadership away by
 // design (test/soak/cluster/driver-entry.sh, cloudsql-drill.sh and upgrade.sh,
-// and soak.sh's pgrestart, which ends the leader's database session).
+// and soak.sh's pgrestart and leaderloss, which end the leader's lock session).
 var leaderWindowKinds = map[string]bool{
 	"leaderkill": true, "standbytakeover": true, "zoneloss": true, "clockskew": true, "drain": true, "sqlfailover": true, "pitr": true,
-	"upgrade": true, "pgrestart": true,
+	"upgrade": true, "pgrestart": true, "leaderloss": true,
 }
 
 // Check evaluates every invariant and returns the violations for this sample.

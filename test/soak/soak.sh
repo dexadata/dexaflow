@@ -87,8 +87,12 @@ Fault kinds:
   pgpause:DUR       docker pause the soak Postgres for DUR, then unpause
   sigstop:DUR       SIGSTOP the control-plane process for DUR, then SIGCONT
   restart           SIGKILL the control plane and start it again
-  pgrestart         docker restart the soak Postgres: every session ends, the
-                    leader loses its lock, and the server's start time changes
+  pgrestart         docker restart the soak Postgres: every session ends and
+                    the server's start time changes. Lite's server exits with
+                    its key-migration lock session (ADR 0065), so the harness
+                    starts Lite again
+  leaderloss        pg_terminate_backend of the session holding the scheduler
+                    lock: the leader steps down and leads again, same process
   feeddrop:DUR      disable the plan_changes trigger on task_instances updates
                     for DUR. The deliberately-red self test of
                     --incremental-tick: task state changes stop reaching the
@@ -633,6 +637,11 @@ print(json.dumps({"kind":k,"start":iso(s),"end":iso(e),"note":n}))
 ' "$1" "$2" "$3" "$4" >> "$FAULTS_FILE"
 }
 
+# storage.SchedulerLockID (0x4C656F466C6F77) as pg_locks shows an advisory
+# lock on a bigint key: the high and the low 32 bits.
+SCHEDULER_LOCK_CLASSID=5006703
+SCHEDULER_LOCK_OBJID=1181511543
+
 control_plane_pid() {
   # `dexaflow lite` supervises a leoflow-server child; the scheduler lives there,
   # so a fault aimed at the scheduler must find the child, not the supervisor.
@@ -670,13 +679,36 @@ inject_fault() { # kind duration_seconds
       ;;
     pgrestart)
       # A clean restart (docker sends SIGTERM, Postgres shuts down fast), so no
-      # committed write is lost: what it takes away is every session, the
-      # leader's lock with them, and the server start time the incremental
-      # tick watches for a failover. The window covers the restart and the new
-      # leader's wait for older transactions before it loads its view.
-      declare_window "pgrestart" "$start" "$((start + 60))" "docker restart of the soak Postgres"
+      # committed write is lost: every session ends, the leader's lock with
+      # them, and the server's start time changes. Lite's server holds the
+      # key-migration lock on a session of its own and exits when that session
+      # is lost (ADR 0065 section 3, accepted behavior), so the harness then
+      # starts Lite again, as its operator or service manager would.
+      declare_window "pgrestart" "$start" "$((start + 120))" "docker restart of the soak Postgres, then Lite started again if it stopped"
       docker restart -t 10 leoflow-soak-postgres >/dev/null 2>&1 \
         || warn "pgrestart: docker restart of leoflow-soak-postgres failed"
+      local i
+      for i in $(seq 1 60); do pg_query_ok && break; sleep 1; done
+      sleep 5
+      if ! kill -0 "$LITE_PID" 2>/dev/null || ! curl -fsS --max-time 3 "$API/readyz" >/dev/null 2>&1; then
+        log "pgrestart: Lite stopped with its key-migration lock session (ADR 0065); starting it again"
+        # Running agents are left alone: like after the restart fault, they
+        # report to the new server on the same port.
+        kill "$LITE_PID" 2>/dev/null; sleep 2; kill -9 "$LITE_PID" 2>/dev/null
+        start_lite || warn "control plane did not come back after pgrestart"
+      fi
+      ;;
+    leaderloss)
+      # Ends only the session that holds the scheduler's advisory lock
+      # (storage.SchedulerLockID), not the process: the leader steps down,
+      # takes the lock again with a new lease term, and so starts a new
+      # leadership, which drops its kept view and loads it again.
+      declare_window "leaderloss" "$start" "$((start + 60))" "pg_terminate_backend of the scheduler lock session"
+      local ended
+      ended="$(psql_q "SELECT count(pg_terminate_backend(pid)) FROM pg_locks
+                       WHERE locktype = 'advisory' AND granted
+                         AND classid = ${SCHEDULER_LOCK_CLASSID} AND objid = ${SCHEDULER_LOCK_OBJID}")"
+      [ "${ended//[[:space:]]/}" = "1" ] || warn "leaderloss: ended ${ended:-no} scheduler lock sessions, want 1"
       ;;
     feeddrop)
       # Declared under its own kind, so no check is suppressed for it: the
@@ -745,9 +777,10 @@ fault_plan_for() {
     # halfway, a hard restart near the end. Offsets are percentages of the run.
     standard) echo "pgpause:45:25 sigstop:45:55 restart:0:80" ;;
     # For --incremental-tick: each fault makes the leader drop or reload its
-    # kept view (a lost lock, a new process, a new database start time), twice
-    # each, with time between them for the view to be kept and compared again.
-    incremental) echo "pgrestart:0:15 restart:0:30 pgpause:45:45 pgrestart:0:60 sigstop:45:72 restart:0:85" ;;
+    # kept view (a lost lock in the same process, a database restart, a new
+    # process, a frozen database or scheduler), with time between them for the
+    # view to be kept and compared again.
+    incremental) echo "leaderloss:0:12 pgrestart:0:22 restart:0:34 pgpause:45:46 leaderloss:0:56 pgrestart:0:66 sigstop:45:76 restart:0:88" ;;
     # 300 s of real outage behind a 45 s declared window.
     # 150 s, not longer: with Postgres paused each sample waits out its query
     # timeout (about 22 s apart), and 12 unreachable samples ABORT the run as a

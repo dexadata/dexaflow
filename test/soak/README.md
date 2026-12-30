@@ -110,12 +110,23 @@ make soak-incremental-selftest    # must exit exactly 1 with view_drift recorded
 | `view_drift` | `dexaflow_scheduler_shadow_drift_total` or `dexaflow_scheduler_resync_drift_total` moved since the last sample. Inside fault windows too: a fault may make the leader reload its view, never plan from a wrong one. Counted per event, across control plane restarts |
 | `incremental_tick_inactive` | outside the start-up grace and three minutes after every fault window, `plan_changes_switch.enabled_until` is not in the future. A leader in `shadow` or `on` renews it every 30 s, so this is what tells "no drift" from "no incremental tick" |
 
-`--faults incremental` takes the view away from the leader six times, each a
-different way: a Postgres restart at 15% and 60% (`pgrestart`: every session
-ends, the leader's lock with them, and the server start time changes), a
-control plane SIGKILL at 30% and 85%, a 45 s `pgpause` at 45% and a 45 s
-`sigstop` at 72%. `missed_slot` keeps running through all of them: a fault may
-delay a run, never lose one.
+`--faults incremental` takes the view away from the leader eight times, five
+different ways:
+
+| At | Fault | What the leader loses |
+|---|---|---|
+| 12%, 56% | `leaderloss`: `pg_terminate_backend` of the session holding the scheduler lock | its lock, in the same process: it steps down and leads again with a new term, so a new leadership loads its view again |
+| 22%, 66% | `pgrestart`: `docker restart` of the soak Postgres | every session and the server start time. Lite's server also exits, because it holds the key-migration lock on a session of its own and losing it is fatal by design (ADR 0065 section 3), so the harness starts Lite again as its operator would |
+| 34%, 88% | `restart`: SIGKILL of the control plane | the process; running agents report to the new one |
+| 46% | `pgpause` for 45 s | the database, frozen |
+| 76% | `sigstop` for 45 s | its own clock: a leader frozen past its lease |
+
+`missed_slot` keeps running through all of them: a fault may delay a run,
+never lose one. A cluster server keeps running across a database restart,
+and its incremental tick then sees the new server start time
+(`database_failover`); in Lite the process ends first, so that path is
+covered by the integration tests of `internal/planfeed` and
+`internal/storage`, not by this soak.
 
 The deliberate red is `--faults selftest-drift`: it disables the
 `plan_changes_update` trigger on `task_instances` for five minutes, so task
@@ -130,10 +141,10 @@ the same transitions. What the counter cannot see (tenant turns, dispatch
 budgets, materialization, eager promotion's second pass) is listed under "The
 incremental tick" in `operate/scheduler-resilience.md` and covered by the
 scheduler's equivalence test. A run shorter than about 35 minutes judges no
-slot with the default 20 minute lag, so the CI run sets `SOAK_SLOT_JUDGE_LAG=8m`
+slot with the default 20 minute lag, so the 40 minute CI run sets `SOAK_SLOT_JUDGE_LAG=8m`
 and `SOAK_SLOT_BOOT_GRACE=3m` (`--slot-judge-lag`, `--slot-boot-grace` on the
 monitor). The CI run is `.github/workflows/soak-incremental-tick.yaml`: the
-self test, then 30 minutes of `shadow` with `--faults incremental`, on the
+self test, then 40 minutes of `shadow` with `--faults incremental`, on the
 first rc of every minor, on demand, and on pull requests that change the
 incremental tick, the plan feed or this harness.
 

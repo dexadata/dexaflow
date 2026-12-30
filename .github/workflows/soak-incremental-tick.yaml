@@ -4,8 +4,9 @@ name: Soak incremental tick (shadow)
 # and Lite run shadow with no difference between the incremental and the full
 # tick. This is that run. test/soak/soak.sh boots Lite with
 # scheduler.incremental_tick shadow (and scheduler.lease_fencing, which it
-# requires) on the soak workload, restarts Postgres twice, kills the control
-# plane twice, and pauses the database and the scheduler, and the monitor fails
+# requires) on the soak workload, ends the leader's lock session twice,
+# restarts Postgres twice, kills the control plane twice, and pauses the
+# database and the scheduler, and the monitor fails
 # the run on any shadow drift, on a leader that stops keeping the plan feed,
 # and on a schedule slot with no run (missed_slot).
 #
@@ -46,14 +47,14 @@ env:
 
 jobs:
   shadow:
-    name: Soak in shadow with faults (drift self test, then 30 minutes)
+    name: Soak in shadow with faults (drift self test, then 40 minutes)
     runs-on: ubuntu-26.04
-    # 12 + 30 minutes of soak, two boots, the build, and the harness's own
+    # 12 + 40 minutes of soak, two boots, the build, and the harness's own
     # grace. The harness has its own ceiling and watchdog; this is the outer stop.
-    timeout-minutes: 75
+    timeout-minutes: 85
     env:
       PYTHONPATH: parser
-      # A 30 minute run judges no slot with the 20 minute default lag; every
+      # A 40 minute run judges few slots with the 20 minute default lag; every
       # soak DAG finishes well inside 8 minutes except soak_long and
       # soak_token, whose overruns the check already explains.
       SOAK_SLOT_JUDGE_LAG: 8m
@@ -93,9 +94,9 @@ jobs:
               sys.exit("the run went red, but not for view_drift: the self test proves nothing about the drift check")
           PY
 
-      - name: Soak in shadow with faults for 30 minutes
+      - name: Soak in shadow with faults for 40 minutes
         run: |
-          bash test/soak/soak.sh --duration 30m --incremental-tick shadow --faults incremental \
+          bash test/soak/soak.sh --duration 40m --incremental-tick shadow --faults incremental \
             --label shadow --out "$GITHUB_WORKSPACE/.soak/shadow"
 
       - name: The shadow run must have produced real evidence
@@ -113,11 +114,11 @@ jobs:
           problems = []
           if v["verdict"] != "PASS":
               problems.append(f"verdict was {v['verdict']}: {v['violations_by_check']}")
-          if len(samples) < 120:
-              problems.append(f"only {len(samples)} samples in 30 minutes at a 10 s interval")
+          if len(samples) < 160:
+              problems.append(f"only {len(samples)} samples in 40 minutes at a 10 s interval")
           if on < len(samples) * 0.7:
               problems.append(f"the plan feed switch was on in {on} of {len(samples)} samples: shadow was not running most of the time")
-          for kind, want in (("pgrestart", 2), ("restart", 2), ("pgpause", 1), ("sigstop", 1)):
+          for kind, want in (("leaderloss", 2), ("pgrestart", 2), ("restart", 2), ("pgpause", 1), ("sigstop", 1)):
               if faults[kind] < want:
                   problems.append(f"fault {kind} ran {faults[kind]} times, want {want}")
           if not any(s["total_task_instances"] > 0 for s in samples):
