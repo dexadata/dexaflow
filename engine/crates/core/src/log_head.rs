@@ -4,6 +4,11 @@
 //! It travels as the stream's [`Cursor`], so the publish precondition of
 //! ADR 0127 item 6 (the stored cursor equals the one the reader started
 //! from) is what makes a position advance exactly once.
+//!
+//! A sink rewrites the head on every publish, so its size is bounded: a
+//! table costs its qualified name plus about 60 bytes (130 with snapshot
+//! progress), and a head over [`LOG_HEAD_MAX_BYTES`] is refused. That is
+//! room for about 10,000 tables in one stream.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -14,6 +19,9 @@ use crate::{Cursor, Error};
 
 /// The version of the record, stored as `log_head`.
 const VERSION: u32 = 1;
+
+/// The largest head a publish may store, in bytes of its JSON form.
+pub const LOG_HEAD_MAX_BYTES: usize = 1024 * 1024;
 
 /// How a source orders two of its own log positions. A position is opaque
 /// to the engine: only the source that wrote it can compare it.
@@ -117,11 +125,20 @@ impl LogHead {
     ///
     /// # Errors
     ///
-    /// [`Error::Invalid`] when the head cannot be written as JSON.
+    /// [`Error::Invalid`] when the head is over [`LOG_HEAD_MAX_BYTES`],
+    /// naming the table count: the stream is to be split.
     pub fn encode(&self) -> Result<Cursor, Error> {
-        serde_json::to_string(self)
-            .map(Cursor)
-            .map_err(|e| Error::Invalid(format!("log head: {e}")))
+        let text =
+            serde_json::to_string(self).map_err(|e| Error::Invalid(format!("log head: {e}")))?;
+        if text.len() > LOG_HEAD_MAX_BYTES {
+            return Err(Error::Invalid(format!(
+                "the log head of {} tables takes {} bytes, over the limit of \
+                 {LOG_HEAD_MAX_BYTES}; split the tables across streams",
+                self.tables.len(),
+                text.len()
+            )));
+        }
+        Ok(Cursor(text))
     }
 
     /// Whether a transaction that committed at `commit` is already in the
