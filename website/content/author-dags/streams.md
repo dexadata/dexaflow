@@ -100,6 +100,19 @@ any mode, because it replaces everything and reads no cursor. `dexaflow compile`
 `dexaflow validate` refuse a stream that breaks a rule above and name the
 field, for example `streams.orders.key is required when mode is merge`.
 
+**An integer cursor is safe only when the insert itself takes the value.**
+Before it reads, the plan waits for the transactions that are writing to
+the table, so a row whose `INSERT` is still open is read by the next run.
+That covers an identity column and a column whose default calls
+`nextval()`: the value is taken inside the `INSERT`, after it locked the
+table. A value taken before the `INSERT` is not covered: `nextval()`
+called on its own first (the way several ORMs allocate ids), ids handed
+out in blocks by a pool, or ids made by the application. Such a row can
+commit below the cursor a run already stored, and no later run loads it.
+For a table whose ids are allocated that way, use a time cursor, a
+`timestamptz` column the insert or update sets, with a
+`safety_lag_seconds` longer than the longest transaction.
+
 ## Loading into BigQuery
 
 `format: bigquery` loads a stream into a BigQuery table through a Google
