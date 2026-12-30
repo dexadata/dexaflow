@@ -21,7 +21,7 @@ fn no_limit_keeps_the_defaults_and_caps_nothing() {
 
 #[test]
 fn a_roomy_limit_keeps_the_default_sizes_and_bounds_one_value() {
-    for limit in [512 * MIB, 2048 * MIB] {
+    for limit in [768 * MIB, 2048 * MIB] {
         let b = Budget::of(Some(limit)).unwrap();
         assert_eq!(b.batch.bytes, 16 << 20, "{limit}");
         assert_eq!(b.writer.max_row_group_bytes, 64 << 20);
@@ -30,7 +30,7 @@ fn a_roomy_limit_keeps_the_default_sizes_and_bounds_one_value() {
         assert_eq!(b.connections, 4);
         assert_eq!(
             b.batch.max_value_bytes as u64,
-            (limit / 100 * USABLE_PERCENT - BASE) / 8
+            (limit / 100 * USABLE_PERCENT - BASE) / 16
         );
     }
 }
@@ -38,7 +38,7 @@ fn a_roomy_limit_keeps_the_default_sizes_and_bounds_one_value() {
 #[test]
 fn every_limit_from_the_floor_up_fits_its_own_model() {
     let mut last = 0;
-    for mib in 110..=600 {
+    for mib in 112..=800 {
         let limit = mib * MIB;
         let b = Budget::of(Some(limit)).unwrap();
         let need = total(&b);
@@ -75,13 +75,13 @@ fn a_quarter_gigabyte_reads_with_fewer_smaller_pieces() {
     assert!(total(&b) <= 256 * MIB / 100 * 85, "{b:?}");
     assert_eq!(
         b.batch.max_value_bytes as u64,
-        (256 * MIB / 100 * 85 - BASE) / 8
+        (256 * MIB / 100 * 85 - BASE) / 16
     );
 }
 
 #[test]
 fn the_smallest_limit_reads_with_one_connection() {
-    let b = Budget::of(Some(110 * MIB)).unwrap();
+    let b = Budget::of(Some(112 * MIB)).unwrap();
     assert_eq!(b.connections, 1);
     assert_eq!(b.writer.upload_concurrency, 1);
     assert_eq!(b.writer.upload_part_bytes as u64, MIN_PART);
@@ -93,7 +93,7 @@ fn a_limit_under_the_floor_is_refused_with_both_numbers() {
     for mib in [1, 64, 100, 109] {
         let e = Budget::of(Some(mib * MIB)).unwrap_err();
         assert!(e.contains(&format!("is {mib} MiB")), "{e}");
-        assert!(e.contains("needs 110 MiB at least"), "{e}");
+        assert!(e.contains("needs 111 MiB at least"), "{e}");
         assert!(e.contains("raise the task's memory"), "{e}");
     }
     assert!(Budget::of(Some(0)).is_err());
@@ -115,12 +115,12 @@ fn the_log_fields_are_in_mebibytes_and_leave_out_what_has_no_bound() {
     assert_eq!(f(&free, "batch_mib"), 16);
     assert_eq!(f(&free, "read_width"), 3);
     assert_eq!(f(&free, "row_group_mib"), 64);
-    let b = Budget::of(Some(512 * MIB)).unwrap();
-    assert_eq!(f(&b, "limit_mib"), 512);
+    let b = Budget::of(Some(768 * MIB)).unwrap();
+    assert_eq!(f(&b, "limit_mib"), 768);
     assert_eq!(f(&b, "connections"), 4);
     assert_eq!(f(&b, "upload_part_mib"), 8);
     assert_eq!(f(&b, "upload_concurrency"), 4);
-    assert_eq!(f(&b, "max_value_mib"), 46);
+    assert_eq!(f(&b, "max_value_mib"), 36);
 }
 
 struct Tree(std::path::PathBuf);

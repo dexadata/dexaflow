@@ -144,15 +144,22 @@ A data task reads and writes within the memory limit of its pod
 (`src/stream/budget.rs`). It reads the limit from its cgroup and sizes its
 batches, row groups, upload parts and source connections to fit 85% of it,
 with the defaults as the ceiling (four connections, 16 MiB batches, 64 MiB
-row groups, from about 500 MiB up); the "memory budget" line of the task log
-shows what it chose. Under 110 MiB the task fails with a message before it
-reads a row, and a single value larger than an eighth of the budget fails
+row groups, from about 650 MiB up); the "memory budget" line of the task log
+shows what it chose. Under 111 MiB the task fails with a message before it
+reads a row, and a single value larger than a sixteenth of the budget fails
 with its column and row, where the kernel would otherwise kill the task with
 no message. A stream task also starts itself once more with
 `MALLOC_MMAP_THRESHOLD_=1048576` unless the variable is set, so glibc returns
 large blocks to the system when they are freed. Measured with the real
-binary: rows of 2 KB peak at 121 MiB under a 256 MiB limit and 64 MiB under
-128 MiB, and rows with 8 MiB values at 183 MiB under 256 MiB.
+binary on 4 cores: 1,000,000 rows of 2 KB load in 7.8 s at a peak of 155 MiB
+under a 256 MiB limit and in 14.2 s at 72 MiB under 128 MiB, and rows with
+8 MiB values peak at 196 MiB under 256 MiB.
+
+Each split of a data task decodes and transforms on a task of its own
+(`src/stream/offload.rs`), one batch ahead of the writer at most, and the
+task's own future is left with the Parquet encode, so a data task with N
+connections uses up to N + 1 cores. The same load took 14.0 s when decode,
+transform and encode shared one future.
 
 A transform is one `SELECT` over the table `source`, planned with the
 DataFusion SQL planner and compiled into physical expressions that run on

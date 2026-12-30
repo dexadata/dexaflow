@@ -766,6 +766,7 @@ fn failed(
 
 pub mod budget;
 pub mod etl;
+pub mod offload;
 pub mod report;
 pub mod store;
 pub mod transform;

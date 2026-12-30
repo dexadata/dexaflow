@@ -4,7 +4,7 @@
 //!
 //! The engine holds a bounded amount of memory by construction, but the
 //! bound was fixed: four connections, batches of 16 MiB and row groups of
-//! 64 MiB need about 420 MiB whatever the pod was given, and under a
+//! 64 MiB need about 490 MiB whatever the pod was given, and under a
 //! smaller limit the kernel killed the task with no message. The limit is
 //! read from the task's cgroup, and the settings are scaled down to fit
 //! it; the defaults are the ceiling. A limit under what the smallest
@@ -14,13 +14,14 @@
 //! The model, checked against measurements of the real binary:
 //!
 //! ```text
-//! peak = BASE + connections * 3 * batch_bytes
+//! peak = BASE + connections * 4 * batch_bytes
 //!             + 2 * row_group_bytes
 //!             + upload_part_bytes * (upload_concurrency + 1)
 //! ```
 //!
 //! A connection holds the wire bytes of a batch, the Arrow builders they
-//! decode into and the finished batch the writer has not taken; the writer
+//! decode into, and the two finished batches its read task is ahead of the
+//! writer by; the writer
 //! holds a row group as raw pages and as compressed pages.
 
 use std::path::Path;
@@ -38,8 +39,10 @@ const BASE: u64 = 64 * MIB;
 /// allocator fragmentation and for what the model does not see.
 const USABLE_PERCENT: u64 = 85;
 
-/// Copies of a batch a connection holds at its peak.
-const COPIES_PER_CONNECTION: u64 = 3;
+/// Copies of a batch a connection holds at its peak: the wire bytes, the
+/// builders, the batch its read task holds until the writer has room, and
+/// the one that waits for the writer.
+const COPIES_PER_CONNECTION: u64 = 4;
 
 /// Smallest batch, row group and upload part the budget goes down to.
 const MIN_BATCH: u64 = MIB;
@@ -110,10 +113,11 @@ impl Budget {
             batch: BatchLimits {
                 rows: defaults.batch.rows,
                 bytes: to_usize(sizes.batch),
-                // A value is held about five times on its way through one
-                // connection and the writer; an eighth of the data budget
-                // leaves the other connections their batches.
-                max_value_bytes: to_usize(data / 8),
+                // A value larger than a batch is held about six times on
+                // its way through a connection and the writer, whatever the
+                // batch and row group sizes. A sixteenth of the data budget
+                // kept the measured peak under four fifths of the limit.
+                max_value_bytes: to_usize(data / 16),
             },
             writer: WriterOptions {
                 max_row_group_bytes: to_usize(sizes.row_group),

@@ -36,7 +36,7 @@ use dexaflow_source_postgres::{
     ConnectionLimits, CursorValue, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession,
     PostgresSource, contract::Mode as PgMode, contract::Split, sql::TableRef,
 };
-use futures::{StreamExt, TryFutureExt, TryStreamExt};
+use futures::{StreamExt, TryFutureExt};
 use opentelemetry::trace::{SpanKind, TraceContextExt};
 use opentelemetry::{Context, KeyValue};
 use serde_json::json;
@@ -610,6 +610,7 @@ async fn data(
     let schema = transform
         .as_ref()
         .map_or_else(|| planned.schema.arrow_schema(), Transform::schema);
+    let shaping = Arc::new(Shaping::new(transform));
     let task = data_task(inv, &up, stream, schema)?;
     let conn = inv.source_connection();
     let session = traced(
@@ -621,9 +622,6 @@ async fn data(
     )
     .await
     .map_err(|e| RunError::Failed(Error::store(e)))?;
-    let rows = std::sync::atomic::AtomicU64::new(0);
-    let bytes = std::sync::atomic::AtomicU64::new(0);
-    let kept = std::sync::atomic::AtomicU64::new(0);
     let stage = telemetry::start(cx, "sink.stage", SpanKind::Internal, Vec::new());
     let marker = {
         let session = &session;
@@ -632,25 +630,12 @@ async fn data(
         let batches = futures::stream::iter(share.iter().map(|&i| (i, &splits[i])))
             // A split's read starts only when the flatten takes it, so at
             // most `width` are open at once: the task's share of the plan's
-            // connections.
+            // connections. Each read decodes and transforms on a task of
+            // its own, and this future is left with the Parquet encode.
             .map(|(i, split)| {
-                Box::pin(read_split(session, split, i, conn, stage).try_flatten_stream())
+                Box::pin(read_split(session, split, i, conn, stage, &shaping).try_flatten_stream())
             })
-            .flatten_unordered(width)
-            .inspect_ok(|b: &RecordBatch| {
-                use std::sync::atomic::Ordering::Relaxed;
-                rows.fetch_add(b.num_rows() as u64, Relaxed);
-                bytes.fetch_add(b.get_array_memory_size() as u64, Relaxed);
-            })
-            .and_then(|b| {
-                futures::future::ready(match &transform {
-                    Some(t) => t.apply(&b).map_err(Error::Invalid),
-                    None => Ok(b),
-                })
-            })
-            .inspect_ok(|b: &RecordBatch| {
-                kept.fetch_add(b.num_rows() as u64, std::sync::atomic::Ordering::Relaxed);
-            });
+            .flatten_unordered(width);
         let r = run_data_task(sink, &task, batches, stop, &NoObserver).await;
         telemetry::end(stage, &r, Vec::new());
         r
@@ -660,8 +645,7 @@ async fn data(
     let cost = session.close().await;
     let marker = marker?;
     let done = sink.read_marker(&marker).await?;
-    let read = rows.into_inner();
-    let rows = kept.into_inner();
+    let (read, rows, bytes) = shaping.counts();
     let files = done.files.len() as u64;
     let written: u64 = done.files.iter().map(|f| f.bytes).sum();
     let fields = staged_fields(
@@ -687,7 +671,7 @@ async fn data(
         counts: Counts {
             rows_read: read,
             rows_written: rows,
-            bytes_read: bytes.into_inner(),
+            bytes_read: bytes,
             bytes_written: written,
         },
     })))
@@ -812,18 +796,68 @@ fn staged_fields<E: std::fmt::Display>(
 
 /// Starts reading split `i` in a client span, a child of `stage`, open from
 /// the COPY's start to its last batch.
+/// What every split's read does to a batch before the writer takes it: the
+/// stream's transform, and the counts of the task. Shared by the read tasks.
+struct Shaping {
+    transform: Option<Transform>,
+    read: std::sync::atomic::AtomicU64,
+    kept: std::sync::atomic::AtomicU64,
+    bytes: std::sync::atomic::AtomicU64,
+}
+
+impl Shaping {
+    fn new(transform: Option<Transform>) -> Self {
+        Self {
+            transform,
+            read: 0.into(),
+            kept: 0.into(),
+            bytes: 0.into(),
+        }
+    }
+
+    /// The batch the writer takes for `b`, a batch of the source.
+    fn apply(&self, b: RecordBatch) -> Result<RecordBatch, Error> {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.read.fetch_add(b.num_rows() as u64, Relaxed);
+        self.bytes
+            .fetch_add(b.get_array_memory_size() as u64, Relaxed);
+        let b = match &self.transform {
+            Some(t) => t.apply(&b).map_err(Error::Invalid)?,
+            None => b,
+        };
+        self.kept.fetch_add(b.num_rows() as u64, Relaxed);
+        Ok(b)
+    }
+
+    /// Rows read from the source, rows kept for the sink, and the bytes of
+    /// the rows read as Arrow holds them.
+    fn counts(&self) -> (u64, u64, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (
+            self.read.load(Relaxed),
+            self.kept.load(Relaxed),
+            self.bytes.load(Relaxed),
+        )
+    }
+}
+
 async fn read_split<'a>(
     session: &'a PostgresSession,
     split: &'a Split,
     i: usize,
     conn: &Connection,
     stage: &Context,
+    shaping: &Arc<Shaping>,
 ) -> Result<futures::stream::BoxStream<'a, Result<RecordBatch, Error>>, Error> {
     let mut attrs = db_attributes(conn, "copy");
     attrs.push(KeyValue::new("dexaflow.split", count(i as u64)));
     let span = telemetry::start(stage, "source.read", SpanKind::Client, attrs);
     match session.read(split).await {
-        Ok(reader) => Ok(split_stream(reader, span)),
+        Ok(reader) => {
+            let shaping = Arc::clone(shaping);
+            let shaped = split_stream(reader, span).map(move |b| b.and_then(|b| shaping.apply(b)));
+            Ok(super::offload::on_its_own_task(shaped).boxed())
+        }
         Err(e) => {
             telemetry::fail(&span, &e);
             span.span().end();
