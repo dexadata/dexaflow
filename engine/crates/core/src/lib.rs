@@ -7,6 +7,7 @@
 
 mod error;
 mod ids;
+mod log_head;
 mod observer;
 mod records;
 mod sink;
