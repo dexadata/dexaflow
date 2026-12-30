@@ -150,7 +150,9 @@ impl Config {
             .filter(|h| !h.is_empty())
             .ok_or_else(|| Error::InvalidRequest("the connection has no host".into()))?;
         let mut config = Self::new(host, port.unwrap_or(3306), user);
-        password.unwrap_or_default().clone_into(&mut config.password);
+        password
+            .unwrap_or_default()
+            .clone_into(&mut config.password);
         config.database = database.filter(|d| !d.is_empty()).map(str::to_owned);
         config.tls = tls_of(text("ssl-mode").as_deref(), text("ssl-ca"))?;
         if let Some(t) = text("connect_timeout") {

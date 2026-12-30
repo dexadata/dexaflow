@@ -98,7 +98,7 @@ values only:
   returns its done marker with the rows, files and bytes. With
   `data_tasks` above one, a data task the plan gave nothing writes the
   reason to `DEXAFLOW_STREAM_SKIP_FILE` and exits 99, which the agent
-  reports as skipped. Under a session snapshot (a Postgres full refresh)
+  reports as skipped. Under a session snapshot (a full refresh)
   every split goes to the first data task, since the snapshot cannot cross
   pods; otherwise they spread over at most the plan's connection count of
   tasks, each opening its share of those connections.
@@ -116,7 +116,10 @@ data and commit tasks skip with the skip file. The commit's precondition is
 the cursor the plan started from, so two runs past the same cursor never
 both publish. With `data_tasks` above 1 the window is a bounded window cut
 on an integer cursor, which data tasks in separate pods can share, where a
-full refresh stays on one task. It reads Postgres (`postgres`) into Parquet on a local directory
+full refresh stays on one task. It reads Postgres (`postgres`, `postgresql`)
+or MySQL (`mysql`: `source.table` is `database.table` or a table of the
+connection's database; extras `ssl-mode`, `ssl-ca` and `connect_timeout`,
+TLS verified unless `ssl-mode` is `DISABLED`) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
 bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
@@ -154,7 +157,8 @@ engine but not `OTEL_EXPORTER_OTLP_*HEADERS`, which usually hold a token.
 bucket at `DEXAFLOW_ENGINE_TEST_S3` (`http://key:secret@host:port/bucket`, CI
 runs LocalStack) and a real GCS bucket at `DEXAFLOW_ENGINE_TEST_GCS`
 (`gs://bucket/prefix`, optional, as the emulators lack the XML multipart
-upload the writer uses), and
+upload the writer uses), `tests/etl_mysql.rs` runs it against
+`DEXAFLOW_ENGINE_TEST_MYSQL`, and
 `test/e2e/lite-stream.sh` runs a stream on Local with a killed data task,
 and one fanned out to three data tasks.
 

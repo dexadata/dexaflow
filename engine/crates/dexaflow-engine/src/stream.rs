@@ -742,6 +742,7 @@ fn execute(
     }
 }
 
+pub mod connector;
 pub mod etl;
 pub mod report;
 pub mod store;

@@ -28,14 +28,12 @@ use dexaflow_engine_commit::{
     AssumeLive, DataTask, NoCopy, PlanTask, run_commit_task, run_data_task, run_plan_task,
 };
 use dexaflow_engine_core::{
-    Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NoObserver, Sink,
-    Source, SourcePlan, StreamRef,
+    Attempt, CommitOutcome, CommitPlan, Error, Generation, LoadMode, NoObserver, Session, Sink,
+    SourceCost, SourcePlan, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
-use dexaflow_source_postgres::{
-    ConnectionLimits, CursorValue, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession,
-    PostgresSource, contract::Mode as PgMode, contract::Split, sql::TableRef,
-};
+use dexaflow_source_mysql::MySqlSource;
+use dexaflow_source_postgres::PostgresSource;
 use futures::{StreamExt, TryFutureExt, TryStreamExt};
 use opentelemetry::trace::{SpanKind, TraceContextExt};
 use opentelemetry::{Context, KeyValue};
@@ -44,10 +42,11 @@ use serde_json::json;
 use crate::fanout::{self, Assignment, View, Work};
 use crate::telemetry;
 
+use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned as _};
 use super::report::{Counts, Log};
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
-use super::{Connection, Invocation, Mode, Role, SchemaChange, StreamSpec};
+use super::{Connection, Invocation, Mode, Role, StreamSpec};
 
 /// Why a stream task failed after its contract was read.
 #[derive(Debug)]
@@ -84,9 +83,6 @@ impl From<Error> for RunError {
     }
 }
 
-/// The connection types of the Postgres source.
-const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
-
 /// How a task that did not fail ended.
 pub enum Ended {
     /// It ran: its return value and counts.
@@ -114,9 +110,34 @@ pub async fn run(
     stop: impl std::future::Future<Output = ()> + Send,
     cx: &Context,
 ) -> Result<Ended, RunError> {
+    let conn_type = inv.source_connection().conn_type.as_str();
+    if POSTGRES_TYPES.contains(&conn_type) {
+        run_with::<PostgresSource>(inv, log, stop, cx).await
+    } else if MYSQL_TYPES.contains(&conn_type) {
+        run_with::<MySqlSource>(inv, log, stop, cx).await
+    } else {
+        Err(RunError::Unsupported(format!(
+            "no source connector for conn_type {conn_type} in this build (supported: {})",
+            POSTGRES_TYPES
+                .iter()
+                .chain(MYSQL_TYPES)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ")
+        )))
+    }
+}
+
+/// Runs one stream task on the source connector `S`.
+async fn run_with<S: Connector>(
+    inv: &Invocation,
+    log: &mut Log<'_>,
+    stop: impl std::future::Future<Output = ()> + Send,
+    cx: &Context,
+) -> Result<Ended, RunError> {
     let spec = &inv.stream;
     let mode = load_mode(spec)?;
-    let source = postgres_source(spec, inv.source_connection())?;
+    let source = S::build(spec, inv.source_connection())?;
     let sink = parquet_sink(spec, inv.sink_connection())?;
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
@@ -129,25 +150,26 @@ pub async fn run(
     }
 }
 
-/// The client attributes of a span to the source database, by the stable
-/// database and server semantic conventions. No credential.
-fn db_attributes(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
+/// The client attributes of a span to the source database of `S`, by the
+/// stable database and server semantic conventions. No credential.
+fn db_attributes<S: Connector>(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
     let mut attrs = vec![
-        KeyValue::new("db.system.name", "postgresql"),
+        KeyValue::new("db.system.name", S::SYSTEM),
         KeyValue::new("db.operation.name", operation),
-        KeyValue::new(
-            "db.namespace",
-            conn.database
-                .clone()
-                .unwrap_or_else(|| "postgres".to_owned()),
-        ),
     ];
+    let database = conn
+        .database
+        .clone()
+        .unwrap_or_else(|| S::DEFAULT_DATABASE.to_owned());
+    if !database.is_empty() {
+        attrs.push(KeyValue::new("db.namespace", database));
+    }
     if let Some(host) = &conn.host {
         attrs.push(KeyValue::new("server.address", host.clone()));
     }
     attrs.push(KeyValue::new(
         "server.port",
-        i64::from(conn.port.unwrap_or(5432)),
+        i64::from(conn.port.unwrap_or(S::DEFAULT_PORT)),
     ));
     attrs
 }
@@ -207,47 +229,6 @@ fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
     }
 }
 
-/// The source's read mode: past the sink's cursor `from` for an
-/// incremental stream, everything otherwise.
-fn read_mode(spec: &StreamSpec, from: Option<&Cursor>) -> Result<PgMode, Error> {
-    let Some(cursor) = &spec.cursor_column else {
-        return Ok(PgMode::FullRefresh);
-    };
-    let previous_bound = from
-        .map(CursorValue::from_cursor)
-        .transpose()
-        .map_err(Error::Invalid)?;
-    Ok(PgMode::Incremental {
-        cursor: cursor.clone(),
-        safety_lag: spec
-            .safety_lag_seconds
-            .map_or(DEFAULT_SAFETY_LAG, Duration::from_secs),
-        previous_bound,
-    })
-}
-
-fn postgres_source(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSource, RunError> {
-    if !POSTGRES_TYPES.contains(&conn.conn_type.as_str()) {
-        return Err(RunError::Unsupported(format!(
-            "no source connector for conn_type {} in this build (supported: {})",
-            conn.conn_type,
-            POSTGRES_TYPES.join(", ")
-        )));
-    }
-    let config = dexaflow_source_postgres::config(
-        conn.host.as_deref(),
-        conn.port,
-        conn.database.as_deref().unwrap_or("postgres"),
-        conn.user.as_deref().unwrap_or("postgres"),
-        conn.secret.as_ref().map(super::Secret::expose),
-        &conn.extras,
-    )
-    .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.source.conn_id)))?;
-    let tls = dexaflow_source_postgres::tls(&conn.extras)
-        .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.source.conn_id)))?;
-    Ok(PostgresSource::new(config, ConnectionLimits::default()).with_tls(tls))
-}
-
 /// The sink of `spec` on its connection's store. A file system connection
 /// roots the sink at its `path` extra (or its host) joined with the
 /// stream's `sink.path`.
@@ -261,29 +242,9 @@ fn parquet_sink(spec: &StreamSpec, conn: &Connection) -> Result<ParquetSink, Run
     ))
 }
 
-fn table_of(spec: &StreamSpec) -> Result<TableRef, RunError> {
-    let Some(table) = spec.source.table.as_deref() else {
-        return Err(RunError::Unsupported(
-            "source.query is not read by this build; read a view that holds the query".into(),
-        ));
-    };
-    Ok(match table.split_once('.') {
-        Some((schema, name)) => TableRef::new(schema, name),
-        None => TableRef::new("public", table),
-    })
-}
-
-fn schema_policy(spec: &StreamSpec) -> OnSchemaChange {
-    match spec.on_schema_change() {
-        SchemaChange::Fail => OnSchemaChange::Fail,
-        SchemaChange::AddColumns => OnSchemaChange::AddColumns,
-        SchemaChange::IgnoreNew => OnSchemaChange::IgnoreNew,
-    }
-}
-
-async fn plan(
+async fn plan<S: Connector>(
     inv: &Invocation,
-    source: &PostgresSource,
+    source: &S,
     sink: &ParquetSink,
     stream: StreamRef,
     mode: LoadMode,
@@ -302,27 +263,22 @@ async fn plan(
         mode,
         incremental: spec.cursor_column.is_some(),
     };
-    let table = table_of(spec)?;
+    let conn = inv.source_connection();
     // The sink's head is the truth every plan starts from (ADR 0127 item
     // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
     // copy of the cursor yet, so there is none to repair.
+    // A request the source cannot make fails before the sink is read.
+    S::request(spec, conn, None)?;
     let generated = run_plan_task(sink, &NoCopy, &task, |from| async move {
-        let request = PlanRequest {
-            table,
-            columns: None,
-            casts: std::collections::BTreeMap::new(),
-            mode: read_mode(spec, from.as_ref())?,
-            on_schema_change: schema_policy(spec),
-            previous_schema: None,
-            split_key: None,
-            query: spec.source.query.clone(),
-            spread: spec.data_tasks() > 1,
-        };
+        let request = S::request(spec, conn, from.as_ref()).map_err(|e| match e {
+            RunError::Failed(e) => e,
+            other => Error::Invalid(other.to_string()),
+        })?;
         traced(
             cx,
             "source.plan",
             SpanKind::Client,
-            db_attributes(inv.source_connection(), "plan"),
+            db_attributes::<S>(conn, "plan"),
             source.plan(&request),
         )
         .await
@@ -333,7 +289,7 @@ async fn plan(
     // A transform that cannot run fails the plan, before any data task
     // reads a row.
     if let Some(t) = &spec.transform {
-        Transform::plan(&t.sql, planned.schema.arrow_schema()).map_err(RunError::Contract)?;
+        Transform::plan(&t.sql, planned.arrow_schema()).map_err(RunError::Contract)?;
     }
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;
@@ -353,7 +309,7 @@ async fn plan(
             ("view", json!(planned.view())),
             ("rows_estimate", json!(estimate.rows)),
             ("bytes_estimate", json!(estimate.bytes)),
-            ("split_reason", json!(planned.split_reason)),
+            ("split_reason", json!(planned.split_reason())),
             ("incremental", json!(generated.incremental)),
             ("cursor_from", json!(generated.from.as_ref().map(|c| &c.0))),
             (
@@ -393,7 +349,7 @@ async fn plan(
 /// no size, so they count as equal and spread by count; the plan's
 /// connection count is the most tasks that read, so their shares of it
 /// ([`Assignment::connection_share`]) never add up past what the plan chose.
-fn assign_splits(spec: &StreamSpec, planned: &PgPlan) -> Result<Assignment, RunError> {
+fn assign_splits<P: SourcePlan>(spec: &StreamSpec, planned: &P) -> Result<Assignment, RunError> {
     let view = match planned.view() {
         dexaflow_engine_core::ViewKind::SessionSnapshot => View::Session,
         dexaflow_engine_core::ViewKind::BoundedWindow => View::BoundedWindow,
@@ -440,7 +396,11 @@ enum Share {
 
 /// This data task's share of the plan's splits, and its share of the plan's
 /// connection count, from the assignment the plan value carries.
-fn data_share(inv: &Invocation, up: &Upstream, planned: &PgPlan) -> Result<Share, RunError> {
+fn data_share<P: SourcePlan>(
+    inv: &Invocation,
+    up: &Upstream,
+    planned: &P,
+) -> Result<Share, RunError> {
     let spec = &inv.stream;
     if planned.splits().len() != up.plan.splits {
         return Err(RunError::Contract(format!(
@@ -486,9 +446,9 @@ fn upstream(inv: &Invocation) -> Result<Upstream, RunError> {
     Upstream::of(&inv.stream.name, &inv.upstream).map_err(|e| RunError::Contract(e.to_string()))
 }
 
-async fn data(
+async fn data<S: Connector>(
     inv: &Invocation,
-    source: &PostgresSource,
+    source: &S,
     sink: &ParquetSink,
     stream: StreamRef,
     log: &mut Log<'_>,
@@ -496,7 +456,7 @@ async fn data(
     cx: &Context,
 ) -> Result<Ended, RunError> {
     let up = upstream(inv)?;
-    let planned: PgPlan = serde_json::from_value(up.plan.source.clone())
+    let planned: S::Plan = serde_json::from_value(up.plan.source.clone())
         .map_err(|e| RunError::Contract(format!("the plan value does not decode: {e}")))?;
     let index = inv.stream.index();
     if !up.plan.publish {
@@ -510,19 +470,19 @@ async fn data(
         .stream
         .transform
         .as_ref()
-        .map(|t| Transform::plan(&t.sql, planned.schema.arrow_schema()))
+        .map(|t| Transform::plan(&t.sql, planned.arrow_schema()))
         .transpose()
         .map_err(RunError::Contract)?;
     let schema = transform
         .as_ref()
-        .map_or_else(|| planned.schema.arrow_schema(), Transform::schema);
+        .map_or_else(|| planned.arrow_schema(), Transform::schema);
     let task = data_task(inv, &up, stream, schema)?;
     let conn = inv.source_connection();
     let session = traced(
         cx,
         "source.open",
         SpanKind::Client,
-        db_attributes(conn, "open"),
+        db_attributes::<S>(conn, "open"),
         source.open(&planned),
     )
     .await
@@ -540,7 +500,7 @@ async fn data(
             // most `width` are open at once: the task's share of the plan's
             // connections.
             .map(|(i, split)| {
-                Box::pin(read_split(session, split, i, conn, stage).try_flatten_stream())
+                Box::pin(read_split::<S>(session, split, i, conn, stage).try_flatten_stream())
             })
             .flatten_unordered(width)
             .inspect_ok(|b: &RecordBatch| {
@@ -691,7 +651,7 @@ fn nothing_past(up: &Upstream) -> String {
 fn staged_fields<E: std::fmt::Display>(
     [rows, read, files, written, splits]: [u64; 5],
     marker: &str,
-    cost: &Result<dexaflow_source_postgres::SourceCost, E>,
+    cost: &Result<SourceCost, E>,
 ) -> Vec<(&'static str, serde_json::Value)> {
     let mut fields = vec![
         ("rows", json!(rows)),
@@ -715,15 +675,15 @@ fn staged_fields<E: std::fmt::Display>(
 }
 
 /// Starts reading split `i` in a client span, a child of `stage`, open from
-/// the COPY's start to its last batch.
-async fn read_split<'a>(
-    session: &'a PostgresSession,
-    split: &'a Split,
+/// the read's start to its last batch.
+async fn read_split<'a, S: Connector>(
+    session: &'a S::Session,
+    split: &'a <S::Plan as SourcePlan>::Split,
     i: usize,
     conn: &Connection,
     stage: &Context,
 ) -> Result<futures::stream::BoxStream<'a, Result<RecordBatch, Error>>, Error> {
-    let mut attrs = db_attributes(conn, "copy");
+    let mut attrs = db_attributes::<S>(conn, S::READ_OPERATION);
     attrs.push(KeyValue::new("dexaflow.split", count(i as u64)));
     let span = telemetry::start(stage, "source.read", SpanKind::Client, attrs);
     match session.read(split).await {

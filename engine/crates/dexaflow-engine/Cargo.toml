@@ -21,6 +21,8 @@ datafusion-sql = { version = "56.1.0", default-features = false, features = ["un
 dexaflow-engine-commit = { path = "../commit", version = "0.0.0" }
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
+dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
+dexaflow-source-mysql = { path = "../source-mysql", version = "0.0.0" }
 dexaflow-source-postgres = { path = "../source-postgres", version = "0.0.0" }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
 object_store = { version = "0.14.3", default-features = false, features = ["aws", "fs", "gcp", "tokio"] }
