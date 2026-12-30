@@ -22,6 +22,7 @@ concern.
 {{% /alert %}}
 
 What changes in each release, and what to do before or after a `helm upgrade` to it, is in the [version notes](/operate/upgrades/version-notes/).
+Going from 0.6.x to 0.7.0, start with [Upgrade to 0.7.0](/operate/upgrades/to-0.7/): that release changes defaults, and the page says how to tell whether your install is affected.
 
 The release page of each version (from 0.6.2 on) also opens with two sections
 to read before upgrading: **Rollback**, which says how to undo that upgrade
