@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-  **The cluster profile renders every default under Helm 4.** Installed or upgraded with Helm 4, the chart's `cluster` profile rendered no dispatch buffer (`config.scheduler.dispatch.bufferSize` 512, `workers` 16) and no Kubernetes client limits (`executor.kubeClient.qps` 50, `burst` 100, maintenance 100 / 200), so the server ran with synchronous dispatch and client-go's QPS 5 / burst 10 and logged that `scheduler.dispatch.buffer_size is 0`. Helm 4 drops the `null` keys of `values.yaml`, and the chart read those two groups in a way that took a missing key for a value set. Helm 3 rendered them, and the other profile defaults rendered under both. Upgrade the release with this chart to get them; a value set by hand is unchanged.
-time: 2026-12-29T23:59:00.000000+00:00
