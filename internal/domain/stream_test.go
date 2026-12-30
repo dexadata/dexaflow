@@ -58,6 +58,19 @@ func TestStreamIsAccepted(t *testing.T) {
 		},
 		"same connection":   func(s *StreamSpec) { s.Sink.ConnID = "pg_main" },
 		"unqualified table": func(s *StreamSpec) { s.Source.Table = "orders" },
+		"bigquery table":    func(s *StreamSpec) { s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders" },
+		"bigquery with project": func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "acme-data.lake.orders"
+		},
+		"bigquery layout": func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.PartitionBy = &StreamPartitionBy{Field: "at", Granularity: "month"}
+			s.Sink.ClusterBy = []string{"a", "b", "c", "d"}
+		},
+		"bigquery partition by day": func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.PartitionBy = &StreamPartitionBy{Field: "at"}
+		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -246,12 +259,47 @@ func TestStreamRefusals(t *testing.T) {
 		"no sink connection":      {func(s *StreamSpec) { s.Sink.ConnID = "" }, "sink.conn_id"},
 		"no sink path":            {func(s *StreamSpec) { s.Sink.Path = "" }, "sink.path"},
 		"unknown format":          {func(s *StreamSpec) { s.Sink.Format = "csv" }, "sink.format"},
-		"unknown mode":            {func(s *StreamSpec) { s.Mode = "upsert" }, "mode"},
-		"merge without key":       {func(s *StreamSpec) { s.Mode = StreamModeMerge }, "key"},
-		"key without merge":       {func(s *StreamSpec) { s.Key = []string{"id"} }, "key"},
-		"empty key column":        {func(s *StreamSpec) { s.Mode, s.Key = StreamModeMerge, []string{""} }, "key"},
-		"cursor on a replace":     {func(s *StreamSpec) { s.CursorColumn = "updated_at" }, "cursor_column"},
-		"lag without cursor":      {func(s *StreamSpec) { s.Mode, s.SafetyLagSeconds = StreamModeAppend, &neg }, "safety_lag_seconds"},
+		"bigquery without table":  {func(s *StreamSpec) { s.Sink.Format = StreamFormatBigQuery }, "sink.table"},
+		"table on parquet":        {func(s *StreamSpec) { s.Sink.Table = "lake.orders" }, "sink.table"},
+		"cluster on parquet":      {func(s *StreamSpec) { s.Sink.ClusterBy = []string{"id"} }, "only for format bigquery"},
+		"partition on parquet": {func(s *StreamSpec) {
+			s.Sink.PartitionBy = &StreamPartitionBy{Field: "at"}
+		}, "only for format bigquery"},
+		"partition without field": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.PartitionBy = &StreamPartitionBy{}
+		}, "partition_by.field is empty"},
+		"partition by week": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.PartitionBy = &StreamPartitionBy{Field: "at", Granularity: "week"}
+		}, "not hour, day, month or year"},
+		"five cluster columns": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.ClusterBy = []string{"a", "b", "c", "d", "e"}
+		}, "at most 4"},
+		"empty cluster column": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.ClusterBy = []string{""}
+		}, "empty column"},
+		"cluster column twice": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.ClusterBy = []string{"a", "a"}
+		}, "twice"},
+		"table without dataset": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "orders"
+		}, "sink.table"},
+		"table with four parts": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "a.b.c.d"
+		}, "sink.table"},
+		"table with an empty part": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake..orders"
+		}, "sink.table"},
+		"unknown mode":        {func(s *StreamSpec) { s.Mode = "upsert" }, "mode"},
+		"merge without key":   {func(s *StreamSpec) { s.Mode = StreamModeMerge }, "key"},
+		"key without merge":   {func(s *StreamSpec) { s.Key = []string{"id"} }, "key"},
+		"empty key column":    {func(s *StreamSpec) { s.Mode, s.Key = StreamModeMerge, []string{""} }, "key"},
+		"cursor on a replace": {func(s *StreamSpec) { s.CursorColumn = "updated_at" }, "cursor_column"},
+		"lag without cursor":  {func(s *StreamSpec) { s.Mode, s.SafetyLagSeconds = StreamModeAppend, &neg }, "safety_lag_seconds"},
 		"negative lag": {func(s *StreamSpec) {
 			s.Mode, s.CursorColumn, s.SafetyLagSeconds = StreamModeAppend, "id", &neg
 		}, "safety_lag_seconds"},
