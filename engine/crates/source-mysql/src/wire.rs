@@ -115,6 +115,53 @@ impl Config {
         }
     }
 
+    /// The configuration of a Dexaflow connection: its host, port (3306 when
+    /// unset), database, user and password, and the extras `ssl-mode`
+    /// (`VERIFY_IDENTITY`, the default, or `DISABLED`), `ssl-ca` (the path
+    /// of a PEM file of roots) and `connect_timeout` (seconds).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidRequest`] without a host, for another extra or
+    /// `ssl-mode`, a timeout that is not a whole number of seconds, or an
+    /// `ssl-ca` that cannot be read.
+    pub fn from_connection(
+        host: Option<&str>,
+        port: Option<u16>,
+        database: Option<&str>,
+        user: &str,
+        password: Option<&str>,
+        extras: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Self> {
+        const KNOWN: [&str; 3] = ["ssl-mode", "ssl-ca", "connect_timeout"];
+        if let Some(k) = extras.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+            return Err(Error::InvalidRequest(format!(
+                "connection extra {k:?} is not supported; supported: {}",
+                KNOWN.join(", ")
+            )));
+        }
+        let text = |k: &str| {
+            extras.get(k).map(|v| match v {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            })
+        };
+        let host = host
+            .filter(|h| !h.is_empty())
+            .ok_or_else(|| Error::InvalidRequest("the connection has no host".into()))?;
+        let mut config = Self::new(host, port.unwrap_or(3306), user);
+        password.unwrap_or_default().clone_into(&mut config.password);
+        config.database = database.filter(|d| !d.is_empty()).map(str::to_owned);
+        config.tls = tls_of(text("ssl-mode").as_deref(), text("ssl-ca"))?;
+        if let Some(t) = text("connect_timeout") {
+            let secs: u64 = t.parse().map_err(|_| {
+                Error::InvalidRequest(format!("connect_timeout {t:?} is not a number of seconds"))
+            })?;
+            config.connect_timeout = Duration::from_secs(secs);
+        }
+        Ok(config)
+    }
+
     /// Parses `mysql://user[:password]@host[:port][/database][?options]`.
     /// User and password may be percent encoded. The options are
     /// `ssl-mode`, `VERIFY_IDENTITY` (the default) or `DISABLED`, and
@@ -177,7 +224,12 @@ fn tls_options(options: &str) -> Result<Tls> {
             }
         }
     }
-    match (mode.as_deref().unwrap_or("VERIFY_IDENTITY"), ca) {
+    tls_of(mode.as_deref(), ca)
+}
+
+/// The TLS of an `ssl-mode` and an `ssl-ca` path.
+fn tls_of(mode: Option<&str>, ca: Option<String>) -> Result<Tls> {
+    match (mode.unwrap_or("VERIFY_IDENTITY"), ca) {
         ("DISABLED", None) => Ok(Tls::disabled()),
         ("DISABLED", Some(_)) => Err(Error::InvalidRequest(
             "ssl-ca needs ssl-mode=VERIFY_IDENTITY".into(),
@@ -1403,6 +1455,60 @@ mod tests {
             matches!(&e, Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut),
             "{e}"
         );
+    }
+
+    #[test]
+    fn a_dexaflow_connection_becomes_a_config() {
+        let extras = |v: serde_json::Value| v.as_object().unwrap().clone();
+        let c = Config::from_connection(
+            Some("db"),
+            None,
+            Some("shop"),
+            "u",
+            Some("pw"),
+            &extras(serde_json::json!({"ssl-mode": "DISABLED", "connect_timeout": 7})),
+        )
+        .unwrap();
+        assert_eq!((c.host.as_str(), c.port), ("db", 3306));
+        assert_eq!(c.database.as_deref(), Some("shop"));
+        assert_eq!(c.password, "pw");
+        assert!(!c.tls.is_enabled());
+        assert_eq!(c.connect_timeout, Duration::from_secs(7));
+        let c = Config::from_connection(
+            Some("db"),
+            Some(1),
+            Some(""),
+            "u",
+            None,
+            &extras(serde_json::json!({})),
+        )
+        .unwrap();
+        assert!(c.tls.is_enabled());
+        assert_eq!((c.port, c.database, c.password.as_str()), (1, None, ""));
+        assert_eq!(c.connect_timeout, Duration::from_secs(10));
+        for (host, extra, says) in [
+            (None, serde_json::json!({}), "no host"),
+            (Some(""), serde_json::json!({}), "no host"),
+            (
+                Some("h"),
+                serde_json::json!({"sslmode": "x"}),
+                "not supported",
+            ),
+            (
+                Some("h"),
+                serde_json::json!({"ssl-mode": "REQUIRED"}),
+                "REQUIRED",
+            ),
+            (
+                Some("h"),
+                serde_json::json!({"connect_timeout": "soon"}),
+                "number of seconds",
+            ),
+        ] {
+            let e =
+                Config::from_connection(host, None, None, "u", None, &extras(extra)).unwrap_err();
+            assert!(e.to_string().contains(says), "{e}");
+        }
     }
 
     #[test]
