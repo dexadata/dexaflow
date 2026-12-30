@@ -78,9 +78,10 @@ jobs:
       - name: Self test, the drift check must go red
         run: |
           set -uo pipefail
+          # The step shell runs with -e, so the expected exit 1 is caught here.
+          code=0
           bash test/soak/soak.sh --duration 12m --incremental-tick shadow --faults selftest-drift \
-            --label selftest-drift --out "$GITHUB_WORKSPACE/.soak/selftest-drift"
-          code=$?
+            --label selftest-drift --out "$GITHUB_WORKSPACE/.soak/selftest-drift" || code=$?
           if [ "$code" -ne 1 ]; then
             echo "expected exit 1 (violations), got $code: 0 means view_drift missed a stale view, 2 means the harness never ran"
             exit 1
