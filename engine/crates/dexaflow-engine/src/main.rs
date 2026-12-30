@@ -29,20 +29,42 @@ fn main() -> ExitCode {
     };
     match step {
         Ok(Step::Exit(code)) => ExitCode::from(code),
-        Ok(Step::Exec(program)) => exec(&program),
+        Ok(Step::Exec { argv, setup }) => exec(&argv, &setup),
         Err(_) => ExitCode::from(EXIT_IO),
     }
 }
 
-/// Replaces this process with `argv`, so the program keeps the engine's pid,
-/// its signals and its streams, and its exit code is the task's. Returns only
+/// Replaces this process with `argv`, run from the directory and with the
+/// environment `setup` names, so the program keeps the engine's pid, its
+/// signals and its streams, and its exit code is the task's. Returns only
 /// when the program cannot start.
-fn exec(argv: &[std::ffi::OsString]) -> ExitCode {
+fn exec(argv: &[std::ffi::OsString], setup: &dexaflow_engine::bash::Setup) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let Some((program, rest)) = argv.split_first() else {
         return ExitCode::from(EXIT_NOT_FOUND);
     };
-    let err = std::process::Command::new(program).args(rest).exec();
+    let mut cmd = match &setup.env {
+        // The program is found with the engine's PATH, as on the agent's plain
+        // path, not with the one the operator's env may or may not set.
+        Some(env) => {
+            let path = std::env::var_os("PATH");
+            let found = dexaflow_engine::bash::find_program(program, path.as_deref());
+            let mut cmd = std::process::Command::new(
+                found
+                    .as_deref()
+                    .map_or(program.as_os_str(), |p| p.as_os_str()),
+            );
+            cmd.env_clear().envs(env.apply(std::env::vars_os()));
+            cmd
+        }
+        None => std::process::Command::new(program),
+    };
+    // bash's $0 stays the name it was asked by, as on the plain path.
+    cmd.arg0(program).args(rest);
+    if let Some(dir) = &setup.cwd {
+        cmd.current_dir(dir);
+    }
+    let err = cmd.exec();
     let _ = writeln!(
         std::io::stderr(),
         "dexaflow-engine: cannot run {}: {err}",

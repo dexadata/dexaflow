@@ -1,10 +1,17 @@
+// A test that cannot read its own fixture has nothing to assert on.
+#![allow(clippy::unwrap_used)]
+
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 
 use super::{
-    Args, Context, FALLBACK_FLAG, Plan, RENDERED_NOTICE, Unsupported, is_templated, parse_args,
-    plan, render, shell_quote,
+    Args, Context, Env, FALLBACK_FLAG, Plan, RENDERED_NOTICE, Setup, Spec, Unsupported,
+    cwd_problem, find_program, is_templated, parse_args, render, render_field, shell_quote,
 };
+
+fn plan(args: &Args, ctx: &Context) -> Plan {
+    super::plan(args, ctx, &Spec::default())
+}
 
 fn ctx(vars: &[(&str, &str)]) -> Context {
     let vars: Vec<(String, String)> = vars
@@ -335,6 +342,7 @@ fn plan_runs_a_plain_command_untouched_and_silently() {
         Plan::Exec {
             argv: bash(cmd),
             notice: None,
+            setup: Setup::default(),
         }
     );
 }
@@ -346,6 +354,7 @@ fn plan_runs_a_rendered_command_with_the_runtime_notice() {
         Plan::Exec {
             argv: bash("echo 2026-03-04"),
             notice: Some(RENDERED_NOTICE.to_owned()),
+            setup: Setup::default(),
         }
     );
 }
@@ -362,6 +371,7 @@ fn plan_falls_back_with_a_notice_naming_the_reason() {
             notice: Some(
                 "[dexaflow] the template runs on the Python runtime: the name var".to_owned()
             ),
+            setup: Setup::default(),
         }
     );
 }
@@ -396,6 +406,7 @@ fn plan_runs_a_plain_command_that_is_not_utf8_untouched() {
         Plan::Exec {
             argv: vec!["bash".into(), "-c".into(), raw],
             notice: None,
+            setup: Setup::default(),
         }
     );
 }
@@ -415,6 +426,7 @@ fn plan_hands_a_templated_command_that_is_not_utf8_to_the_runtime() {
                 "[dexaflow] the template runs on the Python runtime: a command that is not UTF-8"
                     .to_owned()
             ),
+            setup: Setup::default(),
         }
     );
     let without = Args {
@@ -441,5 +453,211 @@ fn parse_args_keeps_bytes_that_are_not_utf8() {
     assert_eq!(
         parse_args(&["echo".into(), raw]),
         Err("unknown argument: \u{fffd}".to_owned())
+    );
+}
+
+fn spec(raw: &str) -> Spec {
+    Spec::decode(Some(raw)).unwrap()
+}
+
+fn planned(raw_spec: &str, command: &str, fallback: &[&str]) -> Plan {
+    super::plan(&args(command, fallback), &run_ctx(), &spec(raw_spec))
+}
+
+fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+fn os_vars(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+    pairs
+        .iter()
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .collect()
+}
+
+#[test]
+fn spec_decodes_what_the_agent_writes() {
+    // internal/agent/bash.go bashSpecJSON: env only with has_env, append_env
+    // only when true, cwd only when set.
+    assert_eq!(Spec::decode(None), Ok(Spec::default()));
+    assert_eq!(Spec::decode(Some("")), Ok(Spec::default()));
+    assert_eq!(
+        spec(r#"{"env":{"B":"2","A":"1"},"append_env":true,"cwd":"/tmp"}"#),
+        Spec {
+            env: Some(vars(&[("A", "1"), ("B", "2")])),
+            append_env: true,
+            cwd: Some("/tmp".to_owned()),
+        }
+    );
+    assert_eq!(
+        spec(r#"{"env":{}}"#),
+        Spec {
+            env: Some(vec![]),
+            ..Spec::default()
+        }
+    );
+}
+
+#[test]
+fn spec_refuses_anything_else() {
+    for raw in [
+        "nope",
+        "[]",
+        r#"{"env":{"A":1}}"#,
+        r#"{"env":[]}"#,
+        r#"{"append_env":"yes"}"#,
+        r#"{"cwd":3}"#,
+        r#"{"other":1}"#,
+    ] {
+        assert!(Spec::decode(Some(raw)).is_err(), "{raw}");
+    }
+}
+
+#[test]
+fn plan_carries_env_and_cwd_for_bash() {
+    assert_eq!(
+        planned(
+            r#"{"env":{"A":"{{ ds }}","B":"a b"},"cwd":"/w/{{ params.name }}"}"#,
+            "echo {{ ds }}",
+            &["python"],
+        ),
+        Plan::Exec {
+            argv: bash("echo 2026-03-04"),
+            notice: Some(RENDERED_NOTICE.to_owned()),
+            setup: Setup {
+                // Fields are rendered unquoted: they never reach the shell.
+                env: Some(Env {
+                    vars: vars(&[("A", "2026-03-04"), ("B", "a b")]),
+                    append: false,
+                }),
+                cwd: Some("/w/a b".to_owned()),
+            },
+        }
+    );
+    assert_eq!(
+        planned(r#"{"env":{},"append_env":true}"#, "true", &[]),
+        Plan::Exec {
+            argv: bash("true"),
+            notice: None,
+            setup: Setup {
+                env: Some(Env {
+                    vars: vec![],
+                    append: true,
+                }),
+                cwd: None,
+            },
+        }
+    );
+}
+
+#[test]
+fn plan_hands_a_field_it_does_not_render_to_the_fallback_without_setup() {
+    assert_eq!(
+        planned(r#"{"cwd":"{{ ds | upper }}"}"#, "true", &["python"]),
+        Plan::Exec {
+            argv: vec!["python".into()],
+            notice: Some(
+                "[dexaflow] the template runs on the Python runtime: the expression {{ ds | upper }}"
+                    .to_owned()
+            ),
+            setup: Setup::default(),
+        }
+    );
+    assert_eq!(
+        planned(r#"{"env":{"A":"{% if 1 %}x{% endif %}"}}"#, "true", &[]),
+        Plan::Refuse(Unsupported("a {% %} statement".to_owned()))
+    );
+}
+
+#[test]
+fn render_field_leaves_an_untemplated_value_alone() {
+    // The runtime renders a field only when it has {{ or {%, so a comment
+    // marker or a trailing newline stays.
+    assert_eq!(
+        render_field("{# x #}\n", &run_ctx()),
+        Ok("{# x #}\n".to_owned())
+    );
+    assert_eq!(
+        render_field("it's {{ params.q }}\n", &run_ctx()),
+        Ok("it's it's".to_owned())
+    );
+}
+
+#[test]
+fn env_replaces_the_environment_keeping_the_context_variables_last() {
+    let env = Env {
+        vars: vars(&[("AIRFLOW_CTX_DAG_ID", "mine"), ("PATH", "/own")]),
+        append: false,
+    };
+    assert_eq!(
+        env.apply(os_vars(&[
+            ("PATH", "/bin"),
+            ("AIRFLOW_CTX_DAG_ID", "d"),
+            ("HOME", "/root"),
+            ("AIRFLOW_CTX_TASK_ID", "t"),
+        ])),
+        os_vars(&[
+            ("PATH", "/own"),
+            ("AIRFLOW_CTX_DAG_ID", "d"),
+            ("AIRFLOW_CTX_TASK_ID", "t"),
+        ])
+    );
+}
+
+#[test]
+fn append_env_adds_to_the_environment_and_wins() {
+    let env = Env {
+        vars: vars(&[("A", "new"), ("C", "3")]),
+        append: true,
+    };
+    assert_eq!(
+        env.apply(os_vars(&[("A", "old"), ("B", "2")])),
+        os_vars(&[("B", "2"), ("A", "new"), ("C", "3")])
+    );
+}
+
+#[test]
+fn cwd_problem_uses_the_airflow_messages() {
+    let dir = std::env::temp_dir();
+    let dir = dir.to_str().unwrap();
+    assert_eq!(cwd_problem(dir), None);
+    let missing = format!("{dir}/dexaflow-no-such-dir-3047");
+    assert_eq!(
+        cwd_problem(&missing),
+        Some(format!("Can not find the cwd: {missing}"))
+    );
+    let file = std::env::current_exe().unwrap();
+    let file = file.to_str().unwrap();
+    assert_eq!(
+        cwd_problem(file),
+        Some(format!("The cwd {file} must be a directory"))
+    );
+}
+
+#[test]
+fn find_program_searches_the_path_and_keeps_a_path_as_is() {
+    let exe = std::env::current_exe().unwrap();
+    let dir = exe.parent().unwrap().as_os_str().to_owned();
+    let name = exe.file_name().unwrap();
+    let mut path = OsString::from("/dexaflow-no-such-dir:");
+    path.push(&dir);
+    assert_eq!(find_program(name, Some(&path)), Some(exe.clone()));
+    assert_eq!(find_program(name, None), None);
+    assert_eq!(
+        find_program("no-such-program-3047".as_ref(), Some(&path)),
+        None
+    );
+    assert_eq!(
+        find_program("./x".as_ref(), None),
+        Some(std::path::PathBuf::from("./x"))
+    );
+    // A file that is not executable is not a program.
+    let cargo_toml = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert_eq!(
+        find_program("Cargo.toml".as_ref(), Some(cargo_toml.as_os_str())),
+        None
     );
 }

@@ -16,6 +16,18 @@
 //!   runtime's own `--bash` mode. The engine never guesses: a construct it does
 //!   not render exactly is a fallback, not an approximation.
 //!
+//! # `BashOperator`'s env and cwd
+//!
+//! The agent passes the operator's `env`, `append_env` and `cwd` in
+//! [`SPEC_ENV`] (#2996). The engine applies them as the agent applies them to
+//! a plain `bash -c` and as the Python runtime applies them (#3047): `env`
+//! replaces the environment (only the `AIRFLOW_CTX_` variables stay) unless
+//! `append_env`, and `cwd` is where bash runs, checked first with Airflow's
+//! messages. An env value or a cwd that is templated is rendered with the
+//! same subset, unquoted, since it never goes through the shell; anything
+//! else in it sends the whole task to the fallback, which reads the spec
+//! itself.
+//!
 //! # The native subset
 //!
 //! An expression is `{{ name }}` or `{{ params.key.key }}`, with optional
@@ -29,10 +41,13 @@
 //!
 //! Rendering is one forward scan of the command: O(n) time in the command
 //! length and one output string of about the same size. `params` is decoded
-//! once into a JSON tree; a lookup walks one map per path segment.
+//! once into a JSON tree; a lookup walks one map per path segment. Building
+//! `BashOperator`'s environment is O(n * m) for n variables and m operator
+//! variables, a few hundred at most, once per task.
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 /// The lifecycle line the Python runtime prints when it rendered a command,
 /// kept identical so a log reads the same on both paths.
@@ -103,15 +118,182 @@ pub fn parse_args<S: AsRef<OsStr>>(args: &[S]) -> Result<Args, String> {
     })
 }
 
+/// The variable holding `BashOperator`'s `env`, `append_env` and `cwd` as JSON,
+/// set by the agent (`internal/agent/bash.go`) when the task has any of them.
+pub const SPEC_ENV: &str = "LEOFLOW_BASH_SPEC";
+
+/// The prefix of the task context variables `BashOperator` always keeps.
+pub const CONTEXT_ENV_PREFIX: &str = "AIRFLOW_CTX_";
+
+/// `BashOperator`'s own arguments around the command, as the agent sent them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Spec {
+    env: Option<Vec<(String, String)>>,
+    append_env: bool,
+    cwd: Option<String>,
+}
+
+impl Spec {
+    /// Reads the spec the agent wrote in [`SPEC_ENV`]: none means the task has
+    /// no env and no cwd.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the value is not the agent's JSON object.
+    pub fn decode(raw: Option<&str>) -> Result<Self, Unsupported> {
+        let Some(raw) = raw.filter(|r| !r.is_empty()) else {
+            return Ok(Self::default());
+        };
+        let bad = |what: &str| unsupported(format!("a bash spec with {what}"));
+        let value: serde_json::Value =
+            serde_json::from_str(raw).map_err(|_| bad("text that is not JSON"))?;
+        let serde_json::Value::Object(map) = value else {
+            return Err(bad("a value that is not an object"));
+        };
+        let mut spec = Self::default();
+        for (key, value) in map {
+            match (key.as_str(), value) {
+                ("env", serde_json::Value::Object(vars)) => {
+                    let vars = vars
+                        .into_iter()
+                        .map(|(name, value)| match value {
+                            serde_json::Value::String(v) => Ok((name, v)),
+                            _ => Err(bad("an env value that is not a string")),
+                        })
+                        .collect::<Result<_, _>>()?;
+                    spec.env = Some(vars);
+                }
+                ("append_env", serde_json::Value::Bool(b)) => spec.append_env = b,
+                ("cwd", serde_json::Value::String(c)) => {
+                    spec.cwd = Some(c).filter(|c| !c.is_empty());
+                }
+                (other, _) => return Err(bad(&format!("the field {other}"))),
+            }
+        }
+        Ok(spec)
+    }
+
+    /// Renders the spec's templated values natively, unquoted.
+    fn setup(&self, ctx: &Context) -> Result<Setup, Unsupported> {
+        let env = self
+            .env
+            .as_ref()
+            .map(|vars| {
+                vars.iter()
+                    .map(|(name, value)| Ok((name.clone(), render_field(value, ctx)?)))
+                    .collect::<Result<_, Unsupported>>()
+                    .map(|vars| Env {
+                        vars,
+                        append: self.append_env,
+                    })
+            })
+            .transpose()?;
+        let cwd = self
+            .cwd
+            .as_deref()
+            .map(|c| render_field(c, ctx))
+            .transpose()?;
+        Ok(Setup { env, cwd })
+    }
+}
+
+/// Where and with which environment bash runs: the engine's own when unset.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Setup {
+    /// `BashOperator`'s environment, built from the engine's at exec.
+    pub env: Option<Env>,
+    /// The directory bash runs from, relative to the engine's own when
+    /// relative.
+    pub cwd: Option<String>,
+}
+
+/// `BashOperator`'s `env`, rendered, with `append_env`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Env {
+    /// The operator's variables, by name.
+    pub vars: Vec<(String, String)>,
+    /// Add them to the environment instead of replacing it.
+    pub append: bool,
+}
+
+impl Env {
+    /// The environment `BashOperator.get_env` builds from `current`: the
+    /// operator's variables added to it (and winning) with `append`,
+    /// otherwise the operator's variables, then the `AIRFLOW_CTX_` variables
+    /// of `current`, which Airflow adds last.
+    #[must_use]
+    pub fn apply(
+        &self,
+        current: impl IntoIterator<Item = (OsString, OsString)>,
+    ) -> Vec<(OsString, OsString)> {
+        let own = self
+            .vars
+            .iter()
+            .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        let mut out: Vec<(OsString, OsString)> = Vec::new();
+        let mut put = |(k, v): (OsString, OsString)| {
+            out.retain(|(seen, _)| *seen != k);
+            out.push((k, v));
+        };
+        if self.append {
+            current.into_iter().for_each(&mut put);
+            own.for_each(&mut put);
+        } else {
+            own.for_each(&mut put);
+            current
+                .into_iter()
+                .filter(|(k, _)| {
+                    k.as_encoded_bytes()
+                        .starts_with(CONTEXT_ENV_PREFIX.as_bytes())
+                })
+                .for_each(&mut put);
+        }
+        out
+    }
+}
+
+/// Why a cwd cannot be run from, in Airflow's words, or `None` when it is a
+/// directory.
+#[must_use]
+pub fn cwd_problem(dir: &str) -> Option<String> {
+    match std::fs::metadata(dir) {
+        Err(_) => Some(format!("Can not find the cwd: {dir}")),
+        Ok(meta) if !meta.is_dir() => Some(format!("The cwd {dir} must be a directory")),
+        Ok(_) => None,
+    }
+}
+
+/// Finds `program` the way a shell does, in the directories of `path`, for a
+/// program run with an environment of its own: the lookup stays the engine's,
+/// as on the agent's plain path, whatever PATH the new environment has.
+#[must_use]
+pub fn find_program(program: &OsStr, path: Option<&OsStr>) -> Option<PathBuf> {
+    if program.as_encoded_bytes().contains(&b'/') {
+        return Some(PathBuf::from(program));
+    }
+    std::env::split_paths(path?)
+        .map(|dir| dir.join(program))
+        .find(|candidate| is_executable(candidate))
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
 /// What the engine does with a Bash task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
-    /// Print `notice` (when set) on stdout, then replace the engine with `argv`.
+    /// Print `notice` (when set) on stdout, then replace the engine with `argv`
+    /// run as `setup` says.
     Exec {
         /// The program and its arguments.
         argv: Vec<OsString>,
         /// A lifecycle line for the task log.
         notice: Option<String>,
+        /// `BashOperator`'s env and cwd; unset for the fallback, which applies
+        /// them itself.
+        setup: Setup,
     },
     /// The command needs the Python runtime and the agent passed no fallback.
     Refuse(Unsupported),
@@ -126,14 +308,20 @@ pub fn is_templated(command: &[u8]) -> bool {
         .any(|pair| pair == b"{{" || pair == b"{%")
 }
 
-/// Decides what runs for `args` in the run context `ctx`.
+/// Decides what runs for `args` and `BashOperator`'s `spec` in the run context
+/// `ctx`.
 #[must_use]
-pub fn plan(args: &Args, ctx: &Context) -> Plan {
+pub fn plan(args: &Args, ctx: &Context, spec: &Spec) -> Plan {
     let bash = |cmd: OsString| vec![OsString::from("bash"), OsString::from("-c"), cmd];
+    let setup = match spec.setup(ctx) {
+        Ok(setup) => setup,
+        Err(why) => return plan_fallback(args, why),
+    };
     if !is_templated(args.command.as_encoded_bytes()) {
         return Plan::Exec {
             argv: bash(args.command.clone()),
             notice: None,
+            setup,
         };
     }
     // The runtime renders any bytes; this renderer reads text only.
@@ -146,14 +334,26 @@ pub fn plan(args: &Args, ctx: &Context) -> Plan {
         Ok((changed, out)) => Plan::Exec {
             argv: bash(OsString::from(out)),
             notice: changed.then(|| RENDERED_NOTICE.to_owned()),
+            setup,
         },
-        Err(why) if args.fallback.is_empty() => Plan::Refuse(why),
-        Err(why) => Plan::Exec {
-            argv: args.fallback.clone(),
-            notice: Some(format!(
-                "[dexaflow] the template runs on the Python runtime: {why}"
-            )),
-        },
+        Err(why) => plan_fallback(args, why),
+    }
+}
+
+/// Hands the whole task to the fallback for `why`, or refuses it without one:
+/// what [`plan`] does with anything it does not run natively, a spec it
+/// cannot read included.
+#[must_use]
+pub fn plan_fallback(args: &Args, why: Unsupported) -> Plan {
+    if args.fallback.is_empty() {
+        return Plan::Refuse(why);
+    }
+    Plan::Exec {
+        argv: args.fallback.clone(),
+        notice: Some(format!(
+            "[dexaflow] the template runs on the Python runtime: {why}"
+        )),
+        setup: Setup::default(),
     }
 }
 
@@ -312,6 +512,23 @@ const DICT_ATTRIBUTES: &[&str] = &[
 /// Returns why the command is outside the native subset; nothing is rendered
 /// partially.
 pub fn render(template: &str, ctx: &Context) -> Result<String, Unsupported> {
+    render_with(template, ctx, true)
+}
+
+/// Renders an env value or a cwd: untouched unless templated, and its values
+/// unquoted, as the Python runtime renders those fields.
+///
+/// # Errors
+///
+/// Returns why the value is outside the native subset.
+pub fn render_field(value: &str, ctx: &Context) -> Result<String, Unsupported> {
+    if !is_templated(value.as_bytes()) {
+        return Ok(value.to_owned());
+    }
+    render_with(value, ctx, false)
+}
+
+fn render_with(template: &str, ctx: &Context, quote: bool) -> Result<String, Unsupported> {
     if template.contains("{%") {
         return Err(unsupported("a {% %} statement"));
     }
@@ -333,7 +550,11 @@ pub fn render(template: &str, ctx: &Context) -> Result<String, Unsupported> {
             return Err(unsupported("an unclosed {{ expression"));
         };
         let value = resolve(&after[..close], ctx)?;
-        out.push_str(&shell_quote(&value));
+        if quote {
+            out.push_str(&shell_quote(&value));
+        } else {
+            out.push_str(&value);
+        }
         rest = &after[close + 2..];
     }
     out.push_str(rest);
