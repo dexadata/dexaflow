@@ -143,6 +143,44 @@ def test_dbt_group_mixed_with_operators(monkeypatch, tmp_path, package):
     assert _task(spec, "notify")["depends_on"] == ["analytics"]
 
 
+def test_stream_placeholder_mixed_with_operators(monkeypatch, tmp_path):
+    # stream(name) places a Dexa Engine stream (ADR 0126): it wires like a task
+    # and compiles to a `stream_group` task carrying the stream's name, which the
+    # Go compiler replaces with the stream's plan, data and commit tasks.
+    spec = _compile(monkeypatch, tmp_path, """
+        from dexaflow import stream
+        from airflow.providers.standard.operators.python import PythonOperator
+        from airflow.sdk import DAG
+        def work(): ...
+        with DAG("g"):
+            extract = PythonOperator(task_id="extract", python_callable=work)
+            load = stream("orders")
+            notify = PythonOperator(task_id="notify", python_callable=work)
+            extract >> load >> notify
+    """)
+    placeholder = _task(spec, "orders")
+    assert placeholder["type"] == "stream_group"
+    assert placeholder["stream"] == {"name": "orders"}
+    assert placeholder["depends_on"] == ["extract"]
+    assert "entrypoint" not in placeholder
+    assert _task(spec, "notify")["depends_on"] == ["orders"]
+
+
+def test_stream_placeholder_inside_task_group(monkeypatch, tmp_path):
+    # Inside a task group the task_id carries the group's prefix; the stream's
+    # name stays the key under streams:.
+    spec = _compile(monkeypatch, tmp_path, """
+        from dexaflow import stream
+        from airflow.sdk import DAG, TaskGroup
+        with DAG("g"):
+            with TaskGroup("load"):
+                stream("orders")
+    """)
+    placeholder = _task(spec, "load.orders")
+    assert placeholder["stream"] == {"name": "orders"}
+    assert placeholder["task_group"] == "load"
+
+
 # ────────────────────────── unsupported scenarios ──────────────────────────
 
 @pytest.mark.parametrize("body", [

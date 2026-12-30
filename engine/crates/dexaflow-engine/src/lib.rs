@@ -5,13 +5,17 @@
 //! whole binary behind a function that takes its arguments and its output
 //! streams, so every path is tested without starting a process.
 //!
-//! The engine reports its version and runs the `bash` pilot (issue #2943),
+//! The engine reports its version, runs the stream mode the agent starts for
+//! a `stream` task ([`stream`]), and runs the `bash` pilot (issue #2943),
 //! which the agent calls only when its experimental flag is on.
 
 use std::ffi::OsString;
 use std::io::Write;
 
 pub mod bash;
+pub mod fanout;
+pub mod stream;
+pub mod telemetry;
 
 /// The version this binary reports.
 ///
@@ -31,7 +35,8 @@ pub const EXIT_OK: u8 = 0;
 pub const EXIT_USAGE: u8 = 2;
 
 /// The usage line every usage error prints.
-pub const USAGE: &str = "usage: dexaflow-engine --version | dexaflow-engine bash <command> [--fallback <program> <arg>...]";
+pub const USAGE: &str =
+    "usage: dexaflow-engine --version | stream | bash <command> [--fallback <program> <arg>...]";
 
 /// Runs one invocation of the engine and returns its exit code.
 ///
@@ -54,11 +59,12 @@ where
             writeln!(stdout, "dexaflow-engine {VERSION}")?;
             Ok(EXIT_OK)
         }
+        (Some("stream"), None) => stream::run(&|k| std::env::var(k).ok(), stderr),
         (None, _) => {
             writeln!(stderr, "{USAGE}")?;
             Ok(EXIT_USAGE)
         }
-        (Some("--version"), Some(extra)) => {
+        (Some("--version" | "stream"), Some(extra)) => {
             writeln!(stderr, "unknown argument: {}", extra.as_ref())?;
             writeln!(stderr, "{USAGE}")?;
             Ok(EXIT_USAGE)
@@ -80,9 +86,19 @@ pub const EXIT_UNSUPPORTED: u8 = 3;
 pub enum Step {
     /// Exit with this code.
     Exit(u8),
-    /// Replace the engine process with this program and its arguments.
-    Exec(Vec<OsString>),
+    /// Replace the engine process with this program and its arguments, in
+    /// the directory and environment the task's Bash spec asks for.
+    Exec {
+        /// The program and its arguments.
+        argv: Vec<OsString>,
+        /// `BashOperator`'s env and cwd, applied at exec.
+        setup: bash::Setup,
+    },
 }
+
+/// Exit code of a Bash task whose cwd is missing or not a directory, as on
+/// Airflow. Nothing ran.
+pub const EXIT_CWD: u8 = 1;
 
 /// Reads one invocation and returns what the binary does next. `bash` plans a
 /// Bash task from the environment lookup `env`; every other invocation is
@@ -105,11 +121,26 @@ pub fn dispatch(
             Err(why) => return usage_error(stderr, &why),
         };
         let mark = env(BASH_OUTPUT_MARKER_ENV).as_deref() == Some("1");
-        return match bash::plan(&parsed, &bash::Context::from_env(env)) {
-            bash::Plan::Exec { argv, notice } => {
+        let spec = bash::Spec::decode(env(bash::SPEC_ENV).as_deref());
+        let ctx = bash::Context::from_env(&env);
+        let planned = match spec {
+            Ok(spec) => bash::plan(&parsed, &ctx, &spec),
+            Err(why) => bash::plan_fallback(&parsed, why),
+        };
+        return match planned {
+            bash::Plan::Exec {
+                argv,
+                notice,
+                setup,
+            } => {
+                if let Some(why) = setup.cwd.as_deref().and_then(bash::cwd_problem) {
+                    // Before the marker: the task failed, it never started.
+                    writeln!(stderr, "{why}")?;
+                    return Ok(Step::Exit(EXIT_CWD));
+                }
                 // The fallback (the Python runtime) writes its own marker.
                 let mark = mark && argv.first().is_some_and(|program| program == "bash");
-                exec_after(stdout, stderr, notice, mark, argv)
+                exec_after(stdout, stderr, notice, mark, argv, setup)
             }
             bash::Plan::Refuse(why) => refuse(stderr, &why),
         };
@@ -136,6 +167,7 @@ fn exec_after(
     notice: Option<String>,
     mark: bool,
     argv: Vec<OsString>,
+    setup: bash::Setup,
 ) -> std::io::Result<Step> {
     if let Some(line) = notice {
         writeln!(stdout, "{line}")?;
@@ -146,7 +178,7 @@ fn exec_after(
         stderr.flush()?;
     }
     stdout.flush()?;
-    Ok(Step::Exec(argv))
+    Ok(Step::Exec { argv, setup })
 }
 
 fn usage_error(stderr: &mut dyn Write, why: &str) -> std::io::Result<Step> {

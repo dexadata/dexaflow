@@ -151,7 +151,7 @@ message TaskSpec {
     string run_id = 4;
     string task_id = 5;
     int32 try_number = 6;
-    string operator = 7;                          // 'python', 'bash', 'airflow_operator'
+    string operator = 7;                          // 'python', 'bash', 'airflow_operator', 'stream'
     string entrypoint = 8;
     map<string, string> environment = 9;
     map<string, XComUpstreams> xcom_input_mapping = 10;  // param_name -> ordered list of upstream task_ids (1 = single, N = fan-in)
@@ -189,6 +189,7 @@ message TaskSpec {
     string owner = 42;                                // The DAG's owner (dag.json owner), stamped as AIRFLOW_CTX_DAG_OWNER (#2905). Empty from a control plane that predates the field, or for a DAG with no owner: the agent then stamps Airflow's default owner, airflow.
     bool no_xcom_push = 43;                           // The task set do_xcom_push=False (#2996): the agent does not store its return value. False, the default, pushes it, as every control plane that predates the field asked.
     BashSpec bash = 44;                               // Set only for a task that runs a BashOperator command, a bash task or a @task.bash one (#2996): the agent keeps the last line of output as the return value and skips on the listed exit codes. Unset (every other task, or a control plane that predates the field) keeps the plain bash behavior.
+    string stream_json = 45;                          // Set only for a stream task (ADR 0126 item 3): its dag.json `stream` property, JSON-encoded (connection ids, never credentials). The agent hands it to the engine runtime with the typed fields of exactly the connections it names (ADR 0129 item 5). Empty for every other task.
 }
 
 // BashSpec is what Airflow's BashOperator does around its command (#2996).

@@ -8,6 +8,11 @@ It is experimental and off by default. The agent starts the binary,
 `dexaflow-engine`, as a child process; the contract between the two is files,
 environment variables and exit codes, so the engine needs no gRPC client.
 
+| Crate | What it is |
+|---|---|
+| `crates/dexaflow-engine` | The binary the agent starts. |
+| `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
+
 ## Working here
 
 The toolchain is pinned in `rust-toolchain.toml`; `rustup` installs it on the
@@ -36,10 +41,11 @@ The Bash pilot (issue #2943). The agent routes a `bash` task here when its
 environment has `DEXAFLOW_ENGINE_BASH=1` and it finds the binary
 (`DEXAFLOW_ENGINE_BINARY`, else `dexaflow-engine` on `PATH`). Without the
 flag, or when the binary is missing, the agent runs the task as before and
-logs why. No image ships the binary yet: until the engine image work (#2944)
-puts it in task images, the flag in a cluster only logs that warning and
-keeps today's path. To try it, put the binary in the task image or on the
-agent's `PATH` by hand.
+logs why. The task base image (`runtime/Dockerfile`, and so every DAG image
+built from it) ships the binary at `/usr/local/bin/dexaflow-engine`, built
+from `engine/` at the same commit as the agent (#3046); the build argument
+`ENGINE_IMAGE` takes the binary from an image instead, such as the engine
+image of the same release, to skip the Rust build.
 
 - A command without `{{` or `{%` runs as `bash -c <command>`.
 - A templated command is rendered natively when it only uses
@@ -52,6 +58,14 @@ agent's `PATH` by hand.
   names or value types) runs the `--fallback` program, which the agent sets
   to the Python runtime's `--bash` mode, after one line naming the reason.
   Without a fallback the engine exits 3 and runs nothing.
+- BashOperator's `env`, `append_env` and `cwd` (#2996) arrive as JSON in
+  `LEOFLOW_BASH_SPEC` and the engine applies them as the agent's plain path
+  and the Python runtime do (#3047): `env` replaces the environment, keeping
+  only the `AIRFLOW_CTX_` variables, unless `append_env`; bash is still found
+  with the engine's `PATH`. A missing `cwd`, or one that is not a directory,
+  fails with Airflow's message and exit 1 before anything runs. An env value
+  or a `cwd` with a template is rendered with the same subset, unquoted;
+  anything else there runs the fallback, which reads the spec itself.
 
 The engine replaces itself with the program it runs (`exec`), so the task's
 pid, signals, streams and exit code are the program's own: SIGTERM and the
@@ -66,6 +80,87 @@ agent's real process runner next to today's path. Both look for the binary in
 `DEXAFLOW_ENGINE_CONTRACT_BINARY`, then in `engine/target/`, and skip without
 one; with the variable set, a missing binary fails them. The `check` job of
 `.github/workflows/engine.yaml` runs both against its release build.
+### `dexaflow-engine stream`
+
+Runs one task of a stream (ADR 0126, ADR 0127). The agent writes the task
+file, the connections file and names the result file
+(`DEXAFLOW_STREAM_TASK_FILE`, `DEXAFLOW_STREAM_CONNECTIONS_FILE`,
+`DEXAFLOW_STREAM_RESULT_FILE`); the task file carries the return values of
+the task's upstream tasks, so plan, data and commit chain through return
+values only:
+
+- **plan** reads the sink's head, plans the source and returns the
+  generation, the expected head, the source's plan with its splits and
+  which data task reads which split (`assignment`, `src/fanout.rs`).
+- **data** reads its share of the splits into attempt scoped staging and
+  returns its done marker with the rows, files and bytes. With
+  `data_tasks` above one, a data task the plan gave nothing writes the
+  reason to `DEXAFLOW_STREAM_SKIP_FILE` and exits 99, which the agent
+  reports as skipped. Under a session snapshot (a Postgres full refresh)
+  every split goes to the first data task, since the snapshot cannot cross
+  pods; otherwise they spread over at most the plan's connection count of
+  tasks, each opening its share of those connections.
+- **commit** checks it has the marker of every data task with work and no
+  other, then publishes exactly those markers in one atomic step and
+  returns `applied` or `already_applied`.
+
+Today a stream runs with mode `replace` only (an append needs the
+incremental cursor, not dispatched yet, or every run would add the whole
+table again) and reads Postgres (`postgres`) into Parquet on a local directory
+(`fs`, with `extra.path`), a Google Cloud Storage bucket
+(`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
+bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
+from the connection first (`keyfile_dict` or `key_path` for GCS; the login and
+password, `aws_session_token`, `region_name` and `endpoint_url` for S3), else
+from the pod's workload identity: the metadata server on GKE, the web identity
+token of EKS, the container credentials endpoint or the instance metadata.
+`src/stream/store.rs` has the details. A transform is one `SELECT` over the table `source`, planned with the
+DataFusion SQL planner and compiled into physical expressions that run on
+each batch (`src/stream/transform.rs`); only row by row queries and
+immutable functions are accepted (not `random()` or `now()`), so the result
+does not depend on the splits or on when a retry runs.
+Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
+lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
+broken record, a schema mismatch, another generation published first), 4 a
+connector or feature this build lacks, 99 a data task with no split (only
+with the skip file).
+
+Every line on stderr is a JSON object with the attempt's keys (`tenant_id`,
+`dag_id`, `run_id`, `task_id`, `try_number`, plus `stream` and `role`). The
+rows and bytes go to `DEXAFLOW_TASK_METRICS_PATH` when it is set.
+
+Traces follow the contract of every component outside the server: the span
+`engine.<role>` joins the trace `TRACEPARENT` names (a root without it) and
+goes over OTLP/HTTP (protobuf) to the endpoint of
+`OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, with
+the other standard `OTEL_*` variables. Its children are `source.plan`,
+`source.open` and one `source.read` per split (client spans with the
+`db.*` and `server.*` attributes), `sink.read_cursor`, `sink.stage` and
+`sink.publish`. Without an endpoint nothing is exported and no exporter
+thread starts. The agent passes the trace and exporter variables to the
+engine but not `OTEL_EXPORTER_OTLP_*HEADERS`, which usually hold a token.
+`tests/etl.rs` runs the binary against `DEXAFLOW_ENGINE_TEST_PG`, with an S3
+bucket at `DEXAFLOW_ENGINE_TEST_S3` (`http://key:secret@host:port/bucket`, CI
+runs LocalStack) and a real GCS bucket at `DEXAFLOW_ENGINE_TEST_GCS`
+(`gs://bucket/prefix`, optional, as the emulators lack the XML multipart
+upload the writer uses), and
+`test/e2e/lite-stream.sh` runs a stream on Local with a killed data task,
+and one fanned out to three data tasks.
+
+The conformance kit of a connector runs against a real server. For the
+Postgres source, point `DEXAFLOW_ENGINE_TEST_PG` at a server where the user
+may create schemas and roles (a superuser of a throwaway instance); without
+it those tests skip locally and fail under CI:
+
+```sh
+export DEXAFLOW_ENGINE_TEST_PG="host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable"
+```
+
+The source requires TLS with `verify-full` unless a connection says
+`sslmode=disable`, so the kit's own string says it. Its TLS test reaches the
+same server as `localhost` and needs `DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT`, the
+path of the PEM root that signed the server's certificate for `localhost`;
+CI makes both, as the first step of the check job shows.
 
 ## Rules
 

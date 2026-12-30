@@ -10,7 +10,16 @@ all-features = true
 # in `ignore` with the reason and the issue that tracks it.
 unmaintained = "all"
 yanked = "deny"
-ignore = []
+ignore = [
+    # chrono: arrow-array and object_store depend on it, so every Arrow
+    # based engine does; there is no maintained replacement upstream yet.
+    # Tracked in #2973 (review when arrow drops it or a fix appears).
+    { id = "RUSTSEC-2026-0543", reason = "chrono is a required dependency of arrow-array and object_store; no fixed release exists" },
+    # chrono-tz: arrow-array enables it for time zones when DataFusion (the
+    # transform kernel) asks for it; unmaintained, not vulnerable. Same
+    # tracking as chrono, #2973.
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz comes with arrow-array's time zone support that DataFusion needs; unmaintained, no known vulnerability" },
+]
 
 [licenses]
 # Licenses compatible with shipping inside an Apache-2.0 project. A crate
@@ -28,6 +37,18 @@ allow = [
 confidence-threshold = 0.93
 # The list is the policy, not a mirror of what is used today.
 unused-allowed-license = "allow"
+# One crate at a time, never a new license in `allow`.
+exceptions = [
+    # tiny-keccak: a build time dependency of const-random-macro, through
+    # ahash and arrow-array. CC0-1.0 is a public domain dedication.
+    { allow = ["CC0-1.0"], crate = "tiny-keccak" },
+    # webpki-roots: the Mozilla set of root certificates, the trust anchors of
+    # TLS to a source. CDLA-Permissive-2.0 is a permissive data license.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    # webpki-root-certs: the same Mozilla set as certificates, the fallback of
+    # rustls-platform-verifier, through reqwest, the OTLP exporter's client.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+]
 
 [bans]
 multiple-versions = "warn"

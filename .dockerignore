@@ -13,3 +13,6 @@ prompts
 **/*.pyc
 .venv
 node_modules
+# The engine build output: the runtime image builds the engine from source.
+engine/target
+engine/mutants.out*

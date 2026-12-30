@@ -665,7 +665,7 @@ type TaskSpec struct {
 	RunId                   string                    `protobuf:"bytes,4,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	TaskId                  string                    `protobuf:"bytes,5,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	TryNumber               int32                     `protobuf:"varint,6,opt,name=try_number,json=tryNumber,proto3" json:"try_number,omitempty"`
-	Operator                string                    `protobuf:"bytes,7,opt,name=operator,proto3" json:"operator,omitempty"` // 'python', 'bash', 'airflow_operator'
+	Operator                string                    `protobuf:"bytes,7,opt,name=operator,proto3" json:"operator,omitempty"` // 'python', 'bash', 'airflow_operator', 'stream'
 	Entrypoint              string                    `protobuf:"bytes,8,opt,name=entrypoint,proto3" json:"entrypoint,omitempty"`
 	Environment             map[string]string         `protobuf:"bytes,9,rep,name=environment,proto3" json:"environment,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	XcomInputMapping        map[string]*XComUpstreams `protobuf:"bytes,10,rep,name=xcom_input_mapping,json=xcomInputMapping,proto3" json:"xcom_input_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // param_name -> ordered list of upstream task_ids (1 = single, N = fan-in)
@@ -703,6 +703,7 @@ type TaskSpec struct {
 	Owner                   string                    `protobuf:"bytes,42,opt,name=owner,proto3" json:"owner,omitempty"`                                                        // The DAG's owner (dag.json owner), stamped as AIRFLOW_CTX_DAG_OWNER (#2905). Empty from a control plane that predates the field, or for a DAG with no owner: the agent then stamps Airflow's default owner, airflow.
 	NoXcomPush              bool                      `protobuf:"varint,43,opt,name=no_xcom_push,json=noXcomPush,proto3" json:"no_xcom_push,omitempty"`                         // The task set do_xcom_push=False (#2996): the agent does not store its return value. False, the default, pushes it, as every control plane that predates the field asked.
 	Bash                    *BashSpec                 `protobuf:"bytes,44,opt,name=bash,proto3" json:"bash,omitempty"`                                                          // Set only for a task that runs a BashOperator command, a bash task or a @task.bash one (#2996): the agent keeps the last line of output as the return value and skips on the listed exit codes. Unset (every other task, or a control plane that predates the field) keeps the plain bash behavior.
+	StreamJson              string                    `protobuf:"bytes,45,opt,name=stream_json,json=streamJson,proto3" json:"stream_json,omitempty"`                            // Set only for a stream task (ADR 0126 item 3): its dag.json `stream` property, JSON-encoded (connection ids, never credentials). The agent hands it to the engine runtime with the typed fields of exactly the connections it names (ADR 0129 item 5). Empty for every other task.
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -1043,6 +1044,13 @@ func (x *TaskSpec) GetBash() *BashSpec {
 		return x.Bash
 	}
 	return nil
+}
+
+func (x *TaskSpec) GetStreamJson() string {
+	if x != nil {
+		return x.StreamJson
+	}
+	return ""
 }
 
 // BashSpec is what Airflow's BashOperator does around its command (#2996).
@@ -3347,7 +3355,7 @@ const file_agent_proto_rawDesc = "" +
 	"\x12GetTaskSpecRequest\"L\n" +
 	"\vBranchGroup\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\tR\agroupId\x12\"\n" +
-	"\rroot_task_ids\x18\x02 \x03(\tR\vrootTaskIds\"\x97\x0f\n" +
+	"\rroot_task_ids\x18\x02 \x03(\tR\vrootTaskIds\"\xb8\x0f\n" +
 	"\bTaskSpec\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x15\n" +
 	"\x06dag_id\x18\x02 \x01(\tR\x05dagId\x12\x1f\n" +
@@ -3402,7 +3410,9 @@ const file_agent_proto_rawDesc = "" +
 	"\x05owner\x18* \x01(\tR\x05owner\x12 \n" +
 	"\fno_xcom_push\x18+ \x01(\bR\n" +
 	"noXcomPush\x12.\n" +
-	"\x04bash\x18, \x01(\v2\x1a.leoflow.agent.v1.BashSpecR\x04bash\x1a>\n" +
+	"\x04bash\x18, \x01(\v2\x1a.leoflow.agent.v1.BashSpecR\x04bash\x12\x1f\n" +
+	"\vstream_json\x18- \x01(\tR\n" +
+	"streamJson\x1a>\n" +
 	"\x10EnvironmentEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1ad\n" +

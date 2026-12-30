@@ -235,3 +235,110 @@ fn the_fallback_writes_its_own_marker() {
     );
     assert!(!text(&out.stderr).contains('\x1f'));
 }
+
+fn with_spec(spec: &str, command: &str) -> Output {
+    engine()
+        .env("LEOFLOW_BASH_SPEC", spec)
+        .env("DEXAFLOW_BASH_OUTPUT_MARKER", "1")
+        .env("AIRFLOW_CTX_DAG_ID", "d")
+        .env("KEPT", "k")
+        .args(["bash", command])
+        .output()
+        .unwrap()
+}
+
+fn after_marker(b: &[u8]) -> String {
+    let all = text(b);
+    all.split_once(MARKER)
+        .map(|(_, after)| after.to_owned())
+        .unwrap_or(all)
+}
+
+#[test]
+fn env_replaces_the_environment_but_keeps_the_context_and_finds_bash() {
+    // No PATH in env: bash is still found with the engine's PATH (bash then
+    // sets a default PATH of its own, as on the plain path), and $0 is bash.
+    let out = with_spec(
+        r#"{"env":{"A":"{{ ds }}"}}"#,
+        r#"echo "$0 A=$A ctx=$AIRFLOW_CTX_DAG_ID kept=${KEPT-unset}""#,
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(
+        after_marker(&out.stdout),
+        "bash A=2026-03-04 ctx=d kept=unset\n"
+    );
+}
+
+#[test]
+fn append_env_adds_to_the_environment() {
+    let out = with_spec(
+        r#"{"env":{"KEPT":"new","B":"b"},"append_env":true}"#,
+        "echo $KEPT $B",
+    );
+    assert_eq!(after_marker(&out.stdout), "new b\n");
+}
+
+#[test]
+fn cwd_is_where_bash_runs_relative_to_the_engine() {
+    let base = std::env::temp_dir().join(format!("dexaflow-cwd-{}", std::process::id()));
+    std::fs::create_dir_all(base.join("sub dir")).unwrap();
+    let out = engine()
+        .current_dir(&base)
+        .env("LEOFLOW_BASH_SPEC", r#"{"cwd":"sub dir"}"#)
+        .args(["bash", "pwd"])
+        .output()
+        .unwrap();
+    let want = std::fs::canonicalize(base.join("sub dir")).unwrap();
+    assert_eq!(text(&out.stdout).trim_end(), want.to_str().unwrap());
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn a_missing_cwd_fails_before_the_marker_and_runs_nothing() {
+    let out = with_spec(r#"{"cwd":"/dexaflow-no-such-dir"}"#, "echo ran");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        "Can not find the cwd: /dexaflow-no-such-dir\n"
+    );
+}
+
+#[test]
+fn a_cwd_that_is_a_file_fails_with_airflows_message() {
+    let file = env!("CARGO_BIN_EXE_dexaflow-engine");
+    let out = with_spec(&format!(r#"{{"cwd":"{file}"}}"#), "echo ran");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        format!("The cwd {file} must be a directory\n")
+    );
+}
+
+#[test]
+fn a_field_outside_the_subset_runs_the_fallback_with_the_spec_untouched() {
+    let out = engine()
+        .env("LEOFLOW_BASH_SPEC", r#"{"env":{"A":"{{ ds | upper }}"}}"#)
+        .args([
+            "bash",
+            "true",
+            "--fallback",
+            "bash",
+            "-c",
+            "echo spec=$LEOFLOW_BASH_SPEC",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        text(&out.stdout),
+        "[dexaflow] the template runs on the Python runtime: the expression {{ ds | upper }}\n\
+         spec={\"env\":{\"A\":\"{{ ds | upper }}\"}}\n"
+    );
+}
+
+#[test]
+fn a_spec_it_cannot_read_without_a_fallback_runs_nothing() {
+    let out = with_spec("not json", "echo ran");
+    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(text(&out.stdout), "");
+}

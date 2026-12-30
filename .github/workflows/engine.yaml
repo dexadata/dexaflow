@@ -84,11 +84,26 @@ jobs:
           fi
 
   check:
-    name: Format, lint, test, coverage, mutation, dependency policy
+    name: Format, lint, test, coverage, dependency policy
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    # Mutation testing runs in its own shards, below.
+    timeout-minutes: 45
+    # The conformance kit of the Postgres source reads a real server (ADR
+    # 0129 item 7); its tests fail under CI when this server is missing. The
+    # kit connects in plain text; its TLS test reaches the same server as
+    # localhost, with the root the first step makes. The stream tests also
+    # publish to an S3 bucket: LocalStack, the mirror image ci.yaml uses.
+    services:
+      localstack:
+        image: mirror.gcr.io/localstack/localstack:4
+        env:
+          SERVICES: s3
+        ports: [4566:4566]
+    env:
+      DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
+      DEXAFLOW_ENGINE_TEST_S3: http://test:test@127.0.0.1:4566/engine-lake
     defaults:
       run:
         working-directory: engine
@@ -98,39 +113,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Install the pinned toolchain
-        run: |
-          # rustup reads engine/rust-toolchain.toml and installs exactly that
-          # release with its components.
-          rustup show active-toolchain || rustup toolchain install
-          rustc --version
-          cargo --version
-
-      - name: Cache cargo tools, registry and build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/cargo-llvm-cov
-            ~/.cargo/bin/cargo-deny
-            ~/.cargo/bin/cargo-mutants
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            engine/target
-          # The tool versions live in this file, so the file is part of the key.
-          key: engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml', '.github/workflows/engine.yaml') }}-${{ hashFiles('engine/Cargo.lock') }}
-          restore-keys: |
-            engine-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml', '.github/workflows/engine.yaml') }}-
-
-      - name: Install cargo-llvm-cov, cargo-deny and cargo-mutants
-        run: |
-          # Built from source at an exact version with the lock file each tool
-          # publishes. The versions are written in the install lines so
-          # scripts/check-workflow-pins.sh can read them. The cache above
-          # makes this a no-op after the first run.
-          have() { cargo "$1" --version 2>/dev/null | grep -qF "$2"; }
-          have llvm-cov 0.9.4 || cargo install --locked cargo-llvm-cov@0.9.4
-          have deny 0.22.3 || cargo install --locked cargo-deny@0.22.3
-          have mutants 27.1.0 || cargo install --locked cargo-mutants@27.1.0
+      - uses: ./.github/actions/engine-test-env
 
       - name: Format
         run: cargo fmt --all -- --check
@@ -140,13 +123,6 @@ jobs:
 
       - name: Tests under the coverage floor
         run: cargo llvm-cov --workspace --locked --fail-under-lines "$COVERAGE_FLOOR"
-
-      - name: Mutation testing
-        run: |
-          # Every mutant of the workspace while it is small. When a full run
-          # stops fitting a pull request, this becomes `--in-diff` here and
-          # the full run moves to a schedule, as the Go side did (ADR 0101).
-          cargo mutants --workspace
 
       - name: Dependency policy (advisories, licenses, sources)
         run: cargo deny check
@@ -202,9 +178,69 @@ jobs:
             echo "::warning::Rust code changed without a test change. Verify ADR 0011 was followed."
           fi
 
+  mutants:
+    name: Mutation testing (shard ${{ matrix.shard }} of 4)
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ubuntu-26.04
+    # Every mutant rebuilds the crate it mutates, the engine binary with
+    # DataFusion in about two minutes, so one job cannot test the mutants
+    # of a large change within its hour. Four shards split them evenly.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    # The conformance kit of the Postgres source reads a real server (ADR
+    # 0129 item 7); its tests fail under CI when this server is missing. The
+    # kit connects in plain text; its TLS test reaches the same server as
+    # localhost, with the root the first step makes. The stream tests also
+    # publish to an S3 bucket: LocalStack, the mirror image ci.yaml uses.
+    services:
+      localstack:
+        image: mirror.gcr.io/localstack/localstack:4
+        env:
+          SERVICES: s3
+        ports: [4566:4566]
+    env:
+      DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
+      DEXAFLOW_ENGINE_TEST_S3: http://test:test@127.0.0.1:4566/engine-lake
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: ./.github/actions/engine-test-env
+
+      - name: Mutation testing
+        env:
+          EVENT: ${{ github.event_name }}
+          SHARD: ${{ matrix.shard }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          # A mutant that turns a loop infinite can allocate without bound;
+          # each test process gets 6 GiB of address space so it fails alone
+          # instead of starving the runner and the Postgres service.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+        run: |
+          # A pull request and the merge queue mutate the lines they change;
+          # a push, the weekly run and a manual run mutate the whole
+          # workspace, as the Go side splits it (ADR 0101). Three builds at
+          # once fit the runner's four cores.
+          if [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "merge_group" ]; then
+            git diff --relative "$BASE...$HEAD" > "$RUNNER_TEMP/engine.diff"
+            cargo mutants --workspace --jobs 3 --timeout 30 --shard "$SHARD/4" --in-diff "$RUNNER_TEMP/engine.diff"
+          else
+            cargo mutants --workspace --jobs 3 --timeout 30 --shard "$SHARD/4"
+          fi
+
   engine:
     name: Engine (Rust)
-    needs: [changes, check]
+    needs: [changes, check, mutants]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -214,11 +250,13 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CHANGED: ${{ needs.changes.outputs.engine }}
           CHECK: ${{ needs.check.result }}
+          MUTANTS: ${{ needs.mutants.result }}
         run: |
-          echo "changes=$CHANGES engine=$CHANGED check=$CHECK"
+          echo "changes=$CHANGES engine=$CHANGED check=$CHECK mutants=$MUTANTS"
           [ "$CHANGES" = "success" ] || { echo "::error::Could not tell whether engine/ changed."; exit 1; }
           if [ "$CHANGED" != "true" ]; then
             echo "engine/ did not change: nothing to check."
             exit 0
           fi
           [ "$CHECK" = "success" ] || { echo "::error::The engine checks did not pass ($CHECK)."; exit 1; }
+          [ "$MUTANTS" = "success" ] || { echo "::error::Mutation testing did not pass ($MUTANTS)."; exit 1; }
