@@ -5521,14 +5521,14 @@
      "task_id": "wait",
      "trigger": null,
      "triggerer_job": null,
-     "try_number": 2
+     "try_number": 3
     }
    },
    "tries": {
     "wait": [
      {
       "state": "failed",
-      "try_number": 2
+      "try_number": 3
      }
     ]
    },
@@ -5745,6 +5745,161 @@
    "status": 200
   },
   "wait_conformance": "success"
+ },
+ "rt_up_for_retry": {
+  "final": {
+   "run": {
+    "conf": {},
+    "dag_display_name": "<set>",
+    "dag_id": "rt_up_for_retry",
+    "dag_run_id": "conformance",
+    "dag_versions": "<set>",
+    "data_interval_end": "2020-01-01T12:00:00Z",
+    "data_interval_start": "2020-01-01T12:00:00Z",
+    "duration": "<set>",
+    "end_date": "<set>",
+    "logical_date": "2020-01-01T12:00:00Z",
+    "note": null,
+    "partition_date": null,
+    "partition_key": null,
+    "queued_at": "<set>",
+    "run_after": "<set>",
+    "run_type": "manual",
+    "start_date": "<set>",
+    "state": "success",
+    "triggered_by": "rest_api"
+   },
+   "task_instances": {
+    "flaky": {
+     "dag_display_name": "<set>",
+     "dag_id": "rt_up_for_retry",
+     "dag_run_id": "conformance",
+     "dag_version": "<set>",
+     "duration": "<set>",
+     "end_date": "<set>",
+     "executor": null,
+     "executor_config": "{}",
+     "id": "<set>",
+     "logical_date": "2020-01-01T12:00:00Z",
+     "map_index": -1,
+     "max_tries": 1,
+     "note": null,
+     "operator": "_PythonDecoratedOperator",
+     "operator_name": "@task",
+     "pool": "default_pool",
+     "pool_slots": 1,
+     "priority_weight": 1,
+     "queue": "default",
+     "rendered_fields": {
+      "op_args": [],
+      "op_kwargs": {},
+      "templates_dict": null
+     },
+     "rendered_map_index": null,
+     "run_after": "<set>",
+     "start_date": "<set>",
+     "state": "success",
+     "task_display_name": "flaky",
+     "task_id": "flaky",
+     "trigger": null,
+     "triggerer_job": null,
+     "try_number": 2
+    }
+   },
+   "tries": {
+    "flaky": [
+     {
+      "state": "failed",
+      "try_number": 1
+     },
+     {
+      "state": "success",
+      "try_number": 2
+     }
+    ]
+   },
+   "xcom": {
+    "flaky": {
+     "return_value": 2
+    }
+   }
+  },
+  "trigger_conformance": {
+   "status": 200
+  },
+  "wait_conformance": "success",
+  "wait_flaky_up_for_retry": "up_for_retry",
+  "waiting": {
+   "run": {
+    "conf": {},
+    "dag_display_name": "<set>",
+    "dag_id": "rt_up_for_retry",
+    "dag_run_id": "conformance",
+    "dag_versions": "<set>",
+    "data_interval_end": "2020-01-01T12:00:00Z",
+    "data_interval_start": "2020-01-01T12:00:00Z",
+    "duration": null,
+    "end_date": null,
+    "logical_date": "2020-01-01T12:00:00Z",
+    "note": null,
+    "partition_date": null,
+    "partition_key": null,
+    "queued_at": "<set>",
+    "run_after": "<set>",
+    "run_type": "manual",
+    "start_date": "<set>",
+    "state": "running",
+    "triggered_by": "rest_api"
+   },
+   "task_instances": {
+    "flaky": {
+     "dag_display_name": "<set>",
+     "dag_id": "rt_up_for_retry",
+     "dag_run_id": "conformance",
+     "dag_version": "<set>",
+     "duration": "<set>",
+     "end_date": "<set>",
+     "executor": null,
+     "executor_config": "{}",
+     "id": "<set>",
+     "logical_date": "2020-01-01T12:00:00Z",
+     "map_index": -1,
+     "max_tries": 1,
+     "note": null,
+     "operator": "_PythonDecoratedOperator",
+     "operator_name": "@task",
+     "pool": "default_pool",
+     "pool_slots": 1,
+     "priority_weight": 1,
+     "queue": "default",
+     "rendered_fields": {
+      "op_args": [],
+      "op_kwargs": {},
+      "templates_dict": null
+     },
+     "rendered_map_index": null,
+     "run_after": "<set>",
+     "start_date": "<set>",
+     "state": "up_for_retry",
+     "task_display_name": "flaky",
+     "task_id": "flaky",
+     "trigger": null,
+     "triggerer_job": null,
+     "try_number": 1
+    }
+   },
+   "tries": {
+    "flaky": [
+     {
+      "state": "failed",
+      "try_number": 1
+     }
+    ]
+   },
+   "xcom": {
+    "flaky": {}
+   }
+  }
  },
  "sc_false": {
   "final": {
@@ -6259,6 +6414,171 @@
     "reader": {
      "return_value": {
       "go": true
+     }
+    }
+   }
+  },
+  "trigger_conformance": {
+   "status": 200
+  },
+  "wait_conformance": "success"
+ },
+ "st_clear": {
+  "clear": {
+   "status": 200
+  },
+  "cleared": {
+   "run": {
+    "conf": {},
+    "dag_display_name": "<set>",
+    "dag_id": "st_clear",
+    "dag_run_id": "conformance",
+    "dag_versions": "<set>",
+    "data_interval_end": "2020-01-01T12:00:00Z",
+    "data_interval_start": "2020-01-01T12:00:00Z",
+    "duration": "<set>",
+    "end_date": "<set>",
+    "logical_date": "2020-01-01T12:00:00Z",
+    "note": null,
+    "partition_date": null,
+    "partition_key": null,
+    "queued_at": "<set>",
+    "run_after": "<set>",
+    "run_type": "manual",
+    "start_date": "<set>",
+    "state": "success",
+    "triggered_by": "rest_api"
+   },
+   "task_instances": {
+    "count": {
+     "dag_display_name": "<set>",
+     "dag_id": "st_clear",
+     "dag_run_id": "conformance",
+     "dag_version": "<set>",
+     "duration": "<set>",
+     "end_date": "<set>",
+     "executor": null,
+     "executor_config": "{}",
+     "id": "<set>",
+     "logical_date": "2020-01-01T12:00:00Z",
+     "map_index": -1,
+     "max_tries": 1,
+     "note": null,
+     "operator": "_PythonDecoratedOperator",
+     "operator_name": "@task",
+     "pool": "default_pool",
+     "pool_slots": 1,
+     "priority_weight": 1,
+     "queue": "default",
+     "rendered_fields": {
+      "op_args": [],
+      "op_kwargs": {},
+      "templates_dict": null
+     },
+     "rendered_map_index": null,
+     "run_after": "<set>",
+     "start_date": "<set>",
+     "state": "success",
+     "task_display_name": "count",
+     "task_id": "count",
+     "trigger": null,
+     "triggerer_job": null,
+     "try_number": 2
+    }
+   },
+   "tries": {
+    "count": [
+     {
+      "state": "success",
+      "try_number": 1
+     },
+     {
+      "state": "success",
+      "try_number": 2
+     }
+    ]
+   },
+   "xcom": {
+    "count": {
+     "return_value": {
+      "runs": 2,
+      "try_number": 2
+     }
+    }
+   }
+  },
+  "first": {
+   "run": {
+    "conf": {},
+    "dag_display_name": "<set>",
+    "dag_id": "st_clear",
+    "dag_run_id": "conformance",
+    "dag_versions": "<set>",
+    "data_interval_end": "2020-01-01T12:00:00Z",
+    "data_interval_start": "2020-01-01T12:00:00Z",
+    "duration": "<set>",
+    "end_date": "<set>",
+    "logical_date": "2020-01-01T12:00:00Z",
+    "note": null,
+    "partition_date": null,
+    "partition_key": null,
+    "queued_at": "<set>",
+    "run_after": "<set>",
+    "run_type": "manual",
+    "start_date": "<set>",
+    "state": "success",
+    "triggered_by": "rest_api"
+   },
+   "task_instances": {
+    "count": {
+     "dag_display_name": "<set>",
+     "dag_id": "st_clear",
+     "dag_run_id": "conformance",
+     "dag_version": "<set>",
+     "duration": "<set>",
+     "end_date": "<set>",
+     "executor": null,
+     "executor_config": "{}",
+     "id": "<set>",
+     "logical_date": "2020-01-01T12:00:00Z",
+     "map_index": -1,
+     "max_tries": 0,
+     "note": null,
+     "operator": "_PythonDecoratedOperator",
+     "operator_name": "@task",
+     "pool": "default_pool",
+     "pool_slots": 1,
+     "priority_weight": 1,
+     "queue": "default",
+     "rendered_fields": {
+      "op_args": [],
+      "op_kwargs": {},
+      "templates_dict": null
+     },
+     "rendered_map_index": null,
+     "run_after": "<set>",
+     "start_date": "<set>",
+     "state": "success",
+     "task_display_name": "count",
+     "task_id": "count",
+     "trigger": null,
+     "triggerer_job": null,
+     "try_number": 1
+    }
+   },
+   "tries": {
+    "count": [
+     {
+      "state": "success",
+      "try_number": 1
+     }
+    ]
+   },
+   "xcom": {
+    "count": {
+     "return_value": {
+      "runs": 1,
+      "try_number": 1
      }
     }
    }

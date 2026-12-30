@@ -38,7 +38,7 @@ branching and short circuit, trigger rules, the run state, retries and
 `max_tries`, sensors that time out in poke and reschedule mode,
 `AirflowFailException`, `execution_timeout`, BashOperator output, exit codes
 and templates, the template context, XCom of several types and pulls,
-`LatestOnlyOperator`, task groups and the actions above. Each December 2026
+`LatestOnlyOperator`, task groups, the task state store across a clear, a task instance while it waits for its retry, and the actions above. Each December 2026
 compatibility fix has a DAG here: a sensor timeout is not retried
 (`rt_sensor_timeout`, `rt_sensor_reschedule_timeout`), `max_tries`
 (`rt_retry_then_ok`, `rt_exhausted`), Bash XCom (`bash_xcom`), a run clear

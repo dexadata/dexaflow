@@ -193,6 +193,7 @@ def flatten(value, prefix: str, out: dict):
 #
 #   ("trigger", {...})          POST dagRuns (run_id, logical_date, conf)
 #   ("wait", run_id)            wait until the run and all its tasks finish
+#   ("wait_ti", task_id, state) wait until a task instance of the run reaches a state
 #   ("snap", label, run_id)     record the run, its tasks, tries and XComs
 #   ("get", label, path)        record one normalized GET
 #   ("call", label, method, path, body)  send a request and record its status
@@ -282,6 +283,27 @@ SCENARIOS: dict[str, dict] = {
             ("wait", RUN_ID),
             ("call", "run_note", "PATCH", RUN_PATH, {"note": "run note"}),
             ("call", "ti_note", "PATCH", RUN_PATH + "/taskInstances/only", {"note": "task note"}),
+            ("snap", "final", RUN_ID),
+        ],
+    },
+    "st_clear": {
+        "dag": "st_clear",
+        "steps": [
+            ("trigger", {}),
+            ("wait", RUN_ID),
+            ("snap", "first", RUN_ID),
+            ("call", "clear", "POST", "/api/v2/dags/{dag}/clearTaskInstances", _clear_tasks(["count"], False)),
+            ("wait", RUN_ID),
+            ("snap", "cleared", RUN_ID),
+        ],
+    },
+    "rt_up_for_retry": {
+        "dag": "rt_up_for_retry",
+        "steps": [
+            ("trigger", {}),
+            ("wait_ti", "flaky", "up_for_retry"),
+            ("snap", "waiting", RUN_ID),
+            ("wait", RUN_ID),
             ("snap", "final", RUN_ID),
         ],
     },
@@ -395,6 +417,18 @@ class Runner:
             time.sleep(1)
         return f"timeout ({state})"
 
+    def wait_ti(self, dag: str, task_id: str, state: str, run: str = RUN_ID) -> str:
+        deadline = time.monotonic() + self.wait_seconds
+        seen = "unknown"
+        while time.monotonic() < deadline:
+            status, body = self.api.get(f"/api/v2/dags/{dag}/dagRuns/{run}/taskInstances/{task_id}")
+            if status == 200:
+                seen = body.get("state")
+                if seen == state:
+                    return state
+            time.sleep(0.5)
+        return f"timeout ({seen})"
+
     def snapshot(self, dag: str, run: str) -> dict:
         base = f"/api/v2/dags/{dag}/dagRuns/{run}"
         status, body = self.api.get(base)
@@ -452,6 +486,8 @@ class Runner:
                     record[f"trigger_{body['dag_run_id']}"]["body"] = resp
             elif kind == "wait":
                 record[f"wait_{step[1]}"] = self.wait_run(dag, step[1])
+            elif kind == "wait_ti":
+                record[f"wait_{step[1]}_{step[2]}"] = self.wait_ti(dag, step[1], step[2])
             elif kind == "snap":
                 record[step[1]] = self.snapshot(dag, step[2])
             elif kind == "get":
