@@ -247,12 +247,11 @@ fn key_splits(column: &str, key: &KeyStats, count: usize, rows: u64) -> Result<V
         ));
     }
     let fair = 1.0 / to_f64(count);
-    let share_of = |low, high| {
-        let share = range_share(key, low, high);
-        if total > 0.0 { share / total } else { share }
-    };
+    // Shares of the read, not of the relation. A read the statistics do not
+    // see has a zero share in every range, and so does each range.
+    let seen = total.max(f64::EPSILON);
     for w in bounds.windows(2) {
-        let share = share_of(w[0], w[1]);
+        let share = range_share(key, w[0], w[1]) / seen;
         if share > MAX_SKEW * fair {
             return Err(format!(
                 "{column:?} is skewed: a range of [{}, {}) holds {:.0}% of the rows",
@@ -274,15 +273,18 @@ fn key_splits(column: &str, key: &KeyStats, count: usize, rows: u64) -> Result<V
         .collect())
 }
 
-/// The smallest key `k` in `(min, end]` whose range `[min, k)` holds at
+/// The smallest key `k` in `[min, end]` whose range `[min, k)` holds at
 /// least `target` of the rows. The share only grows with `k`, so a binary
-/// search finds it.
+/// search finds it, in at most 128 halvings of an `i128` range.
 fn first_key_reaching(key: &KeyStats, min: i128, end: i128, target: f64) -> i128 {
     // A bound a hair under the target, so a share that float rounding puts
     // just below it still counts.
     let target = target - 1e-9;
-    let (mut lo, mut hi) = (min + 1, end);
-    while lo < hi {
+    let (mut lo, mut hi) = (min, end);
+    for _ in 0..i128::BITS {
+        if lo >= hi {
+            break;
+        }
         let mid = lo + (hi - lo) / 2;
         if range_share(key, min, mid) >= target {
             hi = mid;
@@ -847,6 +849,37 @@ mod tests {
         );
         assert_eq!(s, vec![Split::Whole]);
         assert!(why.contains("sparse"), "{why}");
+    }
+
+    #[test]
+    fn skew_is_weighed_against_the_rows_of_the_read() {
+        // The read holds the first half of the keys and a value holding 40%
+        // of the relation: 40 of its 70%, more than twice a fair quarter.
+        let mut key = uniform_key(1, 1_000_001);
+        key.min_max = Some((1, 500_000));
+        key.common = vec![(10, 0.4)];
+        let (s, why) = plan_splits(
+            &view_stats(1_000_000),
+            ViewKind::BoundedWindow,
+            4,
+            Some(("id", &key)),
+        );
+        assert_eq!(s, vec![Split::Whole]);
+        assert!(why.contains("skewed"), "{why}");
+        // Without it, the half splits in four even ranges.
+        key.common = vec![];
+        assert_eq!(
+            highs(
+                &plan_splits(
+                    &view_stats(1_000_000),
+                    ViewKind::BoundedWindow,
+                    4,
+                    Some(("id", &key)),
+                )
+                .0
+            ),
+            vec![Some(125_001), Some(250_001), Some(375_001), None]
+        );
     }
 
     #[test]

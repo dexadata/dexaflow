@@ -1616,6 +1616,40 @@ async fn key_ranges_follow_the_rows_across_a_gap_and_within_the_window() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_window_the_statistics_do_not_see_is_sparse_by_its_own_rows() {
+    let Some(db) = Db::new().await else { return };
+    // New keys past the statistics, 1 in 50: dense next to the relation's
+    // 40,000 rows, sparse next to the window's own 400.
+    db.exec(
+        "CREATE TABLE unseen (id int8 PRIMARY KEY, pad text NOT NULL);
+         INSERT INTO unseen SELECT g, repeat('p', 100) FROM generate_series(1, 40000) g;
+         ANALYZE unseen;
+         INSERT INTO unseen SELECT 100000 + g * 50, repeat('p', 100) FROM generate_series(1, 400) g;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        read_bytes_per_second: 1,
+        target_split_bytes: 1,
+        ..ConnectionLimits::default()
+    });
+    let mut req = full(db.table("unseen"));
+    req.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::from_secs(0),
+        previous_bound: Some(CursorValue::Integer(40_000)),
+    };
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.splits.len(), 1, "{}", plan.split_reason);
+    assert!(
+        plan.split_reason.contains("sparse"),
+        "{}",
+        plan.split_reason
+    );
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_spread_incremental_read_plans_a_bounded_window_a_snapshot_would_fit() {
     let Some(db) = Db::new().await else { return };
     db.exec(
