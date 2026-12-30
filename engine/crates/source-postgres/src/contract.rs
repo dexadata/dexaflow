@@ -170,7 +170,8 @@ pub struct PlanRequest {
     pub previous_schema: Option<PlannedSchema>,
     /// An integer column with a btree index to cut key ranges on, for
     /// relations without block ranges and for bounded windows. Its value must
-    /// not change under update, as a primary key's does not.
+    /// not change under update, as a primary key's does not. Unset, an
+    /// incremental stream's integer cursor is the split key.
     pub split_key: Option<String>,
     /// A query to read instead of `table` (`source.query` of a stream).
     /// Not supported yet: a plan with one is refused, and the error says to
@@ -178,6 +179,11 @@ pub struct PlanRequest {
     /// checks, the lock and the splits of a relation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
+    /// The read is spread over separate data tasks (ADR 0126 item 11): an
+    /// incremental read plans a bounded window even when one snapshot would
+    /// fit, since a snapshot cannot cross pods.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spread: bool,
 }
 
 /// Limits of one connection (ADR 0128 items 2 and 4).

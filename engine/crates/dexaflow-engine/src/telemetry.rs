@@ -5,7 +5,7 @@
 //!
 //! Spans are named `<component>.<operation>`: `engine.<role>` for the task,
 //! `source.plan` and `source.read` (client spans to the database),
-//! `sink.read_cursor`, `sink.stage` and `sink.publish`. Our attributes are
+//! `sink.stage` and `sink.publish`. Our attributes are
 //! `dexaflow.*`; the database ones follow the stable semantic conventions.
 //! No attribute carries a credential: only connection ids, hosts, ports and
 //! database names.

@@ -229,14 +229,11 @@ impl PostgresSource {
             plan::reader_connections(ViewKind::SessionSnapshot, self.limits.max_connections);
         let seconds =
             plan::estimate_seconds(bytes, self.limits.read_bytes_per_second, snapshot_readers);
-        let view = plan::choose_view(window.is_some(), seconds, self.limits.max_snapshot_age)
-            .map_err(|(estimate_seconds, max_seconds)| Error::SnapshotTooLong {
-                estimate_seconds,
-                max_seconds,
-            })?;
+        let view = view_of(req, window.is_some(), seconds, self.limits.max_snapshot_age)?;
         let readers = plan::reader_connections(view, self.limits.max_connections);
         let count = plan::split_count(bytes, self.limits.target_split_bytes, readers);
-        let key_stats = match (&req.split_key, plan::needs_key_stats(&stats, view, count)) {
+        let split_key = split_key(req, &all);
+        let key_stats = match (&split_key, plan::needs_key_stats(&stats, view, count)) {
             (Some(key), true) => Some((
                 key.as_str(),
                 key_stats(client, &req.table, key, &all).await?,
@@ -672,6 +669,44 @@ async fn plan_schema(
             })?;
     }
     Ok(PlannedSchema { columns })
+}
+
+/// The view of a plan: a bounded window for a spread incremental read,
+/// since a snapshot cannot cross pods, else the snapshot when it fits.
+fn view_of(
+    req: &PlanRequest,
+    windowed: bool,
+    estimate_seconds: u64,
+    max_age: Duration,
+) -> Result<ViewKind> {
+    if req.spread && windowed {
+        return Ok(ViewKind::BoundedWindow);
+    }
+    plan::choose_view(windowed, estimate_seconds, max_age).map_err(
+        |(estimate_seconds, max_seconds)| Error::SnapshotTooLong {
+            estimate_seconds,
+            max_seconds,
+        },
+    )
+}
+
+/// The column the splits cut key ranges on: the request's, or else the
+/// integer cursor of an incremental stream. A bounded window reads each
+/// split in its own snapshot, and the cursor fits there: a writer moves a
+/// row's cursor only upward, past the window's upper bound, so an update
+/// between two split reads can leave the row for the next run but never
+/// puts it in two splits.
+fn split_key(req: &PlanRequest, all: &[Described]) -> Option<String> {
+    if req.split_key.is_some() {
+        return req.split_key.clone();
+    }
+    let Mode::Incremental { cursor, .. } = &req.mode else {
+        return None;
+    };
+    all.iter()
+        .find(|d| &d.name == cursor)
+        .filter(|d| matches!(d.ty, Type::INT2 | Type::INT4 | Type::INT8))
+        .map(|d| d.name.clone())
 }
 
 /// The cursor window of an incremental stream, `None` when nothing is past

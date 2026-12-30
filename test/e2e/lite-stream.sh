@@ -14,6 +14,9 @@
 #   - A stream fanned out to three data tasks (ADR 0126 item 11) reads its
 #     session snapshot on the first one; the other two skip themselves and
 #     the commit publishes every row once.
+#   - An incremental stream (append with an integer cursor) loads only the
+#     rows past its cursor on each run; a run with nothing new and a
+#     cleared plan skip their data and commit tasks.
 #
 # Needs a local Postgres where the user may create databases (the E2E Lite
 # job's service), Rust to build the engine, and the parser on PYTHONPATH.
@@ -66,6 +69,9 @@ ANALYZE public.orders;
 CREATE TABLE public.items (id bigint PRIMARY KEY, name text);
 INSERT INTO public.items SELECT g, 'item ' || g FROM generate_series(1, 1000) g;
 ANALYZE public.items;
+CREATE TABLE public.events (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, kind text);
+INSERT INTO public.events (kind) SELECT 'event ' || g FROM generate_series(1, 500) g;
+ANALYZE public.events;
 SQL
 
 echo "==> resetting the database (migrated, empty)"
@@ -105,6 +111,22 @@ streams:
       connection: lake
       path: raw/items
 YAML
+mkdir -p "$WS/inc_load"
+cat > "$WS/inc_load/dexaflow.yaml" <<'YAML'
+schema_version: "1.0"
+dag_id: inc_load
+streams:
+  events:
+    mode: append
+    cursor_column: id
+    safety_lag_seconds: 0
+    source:
+      connection: pg
+      table: public.events
+    sink:
+      connection: lake
+      path: raw/events
+YAML
 src_host="$(sed -E 's#^postgres(ql)?://[^@]*@([^:/]+).*#\2#' <<<"$SOURCE_URL")"
 src_port="$(sed -nE 's#^postgres(ql)?://[^@]*@[^:/]+:([0-9]+).*#\2#p' <<<"$SOURCE_URL")"
 export AIRFLOW_CONN_PG="{\"conn_type\":\"postgres\",\"host\":\"${src_host}\",\"port\":${src_port:-5432},\"login\":\"leoflow\",\"password\":\"leoflow\",\"schema\":\"${SOURCE_DB}\",\"extra\":{\"sslmode\":\"disable\"}}"
@@ -124,7 +146,7 @@ start_lite() { # $1=logfile
 
 echo "==> booting Local (subprocess executor, no-auth loopback)"
 start_lite "$TMP/lite.log" || fail "Local did not become ready" "$TMP/lite.log"
-for dag in lake_load fan_load; do
+for dag in lake_load fan_load inc_load; do
   for _ in $(seq 1 120); do grep -q "registered \"$dag\"" "$TMP/lite.log" && break; sleep 1; done
   grep -q "registered \"$dag\"" "$TMP/lite.log" || fail "$dag was not registered" "$TMP/lite.log"
 done
@@ -219,6 +241,34 @@ commit="$(xcom fan_load "$FAN_RUN" items.commit)"
 [ "$(visible_rows items)" = 1000 ] || fail "the fanned out table holds $(visible_rows items) rows, want 1000" "$TMP/lite.log"
 pass "the snapshot was read on data_0, data_1 and data_2 skipped, every row once"
 
+echo "==> an incremental stream appends only the rows past its cursor"
+inc_run() { # -> the run id, after it ends in success
+  local run got
+  run="$(curl -fsS -X POST "${BASE}/api/v2/dags/inc_load/dagRuns" -H 'content-type: application/json' -d '{}' | jq -r '.dag_run_id')"
+  got="$(wait_run inc_load "$run")"
+  [ "$got" = success ] || fail "incremental run $got, want success" "$TMP/lite.log"
+  echo "$run"
+}
+inc_states() { # RUN -> the states of data and commit
+  for t in events.data events.commit; do ti inc_load "$1" "$t" | jq -r '.state'; done | paste -sd ' '
+}
+INC1="$(inc_run)"
+[ "$(jq -r '.rows' <<<"$(xcom inc_load "$INC1" events.commit)")" = 500 ] || fail "the first incremental run did not load 500 rows" "$TMP/lite.log"
+psql "${SOURCE_URL}" -qc "INSERT INTO public.events (kind) SELECT 'late ' || g FROM generate_series(1, 200) g"
+INC2="$(inc_run)"
+[ "$(jq -r '.rows' <<<"$(xcom inc_load "$INC2" events.commit)")" = 200 ] || fail "the second incremental run did not load the 200 new rows" "$TMP/lite.log"
+[ "$(visible_rows events)" = 700 ] || fail "the incremental table holds $(visible_rows events) rows, want 700" "$TMP/lite.log"
+pass "two runs loaded 500 then the 200 new rows, 700 once"
+INC3="$(inc_run)"
+[ "$(inc_states "$INC3")" = "skipped skipped" ] || fail "a run with nothing new: data and commit are $(inc_states "$INC3")" "$TMP/lite.log"
+clear_task inc_load "$INC2" events.plan true
+sleep 2
+got="$(wait_run inc_load "$INC2")"
+[ "$got" = success ] || fail "cleared incremental plan: run $got, want success" "$TMP/lite.log"
+[ "$(inc_states "$INC2")" = "skipped skipped" ] || fail "the cleared plan's data and commit are $(inc_states "$INC2")" "$TMP/lite.log"
+[ "$(visible_rows events)" = 700 ] || fail "after the cleared plan the incremental table holds $(visible_rows events) rows" "$TMP/lite.log"
+pass "a run with nothing new and a cleared plan skip, the table still holds 700 once"
+
 grep -q 'AIRFLOW_CONN_PG\|"password":"leoflow"' "$TMP/logs" -r 2>/dev/null \
   && fail "a task log carries the source credential" "$TMP/lite.log"
 pass "no task log carries the source credential"
@@ -226,4 +276,5 @@ pass "no task log carries the source credential"
 echo
 echo "  Stream verified end to end on Local: Postgres to Parquet with a killed"
 echo "  and retried data task, a rerun commit and a rerun plan (ADR 0127), and"
-echo "  a stream fanned out to three data tasks."
+echo "  a stream fanned out to three data tasks, and an incremental stream"
+echo "  across runs and a cleared plan."

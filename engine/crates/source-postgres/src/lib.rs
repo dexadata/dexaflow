@@ -40,7 +40,8 @@
 //!
 //! [`CursorValue::to_cursor`] is the text the sink stores.
 //!
-//! Experimental: nothing in Dexaflow calls it yet.
+//! Experimental: the stream mode of `dexaflow-engine` calls it, behind the
+//! experimental engine switch.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod connection;

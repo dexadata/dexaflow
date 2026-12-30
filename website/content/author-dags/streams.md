@@ -49,10 +49,10 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.connection` | yes | Managed connection the stream loads into. |
 | `sink.path` | yes | Location inside the sink, such as a prefix of a bucket. |
 | `sink.format` | no | `parquet`, the default and only format for now. |
-| `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`, once incremental streams run: an append without a cursor would add the whole table on every run. |
+| `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
-| `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the previous run committed. Only with `append` or `merge`. |
-| `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). Only with `cursor_column`. |
+| `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
+| `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). A time cursor's window ends this long before the source's clock; an integer cursor waits up to this long for the transactions writing to the table to end, and the plan fails past it. Default `60`. Only with `cursor_column`. |
 | `on_schema_change` | no | What a new plan does when the source schema changed: `fail` (default), `add_columns` or `ignore_new`. |
 | `data_tasks` | no | How many data tasks read the stream in parallel pods, `1` (default) to `64`. See [parallel data tasks](#parallel-data-tasks). |
 
@@ -67,9 +67,13 @@ once for a reader that follows its log. It has no merge by key yet, so a
 
 Clearing a stream's plan task starts a new load. What that load does is the
 mode's rule: `replace` swaps the previous load's data, `merge` is
-idempotent by key, and **`append` adds the rows of its window again**, so
-clearing an append stream repeats that window
-([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). `dexaflow compile` and
+idempotent by key, and `append` plans from the cursor the sink holds, so a
+cleared plan whose run already published reads only what arrived since,
+and one whose run had not yet published replaces that run's load before it
+lands: the older plan's commit is refused
+([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). **A time cursor
+rereads one safety lag below the stored cursor on every run, so `append`
+repeats the rows of that lag**; `merge` removes the repeats by key. `dexaflow compile` and
 `dexaflow validate` refuse a stream that breaks a rule above and name the
 field, for example `streams.orders.key is required when mode is merge`.
 
@@ -118,7 +122,11 @@ tasks skip, and a retry takes a new snapshot, which the commit protocol
 keeps consistent. Which view a run gets is the source connector's choice,
 made at plan time; for the Postgres source a full refresh (no
 `cursor_column`) is a session snapshot, so `data_tasks` above 1 only adds
-pods that start and skip.
+pods that start and skip. An incremental stream with `data_tasks` above 1
+reads a bounded window instead, cut into key ranges of an integer cursor, so
+its splits spread over the data tasks. A split is about a gigabyte, so a
+small window still reads on one data task; a time cursor is no split key,
+so its window reads on one data task too.
 
 Each data task holds its own source connections, so N data tasks can open N
 times the connections of one. In `dexaflow local`, which has no pools, the

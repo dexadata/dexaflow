@@ -1511,3 +1511,82 @@ async fn the_wait_follows_inheritance_and_refuses_views() {
     assert!(source.plan(&req).await.is_ok());
     db.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_integer_cursor_is_the_split_key_of_a_bounded_window() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE cursored (id int8 PRIMARY KEY, at timestamptz NOT NULL, pad text NOT NULL);
+         INSERT INTO cursored SELECT g, '2026-01-01'::timestamptz + g * interval '1 second', repeat('p', 100)
+           FROM generate_series(1, 40000) g;
+         ANALYZE cursored;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        read_bytes_per_second: 1,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let window = |cursor: &str| {
+        let mut req = full(db.table("cursored"));
+        req.mode = Mode::Incremental {
+            cursor: cursor.into(),
+            safety_lag: Duration::from_secs(0),
+            previous_bound: None,
+        };
+        req
+    };
+    let plan = source.plan(&window("id")).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert!(plan.splits.len() > 1, "{}", plan.split_reason);
+    assert!(
+        plan.split_reason.contains("key \"id\""),
+        "{}",
+        plan.split_reason
+    );
+    // A time cursor is no split key: without one the window is one read.
+    let plan = source.plan(&window("at")).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert_eq!(plan.splits.len(), 1, "{}", plan.split_reason);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spread_incremental_read_plans_a_bounded_window_a_snapshot_would_fit() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE spread (id int8 PRIMARY KEY, pad text NOT NULL);
+         INSERT INTO spread SELECT g, repeat('p', 100) FROM generate_series(1, 40000) g;
+         ANALYZE spread;",
+    )
+    .await;
+    // Fast enough for a snapshot, with splits of a megabyte.
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let mut req = full(db.table("spread"));
+    req.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::from_secs(0),
+        previous_bound: None,
+    };
+    assert_eq!(
+        source.plan(&req).await.unwrap().view,
+        ViewKind::SessionSnapshot
+    );
+    req.spread = true;
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert!(plan.splits.len() > 1, "{}", plan.split_reason);
+    // A full refresh has no window to bound: spread changes nothing.
+    let mut whole = full(db.table("spread"));
+    whole.spread = true;
+    assert_eq!(
+        source.plan(&whole).await.unwrap().view,
+        ViewKind::SessionSnapshot
+    );
+    db.drop().await;
+}
