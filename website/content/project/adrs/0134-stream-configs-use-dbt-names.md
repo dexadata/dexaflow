@@ -52,7 +52,7 @@ it.
 
    | Today | dbt | Change |
    |---|---|---|
-   | `on_schema_change: add_columns` | `append_new_columns` | rename, keep `add_columns` as an alias |
+   | `on_schema_change: add_columns` | `append_new_columns` | keep `add_columns`: dbt's value also keeps a column dropped at the source and fills it with nulls, while ours fails on a dropped or retyped column; adopt the dbt name only with the change that tolerates dropped columns |
    | `on_schema_change: ignore_new` | `ignore` | rename, keep `ignore_new` as an alias |
    | `on_schema_change` default `fail` | default `ignore` | keep `fail`: a stream that silently drops a new column loses data |
    | `on_schema_change: sync_all_columns` | exists | refused until a sink can drop columns |
