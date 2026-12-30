@@ -94,6 +94,13 @@ func usageEventFromRow(r queries.ListUsageEventsRow) domain.UsageEvent {
 	if r.LastFailureKind != nil {
 		e.LastFailureKind = *r.LastFailureKind
 	}
+	m := domain.TaskOutcomeMetrics{
+		RowsRead: r.RowsRead, RowsWritten: r.RowsWritten, BytesRead: r.BytesRead,
+		BytesWritten: r.BytesWritten, CPUSeconds: r.CpuSeconds, PeakMemoryBytes: r.PeakMemoryBytes,
+	}
+	if !m.IsZero() {
+		e.Metrics = &m
+	}
 	return e
 }
 
