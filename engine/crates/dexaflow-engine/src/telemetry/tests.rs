@@ -63,3 +63,27 @@ fn a_span_that_fails_ends_with_the_error_and_an_exception_event() {
     let event = span.events.iter().next().unwrap();
     assert_eq!(event.name, "exception");
 }
+
+#[test]
+fn an_endpoint_asks_for_an_exporter_unless_the_sdk_or_traces_are_off() {
+    let with = |vars: &[(&str, &str)]| {
+        let vars: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        wanted(&|k: &str| vars.get(k).cloned())
+    };
+    let ep = ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318");
+    assert!(!with(&[]));
+    assert!(!with(&[("OTEL_EXPORTER_OTLP_ENDPOINT", " ")]));
+    assert!(with(&[ep]));
+    assert!(with(&[(
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        "http://c:4318"
+    )]));
+    assert!(!with(&[ep, ("OTEL_SDK_DISABLED", " TRUE")]));
+    assert!(with(&[ep, ("OTEL_SDK_DISABLED", "false")]));
+    assert!(!with(&[ep, ("OTEL_TRACES_EXPORTER", "none")]));
+    assert!(with(&[ep, ("OTEL_TRACES_EXPORTER", "otlp")]));
+    assert!(!with(&[("OTEL_SDK_DISABLED", "true")]));
+}

@@ -123,6 +123,21 @@ fn a_query_over_many_rows_at_once_is_refused_with_why() {
 }
 
 #[test]
+fn a_subquery_is_refused_as_one_before_the_optimizer_turns_it_into_a_join() {
+    for sql in [
+        "SELECT id FROM source WHERE id IN (SELECT id FROM source WHERE amount > 1)",
+        "SELECT id FROM source WHERE EXISTS (SELECT 1 FROM source)",
+        "SELECT id, (SELECT abs(id) FROM source LIMIT 1) AS m FROM source",
+    ] {
+        let e = plan(sql).err().unwrap_or_default();
+        assert!(
+            e.contains("a subquery needs more than one row at once"),
+            "{sql}: {e}"
+        );
+    }
+}
+
+#[test]
 fn a_volatile_function_is_refused_because_a_retry_would_load_other_rows() {
     for sql in [
         "SELECT id, random() AS r FROM source",
@@ -202,4 +217,12 @@ fn sql_forms_that_need_the_expression_planners_plan_and_run() {
         .downcast_ref::<StringArray>()
         .unwrap();
     assert_eq!(s.value(0), "10");
+}
+
+#[test]
+fn a_transform_debugs_as_its_step_count_and_schema() {
+    let t = plan("SELECT id FROM source WHERE amount > 0").unwrap();
+    let shown = format!("{t:?}");
+    assert!(shown.starts_with("Transform { steps: "), "{shown}");
+    assert!(shown.contains("\"id\""), "{shown}");
 }
