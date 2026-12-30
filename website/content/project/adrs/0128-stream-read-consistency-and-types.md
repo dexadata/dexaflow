@@ -104,6 +104,21 @@ text.
 - Long extracts from a busy database are limited by the snapshot age and
   surface as a planning error, not as source bloat.
 
+## Amendment (2026-12-30): a sink widens types losslessly, in its own table
+
+Item 6 holds per sink: the source maps its types to Arrow as they are, and
+each sink owns the table from Arrow to its own type system, since the
+answer differs per target (Iceberg has no unsigned integers; another
+warehouse maps the same Arrow type its own way). A sink may widen an Arrow
+type it has no exact match for to a wider one that holds every value
+(for the Parquet sink: `UInt8` and `UInt16` to `int`, `UInt32` to `long`,
+`UInt64` to `decimal(20, 0)`, `Decimal32` and `Decimal64` to
+`decimal(p, s)`), with a checked cast, and never narrows. The schema change
+rule of item 7 compares the source's Arrow types the plan recorded, never
+the widened ones, so a source column that goes from `UInt32` to `Int64` is
+still a retype. The engine README's sink type table is the single written
+mapping, one column per sink.
+
 ## Alternatives considered
 
 - **Independent reads per split.** It is what the prototype did, and it

@@ -35,8 +35,16 @@ impl Primitive {
     fn of(t: &DataType) -> Result<Self, String> {
         Ok(match t {
             DataType::Boolean => Self::Boolean,
-            DataType::Int8 | DataType::Int16 | DataType::Int32 => Self::Int,
-            DataType::Int64 => Self::Long,
+            DataType::Int8
+            | DataType::Int16
+            | DataType::Int32
+            | DataType::UInt8
+            | DataType::UInt16 => Self::Int,
+            DataType::Int64 | DataType::UInt32 => Self::Long,
+            DataType::UInt64 => Self::Decimal(20, 0),
+            DataType::Decimal32(p, s) | DataType::Decimal64(p, s) if *s >= 0 => {
+                Self::Decimal(*p, *s)
+            }
             DataType::Float32 => Self::Float,
             DataType::Float64 => Self::Double,
             DataType::Date32 => Self::Date,
@@ -112,6 +120,21 @@ impl<'de> Deserialize<'de> for Primitive {
     }
 }
 
+/// The Arrow type the sink writes a column of type `t` as: the type
+/// itself, or the wider one Iceberg has, for the types it has no exact
+/// match for (Iceberg has no unsigned integers and keeps decimals in one
+/// type). Every widening holds every value of the narrower type, so none
+/// is ever narrowed or rounded (ADR 0128 item 6).
+pub(crate) fn written(t: &DataType) -> DataType {
+    match t {
+        DataType::UInt8 | DataType::UInt16 => DataType::Int32,
+        DataType::UInt32 => DataType::Int64,
+        DataType::UInt64 => DataType::Decimal128(20, 0),
+        DataType::Decimal32(p, s) | DataType::Decimal64(p, s) => DataType::Decimal128(*p, *s),
+        other => other.clone(),
+    }
+}
+
 /// One column of an Iceberg schema.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Column {
@@ -120,6 +143,12 @@ pub(crate) struct Column {
     pub(crate) required: bool,
     #[serde(rename = "type")]
     pub(crate) kind: Primitive,
+    /// For a widened column, the source's Arrow type it was widened from
+    /// (Iceberg's field `doc`). It is part of the column, so a source type
+    /// that changes under the same widened type (`UInt32` to `Int64`, both
+    /// `long`) is still a retype of the table (ADR 0128 item 7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) doc: Option<String>,
 }
 
 /// An Iceberg schema: a struct of primitive columns.
@@ -148,9 +177,6 @@ fn cast_hint(t: &DataType) -> &'static str {
         | DataType::Decimal64(..) => {
             "cast it to a decimal of precision 38 or less with a scale of 0 or more, or to text"
         }
-        DataType::UInt8 | DataType::UInt16 => "cast it to a signed integer",
-        DataType::UInt32 => "cast it to a 64 bit signed integer",
-        DataType::UInt64 => "cast it to a decimal of precision 20, or to text",
         DataType::Timestamp(..) | DataType::Time32(_) | DataType::Time64(_) => {
             "cast it to a time or timestamp of microseconds"
         }
@@ -184,15 +210,19 @@ impl TableSchema {
                 i32::try_from(i + 1).map_err(|_| Error::Invalid("too many columns".to_owned()))?;
             let kind = Primitive::of(f.data_type())
                 .map_err(|e| Error::SchemaMismatch(format!("column {}: {e}", f.name())))?;
+            let to = written(f.data_type());
+            let doc = (to != *f.data_type())
+                .then(|| format!("widened from the source's Arrow type {}", f.data_type()));
             fields.push(Column {
                 id,
                 name: f.name().clone(),
                 required: !f.is_nullable(),
                 kind,
+                doc,
             });
             let mut meta: HashMap<String, String> = f.metadata().clone().into();
             meta.insert(PARQUET_FIELD_ID_META_KEY.to_owned(), id.to_string());
-            stamped.push(Field::clone(f).with_metadata(meta));
+            stamped.push(Field::clone(f).with_data_type(to).with_metadata(meta));
         }
         let schema = Self {
             kind: StructTag::Struct,
@@ -312,9 +342,6 @@ mod tests {
     #[test]
     fn unsupported_types_are_refused_by_column() {
         for t in [
-            DataType::UInt8,
-            DataType::UInt32,
-            DataType::UInt64,
             DataType::Timestamp(TimeUnit::Millisecond, None),
             DataType::Timestamp(TimeUnit::Nanosecond, None),
             DataType::Time64(TimeUnit::Nanosecond),
@@ -387,15 +414,18 @@ mod tests {
                 .unwrap()
                 .to_owned()
         };
-        assert_eq!(bad.len(), 11, "{bad:?}");
+        // Unsigned integers widen, so the sink writes them.
+        assert_eq!(bad.len(), 7, "{bad:?}");
         assert_eq!(hint("d"), "cast it to text");
         for col in ["big", "neg", "wide"] {
             assert!(hint(col).contains("precision 38 or less"), "{col}");
         }
-        assert_eq!(hint("u8"), "cast it to a signed integer");
-        assert_eq!(hint("u16"), "cast it to a signed integer");
-        assert_eq!(hint("u32"), "cast it to a 64 bit signed integer");
-        assert!(hint("u64").contains("precision 20"));
+        for col in ["u8", "u16", "u32", "u64"] {
+            assert!(
+                !bad.iter().any(|b| b.starts_with(&format!("column {col}:"))),
+                "{col}"
+            );
+        }
         for col in ["ns", "t32", "t64"] {
             assert_eq!(
                 hint(col),
@@ -415,8 +445,70 @@ mod tests {
         assert!(dexaflow_engine_core::Sink::check_writable(&sink, &fine).is_ok());
         let e = dexaflow_engine_core::Sink::check_writable(&sink, &schema).unwrap_err();
         assert!(
-            matches!(&e, Error::SchemaMismatch(m) if m.starts_with("the sink cannot write 11 of the stream's columns: column d:")),
+            matches!(&e, Error::SchemaMismatch(m) if m.starts_with("the sink cannot write 7 of the stream's columns: column d:")),
             "{e}"
         );
+    }
+
+    #[test]
+    fn the_sink_widens_only_what_iceberg_has_no_exact_type_for() {
+        let cases = [
+            (DataType::UInt8, DataType::Int32, "int"),
+            (DataType::UInt16, DataType::Int32, "int"),
+            (DataType::UInt32, DataType::Int64, "long"),
+            (
+                DataType::UInt64,
+                DataType::Decimal128(20, 0),
+                "decimal(20, 0)",
+            ),
+            (
+                DataType::Decimal32(9, 3),
+                DataType::Decimal128(9, 3),
+                "decimal(9, 3)",
+            ),
+            (
+                DataType::Decimal64(18, 0),
+                DataType::Decimal128(18, 0),
+                "decimal(18, 0)",
+            ),
+        ];
+        for (from, to, iceberg) in cases {
+            let schema = Schema::new(vec![Field::new("c", from.clone(), true)]);
+            let (table, stamped) = TableSchema::of(&schema).unwrap();
+            assert_eq!(stamped.field(0).data_type(), &to, "{from}");
+            assert_eq!(table.fields[0].kind.name(), iceberg, "{from}");
+            assert_eq!(
+                table.fields[0].doc.as_deref(),
+                Some(format!("widened from the source's Arrow type {from}").as_str())
+            );
+        }
+        // An exact type is written as it is, with no doc.
+        for t in [DataType::Int64, DataType::Decimal128(10, 2), DataType::Utf8] {
+            let (table, stamped) =
+                TableSchema::of(&Schema::new(vec![Field::new("c", t.clone(), true)])).unwrap();
+            assert_eq!(stamped.field(0).data_type(), &t);
+            assert_eq!(table.fields[0].doc, None);
+        }
+        // A negative scale has no Iceberg decimal, widened or not.
+        assert!(
+            TableSchema::of(&Schema::new(vec![Field::new(
+                "c",
+                DataType::Decimal64(10, -1),
+                true
+            )]))
+            .is_err()
+        );
+        // The source type is part of the column: UInt32 and Int64 are both
+        // long, and still not the same column.
+        let of = |t| {
+            TableSchema::of(&Schema::new(vec![Field::new("c", t, true)]))
+                .unwrap()
+                .0
+        };
+        assert!(!of(DataType::UInt32).same_columns(&of(DataType::Int64)));
+        assert!(of(DataType::UInt32).same_columns(&of(DataType::UInt32)));
+        // And it survives the JSON the markers and the table carry.
+        let t = of(DataType::UInt32);
+        assert_eq!(TableSchema::from_json(&t.to_json().unwrap()).unwrap(), t);
     }
 }

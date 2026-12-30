@@ -8,4 +8,8 @@ exclude_re = [
   # these lists only feed the planner's "Did you mean" hint, and the empty
   # list they return is what the mutants return or close to it.
   '<impl ContextProvider for Provider>::(udaf_names|udwf_names|higher_order_function_names)',
+  # The sink's widening casts are to types that hold every value, so the
+  # checked cast (safe: false) and the default one never differ; the check
+  # guards a future widening that could overflow.
+  'delete field safe from struct arrow_cast::CastOptions expression in widen',
 ]

@@ -175,6 +175,42 @@ same server as `localhost` and needs `DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT`, the
 path of the PEM root that signed the server's certificate for `localhost`;
 CI makes both, as the first step of the check job shows.
 
+## Sink type table
+
+Every source maps its types to Arrow (each source documents its own table,
+at the top of its `types.rs`); each sink maps Arrow to its own type system
+here, one column per sink (ADR 0128 item 6). A sink widens a type it has no
+exact match for only when every value fits, never narrows, and the plan
+refuses a column a sink cannot write, with the cast that works. The source's
+Arrow type stays what the plan records, so a change of it is a schema change
+even when both types widen to the same one (ADR 0128 item 7).
+
+| Arrow type | Parquet sink (Iceberg v2) |
+|---|---|
+| `Boolean` | `boolean` |
+| `Int8`, `Int16`, `Int32` | `int` |
+| `UInt8`, `UInt16` | `int`, widened |
+| `Int64` | `long` |
+| `UInt32` | `long`, widened |
+| `UInt64` | `decimal(20, 0)`, widened |
+| `Float32` | `float` |
+| `Float64` | `double` |
+| `Decimal128(p, s)`, p up to 38, s 0 or more | `decimal(p, s)` |
+| `Decimal32(p, s)`, `Decimal64(p, s)`, s 0 or more | `decimal(p, s)`, widened |
+| `Date32` | `date` |
+| `Time64(Microsecond)` | `time` |
+| `Timestamp(Microsecond)` | `timestamp` |
+| `Timestamp(Microsecond, zone)` | `timestamptz` |
+| `Utf8`, `LargeUtf8` | `string` |
+| `Binary`, `LargeBinary` | `binary` |
+| `FixedSizeBinary(n)` | `fixed[n]` |
+| anything else (`Decimal256` or precision above 38, a negative scale, intervals, lists, maps, structs, other time units) | refused at plan time |
+
+A widened column is written in the wider type, cast with a checked cast
+(a value that would not fit fails the data task; none can for these
+types), its statistics and bounds come from the cast values, and the table
+schema names the source type it was widened from in the field's `doc`.
+
 ## Rules
 
 The bar is the one the Go code has (ADR 0126 item 7).
