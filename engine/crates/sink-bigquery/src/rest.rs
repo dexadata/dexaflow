@@ -1,6 +1,7 @@
 //! [`Warehouse`] over the BigQuery REST API (jobs.insert, jobs.get,
 //! jobs.getQueryResults), with a bearer token from a [`TokenSource`].
 
+use std::fmt::Write as _;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -11,7 +12,7 @@ use object_store::gcp::GcpCredentialProvider;
 use serde_json::{Value, json};
 
 use crate::sql;
-use crate::warehouse::{Publish, PublishOutcome, Tables, Warehouse};
+use crate::warehouse::{Layout, Publish, PublishOutcome, Tables, Warehouse};
 use crate::{TableId, check_job_id};
 
 /// The API root of the public service.
@@ -335,6 +336,55 @@ impl RestWarehouse {
     }
 }
 
+/// `Ok` when the table resource `meta` has `layout`, else how it is laid
+/// out.
+pub(crate) fn check_layout(meta: &Value, layout: &Layout) -> Result<(), String> {
+    let partition = meta.get("timePartitioning").map(|p| {
+        (
+            p["field"].as_str().unwrap_or_default().to_owned(),
+            p["type"].as_str().unwrap_or_default().to_owned(),
+        )
+    });
+    let cluster: Vec<String> = meta
+        .pointer("/clustering/fields")
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |f| {
+            f.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        });
+    let want = layout
+        .partition
+        .as_ref()
+        .map(|p| (p.field.clone(), p.granularity.name().to_owned()));
+    if partition == want && cluster == layout.cluster {
+        return Ok(());
+    }
+    Err(layout_text(partition.as_ref(), &cluster))
+}
+
+fn describe(layout: &Layout) -> String {
+    let partition = layout
+        .partition
+        .as_ref()
+        .map(|p| (p.field.clone(), p.granularity.name().to_owned()));
+    layout_text(partition.as_ref(), &layout.cluster)
+}
+
+fn layout_text(partition: Option<&(String, String)>, cluster: &[String]) -> String {
+    let mut s = match partition {
+        Some((field, unit)) => format!("partitioned by {field} ({unit})"),
+        None => "not partitioned".to_owned(),
+    };
+    if cluster.is_empty() {
+        s.push_str(", not clustered");
+    } else {
+        let _ = write!(s, ", clustered by {}", cluster.join(", "));
+    }
+    s
+}
+
 fn error_text(v: &Value) -> String {
     v.pointer("/error/message")
         .and_then(Value::as_str)
@@ -456,15 +506,48 @@ impl Warehouse for RestWarehouse {
         Ok(loaded)
     }
 
-    async fn prepare(&self, tables: &Tables, stage: Option<&TableId>) -> Result<(), Error> {
-        match self.query(&sql::prepare(tables, stage), &[]).await? {
-            Some(_) => Ok(()),
-            None => Err(Error::Invalid(format!(
+    async fn prepare(
+        &self,
+        tables: &Tables,
+        stage: Option<&TableId>,
+        layout: &Layout,
+    ) -> Result<(), Error> {
+        if self
+            .query(&sql::prepare(tables, stage, layout)?, &[])
+            .await?
+            .is_none()
+        {
+            return Err(Error::Invalid(format!(
                 "dataset {}.{} does not exist",
                 tables.target.project(),
                 tables.target.dataset()
-            ))),
+            )));
         }
+        if layout.is_empty() {
+            return Ok(());
+        }
+        // A target made before, by this sink or by hand, must have the
+        // layout the stream asks for: loading on silently would leave
+        // readers scanning a table laid out otherwise.
+        let t = &tables.target;
+        let url = format!(
+            "{}/projects/{}/datasets/{}/tables/{}",
+            self.endpoint,
+            t.project(),
+            t.dataset(),
+            t.table()
+        );
+        let (status, meta) = self.send(self.http.get(url)).await?;
+        if !(200..300).contains(&status) {
+            return Err(http_error(status, &meta));
+        }
+        check_layout(&meta, layout).map_err(|found| {
+            Error::Invalid(format!(
+                "{} is laid out as {found}; the stream asks for {}; change the stream or recreate the table",
+                t.key(),
+                describe(layout)
+            ))
+        })
     }
 
     async fn publish(&self, job_id: &str, publish: &Publish) -> Result<PublishOutcome, Error> {

@@ -47,6 +47,72 @@ impl Tables {
     }
 }
 
+/// The time unit of a partition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Granularity {
+    /// One partition per hour (timestamp and datetime columns only).
+    Hour,
+    /// One partition per day.
+    Day,
+    /// One partition per month.
+    Month,
+    /// One partition per year.
+    Year,
+}
+
+impl Granularity {
+    /// The name BigQuery gives it, in SQL and in `timePartitioning.type`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Hour => "HOUR",
+            Self::Day => "DAY",
+            Self::Month => "MONTH",
+            Self::Year => "YEAR",
+        }
+    }
+}
+
+/// The time type of a partition column, from the staged schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeType {
+    /// `DATE`.
+    Date,
+    /// `TIMESTAMP` (Arrow timestamp with a zone).
+    Timestamp,
+    /// `DATETIME` (Arrow timestamp without a zone).
+    Datetime,
+}
+
+/// Time unit column partitioning of the target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Partition {
+    /// The column (dbt's `field`).
+    pub field: String,
+    /// Its time type.
+    pub kind: TimeType,
+    /// The partition unit.
+    pub granularity: Granularity,
+}
+
+/// How the target is laid out when the sink creates it. An empty layout
+/// leaves a target the sink finds as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Layout {
+    /// The partitioning, if any.
+    pub partition: Option<Partition>,
+    /// The clustering columns, at most four, in order.
+    pub cluster: Vec<String>,
+}
+
+impl Layout {
+    /// Whether the stream asks for nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.partition.is_none() && self.cluster.is_empty()
+    }
+}
+
 /// One publish: the transaction of ADR 0127 item 6.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publish {
@@ -124,16 +190,19 @@ pub trait Warehouse: Send + Sync {
     ) -> impl Future<Output = Result<u64, Error>> + Send;
 
     /// Creates the head and log tables when missing, and the target with
-    /// the stage's schema when missing.
+    /// the stage's schema and `layout` when missing. A target that exists
+    /// must have `layout`, unless `layout` is empty.
     ///
     /// # Errors
     ///
     /// [`Error::Invalid`] when the target is missing and there is no stage
-    /// to take its schema from; [`Error::Store`] when the service fails.
+    /// to take its schema from, or exists with another layout than a
+    /// non-empty `layout`; [`Error::Store`] when the service fails.
     fn prepare(
         &self,
         tables: &Tables,
         stage: Option<&TableId>,
+        layout: &Layout,
     ) -> impl Future<Output = Result<(), Error>> + Send;
 
     /// Runs the publish transaction under the job id `job_id`.

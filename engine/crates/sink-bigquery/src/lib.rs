@@ -54,5 +54,7 @@ mod warehouse;
 
 pub use names::{TableId, check_job_id, quote_column};
 pub use rest::{DEFAULT_ENDPOINT, DEFAULT_JOB_TIMEOUT, RestWarehouse, TokenSource};
-pub use sink::{BigQuerySink, MAX_PUBLISH_RUNS};
-pub use warehouse::{Publish, PublishOutcome, Tables, Warehouse};
+pub use sink::{BigQuerySink, MAX_CLUSTER_COLUMNS, MAX_PUBLISH_RUNS, PartitionBy};
+pub use warehouse::{
+    Granularity, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
+};
