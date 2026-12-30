@@ -933,6 +933,7 @@ fn failed(
 pub mod bigquery;
 pub mod budget;
 pub mod catalog;
+pub mod connector;
 pub mod endpoint;
 pub mod etl;
 pub mod offload;

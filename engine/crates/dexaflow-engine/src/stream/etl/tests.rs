@@ -2,6 +2,8 @@
 
 use serde_json::json;
 
+use dexaflow_source_contract::OnSchemaChange;
+
 use super::*;
 
 #[test]
@@ -34,13 +36,17 @@ fn the_schema_setting_maps_to_the_source_policy() {
             v["on_schema_change"] = json!(s);
         }
         let spec: StreamSpec = serde_json::from_value(v).unwrap();
-        assert_eq!(schema_policy(&spec), want, "{setting:?}");
+        assert_eq!(
+            super::super::connector::schema_policy(&spec),
+            want,
+            "{setting:?}"
+        );
     }
 }
 
 #[test]
 fn the_staged_event_carries_the_counts_the_marker_and_the_source_cost() {
-    let cost = Ok::<_, String>(dexaflow_source_postgres::SourceCost {
+    let cost = Ok::<_, String>(SourceCost {
         user_seconds: 1.5,
         system_seconds: 0.5,
         statements: 3,
@@ -56,11 +62,7 @@ fn the_staged_event_carries_the_counts_the_marker_and_the_source_cost() {
             "marker": "m/1", "source_cpu_seconds": 2.0, "source_statements": 3,
         })
     );
-    let failed = staged_fields(
-        [0; 5],
-        "m",
-        &Err::<dexaflow_source_postgres::SourceCost, _>("no counter"),
-    );
+    let failed = staged_fields([0; 5], "m", &Err::<SourceCost, _>("no counter"));
     assert!(failed.contains(&("source_cost_error", json!("no counter"))));
 }
 

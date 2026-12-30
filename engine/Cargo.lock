@@ -1078,6 +1078,8 @@ dependencies = [
  "dexaflow-engine-core",
  "dexaflow-sink-bigquery",
  "dexaflow-sink-parquet",
+ "dexaflow-source-contract",
+ "dexaflow-source-mysql",
  "dexaflow-source-postgres",
  "futures",
  "object_store",
