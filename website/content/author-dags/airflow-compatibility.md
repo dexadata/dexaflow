@@ -81,6 +81,9 @@ Airflow (which you may already know) plus `dexaflow.yaml` and two runtime helper
   compile lifecycle. Start here.
 - **[Operators & sensors](/author-dags/operators-sensors/)**: how any provider
   operator runs on Dexaflow.
+- **[Compatibility matrix](/author-dags/compatibility-matrix/)**: every
+  construct, operator, decorator and argument the compiler refuses, with the
+  reason or the plan.
 - **[Python runtime API](/reference/python-api/)**: the `run` / `xcom_pull`
   reference (the Dexaflow delta).
 - **[Apache Airflow docs](https://airflow.apache.org/docs/)**, the operator,
