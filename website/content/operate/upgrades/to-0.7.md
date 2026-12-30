@@ -24,6 +24,12 @@ have the detail of each change.
 | [API queries are bounded at 30 seconds](/operate/upgrades/version-notes/#upgrading-to-070-api-queries-are-bounded-at-30-seconds) | The release runs the `cluster` profile (every release does, after the change above) and `database.statementTimeoutMs` is unset | A list or report in the UI or the API that takes longer than 30 seconds today | `database.statementTimeoutMs: 0` |
 | [Secret scoping is enforced](/operate/upgrades/version-notes/#upgrading-to-070-secret-scoping-is-enforced) | The install had DAGs when it reached 0.6.2, and `auth.secretScoping` is unset | `dexaflow admin dags undeclared-secrets` lists DAGs (command below) | `auth.secretScoping: permissive` |
 | [The run state follows the leaf tasks](/operate/upgrades/version-notes/#upgrading-to-070-the-run-state-follows-the-leaf-tasks) | A DAG has a task in the middle that may fail while its last tasks still succeed (an `all_done` cleanup, a `one_failed` notification, a join past a failed branch) | Runs that ended `failed` with every leaf task successful | No setting: make the failure reach a leaf (see the notes) |
+| [The chart needs Kubernetes 1.33 and Helm 4](/operate/upgrades/version-notes/#upgrading-to-070-the-chart-needs-kubernetes-133-and-helm-4) | The cluster runs Kubernetes 1.32 or older, or you deploy with Helm 3 | `kubectl version` | No setting: upgrade the cluster first, or stay on 0.6.x. Helm 3 still works, as best effort |
+| [The chart refuses placeholder and missing secrets](/operate/upgrades/version-notes/#upgrading-to-070-the-chart-refuses-placeholder-and-missing-secrets) | Your values leave `auth.jwtSecret` unset, or keep a `CHANGEME` value from an example | `grep -n CHANGEME` over your values files | No setting: set the real value, or an `existingSecret` |
+| [The schema lists the words a value takes](/operate/upgrades/version-notes/#upgrading-to-070-the-schema-lists-the-words-a-value-takes) | A value has a typo, a wrong case or spaces around it | `helm upgrade --dry-run` with your values | `--skip-schema-validation` as a last resort |
+| [Images not pinned by digest get a warning](/operate/upgrades/version-notes/#upgrading-to-070-the-chart-warns-about-images-not-pinned-by-digest) | `deploy.requireDigest` is unset and a pipeline registers a tag | Warnings printed by `dexaflow push` or `dexaflow deploy` after the upgrade | `deploy.requireDigest: "off"` |
+| [The chart drops the `leoflow` names it still rendered](/operate/upgrades/version-notes/#upgrading-to-070-the-chart-drops-the-leoflow-names-it-still-rendered) | A dashboard, alert or rule reads a `leoflow_*` metric, or a script or selector names the container `leoflow-server` | Search them for `leoflow_` and `leoflow-server` | `metrics.dropLegacyNames: false` for the metrics; no setting for the container name |
+| [The production profile runs on Postgres alone](/operate/upgrades/version-notes/#upgrading-to-070-the-production-profile-runs-on-postgres-alone) | You follow the production profile with Redis | Your values set `redis.*` | Nothing changes on upgrade: an install with `redis.*` keeps Redis |
 
 ## Before the upgrade
 
@@ -66,7 +72,26 @@ Run these against the 0.6.x install you are about to upgrade.
    `wait_for_completion`): from 0.7.0 such a run ends `success` when its
    leaves succeeded, as it does in Airflow.
 
-4. **Find slow requests.** If a list or a filter in the UI takes more than 30
+4. **Check the cluster and the values for the chart.** The control plane
+   must be on Kubernetes 1.33 or later (`kubectl version`), since the chart
+   refuses an older one. Render the upgrade without applying it:
+
+   ```shell
+   helm upgrade <release> oci://ghcr.io/dexadata/charts/dexaflow --version 0.7.0 \
+     -n <namespace> -f <your-values>.yaml --dry-run=server > /dev/null
+   ```
+
+   It fails, naming the value, on a `CHANGEME` placeholder, a missing
+   `auth.jwtSecret` or a word a value does not take. Fix each and run it
+   again.
+
+5. **Move dashboards and alerts to the `dexaflow_*` names.** Search them,
+   and your recording rules, for `leoflow_`, and change each to the
+   `dexaflow_` name, which carries the same labels and values. Change
+   `-c leoflow-server` and `container="leoflow-server"` to `dexaflow-server`.
+   To move later, set `metrics.dropLegacyNames: false`.
+
+6. **Find slow requests.** If a list or a filter in the UI takes more than 30
    seconds today, it answers an error after the upgrade. Set
    `database.statementTimeoutMs` to a larger bound, or `0`, until the query
    is fixed, and report it.
