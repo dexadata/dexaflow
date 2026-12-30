@@ -617,29 +617,11 @@ tests:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 60
-  # The `sleep` hook action is gated on PodLifecycleSleepAction, which is beta and
-  # ON only from 1.30. On 1.29 the feature gate is alpha and OFF, so the apiserver
-  # nils the field and its own validation then rejects the resulting empty
-  # `preStop: {}` with "must specify a handler type", the Deployment create is
-  # REJECTED and `helm install` hard-fails, the hook is NOT silently dropped.
-  # Before 1.29 the field does not exist in the API types at all, so it is pruned
-  # at decode and the same empty handler is what validation sees: 1.27 and 1.28
-  # behave exactly like 1.26 here, and 1.29 is the only release where the field
-  # exists and the gate is off. The project's floor is 1.27 (see the installation page), so
-  # the render has to be gated on the capability; a `kubeVersion` in Chart.yaml
-  # would instead refuse to install on 1.27-1.29 at all.
-  - it: omits the preStop hook on a 1.29 apiserver, where the sleep action is alpha and off
-    template: deployment.yaml
-    capabilities:
-      majorVersion: 1
-      minorVersion: 29
-    set:
-      deployment.preStopSleepSeconds: 5
-    asserts:
-      - isNull:
-          path: spec.template.spec.containers[0].lifecycle
+  # The `sleep` hook action is GA on every Kubernetes the chart supports
+  # (kubeVersion >=1.33 in Chart.yaml), so the hook renders whenever the value
+  # is above 0, with no capability gate.
 
-  - it: renders the preStop sleep hook when asked for on a 1.30 apiserver
+  - it: renders the preStop sleep hook when asked for
     template: deployment.yaml
     capabilities:
       majorVersion: 1
@@ -783,23 +765,7 @@ tests:
           path: spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
           value: "true"
 
-  # An operator who sets the value on a cluster below 1.30 gets nothing, and the
-  # render is the only place that knows it. NOTES.txt already carries four
-  # warnings of exactly this shape, so say it there rather than leaving the omit
-  # silent. Both the renderer and this warning ask the same helper whether the
-  # hook is supported, so the two cannot drift apart (#918).
-  - it: NOTES warn that the preStop sleep is dropped on a 1.29 apiserver
-    template: NOTES.txt
-    capabilities:
-      majorVersion: 1
-      minorVersion: 29
-    set:
-      deployment.preStopSleepSeconds: 5
-    asserts:
-      - matchRegexRaw:
-          pattern: "WARNING: deployment.preStopSleepSeconds=5 is set, but this apiserver"
-
-  - it: NOTES stay quiet about the preStop sleep on a 1.30 apiserver, where it renders
+  - it: NOTES stay quiet about the preStop sleep now that it always renders
     template: NOTES.txt
     capabilities:
       majorVersion: 1
@@ -810,16 +776,6 @@ tests:
       - notMatchRegexRaw:
           pattern: "WARNING: deployment.preStopSleepSeconds"
 
-  - it: NOTES stay quiet about the preStop sleep when it is off, even below 1.30
-    template: NOTES.txt
-    capabilities:
-      majorVersion: 1
-      minorVersion: 29
-    set:
-      deployment.preStopSleepSeconds: 0
-    asserts:
-      - notMatchRegexRaw:
-          pattern: "WARNING: deployment.preStopSleepSeconds"
 
   # ─── NOTES: say the trap out loud ────────────────────────────────────────
   - it: NOTES warn when a PDB is forced onto a single replica
