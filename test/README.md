@@ -19,6 +19,7 @@ contributor can tell whether the suite that stayed silent was meant to speak.
 | `test/load/` | one cost at one instant | behavior over time | on demand |
 | `test/gcp/` | what only a real cloud cluster can answer: enforcing CNI, real node counts, warm pools | anything that k3d already answers, and it costs real money | on demand, never in CI |
 | `test/release/` | that the published artifact installs, and installs over a previous install | anything about the code inside it | on a release tag |
+| `test/conformance/` | that the DAG set behaves on Dexaflow Local as on Apache Airflow, the reference: task and run states, tries, XCom, the template context and the main `/api/v2/` reads and actions, apart from the known gaps it lists | anything about the Kubernetes paths, or speed | nightly and on rc tags (`airflow-conformance.yaml`), which also records the reference again on a live Airflow |
 | `test/om-contract/`, `test/ui-contract/` | that our API and UI keep the contracts they claim | that the behavior behind the contract is right | every pull request |
 
 ## When the heavy Kubernetes jobs are skipped
