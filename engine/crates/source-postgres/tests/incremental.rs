@@ -54,7 +54,7 @@ async fn run(
             stream: stream(),
             generation: generation.clone(),
             mode: LoadMode::Append,
-            incremental: true,
+            cursor_column: Some("id".into()),
         },
         |from| async move {
             let mut req = full(table);

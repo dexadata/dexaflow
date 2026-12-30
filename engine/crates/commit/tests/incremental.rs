@@ -128,7 +128,7 @@ fn plan_task(run: &str, mode: LoadMode, incremental: bool) -> PlanTask {
         stream: stream(),
         generation: generation(run),
         mode,
-        incremental,
+        cursor_column: incremental.then(|| "at".to_owned()),
     }
 }
 
@@ -545,4 +545,125 @@ async fn a_head_that_moves_while_the_copy_is_written_is_copied_again() {
         copy.read(&stream()).await.unwrap().unwrap().cursor,
         Some(Cursor("3".into()))
     );
+}
+
+/// Plans `task` and expects the plan to be refused before the source plans:
+/// a cursor means something only to the stream, mode and cursor column that
+/// stored it.
+async fn refused(sink: &ParquetSink, task: &PlanTask, names: &str) {
+    let before = sink.read_cursor().await.unwrap();
+    let err = run_plan_task(sink, &MemoryCopy::default(), task, |_| async {
+        panic!("the source planned from another stream's head");
+        #[allow(unreachable_code)]
+        Ok(IdPlan { ids: vec![] })
+    })
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&err, Error::Invalid(m) if m.contains(names) && m.contains("new sink path")),
+        "{err}"
+    );
+    assert_eq!(sink.read_cursor().await.unwrap(), before, "the head moved");
+}
+
+/// The head records who published it, and the next plan of the same
+/// stream takes it.
+#[tokio::test]
+async fn the_head_records_the_stream_mode_and_cursor_column() {
+    let (_, sink) = fixture();
+    let copy = MemoryCopy::default();
+    run_once(&sink, &copy, &[1, 2], "r1").await;
+    let head = sink.read_cursor().await.unwrap().unwrap();
+    assert_eq!(
+        head.identity,
+        Some(plan_task("r1", LoadMode::Append, true).identity())
+    );
+    let next = run_once(&sink, &copy, &[1, 2, 3], "r2").await;
+    assert_eq!(next.from, Some(Cursor("2".into())));
+}
+
+/// A stream switched from replace to append on the same sink would read
+/// from no cursor and append every row again: refused.
+#[tokio::test]
+async fn a_stream_switched_from_replace_to_append_is_refused() {
+    let (_, sink) = fixture();
+    let copy = MemoryCopy::default();
+    let full = run_plan_task(
+        &sink,
+        &copy,
+        &plan_task("r1", LoadMode::Replace, false),
+        |_| async { Ok(IdPlan { ids: vec![1, 2, 3] }) },
+    )
+    .await
+    .unwrap();
+    let marker = stage(&sink, &full).await;
+    run_commit_task(
+        &sink,
+        full.commit_plan(),
+        &[marker],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    refused(
+        &sink,
+        &plan_task("r2", LoadMode::Append, true),
+        "mode replace, no cursor",
+    )
+    .await;
+}
+
+/// A new cursor column would plan from the old column's bound and never
+/// load the new rows: refused.
+#[tokio::test]
+async fn a_new_cursor_column_is_refused() {
+    let (_, sink) = fixture();
+    run_once(&sink, &MemoryCopy::default(), &[1, 2], "r1").await;
+    let mut task = plan_task("r2", LoadMode::Append, true);
+    task.cursor_column = Some("n".into());
+    refused(&sink, &task, "cursor column at").await;
+}
+
+/// A second stream on the same sink would inherit the first's cursor and
+/// load nothing: refused, and so is its full refresh, which would replace
+/// the first stream's rows.
+#[tokio::test]
+async fn another_stream_on_the_same_sink_is_refused() {
+    let (_, sink) = fixture();
+    run_once(&sink, &MemoryCopy::default(), &[1, 2], "r1").await;
+    let mut task = plan_task("r1", LoadMode::Append, true);
+    task.stream = StreamRef::new("t", "lake_load_copy", "orders").unwrap();
+    refused(&sink, &task, "DAG d").await;
+    task.mode = LoadMode::Replace;
+    task.cursor_column = None;
+    refused(&sink, &task, "DAG d").await;
+}
+
+/// A full refresh of the same stream replaces everything and reads no
+/// cursor, so it may follow an append; the head then records it.
+#[tokio::test]
+async fn a_full_refresh_of_the_same_stream_follows_any_mode() {
+    let (_, sink) = fixture();
+    run_once(&sink, &MemoryCopy::default(), &[1, 2], "r1").await;
+    let task = plan_task("r2", LoadMode::Replace, false);
+    let full = run_plan_task(&sink, &MemoryCopy::default(), &task, |from| async move {
+        assert_eq!(from, None);
+        Ok(IdPlan { ids: vec![7] })
+    })
+    .await
+    .unwrap();
+    let marker = stage(&sink, &full).await;
+    run_commit_task(
+        &sink,
+        full.commit_plan(),
+        &[marker],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let head = sink.read_cursor().await.unwrap().unwrap();
+    assert_eq!(head.identity, Some(task.identity()));
+    assert_eq!(head.cursor, None);
 }
