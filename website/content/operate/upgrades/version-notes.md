@@ -2477,3 +2477,32 @@ Task pods keep running through the upgrade; the control plane restarts with
 buffered dispatch. To roll back to the old defaults without rolling back the
 release, run `helm upgrade ... --set profile=legacy`. A server that runs with
 any of the old values logs one warning per value at boot, as since 0.6.5.
+
+## Upgrading to 0.7.0: API queries are bounded at 30 seconds
+
+Under the `cluster` profile the chart now sets `statement_timeout` to 30
+seconds on the main database pool, the one that serves the API and the UI
+(`database.statementTimeoutMs`, `database.statement_timeout_ms`,
+[#3071](https://github.com/dexadata/dexaflow/issues/3071)). Before, one slow
+query, such as a list filter over a large table or a query behind a lock,
+could run as long as Postgres let it and hold a pool connection the whole
+time, until the pool filled and every request waited. Now Postgres cancels it
+at 30 seconds and the request answers `500` with a request id; the server log
+has the cause.
+
+The chart sets it only where the scheduler has a pool of its own, so the
+timeout never reaches a scheduler tick: lease fencing, which the profile turns
+on, opens one, and so does `database.schedulerMaxConns`. With
+`config.scheduler.leaseFencing: false` and no `schedulerMaxConns` nothing is
+rendered. Deleting a DAG, clearing its history and the XCom janitor lift the
+timeout for their own transaction. The `legacy` profile renders none.
+
+Without `database.agentMaxConns` the agent handlers share the main pool, so a
+heartbeat or an XCom push that waits on Postgres for more than 30 seconds now
+fails instead of waiting. Set `database.agentMaxConns` to keep them off it.
+
+| You want | Set |
+|---|---|
+| Another bound | `database.statementTimeoutMs: <milliseconds>` |
+| No bound, as before | `database.statementTimeoutMs: 0` |
+| PgBouncer in transaction mode | `0` here, and `statement_timeout` on the database role (a session `SET` does not stay on one server connection) |
