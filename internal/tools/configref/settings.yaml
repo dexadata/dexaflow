@@ -2535,6 +2535,25 @@ environment:
       deploy that sends the project as a source package, never by hand: the
       parser then does not warn about local imports a build would leave out,
       since the package carries them.
+  - name: ATTEMPT_EPOCH
+    group: task
+    description: >-
+      Set by the agent on every task it runs, never by an operator: which
+      execution of the try this attempt is (0 for a credential minted before
+      epochs existed). With `LEOFLOW_TRY_NUMBER` it names the attempt, which
+      scopes a stream's staging files
+      ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)).
+  - name: TASK_METRICS_PATH
+    group: task
+    description: >-
+      Set by the agent on every task it runs, never by an operator: the file
+      a task process may write one JSON object of outcome metrics to
+      (`rows_read`, `rows_written`, `bytes_read`, `bytes_written`). The agent
+      reads it after the process exits and sends it with the attempt's last
+      report, with the CPU time and peak memory it measured itself, and the
+      attempt's usage event carries them
+      ([usage events](/operate/usage-events/#what-an-event-is)). Python and
+      Bash tasks write none.
   - name: TASK_STOP_GRACE_SECONDS
     group: task
     default: "10"
@@ -2584,13 +2603,6 @@ environment:
       Set by the Local edition on the agent, never by an operator: a private
       directory for the contract files of a `stream` task, which the server
       removes once the agent process exits, however it exits.
-  - name: ATTEMPT_EPOCH
-    group: task
-    description: >-
-      Set by the agent on a `stream` task, never by an operator: the attempt
-      epoch of the try ([ADR 0051](/project/adrs/0051-separate-orchestration-and-execution-state-machines/)),
-      part of the staging path of the stream commit protocol
-      ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)).
   - name: CONTROL_PLANE_ADDR
     group: task
     description: >-

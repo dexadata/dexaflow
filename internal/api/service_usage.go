@@ -79,16 +79,30 @@ type usageEventJSON struct {
 	EndedAt         *time.Time `json:"ended_at"`
 	LastFailureKind string     `json:"last_failure_kind,omitempty"`
 	RecordedAt      time.Time  `json:"recorded_at"`
+	// What the attempt's process measured about its work (ADR 0126). A key
+	// is left out when it was not measured, which is not the same as 0.
+	RowsRead        *int64   `json:"rows_read,omitempty"`
+	RowsWritten     *int64   `json:"rows_written,omitempty"`
+	BytesRead       *int64   `json:"bytes_read,omitempty"`
+	BytesWritten    *int64   `json:"bytes_written,omitempty"`
+	CPUSeconds      *float64 `json:"cpu_seconds,omitempty"`
+	PeakMemoryBytes *int64   `json:"peak_memory_bytes,omitempty"`
 }
 
 func newUsageEventJSON(e domain.UsageEvent) usageEventJSON {
-	return usageEventJSON{
+	j := usageEventJSON{
 		Cursor: encodeUsageCursor(e.Cursor), Tenant: e.Tenant, DagID: e.DagID, RunID: e.RunID,
 		TaskInstanceID: e.TaskInstanceID, TaskID: e.TaskID, MapIndex: e.MapIndex, TryNumber: e.TryNumber,
 		AttemptEpoch: e.AttemptEpoch, Revision: e.Revision, State: string(e.State), PreviousState: string(e.PreviousState),
 		PoolSlots: e.PoolSlots, StartedAt: utcPtr(e.StartedAt), EndedAt: utcPtr(e.EndedAt),
 		LastFailureKind: e.LastFailureKind, RecordedAt: e.RecordedAt.UTC(),
 	}
+	if m := e.Metrics; m != nil {
+		j.RowsRead, j.RowsWritten = m.RowsRead, m.RowsWritten
+		j.BytesRead, j.BytesWritten = m.BytesRead, m.BytesWritten
+		j.CPUSeconds, j.PeakMemoryBytes = m.CPUSeconds, m.PeakMemoryBytes
+	}
+	return j
 }
 
 func utcPtr(t *time.Time) *time.Time {

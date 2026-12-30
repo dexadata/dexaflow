@@ -129,6 +129,7 @@ func TestRunnerRunsAStreamThroughTheEngine(t *testing.T) {
 	r := newRunner(client, &fakeCmd{}, sink)
 	r.Cmd = cmd
 	r.ReturnPath = filepath.Join(t.TempDir(), "return_value.json")
+	r.MetricsPath = filepath.Join(t.TempDir(), "outcome_metrics.json")
 	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
 
 	if err := r.Run(context.Background()); err != nil {
@@ -204,6 +205,12 @@ func TestRunnerRunsAStreamThroughTheEngine(t *testing.T) {
 	}
 	if envValue(cmd.env, "DEXAFLOW_ATTEMPT_EPOCH") != "3" {
 		t.Errorf("DEXAFLOW_ATTEMPT_EPOCH = %q, want 3", envValue(cmd.env, "DEXAFLOW_ATTEMPT_EPOCH"))
+	}
+	if n := countEnv(cmd.env, "DEXAFLOW_ATTEMPT_EPOCH"); n != 1 {
+		t.Errorf("DEXAFLOW_ATTEMPT_EPOCH is set %d times, want once", n)
+	}
+	if got := envValue(cmd.env, "DEXAFLOW_TASK_METRICS_PATH"); got != r.MetricsPath {
+		t.Errorf("DEXAFLOW_TASK_METRICS_PATH = %q, want the metrics path %q, so the engine can report rows and bytes", got, r.MetricsPath)
 	}
 	if cmd.resultPath != r.ReturnPath {
 		t.Errorf("result file = %q, want the return value path %q", cmd.resultPath, r.ReturnPath)
@@ -530,4 +537,15 @@ func TestRunnerFailsAStreamExitingWithTheSkipCodeAndNoFile(t *testing.T) {
 	if last := client.states[len(client.states)-1]; last != agentv1.TaskState_TASK_STATE_FAILED {
 		t.Fatalf("final state = %v, want failed", last)
 	}
+}
+
+// countEnv is how many entries of env set name.
+func countEnv(env []string, name string) int {
+	n := 0
+	for _, kv := range env {
+		if strings.HasPrefix(kv, name+"=") {
+			n++
+		}
+	}
+	return n
 }

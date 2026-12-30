@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/dexadata/dexaflow/internal/connuri"
@@ -31,7 +30,6 @@ const (
 	streamConnectionsFileEnv = "DEXAFLOW_STREAM_CONNECTIONS_FILE"
 	streamResultFileEnv      = "DEXAFLOW_STREAM_RESULT_FILE"
 	streamSkipFileEnv        = "DEXAFLOW_STREAM_SKIP_FILE"
-	attemptEpochEnv          = "DEXAFLOW_ATTEMPT_EPOCH"
 )
 
 // streamTaskFileVersion is the version of the task file's shape. A change
@@ -105,7 +103,9 @@ var engineEnvNames = map[string]bool{
 	"AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": true,
 	"AZURE_CLIENT_ID":                        true, "AZURE_TENANT_ID": true, "AZURE_FEDERATED_TOKEN_FILE": true, "AZURE_AUTHORITY_HOST": true,
 	streamTaskFileEnv: true, streamConnectionsFileEnv: true, streamResultFileEnv: true, streamSkipFileEnv: true,
-	attemptEpochEnv:    true,
+	// The attempt epoch and the metrics file come from the environment every
+	// task gets (runContextEnv, outputPathEnv).
+	attemptEpochEnv: true, metricsPathEnv: true,
 	TaskStateSocketEnv: true,
 	// The trace the engine's spans join and the OTLP exporter's settings.
 	// The OTEL_EXPORTER_OTLP_*HEADERS variables stay out: they usually carry
@@ -194,7 +194,6 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, u
 	env = append(env,
 		streamTaskFileEnv+"="+taskPath,
 		streamConnectionsFileEnv+"="+connPath,
-		attemptEpochEnv+"="+strconv.FormatInt(spec.GetAttemptEpoch(), 10),
 	)
 	if out.result != "" {
 		env = append(env, streamResultFileEnv+"="+out.result)

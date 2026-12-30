@@ -36,6 +36,7 @@ var LargeTables = []string{
 	"usage_events",
 	"plan_changes",
 	"dag_versions",
+	"task_attempt_metrics",
 }
 
 // LockFinding is one statement of a migration that locks a large table
