@@ -73,7 +73,7 @@ tests:
   - it: NOTES do not warn when secretKey is set
     template: NOTES.txt
     set:
-      secretKey: 0123456789abcdef0123456789abcdef
+      secretKey: 0123456789abcdef0123456789abcdef  # gitleaks:allow, test fixture, not a credential
     asserts:
       - notMatchRegex:
           path: raw
