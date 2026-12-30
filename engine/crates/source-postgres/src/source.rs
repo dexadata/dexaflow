@@ -229,14 +229,11 @@ impl PostgresSource {
             plan::reader_connections(ViewKind::SessionSnapshot, self.limits.max_connections);
         let seconds =
             plan::estimate_seconds(bytes, self.limits.read_bytes_per_second, snapshot_readers);
-        let view = plan::choose_view(window.is_some(), seconds, self.limits.max_snapshot_age)
-            .map_err(|(estimate_seconds, max_seconds)| Error::SnapshotTooLong {
-                estimate_seconds,
-                max_seconds,
-            })?;
+        let view = view_of(req, window.is_some(), seconds, self.limits.max_snapshot_age)?;
         let readers = plan::reader_connections(view, self.limits.max_connections);
         let count = plan::split_count(bytes, self.limits.target_split_bytes, readers);
-        let key_stats = match (&req.split_key, plan::needs_key_stats(&stats, view, count)) {
+        let split_key = split_key(req, &all);
+        let key_stats = match (&split_key, plan::needs_key_stats(&stats, view, count)) {
             (Some(key), true) => Some((
                 key.as_str(),
                 key_stats(client, &req.table, key, &all).await?,
@@ -674,6 +671,44 @@ async fn plan_schema(
     Ok(PlannedSchema { columns })
 }
 
+/// The view of a plan: a bounded window for a spread incremental read,
+/// since a snapshot cannot cross pods, else the snapshot when it fits.
+fn view_of(
+    req: &PlanRequest,
+    windowed: bool,
+    estimate_seconds: u64,
+    max_age: Duration,
+) -> Result<ViewKind> {
+    if req.spread && windowed {
+        return Ok(ViewKind::BoundedWindow);
+    }
+    plan::choose_view(windowed, estimate_seconds, max_age).map_err(
+        |(estimate_seconds, max_seconds)| Error::SnapshotTooLong {
+            estimate_seconds,
+            max_seconds,
+        },
+    )
+}
+
+/// The column the splits cut key ranges on: the request's, or else the
+/// integer cursor of an incremental stream. A bounded window reads each
+/// split in its own snapshot, and the cursor fits there: a writer moves a
+/// row's cursor only upward, past the window's upper bound, so an update
+/// between two split reads can leave the row for the next run but never
+/// puts it in two splits.
+fn split_key(req: &PlanRequest, all: &[Described]) -> Option<String> {
+    if req.split_key.is_some() {
+        return req.split_key.clone();
+    }
+    let Mode::Incremental { cursor, .. } = &req.mode else {
+        return None;
+    };
+    all.iter()
+        .find(|d| &d.name == cursor)
+        .filter(|d| matches!(d.ty, Type::INT2 | Type::INT4 | Type::INT8))
+        .map(|d| d.name.clone())
+}
+
 /// The cursor window of an incremental stream, `None` when nothing is past
 /// the previous bound.
 async fn plan_window(
@@ -694,7 +729,10 @@ async fn plan_window(
     let lower = plan::lower_bound(previous_bound, safety_lag);
     Ok(match (lower, plan::upper_bound(max_seen, clock)) {
         (_, None) => None,
-        (Some(l), Some(u)) if u <= l => None,
+        // The stored cursor never moves backward (ADR 0127 item 13): a source
+        // bound at or below the previous one, after the lag was raised or the
+        // clock stepped back, leaves nothing to read yet.
+        (_, Some(u)) if previous_bound.is_some_and(|p| u <= p) => None,
         (l, Some(u)) => Some(Window {
             column: cursor.to_string(),
             lower_exclusive: l,
@@ -843,10 +881,14 @@ async fn cursor_values(
     let t = table.sql();
     match *ty {
         Type::INT2 | Type::INT4 | Type::INT8 => {
+            check_writers_visible(client, table).await?;
             let row = client
                 .query_one(&format!("SELECT max({col})::int8 FROM {t}"), &[])
                 .await?;
             let max: Option<i64> = row.try_get(0)?;
+            if max.is_some() {
+                wait_for_writers(client, table, lag_micros).await?;
+            }
             Ok((max.map(CursorValue::Integer), None))
         }
         Type::TIMESTAMP => {
@@ -893,6 +935,105 @@ async fn cursor_values(
             "cursor column {cursor:?} is {}; a cursor is an integer, timestamp or timestamptz",
             ty.name()
         ))),
+    }
+}
+
+/// How often the plan checks whether the writers it waits for ended.
+const WRITER_POLL: Duration = Duration::from_millis(50);
+
+/// The transactions that hold a write lock on the relation or one of its
+/// partitions, other than this session's.
+const OPEN_WRITERS: &str = "WITH RECURSIVE rel(oid) AS ( \
+       SELECT to_regclass($1::text)::oid \
+       UNION SELECT i.inhrelid FROM pg_inherits i JOIN rel ON i.inhparent = rel.oid) \
+     SELECT DISTINCT l.virtualtransaction FROM pg_locks l \
+     WHERE l.locktype = 'relation' AND l.pid IS DISTINCT FROM pg_backend_pid() \
+     AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+     AND l.mode IN ('RowExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock') \
+     AND l.relation IN (SELECT oid FROM rel)";
+
+/// Refuses an integer cursor where the writers cannot be seen: on a view, a
+/// materialized view or a foreign table, whose writers lock other relations
+/// or another server, and on a standby, whose `pg_locks` does not show the
+/// primary's writers.
+async fn check_writers_visible(client: &Client, table: &TableRef) -> Result<()> {
+    let row = client
+        .query_one(
+            "SELECT c.relkind::text, pg_is_in_recovery() FROM pg_class c \
+             WHERE c.oid = to_regclass($1::text)",
+            &[&table.sql()],
+        )
+        .await?;
+    let relkind: String = row.try_get(0)?;
+    let standby: bool = row.try_get(1)?;
+    if !matches!(relkind.as_str(), "r" | "p") {
+        return Err(Error::InvalidRequest(format!(
+            "{table} is not a table, so the plan cannot see its writers; an integer cursor \
+             needs a table (read the base table, or use a time cursor)"
+        )));
+    }
+    if standby {
+        return Err(Error::InvalidRequest(format!(
+            "the connection reaches a standby, which cannot see the primary's writers of {table}; \
+             an integer cursor needs the primary (or use a time cursor)"
+        )));
+    }
+    Ok(())
+}
+
+/// Waits, for at most `lag_micros` (not at all for a zero lag), until every
+/// transaction that was writing to the relation or one of its partitions or
+/// inheritance children when the highest cursor value was read has ended.
+///
+/// An integer cursor has no clock to hold back by the safety lag. A value is
+/// taken when a writer inserts and becomes visible when that writer commits,
+/// so a writer still open when the plan reads the highest value may hold a
+/// lower one that would land below the committed bound and never be read
+/// (ADR 0128 item 3). Such a writer took its value before the highest one
+/// was read and holds its write lock on the relation until it ends, so it
+/// is among the lock holders read right after. Once every one of them has
+/// ended, every value at or below the highest one is committed or never
+/// will be, and the data tasks, which read later, see all of them. Writers
+/// of other relations are never waited for.
+///
+/// This holds for values handed out in increasing order at insert time, as
+/// a sequence with a cache of 1 (the default) or an identity column does
+/// when the insert itself takes the value. A value taken by an earlier
+/// statement (`nextval()` before the insert, as most ORMs do) or from a
+/// cache of values (a sequence cache, an ORM's pooled allocation) is not
+/// covered; the crate documentation says so.
+async fn wait_for_writers(client: &Client, table: &TableRef, lag_micros: i64) -> Result<()> {
+    let relation = table.sql();
+    let writers: Vec<String> = client
+        .query(OPEN_WRITERS, &[&relation])
+        .await?
+        .iter()
+        .map(|r| r.try_get(0))
+        .collect::<std::result::Result<_, _>>()?;
+    if writers.is_empty() {
+        return Ok(());
+    }
+    let still_open = format!(
+        "SELECT count(*)::int8 FROM ({OPEN_WRITERS}) w WHERE w.virtualtransaction = ANY($2)"
+    );
+    let lag = Duration::from_micros(u64::try_from(lag_micros).unwrap_or(0));
+    let started = std::time::Instant::now();
+    loop {
+        let open: i64 = client
+            .query_one(&still_open, &[&relation, &writers])
+            .await?
+            .try_get(0)?;
+        if open == 0 {
+            return Ok(());
+        }
+        let waited = started.elapsed();
+        if waited >= lag {
+            return Err(Error::OpenTransactions {
+                count: u64::try_from(open).unwrap_or(0),
+                waited_seconds: waited.as_secs(),
+            });
+        }
+        tokio::time::sleep(WRITER_POLL.min(lag.saturating_sub(waited))).await;
     }
 }
 

@@ -25,7 +25,10 @@ use std::sync::Arc;
 
 use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use dexaflow_engine_commit::{AssumeLive, DataTask, run_commit_task, run_data_task};
+use dexaflow_engine_commit::{
+    AssumeLive, CursorCopy, DataTask, FileCursorCopy, PlanTask, run_commit_task_with_copy,
+    run_data_task, run_plan_task,
+};
 use dexaflow_engine_core::{
     Attempt, CommitOutcome, CommitPlan, Cursor, Error, Expected, Generation, LoadMode, NoObserver,
     Step, StepObserver, StreamRef,
@@ -173,7 +176,17 @@ async fn execute(spec: &Spec, observer: Arc<dyn StepObserver>) -> Outcome {
                 expected: expected.clone(),
                 cursor_to: cursor_to.clone(),
             };
-            match run_commit_task(&sink, plan, markers, &AssumeLive, observer.as_ref()).await {
+            let copy = FileCursorCopy::new(&spec.root.join("copy"));
+            match run_commit_task_with_copy(
+                &sink,
+                plan,
+                markers,
+                &AssumeLive,
+                &copy,
+                observer.as_ref(),
+            )
+            .await
+            {
                 Ok(r) if r.outcome == CommitOutcome::Applied => Outcome::Applied,
                 Ok(_) => Outcome::AlreadyApplied,
                 Err(Error::Conflict) => Outcome::Conflict,
@@ -591,13 +604,14 @@ fn data_steps() -> Vec<String> {
     v
 }
 
-const COMMIT_STEPS: [&str; 6] = [
+const COMMIT_STEPS: [&str; 7] = [
     "commit_started",
     "markers_read",
     "manifest_written",
     "snapshot_written",
     "published",
     "cleaned_up",
+    "cursor_copied",
 ];
 
 // ---------------------------------------------------------------- cases
@@ -638,7 +652,7 @@ fn a_commit_killed_at_any_step_then_retried_publishes_once() {
         // applied commit goes straight to the cleanup), before a third one
         // finishes.
         let reachable: Vec<&str> = if i >= published {
-            vec!["commit_started", "cleaned_up"]
+            vec!["commit_started", "cleaned_up", "cursor_copied"]
         } else {
             COMMIT_STEPS.to_vec()
         };
@@ -974,5 +988,119 @@ fn a_sweep_after_a_commit_died_never_publishes_a_hole() {
             }
             assert_never_backward(root);
         }
+    }
+}
+
+/// The copy of the cursor in Dexaflow, as the commit tasks of the suite
+/// keep it.
+fn copied_cursor(root: &FsPath) -> Option<Cursor> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(FileCursorCopy::new(&root.join("copy")).read(&stream()))
+        .unwrap()
+        .and_then(|h| h.cursor)
+}
+
+/// ADR 0127 item 8 under a real kill: a commit task killed after the
+/// publish and before the copy leaves the copy behind. The next plan reads
+/// the sink, repairs the copy and plans from the sink's cursor; the retried
+/// commit finds its generation applied and copies the sink's head.
+#[test]
+fn a_commit_killed_between_publish_and_copy_leaves_a_copy_the_next_plan_repairs() {
+    for at in ["published", "cleaned_up"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let g1 = generation("r1", 1);
+        let m = stage_both(root, &g1, 0);
+        assert_eq!(
+            done(&commit_spec(root, &g1, Expected::Cursor(None), "600", &m)),
+            Outcome::Applied
+        );
+        assert_eq!(copied_cursor(root), Some(Cursor("600".into())));
+
+        let g2 = generation("r2", 1);
+        let m = stage_both(root, &g2, 2 * TASK_ROWS);
+        let c2 = commit_spec(
+            root,
+            &g2,
+            Expected::Cursor(Some(Cursor("600".into()))),
+            "1200",
+            &m,
+        );
+        killed(&with_kill(c2.clone(), at));
+        assert_eq!(
+            copied_cursor(root),
+            Some(Cursor("600".into())),
+            "kill at {at}"
+        );
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let planned = rt
+            .block_on(run_plan_task(
+                &sink(root, Arc::new(NoObserver)),
+                &FileCursorCopy::new(&root.join("copy")),
+                &PlanTask {
+                    stream: stream(),
+                    generation: generation("r3", 1),
+                    mode: LoadMode::Append,
+                    incremental: true,
+                },
+                |from| async move {
+                    // The window starts after the sink's cursor, not the copy's.
+                    assert_eq!(from, Some(Cursor("1200".into())));
+                    Ok(NothingNew)
+                },
+            ))
+            .unwrap();
+        assert!(planned.repaired_copy, "kill at {at}");
+        assert!(!planned.publish);
+        assert_eq!(
+            copied_cursor(root),
+            Some(Cursor("1200".into())),
+            "kill at {at}"
+        );
+
+        // The retry of the killed commit changes nothing and copies the head.
+        assert_eq!(done(&c2), Outcome::AlreadyApplied, "kill at {at}");
+        assert_eq!(copied_cursor(root), Some(Cursor("1200".into())));
+        assert_eq!(visible_ids(root), all(4 * TASK_ROWS), "kill at {at}");
+        assert_never_backward(root);
+    }
+}
+
+/// A source plan with nothing past the cursor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct NothingNew;
+
+impl dexaflow_engine_core::SourcePlan for NothingNew {
+    type Split = ();
+
+    fn view(&self) -> dexaflow_engine_core::ViewKind {
+        dexaflow_engine_core::ViewKind::BoundedWindow
+    }
+
+    fn splits(&self) -> &[()] {
+        &[]
+    }
+
+    fn max_data_tasks(&self) -> usize {
+        1
+    }
+
+    fn connections(&self) -> usize {
+        0
+    }
+
+    fn estimate(&self) -> dexaflow_engine_core::Estimate {
+        dexaflow_engine_core::Estimate::default()
+    }
+
+    fn planning_cost(&self) -> dexaflow_engine_core::SourceCost {
+        dexaflow_engine_core::SourceCost::default()
     }
 }

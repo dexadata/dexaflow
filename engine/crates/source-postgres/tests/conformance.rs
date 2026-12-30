@@ -1300,3 +1300,293 @@ async fn partitioned_tables_estimate_their_leaves() {
     assert_eq!(rows(&read_all(&source, &plan).await), 100_000);
     db.drop().await;
 }
+
+/// An integer cursor has no clock, so a sequence value taken by a
+/// transaction still open when the plan reads the highest value would be
+/// skipped forever once a later value commits first (ADR 0128 item 3). The
+/// plan waits, up to the safety lag, for every transaction in flight at the
+/// moment it read the highest value.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_integer_cursor_waits_for_transactions_that_may_hold_lower_values() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE seq_ev (id bigserial PRIMARY KEY, pad text);
+         INSERT INTO seq_ev (pad) SELECT 'p' FROM generate_series(1, 10);",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let inc = |lag| {
+        let mut r = full(db.table("seq_ev"));
+        r.mode = Mode::Incremental {
+            cursor: "id".into(),
+            safety_lag: lag,
+            previous_bound: Some(CursorValue::Integer(10)),
+        };
+        r
+    };
+    // A writer takes id 11 and stays open; a second writer commits id 12.
+    let slow = db.other().await;
+    slow.batch_execute("BEGIN; INSERT INTO seq_ev (pad) VALUES ('slow')")
+        .await
+        .unwrap();
+    db.exec("INSERT INTO seq_ev (pad) VALUES ('fast')").await;
+
+    // The open transaction outlives a short lag: the plan refuses to move
+    // the bound past a value it may not see.
+    let err = source.plan(&inc(Duration::from_millis(300))).await;
+    assert!(
+        matches!(err, Err(Error::OpenTransactions { count: 1, .. })),
+        "{err:?}"
+    );
+
+    // Inside a longer lag the writer commits, and the window holds both.
+    let commit = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        slow.batch_execute("COMMIT").await.unwrap();
+        slow
+    });
+    let plan = source.plan(&inc(Duration::from_secs(20))).await.unwrap();
+    commit.await.unwrap();
+    assert_eq!(
+        plan.window.as_ref().map(|w| w.upper_inclusive),
+        Some(CursorValue::Integer(12))
+    );
+    let got: Vec<i64> = {
+        let mut v: Vec<i64> = read_all(&source, &plan)
+            .await
+            .iter()
+            .flat_map(|b| b.column(0).as_primitive::<Int64Type>().values().to_vec())
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    assert_eq!(got, [11, 12]);
+
+    // A zero lag waits for nothing, and still refuses to bound over an open
+    // writer.
+    let open = db.other().await;
+    open.batch_execute("BEGIN; INSERT INTO seq_ev (pad) VALUES ('open')")
+        .await
+        .unwrap();
+    db.exec("INSERT INTO seq_ev (pad) VALUES ('after')").await;
+    let err = source.plan(&inc(Duration::ZERO)).await;
+    assert!(
+        matches!(err, Err(Error::OpenTransactions { count: 1, .. })),
+        "{err:?}"
+    );
+    open.batch_execute("ROLLBACK").await.unwrap();
+    let plan = source.plan(&inc(Duration::ZERO)).await.unwrap();
+    assert_eq!(
+        plan.window.map(|w| w.upper_inclusive),
+        Some(CursorValue::Integer(14))
+    );
+    db.drop().await;
+}
+
+/// The stored cursor never moves backward (ADR 0127 item 13): when the
+/// source's bound is at or below the previous one, as after raising the lag
+/// or a clock step back, there is no window.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_window_never_ends_below_the_previous_bound() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE late (id int8, at timestamptz);
+         INSERT INTO late VALUES (1, now() - interval '30 minutes');",
+    )
+    .await;
+    let source = db.source(one_conn());
+    // The previous run used a short lag and bounded at five minutes ago; this
+    // one uses an hour, so the source bound is below it.
+    let row = db
+        .client
+        .query_one(
+            "SELECT (extract(epoch FROM now() - interval '5 minutes') * 1000000)::int8",
+            &[],
+        )
+        .await
+        .unwrap();
+    let previous = CursorValue::TimestampTz(row.get(0));
+    let mut req = full(db.table("late"));
+    req.mode = Mode::Incremental {
+        cursor: "at".into(),
+        safety_lag: Duration::from_hours(1),
+        previous_bound: Some(previous),
+    };
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.window, None, "{:?}", plan.window);
+    assert_eq!(plan.splits, []);
+    db.drop().await;
+}
+
+/// Writers of a partition hold values of the partitioned relation's cursor
+/// too; writers of other relations are never waited for.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_covers_partitions_and_ignores_other_relations() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE SEQUENCE pev_id;
+         CREATE TABLE pev (id int8 NOT NULL DEFAULT nextval('pev_id'), part int4 NOT NULL)
+           PARTITION BY LIST (part);
+         CREATE TABLE pev_1 PARTITION OF pev FOR VALUES IN (1);
+         CREATE TABLE pev_2 PARTITION OF pev FOR VALUES IN (2);
+         CREATE TABLE unrelated (id int8);
+         INSERT INTO pev (part) SELECT 1 + g % 2 FROM generate_series(1, 10) g;",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let mut req = full(db.table("pev"));
+    req.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::from_millis(300),
+        previous_bound: None,
+    };
+    // An open writer of another relation does not hold the plan back.
+    let other = db.other().await;
+    other
+        .batch_execute("BEGIN; INSERT INTO unrelated VALUES (1)")
+        .await
+        .unwrap();
+    assert!(source.plan(&req).await.is_ok());
+    // An open writer of one partition does.
+    let part = db.other().await;
+    part.batch_execute("BEGIN; INSERT INTO pev_2 (part) VALUES (2)")
+        .await
+        .unwrap();
+    let err = source.plan(&req).await;
+    assert!(
+        matches!(err, Err(Error::OpenTransactions { count: 1, .. })),
+        "{err:?}"
+    );
+    part.batch_execute("ROLLBACK").await.unwrap();
+    other.batch_execute("ROLLBACK").await.unwrap();
+    db.drop().await;
+}
+
+/// Writers of a child under legacy inheritance hold values of the parent's
+/// cursor; a view hides its writers, so an integer cursor on one is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_wait_follows_inheritance_and_refuses_views() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE SEQUENCE iev_id;
+         CREATE TABLE iev (id int8 NOT NULL DEFAULT nextval('iev_id'));
+         CREATE TABLE iev_child () INHERITS (iev);
+         INSERT INTO iev SELECT FROM generate_series(1, 5);
+         CREATE VIEW iev_view AS SELECT id FROM iev;",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let inc = |table: &str| {
+        let mut r = full(db.table(table));
+        r.mode = Mode::Incremental {
+            cursor: "id".into(),
+            safety_lag: Duration::from_millis(300),
+            previous_bound: None,
+        };
+        r
+    };
+    let child = db.other().await;
+    child
+        .batch_execute("BEGIN; INSERT INTO iev_child DEFAULT VALUES")
+        .await
+        .unwrap();
+    let err = source.plan(&inc("iev")).await;
+    assert!(
+        matches!(err, Err(Error::OpenTransactions { count: 1, .. })),
+        "{err:?}"
+    );
+    child.batch_execute("ROLLBACK").await.unwrap();
+    assert!(source.plan(&inc("iev")).await.is_ok());
+    let err = source.plan(&inc("iev_view")).await;
+    assert!(matches!(err, Err(Error::InvalidRequest(_))), "{err:?}");
+    // A time cursor on the view is fine: its bound comes from the clock.
+    db.exec("CREATE VIEW iev_tview AS SELECT id, now() AS at FROM iev")
+        .await;
+    let mut req = full(db.table("iev_tview"));
+    req.mode = Mode::Incremental {
+        cursor: "at".into(),
+        safety_lag: Duration::from_secs(1),
+        previous_bound: None,
+    };
+    assert!(source.plan(&req).await.is_ok());
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_integer_cursor_is_the_split_key_of_a_bounded_window() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE cursored (id int8 PRIMARY KEY, at timestamptz NOT NULL, pad text NOT NULL);
+         INSERT INTO cursored SELECT g, '2026-01-01'::timestamptz + g * interval '1 second', repeat('p', 100)
+           FROM generate_series(1, 40000) g;
+         ANALYZE cursored;",
+    )
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        read_bytes_per_second: 1,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let window = |cursor: &str| {
+        let mut req = full(db.table("cursored"));
+        req.mode = Mode::Incremental {
+            cursor: cursor.into(),
+            safety_lag: Duration::from_secs(0),
+            previous_bound: None,
+        };
+        req
+    };
+    let plan = source.plan(&window("id")).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert!(plan.splits.len() > 1, "{}", plan.split_reason);
+    assert!(
+        plan.split_reason.contains("key \"id\""),
+        "{}",
+        plan.split_reason
+    );
+    // A time cursor is no split key: without one the window is one read.
+    let plan = source.plan(&window("at")).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert_eq!(plan.splits.len(), 1, "{}", plan.split_reason);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spread_incremental_read_plans_a_bounded_window_a_snapshot_would_fit() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE spread (id int8 PRIMARY KEY, pad text NOT NULL);
+         INSERT INTO spread SELECT g, repeat('p', 100) FROM generate_series(1, 40000) g;
+         ANALYZE spread;",
+    )
+    .await;
+    // Fast enough for a snapshot, with splits of a megabyte.
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        target_split_bytes: 1 << 20,
+        ..ConnectionLimits::default()
+    });
+    let mut req = full(db.table("spread"));
+    req.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: Duration::from_secs(0),
+        previous_bound: None,
+    };
+    assert_eq!(
+        source.plan(&req).await.unwrap().view,
+        ViewKind::SessionSnapshot
+    );
+    req.spread = true;
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert!(plan.splits.len() > 1, "{}", plan.split_reason);
+    // A full refresh has no window to bound: spread changes nothing.
+    let mut whole = full(db.table("spread"));
+    whole.spread = true;
+    assert_eq!(
+        source.plan(&whole).await.unwrap().view,
+        ViewKind::SessionSnapshot
+    );
+    db.drop().await;
+}

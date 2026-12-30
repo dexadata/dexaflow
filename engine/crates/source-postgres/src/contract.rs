@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arrow_schema::{Schema, SchemaRef};
-use dexaflow_engine_core::SourcePlan;
+use dexaflow_engine_core::{Cursor, SourcePlan};
 pub use dexaflow_engine_core::{Estimate, SourceCost, ViewKind};
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +110,32 @@ pub enum CursorValue {
     TimestampTz(i64),
 }
 
+impl CursorValue {
+    /// The value as the sink stores it: a small JSON object naming the kind,
+    /// so a value read back is never compared with one of another column
+    /// type.
+    #[must_use]
+    pub fn to_cursor(self) -> Cursor {
+        // Serializing a tagged enum of integers cannot fail.
+        Cursor(serde_json::to_string(&self).unwrap_or_default())
+    }
+
+    /// The value a sink stored with [`CursorValue::to_cursor`].
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::InvalidRequest`] when the stored text is not a cursor
+    /// of this source, as when a stream's source changed under its sink.
+    pub fn from_cursor(cursor: &Cursor) -> crate::Result<Self> {
+        serde_json::from_str(&cursor.0).map_err(|e| {
+            crate::Error::InvalidRequest(format!(
+                "the sink's cursor {:?} is not a Postgres cursor: {e}",
+                cursor.0
+            ))
+        })
+    }
+}
+
 /// How a stream reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "mode")]
@@ -144,7 +170,8 @@ pub struct PlanRequest {
     pub previous_schema: Option<PlannedSchema>,
     /// An integer column with a btree index to cut key ranges on, for
     /// relations without block ranges and for bounded windows. Its value must
-    /// not change under update, as a primary key's does not.
+    /// not change under update, as a primary key's does not. Unset, an
+    /// incremental stream's integer cursor is the split key.
     pub split_key: Option<String>,
     /// A query to read instead of `table` (`source.query` of a stream).
     /// Not supported yet: a plan with one is refused, and the error says to
@@ -152,6 +179,11 @@ pub struct PlanRequest {
     /// checks, the lock and the splits of a relation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
+    /// The read is spread over separate data tasks (ADR 0126 item 11): an
+    /// incremental read plans a bounded window even when one snapshot would
+    /// fit, since a snapshot cannot cross pods.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spread: bool,
 }
 
 /// Limits of one connection (ADR 0128 items 2 and 4).
@@ -269,6 +301,10 @@ impl SourcePlan for Plan {
     fn planning_cost(&self) -> SourceCost {
         self.planning_cost
     }
+
+    fn bound(&self) -> Option<Cursor> {
+        self.window.as_ref().map(|w| w.upper_inclusive.to_cursor())
+    }
 }
 
 #[cfg(test)]
@@ -345,6 +381,43 @@ mod tests {
         assert_eq!(l.max_connections, 4);
         assert_eq!(l.max_snapshot_age, Duration::from_mins(30));
         assert_eq!(OnSchemaChange::default(), OnSchemaChange::Fail);
+    }
+
+    #[test]
+    fn cursor_values_round_trip_through_the_sink_text() {
+        for v in [
+            CursorValue::Integer(-3),
+            CursorValue::Timestamp(i64::MAX),
+            CursorValue::TimestampTz(i64::MIN),
+        ] {
+            assert_eq!(CursorValue::from_cursor(&v.to_cursor()).unwrap(), v);
+        }
+        assert_eq!(
+            CursorValue::Integer(7).to_cursor(),
+            Cursor(r#"{"type":"integer","value":7}"#.into())
+        );
+        assert!(CursorValue::from_cursor(&Cursor("7".into())).is_err());
+    }
+
+    #[test]
+    fn the_bound_is_the_window_top() {
+        let mut plan: Plan = serde_json::from_str(
+            r#"{"table":{"schema":"s","name":"t"},"schema":{"columns":[]},"view":"bounded_window",
+                "window":null,"splits":[],"max_data_tasks":1,"connections":0,
+                "estimate":{"bytes":0,"rows":0,"seconds":0},"split_reason":"",
+                "planning_cost":{"user_seconds":0.0,"system_seconds":0.0,"statements":0,"unmeasured_connections":0}}"#,
+        )
+        .unwrap();
+        assert_eq!(SourcePlan::bound(&plan), None);
+        plan.window = Some(Window {
+            column: "c".into(),
+            lower_exclusive: None,
+            upper_inclusive: CursorValue::Integer(9),
+        });
+        assert_eq!(
+            SourcePlan::bound(&plan),
+            Some(CursorValue::Integer(9).to_cursor())
+        );
     }
 
     #[test]

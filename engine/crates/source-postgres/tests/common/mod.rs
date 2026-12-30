@@ -121,6 +121,7 @@ pub(crate) fn full(table: TableRef) -> PlanRequest {
         on_schema_change: OnSchemaChange::Fail,
         previous_schema: None,
         split_key: None,
+        spread: false,
         query: None,
     }
 }

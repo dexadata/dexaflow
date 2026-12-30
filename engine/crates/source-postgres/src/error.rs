@@ -74,6 +74,22 @@ pub enum Error {
     /// The request itself is invalid: unknown column, bad cast, bad setting.
     #[error("invalid stream: {0}")]
     InvalidRequest(String),
+
+    /// Transactions writing to the relation, which may hold integer cursor
+    /// values at or below the highest one, stayed open longer than the
+    /// safety lag (ADR 0128 item 3). The plan fails rather than skip their
+    /// rows; a retry plans again.
+    #[error(
+        "{count} transaction(s) writing to the relation stayed open for more than the safety lag \
+         ({waited_seconds} s) and may still commit cursor values below the bound; \
+         retry later, or raise safety_lag_seconds"
+    )]
+    OpenTransactions {
+        /// Transactions still open.
+        count: u64,
+        /// How long the plan waited.
+        waited_seconds: u64,
+    },
 }
 
 /// A difference between two schemas of the same relation.

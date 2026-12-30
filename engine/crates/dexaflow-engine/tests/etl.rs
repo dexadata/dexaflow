@@ -67,6 +67,8 @@ struct Fixture {
     transform: Option<String>,
     /// The stream's data task count, when it fans out.
     data_tasks: Option<u32>,
+    /// The cursor column of an incremental stream, and its safety lag.
+    cursor: Option<(&'static str, Option<u64>)>,
 }
 
 impl Fixture {
@@ -96,7 +98,21 @@ impl Fixture {
             remote: None,
             transform: None,
             data_tasks: None,
+            cursor: None,
         }
+    }
+
+    /// Adds the orders `from..=to`, as a writer would after a run.
+    fn add_orders(&self, from: i64, to: i64) {
+        psql(
+            &self.conn,
+            &format!(
+                "INSERT INTO {}.orders
+                   SELECT g, g * 1.5, 'order ' || g, '2026-01-01'::timestamptz + g * interval '1 minute'
+                   FROM generate_series({from}, {to}) g",
+                self.schema
+            ),
+        );
     }
 
     fn lake(&self) -> PathBuf {
@@ -133,6 +149,12 @@ impl Fixture {
         }
         if let Some(n) = self.data_tasks {
             s["data_tasks"] = json!(n);
+        }
+        if let Some((column, lag)) = self.cursor {
+            s["cursor_column"] = json!(column);
+            if let Some(lag) = lag {
+                s["safety_lag_seconds"] = json!(lag);
+            }
         }
         s
     }
@@ -727,4 +749,192 @@ fn a_transform_over_many_rows_fails_the_plan_as_a_contract_error() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(3), "{stderr}");
     assert!(stderr.contains("row by row"), "{stderr}");
+}
+
+/// Starts `a` with a skip file and returns its exit code, log and the
+/// reason it wrote there.
+fn skipped(a: &Attempt<'_>, name: &str) -> (Option<i32>, String, Option<String>) {
+    let (mut cmd, result, _) = a.command();
+    let skip_file = a.fx.dir.join(name);
+    let out = cmd
+        .env("DEXAFLOW_STREAM_SKIP_FILE", &skip_file)
+        .output()
+        .unwrap();
+    assert!(!result.exists(), "a skipped task returns no value");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        std::fs::read_to_string(&skip_file).ok(),
+    )
+}
+
+/// One whole run of an append stream: plan, data and commit, the data task
+/// killed once and retried. Returns the plan value and the commit value.
+fn append_run(fx: &Fixture, run: &str) -> (Value, Value) {
+    let plan = attempt(fx, run, "plan", "append").ok();
+    let mut data = attempt(fx, run, "data", "append");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    data.killed();
+    data.try_number = 2;
+    data.epoch = 2;
+    let staged = data.ok();
+    let mut commit = attempt(fx, run, "commit", "append");
+    commit.upstream = vec![("orders.plan", plan.clone()), ("orders.data", staged)];
+    (plan, commit.ok())
+}
+
+#[test]
+fn an_incremental_stream_appends_each_row_once_across_runs_kills_and_a_cleared_plan() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    // An identity like integer cursor; no writer is open, so a zero lag
+    // takes the highest value at once.
+    fx.cursor = Some(("id", Some(0)));
+
+    let (plan1, done1) = append_run(&fx, "run1");
+    assert_eq!(plan1["publish"], true, "{plan1}");
+    assert_eq!(plan1["expected"], json!({"cursor": null}), "{plan1}");
+    assert_eq!(done1["outcome"], "applied", "{done1}");
+    assert_eq!(done1["rows"], ROWS);
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+
+    // The next run reads only the rows past the stored cursor.
+    fx.add_orders(ROWS + 1, ROWS + 250);
+    let (plan2, done2) = append_run(&fx, "run2");
+    assert_eq!(
+        plan2["expected"],
+        json!({"cursor": plan1["cursor_to"]}),
+        "{plan2}"
+    );
+    assert_ne!(plan2["cursor_to"], plan1["cursor_to"]);
+    assert_eq!(done2["rows"], 250, "{done2}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 250);
+
+    // A cleared plan of a run that published starts from the new cursor:
+    // nothing is past it, so its data and commit tasks skip and the table
+    // keeps every row once.
+    let mut again = attempt(&fx, "run2", "plan", "append");
+    again.try_number = 2;
+    again.epoch = 3;
+    let plan3 = again.ok();
+    assert_eq!(plan3["publish"], false, "{plan3}");
+    assert_eq!(plan3["cursor_to"], plan2["cursor_to"], "the cursor stays");
+    let mut data = attempt(&fx, "run2", "data", "append");
+    data.upstream = vec![("orders.plan", plan3.clone())];
+    data.try_number = 3;
+    data.epoch = 3;
+    let (code, stderr, reason) = skipped(&data, "skip-data.txt");
+    assert_eq!(code, Some(99), "{stderr}");
+    assert!(
+        reason
+            .as_deref()
+            .is_some_and(|r| r.contains("nothing past the stored cursor")),
+        "{reason:?}"
+    );
+    let mut commit = attempt(&fx, "run2", "commit", "append");
+    commit.upstream = vec![("orders.plan", plan3)];
+    commit.try_number = 2;
+    commit.epoch = 3;
+    let (code, stderr, _) = skipped(&commit, "skip-commit.txt");
+    assert_eq!(code, Some(99), "{stderr}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 250);
+}
+
+#[test]
+fn a_commit_of_an_incremental_plan_whose_cursor_moved_fails_without_publishing() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.cursor = Some(("id", Some(0)));
+    append_run(&fx, "run1");
+    fx.add_orders(ROWS + 1, ROWS + 10);
+    // Two plans past the same cursor: the second to commit would read the
+    // same rows again, so its precondition refuses it (ADR 0127 item 6).
+    let staged = |run: &'static str| {
+        let plan = attempt(&fx, run, "plan", "append").ok();
+        let mut d = attempt(&fx, run, "data", "append");
+        d.upstream = vec![("orders.plan", plan.clone())];
+        (plan, d.ok())
+    };
+    let (plan_a, data_a) = staged("run_a");
+    let (plan_b, data_b) = staged("run_b");
+    let mut c = attempt(&fx, "run_b", "commit", "append");
+    c.upstream = vec![("orders.plan", plan_b), ("orders.data", data_b)];
+    assert_eq!(c.ok()["rows"], 10);
+    let mut c = attempt(&fx, "run_a", "commit", "append");
+    c.upstream = vec![("orders.plan", plan_a), ("orders.data", data_a)];
+    let (code, stderr) = failed(&c);
+    assert_eq!(code, Some(3), "{stderr}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
+}
+
+#[test]
+fn a_time_cursor_without_a_lag_holds_back_by_the_default_one() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.cursor = Some(("at", None));
+    let (plan, done) = append_run(&fx, "run1");
+    // Every order is far older than the default lag, so the window ends at
+    // the newest one: every row is read.
+    assert_eq!(done["rows"], ROWS, "{done} {plan}");
+    let (_, stderr) = {
+        let a = attempt(&fx, "run2", "plan", "append");
+        let (mut cmd, _, _) = a.command();
+        let out = cmd.output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    assert!(stderr.contains("\"publish\":false"), "{stderr}");
+}
+
+#[test]
+fn a_cursor_in_replace_mode_is_a_contract_error() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.cursor = Some(("id", None));
+    let (code, stderr) = failed(&attempt(&fx, "run1", "plan", "replace"));
+    assert_eq!(code, Some(3), "{stderr}");
+    assert!(
+        stderr.contains("cursor_column needs mode append or merge"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_single_task_incremental_stream_keeps_the_snapshot_view() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.cursor = Some(("id", Some(0)));
+    let plan = attempt(&fx, "run1", "plan", "append").ok();
+    // One data task has no pods to share a window with, so the small
+    // table reads in one snapshot.
+    assert_eq!(plan["source"]["view"], "session_snapshot", "{plan}");
+}
+
+#[test]
+fn a_fanned_out_incremental_stream_plans_a_window_its_data_tasks_can_share() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.cursor = Some(("id", Some(0)));
+    fx.data_tasks = Some(3);
+    let plan = attempt(&fx, "run1", "plan", "append").ok();
+    // A snapshot cannot cross pods; a window on the cursor can.
+    assert_eq!(plan["source"]["view"], "bounded_window", "{plan}");
+    // The table is far below one split's size: one data task reads, and
+    // the others skip.
+    assert_eq!(plan["assignment"], json!([[0], [], []]), "{plan}");
+    let mut data0 = attempt(&fx, "run1", "data", "append");
+    data0.index = Some(0);
+    data0.upstream = vec![("orders.plan", plan.clone())];
+    let staged = data0.ok();
+    let mut data1 = attempt(&fx, "run1", "data", "append");
+    data1.index = Some(1);
+    data1.upstream = vec![("orders.plan", plan.clone())];
+    let (code, stderr, _) = skipped(&data1, "skip-1.txt");
+    assert_eq!(code, Some(99), "{stderr}");
+    let mut commit = attempt(&fx, "run1", "commit", "append");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data_0", staged)];
+    assert_eq!(commit.ok()["rows"], ROWS);
+    assert_eq!(fx.visible_rows(), ROWS as u64);
 }

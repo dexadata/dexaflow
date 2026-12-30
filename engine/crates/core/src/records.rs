@@ -185,7 +185,7 @@ pub struct Manifest {
 }
 
 /// What a commit task publishes, before the markers are read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommitPlan {
     /// The stream.
     pub stream: StreamRef,

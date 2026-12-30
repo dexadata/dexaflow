@@ -30,6 +30,11 @@ pub enum Output {
     Commit(CommitOutput),
 }
 
+/// A plan value of an older engine, without `publish`, published.
+const fn publishes() -> bool {
+    true
+}
+
 /// The plan task's value: everything the data and commit tasks of its
 /// generation need, and nothing that could change between their attempts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +51,11 @@ pub struct PlanOutput {
     pub expected: Expected,
     /// The cursor the commit stores, for an incremental stream.
     pub cursor_to: Option<Cursor>,
+    /// Whether the generation publishes. An incremental run with nothing
+    /// past the stored cursor publishes nothing, so its data and commit
+    /// tasks skip. Absent in a value of an older engine: it published.
+    #[serde(default = "publishes")]
+    pub publish: bool,
     /// The connector's plan: view, schema and splits.
     pub source: Value,
     /// Splits in the plan.
@@ -194,6 +204,7 @@ mod tests {
             mode: LoadMode::Replace,
             expected: Expected::Replaces(None),
             cursor_to: None,
+            publish: true,
             source: serde_json::json!({"splits": []}),
             splits: 0,
             assignment: vec![vec![]],
@@ -293,5 +304,12 @@ mod tests {
                 .0
                 .contains("version 9")
         );
+    }
+
+    #[test]
+    fn a_plan_value_without_publish_is_one_that_publishes() {
+        let mut v = serde_json::to_value(plan("orders")).unwrap();
+        v.as_object_mut().unwrap().remove("publish");
+        assert!(serde_json::from_value::<PlanOutput>(v).unwrap().publish);
     }
 }

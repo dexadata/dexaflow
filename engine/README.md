@@ -104,9 +104,17 @@ values only:
   other, then publishes exactly those markers in one atomic step and
   returns `applied` or `already_applied`.
 
-Today a stream runs with mode `replace` only (an append needs the
-incremental cursor, not dispatched yet, or every run would add the whole
-table again) and reads Postgres (`postgres`) into Parquet on a local directory
+A stream runs with mode `replace`, or `append` with `cursor_column` (an
+append without a cursor would add the whole table again on every run, so it
+is refused). An incremental stream's plan reads the sink's head and plans
+the rows past its cursor: an integer cursor waits for the writers open on
+the table, a time cursor holds back by `safety_lag_seconds` (60 seconds when
+unset), and a run with nothing past the cursor publishes nothing, so its
+data and commit tasks skip with the skip file. The commit's precondition is
+the cursor the plan started from, so two runs past the same cursor never
+both publish. With `data_tasks` above 1 the window is a bounded window cut
+on an integer cursor, which data tasks in separate pods can share, where a
+full refresh stays on one task. It reads Postgres (`postgres`) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
 bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
@@ -122,8 +130,9 @@ does not depend on the splits or on when a retry runs.
 Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
 lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
 broken record, a schema mismatch, another generation published first), 4 a
-connector or feature this build lacks, 99 a data task with no split (only
-with the skip file).
+connector or feature this build lacks, 99 a data task with no split or a
+data or commit task of a run with nothing past the cursor (only with the
+skip file).
 
 Every line on stderr is a JSON object with the attempt's keys (`tenant_id`,
 `dag_id`, `run_id`, `task_id`, `try_number`, plus `stream` and `role`). The
@@ -135,8 +144,8 @@ goes over OTLP/HTTP (protobuf) to the endpoint of
 `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, with
 the other standard `OTEL_*` variables. Its children are `source.plan`,
 `source.open` and one `source.read` per split (client spans with the
-`db.*` and `server.*` attributes), `sink.read_cursor`, `sink.stage` and
-`sink.publish`. Without an endpoint nothing is exported and no exporter
+`db.*` and `server.*` attributes), `sink.stage` and `sink.publish`; the
+plan span carries `dexaflow.incremental` and `dexaflow.publish`. Without an endpoint nothing is exported and no exporter
 thread starts. The agent passes the trace and exporter variables to the
 engine but not `OTEL_EXPORTER_OTLP_*HEADERS`, which usually hold a token.
 `tests/etl.rs` runs the binary against `DEXAFLOW_ENGINE_TEST_PG`, with an S3

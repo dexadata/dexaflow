@@ -21,17 +21,20 @@
 //! reads the same rows and publishes under the same commit id.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use arrow_array::RecordBatch;
-use dexaflow_engine_commit::{AssumeLive, DataTask, run_commit_task, run_data_task};
+use dexaflow_engine_commit::{
+    AssumeLive, DataTask, NoCopy, PlanTask, run_commit_task, run_data_task, run_plan_task,
+};
 use dexaflow_engine_core::{
-    Attempt, CommitOutcome, CommitPlan, Error, Expected, Generation, LoadMode, NoObserver, Sink,
+    Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NoObserver, Sink,
     Source, SourcePlan, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_postgres::{
-    ConnectionLimits, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession, PostgresSource,
-    contract::Mode as PgMode, contract::Split, sql::TableRef,
+    ConnectionLimits, CursorValue, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession,
+    PostgresSource, contract::Mode as PgMode, contract::Split, sql::TableRef,
 };
 use futures::{StreamExt, TryFutureExt, TryStreamExt};
 use opentelemetry::trace::{SpanKind, TraceContextExt};
@@ -118,13 +121,11 @@ pub async fn run(
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     match spec.role {
-        Role::Plan => plan(inv, &source, &sink, mode, log, cx)
+        Role::Plan => plan(inv, &source, &sink, stream, mode, log, cx)
             .await
             .map(|f| Ended::Finished(Box::new(f))),
         Role::Data => data(inv, &source, &sink, stream, log, stop, cx).await,
-        Role::Commit => commit(inv, &sink, stream, log, cx)
-            .await
-            .map(|f| Ended::Finished(Box::new(f))),
+        Role::Commit => commit(inv, &sink, stream, log, cx).await,
     }
 }
 
@@ -181,27 +182,48 @@ fn tenant(id: &str) -> String {
     }
 }
 
+/// The safety lag of an incremental stream that sets none: a source
+/// transaction open longer than this may have its rows skipped
+/// (ADR 0128 item 3).
+pub const DEFAULT_SAFETY_LAG: Duration = Duration::from_secs(60);
+
 fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
-    if spec.cursor_column.is_some() {
-        return Err(RunError::Unsupported(
-            "cursor_column (an incremental stream) is not dispatched by this build yet".into(),
-        ));
-    }
-    match spec.mode() {
-        Mode::Replace => Ok(LoadMode::Replace),
+    match (spec.mode(), spec.cursor_column.is_some()) {
+        // Only the rows past the stored cursor: every row once (ADR 0127).
+        (Mode::Append, true) => Ok(LoadMode::Append),
+        // The task file's check refuses a cursor in replace mode.
+        (Mode::Replace, _) => Ok(LoadMode::Replace),
         // Without a cursor an append reads the whole table, so every run,
         // and every cleared plan of a run, would add every row again: that
-        // breaks "every row once" (ADR 0127). It waits for the incremental
-        // cursor, which reads only the rows past the stored one.
-        Mode::Append => Err(RunError::Unsupported(
-            "mode append needs cursor_column (an incremental stream), which this build does not dispatch yet; \
-             without it every run would add the whole table again, so use mode replace"
+        // breaks "every row once" (ADR 0127).
+        (Mode::Append, false) => Err(RunError::Unsupported(
+            "mode append needs cursor_column: without it every run would add the whole table again; \
+             set cursor_column, or use mode replace"
                 .into(),
         )),
-        Mode::Merge => Err(RunError::Unsupported(
+        (Mode::Merge, _) => Err(RunError::Unsupported(
             "mode merge has no sink in this build".into(),
         )),
     }
+}
+
+/// The source's read mode: past the sink's cursor `from` for an
+/// incremental stream, everything otherwise.
+fn read_mode(spec: &StreamSpec, from: Option<&Cursor>) -> Result<PgMode, Error> {
+    let Some(cursor) = &spec.cursor_column else {
+        return Ok(PgMode::FullRefresh);
+    };
+    let previous_bound = from
+        .map(CursorValue::from_cursor)
+        .transpose()
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    Ok(PgMode::Incremental {
+        cursor: cursor.clone(),
+        safety_lag: spec
+            .safety_lag_seconds
+            .map_or(DEFAULT_SAFETY_LAG, Duration::from_secs),
+        previous_bound,
+    })
 }
 
 fn postgres_source(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSource, RunError> {
@@ -263,51 +285,66 @@ async fn plan(
     inv: &Invocation,
     source: &PostgresSource,
     sink: &ParquetSink,
+    stream: StreamRef,
     mode: LoadMode,
     log: &mut Log<'_>,
     cx: &Context,
 ) -> Result<Finished, RunError> {
     let spec = &inv.stream;
-    // The sink's head is the truth every plan starts from (ADR 0127 item 8).
-    let head = traced(
-        cx,
-        "sink.read_cursor",
-        SpanKind::Client,
-        Vec::new(),
-        sink.read_cursor(),
-    )
-    .await?;
-    let expected = Expected::Replaces(head.map(|h| h.commit_id));
-    let request = PlanRequest {
-        table: table_of(spec)?,
-        columns: None,
-        casts: std::collections::BTreeMap::new(),
-        mode: PgMode::FullRefresh,
-        on_schema_change: schema_policy(spec),
-        previous_schema: None,
-        split_key: None,
-        query: spec.source.query.clone(),
+    let generation = Generation {
+        run_id: inv.task.run_id.clone(),
+        plan_try: inv.task.try_number,
+        plan_epoch: inv.task.attempt_epoch,
     };
-    let planned = traced(
-        cx,
-        "source.plan",
-        SpanKind::Client,
-        db_attributes(inv.source_connection(), "plan"),
-        source.plan(&request),
-    )
-    .await
-    .map_err(|e| RunError::Failed(Error::store(e)))?;
+    let task = PlanTask {
+        stream,
+        generation,
+        mode,
+        incremental: spec.cursor_column.is_some(),
+    };
+    let table = table_of(spec)?;
+    // The sink's head is the truth every plan starts from (ADR 0127 item
+    // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
+    // copy of the cursor yet, so there is none to repair.
+    let generated = run_plan_task(sink, &NoCopy, &task, |from| async move {
+        let request = PlanRequest {
+            table,
+            columns: None,
+            casts: std::collections::BTreeMap::new(),
+            mode: read_mode(spec, from.as_ref())?,
+            on_schema_change: schema_policy(spec),
+            previous_schema: None,
+            split_key: None,
+            query: spec.source.query.clone(),
+            spread: spec.data_tasks() > 1,
+        };
+        traced(
+            cx,
+            "source.plan",
+            SpanKind::Client,
+            db_attributes(inv.source_connection(), "plan"),
+            source.plan(&request),
+        )
+        .await
+        .map_err(Error::store)
+    })
+    .await?;
+    let planned = &generated.plan;
     // A transform that cannot run fails the plan, before any data task
     // reads a row.
     if let Some(t) = &spec.transform {
         Transform::plan(&t.sql, planned.schema.arrow_schema()).map_err(RunError::Contract)?;
     }
     let estimate = planned.estimate();
-    let assignment = assign_splits(spec, &planned)?;
+    let assignment = assign_splits(spec, planned)?;
     cx.span().set_attribute(KeyValue::new(
         "dexaflow.splits",
         count(planned.splits().len() as u64),
     ));
+    cx.span()
+        .set_attribute(KeyValue::new("dexaflow.incremental", generated.incremental));
+    cx.span()
+        .set_attribute(KeyValue::new("dexaflow.publish", generated.publish));
     let _ = log.info(
         "stream planned",
         &[
@@ -317,6 +354,13 @@ async fn plan(
             ("rows_estimate", json!(estimate.rows)),
             ("bytes_estimate", json!(estimate.bytes)),
             ("split_reason", json!(planned.split_reason)),
+            ("incremental", json!(generated.incremental)),
+            ("cursor_from", json!(generated.from.as_ref().map(|c| &c.0))),
+            (
+                "cursor_to",
+                json!(generated.cursor_to.as_ref().map(|c| &c.0)),
+            ),
+            ("publish", json!(generated.publish)),
             ("data_tasks", json!(spec.data_tasks())),
             (
                 "reading_data_tasks",
@@ -324,23 +368,19 @@ async fn plan(
             ),
         ],
     );
-    let generation = Generation {
-        run_id: inv.task.run_id.clone(),
-        plan_try: inv.task.try_number,
-        plan_epoch: inv.task.attempt_epoch,
-    };
     let output = PlanOutput {
         version: VALUE_VERSION,
         stream: spec.name.clone(),
-        generation,
+        generation: generated.generation.clone(),
         mode,
-        expected,
-        cursor_to: None,
+        expected: generated.expected(),
+        cursor_to: generated.cursor_to.clone(),
+        publish: generated.publish,
         splits: planned.splits().len(),
         assignment: assignment.shares().to_vec(),
         rows_estimate: estimate.rows,
         bytes_estimate: estimate.bytes,
-        source: serde_json::to_value(&planned)
+        source: serde_json::to_value(planned)
             .map_err(|e| RunError::Failed(Error::Invalid(format!("encoding the plan: {e}"))))?,
     };
     Ok(Finished {
@@ -459,6 +499,9 @@ async fn data(
     let planned: PgPlan = serde_json::from_value(up.plan.source.clone())
         .map_err(|e| RunError::Contract(format!("the plan value does not decode: {e}")))?;
     let index = inv.stream.index();
+    if !up.plan.publish {
+        return Ok(Ended::Skipped(nothing_past(&up)));
+    }
     let (share, width) = match data_share(inv, &up, &planned)? {
         Share::Read { splits, width } => (splits, width),
         Share::Skip(reason) => return Ok(Ended::Skipped(reason)),
@@ -562,8 +605,11 @@ async fn commit(
     stream: StreamRef,
     log: &mut Log<'_>,
     cx: &Context,
-) -> Result<Finished, RunError> {
+) -> Result<Ended, RunError> {
     let up = upstream(inv)?;
+    if !up.plan.publish {
+        return Ok(Ended::Skipped(nothing_past(&up)));
+    }
     if up.data.is_empty() {
         return Err(RunError::Contract(format!(
             "no data value of stream {} upstream: the commit task needs one per data task",
@@ -619,7 +665,7 @@ async fn commit(
             ("cleaned", json!(report.cleaned)),
         ],
     );
-    Ok(Finished {
+    Ok(Ended::Finished(Box::new(Finished {
         output: Output::Commit(CommitOutput {
             version: VALUE_VERSION,
             stream: inv.stream.name.clone(),
@@ -629,7 +675,15 @@ async fn commit(
             cleaned: report.cleaned,
         }),
         counts: Counts::default(),
-    })
+    })))
+}
+
+/// Why a data or commit task of a generation with nothing to publish skips.
+fn nothing_past(up: &Upstream) -> String {
+    format!(
+        "stream {}: nothing past the stored cursor; the next run reads from it",
+        up.plan.stream
+    )
 }
 
 /// The fields of the "stream data staged" line: rows written and read,
