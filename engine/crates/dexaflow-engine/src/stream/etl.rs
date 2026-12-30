@@ -268,7 +268,7 @@ fn read_mode(spec: &StreamSpec, from: Option<&Cursor>) -> Result<PgMode, Error> 
     let previous_bound = from
         .map(CursorValue::from_cursor)
         .transpose()
-        .map_err(|e| Error::Invalid(e.to_string()))?;
+        .map_err(Error::Invalid)?;
     Ok(PgMode::Incremental {
         cursor: cursor.clone(),
         safety_lag: spec

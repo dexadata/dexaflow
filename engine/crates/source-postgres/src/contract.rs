@@ -1,17 +1,18 @@
 //! The types of the connector contract (ADR 0129 item 1) as this source
 //! fills them: the request, the plan and its splits. The traits, the view
 //! kinds, the estimate and the cost are the engine core's
-//! ([`dexaflow_engine_core::Source`]). Everything a plan fixes is
+//! ([`dexaflow_engine_core::Source`]); the values and decisions every
+//! source shares are in `dexaflow_source_contract`. Everything a plan fixes is
 //! serializable, because the plan task writes it to the stream's manifest
 //! and the data task reads it back.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::Duration;
 
 use arrow_schema::{Field, Schema, SchemaRef};
 use dexaflow_engine_core::{Cursor, SOURCE_TYPE_KEY, SourcePlan};
 pub use dexaflow_engine_core::{Estimate, SourceCost, ViewKind};
+pub use dexaflow_source_contract::{ConnectionLimits, CursorValue, Mode, OnSchemaChange, Window};
 use serde::{Deserialize, Serialize};
 
 use crate::sql::TableRef;
@@ -110,75 +111,6 @@ impl PlannedSchema {
     }
 }
 
-/// What a new plan does when the source schema differs from the previous
-/// plan's (ADR 0128 item 7).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OnSchemaChange {
-    /// Any difference fails the plan.
-    #[default]
-    Fail,
-    /// New columns are read too; any other difference fails.
-    AddColumns,
-    /// New columns are left out; any other difference fails.
-    IgnoreNew,
-}
-
-/// A cursor value, in the unit of its column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "type", content = "value")]
-pub enum CursorValue {
-    /// An integer column.
-    Integer(i64),
-    /// A `timestamp` column, in microseconds since 1970-01-01 as written.
-    Timestamp(i64),
-    /// A `timestamptz` column, in microseconds since 1970-01-01 UTC.
-    TimestampTz(i64),
-}
-
-impl CursorValue {
-    /// The value as the sink stores it: a small JSON object naming the kind,
-    /// so a value read back is never compared with one of another column
-    /// type.
-    #[must_use]
-    pub fn to_cursor(self) -> Cursor {
-        // Serializing a tagged enum of integers cannot fail.
-        Cursor(serde_json::to_string(&self).unwrap_or_default())
-    }
-
-    /// The value a sink stored with [`CursorValue::to_cursor`].
-    ///
-    /// # Errors
-    ///
-    /// [`crate::Error::InvalidRequest`] when the stored text is not a cursor
-    /// of this source, as when a stream's source changed under its sink.
-    pub fn from_cursor(cursor: &Cursor) -> crate::Result<Self> {
-        serde_json::from_str(&cursor.0).map_err(|e| {
-            crate::Error::InvalidRequest(format!(
-                "the sink's cursor {:?} is not a Postgres cursor: {e}",
-                cursor.0
-            ))
-        })
-    }
-}
-
-/// How a stream reads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "mode")]
-pub enum Mode {
-    /// Every row, every run.
-    FullRefresh,
-    /// Rows past the previous bound (ADR 0128 item 3).
-    Incremental {
-        /// Cursor column.
-        cursor: String,
-        /// The longest a source transaction may stay open.
-        safety_lag: Duration,
-        /// The bound the previous run committed, if any.
-        previous_bound: Option<CursorValue>,
-    },
-}
-
 /// What a plan does with a column whose type has no mapping in the type
 /// table (ADR 0128 item 6, amendment of 2026-12-30).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,42 +187,6 @@ pub struct PlanRequest {
     pub on_bad_value: OnBadValue,
 }
 
-/// Limits of one connection (ADR 0128 items 2 and 4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConnectionLimits {
-    /// Most connections a data task opens: the slots of the connection's
-    /// pool it takes.
-    pub max_connections: usize,
-    /// Longest a snapshot may pin the source.
-    pub max_snapshot_age: Duration,
-    /// Bytes per second one connection is assumed to read, for estimates.
-    pub read_bytes_per_second: u64,
-    /// Size of one split a plan aims at.
-    pub target_split_bytes: u64,
-}
-
-impl Default for ConnectionLimits {
-    fn default() -> Self {
-        Self {
-            max_connections: 4,
-            max_snapshot_age: Duration::from_mins(30),
-            read_bytes_per_second: 32 << 20,
-            target_split_bytes: 1 << 30,
-        }
-    }
-}
-
-/// A cursor window: exclusive at the bottom, inclusive at the top.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Window {
-    /// Cursor column.
-    pub column: String,
-    /// Rows strictly above this value, or every row when `None`.
-    pub lower_exclusive: Option<CursorValue>,
-    /// Rows at or below this value. This is the bound the stream commits.
-    pub upper_inclusive: CursorValue,
-}
-
 /// One unit of reading.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "split")]
@@ -342,6 +238,22 @@ pub struct Plan {
     pub split_reason: String,
     /// CPU the source spent on planning.
     pub planning_cost: SourceCost,
+}
+
+impl dexaflow_source_contract::PlanColumn for PlannedColumn {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn source_type(&self) -> &str {
+        &self.source_type
+    }
+
+    /// Same source type and modifier, and same type read after the cast.
+    fn same_type(&self, other: &Self) -> bool {
+        (self.source_oid, self.source_typmod) == (other.source_oid, other.source_typmod)
+            && (self.type_oid, self.typmod) == (other.type_oid, other.typmod)
+    }
 }
 
 impl SourcePlan for Plan {
@@ -447,30 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_conservative() {
-        let l = ConnectionLimits::default();
-        assert_eq!(l.max_connections, 4);
-        assert_eq!(l.max_snapshot_age, Duration::from_mins(30));
-        assert_eq!(OnSchemaChange::default(), OnSchemaChange::Fail);
-    }
-
-    #[test]
-    fn cursor_values_round_trip_through_the_sink_text() {
-        for v in [
-            CursorValue::Integer(-3),
-            CursorValue::Timestamp(i64::MAX),
-            CursorValue::TimestampTz(i64::MIN),
-        ] {
-            assert_eq!(CursorValue::from_cursor(&v.to_cursor()).unwrap(), v);
-        }
-        assert_eq!(
-            CursorValue::Integer(7).to_cursor(),
-            Cursor(r#"{"type":"integer","value":7}"#.into())
-        );
-        assert!(CursorValue::from_cursor(&Cursor("7".into())).is_err());
-    }
-
-    #[test]
     fn the_bound_is_the_window_top() {
         let mut plan: Plan = serde_json::from_str(
             r#"{"table":{"schema":"s","name":"t"},"schema":{"columns":[]},"view":"bounded_window",
@@ -489,12 +377,6 @@ mod tests {
             SourcePlan::bound(&plan),
             Some(CursorValue::Integer(9).to_cursor())
         );
-    }
-
-    #[test]
-    fn cursor_values_order_within_a_kind() {
-        assert!(CursorValue::Integer(1) < CursorValue::Integer(2));
-        assert!(CursorValue::TimestampTz(-1) < CursorValue::TimestampTz(0));
     }
 
     #[test]
