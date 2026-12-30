@@ -211,6 +211,29 @@ soak-selftest: ## Prove the soak's assertions can fail: injects a real outage th
 	  || exit 1; \
 	echo "soak-selftest OK: the battery went red (exit 1, violations recorded) as designed"
 
+# ADR 0115 section 4: the incremental tick in shadow under faults. Any shadow
+# drift, a leader that stops keeping the plan feed, or a lost schedule slot
+# fails it. See test/soak/README.md, "The incremental tick in shadow".
+SOAK_INCREMENTAL_DURATION ?= 2h
+.PHONY: soak-incremental
+soak-incremental: ## Soak with scheduler.incremental_tick shadow and --faults incremental (Postgres restarts, control plane kills, pauses). SOAK_INCREMENTAL_DURATION, default 2h.
+	bash test/soak/soak.sh --duration $(SOAK_INCREMENTAL_DURATION) --incremental-tick shadow \
+	  --faults incremental --label incremental-shadow
+
+.PHONY: soak-incremental-selftest
+soak-incremental-selftest: ## Prove the drift check can fail: disables the plan feed trigger on task_instances updates for 5 minutes in shadow. MUST exit 1 with view_drift recorded.
+	@bash test/soak/soak.sh --duration 12m --incremental-tick shadow --faults selftest-drift \
+	  --label selftest-drift --out .soak/selftest-drift; \
+	code=$$?; \
+	if [ $$code -ne 1 ]; then \
+	  echo "soak-incremental-selftest FAILED: expected exit 1 (violations), got $$code."; \
+	  exit 1; \
+	fi; \
+	python3 -c 'import json,sys; v=json.load(open(".soak/selftest-drift/verdict.json")); \
+	sys.exit(0) if (v.get("violations_by_check") or {}).get("view_drift") else sys.exit("soak-incremental-selftest FAILED: red, but not for view_drift: %s" % v.get("violations_by_check"))' \
+	  || exit 1; \
+	echo "soak-incremental-selftest OK: view_drift fired on a stale view, as designed"
+
 .PHONY: soak-warmpool-ab
 soak-warmpool-ab: ## Warm-pool A/B on k3d (ADR 0058): same workload with pools off and on, interleaved. Needs k3d, docker and migrate. Exits 2 when it measured nothing. Not yet run green on a cluster.
 	bash test/soak/warmpool-ab.sh

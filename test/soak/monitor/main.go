@@ -77,6 +77,15 @@ type options struct {
 	faultsFile string
 	label      string
 
+	// incrementalTick is the scheduler.incremental_tick the control plane
+	// runs (off, shadow, on); anything but off turns on the drift checks.
+	incrementalTick string
+
+	// slotJudgeLag and slotBootGrace bound the slot reconciliation (slots.go):
+	// a run shorter than their sum judges no slot at all.
+	slotJudgeLag  time.Duration
+	slotBootGrace time.Duration
+
 	// maxDuration is the ceiling --duration may not exceed. 72h by default,
 	// raised on purpose for a cluster soak that has to cover a week.
 	maxDuration time.Duration
@@ -123,6 +132,9 @@ func run() (int, error) {
 	flag.Int64Var(&o.minFreeBytes, "min-free-bytes", 10<<30, "stop cleanly when the filesystem holding --out drops below this much free space")
 	flag.StringVar(&o.dataDir, "data-dir", "", "comma-separated list of directories the soak writes into (DuckDB scratch, Lite's task logs, the evidence dir); summed every sample, empty disables the check")
 	flag.StringVar(&o.faultsFile, "faults", "", "JSONL file of declared fault windows written by the harness (empty = no faults expected)")
+	flag.StringVar(&o.incrementalTick, "incremental-tick", "off", "the scheduler.incremental_tick the control plane runs (off, shadow, on); shadow and on turn on the view_drift and incremental_tick_inactive checks")
+	flag.DurationVar(&o.slotJudgeLag, "slot-judge-lag", slotJudgeLag, "how long after a slot came due missed_slot waits for its run; lower it only for a short run whose DAGs finish well inside it")
+	flag.DurationVar(&o.slotBootGrace, "slot-boot-grace", slotBootGrace, "slots due this soon after the start are not judged: the control plane was still booting")
 	flag.StringVar(&o.label, "label", "soak", "label recorded in every sample, e.g. warm-on / warm-off")
 	flag.DurationVar(&o.maxDuration, "max-duration", 72*time.Hour, "the ceiling --duration may not exceed; raise it deliberately for a multi-day cluster soak (at most 336h)")
 	flag.Parse()
@@ -239,6 +251,12 @@ func (o *options) validate() error {
 	}
 	if o.duration > o.maxDuration {
 		return fmt.Errorf("--duration %s exceeds the %s ceiling (--max-duration); run several bounded soaks instead", o.duration, o.maxDuration)
+	}
+	if o.slotJudgeLag <= 0 || o.slotBootGrace < 0 {
+		return errors.New("--slot-judge-lag must be positive and --slot-boot-grace not negative")
+	}
+	if !incrementalModes[o.incrementalTick] {
+		return fmt.Errorf("--incremental-tick %q: want off, shadow or on", o.incrementalTick)
 	}
 	if o.metricsURL == "" {
 		derived, err := deriveLiteMetricsURL(o.apiURL)

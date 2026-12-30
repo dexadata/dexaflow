@@ -10,6 +10,7 @@
 #   bash test/soak/soak.sh                          # 30 min, no faults
 #   bash test/soak/soak.sh --duration 12h --faults standard
 #   bash test/soak/soak.sh --duration 6m --faults selftest-red   # must go RED
+#   bash test/soak/soak.sh --duration 12h --incremental-tick shadow --faults incremental
 #
 # What it runs: test/soak/dags, six DAG projects on cron schedules, on
 # `dexaflow lite` with the subprocess executor against a dedicated Postgres
@@ -49,6 +50,14 @@ OUT_ROOT="${SOAK_OUT_ROOT:-$ROOT/.soak}"
 KEEP_DB=0
 PURGE=0
 FRESH=1
+# scheduler.incremental_tick for the control plane (ADR 0115). shadow and on
+# need scheduler.lease_fencing, which the harness turns on with them, and turn
+# on the monitor's view_drift and incremental_tick_inactive checks.
+INCREMENTAL_TICK="${SOAK_INCREMENTAL_TICK:-off}"
+# Empty keeps the monitor's defaults (20m and 10m). A short run lowers them so
+# missed_slot still judges slots; see test/soak/README.md.
+SLOT_JUDGE_LAG="${SOAK_SLOT_JUDGE_LAG:-}"
+SLOT_BOOT_GRACE="${SOAK_SLOT_BOOT_GRACE:-}"
 
 usage() {
   sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -56,11 +65,16 @@ usage() {
 
 Flags:
   --duration D      wall-clock ceiling as Ns/Nm/Nh/Nd (default 30m, hard max 72h)
-  --faults PLAN     none | standard | selftest-red | "kind:dur:offset,..."
+  --faults PLAN     none | standard | incremental | selftest-red | "kind:dur:offset,..."
   --mode MODE       soak (default) | credential-ceiling. credential-ceiling
                     lowers auth.max_attempt_credential_lifetime and requires
                     soak_token to FAIL because its credential lapsed. It is an
                     inverted run: green means the bound was NOT enforced.
+  --incremental-tick MODE
+                    off (default) | shadow | on: the scheduler tick of ADR 0115.
+                    shadow and on also turn on scheduler.lease_fencing, and the
+                    monitor fails the run on any shadow or resync drift and on
+                    a leader that is not reading the plan feed.
   --label NAME      label recorded in every sample (default soak)
   --out DIR         evidence directory (default .soak/<timestamp>)
   --keep-db         do not stop the Postgres container on teardown
@@ -73,6 +87,12 @@ Fault kinds:
   pgpause:DUR       docker pause the soak Postgres for DUR, then unpause
   sigstop:DUR       SIGSTOP the control-plane process for DUR, then SIGCONT
   restart           SIGKILL the control plane and start it again
+  pgrestart         docker restart the soak Postgres: every session ends, the
+                    leader loses its lock, and the server's start time changes
+  feeddrop:DUR      disable the plan_changes trigger on task_instances updates
+                    for DUR. The deliberately-red self test of
+                    --incremental-tick: task state changes stop reaching the
+                    feed, so the kept view goes stale and view_drift must fire.
   overrun:DUR       declare a 45s fault window but pause Postgres for DUR.
                     This is the deliberately-red self test: a real fault that
                     outlives the window the harness claimed for it.
@@ -202,6 +222,7 @@ while [ $# -gt 0 ]; do
     --faults)   FAULTS="$2"; shift 2 ;;
     --mode)     MODE="$2"; shift 2 ;;
     --label)    LABEL="$2"; shift 2 ;;
+    --incremental-tick) INCREMENTAL_TICK="$2"; shift 2 ;;
     --out)      OUT_DIR="$2"; shift 2 ;;
     --rows)     ROWS="$2"; shift 2 ;;
     --keep-db)  KEEP_DB=1; shift ;;
@@ -211,6 +232,11 @@ while [ $# -gt 0 ]; do
     *) echo "unknown flag: $1" >&2; usage; exit 2 ;;
   esac
 done
+
+case "$INCREMENTAL_TICK" in
+  off|shadow|on) : ;;
+  *) echo "--incremental-tick must be off, shadow or on, got '$INCREMENTAL_TICK'" >&2; exit 2 ;;
+esac
 
 OUT_DIR="${OUT_DIR:-$OUT_ROOT/$(date -u +%Y%m%dT%H%M%SZ)-$LABEL}"
 mkdir -p "$OUT_DIR" || { echo "cannot create $OUT_DIR" >&2; exit 2; }
@@ -342,7 +368,7 @@ collect_evidence() {
     echo "go=$(go version 2>/dev/null)"
     echo "docker=$(docker --version 2>/dev/null)"
     echo "leoflow_commit=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)"
-    echo "duration=$DURATION faults=$FAULTS label=$LABEL"
+    echo "duration=$DURATION faults=$FAULTS label=$LABEL incremental_tick=$INCREMENTAL_TICK"
     echo "rows=$ROWS fanout_rows=$FANOUT_ROWS long_seconds=$LONG_SECONDS"
   } > "$OUT_DIR/environment.txt" 2>/dev/null
   # The metrics listener, not the API port: Lite serves /metrics on --port + 1010
@@ -553,6 +579,10 @@ start_lite() {
     "PYTHONPATH=${PYTHONPATH:-$ROOT/parser}"
   )
   [ -n "$CREDENTIAL_CEILING" ] && envv+=("LEOFLOW_AUTH_MAX_ATTEMPT_CREDENTIAL_LIFETIME=$CREDENTIAL_CEILING")
+  # Always set, off included, so a value in the caller's environment cannot
+  # change the tick under a run that records another one.
+  envv+=("DEXAFLOW_SCHEDULER_INCREMENTAL_TICK=$INCREMENTAL_TICK")
+  [ "$INCREMENTAL_TICK" != "off" ] && envv+=("DEXAFLOW_SCHEDULER_LEASE_FENCING=true")
   env "${envv[@]}" \
     "$BIN/leoflow" lite --no-up --executor subprocess --port "$API_PORT" "$WORKSPACE" \
       >> "$OUT_DIR/lite.log" 2>&1 &
@@ -638,6 +668,26 @@ inject_fault() { # kind duration_seconds
       sleep "$dur"
       kill -CONT "$pid" 2>/dev/null
       ;;
+    pgrestart)
+      # A clean restart (docker sends SIGTERM, Postgres shuts down fast), so no
+      # committed write is lost: what it takes away is every session, the
+      # leader's lock with them, and the server start time the incremental
+      # tick watches for a failover. The window covers the restart and the new
+      # leader's wait for older transactions before it loads its view.
+      declare_window "pgrestart" "$start" "$((start + 60))" "docker restart of the soak Postgres"
+      docker restart -t 10 leoflow-soak-postgres >/dev/null 2>&1 \
+        || warn "pgrestart: docker restart of leoflow-soak-postgres failed"
+      ;;
+    feeddrop)
+      # Declared under its own kind, so no check is suppressed for it: the
+      # point is that view_drift fires on a view the feed stopped updating.
+      declare_window "feeddrop" "$start" "$((start + dur))" "plan_changes_update trigger on task_instances disabled"
+      psql_q "ALTER TABLE task_instances DISABLE TRIGGER plan_changes_update" >/dev/null \
+        || warn "feeddrop: could not disable the trigger"
+      sleep "$dur"
+      psql_q "ALTER TABLE task_instances ENABLE TRIGGER plan_changes_update" >/dev/null \
+        || warn "feeddrop: could not enable the trigger again"
+      ;;
     restart)
       local pid; pid="$(control_plane_pid)"
       declare_window "restart" "$start" "$((start + 60))" "SIGKILL and restart of the control plane"
@@ -694,11 +744,17 @@ fault_plan_for() {
     # Spread across the run: an outage a quarter in, a frozen scheduler past
     # halfway, a hard restart near the end. Offsets are percentages of the run.
     standard) echo "pgpause:45:25 sigstop:45:55 restart:0:80" ;;
+    # For --incremental-tick: each fault makes the leader drop or reload its
+    # kept view (a lost lock, a new process, a new database start time), twice
+    # each, with time between them for the view to be kept and compared again.
+    incremental) echo "pgrestart:0:15 restart:0:30 pgpause:45:45 pgrestart:0:60 sigstop:45:72 restart:0:85" ;;
     # 300 s of real outage behind a 45 s declared window.
     # 150 s, not longer: with Postgres paused each sample waits out its query
     # timeout (about 22 s apart), and 12 unreachable samples ABORT the run as a
     # harness failure (#1257) before any product verdict. 300 s did exactly that.
     selftest-red) echo "overrun:150:30" ;;
+    # Five minutes of task state changes the feed never hears about.
+    selftest-drift) echo "feeddrop:300:30" ;;
     *) echo "$1" | tr ',' ' ' | tr ':' ':' ;;
   esac
 }
@@ -726,7 +782,9 @@ log "starting the monitor (samples every $SAMPLE_INTERVAL, ceiling $DURATION)"
   --db "$DB_URL" --api "$API" --out "$OUT_DIR" \
   --duration "${DURATION_S}s" --interval "$SAMPLE_INTERVAL" \
   --metrics "http://127.0.0.1:${METRICS_PORT}" \
-  --faults "$FAULTS_FILE" --data-dir "$SOAK_DATA_DIR,$SOAK_HOME/.dexaflow/dev/logs,$OUT_DIR" --label "$LABEL" \
+  --faults "$FAULTS_FILE" --incremental-tick "$INCREMENTAL_TICK" \
+  ${SLOT_JUDGE_LAG:+--slot-judge-lag "$SLOT_JUDGE_LAG"} ${SLOT_BOOT_GRACE:+--slot-boot-grace "$SLOT_BOOT_GRACE"} \
+  --data-dir "$SOAK_DATA_DIR,$SOAK_HOME/.dexaflow/dev/logs,$OUT_DIR" --label "$LABEL" \
   --max-db-bytes "$MAX_DB_BYTES" --max-data-bytes "$MAX_DATA_BYTES" --min-free-bytes "$MIN_FREE_BYTES" \
   > "$OUT_DIR/monitor.log" 2>&1 &
 MONITOR_PID=$!

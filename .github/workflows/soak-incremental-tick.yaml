@@ -1,0 +1,137 @@
+name: Soak incremental tick (shadow)
+
+# ADR 0115 section 4: scheduler.incremental_tick stays off by default until CI
+# and Lite run shadow with no difference between the incremental and the full
+# tick. This is that run. test/soak/soak.sh boots Lite with
+# scheduler.incremental_tick shadow (and scheduler.lease_fencing, which it
+# requires) on the soak workload, restarts Postgres twice, kills the control
+# plane twice, and pauses the database and the scheduler, and the monitor fails
+# the run on any shadow drift, on a leader that stops keeping the plan feed,
+# and on a schedule slot with no run (missed_slot).
+#
+# Before that, a self test proves the drift check can fail: it disables the
+# plan_changes trigger on task_instances updates for five minutes, so the kept
+# view goes stale, and the run MUST end red with view_drift recorded.
+#
+# Lite and one Postgres container, no cluster. It runs on the first rc of every
+# minor (vX.Y.0-rc.N), on demand, and on pull requests that change the
+# incremental tick, the plan feed or the harness, never on every push.
+on:
+  push:
+    tags: ["v*.*.0-rc.*"]
+  workflow_dispatch: {}
+  pull_request:
+    branches: [main, "release-*"]
+    paths:
+      - "internal/scheduler/incremental*.go"
+      - "internal/scheduler/kept_view*.go"
+      - "internal/scheduler/view_*.go"
+      - "internal/planfeed/**"
+      - "internal/serverapp/incremental_tick*.go"
+      - "test/soak/**"
+      - ".github/workflows/soak-incremental-tick.yaml"
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes this run; every other run gets
+# a group of its own (see soak-smoke.yaml for why a shared group cancels a
+# waiting run).
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOPROXY: https://proxy.golang.org|direct
+
+jobs:
+  shadow:
+    name: Soak in shadow with faults (drift self test, then 30 minutes)
+    runs-on: ubuntu-26.04
+    # 12 + 30 minutes of soak, two boots, the build, and the harness's own
+    # grace. The harness has its own ceiling and watchdog; this is the outer stop.
+    timeout-minutes: 75
+    env:
+      PYTHONPATH: parser
+      # A 30 minute run judges no slot with the 20 minute default lag; every
+      # soak DAG finishes well inside 8 minutes except soak_long and
+      # soak_token, whose overruns the check already explains.
+      SOAK_SLOT_JUDGE_LAG: 8m
+      SOAK_SLOT_BOOT_GRACE: 3m
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Test the monitor
+        run: go test ./test/soak/...
+
+      - name: Self test, the drift check must go red
+        run: |
+          set -uo pipefail
+          bash test/soak/soak.sh --duration 12m --incremental-tick shadow --faults selftest-drift \
+            --label selftest-drift --out "$GITHUB_WORKSPACE/.soak/selftest-drift"
+          code=$?
+          if [ "$code" -ne 1 ]; then
+            echo "expected exit 1 (violations), got $code: 0 means view_drift missed a stale view, 2 means the harness never ran"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, sys
+          v = json.load(open(".soak/selftest-drift/verdict.json"))
+          by = v.get("violations_by_check") or {}
+          print(f"verdict={v['verdict']} violations={by}")
+          if not by.get("view_drift"):
+              sys.exit("the run went red, but not for view_drift: the self test proves nothing about the drift check")
+          PY
+
+      - name: Soak in shadow with faults for 30 minutes
+        run: |
+          bash test/soak/soak.sh --duration 30m --incremental-tick shadow --faults incremental \
+            --label shadow --out "$GITHUB_WORKSPACE/.soak/shadow"
+
+      - name: The shadow run must have produced real evidence
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import collections, json, pathlib, sys
+          out = pathlib.Path(".soak/shadow")
+          v = json.loads((out / "verdict.json").read_text())
+          samples = [json.loads(l) for l in (out / "samples.jsonl").read_text().splitlines() if l]
+          faults = collections.Counter(json.loads(l)["kind"] for l in (out / "faults.jsonl").read_text().splitlines() if l)
+          on = sum(1 for s in samples if s.get("plan_feed_switch_on"))
+          drift = max((s.get("scheduler_shadow_drift_total") or 0) for s in samples) if samples else 0
+          print(f"verdict={v['verdict']} samples={len(samples)} switch_on={on} faults={dict(faults)} max_shadow_drift={drift}")
+          problems = []
+          if v["verdict"] != "PASS":
+              problems.append(f"verdict was {v['verdict']}: {v['violations_by_check']}")
+          if len(samples) < 120:
+              problems.append(f"only {len(samples)} samples in 30 minutes at a 10 s interval")
+          if on < len(samples) * 0.7:
+              problems.append(f"the plan feed switch was on in {on} of {len(samples)} samples: shadow was not running most of the time")
+          for kind, want in (("pgrestart", 2), ("restart", 2), ("pgpause", 1), ("sigstop", 1)):
+              if faults[kind] < want:
+                  problems.append(f"fault {kind} ran {faults[kind]} times, want {want}")
+          if not any(s["total_task_instances"] > 0 for s in samples):
+              problems.append("no task instance was ever observed: the workload did not run")
+          if problems:
+              print("\n".join("  - " + p for p in problems))
+              sys.exit(1)
+          print("shadow evidence is complete")
+          PY
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: soak-incremental-tick-evidence
+          path: .soak
+          retention-days: 14

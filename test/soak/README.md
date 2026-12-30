@@ -90,6 +90,53 @@ and two consecutive late runs begin colliding.
 
 It is silent inside a fault window, where being late is the correct behavior.
 
+## The incremental tick in shadow
+
+`scheduler.incremental_tick` ([ADR 0115](https://dexaflow.dexadata.ai/project/adrs/0115-control-plane-loops-cost-what-changed/))
+stays `off` by default until CI and Lite have run `shadow` with no difference
+between the two ticks (section 4 of the ADR). The soak is that run:
+
+```sh
+bash test/soak/soak.sh --duration 12h --incremental-tick shadow --faults incremental
+make soak-incremental             # the same, SOAK_INCREMENTAL_DURATION (default 2h)
+make soak-incremental-selftest    # must exit exactly 1 with view_drift recorded
+```
+
+`--incremental-tick shadow` (or `on`) boots Lite with that tick and with
+`scheduler.lease_fencing`, which both require, and turns on two checks:
+
+| Check | Red when |
+|---|---|
+| `view_drift` | `dexaflow_scheduler_shadow_drift_total` or `dexaflow_scheduler_resync_drift_total` moved since the last sample. Inside fault windows too: a fault may make the leader reload its view, never plan from a wrong one. Counted per event, across control plane restarts |
+| `incremental_tick_inactive` | outside the start-up grace and three minutes after every fault window, `plan_changes_switch.enabled_until` is not in the future. A leader in `shadow` or `on` renews it every 30 s, so this is what tells "no drift" from "no incremental tick" |
+
+`--faults incremental` takes the view away from the leader six times, each a
+different way: a Postgres restart at 15% and 60% (`pgrestart`: every session
+ends, the leader's lock with them, and the server start time changes), a
+control plane SIGKILL at 30% and 85%, a 45 s `pgpause` at 45% and a 45 s
+`sigstop` at 72%. `missed_slot` keeps running through all of them: a fault may
+delay a run, never lose one.
+
+The deliberate red is `--faults selftest-drift`: it disables the
+`plan_changes_update` trigger on `task_instances` for five minutes, so task
+state changes stop reaching the feed while the leader keeps planning from its
+view. Shadow compares that view with a fresh read every tick, so `view_drift`
+must fire, and the run must exit 1. A run killed inside that window leaves the
+trigger disabled; the next run resets the database.
+
+What a green shadow soak shows is what the counter can show: for every tick,
+the kept view matched the database and the incremental tick would have picked
+the same transitions. What the counter cannot see (tenant turns, dispatch
+budgets, materialization, eager promotion's second pass) is listed under "The
+incremental tick" in `operate/scheduler-resilience.md` and covered by the
+scheduler's equivalence test. A run shorter than about 35 minutes judges no
+slot with the default 20 minute lag, so the CI run sets `SOAK_SLOT_JUDGE_LAG=8m`
+and `SOAK_SLOT_BOOT_GRACE=3m` (`--slot-judge-lag`, `--slot-boot-grace` on the
+monitor). The CI run is `.github/workflows/soak-incremental-tick.yaml`: the
+self test, then 30 minutes of `shadow` with `--faults incremental`, on the
+first rc of every minor, on demand, and on pull requests that change the
+incremental tick, the plan feed or this harness.
+
 
 ## 1. What "the scheduler did not wedge" means as a measurement
 
