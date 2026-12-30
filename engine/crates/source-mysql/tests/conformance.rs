@@ -753,8 +753,14 @@ async fn an_integer_cursor_cuts_its_window_into_ranges() {
             assert!((4001..=5000).contains(cut), "{plan:#?}");
         }
     }
-    // Sized by the window's rows, not the table's.
+    // Sized by the window's rows, not the table's, at the table's bytes
+    // per row.
     assert_eq!(plan.estimate.rows, 1999);
+    let whole = source.plan(&full(db.table("e"))).await.unwrap().estimate;
+    assert_eq!(
+        plan.estimate.bytes,
+        1999 * (whole.bytes / whole.rows.max(1))
+    );
     let b = concat(&read_all(&source, &plan).await);
     let mut ids: Vec<i64> = b.column(0).as_primitive::<Int64Type>().values().to_vec();
     ids.sort_unstable();
@@ -777,6 +783,30 @@ async fn an_integer_cursor_cuts_its_window_into_ranges() {
         plan.split_reason
     );
     assert_eq!(rows(&read_all(&source, &plan).await), 1999);
+    // A time cursor is not cut: its window splits on the table's key.
+    db.exec(
+        "CREATE TABLE t (id bigint PRIMARY KEY, at datetime(6) NOT NULL);
+         INSERT INTO t WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+           SELECT i, TIMESTAMP('2026-01-01') + INTERVAL i SECOND FROM n;
+         ANALYZE TABLE t",
+    )
+    .await;
+    let mut r = full(db.table("t"));
+    r.mode = Mode::Incremental {
+        cursor: "at".into(),
+        safety_lag: Duration::ZERO,
+        previous_bound: None,
+    };
+    r.spread = true;
+    let plan = source.plan(&r).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert!(
+        plan.splits
+            .iter()
+            .all(|s| !matches!(s, Split::KeyRange { column, .. } if column == "at")),
+        "{plan:#?}"
+    );
+    assert_eq!(rows(&read_all(&source, &plan).await), 10_000);
     db.drop().await;
 }
 
