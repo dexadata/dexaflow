@@ -1557,8 +1557,11 @@ async fn key_ranges_follow_the_rows_across_a_gap_and_within_the_window() {
     let Some(db) = Db::new().await else { return };
     // 40,000 analyzed keys, then a gap, then rows the statistics have not
     // seen: equal widths over 1..101,200 would put most rows in one range.
+    // A statistics target of 1000 makes ANALYZE sample 300,000 rows, so it
+    // reads every row and the cuts do not vary with its random sample.
     db.exec(
         "CREATE TABLE gapped (id int8 PRIMARY KEY, pad text NOT NULL);
+         ALTER TABLE gapped ALTER COLUMN id SET STATISTICS 1000;
          INSERT INTO gapped SELECT g, repeat('p', 100) FROM generate_series(1, 40000) g;
          ANALYZE gapped;
          INSERT INTO gapped SELECT g, repeat('p', 100) FROM generate_series(100001, 101200) g;",
@@ -1594,7 +1597,7 @@ async fn key_ranges_follow_the_rows_across_a_gap_and_within_the_window() {
     // Cut where the analyzed rows are, near 10,000, 20,000 and 30,000.
     for (got, want) in h.iter().take(3).zip([10_001, 20_001, 30_001]) {
         let got = got.unwrap();
-        assert!((got - want).abs() <= 500, "{h:?}");
+        assert!((got - want).abs() <= 100, "{h:?}");
     }
     // The next run's window holds only new keys: its ranges cover its own
     // keys, not the relation's. (Analyzed: the server's estimate of rows it
@@ -1610,7 +1613,7 @@ async fn key_ranges_follow_the_rows_across_a_gap_and_within_the_window() {
     assert_eq!(h[3], None, "{h:?}");
     for (got, want) in h.iter().take(3).zip([210_001, 220_001, 230_001]) {
         let got = got.unwrap();
-        assert!((got - want).abs() <= 500, "{h:?}");
+        assert!((got - want).abs() <= 100, "{h:?}");
     }
     db.drop().await;
 }
