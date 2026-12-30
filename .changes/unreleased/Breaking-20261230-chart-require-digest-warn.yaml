@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **The chart defaults `deploy.requireDigest` to `warn`.** Registering a DAG version whose image is a tag still works, with a warning printed by `dexaflow push`, `dexaflow deploy` and `dexaflow rollback`, a log line and a count in `dexaflow_unpinned_image_total`. Set `deploy.requireDigest: "off"` to keep the old behavior; the server default stays `off` ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-chart-warns-about-images-not-pinned-by-digest)).
+time: 2026-12-30T05:20:00.000000+00:00

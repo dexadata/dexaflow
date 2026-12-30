@@ -2485,3 +2485,17 @@ pass before and are refused now:
 
 Fix the value. `helm upgrade --skip-schema-validation` renders without the
 schema as a last resort, and the template and server checks still apply.
+
+## Upgrading to 0.7.0: the chart warns about images not pinned by digest
+
+`deploy.requireDigest` defaults to `warn` in the chart, so the control plane
+gets `DEXAFLOW_DEPLOY_REQUIRE_DIGEST=warn`. A DAG version whose image is a
+tag still registers, and the answer carries a warning that `dexaflow push`,
+`dexaflow deploy` and `dexaflow rollback` print, with a log line and a count
+in `dexaflow_unpinned_image_total`. `dexaflow deploy` and `dexaflow push`
+already register by digest, so most pipelines see nothing. A pipeline that
+registers a tag on its own now shows up: pin it before moving to `enforce`.
+See [what each value does](/operate/cicd-deploy/workflows/).
+
+To keep the old behavior, set `deploy.requireDigest: "off"`. The server
+default stays `off`, so an install without the chart sees no change.
