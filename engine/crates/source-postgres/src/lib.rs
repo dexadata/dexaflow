@@ -13,10 +13,9 @@
 //! stored and at or below a new bound (ADR 0128 item 3):
 //!
 //! - A time cursor's new bound is the smaller of its highest value and the
-//!   server clock minus the safety lag, and the next run rereads one lag
-//!   below the stored bound, so a row whose transaction stayed open up to
-//!   the lag is read late rather than never. Reread rows repeat in append
-//!   mode.
+//!   server clock minus the safety lag, so a row whose transaction stayed
+//!   open up to the lag is read by the next run rather than never. The next
+//!   window starts at the stored bound and rereads nothing.
 //! - An integer cursor's new bound is its highest value, read after every
 //!   transaction then writing to the table (or one of its partitions or
 //!   inheritance children) has ended. The plan waits up to the safety lag

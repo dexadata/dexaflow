@@ -71,9 +71,18 @@ idempotent by key, and `append` plans from the cursor the sink holds, so a
 cleared plan whose run already published reads only what arrived since,
 and one whose run had not yet published replaces that run's load before it
 lands: the older plan's commit is refused
-([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). **A time cursor
-rereads one safety lag below the stored cursor on every run, so `append`
-repeats the rows of that lag**; `merge` removes the repeats by key. `dexaflow compile` and
+([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). A window
+starts at the stored cursor and rereads nothing, for a time cursor too: the
+safety lag holds back only its upper bound
+([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)).
+
+The sink records which stream published last, with its mode and cursor
+column, and a plan refuses to start from what another one stored: a stream
+switched from `replace` to `append`, a new `cursor_column`, or a second
+stream writing to the same `sink.path` would load rows twice or never. The
+run fails with a message naming both, and the fix is a new `sink.path`. A
+full refresh (`mode: replace` with no cursor) of the same stream may follow
+any mode, because it replaces everything and reads no cursor. `dexaflow compile` and
 `dexaflow validate` refuse a stream that breaks a rule above and name the
 field, for example `streams.orders.key is required when mode is merge`.
 

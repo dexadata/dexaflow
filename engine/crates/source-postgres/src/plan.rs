@@ -334,16 +334,13 @@ fn to_i64(v: i128) -> i64 {
     i64::try_from(clamped).unwrap_or_default()
 }
 
-/// The lower bound of a window: the previous bound minus the safety lag for
-/// time cursors, so a row committed late is read on the next run (ADR 0128
-/// item 3). Integer cursors have no clock and reread nothing.
-pub(crate) fn lower_bound(previous: Option<CursorValue>, lag: Duration) -> Option<CursorValue> {
-    let lag = i64::try_from(lag.as_micros()).unwrap_or(i64::MAX);
-    previous.map(|p| match p {
-        CursorValue::Integer(_) => p,
-        CursorValue::Timestamp(v) => CursorValue::Timestamp(v.saturating_sub(lag)),
-        CursorValue::TimestampTz(v) => CursorValue::TimestampTz(v.saturating_sub(lag)),
-    })
+/// The lower bound of a window, exclusive: the previous bound, for every
+/// cursor kind (ADR 0128 item 3, amended 2026-12-30). The safety lag is
+/// applied once, at the upper bound: a time cursor at or below the previous
+/// bound was written by a transaction that began at least one lag before
+/// that plan, so it was visible to it, and a reread would only repeat rows.
+pub(crate) fn lower_bound(previous: Option<CursorValue>) -> Option<CursorValue> {
+    previous
 }
 
 /// The upper bound: the smaller of the highest cursor seen and the source
@@ -940,21 +937,19 @@ mod tests {
     }
 
     #[test]
-    fn windows_reread_the_lag_for_time_cursors_only() {
-        let lag = Duration::from_secs(60);
-        assert_eq!(lower_bound(None, lag), None);
-        assert_eq!(
-            lower_bound(Some(CursorValue::Integer(10)), lag),
-            Some(CursorValue::Integer(10))
-        );
-        assert_eq!(
-            lower_bound(Some(CursorValue::Timestamp(100_000_000)), lag),
-            Some(CursorValue::Timestamp(40_000_000))
-        );
-        assert_eq!(
-            lower_bound(Some(CursorValue::TimestampTz(i64::MIN + 1)), lag),
-            Some(CursorValue::TimestampTz(i64::MIN))
-        );
+    fn windows_start_at_the_previous_bound_and_hold_the_lag_at_the_top() {
+        assert_eq!(lower_bound(None), None);
+        for v in [
+            CursorValue::Integer(10),
+            CursorValue::Timestamp(100_000_000),
+            CursorValue::TimestampTz(i64::MIN + 1),
+        ] {
+            assert_eq!(
+                lower_bound(Some(v)),
+                Some(v),
+                "a time cursor rereads nothing"
+            );
+        }
         assert_eq!(upper_bound(None, Some(CursorValue::Integer(1))), None);
         assert_eq!(
             upper_bound(Some(CursorValue::Integer(5)), None),
