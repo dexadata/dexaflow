@@ -53,6 +53,18 @@ which amends [ADR 0062](https://dexaflow.dexadata.ai/project/adrs/0062-release-b
 
       git push origin vX.Y.0-rc.1^{commit}:refs/heads/release-X.Y
 
+  Map it in the same hour, in a pull request to `main` that adds
+  `X.Y release-X.Y` to `.github/patch-branches.txt`. From then on
+  `scripts/release-base.sh` names `release-X.Y` for `vX.Y.0-rc.2` and later
+  and for `vX.Y.0` (rc.1 itself is always cut from `main`, since it is what
+  opens the branch), the cut runs `scripts/release-gap.sh` against `main`
+  since the rc.1 tag, and a fix milestoned for `vX.Y.0` must be picked
+  before the next candidate. After the GA tag, the cut opens the
+  `changelog: sync vX.Y.0 to main` pull request, which inserts the dated
+  section on `main` and removes from `main`'s `[Unreleased]` the entries that
+  rc.1 folded there and the GA shipped. A minor that is never mapped is
+  released from `main` as before.
+
 - **Fixes reach a mapped release branch only as cherry-picks.** Once the
   change is merged to `main`, it goes to `release-X.Y` with
   `git cherry-pick -x <sha>` (the `-x` records the original commit), in one
