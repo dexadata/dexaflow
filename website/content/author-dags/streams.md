@@ -47,8 +47,11 @@ the grid show the group as one node that expands to the three tasks, and
 | `source.table` or `source.query` | exactly one | What it reads. |
 | `transform.sql` or `transform.sql_file` | no | The SQL applied to the rows read. See [the SQL of a stream](#the-sql-of-a-stream). |
 | `sink.connection` | yes | Managed connection the stream loads into. |
-| `sink.path` | yes | Location inside the sink, such as a prefix of a bucket. |
-| `sink.format` | no | `parquet`, the default and only format for now. |
+| `sink.path` | yes | Location inside the sink, such as a prefix of a bucket. With `format: bigquery`, the prefix where the load files stage. |
+| `sink.format` | no | `parquet` (the default) or `bigquery`. See [loading into BigQuery](#loading-into-bigquery). |
+| `sink.table` | with `bigquery` | The BigQuery table, `dataset.table` or `project.dataset.table`. Refused by `parquet`. |
+| `sink.partition_by` | no | `{field, granularity}`: partitions the BigQuery table by a date or timestamp column, by `hour`, `day` (default), `month` or `year`. Only with `bigquery`. |
+| `sink.cluster_by` | no | Up to four columns that cluster the BigQuery table. Only with `bigquery`. |
 | `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
@@ -85,6 +88,45 @@ full refresh (`mode: replace` with no cursor) of the same stream may follow
 any mode, because it replaces everything and reads no cursor. `dexaflow compile` and
 `dexaflow validate` refuse a stream that breaks a rule above and name the
 field, for example `streams.orders.key is required when mode is merge`.
+
+## Loading into BigQuery
+
+`format: bigquery` loads a stream into a BigQuery table through a Google
+Cloud connection (`google_cloud_platform`). Data tasks write Parquet files
+under `sink.path` in the connection's bucket, and the commit loads them into
+a staging table with a load job, then publishes them into `sink.table` in
+one BigQuery transaction that also records the commit and the cursor, so
+`replace` and `append` are exactly once
+([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). Load jobs from
+Cloud Storage use the free shared pool; the publish is a query, billed by
+the bytes it reads.
+
+```yaml
+streams:
+  orders:
+    source:
+      connection: warehouse_pg
+      table: public.orders
+    sink:
+      connection: gcp
+      path: staging/orders/
+      format: bigquery
+      table: lake.orders
+      partition_by:
+        field: created_at
+        granularity: day
+      cluster_by: [customer_id]
+    mode: append
+    cursor_column: updated_at
+```
+
+The connection gives the billing project (`project` extra, or the project of
+`sink.table` when it names one) and the dataset location (`location`).
+`partition_by` and `cluster_by` use dbt's names
+([ADR 0134](/project/adrs/0134-stream-configs-use-dbt-names/)) and lay the
+table out when the first publish creates it; the column type comes from the
+rows, so there is no `data_type`. A table that already exists with another
+layout fails the commit and is left as it is: use a new table to change it.
 
 ## Parallel data tasks
 
