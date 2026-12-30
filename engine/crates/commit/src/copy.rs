@@ -149,6 +149,7 @@ mod tests {
         SinkHead {
             commit_id: CommitId::parse(&"a".repeat(64)).unwrap(),
             cursor: Some(dexaflow_engine_core::Cursor(cursor.into())),
+            identity: None,
         }
     }
 

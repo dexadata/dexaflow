@@ -300,7 +300,7 @@ async fn plan(
         stream,
         generation,
         mode,
-        incremental: spec.cursor_column.is_some(),
+        cursor_column: spec.cursor_column.clone(),
     };
     let table = table_of(spec)?;
     // The sink's head is the truth every plan starts from (ADR 0127 item
@@ -341,8 +341,10 @@ async fn plan(
         "dexaflow.splits",
         count(planned.splits().len() as u64),
     ));
-    cx.span()
-        .set_attribute(KeyValue::new("dexaflow.incremental", generated.incremental));
+    cx.span().set_attribute(KeyValue::new(
+        "dexaflow.incremental",
+        generated.incremental(),
+    ));
     cx.span()
         .set_attribute(KeyValue::new("dexaflow.publish", generated.publish));
     let _ = log.info(
@@ -354,7 +356,7 @@ async fn plan(
             ("rows_estimate", json!(estimate.rows)),
             ("bytes_estimate", json!(estimate.bytes)),
             ("split_reason", json!(planned.split_reason)),
-            ("incremental", json!(generated.incremental)),
+            ("incremental", json!(generated.incremental())),
             ("cursor_from", json!(generated.from.as_ref().map(|c| &c.0))),
             (
                 "cursor_to",
@@ -375,6 +377,7 @@ async fn plan(
         mode,
         expected: generated.expected(),
         cursor_to: generated.cursor_to.clone(),
+        cursor_column: generated.cursor_column.clone(),
         publish: generated.publish,
         splits: planned.splits().len(),
         assignment: assignment.shares().to_vec(),
@@ -637,6 +640,7 @@ async fn commit(
         mode: up.plan.mode,
         expected: up.plan.expected.clone(),
         cursor_to: up.plan.cursor_to.clone(),
+        cursor_column: up.plan.cursor_column.clone(),
     };
     let report = traced(
         cx,

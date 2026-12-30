@@ -62,10 +62,9 @@ text.
    may stay open. The upper bound is the smaller of the highest cursor
    value seen and the source's clock minus the safety lag, so a row whose
    transaction is still open is left for the next run instead of being
-   skipped forever. Each run rereads from the previous bound minus the
-   same lag. The window is exclusive at the bottom and inclusive at the
-   top. Reread rows are deduplicated by key in the sink's merge, or are
-   documented as repeats in append mode. Deletes at the source are not
+   skipped forever. Each run starts at the previous bound (amended
+   2026-12-30, see below). The window is exclusive at the bottom and
+   inclusive at the top. Deletes at the source are not
    seen by a cursor and the documentation says so.
 4. **Splits respect the source.** The plan prefers few large ranges, and
    physical ranges where the source has them, over many small key ranges.
@@ -116,3 +115,22 @@ text.
   start.
 - **Best effort type coercion.** It hides data loss until someone
   reconciles totals.
+
+## Amendment (2026-12-30): the safety lag is applied once
+
+Item 3 first had each run reread from the previous bound minus the safety
+lag. With the upper bound already at the source clock minus the lag, that
+reread finds no new row: a row whose cursor is at or below the previous
+bound was written by a transaction that began at least one lag before that
+plan, so by the lag's definition it had committed and was read. The reread
+only repeated the last lag of rows on every run (60 repeats per run for one
+row a minute and a one hour lag), and no sink can merge them away yet.
+
+The window of every cursor kind now starts at the previous bound,
+exclusive, and the lag holds back only the upper bound. A writer whose
+transactions outlast the lag, or whose clock is behind the source's, breaks
+the setting either way; raise the lag for it. A second margin for clock
+skew, if one is ever needed, is a separate setting that requires `merge`.
+A stored cursor of another kind than the cursor column (the column's type
+changed) is refused at plan time.
+

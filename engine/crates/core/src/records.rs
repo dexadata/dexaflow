@@ -2,6 +2,7 @@
 //! attempt and the manifest of a generation (ADR 0127 items 3, 4 and 6).
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use arrow_schema::Schema;
 use serde::{Deserialize, Serialize};
@@ -138,6 +139,82 @@ pub struct SinkHead {
     pub commit_id: CommitId,
     /// The cursor it stored, if the load was incremental.
     pub cursor: Option<Cursor>,
+    /// The stream that published it; `None` for a head written before
+    /// sinks recorded one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<StreamIdentity>,
+}
+
+/// Who a sink head belongs to: the stream, its mode and its cursor column.
+/// A cursor means something only for the stream, mode and column that
+/// stored it, so a plan never starts from the head of another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamIdentity {
+    /// The stream.
+    pub stream: StreamRef,
+    /// Replace or append.
+    pub mode: LoadMode,
+    /// The cursor column of an incremental stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_column: Option<String>,
+}
+
+impl fmt::Display for StreamIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mode = match self.mode {
+            LoadMode::Replace => "replace",
+            LoadMode::Append => "append",
+        };
+        write!(
+            f,
+            "stream {} of DAG {} (tenant {}), mode {mode}",
+            self.stream.stream(),
+            self.stream.dag(),
+            self.stream.tenant()
+        )?;
+        match &self.cursor_column {
+            Some(c) => write!(f, ", cursor column {c}"),
+            None => f.write_str(", no cursor"),
+        }
+    }
+}
+
+impl SinkHead {
+    /// Checks that `want` may plan from this head.
+    ///
+    /// A head that records an identity must record exactly `want`, except
+    /// that a full refresh of the same stream may follow any mode: it
+    /// replaces everything and stores no cursor, so it reads nothing from
+    /// the head. A head written before identities were recorded is taken
+    /// when what it implies agrees: a stored cursor means an incremental
+    /// stream, none means a full refresh.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] naming both identities, without planning from the
+    /// cursor: a stream that changed mode or cursor column, or another
+    /// stream writing to the same place, would load rows twice or never.
+    pub fn check_identity(&self, want: &StreamIdentity) -> Result<(), Error> {
+        let found = match &self.identity {
+            Some(id) if id == want => return Ok(()),
+            Some(id)
+                if id.stream == want.stream
+                    && want.mode == LoadMode::Replace
+                    && want.cursor_column.is_none() =>
+            {
+                return Ok(());
+            }
+            Some(id) => id.to_string(),
+            None if self.cursor.is_some() == want.cursor_column.is_some() => return Ok(()),
+            None if self.cursor.is_some() => "a stream with a cursor".to_owned(),
+            None => "a full refresh with no cursor".to_owned(),
+        };
+        Err(Error::Invalid(format!(
+            "the sink here was last published by {found}, and this is {want}; \
+             a cursor means something only to the stream, mode and cursor column \
+             that stored it, so write this stream to a new sink path"
+        )))
+    }
 }
 
 impl Expected {
@@ -170,6 +247,9 @@ pub struct Manifest {
     pub expected: Expected,
     /// The cursor stored with the publish (the plan's bound).
     pub cursor_to: Option<Cursor>,
+    /// The cursor column of an incremental stream, recorded with the head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_column: Option<String>,
     /// Fingerprint of the schema of every file.
     pub schema: String,
     /// The sink's description of that schema, from the markers.
@@ -197,9 +277,22 @@ pub struct CommitPlan {
     pub expected: Expected,
     /// The cursor to store.
     pub cursor_to: Option<Cursor>,
+    /// The cursor column of an incremental stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_column: Option<String>,
 }
 
 impl Manifest {
+    /// The identity the sink records with this publish.
+    #[must_use]
+    pub fn identity(&self) -> StreamIdentity {
+        StreamIdentity {
+            stream: self.stream.clone(),
+            mode: self.mode,
+            cursor_column: self.cursor_column.clone(),
+        }
+    }
+
     /// Builds the manifest of `plan` from the done markers of its data tasks.
     ///
     /// # Errors
@@ -271,6 +364,7 @@ impl Manifest {
             mode: plan.mode,
             expected: plan.expected,
             cursor_to: plan.cursor_to,
+            cursor_column: plan.cursor_column,
             schema: schema.unwrap_or_default(),
             table_schema,
             rows,
@@ -304,7 +398,7 @@ mod tests {
 
     use super::{
         ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest,
-        SinkHead, StagedFile, schema_fingerprint,
+        SinkHead, StagedFile, StreamIdentity, schema_fingerprint,
     };
     use crate::{Attempt, CommitId, Error, Generation, StreamRef};
 
@@ -327,6 +421,7 @@ mod tests {
             mode: LoadMode::Append,
             expected: Expected::Cursor(None),
             cursor_to: Some(Cursor("10".into())),
+            cursor_column: None,
         }
     }
 
@@ -450,12 +545,121 @@ mod tests {
         assert!(msg.contains("overflows"), "{msg}");
     }
 
+    fn identity(mode: LoadMode, cursor_column: Option<&str>) -> StreamIdentity {
+        StreamIdentity {
+            stream: stream(),
+            mode,
+            cursor_column: cursor_column.map(str::to_owned),
+        }
+    }
+
+    fn head_of(cursor: Option<&str>, identity: Option<StreamIdentity>) -> SinkHead {
+        SinkHead {
+            commit_id: CommitId::of(&stream(), &generation()),
+            cursor: cursor.map(|c| Cursor(c.into())),
+            identity,
+        }
+    }
+
+    /// A head plans only the stream, mode and cursor column that wrote it;
+    /// the refusal names both sides.
+    #[test]
+    #[allow(
+        clippy::unwrap_used,
+        reason = "a test fails on the first unexpected result"
+    )]
+    fn a_head_plans_only_the_identity_that_wrote_it() {
+        let append = identity(LoadMode::Append, Some("id"));
+        let head = head_of(Some("5"), Some(append.clone()));
+        assert!(head.check_identity(&append).is_ok());
+        let other_stream = StreamIdentity {
+            stream: StreamRef::new("t", "other_dag", "orders").unwrap(),
+            ..append.clone()
+        };
+        // A full refresh of the same stream replaces everything and reads
+        // no cursor, so it may follow any mode; another stream's may not.
+        assert!(
+            head.check_identity(&identity(LoadMode::Replace, None))
+                .is_ok()
+        );
+        let other_refresh = StreamIdentity {
+            mode: LoadMode::Replace,
+            cursor_column: None,
+            ..other_stream.clone()
+        };
+        for (want, names) in [
+            (identity(LoadMode::Append, Some("n")), "cursor column n"),
+            (identity(LoadMode::Append, None), "mode append, no cursor"),
+            (other_stream, "DAG other_dag"),
+            (other_refresh, "DAG other_dag"),
+        ] {
+            let err = head.check_identity(&want).unwrap_err().to_string();
+            assert!(err.contains(names), "{err}");
+            assert!(err.contains("cursor column id"), "{err}");
+            assert!(err.contains("new sink path"), "{err}");
+        }
+        let replace = identity(LoadMode::Replace, None);
+        let err = head_of(None, Some(replace.clone()))
+            .check_identity(&append)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("mode replace, no cursor") && err.contains("mode append"),
+            "{err}"
+        );
+    }
+
+    /// A head from before identities is taken when its cursor agrees with
+    /// the stream: a cursor for an incremental stream, none for a full
+    /// refresh.
+    #[test]
+    #[allow(
+        clippy::unwrap_used,
+        reason = "a test fails on the first unexpected result"
+    )]
+    fn a_head_without_identity_is_taken_when_its_cursor_agrees() {
+        let append = identity(LoadMode::Append, Some("id"));
+        let replace = identity(LoadMode::Replace, None);
+        assert!(head_of(Some("5"), None).check_identity(&append).is_ok());
+        assert!(head_of(None, None).check_identity(&replace).is_ok());
+        let err = head_of(None, None)
+            .check_identity(&append)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("a full refresh with no cursor"), "{err}");
+        let err = head_of(Some("5"), None)
+            .check_identity(&replace)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("a stream with a cursor"), "{err}");
+        assert!(matches!(
+            head_of(None, None).check_identity(&append),
+            Err(Error::Invalid(_))
+        ));
+    }
+
+    #[test]
+    #[allow(
+        clippy::unwrap_used,
+        reason = "a test fails on the first unexpected result"
+    )]
+    fn a_head_round_trips_its_identity_and_reads_without_one() {
+        let head = head_of(Some("5"), Some(identity(LoadMode::Append, Some("id"))));
+        let json = serde_json::to_string(&head).unwrap();
+        assert_eq!(serde_json::from_str::<SinkHead>(&json).unwrap(), head);
+        let old = head_of(None, None);
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("identity"), "{json}");
+        assert_eq!(serde_json::from_str::<SinkHead>(&json).unwrap(), old);
+    }
+
     #[test]
     fn expected_cursor_compares_the_stored_cursor() {
         let id = CommitId::of(&stream(), &generation());
         let head = SinkHead {
             commit_id: id.clone(),
             cursor: Some(Cursor("5".into())),
+            identity: None,
         };
         assert!(Expected::Cursor(None).holds(None));
         assert!(!Expected::Cursor(None).holds(Some(&head)));
@@ -470,6 +674,7 @@ mod tests {
         let head = SinkHead {
             commit_id: id.clone(),
             cursor: None,
+            identity: None,
         };
         assert!(Expected::Replaces(None).holds(None));
         assert!(!Expected::Replaces(None).holds(Some(&head)));

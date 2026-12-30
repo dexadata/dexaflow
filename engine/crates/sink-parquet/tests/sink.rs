@@ -100,6 +100,7 @@ fn plan(g: &Generation, mode: LoadMode, expected: Expected, to: Option<&str>) ->
         mode,
         expected,
         cursor_to: to.map(|c| Cursor(c.into())),
+        cursor_column: None,
     }
 }
 

@@ -831,7 +831,7 @@ async fn windows_read_past_the_bound_and_leave_the_lag_for_later() {
     assert_eq!(ids(&read_all(&source, &plan).await), [9, 10, 100]);
 
     // Time cursor with a 10 minute lag: the fresh row waits for the next run,
-    // and the reread starts one lag before the previous bound.
+    // and the window starts at the previous bound, rereading nothing.
     let prev = CursorValue::TimestampTz(base + 5 * hour + 300_000_000);
     let plan = source
         .plan(&inc("at", Some(prev), Duration::from_secs(600)))
@@ -840,14 +840,14 @@ async fn windows_read_past_the_bound_and_leave_the_lag_for_later() {
     let w = plan.window.clone().unwrap();
     assert_eq!(
         w.lower_exclusive,
-        Some(CursorValue::TimestampTz(base + 5 * hour - 300_000_000))
+        Some(CursorValue::TimestampTz(base + 5 * hour + 300_000_000))
     );
     // The upper bound is the clock minus the lag, below the fresh row.
     let CursorValue::TimestampTz(upper) = w.upper_inclusive else {
         panic!("{w:?}");
     };
     assert!(upper > base + 10 * hour, "{w:?}");
-    assert_eq!(ids(&read_all(&source, &plan).await), [5, 6, 7, 8, 9, 10]);
+    assert_eq!(ids(&read_all(&source, &plan).await), [6, 7, 8, 9, 10]);
 
     // The same on a timestamp without zone.
     let plan = source
@@ -858,7 +858,20 @@ async fn windows_read_past_the_bound_and_leave_the_lag_for_later() {
         ))
         .await
         .unwrap();
-    assert_eq!(ids(&read_all(&source, &plan).await), [8, 9, 10]);
+    assert_eq!(ids(&read_all(&source, &plan).await), [9, 10]);
+
+    // A stored cursor of another kind than the column is refused before
+    // any window: the column's type changed since that publish.
+    let err = source
+        .plan(&inc(
+            "at",
+            Some(CursorValue::Integer(5)),
+            Duration::from_secs(600),
+        ))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("not a value of cursor column at"), "{err}");
 
     // Nothing past the bound: no split, no window.
     let plan = source

@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use dexaflow_engine_core::{CommitId, Cursor, Error, LoadMode};
+use dexaflow_engine_core::{CommitId, Cursor, Error, LoadMode, StreamIdentity};
 use serde::{Deserialize, Serialize};
 
 use super::schema::TableSchema;
@@ -25,6 +25,9 @@ pub(crate) const CURSOR: &str = "dexaflow.cursor";
 /// Table property and summary key of the SHA-256 of a cursor too long to
 /// record inline.
 pub(crate) const CURSOR_SHA256: &str = "dexaflow.cursor-sha256";
+/// Table property and summary key of the identity of the stream that
+/// published, as JSON.
+pub(crate) const IDENTITY: &str = "dexaflow.stream";
 /// The longest cursor recorded inline, in bytes.
 pub(crate) const CURSOR_INLINE_MAX: usize = 4096;
 
@@ -152,6 +155,7 @@ pub(crate) struct TableMetadata {
 pub(crate) struct Publish {
     pub(crate) commit_id: CommitId,
     pub(crate) cursor: Option<Cursor>,
+    pub(crate) identity: StreamIdentity,
     pub(crate) mode: LoadMode,
     pub(crate) manifest_list: String,
     pub(crate) now_ms: i64,
@@ -255,6 +259,18 @@ impl TableMetadata {
             .transpose()
     }
 
+    /// The stream that published last, `None` before the first publish and
+    /// for a table written before the identity was recorded.
+    pub(crate) fn identity(&self) -> Result<Option<StreamIdentity>, Error> {
+        self.properties
+            .get(IDENTITY)
+            .map(|v| {
+                serde_json::from_str(v)
+                    .map_err(|e| Error::Invalid(format!("table property {IDENTITY}: {e}")))
+            })
+            .transpose()
+    }
+
     /// How the latest publish recorded its cursor, `None` without one.
     pub(crate) fn stored_cursor(&self) -> Option<StoredCursor> {
         self.properties
@@ -302,6 +318,10 @@ impl TableMetadata {
         }
         next.properties
             .insert(COMMIT_ID.to_owned(), p.commit_id.as_str().to_owned());
+        // Serializing names and an enum cannot fail.
+        let identity = serde_json::to_string(&p.identity).unwrap_or_default();
+        summary.insert(IDENTITY.to_owned(), identity.clone());
+        next.properties.insert(IDENTITY.to_owned(), identity);
         next.properties.remove(CURSOR);
         next.properties.remove(CURSOR_SHA256);
         let recorded = match p.cursor.as_ref().map(StoredCursor::of) {
@@ -362,8 +382,8 @@ mod tests {
     use dexaflow_engine_core::{CommitId, Cursor, Generation, LoadMode, StreamRef};
 
     use super::{
-        COMMIT_ID, CURSOR, CURSOR_INLINE_MAX, CURSOR_SHA256, Publish, StoredCursor, TableMetadata,
-        sha256_hex, snapshot_id, table_uuid,
+        COMMIT_ID, CURSOR, CURSOR_INLINE_MAX, CURSOR_SHA256, IDENTITY, Publish, StoredCursor,
+        TableMetadata, sha256_hex, snapshot_id, table_uuid,
     };
     use crate::iceberg::schema::TableSchema;
 
@@ -379,6 +399,34 @@ mod tests {
         )
     }
 
+    /// Each publish records who made it, in the table properties and the
+    /// snapshot summary; a table from before has none, and a property that
+    /// does not decode is refused rather than read as none.
+    #[test]
+    fn a_publish_records_the_stream_identity() {
+        let t = table();
+        assert_eq!(t.identity().ok(), Some(None));
+        let p = publish("r1", 10, 0, Some("c1"));
+        let t1 = t.publish(None, &p);
+        assert_eq!(t1.identity().ok(), Some(Some(p.identity.clone())));
+        let json = t1.properties.get(IDENTITY).cloned();
+        assert!(
+            json.as_deref()
+                .is_some_and(|j| j.contains("\"cursor_column\":\"at\"")),
+            "{json:?}"
+        );
+        assert_eq!(
+            t1.current().and_then(|s| s.summary.get(IDENTITY)),
+            json.as_ref()
+        );
+        let mut bad = t1;
+        bad.properties.insert(IDENTITY.into(), "nope".into());
+        assert!(matches!(
+            bad.identity(),
+            Err(dexaflow_engine_core::Error::Invalid(_))
+        ));
+    }
+
     fn table() -> TableMetadata {
         let s = TableSchema::of(&Schema::new(vec![Field::new("a", DataType::Int64, false)]))
             .unwrap_or_else(|e| unreachable!("{e}"))
@@ -390,6 +438,12 @@ mod tests {
         Publish {
             commit_id: id(run),
             cursor: cursor.map(|c| Cursor(c.into())),
+            identity: dexaflow_engine_core::StreamIdentity {
+                stream: dexaflow_engine_core::StreamRef::new("t", "d", "s")
+                    .unwrap_or_else(|e| unreachable!("{e}")),
+                mode: LoadMode::Append,
+                cursor_column: cursor.map(|_| "at".to_owned()),
+            },
             mode: LoadMode::Append,
             manifest_list: format!("s3://b/t/metadata/{run}.avro"),
             now_ms: now,

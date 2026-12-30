@@ -60,6 +60,7 @@ fn plan() -> CommitPlan {
         mode: LoadMode::Append,
         expected: Expected::Cursor(None),
         cursor_to: Some(Cursor("9".into())),
+        cursor_column: None,
     }
 }
 

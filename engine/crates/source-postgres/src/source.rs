@@ -712,6 +712,15 @@ fn split_key(req: &PlanRequest, all: &[Described]) -> Option<String> {
         .map(|d| d.name.clone())
 }
 
+/// Whether `v` is a value a column of type `ty` holds as a cursor.
+fn holds_kind(v: CursorValue, ty: &Type) -> bool {
+    match v {
+        CursorValue::Integer(_) => matches!(*ty, Type::INT2 | Type::INT4 | Type::INT8),
+        CursorValue::Timestamp(_) => *ty == Type::TIMESTAMP,
+        CursorValue::TimestampTz(_) => *ty == Type::TIMESTAMPTZ,
+    }
+}
+
 /// The cursor window of an incremental stream, `None` when nothing is past
 /// the previous bound.
 async fn plan_window(
@@ -727,9 +736,15 @@ async fn plan_window(
         .find(|d| d.name == cursor)
         .ok_or_else(|| Error::InvalidRequest(format!("unknown cursor column {cursor:?}")))?
         .ty;
+    if let Some(p) = previous_bound.filter(|p| !holds_kind(*p, ty)) {
+        return Err(Error::InvalidRequest(format!(
+            "the sink's cursor {p:?} is not a value of cursor column {cursor} ({ty}); \
+             the column's type changed since that publish, so write the stream to a new sink path"
+        )));
+    }
     let lag = i64::try_from(safety_lag.as_micros()).unwrap_or(i64::MAX);
     let (max_seen, clock) = cursor_values(client, table, cursor, ty, lag).await?;
-    let lower = plan::lower_bound(previous_bound, safety_lag);
+    let lower = plan::lower_bound(previous_bound);
     Ok(match (lower, plan::upper_bound(max_seen, clock)) {
         (_, None) => None,
         // The stored cursor never moves backward (ADR 0127 item 13): a source
@@ -1284,6 +1299,33 @@ mod tests {
         );
         assert!(snapshot_literal("x'; DROP").is_err());
         assert!(snapshot_literal("").is_err());
+    }
+
+    #[test]
+    fn a_cursor_value_holds_only_its_own_column_type() {
+        for (v, ok) in [
+            (CursorValue::Integer(1), [true, true, true, false, false]),
+            (
+                CursorValue::Timestamp(1),
+                [false, false, false, true, false],
+            ),
+            (
+                CursorValue::TimestampTz(1),
+                [false, false, false, false, true],
+            ),
+        ] {
+            let types = [
+                Type::INT2,
+                Type::INT4,
+                Type::INT8,
+                Type::TIMESTAMP,
+                Type::TIMESTAMPTZ,
+            ];
+            for (ty, want) in types.iter().zip(ok) {
+                assert_eq!(holds_kind(v, ty), want, "{v:?} {ty}");
+            }
+            assert!(!holds_kind(v, &Type::TEXT));
+        }
     }
 
     #[test]
