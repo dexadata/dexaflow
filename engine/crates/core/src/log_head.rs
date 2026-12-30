@@ -262,4 +262,27 @@ mod tests {
         assert_eq!(next.advance(6, "250", &Numbers)?.position, "250");
         Ok(())
     }
+
+    #[test]
+    fn a_head_over_the_size_bound_is_refused() {
+        let mut h = head(1, "100");
+        let state = TableState {
+            schema_version: 1,
+            snapshot: Snapshot::Done,
+        };
+        for i in 0..2_000 {
+            h.tables
+                .insert(format!("public.table_{i:06}"), state.clone());
+        }
+        assert!(h.encode().is_ok(), "2,000 tables fit");
+        for i in 2_000..40_000 {
+            h.tables
+                .insert(format!("public.table_{i:06}"), state.clone());
+        }
+        let got = h.encode();
+        assert!(
+            matches!(&got, Err(Error::Invalid(m)) if m.contains("40000 tables")),
+            "{got:?}"
+        );
+    }
 }
