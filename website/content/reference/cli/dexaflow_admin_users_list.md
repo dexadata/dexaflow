@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_admin_users_list/
 title: "dexaflow admin users list"
 linkTitle: "admin users list"
-weight: 11
+weight: 12
 ---
 
 List accounts (email, roles, active, age), bounded by --limit/--offset.

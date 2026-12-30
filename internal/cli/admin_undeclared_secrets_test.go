@@ -54,21 +54,26 @@ func TestUndeclaredSecretsListsWhatEnforceTakesAway(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listUndeclaredSecrets: %v", err)
 	}
-	out := sb.String()
+	// Column widths vary; compare each line with its spaces collapsed.
+	var rows []string
+	for _, l := range strings.Split(sb.String(), "\n") {
+		rows = append(rows, strings.Join(strings.Fields(l), " "))
+	}
+	out := strings.Join(rows, "\n")
 	if n != 2 {
 		t.Errorf("DAGs with undeclared tasks = %d, want 2; output:\n%s", n, out)
 	}
 	for _, want := range []string{
-		"reads_all\tvariables\textract, load",
-		"reads_all\tconnections\textract, load",
-		"partial\tvariables\ta, b",
-		"partial\tconnections\tb",
+		"reads_all variables extract, load",
+		"reads_all connections extract, load",
+		"partial variables a, b",
+		"partial connections b",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "declares\t") {
+	if strings.Contains(out, "\ndeclares ") {
 		t.Errorf("a DAG that declares what it uses is listed:\n%s", out)
 	}
 }

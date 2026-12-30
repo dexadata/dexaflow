@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_auth_ci-token/
 title: "dexaflow auth ci-token"
 linkTitle: "auth ci-token"
-weight: 13
+weight: 14
 ---
 
 Exchange a CI job's OIDC token for a deploy session.

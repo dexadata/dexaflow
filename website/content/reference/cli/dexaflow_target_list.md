@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_target_list/
 title: "dexaflow target list"
 linkTitle: "target list"
-weight: 72
+weight: 73
 ---
 
 List the targets, marking the one in use.
