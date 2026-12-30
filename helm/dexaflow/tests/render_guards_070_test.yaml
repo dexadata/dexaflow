@@ -1,0 +1,112 @@
+suite: migrate Job fixes and refused secrets (0.7.0 chart review B1 to B3, A8)
+templates:
+  - deployment.yaml
+  - secret.yaml
+  - migration-job.yaml
+  - NOTES.txt
+release:
+  name: dexaflow
+  namespace: dexaflow
+set:
+  database.url: postgres://h/d
+  auth.jwtSecret: s
+tests:
+  # B1: the migrate hook pulls the same images the server does; without the
+  # pull secrets a private mirror leaves the pre-install hook in
+  # ImagePullBackOff and the install never finishes.
+  - it: the migrate Job carries imagePullSecrets
+    template: migration-job.yaml
+    set:
+      imagePullSecrets:
+        - name: mirror
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value: [{name: mirror}]
+
+  - it: the migrate Job renders no imagePullSecrets when none are set
+    template: migration-job.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.imagePullSecrets
+
+  # B2: Kubernetes copies a Job's name into the job-name label of its pods,
+  # which holds 63 characters at most.
+  - it: a long release name keeps the migrate Job name within 63 characters
+    template: migration-job.yaml
+    release:
+      name: a-release-name-that-is-forty-seven-chars-long-x
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: ^.{1,55}-migrate$
+  - it: a short release keeps the migrate Job name it had
+    template: migration-job.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: dexaflow-migrate
+
+  # A8: without a JWT secret the pod never starts (CreateContainerConfigError
+  # on the missing key), so the render says so instead.
+  - it: refuses an install with no JWT secret
+    template: deployment.yaml
+    set:
+      auth.jwtSecret: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: auth.jwtSecret or auth.existingSecret is required
+  - it: an existing Secret satisfies the JWT secret
+    template: deployment.yaml
+    set:
+      auth.jwtSecret: ""
+      auth.existingSecret: creds
+    asserts:
+      - hasDocuments:
+          count: 1
+  - it: NOTES warn when no secretKey is set
+    template: NOTES.txt
+    asserts:
+      - matchRegex:
+          path: raw
+          pattern: "no secretKey set"
+  - it: NOTES do not warn when secretKey is set
+    template: NOTES.txt
+    set:
+      secretKey: 0123456789abcdef0123456789abcdef
+    asserts:
+      - notMatchRegex:
+          path: raw
+          pattern: "no secretKey set"
+
+  # B3: the example values carry CHANGEME placeholders, and a 32 character one
+  # passes the secretKey length check: an install copied verbatim would run
+  # with a key printed in the repository.
+  - it: refuses a CHANGEME secretKey
+    template: deployment.yaml
+    set:
+      secretKey: CHANGEME-dexaflow-secret-key-32b
+    asserts:
+      - failedTemplate:
+          errorPattern: secretKey still holds the CHANGEME placeholder
+  - it: refuses a CHANGEME JWT secret
+    template: deployment.yaml
+    set:
+      auth.jwtSecret: CHANGEME-jwt-signing-secret
+    asserts:
+      - failedTemplate:
+          errorPattern: auth.jwtSecret still holds the CHANGEME placeholder
+  - it: refuses a CHANGEME bootstrap password
+    template: deployment.yaml
+    set:
+      bootstrap.password: CHANGEME-break-glass-admin-password
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap.password still holds the CHANGEME placeholder
+  - it: refuses a CHANGEME password in the database URL
+    template: deployment.yaml
+    set:
+      database.url: postgres://dexaflow:CHANGEME@postgres:5432/dexaflow
+    asserts:
+      - failedTemplate:
+          errorPattern: database.url still holds the CHANGEME placeholder
