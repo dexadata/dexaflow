@@ -7,7 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ganttTaskInstanceDTO is the Airflow 3.3 GanttTaskInstance: one attempt of
+// ganttTaskInstanceDTO is the Airflow 3.4 GanttTaskInstance: one attempt of
 // one task, with the moments it was scheduled, queued, started and ended.
 type ganttTaskInstanceDTO struct {
 	ID              string     `json:"id"`

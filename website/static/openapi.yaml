@@ -704,6 +704,36 @@ paths:
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 
+  /api/v2/dags/bulk:
+    patch:
+      summary: Pause or resume several DAGs
+      description: >-
+        Airflow 3.4's bulk DAG update, which the Dags list sends for its
+        selection. Each update entity is applied as PATCH
+        /api/v2/dags/{dag_id} applies its body and reported under update.
+        Create and delete actions, and draining, are reported as errors of
+        their entities; the request still answers 200.
+      operationId: bulkDags
+      tags: [DAGs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DAGBulkBody" }
+      responses:
+        "200":
+          description: What each action applied and the errors it met
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BulkResult" }
+        "400":
+          description: The body is not a bulk request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
   /api/v2/dags/{dag_id}:
     parameters:
       - $ref: "#/components/parameters/DagID"
@@ -724,7 +754,7 @@ paths:
     patch:
       summary: Update DAG (typically pause/unpause)
       description: >-
-        Sets is_paused. A change is audited as dag.pause or dag.unpause with
+        Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with
         the acting user; asking for the state the DAG is already in records
         nothing.
       operationId: updateDag
@@ -742,7 +772,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DAG" }
         "400":
-          description: The body does not set is_paused, the only field this route changes
+          description: The body sets neither is_paused nor scheduling_state, they disagree, or it asks for draining
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -827,6 +857,47 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DagVersionCollection"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+
+  /api/v2/dags/{dag_id}/dagVersions/diff:
+    parameters:
+      - $ref: "#/components/parameters/DagID"
+    get:
+      summary: Compare two registered DAG versions
+      description: >-
+        Airflow 3.4's version diff: each path where the dag.json of the two
+        versions differ, under /dag, tasks keyed by task id, with its category,
+        impact, SHA-256 digests and values. The dag.py text is left to
+        /api/v2/dagSources/{dag_id}. It needs read on dags, as the source does.
+      operationId: getDagVersionDiff
+      tags: [DAGs]
+      parameters:
+        - name: base_version_number
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: target_version_number
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: max_changes
+          in: query
+          required: false
+          description: The most changes to list; truncated says whether any was dropped.
+          schema: { type: integer, minimum: 1, maximum: 5000, default: 500 }
+      responses:
+        "200":
+          description: The differences
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DagVersionDiff" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: A version number or max_changes is missing or out of range
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 
@@ -2716,6 +2787,13 @@ components:
         latest_scheduler_heartbeat: { type: string, nullable: true }
         latest_triggerer_heartbeat: { type: string, nullable: true }
         latest_dag_processor_heartbeat: { type: string, nullable: true }
+        detailed_status:
+          type: string
+          nullable: true
+          enum: [healthy, degraded, down]
+          description: >-
+            Airflow 3.4's DetailedHealthStatus: healthy or down with status,
+            null when it is unknown. Dexaflow never reports degraded.
 
     HealthInfo:
       type: object
@@ -2877,11 +2955,94 @@ components:
     DAGUpdate:
       type: object
       description: >-
-        is_paused must be present; a body without it is refused with 400. It
-        is not listed under required so the generated Go client keeps the
-        field a pointer.
+        is_paused or scheduling_state must be present; a body with neither is
+        refused with 400, and so is one where the two disagree. Neither is
+        listed under required so the generated Go client keeps the fields
+        pointers.
       properties:
         is_paused: { type: boolean }
+        scheduling_state:
+          type: string
+          enum: [active, paused, draining]
+          description: >-
+            The Airflow 3.4 form of is_paused: paused pauses, active resumes.
+            draining (stop new runs, let running ones finish) is refused with
+            400: a paused DAG also holds the tasks of its running runs.
+
+    DAGBulkBody:
+      type: object
+      required: [actions]
+      properties:
+        actions:
+          type: array
+          items:
+            type: object
+            required: [action, entities]
+            properties:
+              action: { type: string, enum: [create, update, delete] }
+              entities:
+                type: array
+                items: {}
+                description: >-
+                  For update, objects with dag_id and the fields of DAGUpdate.
+              update_mask:
+                type: array
+                items: { type: string }
+              action_on_non_existence: { type: string, enum: [fail, skip] }
+
+    BulkActionResult:
+      type: object
+      properties:
+        success:
+          type: array
+          items: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    BulkResult:
+      type: object
+      properties:
+        create: { $ref: "#/components/schemas/BulkActionResult" }
+        update: { $ref: "#/components/schemas/BulkActionResult" }
+        delete: { $ref: "#/components/schemas/BulkActionResult" }
+
+    DagVersionDiffChange:
+      type: object
+      required: [path, operation, category, impact, occurrence_count]
+      properties:
+        path: { type: string, description: "A JSON pointer under /dag; tasks are keyed by task id." }
+        operation: { type: string, enum: [added, removed, changed] }
+        category: { type: string, enum: [asset, authorization, callback, deadline, dependency, metadata, param, provenance, schedule, task, unknown] }
+        impact: { type: string, enum: [authorization, execution, metadata, provenance, unknown] }
+        occurrence_count: { type: integer }
+        before_digest: { type: string, nullable: true }
+        after_digest: { type: string, nullable: true }
+        before_value: { description: "Absent when the change has no before side." }
+        after_value: { description: "Absent when the change has no after side." }
+
+    DagVersionDiff:
+      type: object
+      required: [diff_schema_version, base_version_number, target_version_number, mode, values_status, truncated, total_changes, changes]
+      properties:
+        diff_schema_version: { type: integer }
+        base_version_number: { type: integer }
+        target_version_number: { type: integer }
+        serializer_versions:
+          type: object
+          properties:
+            base: { type: integer, nullable: true }
+            target: { type: integer, nullable: true }
+        mode: { type: string, enum: [observed_state, unavailable] }
+        unavailable_reason: { type: string, nullable: true }
+        values_status: { type: string, enum: [available, unavailable] }
+        truncated: { type: boolean }
+        total_changes: { type: integer }
+        changes:
+          type: array
+          items: { $ref: "#/components/schemas/DagVersionDiffChange" }
 
     DAGRun:
       type: object

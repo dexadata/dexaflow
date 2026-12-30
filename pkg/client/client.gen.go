@@ -17,6 +17,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ComponentHealthDetailedStatus.
+const (
+	Degraded ComponentHealthDetailedStatus = "degraded"
+	Down     ComponentHealthDetailedStatus = "down"
+	Healthy  ComponentHealthDetailedStatus = "healthy"
+)
+
+// Valid indicates whether the value is a known member of the ComponentHealthDetailedStatus enum.
+func (e ComponentHealthDetailedStatus) Valid() bool {
+	switch e {
+	case Degraded:
+		return true
+	case Down:
+		return true
+	case Healthy:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateAPITokenRequestScope.
 const (
 	Deploy CreateAPITokenRequestScope = "deploy"
@@ -29,6 +50,45 @@ func (e CreateAPITokenRequestScope) Valid() bool {
 	case Deploy:
 		return true
 	case Read:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DAGBulkBodyActionsAction.
+const (
+	Create DAGBulkBodyActionsAction = "create"
+	Delete DAGBulkBodyActionsAction = "delete"
+	Update DAGBulkBodyActionsAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the DAGBulkBodyActionsAction enum.
+func (e DAGBulkBodyActionsAction) Valid() bool {
+	switch e {
+	case Create:
+		return true
+	case Delete:
+		return true
+	case Update:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DAGBulkBodyActionsActionOnNonExistence.
+const (
+	Fail DAGBulkBodyActionsActionOnNonExistence = "fail"
+	Skip DAGBulkBodyActionsActionOnNonExistence = "skip"
+)
+
+// Valid indicates whether the value is a known member of the DAGBulkBodyActionsActionOnNonExistence enum.
+func (e DAGBulkBodyActionsActionOnNonExistence) Valid() bool {
+	switch e {
+	case Fail:
+		return true
+	case Skip:
 		return true
 	default:
 		return false
@@ -83,6 +143,27 @@ func (e DAGRunState) Valid() bool {
 	}
 }
 
+// Defines values for DAGUpdateSchedulingState.
+const (
+	Active   DAGUpdateSchedulingState = "active"
+	Draining DAGUpdateSchedulingState = "draining"
+	Paused   DAGUpdateSchedulingState = "paused"
+)
+
+// Valid indicates whether the value is a known member of the DAGUpdateSchedulingState enum.
+func (e DAGUpdateSchedulingState) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Draining:
+		return true
+	case Paused:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DagCallbackTryKind.
 const (
 	OnFailure DagCallbackTryKind = "on_failure"
@@ -95,6 +176,135 @@ func (e DagCallbackTryKind) Valid() bool {
 	case OnFailure:
 		return true
 	case OnSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DagVersionDiffMode.
+const (
+	DagVersionDiffModeObservedState DagVersionDiffMode = "observed_state"
+	DagVersionDiffModeUnavailable   DagVersionDiffMode = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the DagVersionDiffMode enum.
+func (e DagVersionDiffMode) Valid() bool {
+	switch e {
+	case DagVersionDiffModeObservedState:
+		return true
+	case DagVersionDiffModeUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DagVersionDiffValuesStatus.
+const (
+	DagVersionDiffValuesStatusAvailable   DagVersionDiffValuesStatus = "available"
+	DagVersionDiffValuesStatusUnavailable DagVersionDiffValuesStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the DagVersionDiffValuesStatus enum.
+func (e DagVersionDiffValuesStatus) Valid() bool {
+	switch e {
+	case DagVersionDiffValuesStatusAvailable:
+		return true
+	case DagVersionDiffValuesStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DagVersionDiffChangeCategory.
+const (
+	DagVersionDiffChangeCategoryAsset         DagVersionDiffChangeCategory = "asset"
+	DagVersionDiffChangeCategoryAuthorization DagVersionDiffChangeCategory = "authorization"
+	DagVersionDiffChangeCategoryCallback      DagVersionDiffChangeCategory = "callback"
+	DagVersionDiffChangeCategoryDeadline      DagVersionDiffChangeCategory = "deadline"
+	DagVersionDiffChangeCategoryDependency    DagVersionDiffChangeCategory = "dependency"
+	DagVersionDiffChangeCategoryMetadata      DagVersionDiffChangeCategory = "metadata"
+	DagVersionDiffChangeCategoryParam         DagVersionDiffChangeCategory = "param"
+	DagVersionDiffChangeCategoryProvenance    DagVersionDiffChangeCategory = "provenance"
+	DagVersionDiffChangeCategorySchedule      DagVersionDiffChangeCategory = "schedule"
+	DagVersionDiffChangeCategoryTask          DagVersionDiffChangeCategory = "task"
+	DagVersionDiffChangeCategoryUnknown       DagVersionDiffChangeCategory = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the DagVersionDiffChangeCategory enum.
+func (e DagVersionDiffChangeCategory) Valid() bool {
+	switch e {
+	case DagVersionDiffChangeCategoryAsset:
+		return true
+	case DagVersionDiffChangeCategoryAuthorization:
+		return true
+	case DagVersionDiffChangeCategoryCallback:
+		return true
+	case DagVersionDiffChangeCategoryDeadline:
+		return true
+	case DagVersionDiffChangeCategoryDependency:
+		return true
+	case DagVersionDiffChangeCategoryMetadata:
+		return true
+	case DagVersionDiffChangeCategoryParam:
+		return true
+	case DagVersionDiffChangeCategoryProvenance:
+		return true
+	case DagVersionDiffChangeCategorySchedule:
+		return true
+	case DagVersionDiffChangeCategoryTask:
+		return true
+	case DagVersionDiffChangeCategoryUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DagVersionDiffChangeImpact.
+const (
+	DagVersionDiffChangeImpactAuthorization DagVersionDiffChangeImpact = "authorization"
+	DagVersionDiffChangeImpactExecution     DagVersionDiffChangeImpact = "execution"
+	DagVersionDiffChangeImpactMetadata      DagVersionDiffChangeImpact = "metadata"
+	DagVersionDiffChangeImpactProvenance    DagVersionDiffChangeImpact = "provenance"
+	DagVersionDiffChangeImpactUnknown       DagVersionDiffChangeImpact = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the DagVersionDiffChangeImpact enum.
+func (e DagVersionDiffChangeImpact) Valid() bool {
+	switch e {
+	case DagVersionDiffChangeImpactAuthorization:
+		return true
+	case DagVersionDiffChangeImpactExecution:
+		return true
+	case DagVersionDiffChangeImpactMetadata:
+		return true
+	case DagVersionDiffChangeImpactProvenance:
+		return true
+	case DagVersionDiffChangeImpactUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DagVersionDiffChangeOperation.
+const (
+	DagVersionDiffChangeOperationAdded   DagVersionDiffChangeOperation = "added"
+	DagVersionDiffChangeOperationChanged DagVersionDiffChangeOperation = "changed"
+	DagVersionDiffChangeOperationRemoved DagVersionDiffChangeOperation = "removed"
+)
+
+// Valid indicates whether the value is a known member of the DagVersionDiffChangeOperation enum.
+func (e DagVersionDiffChangeOperation) Valid() bool {
+	switch e {
+	case DagVersionDiffChangeOperationAdded:
+		return true
+	case DagVersionDiffChangeOperationChanged:
+		return true
+	case DagVersionDiffChangeOperationRemoved:
 		return true
 	default:
 		return false
@@ -290,6 +500,19 @@ type BuildInfo struct {
 	Repo *string `json:"repo,omitempty"`
 }
 
+// BulkActionResult defines model for BulkActionResult.
+type BulkActionResult struct {
+	Errors  *[]map[string]interface{} `json:"errors,omitempty"`
+	Success *[]string                 `json:"success,omitempty"`
+}
+
+// BulkResult defines model for BulkResult.
+type BulkResult struct {
+	Create *BulkActionResult `json:"create,omitempty"`
+	Delete *BulkActionResult `json:"delete,omitempty"`
+	Update *BulkActionResult `json:"update,omitempty"`
+}
+
 // ClearTaskInstancesRequest defines model for ClearTaskInstancesRequest.
 type ClearTaskInstancesRequest struct {
 	DagRunId *string `json:"dag_run_id,omitempty"`
@@ -325,11 +548,16 @@ type ClearVersionNotApplied = []struct {
 
 // ComponentHealth defines model for ComponentHealth.
 type ComponentHealth struct {
-	LatestDagProcessorHeartbeat *string `json:"latest_dag_processor_heartbeat,omitempty"`
-	LatestSchedulerHeartbeat    *string `json:"latest_scheduler_heartbeat,omitempty"`
-	LatestTriggererHeartbeat    *string `json:"latest_triggerer_heartbeat,omitempty"`
-	Status                      *string `json:"status,omitempty"`
+	// DetailedStatus Airflow 3.4's DetailedHealthStatus: healthy or down with status, null when it is unknown. Dexaflow never reports degraded.
+	DetailedStatus              *ComponentHealthDetailedStatus `json:"detailed_status,omitempty"`
+	LatestDagProcessorHeartbeat *string                        `json:"latest_dag_processor_heartbeat,omitempty"`
+	LatestSchedulerHeartbeat    *string                        `json:"latest_scheduler_heartbeat,omitempty"`
+	LatestTriggererHeartbeat    *string                        `json:"latest_triggerer_heartbeat,omitempty"`
+	Status                      *string                        `json:"status,omitempty"`
 }
+
+// ComponentHealthDetailedStatus Airflow 3.4's DetailedHealthStatus: healthy or down with status, null when it is unknown. Dexaflow never reports degraded.
+type ComponentHealthDetailedStatus string
 
 // Connection An Airflow-style connection. The password is write-only: like Airflow, a stored password is returned as the mask `***` and a missing one as null, never the value. Secret-bearing keys inside `extra` are masked server-side.
 type Connection struct {
@@ -478,6 +706,24 @@ type DAG struct {
 	TimetableSummary *string `json:"timetable_summary,omitempty"`
 }
 
+// DAGBulkBody defines model for DAGBulkBody.
+type DAGBulkBody struct {
+	Actions []struct {
+		Action               DAGBulkBodyActionsAction                `json:"action"`
+		ActionOnNonExistence *DAGBulkBodyActionsActionOnNonExistence `json:"action_on_non_existence,omitempty"`
+
+		// Entities For update, objects with dag_id and the fields of DAGUpdate.
+		Entities   []interface{} `json:"entities"`
+		UpdateMask *[]string     `json:"update_mask,omitempty"`
+	} `json:"actions"`
+}
+
+// DAGBulkBodyActionsAction defines model for DAGBulkBody.Actions.Action.
+type DAGBulkBodyActionsAction string
+
+// DAGBulkBodyActionsActionOnNonExistence defines model for DAGBulkBody.Actions.ActionOnNonExistence.
+type DAGBulkBodyActionsActionOnNonExistence string
+
 // DAGCollection defines model for DAGCollection.
 type DAGCollection struct {
 	Dags         *[]DAG `json:"dags,omitempty"`
@@ -547,10 +793,16 @@ type DAGRunCreate struct {
 	Note        *string                 `json:"note,omitempty"`
 }
 
-// DAGUpdate is_paused must be present; a body without it is refused with 400. It is not listed under required so the generated Go client keeps the field a pointer.
+// DAGUpdate is_paused or scheduling_state must be present; a body with neither is refused with 400, and so is one where the two disagree. Neither is listed under required so the generated Go client keeps the fields pointers.
 type DAGUpdate struct {
 	IsPaused *bool `json:"is_paused,omitempty"`
+
+	// SchedulingState The Airflow 3.4 form of is_paused: paused pauses, active resumes. draining (stop new runs, let running ones finish) is refused with 400: a paused DAG also holds the tasks of its running runs.
+	SchedulingState *DAGUpdateSchedulingState `json:"scheduling_state,omitempty"`
 }
+
+// DAGUpdateSchedulingState The Airflow 3.4 form of is_paused: paused pauses, active resumes. draining (stop new runs, let running ones finish) is refused with 400: a paused DAG also holds the tasks of its running runs.
+type DAGUpdateSchedulingState string
 
 // DagCallbackTry One try of a run's DAG-level callback attempt (ADR 0113).
 type DagCallbackTry struct {
@@ -653,6 +905,57 @@ type DagVersionCollection struct {
 	DagVersions  *[]DagVersion `json:"dag_versions,omitempty"`
 	TotalEntries *int          `json:"total_entries,omitempty"`
 }
+
+// DagVersionDiff defines model for DagVersionDiff.
+type DagVersionDiff struct {
+	BaseVersionNumber  int                    `json:"base_version_number"`
+	Changes            []DagVersionDiffChange `json:"changes"`
+	DiffSchemaVersion  int                    `json:"diff_schema_version"`
+	Mode               DagVersionDiffMode     `json:"mode"`
+	SerializerVersions *struct {
+		Base   *int `json:"base,omitempty"`
+		Target *int `json:"target,omitempty"`
+	} `json:"serializer_versions,omitempty"`
+	TargetVersionNumber int                        `json:"target_version_number"`
+	TotalChanges        int                        `json:"total_changes"`
+	Truncated           bool                       `json:"truncated"`
+	UnavailableReason   *string                    `json:"unavailable_reason,omitempty"`
+	ValuesStatus        DagVersionDiffValuesStatus `json:"values_status"`
+}
+
+// DagVersionDiffMode defines model for DagVersionDiff.Mode.
+type DagVersionDiffMode string
+
+// DagVersionDiffValuesStatus defines model for DagVersionDiff.ValuesStatus.
+type DagVersionDiffValuesStatus string
+
+// DagVersionDiffChange defines model for DagVersionDiffChange.
+type DagVersionDiffChange struct {
+	AfterDigest *string `json:"after_digest,omitempty"`
+
+	// AfterValue Absent when the change has no after side.
+	AfterValue   interface{} `json:"after_value,omitempty"`
+	BeforeDigest *string     `json:"before_digest,omitempty"`
+
+	// BeforeValue Absent when the change has no before side.
+	BeforeValue     interface{}                   `json:"before_value,omitempty"`
+	Category        DagVersionDiffChangeCategory  `json:"category"`
+	Impact          DagVersionDiffChangeImpact    `json:"impact"`
+	OccurrenceCount int                           `json:"occurrence_count"`
+	Operation       DagVersionDiffChangeOperation `json:"operation"`
+
+	// Path A JSON pointer under /dag; tasks are keyed by task id.
+	Path string `json:"path"`
+}
+
+// DagVersionDiffChangeCategory defines model for DagVersionDiffChange.Category.
+type DagVersionDiffChangeCategory string
+
+// DagVersionDiffChangeImpact defines model for DagVersionDiffChange.Impact.
+type DagVersionDiffChangeImpact string
+
+// DagVersionDiffChangeOperation defines model for DagVersionDiffChange.Operation.
+type DagVersionDiffChangeOperation string
 
 // Error defines model for Error.
 type Error struct {
@@ -1009,6 +1312,15 @@ type GetExternalLogUrlParams struct {
 	MapIndex *int `form:"map_index,omitempty" json:"map_index,omitempty"`
 }
 
+// GetDagVersionDiffParams defines parameters for GetDagVersionDiff.
+type GetDagVersionDiffParams struct {
+	BaseVersionNumber   int `form:"base_version_number" json:"base_version_number"`
+	TargetVersionNumber int `form:"target_version_number" json:"target_version_number"`
+
+	// MaxChanges The most changes to list; truncated says whether any was dropped.
+	MaxChanges *int `form:"max_changes,omitempty" json:"max_changes,omitempty"`
+}
+
 // RegisterDagVersionParams defines parameters for RegisterDagVersion.
 type RegisterDagVersionParams struct {
 	// IsPaused Sets the DAG's is_paused for this register (true or false). Any other value is refused with 400. Sending it needs write on dags, and a scoped token also needs the dexaflow:run scope (403 otherwise).
@@ -1065,6 +1377,9 @@ type CreateConnectionJSONRequestBody = ConnectionBody
 
 // UpdateConnectionJSONRequestBody defines body for UpdateConnection for application/json ContentType.
 type UpdateConnectionJSONRequestBody = ConnectionBody
+
+// BulkDagsJSONRequestBody defines body for BulkDags for application/json ContentType.
+type BulkDagsJSONRequestBody = DAGBulkBody
 
 // UpdateDagJSONRequestBody defines body for UpdateDag for application/json ContentType.
 type UpdateDagJSONRequestBody = DAGUpdate
@@ -1464,6 +1779,24 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v2/dags (the `ListDags` operationId).
 	ListDags(ctx context.Context, params *ListDagsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// BulkDagsWithBody Pause or resume several DAGs
+	//
+	// Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /api/v2/dags/bulk (the `BulkDags` operationId).
+	BulkDagsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BulkDags Pause or resume several DAGs
+	//
+	// Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PATCH /api/v2/dags/bulk (the `BulkDags` operationId).
+	BulkDags(ctx context.Context, body BulkDagsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetDag Get a DAG
 	//
 	// Corresponds with GET /api/v2/dags/{dag_id} (the `GetDag` operationId).
@@ -1471,7 +1804,7 @@ type ClientInterface interface {
 
 	// UpdateDagWithBody Update DAG (typically pause/unpause)
 	//
-	// Sets is_paused. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
+	// Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -1480,7 +1813,7 @@ type ClientInterface interface {
 
 	// UpdateDag Update DAG (typically pause/unpause)
 	//
-	// Sets is_paused. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
+	// Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -1632,6 +1965,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /api/v2/dags/{dag_id}/dagVersions (the `ListDagVersions` operationId).
 	ListDagVersions(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetDagVersionDiff Compare two registered DAG versions
+	//
+	// Airflow 3.4's version diff: each path where the dag.json of the two versions differ, under /dag, tasks keyed by task id, with its category, impact, SHA-256 digests and values. The dag.py text is left to /api/v2/dagSources/{dag_id}. It needs read on dags, as the source does.
+	//
+	// Corresponds with GET /api/v2/dags/{dag_id}/dagVersions/diff (the `GetDagVersionDiff` operationId).
+	GetDagVersionDiff(ctx context.Context, dagId DagID, params *GetDagVersionDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetDagVersion Get a specific registered DAG version
 	//
@@ -2073,6 +2413,44 @@ func (c *Client) ListDags(ctx context.Context, params *ListDagsParams, reqEditor
 	return c.Client.Do(req)
 }
 
+// BulkDagsWithBody Pause or resume several DAGs
+//
+// Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /api/v2/dags/bulk (the `BulkDags` operationId).
+func (c *Client) BulkDagsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBulkDagsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// BulkDags Pause or resume several DAGs
+//
+// Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PATCH /api/v2/dags/bulk (the `BulkDags` operationId).
+func (c *Client) BulkDags(ctx context.Context, body BulkDagsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBulkDagsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetDag Get a DAG
 //
 // Corresponds with GET /api/v2/dags/{dag_id} (the `GetDag` operationId).
@@ -2090,7 +2468,7 @@ func (c *Client) GetDag(ctx context.Context, dagId DagID, reqEditors ...RequestE
 
 // UpdateDagWithBody Update DAG (typically pause/unpause)
 //
-// Sets is_paused. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
+// Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2109,7 +2487,7 @@ func (c *Client) UpdateDagWithBody(ctx context.Context, dagId DagID, contentType
 
 // UpdateDag Update DAG (typically pause/unpause)
 //
-// Sets is_paused. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
+// Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -2462,6 +2840,23 @@ func (c *Client) GetTaskLogs(ctx context.Context, dagId DagID, dagRunId DagRunID
 // Corresponds with GET /api/v2/dags/{dag_id}/dagVersions (the `ListDagVersions` operationId).
 func (c *Client) ListDagVersions(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListDagVersionsRequest(c.Server, dagId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetDagVersionDiff Compare two registered DAG versions
+//
+// Airflow 3.4's version diff: each path where the dag.json of the two versions differ, under /dag, tasks keyed by task id, with its category, impact, SHA-256 digests and values. The dag.py text is left to /api/v2/dagSources/{dag_id}. It needs read on dags, as the source does.
+//
+// Corresponds with GET /api/v2/dags/{dag_id}/dagVersions/diff (the `GetDagVersionDiff` operationId).
+func (c *Client) GetDagVersionDiff(ctx context.Context, dagId DagID, params *GetDagVersionDiffParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetDagVersionDiffRequest(c.Server, dagId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -3409,6 +3804,46 @@ func NewListDagsRequest(server string, params *ListDagsParams) (*http.Request, e
 	return req, nil
 }
 
+// NewBulkDagsRequest calls the generic BulkDags builder with application/json body
+func NewBulkDagsRequest(server string, body BulkDagsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewBulkDagsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewBulkDagsRequestWithBody constructs an http.Request for the BulkDags method, with any body, and a specified content type
+func NewBulkDagsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/dags/bulk")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetDagRequest constructs an http.Request for the GetDag method
 func NewGetDagRequest(server string, dagId DagID) (*http.Request, error) {
 	var err error
@@ -4236,6 +4671,83 @@ func NewListDagVersionsRequest(server string, dagId DagID) (*http.Request, error
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetDagVersionDiffRequest constructs an http.Request for the GetDagVersionDiff method
+func NewGetDagVersionDiffRequest(server string, dagId DagID, params *GetDagVersionDiffParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "dag_id", dagId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/dags/%s/dagVersions/diff", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "base_version_number", params.BaseVersionNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "target_version_number", params.TargetVersionNumber, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.MaxChanges != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_changes", *params.MaxChanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -5238,6 +5750,24 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v2/dags (the `ListDags` operationId).
 	ListDagsWithResponse(ctx context.Context, params *ListDagsParams, reqEditors ...RequestEditorFn) (*ListDagsResponse, error)
 
+	// BulkDagsWithBodyWithResponse Pause or resume several DAGs
+	//
+	// Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /api/v2/dags/bulk (the `BulkDags` operationId).
+	BulkDagsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BulkDagsResponse, error)
+
+	// BulkDagsWithResponse Pause or resume several DAGs
+	//
+	// Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /api/v2/dags/bulk (the `BulkDags` operationId).
+	BulkDagsWithResponse(ctx context.Context, body BulkDagsJSONRequestBody, reqEditors ...RequestEditorFn) (*BulkDagsResponse, error)
+
 	// GetDagWithResponse Get a DAG
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5247,7 +5777,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDagWithBodyWithResponse Update DAG (typically pause/unpause)
 	//
-	// Sets is_paused. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
+	// Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5256,7 +5786,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDagWithResponse Update DAG (typically pause/unpause)
 	//
-	// Sets is_paused. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
+	// Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -5424,6 +5954,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /api/v2/dags/{dag_id}/dagVersions (the `ListDagVersions` operationId).
 	ListDagVersionsWithResponse(ctx context.Context, dagId DagID, reqEditors ...RequestEditorFn) (*ListDagVersionsResponse, error)
+
+	// GetDagVersionDiffWithResponse Compare two registered DAG versions
+	//
+	// Airflow 3.4's version diff: each path where the dag.json of the two versions differ, under /dag, tasks keyed by task id, with its category, impact, SHA-256 digests and values. The dag.py text is left to /api/v2/dagSources/{dag_id}. It needs read on dags, as the source does.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/dags/{dag_id}/dagVersions/diff (the `GetDagVersionDiff` operationId).
+	GetDagVersionDiffWithResponse(ctx context.Context, dagId DagID, params *GetDagVersionDiffParams, reqEditors ...RequestEditorFn) (*GetDagVersionDiffResponse, error)
 
 	// GetDagVersionWithResponse Get a specific registered DAG version
 	//
@@ -6368,6 +6907,68 @@ func (r ListDagsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListDagsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// BulkDagsResponse503Headers the declared response headers of an HTTP 503 response for BulkDags
+type BulkDagsResponse503Headers struct {
+	RetryAfter *int
+}
+
+type BulkDagsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *BulkResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *AuthUnavailable
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *BulkDagsResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r BulkDagsResponse) GetJSON200() *BulkResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r BulkDagsResponse) GetJSON400() *Error {
+	return r.JSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r BulkDagsResponse) GetApplicationproblemJSON503() *AuthUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r BulkDagsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r BulkDagsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BulkDagsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r BulkDagsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7377,6 +7978,75 @@ func (r ListDagVersionsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListDagVersionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetDagVersionDiffResponse503Headers the declared response headers of an HTTP 503 response for GetDagVersionDiff
+type GetDagVersionDiffResponse503Headers struct {
+	RetryAfter *int
+}
+
+type GetDagVersionDiffResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DagVersionDiff
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *Error
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *AuthUnavailable
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *GetDagVersionDiffResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetDagVersionDiffResponse) GetJSON200() *DagVersionDiff {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetDagVersionDiffResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r GetDagVersionDiffResponse) GetJSON422() *Error {
+	return r.JSON422
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetDagVersionDiffResponse) GetApplicationproblemJSON503() *AuthUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetDagVersionDiffResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetDagVersionDiffResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetDagVersionDiffResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetDagVersionDiffResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -8657,6 +9327,36 @@ func (c *ClientWithResponses) ListDagsWithResponse(ctx context.Context, params *
 	return ParseListDagsResponse(rsp)
 }
 
+// BulkDagsWithBodyWithResponse Pause or resume several DAGs
+//
+// Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /api/v2/dags/bulk (the `BulkDags` operationId).
+func (c *ClientWithResponses) BulkDagsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BulkDagsResponse, error) {
+	rsp, err := c.BulkDagsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBulkDagsResponse(rsp)
+}
+
+// BulkDagsWithResponse Pause or resume several DAGs
+//
+// Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /api/v2/dags/bulk (the `BulkDags` operationId).
+func (c *ClientWithResponses) BulkDagsWithResponse(ctx context.Context, body BulkDagsJSONRequestBody, reqEditors ...RequestEditorFn) (*BulkDagsResponse, error) {
+	rsp, err := c.BulkDags(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBulkDagsResponse(rsp)
+}
+
 // GetDagWithResponse Get a DAG
 //
 // Returns a wrapper object for the known response body format(s).
@@ -8672,7 +9372,7 @@ func (c *ClientWithResponses) GetDagWithResponse(ctx context.Context, dagId DagI
 
 // UpdateDagWithBodyWithResponse Update DAG (typically pause/unpause)
 //
-// Sets is_paused. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
+// Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8687,7 +9387,7 @@ func (c *ClientWithResponses) UpdateDagWithBodyWithResponse(ctx context.Context,
 
 // UpdateDagWithResponse Update DAG (typically pause/unpause)
 //
-// Sets is_paused. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
+// Sets is_paused, from is_paused or scheduling_state. A change is audited as dag.pause or dag.unpause with the acting user; asking for the state the DAG is already in records nothing.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8980,6 +9680,21 @@ func (c *ClientWithResponses) ListDagVersionsWithResponse(ctx context.Context, d
 		return nil, err
 	}
 	return ParseListDagVersionsResponse(rsp)
+}
+
+// GetDagVersionDiffWithResponse Compare two registered DAG versions
+//
+// Airflow 3.4's version diff: each path where the dag.json of the two versions differ, under /dag, tasks keyed by task id, with its category, impact, SHA-256 digests and values. The dag.py text is left to /api/v2/dagSources/{dag_id}. It needs read on dags, as the source does.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/dags/{dag_id}/dagVersions/diff (the `GetDagVersionDiff` operationId).
+func (c *ClientWithResponses) GetDagVersionDiffWithResponse(ctx context.Context, dagId DagID, params *GetDagVersionDiffParams, reqEditors ...RequestEditorFn) (*GetDagVersionDiffResponse, error) {
+	rsp, err := c.GetDagVersionDiff(ctx, dagId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetDagVersionDiffResponse(rsp)
 }
 
 // GetDagVersionWithResponse Get a specific registered DAG version
@@ -9957,6 +10672,59 @@ func ParseListDagsResponse(rsp *http.Response) (*ListDagsResponse, error) {
 	return response, nil
 }
 
+// ParseBulkDagsResponse parses an HTTP response from a BulkDagsWithResponse call
+func ParseBulkDagsResponse(rsp *http.Response) (*BulkDagsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BulkDagsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BulkResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest AuthUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers BulkDagsResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseGetDagResponse parses an HTTP response from a GetDagWithResponse call
 func ParseGetDagResponse(rsp *http.Response) (*GetDagResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -10795,6 +11563,66 @@ func ParseListDagVersionsResponse(rsp *http.Response) (*ListDagVersionsResponse,
 	switch {
 	case rsp.StatusCode == 503:
 		var headers ListDagVersionsResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetDagVersionDiffResponse parses an HTTP response from a GetDagVersionDiffWithResponse call
+func ParseGetDagVersionDiffResponse(rsp *http.Response) (*GetDagVersionDiffResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetDagVersionDiffResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DagVersionDiff
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest AuthUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers GetDagVersionDiffResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {

@@ -31,7 +31,7 @@ type dagTagDTO struct {
 	DagDisplayName string `json:"dag_display_name"`
 }
 
-// dagWithRunsDTO is the Airflow 3.3 DAGWithLatestDagRunsResponse: the shared
+// dagWithRunsDTO is the Airflow 3.4 DAGWithLatestDagRunsResponse: the shared
 // DAGResponse plus the fields only the UI list carries. See
 // docs/ui-compatibility.md.
 type dagWithRunsDTO struct {

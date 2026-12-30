@@ -12,9 +12,10 @@ import (
 // server. They degrade instead the way every other unserved surface does
 // (ADR 0018, "hide the uncovered, never break"): a write, or a read of one
 // item, answers 501 with a detail the UI shows as a toast; a list read
-// answers its schema's empty collection. The calls are those of the embedded
-// 3.3.2 bundle; website/content/concepts/ui-compatibility.md lists them under
-// the known gaps.
+// answers its schema's empty collection. The calls are those the 3.3 bundle
+// added and the ones the embedded 3.4 bundle added on top (Dag bundles);
+// website/content/concepts/ui-compatibility.md lists them under the known
+// gaps.
 
 // notAvailable answers 501 for a feature Dexaflow does not serve yet.
 func notAvailable(feature string) gin.HandlerFunc {

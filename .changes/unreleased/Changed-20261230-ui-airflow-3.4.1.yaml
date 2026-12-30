@@ -1,0 +1,13 @@
+kind: Changed
+body: >-
+  **The embedded UI is Apache Airflow 3.4.1** (was 3.3.2). The Dags list shows
+  each DAG's runs per state and the task states of its recent runs, the pause
+  toggle and the bulk pause and resume of the Dags list work
+  (`scheduling_state` on `PATCH /api/v2/dags/{dag_id}`, new
+  `PATCH /api/v2/dags/bulk`), the Versions tab compares two versions (new
+  `GET /api/v2/dags/{dag_id}/dagVersions/diff`), the Dags list filters by
+  timetable (`timetable_type`), and the user menu names the signed-in user.
+  Draining a DAG, which 3.4 offers next to pausing while runs are unfinished,
+  is refused with 400: Dexaflow has no such state. The Dag Bundles page stays
+  hidden. See [UI compatibility](https://dexaflow.dexadata.ai/concepts/ui-compatibility/#332-to-341-v070).
+time: 2026-12-30T12:00:00Z
