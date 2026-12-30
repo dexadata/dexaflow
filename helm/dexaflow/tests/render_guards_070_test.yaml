@@ -153,3 +153,45 @@ tests:
           content:
             name: DEXAFLOW_HELM_MIGRATE_IMAGE
             value: ghcr.io/dexadata/dexaflow-migrate:0.7.0-rc.1
+
+  # A request above the limit is refused by the apiserver with only the two
+  # numbers ("must be less than or equal to memory limit of 512Mi"), and it
+  # happens when values set resources.requests alone: Helm merges them over
+  # the chart's default limits. Say so at render, with the value to set.
+  - it: refuses a memory request above the chart's default limit
+    template: deployment.yaml
+    set:
+      resources.requests.memory: 1Gi
+    asserts:
+      - failedTemplate:
+          errorPattern: 'resources.requests.memory "1Gi" is above resources.limits.memory "512Mi"'
+
+  - it: refuses a CPU request above the limit
+    template: deployment.yaml
+    set:
+      resources.requests.cpu: 1500m
+      resources.limits.cpu: "1"
+    asserts:
+      - failedTemplate:
+          errorPattern: 'resources.requests.cpu "1500m" is above resources.limits.cpu "1"'
+
+  - it: accepts a request equal to the limit in another unit
+    template: deployment.yaml
+    set:
+      resources.requests.memory: 512Mi
+      resources.limits.memory: 0.5Gi
+      resources.requests.cpu: "1"
+      resources.limits.cpu: 1000m
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: accepts requests with the limits removed
+    template: deployment.yaml
+    set:
+      resources.requests.memory: 1Gi
+      resources.limits: null
+      goMemLimit.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
