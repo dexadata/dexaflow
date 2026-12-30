@@ -454,6 +454,9 @@ async fn plan<S: Sink>(
         cursor_column: spec.cursor_column.clone(),
     };
     let table = table_of(spec)?;
+    // A store that would let two commits both publish fails the plan
+    // before any read (issue #3156).
+    sink.check_publish(&task.generation).await?;
     // The sink's head is the truth every plan starts from (ADR 0127 item
     // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
     // copy of the cursor yet, so there is none to repair.

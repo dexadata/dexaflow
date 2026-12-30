@@ -68,6 +68,16 @@ once for a reader that follows its log. It has no merge by key yet, so a
 `merge` stream to Parquet is refused at compile with
 `there is no sink for format "parquet" in mode "merge"`.
 
+That conditional write is a create only put (`If-None-Match: *` on S3),
+so the sink's store must refuse to create an object that already exists.
+Every plan checks it before reading a row: it creates a small probe
+object under the sink path's `_dexaflow/probe/` twice, deletes it, and
+fails when the store accepted the second create, since such a store would
+let two commits both publish and one would be lost. Stores known to pass
+the check: Amazon S3, Google Cloud Storage, a local folder, RustFS and
+LocalStack. Any other S3 compatible store passes or fails it on its first
+plan.
+
 Clearing a stream's plan task starts a new load. What that load does is the
 mode's rule: `replace` swaps the previous load's data, `merge` is
 idempotent by key, and `append` plans from the cursor the sink holds, so a
