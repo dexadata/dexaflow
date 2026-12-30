@@ -11,7 +11,9 @@ use dexaflow_engine_core::{
 use dexaflow_sink_parquet::{ParquetStaging, ParquetWriter};
 use serde::Deserialize;
 
-use crate::warehouse::{Publish, PublishOutcome, Tables, Warehouse};
+use crate::warehouse::{
+    Granularity, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
+};
 use crate::{TableId, names};
 
 /// How many times one commit task attempt runs the publish transaction when
@@ -29,6 +31,34 @@ pub struct BigQuerySink<W> {
     tables: Tables,
     attempt: (u32, u64),
     observer: Arc<dyn StepObserver>,
+    partition: Option<PartitionBy>,
+    cluster: Vec<String>,
+}
+
+/// The partitioning a stream asks for, as dbt's `partition_by` names it;
+/// the column's time type comes from the staged schema.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionBy {
+    /// The column.
+    pub field: String,
+    /// The partition unit.
+    pub granularity: Granularity,
+}
+
+/// The most clustering columns BigQuery takes.
+pub const MAX_CLUSTER_COLUMNS: usize = 4;
+
+impl<W: std::fmt::Debug> std::fmt::Debug for BigQuerySink<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BigQuerySink")
+            .field("target", &self.tables.target.key())
+            .field("staging", &self.staging)
+            .field("warehouse", &self.warehouse)
+            .field("attempt", &self.attempt)
+            .field("partition", &self.partition)
+            .field("cluster", &self.cluster)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<W: Warehouse> BigQuerySink<W> {
@@ -45,6 +75,92 @@ impl<W: Warehouse> BigQuerySink<W> {
             tables: Tables::of(target)?,
             attempt: (0, 0),
             observer: Arc::new(NoObserver),
+            partition: None,
+            cluster: Vec::new(),
+        })
+    }
+
+    /// Creates the target partitioned and clustered so, and refuses a
+    /// target that exists laid out otherwise.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for more than [`MAX_CLUSTER_COLUMNS`] clustering
+    /// columns, a column named twice, or a name that cannot be quoted.
+    pub fn with_layout(
+        mut self,
+        partition: Option<PartitionBy>,
+        cluster: Vec<String>,
+    ) -> Result<Self, Error> {
+        if cluster.len() > MAX_CLUSTER_COLUMNS {
+            return Err(Error::Invalid(format!(
+                "cluster_by names {} columns; BigQuery clusters by at most {MAX_CLUSTER_COLUMNS}",
+                cluster.len()
+            )));
+        }
+        for (i, c) in cluster.iter().enumerate() {
+            names::quote_column(c)?;
+            if cluster[..i].contains(c) {
+                return Err(Error::Invalid(format!("cluster_by names {c} twice")));
+            }
+        }
+        if let Some(p) = &partition {
+            names::quote_column(&p.field)?;
+        }
+        self.partition = partition;
+        self.cluster = cluster;
+        Ok(self)
+    }
+
+    /// The layout of the target for the staged `table_schema`.
+    fn layout(&self, table_schema: &str) -> Result<Layout, Error> {
+        if self.partition.is_none() && self.cluster.is_empty() {
+            return Ok(Layout::default());
+        }
+        let fields = fields(table_schema)?;
+        let type_of = |name: &str| {
+            fields
+                .iter()
+                .find(|f| f.name == name)
+                .map(|f| f.kind.as_str().unwrap_or_default().to_owned())
+                .ok_or_else(|| Error::Invalid(format!("the stream has no column {name}")))
+        };
+        for c in &self.cluster {
+            type_of(c).map_err(|e| Error::Invalid(format!("cluster_by: {e}")))?;
+        }
+        let partition = match &self.partition {
+            None => None,
+            Some(p) => {
+                let kind = match type_of(&p.field)
+                    .map_err(|e| Error::Invalid(format!("partition_by: {e}")))?
+                    .as_str()
+                {
+                    "date" => TimeType::Date,
+                    "timestamptz" => TimeType::Timestamp,
+                    "timestamp" => TimeType::Datetime,
+                    other => {
+                        return Err(Error::Invalid(format!(
+                            "partition_by {}: a {other} column; partition by a date or timestamp column",
+                            p.field
+                        )));
+                    }
+                };
+                if kind == TimeType::Date && p.granularity == Granularity::Hour {
+                    return Err(Error::Invalid(format!(
+                        "partition_by {}: a date column has no hour partitions",
+                        p.field
+                    )));
+                }
+                Some(Partition {
+                    field: p.field.clone(),
+                    kind,
+                    granularity: p.granularity,
+                })
+            }
+        };
+        Ok(Layout {
+            partition,
+            cluster: self.cluster.clone(),
         })
     }
 
@@ -143,9 +259,11 @@ impl<W: Warehouse> BigQuerySink<W> {
 impl<W: Warehouse> BigQuerySink<W> {
     async fn load_and_publish(&self, manifest: &Manifest) -> Result<CommitOutcome, Error> {
         self.staging.verify(&manifest.files).await?;
-        let (stage, cols) = if manifest.files.is_empty() {
-            (None, Vec::new())
+        let (stage, cols, layout) = if manifest.files.is_empty() {
+            (None, Vec::new(), Layout::default())
         } else {
+            // A layout that cannot be built fails before any load job runs.
+            let layout = self.layout(&manifest.table_schema)?;
             let stage = self.tables.stage(&manifest.commit_id)?;
             let uris: Vec<String> = manifest
                 .files
@@ -159,9 +277,11 @@ impl<W: Warehouse> BigQuerySink<W> {
                     manifest.rows
                 )));
             }
-            (Some(stage), columns(&manifest.table_schema)?)
+            (Some(stage), columns(&manifest.table_schema)?, layout)
         };
-        self.warehouse.prepare(&self.tables, stage.as_ref()).await?;
+        self.warehouse
+            .prepare(&self.tables, stage.as_ref(), &layout)
+            .await?;
         self.observer.reached(Step::SnapshotWritten);
         let outcome = self
             .publish(&Publish {
@@ -192,19 +312,29 @@ impl<W: Warehouse> BigQuerySink<W> {
     }
 }
 
-/// The field names of the sink's table schema, in order.
-fn columns(table_schema: &str) -> Result<Vec<String>, Error> {
+#[derive(Deserialize)]
+struct Field {
+    name: String,
+    /// The Iceberg type: a name such as `date`, or an object for a nested
+    /// type.
+    #[serde(rename = "type", default)]
+    kind: serde_json::Value,
+}
+
+/// The fields of the sink's table schema, in order.
+fn fields(table_schema: &str) -> Result<Vec<Field>, Error> {
     #[derive(Deserialize)]
     struct Schema {
         fields: Vec<Field>,
     }
-    #[derive(Deserialize)]
-    struct Field {
-        name: String,
-    }
     let s: Schema = serde_json::from_str(table_schema)
         .map_err(|e| Error::Invalid(format!("the staged schema is not readable: {e}")))?;
-    let names: Vec<String> = s.fields.into_iter().map(|f| f.name).collect();
+    Ok(s.fields)
+}
+
+/// The field names of the sink's table schema, in order.
+fn columns(table_schema: &str) -> Result<Vec<String>, Error> {
+    let names: Vec<String> = fields(table_schema)?.into_iter().map(|f| f.name).collect();
     for n in &names {
         names::quote_column(n)?;
     }

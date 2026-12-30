@@ -4,9 +4,9 @@
 
 use std::fmt::Write as _;
 
-use dexaflow_engine_core::{Expected, LoadMode};
+use dexaflow_engine_core::{Error, Expected, LoadMode};
 
-use crate::warehouse::{Publish, Tables};
+use crate::warehouse::{Granularity, Layout, Publish, Tables, TimeType};
 use crate::{TableId, quote_column};
 
 /// The message the publish raises when the precondition does not hold.
@@ -35,7 +35,11 @@ pub(crate) fn committed(t: &Tables) -> String {
 /// and load every row again, so their expiration is cleared on every
 /// prepare; the target is created without one (`LIKE` would otherwise copy
 /// the stage's options).
-pub(crate) fn prepare(t: &Tables, stage: Option<&TableId>) -> String {
+pub(crate) fn prepare(
+    t: &Tables,
+    stage: Option<&TableId>,
+    layout: &Layout,
+) -> Result<String, Error> {
     let mut s = format!(
         "CREATE TABLE IF NOT EXISTS {head} AS SELECT CAST(NULL AS STRING) AS commit_id, \
          CAST(NULL AS STRING) AS cursor, CAST(NULL AS TIMESTAMP) AS published_at;\n\
@@ -49,15 +53,57 @@ pub(crate) fn prepare(t: &Tables, stage: Option<&TableId>) -> String {
     );
     if let Some(stage) = stage {
         // The stage gets its expiration after the target was made from it.
-        let _ = write!(
-            s,
-            "\nCREATE TABLE IF NOT EXISTS {} LIKE {} OPTIONS (expiration_timestamp = NULL);\n{};",
-            t.target.sql(),
-            stage.sql(),
-            expire_stage(stage)
-        );
+        let create = if layout.is_empty() {
+            format!(
+                "CREATE TABLE IF NOT EXISTS {} LIKE {} OPTIONS (expiration_timestamp = NULL)",
+                t.target.sql(),
+                stage.sql()
+            )
+        } else {
+            // LIKE takes no layout of its own; an empty select of the stage
+            // gives the columns and their types.
+            format!(
+                "CREATE TABLE IF NOT EXISTS {}{} OPTIONS (expiration_timestamp = NULL) \
+                 AS SELECT * FROM {} WHERE FALSE",
+                t.target.sql(),
+                layout_clauses(layout)?,
+                stage.sql()
+            )
+        };
+        let _ = write!(s, "\n{create};\n{};", expire_stage(stage));
     }
-    s
+    Ok(s)
+}
+
+/// ` PARTITION BY ... CLUSTER BY ...` for a non-empty layout.
+fn layout_clauses(layout: &Layout) -> Result<String, Error> {
+    let mut s = String::new();
+    if let Some(p) = &layout.partition {
+        let col = quote_column(&p.field)?;
+        let unit = p.granularity.name();
+        let expr = match (p.kind, p.granularity) {
+            (TimeType::Date, Granularity::Hour) => {
+                return Err(Error::Invalid(format!(
+                    "partition_by {}: a DATE column has no hour partitions",
+                    p.field
+                )));
+            }
+            (TimeType::Date, Granularity::Day) => col,
+            (TimeType::Date, _) => format!("DATE_TRUNC({col}, {unit})"),
+            (TimeType::Timestamp, _) => format!("TIMESTAMP_TRUNC({col}, {unit})"),
+            (TimeType::Datetime, _) => format!("DATETIME_TRUNC({col}, {unit})"),
+        };
+        let _ = write!(s, " PARTITION BY {expr}");
+    }
+    if !layout.cluster.is_empty() {
+        let cols = layout
+            .cluster
+            .iter()
+            .map(|c| quote_column(c))
+            .collect::<Result<Vec<_>, _>>()?;
+        let _ = write!(s, " CLUSTER BY {}", cols.join(", "));
+    }
+    Ok(s)
 }
 
 pub(crate) fn expire_stage(stage: &TableId) -> String {
@@ -288,7 +334,7 @@ SELECT 'applied' AS outcome;"
     fn preparation_creates_the_head_with_its_one_row_and_the_target_like_the_stage() {
         let t = tables();
         let stage = t.stage(&CommitId::parse(&"a".repeat(64)).unwrap()).unwrap();
-        let sql = prepare(&t, Some(&stage));
+        let sql = prepare(&t, Some(&stage), &Layout::default()).unwrap();
         assert!(
             sql.starts_with("CREATE TABLE IF NOT EXISTS `p.d._dexaflow_t_head` AS SELECT"),
             "{sql}"
@@ -305,7 +351,11 @@ SELECT 'applied' AS outcome;"
         assert!(sql.contains(
             "ALTER TABLE `p.d._dexaflow_t_log` SET OPTIONS (expiration_timestamp = NULL);"
         ));
-        assert!(!prepare(&t, None).contains("LIKE"));
+        assert!(
+            !prepare(&t, None, &Layout::default())
+                .unwrap()
+                .contains("LIKE")
+        );
         assert_eq!(
             head(&t),
             "SELECT commit_id, cursor FROM `p.d._dexaflow_t_head`"
@@ -319,5 +369,102 @@ SELECT 'applied' AS outcome;"
             format!("DROP TABLE IF EXISTS {}", stage.sql())
         );
         assert!(expire_stage(&stage).contains("INTERVAL 7 DAY"));
+    }
+
+    fn layout(field: &str, kind: TimeType, granularity: Granularity, cluster: &[&str]) -> Layout {
+        Layout {
+            partition: Some(crate::Partition {
+                field: field.into(),
+                kind,
+                granularity,
+            }),
+            cluster: cluster.iter().map(|c| (*c).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_layout_creates_the_target_partitioned_and_clustered() {
+        let t = tables();
+        let stage = t.stage(&CommitId::parse(&"a".repeat(64)).unwrap()).unwrap();
+        let sql = prepare(
+            &t,
+            Some(&stage),
+            &layout(
+                "at",
+                TimeType::Timestamp,
+                Granularity::Day,
+                &["customer id", "id"],
+            ),
+        )
+        .unwrap();
+        assert!(
+            sql.ends_with(&format!(
+                "CREATE TABLE IF NOT EXISTS `p.d.t` PARTITION BY TIMESTAMP_TRUNC(`at`, DAY) \
+                 CLUSTER BY `customer id`, `id` OPTIONS (expiration_timestamp = NULL) \
+                 AS SELECT * FROM {} WHERE FALSE;\n{};",
+                stage.sql(),
+                expire_stage(&stage)
+            )),
+            "{sql}"
+        );
+        let only_cluster = Layout {
+            partition: None,
+            cluster: vec!["id".into()],
+        };
+        let sql = prepare(&t, Some(&stage), &only_cluster).unwrap();
+        assert!(sql.contains("`p.d.t` CLUSTER BY `id` OPTIONS"), "{sql}");
+        assert!(!sql.contains("PARTITION BY"), "{sql}");
+    }
+
+    #[test]
+    fn each_time_type_partitions_by_its_own_expression() {
+        let t = tables();
+        let stage = t.stage(&CommitId::parse(&"a".repeat(64)).unwrap()).unwrap();
+        for (kind, g, want) in [
+            (TimeType::Date, Granularity::Day, "PARTITION BY `d` OPTIONS"),
+            (
+                TimeType::Date,
+                Granularity::Month,
+                "PARTITION BY DATE_TRUNC(`d`, MONTH)",
+            ),
+            (
+                TimeType::Date,
+                Granularity::Year,
+                "PARTITION BY DATE_TRUNC(`d`, YEAR)",
+            ),
+            (
+                TimeType::Timestamp,
+                Granularity::Hour,
+                "PARTITION BY TIMESTAMP_TRUNC(`d`, HOUR)",
+            ),
+            (
+                TimeType::Datetime,
+                Granularity::Month,
+                "PARTITION BY DATETIME_TRUNC(`d`, MONTH)",
+            ),
+        ] {
+            let sql = prepare(&t, Some(&stage), &layout("d", kind, g, &[])).unwrap();
+            assert!(sql.contains(want), "{kind:?} {g:?}: {sql}");
+        }
+        let err = prepare(
+            &t,
+            Some(&stage),
+            &layout("d", TimeType::Date, Granularity::Hour, &[]),
+        );
+        assert!(matches!(err, Err(Error::Invalid(_))), "{err:?}");
+        let err = prepare(
+            &t,
+            Some(&stage),
+            &layout("a`b", TimeType::Date, Granularity::Day, &[]),
+        );
+        assert!(err.is_err());
+        // Without a stage the target is never created, whatever the layout.
+        let sql = prepare(
+            &t,
+            None,
+            &layout("d", TimeType::Date, Granularity::Day, &["x"]),
+        )
+        .unwrap();
+        assert!(!sql.contains("PARTITION"), "{sql}");
     }
 }
