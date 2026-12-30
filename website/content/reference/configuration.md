@@ -1954,7 +1954,7 @@ the current one wins.
 | `~/dexaflow` (default workspace) | `~/leoflow` | `~/dexaflow` is used. With only `~/leoflow`, that stays the default, so its DAG projects are found. A workspace recorded by `dexaflow setup` is always used as is. |
 | `dexaflow`, `dexaflow-server`, `dexaflow-agent`, `dexaflow-mcp` | `leoflow`, `leoflow-server`, `leoflow-agent`, `leoflow-mcp` | The installer and `make build` add the old names as links to the new binaries. |
 | `from dexaflow import ...` in a `dag.py` | `from leoflow import ...` | `leoflow` is a re-export of `dexaflow`; both names refer to the same objects. |
-| `dexaflow_*` metrics | `leoflow_*` metrics | The `/metrics` endpoint publishes every family under both names with the same values, so existing dashboards, alerts and recording rules keep working. Each family therefore appears twice in a scrape. |
+| `dexaflow_*` metrics | `leoflow_*` metrics | The `/metrics` endpoint publishes every family under both names with the same values, so existing dashboards, alerts and recording rules keep working. Each family therefore appears twice in a scrape. Since 0.7.0 the Helm chart sets `observability.metrics.drop_legacy_names`, so a chart install publishes `dexaflow_*` only; `metrics.dropLegacyNames: false` keeps both. |
 
 A few internal names keep the old spelling on purpose, because renaming them
 would break running installations: the Postgres database names (`leoflow`,
@@ -1973,7 +1973,17 @@ files name the latter in `parser_cmd`). Also kept, for the same reason:
   `execution.annotations`, because it is the prefix of the labels Dexaflow sets
   on its own pods;
 - the Local datastore's Docker Compose project and volume (`leoflow-<hash>`),
-  which is how `dexaflow local` finds the database it created before.
+  which is how `dexaflow local` finds the database it created before;
+- in the Helm chart, the task ServiceAccount `leoflow-task`
+  (`taskServiceAccount.name`) and the `leoflow.io/run-id` and
+  `leoflow.io/warm-worker` selectors of the task NetworkPolicies, because
+  Workload Identity and IRSA bindings, cluster policies and admission rules
+  outside the chart name them.
+
+These kept names are frozen: no release renames them, before or after 1.0.
+The control-plane container of the chart is the one Helm name that did
+change: it is `dexaflow-server` since 0.7.0 (it was `leoflow-server`), which
+`kubectl logs -c` and the `container` label of the Prometheus series see.
 
 Some files a release writes were renamed in 0.6.5, and the old names keep
 working:

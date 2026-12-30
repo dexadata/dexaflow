@@ -2499,3 +2499,24 @@ See [what each value does](/operate/cicd-deploy/workflows/).
 
 To keep the old behavior, set `deploy.requireDigest: "off"`. The server
 default stays `off`, so an install without the chart sees no change.
+
+## Upgrading to 0.7.0: the chart drops the leoflow names it still rendered
+
+Two names that the chart rendered under the old spelling change:
+
+| What | Before | From 0.7.0 | Keep the old one |
+|---|---|---|---|
+| Metric families on `/metrics` | `dexaflow_*` and `leoflow_*` | `dexaflow_*` only | `metrics.dropLegacyNames: false` |
+| Control-plane container | `leoflow-server` | `dexaflow-server` | none |
+
+Before upgrading, search your dashboards, alerts and recording rules for
+`leoflow_` and change each to the `dexaflow_` name, which carries the same
+labels and values. Search them, and your scripts, for `leoflow-server` too:
+`kubectl logs -c leoflow-server` and a PromQL selector on
+`container="leoflow-server"` (cAdvisor and kube-state-metrics series) find
+nothing after the upgrade. The container name has no value to restore it.
+
+The task ServiceAccount `leoflow-task`, the `leoflow.io/*` labels on task
+pods and the task NetworkPolicy selectors on them keep their names for good,
+since bindings and policies outside the chart point at them. See
+[names from before the rename](/reference/configuration/#names-from-before-the-rename).

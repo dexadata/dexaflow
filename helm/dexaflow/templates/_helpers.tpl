@@ -559,7 +559,7 @@ timeout of 1 cannot render a budget of 0.
 {{- $raw := .Values.probes.readiness.timeoutSeconds -}}
 {{- $v := int $raw -}}
 {{- if lt $v $min -}}
-{{- fail (printf "probes.readiness.timeoutSeconds=%v is below the %ds floor. The leoflow-server /readyz handler bounds itself at one second under this timeout, and at no less than 2s, so it answers before the kubelet gives up; a shorter kubelet timeout leaves it no room and turns every slow-dependency probe into a timeout that logs nothing, instead of a 503 naming the dependency. Raise it to %d or more. If you need the kubelet to react faster than 3s, lower probes.readiness.periodSeconds or failureThreshold instead: those shorten time-to-unready without cutting off the answer. See #1041." $raw $min $min) -}}
+{{- fail (printf "probes.readiness.timeoutSeconds=%v is below the %ds floor. The dexaflow-server /readyz handler bounds itself at one second under this timeout, and at no less than 2s, so it answers before the kubelet gives up; a shorter kubelet timeout leaves it no room and turns every slow-dependency probe into a timeout that logs nothing, instead of a 503 naming the dependency. Raise it to %d or more. If you need the kubelet to react faster than 3s, lower probes.readiness.periodSeconds or failureThreshold instead: those shorten time-to-unready without cutting off the answer. See #1041." $raw $min $min) -}}
 {{- end -}}
 {{- $v -}}
 {{- end -}}

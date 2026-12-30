@@ -136,7 +136,7 @@ spec:
       securityContext:
         {{- toYaml .ctx.Values.podSecurityContext | nindent 8 }}
       containers:
-        - name: leoflow-server
+        - name: dexaflow-server
           image: {{ include "dexaflow.image" .ctx | quote }}
           imagePullPolicy: {{ .ctx.Values.image.pullPolicy }}
           securityContext:

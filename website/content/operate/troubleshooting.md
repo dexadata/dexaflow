@@ -298,7 +298,7 @@ journalctl -u dexaflow-server -o cat | grep '"request_id":"<id>"' | jq '.cause'
 # "upserting dag: ERROR: ... violates foreign key constraint \"dag_versions_dag_id_fkey\" (SQLSTATE 23503)"
 ```
 
-`kubectl logs deploy/<release> -c leoflow-server | jq 'select(.cause) | {path, status, cause}'`
+`kubectl logs deploy/<release> -c dexaflow-server | jq 'select(.cause) | {path, status, cause}'`
 lists every request that failed with a server-side cause.
 
 ### "…: the request could not be completed; see the control-plane logs" in a task log
@@ -322,7 +322,7 @@ assignment request`, `receiving assignment ack`. The cause is on the
 control-plane log line of the same name, carrying the attempt identity:
 
 ```bash
-kubectl logs deploy/<release> -c leoflow-server \
+kubectl logs deploy/<release> -c dexaflow-server \
   | jq 'select(.cause) | select(.run == "<run_id>" and .task == "<task_id>") | {msg, try, cause}'
 # {"msg":"loading task spec","try":1,"cause":"loading run: ERROR: … (SQLSTATE 42P01)"}
 ```
@@ -371,7 +371,7 @@ were left out in `suppressed`; the metric
 `dexaflow_agent_token_rejections_total{reason}` counts every refusal.
 
 ```bash
-kubectl logs deploy/<release> -c leoflow-server \
+kubectl logs deploy/<release> -c dexaflow-server \
   | jq 'select(.msg == "rejected agent bearer token") | {reason, run, task, try, expired_at, peer}'
 ```
 
