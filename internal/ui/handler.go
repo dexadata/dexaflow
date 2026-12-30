@@ -260,7 +260,9 @@ func (s *Server) StaticHandler() http.Handler {
 			// add no translations, so the list is empty.
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-cache")
-			_, _ = io.WriteString(w, `{"languages":[]}`)
+			if _, err := io.WriteString(w, `{"languages":[]}`); err != nil {
+				return // client hung up mid-write; nothing actionable to do.
+			}
 			return
 		}
 		entry, err := s.static.lookup(name)

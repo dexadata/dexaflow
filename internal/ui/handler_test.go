@@ -527,7 +527,7 @@ func TestIndexRendersThePreloadLoop(t *testing.T) {
 func TestLanguagesManifestIsServedEmpty(t *testing.T) {
 	s := NewFromFS(fstest.MapFS{"index.html": {Data: []byte("x")}}, "test")
 	rec := httptest.NewRecorder()
-	s.StaticHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/i18n/languages.json", nil))
+	s.StaticHandler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/i18n/languages.json", http.NoBody))
 	if rec.Code != 200 || rec.Body.String() != `{"languages":[]}` || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
 		t.Fatalf("languages.json = %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}

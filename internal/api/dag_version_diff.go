@@ -184,14 +184,15 @@ func (col *diffCollector) walk(path []string, before, after any) {
 
 // asObjects returns both sides as objects when they are: JSON objects, or
 // the DAG's task lists keyed by task_id.
-func asObjects(path []string, before, after any) (map[string]any, map[string]any, bool) {
+func asObjects(path []string, before, after any) (bm, am map[string]any, ok bool) {
+	var okB, okA bool
 	if len(path) == 2 && path[0] == "dag" && path[1] == "tasks" {
-		bm, okB := tasksByID(before)
-		am, okA := tasksByID(after)
+		bm, okB = tasksByID(before)
+		am, okA = tasksByID(after)
 		return bm, am, okB && okA
 	}
-	bm, okB := before.(map[string]any)
-	am, okA := after.(map[string]any)
+	bm, okB = before.(map[string]any)
+	am, okA = after.(map[string]any)
 	return bm, am, okB && okA
 }
 
@@ -207,7 +208,10 @@ func tasksByID(v any) (map[string]any, bool) {
 		if !ok {
 			return nil, false
 		}
-		id, _ := obj["task_id"].(string)
+		id, ok := obj["task_id"].(string)
+		if !ok {
+			return nil, false
+		}
 		out[id] = obj
 	}
 	return out, true

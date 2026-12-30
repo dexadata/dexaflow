@@ -154,7 +154,10 @@ func loadUIPluginDir(dir, name string, routes map[string]string) (gin.H, error) 
 func (p *UIPlugins) BaseBundleURLs() []string {
 	var out []string
 	for _, plugin := range p.plugins {
-		apps, _ := plugin["react_apps"].([]gin.H)
+		apps, ok := plugin["react_apps"].([]gin.H)
+		if !ok {
+			continue
+		}
 		for _, app := range apps {
 			if app["destination"] != "base" {
 				continue
