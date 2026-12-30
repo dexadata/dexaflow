@@ -73,8 +73,9 @@ func TestStreamEngineContract(t *testing.T) {
 
 // TestStreamEngineContractFanOut hands the real engine a data task of a
 // stream with three data tasks, its spec built by the compiler and the DAG
-// the way the server builds it: the engine reads the index and the count
-// (exit 4, no connector, not exit 3, a refused contract).
+// the way the server builds it: the engine takes the index and the count and
+// goes on to the source connection, which it refuses for its sslmode, not
+// the task file.
 func TestStreamEngineContractFanOut(t *testing.T) {
 	bin := os.Getenv("DEXAFLOW_ENGINE_CONTRACT_BINARY")
 	if bin == "" {
@@ -109,8 +110,9 @@ func TestStreamEngineContractFanOut(t *testing.T) {
 
 	last := client.reports[len(client.reports)-1]
 	log := strings.Join(sink.lines, "\n")
-	if last.GetExitCode() != 4 || !strings.Contains(log, "data task orders.data_2") {
-		t.Fatalf("last report = %v exit %d, want the engine's exit 4 for orders.data_2; log:\n%s",
+	if last.GetExitCode() != 3 || !strings.Contains(log, `"task_id":"orders.data_2"`) ||
+		!strings.Contains(log, `connection pg_main: invalid stream: sslmode \"require\" is not supported`) {
+		t.Fatalf("last report = %v exit %d, want orders.data_2 to reach the source connection; log:\n%s",
 			last.GetState(), last.GetExitCode(), log)
 	}
 }
