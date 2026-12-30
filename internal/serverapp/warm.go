@@ -237,7 +237,7 @@ func setWarmPlacer(d *dispatch.Dispatcher, reg *agentrpc.WorkerRegistry) {
 // together. The warm registry, and so the placer, exists exactly when
 // execution.warm_pools_enabled is on.
 func warmPolicy(cfg *config.ServerConfig) domain.WarmPolicy {
-	policy := domain.WarmPolicy{Enabled: cfg.Execution.WarmPoolsEnabled, Limits: defaultLimits(cfg.Executor.Defaults)}
+	policy := domain.WarmPolicy{Enabled: cfg.Execution.WarmPoolsEnabled, Limits: platformDefaults(cfg.Executor.Defaults).WarmDefaultLimits()}
 	if cfg.Executor.Type == "subprocess" {
 		return policy
 	}
