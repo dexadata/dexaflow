@@ -292,6 +292,7 @@ impl<W: Warehouse> BigQuerySink<W> {
                 expected: manifest.expected.clone(),
                 commit_id: manifest.commit_id.clone(),
                 cursor_to: manifest.cursor_to.clone(),
+                identity: manifest.identity(),
                 stream: format!(
                     "{}/{}/{}",
                     manifest.stream.tenant(),

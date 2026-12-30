@@ -13,7 +13,8 @@
 //!   the same transaction, so a reader sees the old rows or the new ones.
 //!
 //! Each target `t` gets two tables of its own beside it,
-//! `_dexaflow_t_head` (one row: last commit id and stored cursor) and
+//! `_dexaflow_t_head` (one row: last commit id, stored cursor and the identity
+//! of the stream that published, ADR 0127 amendment of 2026-12-30) and
 //! `_dexaflow_t_log` (one row per published commit), so publishes to
 //! different targets never contend. The stage table of a commit expires on
 //! its own after seven days, and the commit task drops it once published.

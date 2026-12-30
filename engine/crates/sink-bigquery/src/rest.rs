@@ -470,6 +470,19 @@ impl Warehouse for RestWarehouse {
                 Ok(Some(SinkHead {
                     commit_id: CommitId::parse(id)?,
                     cursor: row.get(1).cloned().flatten().map(Cursor),
+                    identity: row
+                        .get(2)
+                        .cloned()
+                        .flatten()
+                        .map(|j| {
+                            serde_json::from_str(&j).map_err(|e| {
+                                Error::Invalid(format!(
+                                    "{} identity does not decode: {e}",
+                                    tables.head.key()
+                                ))
+                            })
+                        })
+                        .transpose()?,
                 }))
             }
             _ => Err(Error::Invalid(format!(

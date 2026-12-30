@@ -19,7 +19,7 @@ pub(crate) const BAD_HEAD: &str = "dexaflow-head-is-not-one-row";
 pub(crate) const STAGE_DAYS: u32 = 7;
 
 pub(crate) fn head(t: &Tables) -> String {
-    format!("SELECT commit_id, cursor FROM {}", t.head.sql())
+    format!("SELECT commit_id, cursor, identity FROM {}", t.head.sql())
 }
 
 pub(crate) fn committed(t: &Tables) -> String {
@@ -42,7 +42,8 @@ pub(crate) fn prepare(
 ) -> Result<String, Error> {
     let mut s = format!(
         "CREATE TABLE IF NOT EXISTS {head} AS SELECT CAST(NULL AS STRING) AS commit_id, \
-         CAST(NULL AS STRING) AS cursor, CAST(NULL AS TIMESTAMP) AS published_at;\n\
+         CAST(NULL AS STRING) AS cursor, CAST(NULL AS STRING) AS identity, \
+         CAST(NULL AS TIMESTAMP) AS published_at;\n\
          CREATE TABLE IF NOT EXISTS {log} (commit_id STRING NOT NULL, stream STRING NOT NULL, \
          generation STRING NOT NULL, cursor STRING, row_count INT64 NOT NULL, \
          published_at TIMESTAMP NOT NULL);\n\
@@ -155,7 +156,7 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
          \x20 ROLLBACK TRANSACTION;\n\
          \x20 RAISE USING MESSAGE = '{BAD_HEAD}';\n\
          END IF;\n\
-         UPDATE {head} SET commit_id = @commit_id, cursor = {cursor}, \
+         UPDATE {head} SET commit_id = @commit_id, cursor = {cursor}, identity = @identity, \
          published_at = CURRENT_TIMESTAMP() WHERE {check};\n\
          IF @@row_count != 1 THEN\n\
          \x20 ROLLBACK TRANSACTION;\n\
@@ -197,6 +198,12 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
 pub(crate) fn publish_params(p: &Publish) -> Vec<(&'static str, &'static str, String)> {
     let mut v = vec![
         ("commit_id", "STRING", p.commit_id.to_string()),
+        // Serializing names and an enum cannot fail.
+        (
+            "identity",
+            "STRING",
+            serde_json::to_string(&p.identity).unwrap_or_default(),
+        ),
         ("stream", "STRING", p.stream.clone()),
         ("generation", "STRING", p.generation.clone()),
         ("rows", "INT64", p.rows.to_string()),
@@ -233,6 +240,11 @@ mod tests {
             expected,
             commit_id: id,
             cursor_to: Some(Cursor(r#"{"type":"integer","value":9}"#.into())),
+            identity: dexaflow_engine_core::StreamIdentity {
+                stream: dexaflow_engine_core::StreamRef::new("a", "b", "c").unwrap(),
+                mode,
+                cursor_column: Some("id".into()),
+            },
             stream: "a/b/c".into(),
             generation: "g".into(),
             rows: 3,
@@ -261,7 +273,7 @@ IF (SELECT COUNT(*) FROM `p.d._dexaflow_t_head`) != 1 THEN
   ROLLBACK TRANSACTION;
   RAISE USING MESSAGE = 'dexaflow-head-is-not-one-row';
 END IF;
-UPDATE `p.d._dexaflow_t_head` SET commit_id = @commit_id, cursor = @cursor_to, published_at = CURRENT_TIMESTAMP() WHERE cursor = @expected;
+UPDATE `p.d._dexaflow_t_head` SET commit_id = @commit_id, cursor = @cursor_to, identity = @identity, published_at = CURRENT_TIMESTAMP() WHERE cursor = @expected;
 IF @@row_count != 1 THEN
   ROLLBACK TRANSACTION;
   RAISE USING MESSAGE = 'dexaflow-conflict';
@@ -358,7 +370,7 @@ SELECT 'applied' AS outcome;"
         );
         assert_eq!(
             head(&t),
-            "SELECT commit_id, cursor FROM `p.d._dexaflow_t_head`"
+            "SELECT commit_id, cursor, identity FROM `p.d._dexaflow_t_head`"
         );
         assert_eq!(
             committed(&t),
