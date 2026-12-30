@@ -1852,3 +1852,21 @@ async fn a_spread_incremental_read_plans_a_bounded_window_a_snapshot_would_fit()
     );
     db.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_error_is_classed_by_its_sqlstate_without_its_text() {
+    let Some(db) = Db::new().await else { return };
+    let raw = db
+        .client
+        .query("SELECT 'secretvalue'::int", &[])
+        .await
+        .expect_err("the cast fails");
+    let err = Error::Postgres(raw);
+    assert!(
+        err.to_string().contains("secretvalue"),
+        "the log keeps the text"
+    );
+    assert_eq!(err.sqlstate(), Some("22P02"));
+    assert_eq!(err.kind(), "postgres");
+    db.drop().await;
+}

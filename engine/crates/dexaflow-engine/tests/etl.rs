@@ -720,6 +720,7 @@ fn a_traced_data_task_exports_a_client_span_per_split_under_its_own() {
         "postgresql",
         "server.address",
         "dexaflow.rows",
+        "db.response.returned_rows",
         "dexaflow.split",
     ] {
         assert!(

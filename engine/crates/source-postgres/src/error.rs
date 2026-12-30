@@ -163,6 +163,53 @@ mod tests {
     }
 
     #[test]
+    fn every_error_has_a_fixed_kind_and_no_sqlstate_unless_the_server_sent_one() {
+        let value = Error::Value {
+            column: "c".into(),
+            row: 1,
+            reason: "secretvalue".into(),
+        };
+        let cases = [
+            (Error::Protocol("x".into()), "protocol"),
+            (
+                Error::Refused {
+                    column: "c".into(),
+                    source_type: "t".into(),
+                    reason: "r".into(),
+                },
+                "refused_type",
+            ),
+            (value, "invalid_value"),
+            (
+                Error::SchemaChanged {
+                    table: "t".into(),
+                    change: SchemaChange::Added("c".into()),
+                },
+                "schema_changed",
+            ),
+            (
+                Error::SnapshotTooLong {
+                    estimate_seconds: 2,
+                    max_seconds: 1,
+                },
+                "snapshot_too_long",
+            ),
+            (Error::InvalidRequest("x".into()), "invalid_request"),
+            (
+                Error::OpenTransactions {
+                    count: 1,
+                    waited_seconds: 1,
+                },
+                "open_transactions",
+            ),
+        ];
+        for (e, kind) in cases {
+            assert_eq!(e.kind(), kind, "{e}");
+            assert_eq!(e.sqlstate(), None, "{e}");
+        }
+    }
+
+    #[test]
     fn snapshot_error_states_both_numbers() {
         let e = Error::SnapshotTooLong {
             estimate_seconds: 7200,
