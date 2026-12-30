@@ -237,12 +237,21 @@ impl Attempt<'_> {
 
     /// Runs the attempt; its return value, or `None` when it skipped.
     fn run(&self) -> Option<Value> {
+        self.run_logged().0
+    }
+
+    /// Runs the attempt; its return value (or `None` when it skipped) and
+    /// its task log.
+    fn run_logged(&self) -> (Option<Value>, String) {
         let (mut cmd, result) = self.command();
         let out = cmd.output().unwrap();
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         match out.status.code() {
-            Some(0) => Some(serde_json::from_slice(&std::fs::read(result).unwrap()).unwrap()),
-            Some(99) => None,
+            Some(0) => (
+                Some(serde_json::from_slice(&std::fs::read(result).unwrap()).unwrap()),
+                stderr,
+            ),
+            Some(99) => (None, stderr),
             other => panic!("exit {other:?}: {stderr}"),
         }
     }
@@ -258,6 +267,15 @@ impl Attempt<'_> {
         let _ = child.wait();
         let _ = std::fs::remove_file(result);
     }
+}
+
+/// The plan's "stream planned" line of the task log on stderr.
+fn planned_line(stderr: &str) -> Value {
+    stderr
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["msg"] == "stream planned")
+        .unwrap_or_else(|| panic!("no plan line in {stderr}"))
 }
 
 /// One run: the plan, every data task (each killed once, then retried) and
@@ -309,6 +327,13 @@ fn an_incremental_mysql_stream_fans_out_and_appends_each_row_once_across_runs() 
     let mut fx = Fixture::new(config);
     fx.data_tasks = Some(3);
     fx.cursor = Some("id");
+
+    // The plan logs why it has its splits.
+    let (value, log) = attempt(&fx, "run0", "plan", "append").run_logged();
+    let line = planned_line(&log);
+    let reason = line["split_reason"].as_str().unwrap();
+    assert!(!reason.is_empty(), "{line}");
+    assert_eq!(reason, value.unwrap()["source"]["split_reason"], "{line}");
 
     let (plan1, done1) = whole_run(&fx, "run1", "append");
     // Spread over data tasks: a bounded window, which any data task may

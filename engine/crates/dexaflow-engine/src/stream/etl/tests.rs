@@ -126,3 +126,26 @@ fn a_sink_retention_below_the_floor_is_a_contract_error_naming_the_connection() 
     assert!(e.contains("floor"), "{e}");
     assert!(store_sink(&spec, &conn(24), WriterOptions::default()).is_ok());
 }
+
+#[test]
+fn a_span_names_the_database_only_when_the_connection_has_one() {
+    let names = |conn: serde_json::Value| -> Vec<String> {
+        let conn: Connection = serde_json::from_value(conn).unwrap();
+        db_attributes::<MySqlSource>(&conn, "plan")
+            .iter()
+            .map(|kv| kv.key.to_string())
+            .collect()
+    };
+    assert!(!names(json!({"conn_type": "mysql"})).contains(&"db.namespace".to_owned()));
+    assert!(
+        names(json!({"conn_type": "mysql", "database": "shop"}))
+            .contains(&"db.namespace".to_owned())
+    );
+    let conn: Connection = serde_json::from_value(json!({"conn_type": "postgres"})).unwrap();
+    let attrs = db_attributes::<PostgresSource>(&conn, "copy");
+    assert!(
+        attrs
+            .iter()
+            .any(|kv| kv.key.as_str() == "db.namespace" && kv.value.to_string() == "postgres")
+    );
+}
