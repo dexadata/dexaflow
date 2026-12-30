@@ -81,7 +81,7 @@ func startSchedulerSide(ctx context.Context, cfg *config.ServerConfig, pg *stora
 		return nil, false, nil, aerr
 	}
 	agentXComSvc := agentXCom(xcomSvc, xcoms.backend, xcoms.embedded, pg, agentPG)
-	grpcSrv, agentSrv, gerr := startAgentGRPC(ctx, cfg.Server.GRPCAddr, authn, agentExec, repo, agentXComSvc, logSink, logTailer, cfg.Logs.Tail.OnDemand(cfg.SharedTail()), cfg.Logs.Tail.ReplayBudgetBytes, allowInsecureSecrets, cfg.Auth.SecretScoping, cfg.Auth.SecretLivenessMode, cfg.Auth.MaxAttemptCredentialLifetime, xchg, cfg.Server.GRPCTLSCert, cfg.Server.GRPCTLSKey, warmReg, inflight, metrics, logger)
+	grpcSrv, agentSrv, gerr := startAgentGRPC(ctx, cfg.Server.GRPCAddr, authn, agentExec, repo, agentXComSvc, logSink, logTailer, cfg.Logs.Tail.OnDemand(cfg.SharedTail()), cfg.Logs.Tail.ReplayBudgetBytes, agentrpc.LogLimits{MaxBytesPerAttempt: cfg.Logs.MaxBytesPerAttempt, BytesPerSecond: cfg.Logs.MaxBytesPerSecond}, allowInsecureSecrets, cfg.Auth.SecretScoping, cfg.Auth.SecretLivenessMode, cfg.Auth.MaxAttemptCredentialLifetime, xchg, cfg.Server.GRPCTLSCert, cfg.Server.GRPCTLSKey, warmReg, inflight, metrics, logger)
 	if gerr != nil {
 		releaseAgentPG()
 		return nil, false, nil, gerr

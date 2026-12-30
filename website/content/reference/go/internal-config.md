@@ -524,7 +524,7 @@ type AgentSection struct {
 ```
 
 <a name="AlertsSection"></a>
-## type [AlertsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L133-L146>)
+## type [AlertsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L144-L157>)
 
 AlertsSection guards the destinations of native on\-failure alerts \(\#424\). An alert's URL and headers come from a tenant's connection, so on a shared engine a tenant could otherwise point one at the control plane's own network: loopback, a private service, or the cloud metadata endpoint.
 
@@ -1583,7 +1583,7 @@ func (l LineageSection) Validate() error
 Validate refuses an enabled section without a usable endpoint.
 
 <a name="LogTailSection"></a>
-## type [LogTailSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L42-L60>)
+## type [LogTailSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L53-L71>)
 
 LogTailSection configures the live\-tail fan\-out.
 
@@ -1610,7 +1610,7 @@ type LogTailSection struct {
 ```
 
 <a name="LogTailSection.OnDemand"></a>
-### func \(LogTailSection\) [OnDemand](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L67>)
+### func \(LogTailSection\) [OnDemand](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L78>)
 
 ```go
 func (t LogTailSection) OnDemand(shared bool) bool
@@ -1619,7 +1619,7 @@ func (t LogTailSection) OnDemand(shared bool) bool
 OnDemand reports whether the live tail publishes on demand: when Publish says so, or, unset, when the tail is shared between processes, through Redis \(\#2356\) or Postgres \(\#2733\). The in\-process tailer of Lite publishes for next to nothing, and its subscribers' buffers are smaller than a replay burst, so Lite keeps publishing every line.
 
 <a name="LogsSection"></a>
-## type [LogsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L8-L27>)
+## type [LogsSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L8-L38>)
 
 LogsSection configures task log shipping.
 
@@ -1643,6 +1643,17 @@ type LogsSection struct {
     Sink ObjectLogSection `mapstructure:"sink"`
     // Tail configures the live-tail fan-out of task log lines.
     Tail LogTailSection `mapstructure:"tail"`
+    // MaxBytesPerAttempt bounds the bytes one attempt's log stream stores
+    // (#3076). The line that would cross it is replaced by a marker that names
+    // this setting, and the rest of the attempt's output is not stored or
+    // tailed. 512 MiB by default from 0.7.0; 0 bounds nothing.
+    MaxBytesPerAttempt int64 `mapstructure:"max_bytes_per_attempt"`
+    // MaxBytesPerSecond bounds the rate of one log stream, as a token bucket
+    // that holds two seconds of it (#3076). A line over the rate is dropped,
+    // never queued, so no other stream waits on it, and the next stored line
+    // is preceded by a marker that counts what was dropped. 8 MiB per second
+    // by default from 0.7.0; 0 bounds nothing.
+    MaxBytesPerSecond int64 `mapstructure:"max_bytes_per_second"`
 }
 ```
 
@@ -1801,7 +1812,7 @@ type OTelSection struct {
 ```
 
 <a name="ObjectLogSection"></a>
-## type [ObjectLogSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L96-L127>)
+## type [ObjectLogSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L107-L138>)
 
 ObjectLogSection configures the object\-store log backend for both the "s3" and "gcs" providers. Auth is keyless\-first \(ADR 0035\): leave the credential fields empty to use the ambient chain, IRSA / instance profile for S3, GKE Workload Identity \(ADC\) for GCS. Static keys and credential files are a discouraged escape hatch for dev and clusters without an identity broker.
 
@@ -2396,7 +2407,7 @@ func (c *ServerConfig) PostgresDatastore() bool
 PostgresDatastore reports whether the server runs on the Postgres datastore: datastore set to postgres, or unset with no Redis configured.
 
 <a name="ServerConfig.PostgresTail"></a>
-### func \(\*ServerConfig\) [PostgresTail](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L77>)
+### func \(\*ServerConfig\) [PostgresTail](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L88>)
 
 ```go
 func (c *ServerConfig) PostgresTail() bool
@@ -2428,7 +2439,7 @@ ResolveLegacyPaths keeps an install upgraded in place on the paths the leoflow d
 It returns one warning per path it kept, naming the setting to pin. Neither executor.task\_namespace nor database.url has such a fallback: a namespace or a database cannot be probed safely from here, so the upgrade notes ask an install that relies on the old defaults to pin them.
 
 <a name="ServerConfig.SharedTail"></a>
-### func \(\*ServerConfig\) [SharedTail](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L83>)
+### func \(\*ServerConfig\) [SharedTail](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_logs.go#L94>)
 
 ```go
 func (c *ServerConfig) SharedTail() bool

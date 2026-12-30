@@ -90,6 +90,8 @@ over them read the top bucket for any task longer than 10 s.
 | `dexaflow_http_requests_total` | counter | `method`, `path`, `status` | HTTP requests. |
 | `dexaflow_kubernetes_api_calls_total` | counter | `operation`, `result` | Kubernetes API calls. |
 | `dexaflow_lineage_events_total` | counter | `result` | OpenLineage events by result (sent, failed, dropped) when lineage.enabled is on (ADR 0059). dropped means the send queue was full: the endpoint is down or slower than the event rate. |
+| `dexaflow_log_limited_bytes_total` | counter | `reason` | Bytes of task log lines a log limit dropped instead of storing, by reason (size or rate, as dexaflow_log_limited_total). |
+| `dexaflow_log_limited_total` | counter | `reason` | Task log streams cut by a log limit: reason size is an attempt truncated at logs.max_bytes_per_attempt (once per attempt), reason rate a run of lines dropped over logs.max_bytes_per_second (once per run). The stored log carries a marker line at each cut. |
 | `dexaflow_log_tail_listen_reconnects_total` | counter | _(none)_ | Times the listening connection of the Postgres live tail failed and was opened again. Followers on this process miss the lines sent while it was down. |
 | `dexaflow_log_tail_notify_queue_usage` | gauge | _(none)_ | pg_notification_queue_usage(): the share (0 to 1) of the Postgres NOTIFY queue in use, as seen by the live tail. At 1 every live tail publish fails. |
 | `dexaflow_log_tail_replay_bytes` | gauge | _(none)_ | Bytes of task-log lines the on_demand live-tail gates hold for a follower who may subscribe, across all log streams. Bounded by logs.tail.replay_budget_bytes when set. |
