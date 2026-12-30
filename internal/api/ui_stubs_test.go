@@ -144,7 +144,7 @@ func TestAirflow34UIStubsAnswerTheirSchema(t *testing.T) {
 		"/ui/assets":                                `{"assets":[],"total_entries":0}`,
 		"/ui/assets/1/partitions":                   `{"partitions":[],"status_counts":{"failed":0,"in_progress":0,"materialized":0},"total_entries":0}`,
 		"/ui/calendar/etl/deadlines":                `{"deadlines":[],"total_entries":0}`,
-		"/ui/dagBundles/count":                      `{"total_entries":1}`,
+		"/ui/dagBundles/count":                      `{"total_entries":0}`,
 		"/ui/dags/etl/dagRuns/r1/execution":         `{"regions":[],"task_instances":[],"total_entries":0}`,
 		"/ui/dags/etl/dagRuns/r1/callbacks/c1/logs": `{"content":[],"continuation_token":null}`,
 		"/ui/grid/loop-history/etl/g":               `{"dag_id":"etl","group_id":"g","runs":[]}`,

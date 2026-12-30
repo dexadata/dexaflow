@@ -52,7 +52,7 @@ func registerUIStubs(r gin.IRouter, specs DagSpecReader, runs DagRunRepository) 
 		c.JSON(http.StatusOK, gin.H{"asset_expression": nil, "events": []any{}})
 	})
 	// Read by the Airflow 3.3 DAG and run pages. Dexaflow has no deadline
-	// alerts, and the run duration stats panel is optional: duration null
+	// alerts (#3137), and the run duration stats panel is optional: duration null
 	// hides it.
 	r.GET("/ui/dags/:dag_id/deadlineAlerts", emptyCollection("deadline_alerts"))
 	r.GET("/ui/dags/:dag_id/dagRuns/:dag_run_id/deadlines", emptyCollection("deadlines"))
@@ -75,9 +75,11 @@ func registerAirflow34UIStubs(r gin.IRouter) {
 		})
 	})
 	r.GET("/ui/calendar/:dag_id/deadlines", emptyCollection("deadlines"))
-	// Every DAG reports the one bundle, so no bundle name tells two apart.
+	// The same zero GET /api/v2/dagBundles lists. The UI labels DAGs by
+	// bundle only above one bundle, so 0 and Airflow's single bundle read
+	// the same.
 	r.GET("/ui/dagBundles/count", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"total_entries": 1})
+		c.JSON(http.StatusOK, gin.H{"total_entries": 0})
 	})
 	r.GET("/ui/dags/:dag_id/dagRuns/:dag_run_id/execution", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"task_instances": []any{}, "regions": []any{}, "total_entries": 0})
