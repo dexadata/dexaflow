@@ -12,6 +12,8 @@ environment variables and exit codes, so the engine needs no gRPC client.
 |---|---|
 | `crates/dexaflow-engine` | The binary the agent starts. |
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
+| `crates/source-contract` | What every source decides the same way: views, the cursor window with its safety lag, the snapshot budget, the schema policy across plans. |
+| `crates/source-mysql` | The MySQL source: its own client of the protocol, binary rows decoded straight into Arrow, TLS verified by default, snapshot or windowed plans. |
 
 ## Working here
 
@@ -170,6 +172,18 @@ The source requires TLS with `verify-full` unless a connection says
 same server as `localhost` and needs `DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT`, the
 path of the PEM root that signed the server's certificate for `localhost`;
 CI makes both, as the first step of the check job shows.
+
+The MySQL kit needs `DEXAFLOW_ENGINE_TEST_MYSQL`, the URL of a server where
+the user may create databases and users (root of a throwaway instance, 8.4
+or newer). The kit connects in plain text (`ssl-mode=DISABLED`); its TLS
+test also needs `DEXAFLOW_ENGINE_TEST_MYSQL_TLS_ROOT`, the PEM root that
+signed the server's certificate for `localhost`, which the MySQL step of
+the engine test environment makes:
+
+```sh
+docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.4
+export DEXAFLOW_ENGINE_TEST_MYSQL="mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED"
+```
 
 ## Rules
 

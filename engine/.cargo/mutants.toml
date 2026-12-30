@@ -8,4 +8,8 @@ exclude_re = [
   # these lists only feed the planner's "Did you mean" hint, and the empty
   # list they return is what the mutants return or close to it.
   '<impl ContextProvider for Provider>::(udaf_names|udwf_names|higher_order_function_names)',
+  # The MySQL client never flushes or shuts its transport down: tokio-rustls
+  # writes each record out in poll_write, and a connection ends by drop.
+  'replace <impl AsyncWrite for Transport>::poll_flush',
+  'replace <impl AsyncWrite for Transport>::poll_shutdown',
 ]

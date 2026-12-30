@@ -66,24 +66,7 @@ pub struct DecodeColumn {
     pub decoder: Decoder,
 }
 
-/// Limits of one batch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BatchLimits {
-    /// Most rows in one batch.
-    pub rows: usize,
-    /// Wire bytes after which a batch is closed. A single tuple larger than
-    /// this still makes one batch of one row.
-    pub bytes: usize,
-}
-
-impl Default for BatchLimits {
-    fn default() -> Self {
-        Self {
-            rows: 65_536,
-            bytes: 16 << 20,
-        }
-    }
-}
+pub use dexaflow_source_contract::BatchLimits;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
