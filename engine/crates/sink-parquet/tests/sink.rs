@@ -1412,6 +1412,16 @@ async fn a_due_sweep_runs_once_per_interval_and_reclaims_what_aged_out() {
 }
 
 #[tokio::test]
+async fn the_sink_contract_runs_the_due_sweep() {
+    let (f, clock) = clocked(small_files());
+    stage(&f.sink, &generation("r1"), &attempt("a", 1), &[batch(0..1)]).await;
+    assert_eq!(Sink::maintain(&f.sink).await.unwrap(), Some(0));
+    assert_eq!(Sink::maintain(&f.sink).await.unwrap(), None);
+    clock.later(DEFAULT_RETENTION + Duration::from_secs(60));
+    assert_eq!(Sink::maintain(&f.sink).await.unwrap(), Some(2));
+}
+
+#[tokio::test]
 async fn the_sweep_interval_follows_the_retention() {
     let f = fixture(WriterOptions::default());
     assert_eq!(f.sink.sweep_interval(), Duration::from_hours(6));

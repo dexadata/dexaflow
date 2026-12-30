@@ -147,6 +147,19 @@ pub trait Sink: Send + Sync {
         attempt: &Attempt,
     ) -> impl Future<Output = Result<(), Error>> + Send;
 
+    /// Reclaims what the sink no longer needs (ADR 0127 item 9), when the
+    /// sink's own schedule says it is due: the commit task calls this after
+    /// every publish, so a sink must bound how often the work runs. Returns
+    /// how many objects it deleted, or `None` when nothing ran. The default
+    /// is a sink with nothing to reclaim.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn maintain(&self) -> impl Future<Output = Result<Option<u64>, Error>> + Send {
+        async { Ok(None) }
+    }
+
     /// Deletes everything `generation` staged except the files its
     /// published manifest lists (ADR 0127 item 9), and returns how many
     /// objects it deleted.

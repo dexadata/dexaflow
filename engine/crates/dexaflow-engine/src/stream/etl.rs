@@ -302,9 +302,9 @@ const MAX_RETENTION_HOURS: u64 = 87_600;
 /// what makes a table grow, and it holds the sink's credentials. A sweep
 /// that fails is logged and does not fail the task, whose rows are
 /// published: the next commit past the interval tries again.
-async fn sweep(sink: &ParquetSink, log: &mut Log<'_>, cx: &Context) {
+async fn sweep<S: Sink>(sink: &S, log: &mut Log<'_>, cx: &Context) {
     let swept = traced(cx, "sink.sweep", SpanKind::Client, Vec::new(), async {
-        let deleted = sink.sweep_if_due().await?;
+        let deleted = sink.maintain().await?;
         if let Some(n) = deleted {
             cx.span()
                 .set_attribute(KeyValue::new("dexaflow.sweep.deleted", count(n)));

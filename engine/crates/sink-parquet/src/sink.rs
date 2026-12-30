@@ -985,6 +985,10 @@ impl Sink for ParquetSink {
         self.delete_all(paths).await.map(|_| ())
     }
 
+    async fn maintain(&self) -> Result<Option<u64>, Error> {
+        self.sweep_if_due().await
+    }
+
     async fn cleanup(&self, generation: &Generation, commit_id: &CommitId) -> Result<u64, Error> {
         if self.status(commit_id).await? != CommitStatus::Applied {
             return Err(Error::Invalid(format!(
