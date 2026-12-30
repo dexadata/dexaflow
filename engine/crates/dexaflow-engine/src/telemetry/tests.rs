@@ -120,3 +120,21 @@ fn an_endpoint_asks_for_an_exporter_unless_the_sdk_or_traces_are_off() {
     assert!(with(&[ep, ("OTEL_TRACES_EXPORTER", "otlp")]));
     assert!(!with(&[("OTEL_SDK_DISABLED", "true")]));
 }
+
+#[test]
+fn a_database_failure_carries_its_status_code() {
+    let kept = Kept::default();
+    let provider = SdkTracerProvider::builder()
+        .with_simple_exporter(kept.clone())
+        .build();
+    let cx = Context::new().with_span(provider.tracer("test").start("source.read"));
+    fail_as(&cx, "22P02".to_owned(), Some("22P02".to_owned()));
+    cx.span().end();
+    let span = kept.0.lock().unwrap()[0].clone();
+    assert!(
+        span.attributes
+            .iter()
+            .any(|kv| kv.key.as_str() == "db.response.status_code"
+                && kv.value.to_string() == "22P02")
+    );
+}
