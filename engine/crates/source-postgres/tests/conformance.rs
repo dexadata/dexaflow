@@ -29,7 +29,8 @@ use common::{Db, full, read_all, rows};
 use dexaflow_source_postgres::contract::{ConnectionLimits, CursorValue, Mode, Plan, Window};
 use dexaflow_source_postgres::error::SchemaChange;
 use dexaflow_source_postgres::{
-    CostMode, Error, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls, ViewKind,
+    CostMode, Error, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls, UnknownTypes,
+    ViewKind,
 };
 
 fn one_conn() -> ConnectionLimits {
@@ -237,7 +238,7 @@ async fn the_type_table_round_trips() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn types_without_a_lossless_mapping_are_refused_until_cast() {
+async fn types_without_a_lossless_mapping_are_refused_until_cast_when_strict() {
     let Some(db) = Db::new().await else { return };
     db.exec(
         "CREATE TABLE odd (id int, tt timetz, m money, ip inet, n numeric);
@@ -247,6 +248,7 @@ async fn types_without_a_lossless_mapping_are_refused_until_cast() {
     let source = db.source(one_conn());
     for column in ["tt", "m", "ip", "n"] {
         let mut req = full(db.table("odd"));
+        req.unknown_types = UnknownTypes::Fail;
         req.columns = Some(vec!["id".into(), column.into()]);
         match source.plan(&req).await {
             Err(Error::Refused {
@@ -285,6 +287,93 @@ async fn types_without_a_lossless_mapping_are_refused_until_cast() {
         source.plan(&bad).await,
         Err(Error::InvalidRequest(_))
     ));
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn types_without_a_mapping_are_read_as_the_servers_text_by_default() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE odd (id int, tt timetz, m money, ip inet[], n numeric);
+         INSERT INTO odd VALUES (1, '04:05:06+02', 12.34, '{10.0.0.1/8}', 1.5)",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let mut req = full(db.table("odd"));
+    // A cast the stream names still wins over the default.
+    req.casts = BTreeMap::from([("n".into(), "numeric(10,4)".into())]);
+    let plan = source.plan(&req).await.unwrap();
+    let col = |name: &str| plan.schema.columns.iter().find(|c| c.name == name).unwrap();
+    for (name, ty) in [
+        ("tt", "time with time zone"),
+        ("m", "money"),
+        ("ip", "inet[]"),
+    ] {
+        let c = col(name);
+        assert!(c.as_text, "{name}");
+        assert_eq!(c.cast.as_deref(), Some("text"), "{name}");
+        assert_eq!(c.source_type, ty);
+        // The read receives text, with no modifier.
+        assert_eq!((c.type_oid, c.typmod), (25, -1), "{name}");
+    }
+    assert!(!col("id").as_text && !col("n").as_text);
+    let schema = plan.schema.arrow_schema();
+    let field = schema.field_with_name("ip").unwrap();
+    assert_eq!(field.data_type(), &arrow_schema::DataType::Utf8);
+    assert_eq!(
+        field
+            .metadata()
+            .get(dexaflow_engine_core::SOURCE_TYPE_KEY)
+            .map(String::as_str),
+        Some("inet[]")
+    );
+    assert!(schema.field_with_name("id").unwrap().metadata().is_empty());
+    let b = concat(&read_all(&source, &plan).await);
+    assert_eq!(b.column(1).as_string::<i32>().value(0), "04:05:06+02");
+    assert_eq!(b.column(2).as_string::<i32>().value(0), "$12.34");
+    assert_eq!(b.column(3).as_string::<i32>().value(0), "{10.0.0.1/8}");
+    assert_eq!(
+        b.column(4).as_primitive::<Decimal128Type>().value(0),
+        15_000
+    );
+    // A mapped type the caller names is read as text the same way, for a
+    // sink that cannot hold it; a name it does not read, or casts, is
+    // refused.
+    let mut req = full(db.table("odd"));
+    req.unknown_types = UnknownTypes::Fail;
+    req.columns = Some(vec!["id".into(), "tt".into()]);
+    req.text_columns = ["id".to_owned(), "tt".to_owned()].into();
+    let text = source.plan(&req).await.unwrap();
+    assert!(
+        text.schema
+            .columns
+            .iter()
+            .all(|c| c.as_text && c.cast.as_deref() == Some("text"))
+    );
+    assert_eq!(
+        text.schema.arrow_schema().field(0).metadata()[dexaflow_engine_core::SOURCE_TYPE_KEY],
+        "integer"
+    );
+    let b = concat(&read_all(&source, &text).await);
+    assert_eq!(b.column(0).as_string::<i32>().value(0), "1");
+    for (names, casts) in [
+        (vec!["id".to_owned(), "nope".to_owned()], BTreeMap::new()),
+        (
+            vec!["id".to_owned()],
+            BTreeMap::from([("id".into(), "bigint".into())]),
+        ),
+    ] {
+        let mut req = full(db.table("odd"));
+        req.text_columns = names.into_iter().collect();
+        req.casts = casts;
+        assert!(
+            matches!(source.plan(&req).await, Err(Error::InvalidRequest(m)) if m.contains("read as text")),
+        );
+    }
+    // The schema round trips through the plan's JSON, as the data tasks
+    // read it (the estimates are floats, so the whole plan may not).
+    let again: Plan = serde_json::from_str(&serde_json::to_string(&plan).unwrap()).unwrap();
+    assert_eq!(again.schema, plan.schema);
     db.drop().await;
 }
 

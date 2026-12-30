@@ -42,6 +42,10 @@ type StreamConfig struct {
 	// OnSchemaChange is what a new plan does with a changed source schema
 	// (ADR 0128 item 7): fail (the default), add_columns or ignore_new.
 	OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty" yaml:"on_schema_change,omitempty"`
+	// UnknownTypes is what a plan does with a column type that has no
+	// mapping in the source's or the sink's type table (ADR 0128 item 6):
+	// text (the default) reads it as the source's own text, fail refuses it.
+	UnknownTypes StreamUnknownTypes `json:"unknown_types,omitempty" yaml:"unknown_types,omitempty"`
 	// DataTasks is how many data tasks read the stream in parallel, fixed at
 	// compile time (ADR 0126 item 11): 1 (the default) to MaxStreamDataTasks.
 	// The plan spreads its splits over them, a data task with no split skips

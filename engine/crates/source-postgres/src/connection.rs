@@ -356,7 +356,8 @@ pub enum CostMode {
 /// every server. `TimeZone` is set here and not at connect time so the
 /// database's own setting stays readable as the reset value.
 const SESSION_SETUP: &str = "SET client_encoding = 'UTF8'; SET DateStyle = 'ISO, YMD'; \
-     SET IntervalStyle = 'postgres'; SET extra_float_digits = 3; SET TimeZone = 'UTC'";
+     SET IntervalStyle = 'postgres'; SET extra_float_digits = 3; SET TimeZone = 'UTC'; \
+     SET lc_monetary = 'C'";
 
 /// Most time a connection may sit silent before TCP probes it. The snapshot
 /// holder idles for the whole read; a proxy or a NAT that drops silent

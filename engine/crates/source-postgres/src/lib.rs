@@ -57,7 +57,7 @@ pub mod types;
 pub use connection::{CostMode, Tls, config, tls};
 pub use contract::{
     ConnectionLimits, CursorValue, Mode, OnSchemaChange, Plan, PlanRequest, SourceCost, Split,
-    ViewKind,
+    UnknownTypes, ViewKind,
 };
 /// The connector contract of the engine core, which this crate implements.
 pub use dexaflow_engine_core::{Session, Source, SourcePlan};

@@ -34,7 +34,8 @@ use dexaflow_engine_core::{
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_postgres::{
     ConnectionLimits, CursorValue, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession,
-    PostgresSource, contract::Mode as PgMode, contract::Split, sql::TableRef,
+    PostgresSource, UnknownTypes as PgUnknownTypes, contract::Mode as PgMode, contract::Split,
+    sql::TableRef,
 };
 use futures::{StreamExt, TryFutureExt};
 use opentelemetry::trace::{SpanKind, TraceContextExt};
@@ -49,7 +50,7 @@ use super::budget::{self, Budget};
 use super::report::{Counts, Log};
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
-use super::{Connection, Format, Invocation, Mode, Role, SchemaChange, StreamSpec};
+use super::{Connection, Format, Invocation, Mode, Role, SchemaChange, StreamSpec, UnknownTypes};
 
 /// Why a stream task failed after its contract was read.
 #[derive(Debug)]
@@ -374,6 +375,19 @@ fn table_of(spec: &StreamSpec) -> Result<TableRef, RunError> {
     })
 }
 
+/// The fields of `schema` that `sink` cannot write, by name.
+fn unwritable_fields(sink: &impl Sink, schema: &arrow_schema::Schema) -> Vec<String> {
+    schema
+        .fields()
+        .iter()
+        .filter(|f| {
+            sink.check_writable(&arrow_schema::Schema::new(vec![std::sync::Arc::clone(f)]))
+                .is_err()
+        })
+        .map(|f| f.name().clone())
+        .collect()
+}
+
 fn schema_policy(spec: &StreamSpec) -> OnSchemaChange {
     match spec.on_schema_change() {
         SchemaChange::Fail => OnSchemaChange::Fail,
@@ -432,6 +446,94 @@ async fn check_output<S: Sink>(
     Ok(())
 }
 
+/// The source's plan of the stream from the cursor `from`. A source column
+/// the sink cannot hold is read as the source's own text too, unless the
+/// stream is strict (ADR 0128 item 6, amendment of 2026-12-30): the plan
+/// asks again with those columns cast to text, and the sink check after it
+/// refuses them by name in the strict mode.
+async fn plan_source<S: Sink>(
+    inv: &Invocation,
+    source: &PostgresSource,
+    sink: &S,
+    table: TableRef,
+    from: Option<Cursor>,
+    published: Option<Vec<String>>,
+    cx: &Context,
+) -> Result<PgPlan, Error> {
+    let spec = &inv.stream;
+    let mut request = PlanRequest {
+        table,
+        columns: None,
+        casts: std::collections::BTreeMap::new(),
+        mode: read_mode(spec, from.as_ref())?,
+        on_schema_change: schema_policy(spec),
+        previous_schema: None,
+        previous_columns: published,
+        split_key: None,
+        query: spec.source.query.clone(),
+        spread: spec.data_tasks() > 1,
+        unknown_types: match spec.unknown_types() {
+            UnknownTypes::Text => PgUnknownTypes::Text,
+            UnknownTypes::Fail => PgUnknownTypes::Fail,
+        },
+        text_columns: std::collections::BTreeSet::new(),
+    };
+    let plan_once = |request: PlanRequest| async move {
+        traced(
+            cx,
+            "source.plan",
+            SpanKind::Client,
+            db_attributes(inv.source_connection(), "plan"),
+            source.plan(&request),
+        )
+        .await
+        .map_err(plan_error)
+    };
+    let planned = plan_once(request.clone()).await?;
+    let to_text = match spec.unknown_types() {
+        UnknownTypes::Text => unwritable_fields(sink, &planned.schema.arrow_schema()),
+        UnknownTypes::Fail => Vec::new(),
+    };
+    if to_text.is_empty() {
+        return Ok(planned);
+    }
+    request.text_columns.extend(to_text);
+    plan_once(request).await
+}
+
+/// The columns `planned` reads as text, as `name (source type)`, said once,
+/// loudly: an unconstrained numeric, common in Postgres, lands as text
+/// rather than as a number. One warning line and a span attribute.
+fn say_text_columns(planned: &PgPlan, log: &mut Log<'_>, cx: &Context) -> Vec<String> {
+    let text_columns: Vec<String> = planned
+        .schema
+        .columns
+        .iter()
+        .filter(|c| c.as_text)
+        .map(|c| format!("{} ({})", c.name, c.source_type))
+        .collect();
+    if !text_columns.is_empty() {
+        cx.span().set_attribute(KeyValue::new(
+            "dexaflow.text_columns",
+            text_columns.join(", "),
+        ));
+        let _ = log.warn(
+            "columns read as text",
+            &[
+                ("columns", json!(text_columns)),
+                (
+                    "why",
+                    json!(
+                        "the source or the sink has no type for them; cast them in a view, \
+                         or set unknown_types: fail to refuse them"
+                    ),
+                ),
+            ],
+        );
+    }
+    text_columns
+}
+
 async fn plan<S: Sink>(
     inv: &Invocation,
     source: &PostgresSource,
@@ -461,32 +563,13 @@ async fn plan<S: Sink>(
     // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
     // copy of the cursor yet, so there is none to repair.
     let published = published_columns(spec, sink).await?;
-    let generated = run_plan_task(sink, &NoCopy, &task, |from| async move {
-        let request = PlanRequest {
-            table,
-            columns: None,
-            casts: std::collections::BTreeMap::new(),
-            mode: read_mode(spec, from.as_ref())?,
-            on_schema_change: schema_policy(spec),
-            previous_schema: None,
-            previous_columns: published,
-            split_key: None,
-            query: spec.source.query.clone(),
-            spread: spec.data_tasks() > 1,
-        };
-        traced(
-            cx,
-            "source.plan",
-            SpanKind::Client,
-            db_attributes(inv.source_connection(), "plan"),
-            source.plan(&request),
-        )
-        .await
-        .map_err(plan_error)
+    let generated = run_plan_task(sink, &NoCopy, &task, |from| {
+        plan_source(inv, source, sink, table, from, published, cx)
     })
     .await?;
     let planned = &generated.plan;
     check_output(spec, planned.schema.arrow_schema(), sink).await?;
+    let text_columns = say_text_columns(planned, log, cx);
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;
     cx.span().set_attribute(KeyValue::new(
@@ -535,6 +618,7 @@ async fn plan<S: Sink>(
         assignment: assignment.shares().to_vec(),
         rows_estimate: estimate.rows,
         bytes_estimate: estimate.bytes,
+        text_columns: text_columns.clone(),
         source: serde_json::to_value(planned)
             .map_err(|e| RunError::Failed(Error::Invalid(format!("encoding the plan: {e}"))))?,
     };

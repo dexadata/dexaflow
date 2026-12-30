@@ -126,6 +126,33 @@ impl std::fmt::Debug for CopyDecoder {
 }
 
 impl CopyDecoder {
+    /// Gives the batches `schema`, the plan's, so they carry its field
+    /// metadata. It must have the decoder's fields, types and nullability.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `schema` has other fields.
+    pub fn with_schema(mut self, schema: SchemaRef) -> Result<Self> {
+        let same = schema.fields().len() == self.schema.fields().len()
+            && schema
+                .fields()
+                .iter()
+                .zip(self.schema.fields())
+                .all(|(a, b)| {
+                    a.name() == b.name()
+                        && a.data_type() == b.data_type()
+                        && a.is_nullable() == b.is_nullable()
+                });
+        if !same {
+            return Err(Error::InvalidRequest(format!(
+                "schema {schema:?} is not the decoder's {:?}",
+                self.schema
+            )));
+        }
+        self.schema = schema;
+        Ok(self)
+    }
+
     /// A decoder for a stream with these columns, in this order.
     ///
     /// # Errors
@@ -1595,6 +1622,26 @@ pub(crate) mod tests {
         for (raw, want) in cases {
             let reason = one_value_error(list_column()[0].decoder.clone(), &raw);
             assert!(reason.contains(want), "{want}: {reason}");
+        }
+    }
+
+    #[test]
+    fn a_schema_with_the_same_fields_replaces_the_decoders() {
+        use arrow_schema::{DataType, Field};
+        let d = || CopyDecoder::new(&[col("a", Decoder::Int32)], BatchLimits::default()).unwrap();
+        let tagged = Field::new("a", DataType::Int32, true)
+            .with_metadata(std::collections::HashMap::from([("k".into(), "v".into())]));
+        let ok = d()
+            .with_schema(Arc::new(Schema::new(vec![tagged])))
+            .unwrap();
+        assert_eq!(ok.schema.field(0).metadata()["k"], "v");
+        for other in [
+            vec![Field::new("b", DataType::Int32, true)],
+            vec![Field::new("a", DataType::Int64, true)],
+            vec![Field::new("a", DataType::Int32, false)],
+            vec![],
+        ] {
+            assert!(d().with_schema(Arc::new(Schema::new(other))).is_err());
         }
     }
 

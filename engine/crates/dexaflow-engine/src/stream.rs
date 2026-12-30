@@ -224,6 +224,17 @@ pub enum SchemaChange {
     IgnoreNew,
 }
 
+/// What a plan does with a column type that has no mapping in the source's
+/// or the sink's type table (ADR 0128 item 6, amendment of 2026-12-30).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UnknownTypes {
+    /// Read the column as the source's own text.
+    Text,
+    /// Fail the plan, naming the column and a cast.
+    Fail,
+}
+
 /// What the sink writes: files of a format, or a warehouse table loaded
 /// from them.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -395,6 +406,9 @@ pub struct StreamSpec {
     /// The schema change setting; absent is fail.
     #[serde(default)]
     pub on_schema_change: Option<SchemaChange>,
+    /// The unknown type setting; absent is text.
+    #[serde(default)]
+    pub unknown_types: Option<UnknownTypes>,
     /// The stream's data task count (static fan out); absent is one.
     #[serde(default)]
     pub data_tasks: Option<u32>,
@@ -415,6 +429,12 @@ impl StreamSpec {
     #[must_use]
     pub fn on_schema_change(&self) -> SchemaChange {
         self.on_schema_change.unwrap_or(SchemaChange::Fail)
+    }
+
+    /// The unknown type setting, text when absent.
+    #[must_use]
+    pub fn unknown_types(&self) -> UnknownTypes {
+        self.unknown_types.unwrap_or(UnknownTypes::Text)
     }
 
     /// The stream's data task count, one when absent.

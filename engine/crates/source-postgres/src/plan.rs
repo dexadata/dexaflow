@@ -1007,6 +1007,7 @@ mod tests {
             typmod: -1,
             cast: None,
             decoder: Decoder::Int64,
+            as_text: false,
         }
     }
 

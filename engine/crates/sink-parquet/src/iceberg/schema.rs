@@ -224,7 +224,12 @@ impl TableSchema {
                 .map_err(|e| Error::SchemaMismatch(format!("column {}: {e}", f.name())))?;
             let to = written(f.data_type());
             let doc = (to != *f.data_type())
-                .then(|| format!("widened from the source's Arrow type {}", f.data_type()));
+                .then(|| format!("widened from the source's Arrow type {}", f.data_type()))
+                .or_else(|| {
+                    f.metadata()
+                        .get(dexaflow_engine_core::SOURCE_TYPE_KEY)
+                        .map(|t| format!("the source's {t}, read as text"))
+                });
             fields.push(Column {
                 id,
                 name: f.name().clone(),

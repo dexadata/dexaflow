@@ -76,6 +76,15 @@ impl<'a> Log<'a> {
         self.line("INFO", msg, fields)
     }
 
+    /// A warning line.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of a failed write.
+    pub fn warn(&mut self, msg: &str, fields: &[(&str, Value)]) -> std::io::Result<()> {
+        self.line("WARN", msg, fields)
+    }
+
     /// An error line.
     ///
     /// # Errors

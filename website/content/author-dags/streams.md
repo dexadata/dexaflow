@@ -57,6 +57,7 @@ the grid show the group as one node that expands to the three tasks, and
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
 | `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). A time cursor's window ends this long before the source's clock; an integer cursor waits up to this long for the transactions writing to the table to end, and the plan fails past it. Default `60`. Only with `cursor_column`. |
 | `on_schema_change` | no | What a new plan does when the source schema changed: `fail` (default), `add_columns` or `ignore_new`. |
+| `unknown_types` | no | What a plan does with a column whose type has no mapping in the source's or the sink's type table: `text` (default) reads it as the source's own text, with the source type recorded in the column's metadata, and `fail` refuses the column at plan time, naming it and a cast ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). |
 | `data_tasks` | no | How many data tasks read the stream in parallel pods, `1` (default) to `64`. See [parallel data tasks](#parallel-data-tasks). |
 
 Both connections are declared for the stream's tasks by the compiler, so

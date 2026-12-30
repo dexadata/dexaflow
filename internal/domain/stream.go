@@ -61,6 +61,19 @@ const (
 	StreamSchemaIgnoreNew StreamSchemaChange = "ignore_new"
 )
 
+// StreamUnknownTypes is what a plan does with a column type that has no
+// mapping in the source's or the sink's type table (ADR 0128 item 6,
+// amendment of 2026-12-30).
+type StreamUnknownTypes string
+
+// The unknown type settings. Empty means StreamUnknownTypesText.
+const (
+	// StreamUnknownTypesText reads the column as the source's own text.
+	StreamUnknownTypesText StreamUnknownTypes = "text"
+	// StreamUnknownTypesFail fails the plan, naming the column and a cast.
+	StreamUnknownTypesFail StreamUnknownTypes = "fail"
+)
+
 // StreamFormat is what a sink writes: files of a format, or a warehouse
 // table loaded from them. Empty means StreamFormatParquet.
 type StreamFormat string
@@ -124,6 +137,9 @@ type StreamSpec struct {
 	// OnSchemaChange is what a new plan does with a changed source schema;
 	// empty is fail.
 	OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty"`
+	// UnknownTypes is what a plan does with a column type that has no
+	// mapping; empty is text.
+	UnknownTypes StreamUnknownTypes `json:"unknown_types,omitempty"`
 	// DataTasks is how many data tasks the stream has, fixed at compile
 	// time (the static fan out of ADR 0126 item 11); zero means one. The
 	// plan spreads its splits over them and a data task left with no split
@@ -449,6 +465,11 @@ func (s *StreamSpec) validate() error {
 	case "", StreamSchemaFail, StreamSchemaAddColumns, StreamSchemaIgnoreNew:
 	default:
 		return fmt.Errorf("on_schema_change %q is not fail, add_columns or ignore_new", s.OnSchemaChange)
+	}
+	switch s.UnknownTypes {
+	case "", StreamUnknownTypesText, StreamUnknownTypesFail:
+	default:
+		return fmt.Errorf("unknown_types %q is not text or fail", s.UnknownTypes)
 	}
 	if s.Transform != nil && s.Transform.SQL == "" {
 		return fmt.Errorf("transform.sql is empty")

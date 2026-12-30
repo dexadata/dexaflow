@@ -239,8 +239,10 @@ export DEXAFLOW_ENGINE_TEST_BIGQUERY="project=my-project dataset=dexaflow_test b
 Every source maps its types to Arrow (each source documents its own table,
 at the top of its `types.rs`); each sink maps Arrow to its own type system
 here, one column per sink (ADR 0128 item 6). A sink widens a type it has no
-exact match for only when every value fits, never narrows, and the plan
-refuses a column a sink cannot write, with the cast that works. The source's
+exact match for only when every value fits, and never narrows. A column a
+sink cannot write is read as the source's own text by default (ADR 0128
+item 6, amendment of 2026-12-30); with `unknown_types: fail` the plan
+refuses it instead, with the cast that works. The source's
 Arrow type stays what the plan records, so a change of it is a schema change
 even when both types widen to the same one (ADR 0128 item 7).
 
@@ -266,7 +268,7 @@ even when both types widen to the same one (ADR 0128 item 7).
 | `Utf8`, `LargeUtf8` | `string` |
 | `Binary`, `LargeBinary` | `binary` |
 | `FixedSizeBinary(n)` | `fixed[n]` |
-| anything else (`Decimal256` or precision above 38, a negative scale, intervals, lists, maps, structs, nanosecond times and timestamps) | refused at plan time |
+| anything else (`Decimal256` or precision above 38, a negative scale, intervals, lists, maps, structs, nanosecond times and timestamps) | `string`, read as the source's text; refused at plan time with `unknown_types: fail` |
 
 A widened column is written in the wider type, cast with a checked cast
 (a value that would not fit fails the data task: only a timestamp of
@@ -277,6 +279,15 @@ schema names the source type it was widened from in the field's `doc`.
 The BigQuery sink stages this same Parquet and loads it with a load job,
 which picks the BigQuery type of each column; decimals load as `NUMERIC`
 when they fit `NUMERIC(38, 9)` and as `BIGNUMERIC` otherwise.
+
+A column read as text carries the source's type name in the Arrow field
+metadata `dexaflow.source_type`, and the sink writes it in the field's
+`doc` ("the source's inet, read as text"), so a reader knows what the text
+stands for and a change of the source type is still a schema change. The
+Postgres source casts such a column with `::text` in its `COPY`, so the
+text is the server's own rendering (`$12.34` for `money`, `1 day 02:00:00`
+for `interval`, `{1,2}` for an array). It does so for every type its table
+has no mapping for, and for a mapped type the sink cannot hold.
 
 ## Rules
 

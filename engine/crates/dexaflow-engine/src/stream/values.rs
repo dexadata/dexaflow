@@ -71,6 +71,10 @@ pub struct PlanOutput {
     pub rows_estimate: u64,
     /// Bytes the source estimated.
     pub bytes_estimate: u64,
+    /// Columns read as the source's text because the source or the sink
+    /// has no type for them (ADR 0128 item 6), as `name (source type)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_columns: Vec<String>,
 }
 
 /// A data task's value.
@@ -214,6 +218,7 @@ mod tests {
             assignment: vec![vec![]],
             rows_estimate: 0,
             bytes_estimate: 0,
+            text_columns: Vec::new(),
         }
     }
 
