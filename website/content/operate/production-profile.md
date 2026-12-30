@@ -22,17 +22,17 @@ release ships.
 | Edition and topology | Cluster edition, non-split, `replicaCount: 2`, from [`values-ha.yaml`](https://github.com/dexadata/dexaflow/blob/main/helm/dexaflow/examples/values-ha.yaml) | A leader-elected scheduler with a warm standby and an active-active API. Split mode needs `split.scheduler.replicaCount: 2` for the same failover ([control-plane HA](/operate/control-plane-ha/#split-mode-with-a-scheduler-standby)). |
 | Placement | Replicas spread across nodes, and across zones on a multi-zone cluster | Two replicas on one node or in one zone are one replica ([control-plane HA](/operate/control-plane-ha/#two-replicas-on-one-node-are-one-replica)). |
 | Postgres | Managed Postgres in a [tested version](/reference/compatibility/), with high availability and point-in-time recovery | The only durable state of the control plane. Direct connections, or PgBouncer in **session** mode, for every process that runs the scheduler: the leader election holds a session advisory lock ([connection budget](/operate/control-plane-ha/#postgres-connection-budget)). |
-| Redis | Managed Redis with persistence, `maxmemory-policy noeviction`, reached through the provider's failover endpoint | Holds XCom values of running DAGs and carries the live log tail ([Redis requirements](/operate/redis/)). |
+| Datastore | Postgres alone: `datastore` unset and no `redis.*`, or `datastore: postgres` | XCom values, the live log tail and the sign-in limits live in the same Postgres, so there is one stateful service to size, back up and fail over ([datastore profiles](/operate/datastore/)). Since 0.7.0 the profile has no Redis; the [failover drill](https://github.com/dexadata/dexaflow/issues/3077) of each release runs on this datastore. Each replica holds one more Postgres connection for the log tail, counted in the [connection budget](/operate/control-plane-ha/#postgres-connection-budget). |
 | Task logs | Object storage sink (`logs.sink.provider: s3` or `gcs`), no log PVC | A `ReadWriteOnce` log volume cannot follow a second replica ([control-plane HA](/operate/control-plane-ha/#the-storage-precondition)). |
 | Task execution | Dedicated task pods | Warm pools (`execution.warmPoolsEnabled`) are **experimental** and outside the profile ([warm pools](/operate/warm-pools/)). |
 | Retention | On, with the [starting configuration](/operate/data-retention/#a-starting-configuration) | Without it `dag_runs`, `task_instances` and `audit_log` grow without bound. |
 | Monitoring | `metrics.serviceMonitor.enabled` and `metrics.prometheusRule.enabled` | The rules the chart ships page on the states that stop work silently, such as a schema that is not ready ([helm chart](/operate/helm-chart/)). They also record the [service level objectives](/operate/service-level-objectives/) this profile is held to and alert on their error budgets. `metrics.grafanaDashboard.enabled` adds the overview dashboard ([metrics](/reference/metrics/#grafana-dashboard)). |
 | Versions | A pinned chart version, whose `appVersion` pins the images, upgraded along the [supported path](/operate/upgrades/) | A minor is upgraded from the latest patch of the previous minor ([versioning](/project/versioning/#upgrade-path)). |
-| Backups | The RPO and RTO targets of [Cluster backup](/operate/backup-restore/#cluster-helm) | Postgres, Redis, the log bucket and the secrets are separate state, each with its own loss. |
+| Backups | The RPO and RTO targets of [Cluster backup](/operate/backup-restore/#cluster-helm) | Postgres, the log bucket and the secrets are separate state, each with its own loss. |
 
 ## Install it
 
-Start from the HA overlay, then set the datastores, secrets and bucket it marks
+Start from the HA overlay, then set the database, secrets and bucket it marks
 `CHANGEME`:
 
 ```bash
@@ -61,8 +61,8 @@ pins the images, and the release signature covers them
 ## What best effort means
 
 Outside the profile, for example a single replica, split mode, a log PVC,
-warm pools, Redis Sentinel or Redis Cluster, or a transaction-mode pooler in
-front of the scheduler:
+warm pools, the Redis datastore (standalone, Sentinel or Cluster), or a
+transaction-mode pooler in front of the scheduler:
 
 - the configuration is documented and expected to work, and a bug in it is a
   bug;
@@ -81,5 +81,6 @@ The profile changes only with a release, and the changelog names the change.
 - [Editions](/concepts/editions/#dexaflow-cluster-chart-installable)
 - [Helm chart](/operate/helm-chart/)
 - [Control-plane HA](/operate/control-plane-ha/)
-- [Redis requirements](/operate/redis/)
+- [Datastore profiles](/operate/datastore/)
+- [Redis requirements](/operate/redis/), for an install outside the profile
 - [Backup and restore](/operate/backup-restore/)

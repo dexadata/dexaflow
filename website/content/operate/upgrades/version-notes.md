@@ -2520,3 +2520,17 @@ The task ServiceAccount `leoflow-task`, the `leoflow.io/*` labels on task
 pods and the task NetworkPolicy selectors on them keep their names for good,
 since bindings and policies outside the chart point at them. See
 [names from before the rename](/reference/configuration/#names-from-before-the-rename).
+
+## Upgrading to 0.7.0: the production profile runs on Postgres alone
+
+Nothing changes in a running install: a values file that sets `redis.*`
+keeps Redis on upgrade, as since 0.6.3. What changes is the recommendation.
+The [production profile](/operate/production-profile/), the configuration
+each release's reliability checks and failover drill run on, now has no Redis:
+XCom, the live log tail and the sign-in limits live in Postgres.
+`values-ha.yaml` and `poc.yaml` no longer set `redis.url`, and an install on
+Redis is best effort, though it stays tested in CI.
+
+An install that copied `values-ha.yaml` and still points at a Redis keeps
+it. To move it to Postgres, follow
+[moving an install off Redis](/operate/datastore/#moving-an-install-off-redis).
