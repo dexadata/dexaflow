@@ -3,6 +3,7 @@ package streams
 import (
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -421,6 +422,54 @@ func TestParquetSinkClassTable(t *testing.T) {
 	s := incremental()
 	if err := CheckSink("orders", s); err != nil {
 		t.Fatalf("default format must be parquet: %v", err)
+	}
+}
+
+// The BigQuery sink publishes data, commit id and cursor in one
+// transaction (ADR 0127 item 7), in replace and append; it has no merge yet.
+func TestBigQuerySinkClassTable(t *testing.T) {
+	for _, m := range []domain.StreamMode{domain.StreamModeReplace, domain.StreamModeAppend} {
+		if got := sinkClasses[domain.StreamFormatBigQuery][m]; got != transactional {
+			t.Errorf("bigquery %s: class %v, want transactional", m, got)
+		}
+	}
+	merge := stream()
+	merge.Sink.Format, merge.Sink.Table = domain.StreamFormatBigQuery, "lake.orders"
+	merge.Mode, merge.Key = domain.StreamModeMerge, []string{"id"}
+	if err := CheckSink("orders", merge); err == nil || !strings.Contains(err.Error(), `format "bigquery" in mode "merge"`) {
+		t.Fatalf("bigquery merge must be refused until the sink implements it: %v", err)
+	}
+	s := incremental()
+	s.Sink.Format, s.Sink.Table = domain.StreamFormatBigQuery, "lake.orders"
+	if err := CheckSink("orders", s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The layout reaches the engine spec, with a day as the default unit, and
+// the spec does not share the config's slice.
+func TestSpecCarriesTheBigQueryLayout(t *testing.T) {
+	s := stream()
+	s.Sink.Format, s.Sink.Table = domain.StreamFormatBigQuery, "lake.orders"
+	s.Sink.PartitionBy = &domain.StreamPartitionBy{Field: "at"}
+	s.Sink.ClusterBy = []string{"id"}
+	got := spec(s, "")
+	if got.Sink.PartitionBy == nil || *got.Sink.PartitionBy != (domain.StreamPartitionBy{Field: "at", Granularity: "day"}) {
+		t.Fatalf("partition_by = %+v", got.Sink.PartitionBy)
+	}
+	if !slices.Equal(got.Sink.ClusterBy, []string{"id"}) {
+		t.Fatalf("cluster_by = %v", got.Sink.ClusterBy)
+	}
+	got.Sink.ClusterBy[0] = "x"
+	if s.Sink.ClusterBy[0] != "id" {
+		t.Fatal("the spec shares the config's cluster_by")
+	}
+	s.Sink.PartitionBy.Granularity = "hour"
+	if got := spec(s, ""); got.Sink.PartitionBy.Granularity != "hour" {
+		t.Fatalf("granularity = %q", got.Sink.PartitionBy.Granularity)
+	}
+	if plain := spec(stream(), ""); plain.Sink.PartitionBy != nil || plain.Sink.ClusterBy != nil {
+		t.Fatalf("a sink with no layout got one: %+v", plain.Sink)
 	}
 }
 
