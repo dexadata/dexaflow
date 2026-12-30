@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "Annulla il drenaggio",
     "drain": "Drena e poi metti in pausa",
-    "drainPrompt": "Questo Dag ha run in corso. Il drenaggio li lascia terminare prima che il Dag vada in pausa; mettere in pausa ora interrompe subito la programmazione, senza attenderli.",
+    "drainPrompt": "Questo Dag ha esecuzioni in corso. Metterlo in pausa le lascia terminare: nessuna nuova esecuzione parte finché il Dag non riprende.",
     "pauseNow": "Metti in pausa ora",
     "pauseSelected": "Pausa / Drenaggio"
   },

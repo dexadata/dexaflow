@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "Annuleer leegmaken",
     "drain": "Leegmaken en vervolgens pauzeren",
-    "drainPrompt": "Deze Dag heeft lopende Dag runs. Leegmaken laat ze voltooien voordat de Dag pauzeert; nu pauzeren stopt de planning onmiddellijk zonder te wachten.",
+    "drainPrompt": "Deze Dag heeft lopende Dag-runs. Pauzeren laat ze afronden: er start geen nieuwe Dag-run tot de Dag wordt hervat.",
     "pauseNow": "Nu pauzeren",
     "pauseSelected": "Pauzeer / Leegmaken"
   },

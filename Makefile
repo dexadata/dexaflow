@@ -145,6 +145,7 @@ rebrand-ui: ## Rewrite the embedded SPA's Docs/GitHub nav links from Airflow (or
 	@python3 scripts/relabel-ui-dag-gaps.py $(UI_ASSETS_DIR)/i18n/locales
 	@python3 scripts/relabel-ui-dag-delete.py $(UI_ASSETS_DIR)/i18n/locales
 	@python3 scripts/relabel-ui-reparse.py $(UI_ASSETS_DIR)/i18n/locales
+	@python3 scripts/relabel-ui-drain.py $(UI_ASSETS_DIR)/i18n/locales
 
 .PHONY: e2e-lite
 e2e-lite: ## End-to-end Lite happy path (setup -> control plane -> login); needs local Postgres+Redis (DESTRUCTIVE: resets leoflow_dev)

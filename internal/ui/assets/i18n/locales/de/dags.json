@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "Abbrechen auslaufen lassen",
     "drain": "Auslaufen dann pausieren",
-    "drainPrompt": "Dieses Dag hat Läufe aktiv. Auslaufen lässt diese beenden bevor das Dag pausiert. Pausieren stoppt Planung sofort ohne auf Ergebnisse zu warten.",
+    "drainPrompt": "Dieser Dag hat laufende Dag-Läufe. Beim Pausieren laufen sie zu Ende: kein neuer Dag-Lauf startet, bis der Dag fortgesetzt wird.",
     "pauseNow": "Jetzt pausieren",
     "pauseSelected": "Pausieren / Auslaufen"
   },

@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "Cancelar el drenado",
     "drain": "Drenar y luego pausar",
-    "drainPrompt": "Este Dag tiene ejecuciones en curso. Drenar permite que terminen antes de que el Dag se pause; pausar ahora detiene la programación de inmediato sin esperarlas.",
+    "drainPrompt": "Este Dag tiene ejecuciones en curso. Pausarlo las deja terminar: ninguna ejecución nueva empieza hasta que se reanude el Dag.",
     "pauseNow": "Pausar ahora",
     "pauseSelected": "Pausar / Drenar"
   },

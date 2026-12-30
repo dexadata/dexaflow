@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "Anuluj wygaszanie",
     "drain": "Wygaś, potem wstrzymaj",
-    "drainPrompt": "Ten Dag ma trwające wykonania. Wygaszanie pozwoli im się zakończyć, zanim Dag zostanie wstrzymany; wstrzymanie teraz natychmiast zatrzyma planowanie, bez czekania na nie.",
+    "drainPrompt": "Ten Dag ma uruchomienia w toku. Wstrzymanie pozwala im się zakończyć: żadne nowe uruchomienie nie zacznie się do wznowienia Daga.",
     "pauseNow": "Wstrzymaj teraz",
     "pauseSelected": "Wstrzymaj / wygaś"
   },

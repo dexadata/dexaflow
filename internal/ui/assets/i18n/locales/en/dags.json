@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "Cancel drain",
     "drain": "Drain then pause",
-    "drainPrompt": "This Dag has Dag runs in progress. Draining lets them finish before the Dag pauses; pausing now stops scheduling immediately without waiting for them.",
+    "drainPrompt": "This Dag has Dag runs in progress. Pausing it will let them finish: no new Dag run starts until the Dag is resumed.",
     "pauseNow": "Pause now",
     "pauseSelected": "Pause / Drain"
   },

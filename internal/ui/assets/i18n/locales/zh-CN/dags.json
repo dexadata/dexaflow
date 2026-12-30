@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "恢复调度",
     "drain": "完成后暂停",
-    "drainPrompt": "此 Dag 有正在进行的 Dag 执行。您可以等待这些执行全部完成后再暂停 Dag，或立即停止调度而不等待它们完成。",
+    "drainPrompt": "此 Dag 有正在进行的 Dag 运行。暂停会让它们运行完成：在 Dag 恢复之前不会启动新的运行。",
     "pauseNow": "立即暂停",
     "pauseSelected": "暂停 / 完成后暂停"
   },

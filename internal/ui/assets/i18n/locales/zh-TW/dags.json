@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "恢復排程",
     "drain": "完成後暫停",
-    "drainPrompt": "目前仍有 Dag 執行尚未結束。您可以等待這些執行結束後再暫停，或立即暫停。",
+    "drainPrompt": "此 Dag 有進行中的 Dag 執行。暫停會讓它們執行完成：在 Dag 恢復之前不會啟動新的執行。",
     "pauseNow": "立即暫停",
     "pauseSelected": "暫停 / 完成後暫停"
   },

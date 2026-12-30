@@ -118,7 +118,7 @@
   "schedulingActions": {
     "cancelDrain": "Annuler le drainage",
     "drain": "Drainer puis mettre en pause",
-    "drainPrompt": "Ce Dag a des exécutions de Dag en cours. Le drainage les laisse se terminer avant la mise en pause du Dag ; la mise en pause immédiate arrête la planification tout de suite sans les attendre.",
+    "drainPrompt": "Ce Dag a des exécutions en cours. Le mettre en pause les laisse se terminer : aucune nouvelle exécution ne démarre avant la reprise du Dag.",
     "pauseNow": "Mettre en pause maintenant",
     "pauseSelected": "Mettre en pause / Drainer"
   },
