@@ -272,6 +272,24 @@ fn refuses_a_stream_the_go_side_also_refuses() {
     }
 }
 
+/// The edges of what a BigQuery sink accepts: both table forms, and as many
+/// cluster columns as BigQuery takes.
+#[test]
+fn accepts_a_bigquery_sink_at_its_limits() {
+    for table in ["lake.orders", "acme.lake.orders"] {
+        let sink: super::Sink = serde_json::from_value(serde_json::json!({
+            "conn_id": "b",
+            "path": "p",
+            "format": "bigquery",
+            "table": table,
+            "partition_by": {"field": "at", "granularity": "hour"},
+            "cluster_by": ["a", "b", "c", "d"],
+        }))
+        .unwrap_or_else(|e| panic!("{table}: {e}"));
+        assert_eq!(sink.validate(), Ok(()), "{table}");
+    }
+}
+
 #[test]
 fn refuses_a_sink_table_that_does_not_match_its_format() {
     let bad = [
