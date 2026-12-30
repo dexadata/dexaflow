@@ -1,0 +1,872 @@
+//! The Iceberg REST catalog as the table pointer (ADR 0127, amendment of
+//! 2026-12-30).
+//!
+//! With a catalog the sink never writes a metadata file itself: the
+//! catalog's commit endpoint is the compare and set. Each commit carries
+//! `assert-table-uuid` and `assert-ref-snapshot-id` on `main` with the
+//! snapshot the precondition was checked against, and the updates that
+//! turn the table the plan saw into the one the sink built: the new
+//! snapshot, the `main` ref, the sink head in the table properties and,
+//! when the engine owns maintenance, the expired snapshots.
+//!
+//! A 409 is a lost race. A 500, 502 or 504, a timeout or a connection
+//! lost after the request was sent leave the commit state unknown, so the
+//! pointer reports a lost race too: the sink then reloads the table and
+//! looks for its commit id before it tries again, which is the read back
+//! the amendment asks for. A 429 or 503 is the catalog saying it did
+//! nothing; it is answered the same way, after a pause.
+//!
+//! Tokens and secrets never leave this module: no error, log line or
+//! `Debug` output carries them.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use dexaflow_engine_core::Error;
+use futures::future::BoxFuture;
+use reqwest::{Method, StatusCode};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::iceberg::metadata::{COMMIT_ID, CURSOR, CURSOR_SHA256, TableMetadata};
+use crate::iceberg::schema::TableSchema;
+use crate::pointer::{Head, TablePointer};
+
+/// Who expires snapshots and removes the files they no longer name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Maintenance {
+    /// The engine: its commits expire snapshots past the retention and its
+    /// sweep deletes what no kept snapshot names. The catalog must not run
+    /// its own expiry or orphan removal on the table.
+    #[default]
+    Engine,
+    /// The catalog (or its operator): the engine never expires a snapshot
+    /// and never deletes a file under the table that a published snapshot
+    /// may name.
+    Catalog,
+}
+
+/// How the sink proves who it is to the catalog.
+#[derive(Clone, Default)]
+pub enum CatalogAuth {
+    /// No credential (a catalog on a private network or in a test).
+    #[default]
+    None,
+    /// A bearer token used as is.
+    Token(String),
+    /// The `OAuth2` client credentials grant, against `server_uri` or the
+    /// catalog's own `v1/oauth/tokens`.
+    ClientCredentials {
+        /// The client id.
+        client_id: String,
+        /// The client secret.
+        client_secret: String,
+        /// The scope asked for, `catalog` when absent.
+        scope: Option<String>,
+        /// The token endpoint, when it is not the catalog's.
+        server_uri: Option<String>,
+    },
+}
+
+impl fmt::Debug for CatalogAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Token(_) => f.write_str("Token(<redacted>)"),
+            Self::ClientCredentials {
+                client_id,
+                scope,
+                server_uri,
+                ..
+            } => f
+                .debug_struct("ClientCredentials")
+                .field("client_id", client_id)
+                .field("client_secret", &"<redacted>")
+                .field("scope", scope)
+                .field("server_uri", server_uri)
+                .finish(),
+        }
+    }
+}
+
+/// An Iceberg REST catalog and the table in it that a sink publishes.
+#[derive(Debug, Clone)]
+pub struct CatalogConfig {
+    /// The catalog's base URI, without `/v1`.
+    pub uri: String,
+    /// The warehouse asked for in `GET /v1/config`.
+    pub warehouse: Option<String>,
+    /// The credential.
+    pub auth: CatalogAuth,
+    /// The table's namespace, one level per element.
+    pub namespace: Vec<String>,
+    /// The table's name in its namespace.
+    pub table: String,
+    /// Who expires snapshots and removes files.
+    pub maintenance: Maintenance,
+    /// Roots to trust besides the system ones, as PEM text.
+    pub root_pem: Option<String>,
+    /// The time one request may take, connection included.
+    pub timeout: Duration,
+}
+
+impl CatalogConfig {
+    /// A catalog at `uri` and a table `name` in `namespace`, with no
+    /// credential and a 30 s request timeout.
+    #[must_use]
+    pub fn new(uri: &str, namespace: Vec<String>, table: &str) -> Self {
+        Self {
+            uri: uri.trim_end_matches('/').to_owned(),
+            warehouse: None,
+            auth: CatalogAuth::None,
+            namespace,
+            table: table.to_owned(),
+            maintenance: Maintenance::Engine,
+            root_pem: None,
+            timeout: Duration::from_secs(30),
+        }
+    }
+}
+
+/// Answers in a row that left the commit state unknown or the catalog
+/// unavailable before the pointer gives up with a storage error the task
+/// may retry.
+const UNKNOWN_MAX: u32 = 8;
+
+/// The longest pause between two commits after an unavailable catalog.
+const BACKOFF_MAX: Duration = Duration::from_secs(8);
+
+/// Characters a path segment carries unencoded (RFC 3986 unreserved).
+fn encode_segment(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// `application/x-www-form-urlencoded` of one value.
+fn encode_form(s: &str) -> String {
+    encode_segment(s)
+}
+
+/// The answer of a token endpoint.
+#[derive(Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    #[serde(default)]
+    expires_in: Option<u64>,
+}
+
+/// A token and when to fetch the next one.
+struct Token {
+    value: String,
+    renew_at: Instant,
+}
+
+/// What the catalog's configuration says about it.
+#[derive(Debug, Clone, Default)]
+struct Settings {
+    prefix: Option<String>,
+    endpoints: Option<Vec<String>>,
+}
+
+/// The pointer kept by an Iceberg REST catalog.
+pub(crate) struct RestPointer {
+    client: reqwest::Client,
+    config: CatalogConfig,
+    location: String,
+    settings: tokio::sync::OnceCell<Settings>,
+    token: Mutex<Option<Token>>,
+    unknown: AtomicU32,
+}
+
+/// A catalog answer the pointer acts on.
+enum Answer {
+    Ok(Value),
+    NotFound,
+    Conflict,
+    /// A 500, 502 or 504, a timeout, or a request whose answer was lost.
+    Unknown(String),
+    /// A 429 or 503: nothing was done.
+    Unavailable(String),
+    /// Any other answer: the catalog refused the request.
+    Refused(String),
+}
+
+/// The error body of the REST specification.
+#[derive(Deserialize)]
+struct ErrorBody {
+    error: ErrorModel,
+}
+
+#[derive(Deserialize)]
+struct ErrorModel {
+    #[serde(default)]
+    message: String,
+    #[serde(default, rename = "type")]
+    kind: String,
+}
+
+/// The 63 bit number that names a catalog metadata file for the sink's own
+/// file names (a manifest list per commit and base).
+fn version_of(location: &str) -> u64 {
+    use sha2::{Digest, Sha256};
+    let d = Sha256::digest(location.as_bytes());
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&d[..8]);
+    u64::from_be_bytes(b) >> 1
+}
+
+impl RestPointer {
+    /// A pointer for the table of `config`, whose data the sink writes
+    /// under `location`.
+    pub(crate) fn new(config: CatalogConfig, location: &str) -> Result<Self, Error> {
+        let mut builder = reqwest::Client::builder()
+            .timeout(config.timeout)
+            .connect_timeout(config.timeout.min(Duration::from_secs(10)));
+        if let Some(pem) = &config.root_pem {
+            let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
+                .map_err(|_| Error::Invalid("the catalog's root certificates are not PEM".into()))?;
+            for c in certs {
+                builder = builder.add_root_certificate(c);
+            }
+        }
+        let client = builder
+            .build()
+            .map_err(|e| Error::Invalid(format!("catalog client: {e}")))?;
+        if config.namespace.is_empty() || config.table.is_empty() {
+            return Err(Error::Invalid(
+                "a catalog table needs a namespace and a name".into(),
+            ));
+        }
+        Ok(Self {
+            client,
+            config,
+            location: location.trim_end_matches('/').to_owned(),
+            settings: tokio::sync::OnceCell::new(),
+            token: Mutex::new(None),
+            unknown: AtomicU32::new(0),
+        })
+    }
+
+    pub(crate) fn maintenance(&self) -> Maintenance {
+        self.config.maintenance
+    }
+
+    fn token_endpoint(&self) -> String {
+        match &self.config.auth {
+            CatalogAuth::ClientCredentials {
+                server_uri: Some(u),
+                ..
+            } => u.clone(),
+            _ => format!("{}/v1/oauth/tokens", self.config.uri),
+        }
+    }
+
+    /// The bearer token, fetched again when it is about to expire.
+    async fn bearer(&self, renew: bool) -> Result<Option<String>, Error> {
+        let (client_id, client_secret, scope) = match &self.config.auth {
+            CatalogAuth::None => return Ok(None),
+            CatalogAuth::Token(t) => return Ok(Some(t.clone())),
+            CatalogAuth::ClientCredentials {
+                client_id,
+                client_secret,
+                scope,
+                ..
+            } => (client_id, client_secret, scope),
+        };
+        if !renew
+            && let Ok(guard) = self.token.lock()
+            && let Some(t) = guard.as_ref()
+            && Instant::now() < t.renew_at
+        {
+            return Ok(Some(t.value.clone()));
+        }
+        let body = format!(
+            "grant_type=client_credentials&client_id={}&client_secret={}&scope={}",
+            encode_form(client_id),
+            encode_form(client_secret),
+            encode_form(scope.as_deref().unwrap_or("catalog")),
+        );
+        let resp = self
+            .client
+            .post(self.token_endpoint())
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| Error::store(format!("catalog token: {}", e.without_url())))?;
+        let status = resp.status();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| Error::store(format!("catalog token: {}", e.without_url())))?;
+        if !status.is_success() {
+            let msg = format!("catalog token request answered {status}");
+            return Err(if status.is_server_error() {
+                Error::store(msg)
+            } else {
+                Error::Invalid(msg)
+            });
+        }
+        let t: TokenResponse = serde_json::from_slice(&bytes)
+            .map_err(|_| Error::Invalid("catalog token answer is not a token".into()))?;
+        // Renew at four fifths of the lifetime, an hour when none is given.
+        let life = Duration::from_secs(t.expires_in.unwrap_or(3600));
+        let renew_at = Instant::now() + life.mul_f64(0.8);
+        if let Ok(mut guard) = self.token.lock() {
+            *guard = Some(Token {
+                value: t.access_token.clone(),
+                renew_at,
+            });
+        }
+        Ok(Some(t.access_token))
+    }
+
+    /// One request, with the token renewed once on a 401 or 419.
+    async fn call(&self, method: Method, url: &str, body: Option<&Value>) -> Answer {
+        let mut renew = false;
+        loop {
+            let token = match self.bearer(renew).await {
+                Ok(t) => t,
+                Err(e) => return Answer::Unavailable(e.to_string()),
+            };
+            let mut req = self.client.request(method.clone(), url);
+            if let Some(t) = token {
+                req = req.bearer_auth(t);
+            }
+            if let Some(b) = body {
+                req = req
+                    .header("Content-Type", "application/json")
+                    .body(b.to_string());
+            }
+            let resp = match req.send().await {
+                Ok(r) => r,
+                // A request that may have reached the catalog leaves its
+                // effect unknown; one that never connected did nothing.
+                Err(e) if e.is_connect() => {
+                    return Answer::Unavailable(format!("catalog: {}", e.without_url()));
+                }
+                Err(e) => return Answer::Unknown(format!("catalog: {}", e.without_url())),
+            };
+            let status = resp.status();
+            let bytes = match resp.bytes().await {
+                Ok(b) => b,
+                Err(e) => return Answer::Unknown(format!("catalog: {}", e.without_url())),
+            };
+            if (status == StatusCode::UNAUTHORIZED || status.as_u16() == 419)
+                && !renew
+                && matches!(self.config.auth, CatalogAuth::ClientCredentials { .. })
+            {
+                renew = true;
+                continue;
+            }
+            return Self::classify(status, &bytes);
+        }
+    }
+
+    fn classify(status: StatusCode, bytes: &[u8]) -> Answer {
+        let describe = || {
+            serde_json::from_slice::<ErrorBody>(bytes).map_or_else(
+                |_| format!("catalog answered {status}"),
+                |b| {
+                    format!(
+                        "catalog answered {status}: {} {}",
+                        b.error.kind, b.error.message
+                    )
+                },
+            )
+        };
+        match status.as_u16() {
+            200..=299 => {
+                if bytes.is_empty() {
+                    Answer::Ok(Value::Null)
+                } else {
+                    serde_json::from_slice(bytes)
+                        .map_or_else(|_| Answer::Unknown(describe()), Answer::Ok)
+                }
+            }
+            404 => Answer::NotFound,
+            409 => Answer::Conflict,
+            429 | 503 => Answer::Unavailable(describe()),
+            500 | 502 | 504 => Answer::Unknown(describe()),
+            s if s >= 500 => Answer::Unknown(describe()),
+            _ => Answer::Refused(describe()),
+        }
+    }
+
+    /// An answer that is not an outcome the caller handles, as an error.
+    fn fail(answer: Answer, what: &str) -> Error {
+        match answer {
+            Answer::Ok(_) => Error::Invalid(format!("{what}: unexpected answer")),
+            Answer::Refused(e) => Error::Invalid(format!("{what}: {e}")),
+            Answer::NotFound => Error::Invalid(format!("{what}: not found")),
+            Answer::Conflict => Error::Invalid(format!("{what}: conflict")),
+            Answer::Unknown(e) | Answer::Unavailable(e) => Error::store(format!("{what}: {e}")),
+        }
+    }
+
+    async fn settings(&self) -> Result<&Settings, Error> {
+        self.settings
+            .get_or_try_init(|| async {
+                let mut url = format!("{}/v1/config", self.config.uri);
+                if let Some(w) = &self.config.warehouse {
+                    url.push_str("?warehouse=");
+                    url.push_str(&encode_form(w));
+                }
+                match self.call(Method::GET, &url, None).await {
+                    Answer::Ok(v) => {
+                        let pick = |k: &str| {
+                            v.get("overrides")
+                                .and_then(|o| o.get(k))
+                                .or_else(|| v.get("defaults").and_then(|o| o.get(k)))
+                                .and_then(Value::as_str)
+                                .map(str::to_owned)
+                        };
+                        let endpoints = v.get("endpoints").and_then(Value::as_array).map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        });
+                        Ok(Settings {
+                            prefix: pick("prefix"),
+                            endpoints,
+                        })
+                    }
+                    other => Err(Self::fail(other, "catalog configuration")),
+                }
+            })
+            .await
+    }
+
+    async fn base(&self) -> Result<String, Error> {
+        let s = self.settings().await?;
+        Ok(match &s.prefix {
+            Some(p) if !p.is_empty() => format!("{}/v1/{}", self.config.uri, encode_segment(p)),
+            _ => format!("{}/v1", self.config.uri),
+        })
+    }
+
+    fn namespace_path(&self) -> String {
+        encode_segment(&self.config.namespace.join("\u{1f}"))
+    }
+
+    async fn table_url(&self) -> Result<String, Error> {
+        Ok(format!(
+            "{}/namespaces/{}/tables/{}",
+            self.base().await?,
+            self.namespace_path(),
+            encode_segment(&self.config.table)
+        ))
+    }
+
+    /// The head in a `LoadTableResult` or a `CommitTableResponse`.
+    fn head_of(v: &Value) -> Result<Head, Error> {
+        let uri = v
+            .get("metadata-location")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Invalid("catalog table has no metadata location".into()))?
+            .to_owned();
+        let metadata = v
+            .get("metadata")
+            .ok_or_else(|| Error::Invalid("catalog table has no metadata".into()))?;
+        let metadata = TableMetadata::parse(metadata.to_string().as_bytes())?;
+        Ok(Head {
+            version: version_of(&uri),
+            uri,
+            metadata,
+        })
+    }
+
+    async fn load(&self) -> Result<Option<Head>, Error> {
+        let url = self.table_url().await?;
+        match self.call(Method::GET, &url, None).await {
+            Answer::Ok(v) => Self::head_of(&v).map(Some),
+            Answer::NotFound => Ok(None),
+            other => Err(Self::fail(other, "load table")),
+        }
+    }
+
+    /// Creates the namespace, a 409 meaning another writer did.
+    async fn create_namespace(&self) -> Result<(), Error> {
+        let url = format!("{}/namespaces", self.base().await?);
+        let body = json!({ "namespace": self.config.namespace, "properties": {} });
+        match self.call(Method::POST, &url, Some(&body)).await {
+            Answer::Ok(_) | Answer::Conflict => Ok(()),
+            other => Err(Self::fail(other, "create namespace")),
+        }
+    }
+
+    /// The table, created empty with `schema` when the catalog has none.
+    /// Runs at plan time, before any data task writes under the location:
+    /// a catalog may refuse to create a table at a location that already
+    /// holds files.
+    pub(crate) async fn ensure(&self, schema: &TableSchema) -> Result<Head, Error> {
+        for _ in 0..UNKNOWN_MAX {
+            if let Some(head) = self.load().await? {
+                return self.check_created(head, schema);
+            }
+            if let Some(head) = self.create(schema).await? {
+                return self.check_created(head, schema);
+            }
+        }
+        Err(Error::store("the catalog neither created nor served the table"))
+    }
+
+    /// Fails unless `head` holds files of `schema` at the sink's location.
+    fn check_created(&self, head: Head, schema: &TableSchema) -> Result<Head, Error> {
+        if head.metadata.schema().is_none_or(|c| !c.same_columns(schema)) {
+            return Err(Error::SchemaMismatch(
+                "the catalog table has other columns or field ids than the stream writes".into(),
+            ));
+        }
+        if head.metadata.location.trim_end_matches('/') != self.location {
+            return Err(Error::Invalid(format!(
+                "the catalog table is at {}, not at {} where the sink writes",
+                head.metadata.location, self.location
+            )));
+        }
+        Ok(head)
+    }
+
+    /// Creates the empty table. `Ok(None)` when another writer created it
+    /// first or the answer was lost: the caller loads it again.
+    async fn create(&self, schema: &TableSchema) -> Result<Option<Head>, Error> {
+        let body = json!({
+            "name": self.config.table,
+            "location": self.location,
+            "schema": schema,
+            "partition-spec": { "spec-id": 0, "fields": [] },
+            "write-order": { "order-id": 0, "fields": [] },
+            "stage-create": false,
+            "properties": { "format-version": "2" },
+        });
+        let url = format!(
+            "{}/namespaces/{}/tables",
+            self.base().await?,
+            self.namespace_path()
+        );
+        let mut answer = self.call(Method::POST, &url, Some(&body)).await;
+        if matches!(answer, Answer::NotFound) {
+            self.create_namespace().await?;
+            answer = self.call(Method::POST, &url, Some(&body)).await;
+        }
+        match answer {
+            Answer::Ok(v) => Self::head_of(&v).map(Some),
+            Answer::Conflict => Ok(None),
+            Answer::Unknown(why) => self.unsure(why, false).await,
+            Answer::Unavailable(why) => self.unsure(why, true).await,
+            other => Err(Self::fail(other, "create table")),
+        }
+    }
+
+    /// The requirements and updates that turn `base` into `next`.
+    fn commit_body(&self, base: &TableMetadata, next: &TableMetadata) -> Result<Value, Error> {
+        let mut updates: Vec<Value> = Vec::new();
+        let known: std::collections::HashSet<i64> =
+            base.snapshots.iter().map(|s| s.snapshot_id).collect();
+        for s in next.snapshots.iter().filter(|s| !known.contains(&s.snapshot_id)) {
+            updates.push(json!({ "action": "add-snapshot", "snapshot": s }));
+        }
+        if self.config.maintenance == Maintenance::Engine {
+            let kept: std::collections::HashSet<i64> =
+                next.snapshots.iter().map(|s| s.snapshot_id).collect();
+            let gone: Vec<i64> = base
+                .snapshots
+                .iter()
+                .map(|s| s.snapshot_id)
+                .filter(|id| !kept.contains(id) && Some(*id) != base.current_snapshot_id)
+                .collect();
+            if !gone.is_empty() {
+                updates.push(json!({ "action": "remove-snapshots", "snapshot-ids": gone }));
+            }
+        }
+        if let Some(id) = next.current_snapshot_id
+            && Some(id) != base.current_snapshot_id
+        {
+            updates.push(json!({
+                "action": "set-snapshot-ref",
+                "ref-name": "main",
+                "type": "branch",
+                "snapshot-id": id,
+            }));
+        }
+        // Only the sink head's keys are the engine's: a property the
+        // catalog or an operator set is never removed.
+        let ours = [COMMIT_ID, CURSOR, CURSOR_SHA256];
+        let set: BTreeMap<&String, &String> = next
+            .properties
+            .iter()
+            .filter(|(k, v)| base.properties.get(*k) != Some(*v))
+            .collect();
+        if !set.is_empty() {
+            updates.push(json!({ "action": "set-properties", "updates": set }));
+        }
+        let removed: Vec<&str> = ours
+            .iter()
+            .copied()
+            .filter(|k| base.properties.contains_key(*k) && !next.properties.contains_key(*k))
+            .collect();
+        if !removed.is_empty() {
+            updates.push(json!({ "action": "remove-properties", "removals": removed }));
+        }
+        if base.table_uuid.is_empty() {
+            return Err(Error::Invalid("the catalog table has no uuid".into()));
+        }
+        Ok(json!({
+            "requirements": [
+                { "type": "assert-table-uuid", "uuid": base.table_uuid },
+                { "type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": base.current_snapshot_id },
+            ],
+            "updates": updates,
+        }))
+    }
+
+    /// Counts one more answer that left the state unknown or the catalog
+    /// unavailable, pausing before the caller reloads; fails after
+    /// [`UNKNOWN_MAX`] in a row.
+    async fn unsure(&self, why: String, pause: bool) -> Result<Option<Head>, Error> {
+        let n = self.unknown.fetch_add(1, Ordering::Relaxed) + 1;
+        if n >= UNKNOWN_MAX {
+            self.unknown.store(0, Ordering::Relaxed);
+            return Err(Error::store(format!(
+                "{why} ({n} catalog answers in a row left the commit unsure)"
+            )));
+        }
+        if pause {
+            let wait = Duration::from_millis(250u64.saturating_mul(1 << n.min(6))).min(BACKOFF_MAX);
+            tokio::time::sleep(wait).await;
+        }
+        Ok(None)
+    }
+
+    /// Proves the commit path: the configuration answers, the commit
+    /// endpoint is listed when the catalog lists endpoints, and, for a
+    /// table that exists, a commit with both requirements and no updates
+    /// succeeds.
+    pub(crate) async fn check(&self) -> Result<(), Error> {
+        let s = self.settings().await?;
+        if let Some(endpoints) = &s.endpoints {
+            let want = "POST /v1/{prefix}/namespaces/{namespace}/tables/{table}";
+            if !endpoints.iter().any(|e| e == want) {
+                return Err(Error::Invalid(
+                    "the catalog does not list the table commit endpoint".into(),
+                ));
+            }
+        }
+        let Some(head) = self.load().await? else {
+            return Ok(());
+        };
+        let body = self.commit_body(&head.metadata, &head.metadata)?;
+        let url = self.table_url().await?;
+        match self.call(Method::POST, &url, Some(&body)).await {
+            // A conflict means another writer moved the table between the
+            // two calls: the commit path answered, which is what is proven.
+            Answer::Ok(_) | Answer::Conflict => Ok(()),
+            other => Err(Self::fail(other, "commit check")),
+        }
+    }
+}
+
+impl TablePointer for RestPointer {
+    fn current(&self) -> BoxFuture<'_, Result<Option<Head>, Error>> {
+        Box::pin(self.load())
+    }
+
+    fn swap<'a>(
+        &'a self,
+        expected: Option<&'a Head>,
+        next: &'a TableMetadata,
+    ) -> BoxFuture<'a, Result<Option<Head>, Error>> {
+        Box::pin(async move {
+            // The plan creates the table (`ensure`); a commit never does,
+            // so a table dropped since the plan is never recreated by it.
+            let Some(base) = expected.map(|h| &h.metadata) else {
+                return Err(Error::Invalid(
+                    "the catalog has no such table; the plan of the stream creates it".into(),
+                ));
+            };
+            let body = self.commit_body(base, next)?;
+            let url = self.table_url().await?;
+            match self.call(Method::POST, &url, Some(&body)).await {
+                Answer::Ok(v) => {
+                    self.unknown.store(0, Ordering::Relaxed);
+                    Self::head_of(&v).map(Some)
+                }
+                Answer::Conflict => {
+                    self.unknown.store(0, Ordering::Relaxed);
+                    Ok(None)
+                }
+                Answer::Unknown(why) => self.unsure(why, false).await,
+                Answer::Unavailable(why) => self.unsure(why, true).await,
+                other => Err(Self::fail(other, "commit")),
+            }
+        })
+    }
+
+    fn announce<'a>(&'a self, _head: &'a Head) -> BoxFuture<'a, ()> {
+        // The catalog is the head readers use; there is nothing to repair.
+        Box::pin(async {})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow_schema::{DataType, Field, Schema};
+    use dexaflow_engine_core::{CommitId, Generation, LoadMode, StreamRef};
+    use serde_json::Value;
+
+    use super::{CatalogConfig, Maintenance, RestPointer, encode_segment, version_of};
+    use crate::iceberg::metadata::{Publish, TableMetadata};
+    use crate::iceberg::schema::TableSchema;
+
+    fn pointer(maintenance: Maintenance) -> RestPointer {
+        let mut c = CatalogConfig::new("http://catalog", vec!["ns".into()], "t");
+        c.maintenance = maintenance;
+        RestPointer::new(c, "s3://b/t").unwrap_or_else(|e| unreachable!("{e}"))
+    }
+
+    fn publish(t: &TableMetadata, run: &str, now: i64, expire: i64) -> TableMetadata {
+        let s = StreamRef::new("t", "d", "s").unwrap_or_else(|e| unreachable!("{e}"));
+        let g = Generation {
+            run_id: run.into(),
+            plan_try: 1,
+            plan_epoch: 1,
+        };
+        t.publish(
+            None,
+            &Publish {
+                commit_id: CommitId::of(&s, &g),
+                cursor: None,
+                mode: LoadMode::Replace,
+                manifest_list: format!("s3://b/t/metadata/{run}.avro"),
+                now_ms: now,
+                expire_before_ms: expire,
+                added_files: 1,
+                added_rows: 1,
+                deleted_files: 0,
+                deleted_rows: 0,
+                total_files: 1,
+                total_rows: 1,
+            },
+        )
+    }
+
+    fn table() -> TableMetadata {
+        let s = TableSchema::of(&Schema::new(vec![Field::new("a", DataType::Int64, false)]))
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .0;
+        let mut t = TableMetadata::new("s3://b/t", s, 0);
+        t.properties.insert("owner".into(), "someone".into());
+        t
+    }
+
+    fn actions(body: &Value) -> Vec<String> {
+        body["updates"].as_array().map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter_map(|u| u["action"].as_str().map(str::to_owned))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_commit_asserts_the_table_and_the_snapshot_it_was_planned_on() {
+        let base = publish(&table(), "r1", 10, 0);
+        let next = publish(&base, "r2", 20, 0);
+        let body = pointer(Maintenance::Engine)
+            .commit_body(&base, &next)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let req = &body["requirements"];
+        assert_eq!(req[0]["type"], "assert-table-uuid");
+        assert_eq!(req[0]["uuid"], base.table_uuid.as_str());
+        assert_eq!(req[1]["type"], "assert-ref-snapshot-id");
+        assert_eq!(req[1]["ref"], "main");
+        assert_eq!(req[1]["snapshot-id"], base.current_snapshot_id.unwrap_or(0));
+        assert_eq!(
+            actions(&body),
+            ["add-snapshot", "set-snapshot-ref", "set-properties"]
+        );
+        // The first snapshot asserts that main has none.
+        let first = pointer(Maintenance::Engine)
+            .commit_body(&table(), &base)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(first["requirements"][1]["snapshot-id"].is_null());
+    }
+
+    #[test]
+    fn only_an_engine_that_owns_maintenance_expires_snapshots() {
+        let base = publish(&publish(&table(), "r1", 10, 0), "r2", 20, 0);
+        // r1 is past the expiry of the next publish, r2 is the current one.
+        let next = publish(&base, "r3", 30, 15);
+        let engine = pointer(Maintenance::Engine)
+            .commit_body(&base, &next)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(actions(&engine).contains(&"remove-snapshots".to_owned()));
+        let removed = engine["updates"]
+            .as_array()
+            .and_then(|a| a.iter().find(|u| u["action"] == "remove-snapshots"))
+            .map(|u| u["snapshot-ids"].clone());
+        assert_eq!(
+            removed,
+            Some(serde_json::json!([base.snapshots[0].snapshot_id]))
+        );
+        let catalog = pointer(Maintenance::Catalog)
+            .commit_body(&base, &next)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(!actions(&catalog).contains(&"remove-snapshots".to_owned()));
+    }
+
+    #[test]
+    fn a_property_the_engine_does_not_own_is_never_removed() {
+        let base = publish(&table(), "r1", 10, 0);
+        let mut next = publish(&base, "r2", 20, 0);
+        next.properties.remove("owner");
+        let body = pointer(Maintenance::Engine)
+            .commit_body(&base, &next)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(!actions(&body).contains(&"remove-properties".to_owned()));
+        let set = body["updates"]
+            .as_array()
+            .and_then(|a| a.iter().find(|u| u["action"] == "set-properties"))
+            .map_or(Value::Null, |u| u["updates"].clone());
+        assert!(set.get("owner").is_none());
+        assert!(set.get("dexaflow.commit-id").is_some());
+    }
+
+    #[test]
+    fn a_credential_never_shows_in_debug_output() {
+        let auth = super::CatalogAuth::ClientCredentials {
+            client_id: "id".into(),
+            client_secret: "s3cret".into(),
+            scope: None,
+            server_uri: None,
+        };
+        assert!(!format!("{auth:?}").contains("s3cret"));
+        assert!(!format!("{:?}", super::CatalogAuth::Token("tok3n".into())).contains("tok3n"));
+    }
+
+    #[test]
+    fn a_namespace_separator_and_reserved_characters_are_encoded() {
+        assert_eq!(encode_segment("a\u{1f}b"), "a%1Fb");
+        assert_eq!(encode_segment("sales data/2026"), "sales%20data%2F2026");
+        assert_eq!(encode_segment("Ok-_.~9"), "Ok-_.~9");
+    }
+
+    #[test]
+    fn a_metadata_location_names_a_stable_63_bit_version() {
+        let a = version_of("s3://b/t/metadata/00001-x.metadata.json");
+        assert_eq!(a, version_of("s3://b/t/metadata/00001-x.metadata.json"));
+        assert_ne!(a, version_of("s3://b/t/metadata/00002-y.metadata.json"));
+        assert!(a < (1 << 63));
+    }
+}

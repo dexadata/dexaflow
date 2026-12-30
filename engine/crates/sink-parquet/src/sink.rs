@@ -40,6 +40,7 @@ use serde::Deserialize;
 use crate::iceberg::avro::{self, DataFile, Entry, ManifestFile, Status};
 use crate::iceberg::metadata::{Publish, StoredCursor, TableMetadata, sha256_hex, snapshot_id};
 use crate::iceberg::schema::TableSchema;
+use crate::catalog::{CatalogConfig, Maintenance, RestPointer};
 use crate::layout::Layout;
 use crate::pointer::{Head, MetadataFiles, TablePointer};
 use crate::writer::{ParquetWriter, WriterOptions, WriterParts};
@@ -99,6 +100,7 @@ pub struct ParquetSink {
     retention: Duration,
     clock: Clock,
     pointer: Arc<dyn TablePointer>,
+    catalog: Option<Arc<RestPointer>>,
 }
 
 fn millis(t: SystemTime) -> i64 {
@@ -139,6 +141,7 @@ impl ParquetSink {
             retention: DEFAULT_RETENTION,
             clock: Arc::new(SystemTime::now),
             pointer,
+            catalog: None,
         }
     }
 
@@ -175,6 +178,67 @@ impl ParquetSink {
                 self.layout.location()
             )))
         }
+    }
+
+    /// Publishes through the Iceberg REST catalog of `config` instead of
+    /// the create only metadata file (ADR 0127, amendment of 2026-12-30).
+    /// The catalog becomes the only pointer: the sink writes no metadata
+    /// file and no version hint, and reads the head from the catalog.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the configuration names no table or its
+    /// root certificates do not parse.
+    pub fn with_catalog(mut self, config: CatalogConfig) -> Result<Self, Error> {
+        let rest = Arc::new(RestPointer::new(config, self.layout.location())?);
+        self.pointer = Arc::clone(&rest) as Arc<dyn TablePointer>;
+        self.catalog = Some(rest);
+        Ok(self)
+    }
+
+    /// Proves the catalog's commit path before any data is written: the
+    /// configuration answers, the commit endpoint is listed when the
+    /// catalog lists endpoints, and, for a table that exists, a commit
+    /// with the requirements and no updates succeeds. Without a catalog
+    /// there is nothing to prove here.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the catalog refuses, [`Error::Store`] when it
+    /// cannot be reached.
+    pub async fn check_catalog(&self) -> Result<(), Error> {
+        match &self.catalog {
+            Some(c) => c.check().await,
+            None => Ok(()),
+        }
+    }
+
+    /// Creates the catalog table for files of `schema` when the catalog has
+    /// none, and checks an existing one: the same columns and field ids,
+    /// and the location the sink writes under. The plan calls it before
+    /// any data task writes, since a catalog may refuse to create a table
+    /// at a location that already holds files. Without a catalog the first
+    /// publish creates the table, and this does nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] for a table with other columns,
+    /// [`Error::Invalid`] for one elsewhere or a refused create,
+    /// [`Error::Store`] when the catalog cannot be reached.
+    pub async fn ensure_table(&self, schema: &SchemaRef) -> Result<(), Error> {
+        let Some(c) = &self.catalog else {
+            return Ok(());
+        };
+        let (table, _) = TableSchema::of(schema)?;
+        c.ensure(&table).await.map(|_| ())
+    }
+
+    /// Whether the engine deletes files under the table that a published
+    /// snapshot may name: not when the catalog owns maintenance.
+    fn owns_table_files(&self) -> bool {
+        self.catalog
+            .as_ref()
+            .is_none_or(|c| c.maintenance() == Maintenance::Engine)
     }
 
     /// Reports every step of the protocol to `observer`.
@@ -458,8 +522,27 @@ impl ParquetSink {
     pub async fn sweep(&self) -> Result<u64, Error> {
         let cutoff = self.cutoff();
         let mut keep: HashSet<String> = HashSet::new();
-        if let Some(head) = self.pointer.current().await? {
-            keep.insert(Layout::metadata_file(head.version));
+        let head = self.pointer.current().await?;
+        if !self.owns_table_files() {
+            // The catalog's own maintenance removes replaced and orphan
+            // files; the engine deletes nothing it may have published.
+            return Ok(0);
+        }
+        if let Some(head) = head {
+            // The head's file by its URI, whoever named it (this sink or a
+            // catalog). A catalog's metadata log is the catalog's to trim,
+            // so every file it still lists stays too; the sink's own log
+            // names only files younger than the retention already.
+            if let Ok(rel) = self.layout.rel_of_uri(&head.uri) {
+                keep.insert(rel);
+            }
+            if self.catalog.is_some() {
+                for e in &head.metadata.metadata_log {
+                    if let Ok(rel) = self.layout.rel_of_uri(&e.metadata_file) {
+                        keep.insert(rel);
+                    }
+                }
+            }
             // Snapshots share manifests, so each is read once, and only
             // when it still names a live file.
             let mut to_read: HashMap<String, ManifestFile> = HashMap::new();

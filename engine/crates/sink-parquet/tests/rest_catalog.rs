@@ -1,0 +1,623 @@
+//! The Parquet sink publishing through a live Iceberg REST catalog
+//! (ADR 0127, amendment of 2026-12-30), with an S3 compatible store for
+//! the files.
+//!
+//! The tests run when `DEXAFLOW_ICEBERG_REST_URI` names a catalog (for
+//! example Lakekeeper at `http://localhost:8181/catalog`) and skip with a
+//! note otherwise. The other variables:
+//!
+//! - `DEXAFLOW_ICEBERG_REST_WAREHOUSE`: the warehouse asked for in the
+//!   configuration call.
+//! - `DEXAFLOW_ICEBERG_REST_S3_ENDPOINT`, `DEXAFLOW_ICEBERG_REST_S3_BUCKET`,
+//!   `DEXAFLOW_ICEBERG_REST_S3_PREFIX`, `DEXAFLOW_ICEBERG_REST_S3_KEY` and
+//!   `DEXAFLOW_ICEBERG_REST_S3_SECRET`: the store the catalog's warehouse
+//!   points at, so the files the sink writes are under the location the
+//!   catalog accepts.
+//! - `DEXAFLOW_ICEBERG_REST_CLIENT_ID` and `..._CLIENT_SECRET` (optional):
+//!   an `OAuth2` client of the catalog, `..._SCOPE` its scope.
+//!
+//! A small fault proxy between the sink and the catalog makes the races
+//! and the unknown commit states the amendment names happen on demand.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::too_many_lines,
+    clippy::print_stderr,
+    reason = "tests"
+)]
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
+
+use arrow_array::{Int64Array, RecordBatch, StringArray};
+use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use dexaflow_engine_core::{
+    Attempt, CommitOutcome, CommitPlan, CommitStatus, CommitId, Error, Expected, Generation,
+    LoadMode, Manifest, Sink, StagedWriter, StreamRef,
+};
+use dexaflow_sink_parquet::{CatalogAuth, CatalogConfig, Maintenance, ParquetSink, WriterOptions};
+use object_store::{ObjectStore, ObjectStoreExt};
+use object_store::aws::AmazonS3Builder;
+use object_store::path::Path;
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Mutex;
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+struct Live {
+    uri: String,
+    warehouse: Option<String>,
+    store: Arc<dyn ObjectStore>,
+    bucket: String,
+    prefix: String,
+    auth: CatalogAuth,
+}
+
+fn live() -> Option<Live> {
+    let Some(uri) = env("DEXAFLOW_ICEBERG_REST_URI") else {
+        eprintln!("DEXAFLOW_ICEBERG_REST_URI is unset: the REST catalog tests are skipped");
+        return None;
+    };
+    let bucket = env("DEXAFLOW_ICEBERG_REST_S3_BUCKET").unwrap_or_else(|| "lake".into());
+    let endpoint =
+        env("DEXAFLOW_ICEBERG_REST_S3_ENDPOINT").unwrap_or_else(|| "http://localhost:9000".into());
+    let store = AmazonS3Builder::new()
+        .with_bucket_name(&bucket)
+        .with_endpoint(&endpoint)
+        .with_allow_http(true)
+        .with_region("us-east-1")
+        .with_access_key_id(env("DEXAFLOW_ICEBERG_REST_S3_KEY").unwrap_or_else(|| "minioadmin".into()))
+        .with_secret_access_key(
+            env("DEXAFLOW_ICEBERG_REST_S3_SECRET").unwrap_or_else(|| "minioadmin".into()),
+        )
+        .build()
+        .unwrap();
+    let auth = match (
+        env("DEXAFLOW_ICEBERG_REST_CLIENT_ID"),
+        env("DEXAFLOW_ICEBERG_REST_CLIENT_SECRET"),
+    ) {
+        (Some(client_id), Some(client_secret)) => CatalogAuth::ClientCredentials {
+            client_id,
+            client_secret,
+            scope: env("DEXAFLOW_ICEBERG_REST_SCOPE"),
+            server_uri: None,
+        },
+        _ => CatalogAuth::None,
+    };
+    Some(Live {
+        uri,
+        warehouse: env("DEXAFLOW_ICEBERG_REST_WAREHOUSE"),
+        store: Arc::new(store),
+        bucket,
+        prefix: env("DEXAFLOW_ICEBERG_REST_S3_PREFIX").unwrap_or_else(|| "wh".into()),
+        auth,
+    })
+}
+
+/// A name no earlier run used.
+fn unique(what: &str) -> String {
+    let n = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("{what}_{n}")
+}
+
+fn schema() -> SchemaRef {
+    Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+    ]))
+}
+
+fn batch(ids: std::ops::Range<i64>) -> RecordBatch {
+    let names: Vec<String> = ids.clone().map(|i| format!("row {i}")).collect();
+    RecordBatch::try_new(
+        schema(),
+        vec![
+            Arc::new(Int64Array::from_iter_values(ids)),
+            Arc::new(StringArray::from(names)),
+        ],
+    )
+    .unwrap()
+}
+
+fn stream() -> StreamRef {
+    StreamRef::new("tenant", "sales", "orders").unwrap()
+}
+
+fn generation(run: &str) -> Generation {
+    Generation {
+        run_id: run.into(),
+        plan_try: 1,
+        plan_epoch: 1,
+    }
+}
+
+struct Table {
+    namespace: String,
+    name: String,
+    root: String,
+    location: String,
+}
+
+fn table(l: &Live) -> Table {
+    let namespace = unique("ns");
+    let name = unique("orders");
+    let root = format!("{}/{namespace}/{name}", l.prefix);
+    let location = format!("s3://{}/{root}", l.bucket);
+    Table {
+        namespace,
+        name,
+        root,
+        location,
+    }
+}
+
+/// A sink of `t` through the catalog at `uri`, with the table created the
+/// way the plan creates it.
+async fn sink(l: &Live, t: &Table, uri: &str, maintenance: Maintenance) -> ParquetSink {
+    let mut c = CatalogConfig::new(uri, vec![t.namespace.clone()], &t.name);
+    c.warehouse.clone_from(&l.warehouse);
+    c.auth = l.auth.clone();
+    c.maintenance = maintenance;
+    c.timeout = Duration::from_secs(5);
+    let s = ParquetSink::new(
+        Arc::clone(&l.store),
+        Path::from(t.root.as_str()),
+        &t.location,
+        WriterOptions::default(),
+    )
+    .with_catalog(c)
+    .unwrap();
+    s.ensure_table(&schema()).await.unwrap();
+    s
+}
+
+async fn staged(s: &ParquetSink, run: &str, rows: std::ops::Range<i64>) -> String {
+    let g = generation(run);
+    let mut w = s
+        .open(&stream(), &g, &Attempt::new("a", 1, 1).unwrap(), schema())
+        .await
+        .unwrap();
+    w.write(&batch(rows)).await.unwrap();
+    w.prepare().await.unwrap()
+}
+
+async fn manifest(
+    s: &ParquetSink,
+    run: &str,
+    mode: LoadMode,
+    expected: Expected,
+    rows: std::ops::Range<i64>,
+) -> Manifest {
+    let marker = staged(s, run, rows).await;
+    let m = s.read_marker(&marker).await.unwrap();
+    Manifest::build(
+        CommitPlan {
+            stream: stream(),
+            generation: generation(run),
+            mode,
+            expected,
+            cursor_to: None,
+        },
+        vec![m],
+    )
+    .unwrap()
+}
+
+async fn visible_ids(l: &Live, s: &ParquetSink) -> Vec<i64> {
+    let mut ids = Vec::new();
+    for file in s.visible_files().await.unwrap() {
+        let bytes = l
+            .store
+            .get(&s.location(&file.path).unwrap())
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        for b in ParquetRecordBatchReaderBuilder::try_new(bytes)
+            .unwrap()
+            .build()
+            .unwrap()
+        {
+            let b = b.unwrap();
+            let col = b.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            ids.extend(col.values().iter().copied());
+        }
+    }
+    ids.sort_unstable();
+    ids
+}
+
+/// The table as the catalog serves it.
+async fn load(l: &Live, t: &Table) -> Value {
+    let client = reqwest::Client::new();
+    let mut url = format!("{}/v1/config", l.uri);
+    if let Some(w) = &l.warehouse {
+        url = format!("{url}?warehouse={w}");
+    }
+    let config: Value = serde_json::from_slice(
+        &client.get(url).send().await.unwrap().bytes().await.unwrap(),
+    )
+    .unwrap();
+    let prefix = config["overrides"]["prefix"]
+        .as_str()
+        .or_else(|| config["defaults"]["prefix"].as_str())
+        .map_or_else(String::new, |p| format!("/{p}"));
+    let url = format!(
+        "{}/v1{prefix}/namespaces/{}/tables/{}",
+        l.uri, t.namespace, t.name
+    );
+    serde_json::from_slice(&client.get(url).send().await.unwrap().bytes().await.unwrap()).unwrap()
+}
+
+/// What the fault proxy does to the next table commit it sees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fault {
+    /// Forward every request untouched.
+    None,
+    /// Forward the commit, then answer 502: applied, state unknown.
+    AppliedThen502,
+    /// Answer 500 without forwarding: not applied, state unknown.
+    Drop500,
+    /// Answer 503 without forwarding: the catalog did nothing.
+    Unavailable503,
+    /// Hold the commit past the client timeout, forward it after the
+    /// client has given up and read the table back.
+    LateApply,
+    /// Hold the commit until the test releases it.
+    Hold,
+}
+
+#[derive(Default)]
+struct Counters {
+    commits: AtomicUsize,
+    conflicts: AtomicUsize,
+    arrived: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+struct Proxy {
+    uri: String,
+    fault: Arc<Mutex<Fault>>,
+    n: Arc<Counters>,
+}
+
+/// A proxy in front of `upstream` that applies one fault to the next
+/// table commit and counts the commits that reached the catalog.
+async fn proxy(upstream: &str) -> Proxy {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let fault = Arc::new(Mutex::new(Fault::None));
+    let n = Arc::new(Counters::default());
+    let upstream = upstream.trim_end_matches('/').to_owned();
+    let base_path = upstream
+        .splitn(4, '/')
+        .nth(3)
+        .map_or_else(String::new, |p| format!("/{p}"));
+    let (f, c) = (Arc::clone(&fault), Arc::clone(&n));
+    let uri = format!("http://{addr}{base_path}");
+    tokio::spawn(async move {
+        loop {
+            let Ok((sock, _)) = listener.accept().await else {
+                return;
+            };
+            let (f, c, up, bp) = (Arc::clone(&f), Arc::clone(&c), upstream.clone(), base_path.clone());
+            tokio::spawn(async move {
+                let _ = serve(sock, &up, &bp, f, c).await;
+            });
+        }
+    });
+    Proxy {
+        uri,
+        fault,
+        n,
+    }
+}
+
+async fn read_request(sock: &mut TcpStream) -> Option<(String, String, Vec<(String, String)>, Vec<u8>)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let head_end = loop {
+        let n = sock.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next()?.split(' ');
+    let method = first.next()?.to_owned();
+    let path = first.next()?.to_owned();
+    let mut headers = Vec::new();
+    let mut len = 0usize;
+    for l in lines.filter(|l| !l.is_empty()) {
+        if let Some((k, v)) = l.split_once(':') {
+            let (k, v) = (k.trim().to_owned(), v.trim().to_owned());
+            if k.eq_ignore_ascii_case("content-length") {
+                len = v.parse().ok()?;
+            }
+            headers.push((k, v));
+        }
+    }
+    let mut body = buf[head_end..].to_vec();
+    while body.len() < len {
+        let n = sock.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    Some((method, path, headers, body))
+}
+
+async fn respond(sock: &mut TcpStream, status: u16, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = sock.write_all(head.as_bytes()).await;
+    let _ = sock.write_all(body).await;
+    let _ = sock.shutdown().await;
+}
+
+async fn serve(
+    mut sock: TcpStream,
+    upstream: &str,
+    base_path: &str,
+    fault: Arc<Mutex<Fault>>,
+    n: Arc<Counters>,
+) -> Option<()> {
+    let (method, path, headers, body) = read_request(&mut sock).await?;
+    let rest = path.strip_prefix(base_path).unwrap_or(&path);
+    let host = upstream.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+    let url = format!("{host}{base_path}{rest}");
+    let is_commit = method == "POST" && rest.contains("/tables/") && !rest.ends_with("/metrics");
+    let this = if is_commit {
+        let mut f = fault.lock().await;
+        std::mem::replace(&mut *f, Fault::None)
+    } else {
+        Fault::None
+    };
+    let forward = || async {
+        let client = reqwest::Client::new();
+        let mut req = client.request(method.parse().unwrap(), &url);
+        for (k, v) in &headers {
+            if !k.eq_ignore_ascii_case("host") && !k.eq_ignore_ascii_case("content-length") {
+                req = req.header(k, v);
+            }
+        }
+        let answer = req.body(body.clone()).send().await.unwrap();
+        let status = answer.status().as_u16();
+        (status, answer.bytes().await.unwrap().to_vec())
+    };
+    let err = |code: u16, kind: &str| {
+        format!(r#"{{"error":{{"message":"injected","type":"{kind}","code":{code}}}}}"#).into_bytes()
+    };
+    let count = |s: u16| {
+        if s == 200 {
+            n.commits.fetch_add(1, Ordering::SeqCst);
+        } else if s == 409 {
+            n.conflicts.fetch_add(1, Ordering::SeqCst);
+        }
+    };
+    match this {
+        Fault::None => {
+            let (s, b) = forward().await;
+            if is_commit {
+                count(s);
+            }
+            respond(&mut sock, s, &b).await;
+        }
+        Fault::Hold => {
+            n.arrived.notify_one();
+            n.release.notified().await;
+            let (s, b) = forward().await;
+            count(s);
+            respond(&mut sock, s, &b).await;
+        }
+        Fault::AppliedThen502 => {
+            let (s, _) = forward().await;
+            count(s);
+            respond(&mut sock, 502, &err(502, "CommitStateUnknownException")).await;
+        }
+        Fault::Drop500 => respond(&mut sock, 500, &err(500, "CommitStateUnknownException")).await,
+        Fault::Unavailable503 => {
+            respond(&mut sock, 503, &err(503, "ServiceUnavailableException")).await;
+        }
+        Fault::LateApply => {
+            // Past the sink's 5 s timeout, so it gives up, reads the table
+            // back, finds nothing and retries on the same head; the retry
+            // is answered only after this one landed.
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            let (s, _) = forward().await;
+            count(s);
+            drop(sock);
+        }
+    }
+    Some(())
+}
+
+#[tokio::test]
+async fn a_table_published_through_the_catalog_is_listed_and_readable() {
+    let Some(l) = live() else { return };
+    let t = table(&l);
+    let s = sink(&l, &t, &l.uri, Maintenance::Engine).await;
+    s.check_catalog().await.unwrap();
+    let m1 = manifest(&s, "r1", LoadMode::Append, Expected::Cursor(None), 0..100).await;
+    assert_eq!(s.commit(&m1).await.unwrap(), CommitOutcome::Applied);
+    let m2 = manifest(&s, "r2", LoadMode::Append, Expected::Cursor(None), 100..150).await;
+    assert_eq!(s.commit(&m2).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(visible_ids(&l, &s).await, (0..150).collect::<Vec<_>>());
+    // A replay finds its commit through the catalog.
+    assert_eq!(s.commit(&m1).await.unwrap(), CommitOutcome::AlreadyApplied);
+    assert_eq!(
+        s.status(&CommitId::of(&stream(), &generation("r2"))).await.unwrap(),
+        CommitStatus::Applied
+    );
+    // The catalog serves the table: two snapshots, the sink head in the
+    // properties, and no metadata file written by the sink itself.
+    let loaded = load(&l, &t).await;
+    let md = &loaded["metadata"];
+    assert_eq!(md["snapshots"].as_array().unwrap().len(), 2, "{loaded}");
+    assert_eq!(
+        md["properties"]["dexaflow.commit-id"].as_str(),
+        Some(CommitId::of(&stream(), &generation("r2")).as_str())
+    );
+    assert!(
+        !loaded["metadata-location"]
+            .as_str()
+            .unwrap()
+            .ends_with("/metadata/v2.metadata.json")
+    );
+    let hint = l
+        .store
+        .head(&Path::from(format!("{}/metadata/version-hint.text", t.root)))
+        .await;
+    assert!(matches!(hint, Err(object_store::Error::NotFound { .. })));
+    // A replace drops the appended rows for readers of the catalog.
+    let m3 = manifest(
+        &s,
+        "r3",
+        LoadMode::Replace,
+        Expected::Replaces(Some(CommitId::of(&stream(), &generation("r2")))),
+        500..510,
+    )
+    .await;
+    assert_eq!(s.commit(&m3).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(visible_ids(&l, &s).await, (500..510).collect::<Vec<_>>());
+    // The commit check succeeds on an existing table and changes nothing.
+    s.check_catalog().await.unwrap();
+    let after = load(&l, &t).await;
+    assert_eq!(after["metadata"]["current-snapshot-id"], load(&l, &t).await["metadata"]["current-snapshot-id"]);
+    assert_eq!(after["metadata"]["snapshots"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_concurrent_commit_is_refused_by_the_requirement_and_retried() {
+    let Some(l) = live() else { return };
+    let t = table(&l);
+    let direct = sink(&l, &t, &l.uri, Maintenance::Engine).await;
+    let first = manifest(&direct, "r1", LoadMode::Append, Expected::Cursor(None), 0..10).await;
+    assert_eq!(direct.commit(&first).await.unwrap(), CommitOutcome::Applied);
+
+    // The proxied sink reads the head, then another writer commits before
+    // its own commit arrives: the catalog refuses it with a 409, and the
+    // sink retries on the new head because its precondition still holds.
+    let p = proxy(&l.uri).await;
+    let raced = sink(&l, &t, &p.uri, Maintenance::Engine).await;
+    let theirs = manifest(&direct, "r2", LoadMode::Append, Expected::Cursor(None), 10..20).await;
+    let ours = manifest(&raced, "r3", LoadMode::Append, Expected::Cursor(None), 20..30).await;
+    *p.fault.lock().await = Fault::Hold;
+    let held = tokio::spawn(async move {
+        let out = raced.commit(&ours).await;
+        (raced, out)
+    });
+    p.n.arrived.notified().await;
+    assert_eq!(direct.commit(&theirs).await.unwrap(), CommitOutcome::Applied);
+    p.n.release.notify_one();
+    let (raced, out) = held.await.unwrap();
+    assert_eq!(out.unwrap(), CommitOutcome::Applied);
+    assert_eq!(p.n.conflicts.load(Ordering::SeqCst), 1, "the held commit met a 409");
+    assert_eq!(p.n.commits.load(Ordering::SeqCst), 1, "and its retry applied");
+    assert_eq!(visible_ids(&l, &raced).await, (0..30).collect::<Vec<_>>());
+
+    // A replace planned against r1 loses to the appends: a conflict, never
+    // a publish on a table it did not plan from.
+    let stale = manifest(
+        &raced,
+        "r4",
+        LoadMode::Replace,
+        Expected::Replaces(Some(CommitId::of(&stream(), &generation("r1")))),
+        0..1,
+    )
+    .await;
+    assert!(matches!(raced.commit(&stale).await, Err(Error::Conflict)));
+}
+
+#[tokio::test]
+async fn an_unknown_commit_state_is_read_back_before_any_retry() {
+    let Some(l) = live() else { return };
+    let t = table(&l);
+    let p = proxy(&l.uri).await;
+    let s = sink(&l, &t, &p.uri, Maintenance::Engine).await;
+    let m1 = manifest(&s, "r1", LoadMode::Append, Expected::Cursor(None), 0..10).await;
+    assert_eq!(s.commit(&m1).await.unwrap(), CommitOutcome::Applied);
+
+    // Applied, then 502: the read back finds the commit id.
+    *p.fault.lock().await = Fault::AppliedThen502;
+    let m2 = manifest(&s, "r2", LoadMode::Append, Expected::Cursor(None), 10..20).await;
+    assert_eq!(s.commit(&m2).await.unwrap(), CommitOutcome::AlreadyApplied);
+
+    // Not applied, 500: the read back finds nothing and the retry applies.
+    *p.fault.lock().await = Fault::Drop500;
+    let m3 = manifest(&s, "r3", LoadMode::Append, Expected::Cursor(None), 20..30).await;
+    assert_eq!(s.commit(&m3).await.unwrap(), CommitOutcome::Applied);
+
+    // Unavailable, 503: a pause, then the retry applies.
+    *p.fault.lock().await = Fault::Unavailable503;
+    let m4 = manifest(&s, "r4", LoadMode::Append, Expected::Cursor(None), 30..40).await;
+    assert_eq!(s.commit(&m4).await.unwrap(), CommitOutcome::Applied);
+
+    // The first request lands after the client gave up and read back: the
+    // retry meets a 409 and the commit ends already applied, once.
+    *p.fault.lock().await = Fault::LateApply;
+    let m5 = manifest(&s, "r5", LoadMode::Append, Expected::Cursor(None), 40..50).await;
+    let outcome = s.commit(&m5).await.unwrap();
+    assert!(
+        matches!(outcome, CommitOutcome::Applied | CommitOutcome::AlreadyApplied),
+        "{outcome:?}"
+    );
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    assert_eq!(visible_ids(&l, &s).await, (0..50).collect::<Vec<_>>());
+    let loaded = load(&l, &t).await;
+    let snaps = loaded["metadata"]["snapshots"].as_array().unwrap();
+    assert_eq!(snaps.len(), 5, "one snapshot per commit, never two");
+}
+
+#[tokio::test]
+async fn only_the_maintenance_owner_deletes_replaced_files() {
+    let Some(l) = live() else { return };
+    // A clock past the retention, so every replaced file is old enough to
+    // go for an engine that owns maintenance.
+    let later: dexaflow_sink_parquet::Clock =
+        Arc::new(|| SystemTime::now() + Duration::from_hours(30 * 24));
+    for owner in [Maintenance::Catalog, Maintenance::Engine] {
+        let t = table(&l);
+        let s = sink(&l, &t, &l.uri, owner).await;
+        let m1 = manifest(&s, "r1", LoadMode::Replace, Expected::Replaces(None), 0..10).await;
+        assert_eq!(s.commit(&m1).await.unwrap(), CommitOutcome::Applied);
+        let m2 = manifest(
+            &s,
+            "r2",
+            LoadMode::Replace,
+            Expected::Replaces(Some(CommitId::of(&stream(), &generation("r1")))),
+            10..20,
+        )
+        .await;
+        assert_eq!(s.commit(&m2).await.unwrap(), CommitOutcome::Applied);
+        let s = s.with_clock(Arc::clone(&later));
+        let deleted = s.sweep().await.unwrap();
+        match owner {
+            Maintenance::Catalog => assert_eq!(deleted, 0, "the engine deleted nothing"),
+            Maintenance::Engine => assert!(deleted > 0, "the sweep removed the replaced files"),
+        }
+        assert_eq!(load(&l, &t).await["metadata"]["snapshots"].as_array().unwrap().len(), 2);
+        assert_eq!(visible_ids(&l, &s).await, (10..20).collect::<Vec<_>>());
+    }
+}
