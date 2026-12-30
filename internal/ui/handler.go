@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,19 @@ import (
 // server to fill with the deployment base path. Dexaflow substitutes it at
 // request time, mirroring Airflow's TemplateResponse.
 const baseHrefPlaceholder = "{{ backend_server_base_url }}"
+
+// preloadLoop is the Jinja loop the 3.4 index.html carries for the server to
+// emit one modulepreload hint per React plugin that renders on every page
+// (destination "base"). Dexaflow renders it the way Airflow's
+// TemplateResponse does, from SetPreloadBundles; with none it leaves nothing,
+// instead of a literal "{{ bundle_url }}" request the browser cannot load.
+var preloadLoop = regexp.MustCompile(`(?s)\{%\s*for\s+bundle_url\s+in\s+preload_bundle_urls\s*%\}(.*?)\{%\s*endfor\s*%\}`)
+
+const bundleURLPlaceholder = "{{ bundle_url }}"
+
+// languagesManifest is the plugin language list the 3.4 UI fetches from
+// /static before it loads its translations.
+const languagesManifest = "i18n/languages.json"
 
 // clipboardFallbackHTML defines navigator.clipboard.writeText when the native
 // Clipboard API is unavailable. The API is gated behind a secure context, so
@@ -149,7 +163,7 @@ func homeLinkHTML(label, href string) string {
 		`<span>` + html.EscapeString(label) + `</span></a>` + homeLinkStyle
 }
 
-// Server serves the embedded Airflow 3.3.2 SPA: static assets under a prefix and
+// Server serves the embedded Airflow 3.4.1 SPA: static assets under a prefix and
 // an index.html fallback for client-side routes.
 type Server struct {
 	fsys         fs.FS
@@ -163,6 +177,8 @@ type Server struct {
 	homeURL      string
 	favicon      string
 	stylesheets  []string
+	// preloadBundles are the React plugin bundles every page loads (3.4).
+	preloadBundles []string
 }
 
 // stockFavicon is the favicon tag of the pinned Airflow bundle, the anchor
@@ -204,6 +220,11 @@ func (s *Server) SetFavicon(url string) { s.favicon = url }
 // SetFavicon.
 func (s *Server) SetStylesheets(urls []string) { s.stylesheets = urls }
 
+// SetPreloadBundles sets the bundle URLs of the React plugins that render on
+// every page, which the shell preloads. A root-relative URL is served by this
+// server, so it is placed under the deployment base path.
+func (s *Server) SetPreloadBundles(urls []string) { s.preloadBundles = urls }
+
 // New builds a Server over the embedded, pinned SPA bundle.
 func New() *Server { return NewFromFS(Assets(), Version()) }
 
@@ -232,6 +253,15 @@ func (s *Server) StaticHandler() http.Handler {
 		name := strings.TrimPrefix(path.Clean("/"+strings.TrimPrefix(r.URL.Path, "/")), "/")
 		if name == "" {
 			name = "index.html"
+		}
+		if name == languagesManifest {
+			// The 3.4 UI lists plugin contributed languages from this
+			// manifest, which Airflow's server generates. Dexaflow plugins
+			// add no translations, so the list is empty.
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-cache")
+			_, _ = io.WriteString(w, `{"languages":[]}`)
+			return
 		}
 		entry, err := s.static.lookup(name)
 		if err != nil {
@@ -485,6 +515,7 @@ func (s *Server) Index(w http.ResponseWriter, basePath string) {
 		return
 	}
 	body := strings.ReplaceAll(string(data), baseHrefPlaceholder, basePath)
+	body = s.renderPreloads(body, basePath)
 	// The bundle's main <script src> is rewritten to ./static/assets/, but its
 	// modulepreload hints keep a bare ./assets/ prefix that we do not serve under
 	// (it collides with the SPA's own /assets route). Point those preloads at the
@@ -523,6 +554,21 @@ func (s *Server) Index(w http.ResponseWriter, basePath string) {
 	if _, err := w.Write([]byte(body)); err != nil {
 		return // client hung up mid-write; nothing actionable to do.
 	}
+}
+
+// renderPreloads expands the shell's preload loop with one hint per bundle.
+func (s *Server) renderPreloads(body, basePath string) string {
+	return preloadLoop.ReplaceAllStringFunc(body, func(loop string) string {
+		inner := preloadLoop.FindStringSubmatch(loop)[1]
+		var out strings.Builder
+		for _, u := range s.preloadBundles {
+			if strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//") {
+				u = strings.TrimSuffix(basePath, "/") + u
+			}
+			out.WriteString(strings.ReplaceAll(inner, bundleURLPlaceholder, html.EscapeString(u)))
+		}
+		return strings.TrimSpace(out.String())
+	})
 }
 
 // brand applies the favicon and stylesheet settings to the shell. Every value

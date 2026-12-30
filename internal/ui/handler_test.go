@@ -491,3 +491,44 @@ func TestStaticGzipLengthOnlyOnTheFullBody(t *testing.T) {
 		t.Errorf("revalidation = %d, Content-Length %q; want 304 with no length", cached.Code, cached.Header().Get("Content-Length"))
 	}
 }
+
+// TestIndexRendersThePreloadLoop pins the 3.4 shell: the Jinja loop over
+// preload_bundle_urls becomes one modulepreload hint per base plugin bundle,
+// under the base path, and nothing when there is none.
+func TestIndexRendersThePreloadLoop(t *testing.T) {
+	shell := `<head><base href="{{ backend_server_base_url }}" />
+    {% for bundle_url in preload_bundle_urls %}
+    <link rel="modulepreload" href="{{ bundle_url }}" />
+    {% endfor %}
+    <title>Airflow</title></head><body><div id="root"></div></body>`
+	fsys := fstest.MapFS{"index.html": {Data: []byte(shell)}}
+	render := func(s *Server, base string) string {
+		rec := httptest.NewRecorder()
+		s.Index(rec, base)
+		return rec.Body.String()
+	}
+	s := NewFromFS(fsys, "test")
+	if body := render(s, "/"); strings.Contains(body, "bundle_url") || strings.Contains(body, "{%") || strings.Contains(body, "modulepreload") {
+		t.Fatalf("no plugin: the loop must leave nothing, got %q", body)
+	}
+	s.SetPreloadBundles([]string{"/ui/plugins/p/app.js", "https://cdn.example/x.js?a=1&b=2"})
+	body := render(s, "/flow/")
+	for _, want := range []string{
+		`<link rel="modulepreload" href="/flow/ui/plugins/p/app.js" />`,
+		`<link rel="modulepreload" href="https://cdn.example/x.js?a=1&amp;b=2" />`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("shell lacks %s:\n%s", want, body)
+		}
+	}
+}
+
+// TestLanguagesManifestIsServedEmpty pins the 3.4 plugin language list.
+func TestLanguagesManifestIsServedEmpty(t *testing.T) {
+	s := NewFromFS(fstest.MapFS{"index.html": {Data: []byte("x")}}, "test")
+	rec := httptest.NewRecorder()
+	s.StaticHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/i18n/languages.json", nil))
+	if rec.Code != 200 || rec.Body.String() != `{"languages":[]}` || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("languages.json = %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+}
