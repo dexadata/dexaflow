@@ -253,12 +253,74 @@ fn postgres_source(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSourc
 /// stream's `sink.path`.
 fn parquet_sink(spec: &StreamSpec, conn: &Connection) -> Result<ParquetSink, RunError> {
     let opened = super::store::open(spec, conn)?;
-    Ok(ParquetSink::new(
+    let sink = ParquetSink::new(
         opened.store,
         opened.root,
         &opened.location,
         WriterOptions::default(),
-    ))
+    );
+    match retention(conn)
+        .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.sink.conn_id)))?
+    {
+        Some(retention) => sink.with_retention(retention).map_err(|e| {
+            RunError::Contract(format!(
+                "connection {}: {RETENTION_EXTRA}: {e}",
+                spec.sink.conn_id
+            ))
+        }),
+        None => Ok(sink),
+    }
+}
+
+/// The extra of a sink connection that sets how long the sink keeps what
+/// no snapshot names any more, in whole hours.
+const RETENTION_EXTRA: &str = "retention_hours";
+
+/// The retention the sink connection asks for: `retention_hours`, a whole
+/// number of hours as a number or a string. `None` keeps the sink's
+/// default.
+fn retention(conn: &Connection) -> Result<Option<Duration>, String> {
+    let hours = match conn.extras.get(RETENTION_EXTRA) {
+        None | Some(serde_json::Value::Null) => return Ok(None),
+        Some(serde_json::Value::Number(n)) => n.as_u64(),
+        Some(serde_json::Value::String(s)) => s.trim().parse::<u64>().ok(),
+        Some(_) => None,
+    };
+    // The value is not echoed: an extra can hold anything.
+    let hours = hours.filter(|h| *h <= MAX_RETENTION_HOURS).ok_or_else(|| {
+        format!("{RETENTION_EXTRA} must be a whole number of hours, at most {MAX_RETENTION_HOURS}")
+    })?;
+    Ok(Some(Duration::from_hours(hours)))
+}
+
+/// Ten years: a larger retention is a typo, and it keeps the arithmetic on
+/// store timestamps far from an overflow.
+const MAX_RETENTION_HOURS: u64 = 87_600;
+
+/// Runs the sink's retention sweep when it is due (ADR 0127 item 9), after
+/// a publish. The commit task is the only place the product runs it: it is
+/// what makes a table grow, and it holds the sink's credentials. A sweep
+/// that fails is logged and does not fail the task, whose rows are
+/// published: the next commit past the interval tries again.
+async fn sweep(sink: &ParquetSink, log: &mut Log<'_>, cx: &Context) {
+    let swept = traced(cx, "sink.sweep", SpanKind::Client, Vec::new(), async {
+        let deleted = sink.sweep_if_due().await?;
+        if let Some(n) = deleted {
+            cx.span()
+                .set_attribute(KeyValue::new("dexaflow.sweep.deleted", count(n)));
+        }
+        Ok::<_, Error>(deleted)
+    })
+    .await;
+    let _ = match swept {
+        Ok(None) => Ok(()),
+        Ok(Some(deleted)) => log.info("sink swept", &[("deleted", json!(deleted))]),
+        Err(e) => log.line(
+            "WARN",
+            "sink sweep failed; the next commit past the interval tries again",
+            &[("error", json!(e.to_string()))],
+        ),
+    };
 }
 
 fn table_of(spec: &StreamSpec) -> Result<TableRef, RunError> {
@@ -669,6 +731,7 @@ async fn commit(
     };
     cx.span()
         .set_attribute(KeyValue::new("dexaflow.commit.outcome", outcome));
+    sweep(sink, log, cx).await;
     let _ = log.info(
         "stream committed",
         &[

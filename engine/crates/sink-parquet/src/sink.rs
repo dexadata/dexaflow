@@ -63,6 +63,12 @@ pub const MIN_RETENTION: Duration = Duration::from_hours(24);
 /// The retention of a sink that does not set one.
 pub const DEFAULT_RETENTION: Duration = Duration::from_hours(7 * 24);
 
+/// The shortest time between two sweeps of one table.
+const MIN_SWEEP_INTERVAL: Duration = Duration::from_hours(1);
+
+/// The longest time between two sweeps of one table.
+const MAX_SWEEP_INTERVAL: Duration = Duration::from_hours(24);
+
 /// The clock a sink compares store timestamps with.
 pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
@@ -492,6 +498,39 @@ impl ParquetSink {
             doomed.extend(old);
         }
         self.delete_all(doomed).await
+    }
+
+    /// How often [`ParquetSink::sweep_if_due`] runs the sweep: a 28th of
+    /// the retention (6 h for the default week), never less than an hour
+    /// or more than a day. A sweep lists the whole table, so a stream that
+    /// commits every minute must not pay for one on every commit.
+    #[must_use]
+    pub fn sweep_interval(&self) -> Duration {
+        (self.retention / 28).clamp(MIN_SWEEP_INTERVAL, MAX_SWEEP_INTERVAL)
+    }
+
+    /// Runs [`ParquetSink::sweep`] when none ran within
+    /// [`ParquetSink::sweep_interval`], and returns what it deleted, or
+    /// `None` when it is not due. The time of the last sweep is the
+    /// modification time of one small object of the table, written before
+    /// the sweep starts: two commits that race may both sweep, which is
+    /// safe, and a sweep that fails waits for the next interval.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    pub async fn sweep_if_due(&self) -> Result<Option<u64>, Error> {
+        let record = Layout::sweep_record();
+        if let Some(meta) = self.head_object(&record).await?
+            && !self.older_than(SystemTime::from(meta.last_modified), self.sweep_interval())
+        {
+            return Ok(None);
+        }
+        self.store
+            .put(&self.layout.abs(&record)?, bytes::Bytes::new().into())
+            .await
+            .map_err(Error::store)?;
+        self.sweep().await.map(Some)
     }
 
     async fn delete_all(&self, paths: Vec<Path>) -> Result<u64, Error> {

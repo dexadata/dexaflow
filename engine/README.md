@@ -127,7 +127,20 @@ from the connection first (`keyfile_dict` or `key_path` for GCS; the login and
 password, `aws_session_token`, `region_name` and `endpoint_url` for S3), else
 from the pod's workload identity: the metadata server on GKE, the web identity
 token of EKS, the container credentials endpoint or the instance metadata.
-`src/stream/store.rs` has the details. A transform is one `SELECT` over the table `source`, planned with the
+`src/stream/store.rs` has the details.
+
+The commit task also runs the sink's retention sweep (ADR 0127 item 9) after
+a publish, at most once per interval per table: a 28th of the retention, 6
+hours for the default. The sweep deletes what is older than the retention and
+no kept snapshot names: the files a replace removed, the staging of attempts
+that never published, old manifests and expired metadata. The retention is 7
+days, or the sink connection's `retention_hours` extra, 24 at least. A
+`replace` stream therefore holds every copy it published within the
+retention: an hourly full refresh with `retention_hours: 24` keeps about 25
+copies of the table. A sweep that fails is logged as a warning and does not
+fail the task; the next commit past the interval tries again.
+
+A transform is one `SELECT` over the table `source`, planned with the
 DataFusion SQL planner and compiled into physical expressions that run on
 each batch (`src/stream/transform.rs`); only row by row queries and
 immutable functions are accepted (not `random()` or `now()`), so the result

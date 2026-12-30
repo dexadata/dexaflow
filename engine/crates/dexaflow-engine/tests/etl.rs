@@ -492,6 +492,82 @@ fn a_replace_stream_loads_every_row_once_through_kills_retries_and_reruns() {
     assert_eq!(fx.visible_rows(), ROWS as u64);
 }
 
+/// Every file under `dir`, at any depth.
+fn files_under(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// Runs the commit `a` to its end and returns its log.
+fn commit_log(a: &Attempt<'_>) -> String {
+    let (mut cmd, _, _) = a.command();
+    let out = cmd.output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    stderr
+}
+
+/// Plans and stages `run`, and returns its commit attempt.
+fn staged_run<'a>(fx: &'a Fixture, run: &'a str) -> Attempt<'a> {
+    let plan = attempt(fx, run, "plan", "replace").ok();
+    let mut data = attempt(fx, run, "data", "replace");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    let staged = data.ok();
+    let mut commit = attempt(fx, run, "commit", "replace");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+    commit
+}
+
+#[test]
+fn a_commit_sweeps_what_aged_out_of_the_sink_and_not_again_within_the_interval() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    let table = fx.lake().join("raw/orders");
+
+    // A run that staged its rows and never committed, longer ago than the
+    // sink's retention of a week.
+    let _abandoned = staged_run(&fx, "run0");
+    let orphans = files_under(&table);
+    assert!(orphans.len() >= 2, "a part and its marker: {orphans:?}");
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_hours(8 * 24);
+    for f in &orphans {
+        std::fs::File::options()
+            .write(true)
+            .open(f)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+    }
+
+    let log = commit_log(&staged_run(&fx, "run1"));
+    let swept: Value = log
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|l| l["msg"] == "sink swept")
+        .unwrap_or_else(|| panic!("the commit did not sweep: {log}"));
+    assert_eq!(swept["deleted"], orphans.len(), "{log}");
+    for f in &orphans {
+        assert!(!f.exists(), "{} survived the sweep", f.display());
+    }
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+
+    // The next commit is within the interval: it lists nothing.
+    let log = commit_log(&staged_run(&fx, "run2"));
+    assert!(!log.contains("sink swept"), "{log}");
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
 #[test]
 fn a_commit_of_an_old_plan_after_a_newer_publish_fails_without_publishing() {
     let Some(conn) = pg() else { return };

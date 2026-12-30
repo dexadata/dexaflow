@@ -116,6 +116,12 @@ impl Layout {
         format!("{META}/manifests/{id}.json")
     }
 
+    /// The record of the last retention sweep. Only its modification time
+    /// is read.
+    pub(crate) fn sweep_record() -> String {
+        format!("{META}/sweep")
+    }
+
     pub(crate) fn manifest_dir() -> String {
         format!("{META}/manifests")
     }
