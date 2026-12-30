@@ -122,6 +122,33 @@ impl fmt::Display for SchemaChange {
     }
 }
 
+impl Error {
+    /// A fixed, low cardinality name of the failure, for telemetry: never
+    /// the message, which can carry row values.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Postgres(_) => "postgres",
+            Self::Protocol(_) => "protocol",
+            Self::Refused { .. } => "refused_type",
+            Self::Value { .. } => "invalid_value",
+            Self::SchemaChanged { .. } => "schema_changed",
+            Self::SnapshotTooLong { .. } => "snapshot_too_long",
+            Self::InvalidRequest(_) => "invalid_request",
+            Self::OpenTransactions { .. } => "open_transactions",
+        }
+    }
+
+    /// The SQLSTATE the server sent, if it sent one.
+    #[must_use]
+    pub fn sqlstate(&self) -> Option<&str> {
+        match self {
+            Self::Postgres(e) => e.as_db_error().map(|db| db.code().code()),
+            _ => None,
+        }
+    }
+}
+
 fn server_message(e: &tokio_postgres::Error) -> String {
     if let Some(db) = e.as_db_error() {
         return format!("{db} (SQLSTATE {})", db.code().code());

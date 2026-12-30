@@ -77,6 +77,23 @@ impl std::fmt::Display for RunError {
     }
 }
 
+impl telemetry::ErrorClass for RunError {
+    fn error_type(&self) -> String {
+        match self {
+            Self::Unsupported(_) => "unsupported".to_owned(),
+            Self::Contract(_) => "contract".to_owned(),
+            Self::Failed(e) => e.error_type(),
+        }
+    }
+
+    fn status_code(&self) -> Option<String> {
+        match self {
+            Self::Failed(e) => e.status_code(),
+            _ => None,
+        }
+    }
+}
+
 impl From<Error> for RunError {
     /// An error a retry gets again (a broken record, a schema mismatch,
     /// another generation published first, a generation that can no longer
@@ -211,7 +228,7 @@ fn count(n: u64) -> i64 {
 
 /// Runs `f` inside the span `name`, a child of `cx`, and ends the span with
 /// its result.
-async fn traced<T, E: std::fmt::Display>(
+async fn traced<T, E: telemetry::ErrorClass>(
     cx: &Context,
     name: &'static str,
     kind: SpanKind,
@@ -1246,10 +1263,9 @@ where
         .chain(
             futures::stream::once(async move {
                 let s = at_end.span();
-                s.set_attribute(KeyValue::new(
-                    "dexaflow.rows",
-                    count(done.load(std::sync::atomic::Ordering::Relaxed)),
-                ));
+                let n = count(done.load(std::sync::atomic::Ordering::Relaxed));
+                s.set_attribute(KeyValue::new("dexaflow.rows", n));
+                s.set_attribute(KeyValue::new("db.response.returned_rows", n));
                 s.end();
             })
             .filter_map(|()| async { None }),

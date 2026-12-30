@@ -8,10 +8,12 @@
 //! `sink.stage` and `sink.publish`. Our attributes are
 //! `dexaflow.*`; the database ones follow the stable semantic conventions.
 //! No attribute carries a credential: only connection ids, hosts, ports and
-//! database names.
+//! database names. A failed span carries a fixed class of the failure
+//! (`error.type`, and `db.response.status_code` with the SQLSTATE of a
+//! database error), never the error's text, which can hold row values; the
+//! text stays in the task log.
 
 use std::collections::HashMap;
-use std::fmt::Display;
 
 use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::{SpanKind, Status, TraceContextExt, Tracer};
@@ -121,21 +123,81 @@ pub fn start(
     parent.with_span(span)
 }
 
-/// Marks the span of `cx` failed: the error status with its message, and an
-/// `exception` event, as the semantic conventions record one.
-pub fn fail(cx: &Context, err: &dyn Display) {
-    let msg = err.to_string();
+/// A failure as a span records it. A span leaves the pod for the trace
+/// backend, and a database message can carry row values, so the span holds
+/// a fixed class of the failure and, for a database error, its status code;
+/// the message itself stays in the task log.
+pub trait ErrorClass {
+    /// The `error.type` of the span: a short, fixed name.
+    fn error_type(&self) -> String;
+
+    /// The `db.response.status_code`, when the database sent one.
+    fn status_code(&self) -> Option<String> {
+        None
+    }
+}
+
+impl ErrorClass for dexaflow_source_postgres::Error {
+    fn error_type(&self) -> String {
+        // The semantic conventions name a database failure by its code.
+        self.sqlstate()
+            .map_or_else(|| self.kind().to_owned(), ToOwned::to_owned)
+    }
+
+    fn status_code(&self) -> Option<String> {
+        self.sqlstate().map(ToOwned::to_owned)
+    }
+}
+
+impl ErrorClass for dexaflow_engine_core::Error {
+    fn error_type(&self) -> String {
+        use dexaflow_engine_core::Error as E;
+        match self {
+            E::Store(inner) => inner
+                .downcast_ref::<dexaflow_source_postgres::Error>()
+                .map_or_else(|| "store".to_owned(), ErrorClass::error_type),
+            E::Invalid(_) => "invalid".to_owned(),
+            E::SchemaMismatch(_) => "schema_mismatch".to_owned(),
+            E::Conflict => "conflict".to_owned(),
+            E::Stale(_) => "stale".to_owned(),
+            E::NotLive => "not_live".to_owned(),
+            E::Stopped => "stopped".to_owned(),
+        }
+    }
+
+    fn status_code(&self) -> Option<String> {
+        match self {
+            dexaflow_engine_core::Error::Store(inner) => inner
+                .downcast_ref::<dexaflow_source_postgres::Error>()
+                .and_then(ErrorClass::status_code),
+            _ => None,
+        }
+    }
+}
+
+/// Marks the span of `cx` failed with `err`'s class: `error.type`, the
+/// error status, and an `exception` event with the type only.
+pub fn fail(cx: &Context, err: &dyn ErrorClass) {
+    fail_as(cx, err.error_type(), err.status_code());
+}
+
+/// Marks the span of `cx` failed with the class `error_type`.
+pub fn fail_as(cx: &Context, error_type: String, status_code: Option<String>) {
     let span = cx.span();
+    span.set_attribute(KeyValue::new("error.type", error_type.clone()));
+    if let Some(code) = status_code {
+        span.set_attribute(KeyValue::new("db.response.status_code", code));
+    }
     span.add_event(
         "exception",
-        vec![KeyValue::new("exception.message", msg.clone())],
+        vec![KeyValue::new("exception.type", error_type.clone())],
     );
-    span.set_status(Status::error(msg));
+    span.set_status(Status::error(error_type));
 }
 
 /// Ends the span of `cx` with `result`: the attributes on success, the error
-/// otherwise.
-pub fn end<T, E: Display>(cx: &Context, result: &Result<T, E>, attrs: Vec<KeyValue>) {
+/// class otherwise.
+pub fn end<T, E: ErrorClass>(cx: &Context, result: &Result<T, E>, attrs: Vec<KeyValue>) {
     let span = cx.span();
     match result {
         Ok(_) => {
