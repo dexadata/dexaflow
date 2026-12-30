@@ -118,6 +118,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type DefaultArgs](<#DefaultArgs>)
 - [type DefaultLimits](<#DefaultLimits>)
   - [func ParseDefaultLimits\(cpu, memory string\) \(\*DefaultLimits, error\)](<#ParseDefaultLimits>)
+  - [func ParseTaskDefaults\(c TaskDefaultsConfig\) \(\*DefaultLimits, error\)](<#ParseTaskDefaults>)
   - [func \(l \*DefaultLimits\) Apply\(r Resources\) Resources](<#DefaultLimits.Apply>)
 - [type DefaultResources](<#DefaultResources>)
   - [func \(d \*DefaultResources\) AsResources\(\) \*Resources](<#DefaultResources.AsResources>)
@@ -196,6 +197,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type SuspensionMode](<#SuspensionMode>)
   - [func \(m SuspensionMode\) HoldsDispatch\(\) bool](<#SuspensionMode.HoldsDispatch>)
 - [type TaskConfig](<#TaskConfig>)
+- [type TaskDefaultsConfig](<#TaskDefaultsConfig>)
 - [type TaskGroupSpec](<#TaskGroupSpec>)
 - [type TaskInstance](<#TaskInstance>)
 - [type TaskInstanceFilter](<#TaskInstanceFilter>)
@@ -2153,9 +2155,11 @@ type DefaultArgs struct {
 ```
 
 <a name="DefaultLimits"></a>
-## type [DefaultLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L16-L19>)
+## type [DefaultLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L20-L26>)
 
 DefaultLimits is the operator's default task limit \(executor.defaults.limits\_cpu and limits\_memory, \#537\): the CPU and memory limit a task pod gets in a dimension where its resources set none. It closes the gap the L0 resource default \(ADR 0023\) leaves open: that default applies only to a task that declares no resources at all, so a task declaring requests alone, or any task on a cluster without the default, runs with no limit. A nil \*DefaultLimits means none is configured and Apply is a no\-op.
+
+It may also carry a default request below each limit \(\#3121\): a dimension the task leaves entirely empty then reserves that request and may burst up to the limit, instead of Kubernetes setting the request to the limit.
 
 ```go
 type DefaultLimits struct {
@@ -2164,7 +2168,7 @@ type DefaultLimits struct {
 ```
 
 <a name="ParseDefaultLimits"></a>
-### func [ParseDefaultLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L24>)
+### func [ParseDefaultLimits](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L75>)
 
 ```go
 func ParseDefaultLimits(cpu, memory string) (*DefaultLimits, error)
@@ -2172,14 +2176,23 @@ func ParseDefaultLimits(cpu, memory string) (*DefaultLimits, error)
 
 ParseDefaultLimits parses the configured default limits. Both empty means none \(nil, nil\). Either may be set alone; a set value must be a valid, positive Kubernetes quantity.
 
+<a name="ParseTaskDefaults"></a>
+### func [ParseTaskDefaults](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L39>)
+
+```go
+func ParseTaskDefaults(c TaskDefaultsConfig) (*DefaultLimits, error)
+```
+
+ParseTaskDefaults parses the default limits and the default requests below them. All empty means none \(nil, nil\). A default request needs a default limit in its dimension, at least as large: without one it would leave the task with no ceiling, and the API server refuses a request above its limit.
+
 <a name="DefaultLimits.Apply"></a>
-### func \(\*DefaultLimits\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L49>)
+### func \(\*DefaultLimits\) [Apply](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L101>)
 
 ```go
 func (l *DefaultLimits) Apply(r Resources) Resources
 ```
 
-Apply returns r with every empty CPU or memory limit filled from the defaults. A declared limit is never changed, and requests are left as they are: where a request is empty Kubernetes sets it to the limit, as it does for a LimitRange default. A filled limit is raised to the request of the same dimension when that is larger, because the API server rejects a request above its limit. r is not modified.
+Apply returns r with every empty CPU or memory limit filled from the defaults. A declared limit is never changed, and a declared request is left as it is. Where the request of a filled dimension is empty too, it gets the default request when one is set \(\#3121\); otherwise Kubernetes sets it to the limit, as it does for a LimitRange default. A filled limit is raised to the request of the same dimension when that is larger, because the API server rejects a request above its limit. r is not modified.
 
 <a name="DefaultResources"></a>
 ## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L237-L240>)
@@ -3286,6 +3299,18 @@ type TaskConfig struct {
     // Size is the task's pool_slots (ADR 0066): how many slots of its pool it
     // takes while queued or running. It overrides pool_slots from dag.py.
     Size *int `json:"size,omitempty" yaml:"size,omitempty"`
+}
+```
+
+<a name="TaskDefaultsConfig"></a>
+## type [TaskDefaultsConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L30-L33>)
+
+TaskDefaultsConfig is executor.defaults.limits\_\* and requests\_\* as configured.
+
+```go
+type TaskDefaultsConfig struct {
+    LimitsCPU, LimitsMemory     string
+    RequestsCPU, RequestsMemory string
 }
 ```
 
