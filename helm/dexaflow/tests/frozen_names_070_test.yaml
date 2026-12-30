@@ -1,0 +1,57 @@
+suite: names that change in 0.7.0 and names that never change
+# 0.7.0 renames the control-plane container from leoflow-server to
+# dexaflow-server, which `kubectl logs -c` and the `container` label of every
+# Prometheus series see. The task pod labels (leoflow.io/*), the selectors that
+# match them and the task ServiceAccount leoflow-task stay as they are for
+# good: IAM bindings, policies and admission rules outside the chart name
+# them, and no release will rename them.
+templates:
+  - deployment.yaml
+  - secret.yaml
+  - task-networkpolicy.yaml
+  - task-serviceaccount.yaml
+release:
+  name: dexaflow
+  namespace: dexaflow
+set:
+  database.url: postgres://h/d
+  auth.jwtSecret: jwt
+tests:
+  - it: names the control-plane container dexaflow-server
+    template: deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: dexaflow-server
+
+  - it: names the container dexaflow-server on both split Deployments
+    template: deployment.yaml
+    set:
+      split.enabled: true
+      logs.persistence.accessMode: ReadWriteMany
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: dexaflow-server
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: dexaflow-server
+        documentIndex: 1
+
+  - it: keeps the task ServiceAccount leoflow-task
+    template: task-serviceaccount.yaml
+    set:
+      taskServiceAccount.create: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: leoflow-task
+
+  - it: keeps selecting task pods by leoflow.io/run-id
+    template: task-networkpolicy.yaml
+    set:
+      taskNetworkPolicy.enabled: true
+    asserts:
+      - exists:
+          path: spec.podSelector.matchExpressions[?(@.key == "leoflow.io/run-id")]
