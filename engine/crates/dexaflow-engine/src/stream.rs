@@ -293,6 +293,10 @@ pub struct Sink {
     /// The warehouse table's clustering columns, as dbt names them.
     #[serde(default)]
     pub cluster_by: Vec<String>,
+    /// The Iceberg REST catalog that publishes the table; absent, the
+    /// table's own metadata file does (ADR 0127, amendment of 2026-12-30).
+    #[serde(default)]
+    pub catalog: Option<SinkCatalog>,
 }
 
 /// The partitioning of a warehouse table: a date or timestamp column and
@@ -322,6 +326,18 @@ pub enum Granularity {
     Year,
 }
 
+/// The catalog table a sink publishes through.
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct SinkCatalog {
+    /// The catalog's connection (`conn_type` `iceberg_rest`).
+    pub conn_id: String,
+    /// The table's namespace, one level per element.
+    pub namespace: Vec<String>,
+    /// The table's name.
+    pub table: String,
+}
+
 impl Sink {
     /// The format, Parquet when absent.
     #[must_use]
@@ -335,6 +351,20 @@ impl Sink {
         }
         if self.path.is_empty() {
             return Err("sink.path is empty".into());
+        }
+        if let Some(c) = &self.catalog {
+            if self.format() != Format::Parquet {
+                return Err("sink.catalog is only for format parquet".into());
+            }
+            if c.conn_id.is_empty() {
+                return Err("sink.catalog.conn_id is empty".into());
+            }
+            if c.namespace.is_empty() || c.namespace.iter().any(String::is_empty) {
+                return Err("sink.catalog.namespace needs one or more non empty levels".into());
+            }
+            if c.table.is_empty() {
+                return Err("sink.catalog.table is empty".into());
+            }
         }
         let layout = self.partition_by.is_some() || !self.cluster_by.is_empty();
         if layout && self.format() != Format::Bigquery {
@@ -623,7 +653,11 @@ impl Invocation {
         // The agent hands over every connection the task declares, so a
         // connector that needs a third one (staging, catalog) reads it by
         // name; the two the stream names must be among them.
-        for id in [&task.stream.source.conn_id, &task.stream.sink.conn_id] {
+        let catalog = task.stream.sink.catalog.as_ref().map(|c| &c.conn_id);
+        for id in [&task.stream.source.conn_id, &task.stream.sink.conn_id]
+            .into_iter()
+            .chain(catalog)
+        {
             if !conns.connections.contains_key(id) {
                 return Err(ContractError::MissingConnection(id.clone()));
             }
@@ -654,6 +688,13 @@ impl Invocation {
     #[must_use]
     pub fn sink_connection(&self) -> &Connection {
         &self.connections[&self.stream.sink.conn_id]
+    }
+
+    /// The sink catalog's connection, when the sink names a catalog.
+    #[must_use]
+    pub fn catalog_connection(&self) -> Option<&Connection> {
+        let id = &self.stream.sink.catalog.as_ref()?.conn_id;
+        self.connections.get(id)
     }
 
     /// A connection the task declares, by id.
@@ -891,6 +932,7 @@ fn failed(
 
 pub mod bigquery;
 pub mod budget;
+pub mod catalog;
 pub mod endpoint;
 pub mod etl;
 pub mod offload;

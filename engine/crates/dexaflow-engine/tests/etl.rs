@@ -75,6 +75,9 @@ struct Fixture {
     unknown_types: Option<&'static str>,
     /// The stream's bad value setting, when it names one.
     on_bad_value: Option<&'static str>,
+    /// An Iceberg REST catalog the sink publishes through: its connection
+    /// and the catalog table's namespace and name.
+    catalog: Option<(Value, String, String)>,
 }
 
 impl Fixture {
@@ -108,6 +111,7 @@ impl Fixture {
             policy: None,
             unknown_types: None,
             on_bad_value: None,
+            catalog: None,
         }
     }
 
@@ -138,7 +142,7 @@ impl Fixture {
 
     fn connections(&self) -> Value {
         let f = fields(&self.conn);
-        json!({"connections": {
+        let mut v = json!({"connections": {
             "pg": {
                 "conn_type": "postgres",
                 "host": f.get("host").cloned().unwrap_or_else(|| "127.0.0.1".into()),
@@ -151,8 +155,12 @@ impl Fixture {
             "lake": self.remote.as_ref().map_or_else(
                 || json!({"conn_type": "fs", "extras": {"path": self.lake().to_string_lossy()}}),
                 |(c, _, _, _)| c.clone(),
-            )
-        }})
+            ),
+        }});
+        if let Some((c, _, _)) = &self.catalog {
+            v["connections"]["cat"] = c.clone();
+        }
+        v
     }
 
     fn stream(&self, role: &str, mode: &str) -> Value {
@@ -163,6 +171,10 @@ impl Fixture {
         });
         if let Some(sql) = &self.transform {
             s["transform"] = json!({"sql": sql});
+        }
+        if let Some((_, namespace, table)) = &self.catalog {
+            s["sink"]["catalog"] =
+                json!({"conn_id": "cat", "namespace": [namespace], "table": table});
         }
         if let Some(n) = self.data_tasks {
             s["data_tasks"] = json!(n);
@@ -187,12 +199,22 @@ impl Fixture {
 
     fn sink(&self) -> ParquetSink {
         if let Some((_, store, root, location)) = &self.remote {
-            return ParquetSink::new(
+            let sink = ParquetSink::new(
                 Arc::clone(store),
                 StorePath::from(format!("{root}/raw/orders")),
                 &format!("{location}/raw/orders"),
                 WriterOptions::default(),
             );
+            let Some((c, namespace, table)) = &self.catalog else {
+                return sink;
+            };
+            let mut config = dexaflow_sink_parquet::CatalogConfig::new(
+                c["host"].as_str().unwrap(),
+                vec![namespace.clone()],
+                table,
+            );
+            config.warehouse = c["extras"]["warehouse"].as_str().map(str::to_owned);
+            return sink.with_catalog(config).unwrap();
         }
         let dir = self.lake().join("raw/orders");
         let store: Arc<dyn ObjectStore> = Arc::new(object_store::local::LocalFileSystem::new());
@@ -776,6 +798,102 @@ fn a_stream_publishes_once_to_an_s3_bucket() {
         format!("s3://{bucket}/{prefix}"),
     ));
     kill_retry_rerun_on(&fx);
+}
+
+/// The catalog of `DEXAFLOW_ENGINE_TEST_ICEBERG_REST`, such as
+/// `http://localhost:8181/catalog?warehouse=lake&prefix=wh`: the catalog's
+/// base URI, its warehouse, and the key prefix the warehouse allows tables
+/// under in the bucket of `DEXAFLOW_ENGINE_TEST_S3`.
+#[test]
+fn a_stream_publishes_once_through_an_iceberg_rest_catalog() {
+    let Some(conn) = pg() else { return };
+    let Some(url) = bucket_env("DEXAFLOW_ENGINE_TEST_S3") else {
+        return;
+    };
+    let Some(cat) = bucket_env("DEXAFLOW_ENGINE_TEST_ICEBERG_REST") else {
+        return;
+    };
+    let query: BTreeMap<String, String> = cat.query_pairs().into_owned().collect();
+    let mut base = cat.clone();
+    base.set_query(None);
+    let uri = base.as_str().trim_end_matches('/').to_owned();
+    let mut fx = Fixture::new(&conn);
+    let bucket = url.path().trim_matches('/').to_owned();
+    let endpoint = format!("{}://{}", url.scheme(), url.host_str().unwrap())
+        + &url.port().map_or_else(String::new, |p| format!(":{p}"));
+    let prefix = match query.get("prefix") {
+        Some(p) => format!("{}/{}", p.trim_matches('/'), fx.schema),
+        None => fx.schema.clone(),
+    };
+    let store = object_store::aws::AmazonS3Builder::new()
+        .with_bucket_name(&bucket)
+        .with_endpoint(&endpoint)
+        .with_allow_http(true)
+        .with_region("us-east-1")
+        .with_access_key_id(url.username())
+        .with_secret_access_key(url.password().unwrap())
+        .build()
+        .unwrap();
+    fx.remote = Some((
+        json!({
+            "conn_type": "aws",
+            "user": url.username(),
+            "secret": url.password().unwrap(),
+            "extras": {
+                "path": format!("s3://{bucket}/{prefix}"),
+                "endpoint_url": endpoint,
+                "region_name": "us-east-1",
+            }
+        }),
+        Arc::new(store),
+        StorePath::from(prefix.as_str()),
+        format!("s3://{bucket}/{prefix}"),
+    ));
+    let mut extras = serde_json::Map::new();
+    if let Some(w) = query.get("warehouse") {
+        extras.insert("warehouse".into(), json!(w));
+    }
+    fx.catalog = Some((
+        json!({"conn_type": "iceberg_rest", "host": uri, "extras": extras}),
+        fx.schema.clone(),
+        "orders".to_owned(),
+    ));
+    kill_retry_rerun_on(&fx);
+    // The catalog lists the table and serves one snapshot: the kill, the
+    // retried data task and the rerun commit published once.
+    let client = reqwest_blocking_get(&format!(
+        "{uri}/v1/config{}",
+        query
+            .get("warehouse")
+            .map_or_else(String::new, |w| format!("?warehouse={w}"))
+    ));
+    let prefix_path = client["overrides"]["prefix"]
+        .as_str()
+        .or_else(|| client["defaults"]["prefix"].as_str())
+        .map_or_else(String::new, |p| format!("/{p}"));
+    let listed = reqwest_blocking_get(&format!(
+        "{uri}/v1{prefix_path}/namespaces/{}/tables",
+        fx.schema
+    ));
+    assert_eq!(listed["identifiers"][0]["name"], "orders", "{listed}");
+    let table = reqwest_blocking_get(&format!(
+        "{uri}/v1{prefix_path}/namespaces/{}/tables/orders",
+        fx.schema
+    ));
+    assert_eq!(
+        table["metadata"]["snapshots"].as_array().unwrap().len(),
+        1,
+        "{table}"
+    );
+}
+
+/// The JSON a GET of `url` answers, with no credential.
+fn reqwest_blocking_get(url: &str) -> Value {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let body = reqwest::get(url).await.unwrap().bytes().await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    })
 }
 
 #[test]

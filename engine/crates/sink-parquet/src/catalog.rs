@@ -234,8 +234,9 @@ impl RestPointer {
             .timeout(config.timeout)
             .connect_timeout(config.timeout.min(Duration::from_secs(10)));
         if let Some(pem) = &config.root_pem {
-            let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
-                .map_err(|_| Error::Invalid("the catalog's root certificates are not PEM".into()))?;
+            let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes()).map_err(|_| {
+                Error::Invalid("the catalog's root certificates are not PEM".into())
+            })?;
             for c in certs {
                 builder = builder.add_root_certificate(c);
             }
@@ -520,12 +521,18 @@ impl RestPointer {
                 return self.check_created(head, schema);
             }
         }
-        Err(Error::store("the catalog neither created nor served the table"))
+        Err(Error::store(
+            "the catalog neither created nor served the table",
+        ))
     }
 
     /// Fails unless `head` holds files of `schema` at the sink's location.
     fn check_created(&self, head: Head, schema: &TableSchema) -> Result<Head, Error> {
-        if head.metadata.schema().is_none_or(|c| !c.same_columns(schema)) {
+        if head
+            .metadata
+            .schema()
+            .is_none_or(|c| !c.same_columns(schema))
+        {
             return Err(Error::SchemaMismatch(
                 "the catalog table has other columns or field ids than the stream writes".into(),
             ));
@@ -575,7 +582,11 @@ impl RestPointer {
         let mut updates: Vec<Value> = Vec::new();
         let known: std::collections::HashSet<i64> =
             base.snapshots.iter().map(|s| s.snapshot_id).collect();
-        for s in next.snapshots.iter().filter(|s| !known.contains(&s.snapshot_id)) {
+        for s in next
+            .snapshots
+            .iter()
+            .filter(|s| !known.contains(&s.snapshot_id))
+        {
             updates.push(json!({ "action": "add-snapshot", "snapshot": s }));
         }
         if self.config.maintenance == Maintenance::Engine {
@@ -748,6 +759,11 @@ mod tests {
             &Publish {
                 commit_id: CommitId::of(&s, &g),
                 cursor: None,
+                identity: dexaflow_engine_core::StreamIdentity {
+                    stream: s.clone(),
+                    mode: LoadMode::Replace,
+                    cursor_column: None,
+                },
                 mode: LoadMode::Replace,
                 manifest_list: format!("s3://b/t/metadata/{run}.avro"),
                 now_ms: now,

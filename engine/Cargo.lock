@@ -1061,6 +1061,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "parquet",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",

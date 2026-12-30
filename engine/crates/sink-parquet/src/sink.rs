@@ -37,10 +37,10 @@ use object_store::path::Path;
 use object_store::{ObjectMeta, ObjectStore, ObjectStoreExt, PutMode, PutOptions};
 use serde::Deserialize;
 
+use crate::catalog::{CatalogConfig, Maintenance, RestPointer};
 use crate::iceberg::avro::{self, DataFile, Entry, ManifestFile, Status};
 use crate::iceberg::metadata::{Publish, StoredCursor, TableMetadata, sha256_hex, snapshot_id};
 use crate::iceberg::schema::TableSchema;
-use crate::catalog::{CatalogConfig, Maintenance, RestPointer};
 use crate::layout::Layout;
 use crate::pointer::{Head, MetadataFiles, TablePointer};
 use crate::writer::{ParquetWriter, WriterOptions, WriterParts};

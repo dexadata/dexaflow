@@ -35,13 +35,13 @@ use std::time::{Duration, SystemTime};
 use arrow_array::{Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use dexaflow_engine_core::{
-    Attempt, CommitOutcome, CommitPlan, CommitStatus, CommitId, Error, Expected, Generation,
+    Attempt, CommitId, CommitOutcome, CommitPlan, CommitStatus, Error, Expected, Generation,
     LoadMode, Manifest, Sink, StagedWriter, StreamRef,
 };
 use dexaflow_sink_parquet::{CatalogAuth, CatalogConfig, Maintenance, ParquetSink, WriterOptions};
-use object_store::{ObjectStore, ObjectStoreExt};
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path;
+use object_store::{ObjectStore, ObjectStoreExt};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -55,6 +55,9 @@ fn env(name: &str) -> Option<String> {
 struct Live {
     uri: String,
     warehouse: Option<String>,
+    endpoint: String,
+    key: String,
+    secret: String,
     store: Arc<dyn ObjectStore>,
     bucket: String,
     prefix: String,
@@ -69,15 +72,15 @@ fn live() -> Option<Live> {
     let bucket = env("DEXAFLOW_ICEBERG_REST_S3_BUCKET").unwrap_or_else(|| "lake".into());
     let endpoint =
         env("DEXAFLOW_ICEBERG_REST_S3_ENDPOINT").unwrap_or_else(|| "http://localhost:9000".into());
+    let key = env("DEXAFLOW_ICEBERG_REST_S3_KEY").unwrap_or_else(|| "minioadmin".into());
+    let secret = env("DEXAFLOW_ICEBERG_REST_S3_SECRET").unwrap_or_else(|| "minioadmin".into());
     let store = AmazonS3Builder::new()
         .with_bucket_name(&bucket)
         .with_endpoint(&endpoint)
         .with_allow_http(true)
         .with_region("us-east-1")
-        .with_access_key_id(env("DEXAFLOW_ICEBERG_REST_S3_KEY").unwrap_or_else(|| "minioadmin".into()))
-        .with_secret_access_key(
-            env("DEXAFLOW_ICEBERG_REST_S3_SECRET").unwrap_or_else(|| "minioadmin".into()),
-        )
+        .with_access_key_id(&key)
+        .with_secret_access_key(&secret)
         .build()
         .unwrap();
     let auth = match (
@@ -95,6 +98,9 @@ fn live() -> Option<Live> {
     Some(Live {
         uri,
         warehouse: env("DEXAFLOW_ICEBERG_REST_WAREHOUSE"),
+        endpoint,
+        key,
+        secret,
         store: Arc::new(store),
         bucket,
         prefix: env("DEXAFLOW_ICEBERG_REST_S3_PREFIX").unwrap_or_else(|| "wh".into()),
@@ -208,6 +214,7 @@ async fn manifest(
             mode,
             expected,
             cursor_to: None,
+            cursor_column: None,
         },
         vec![m],
     )
@@ -239,6 +246,46 @@ async fn visible_ids(l: &Live, s: &ParquetSink) -> Vec<i64> {
     ids
 }
 
+/// Checks that two independent readers (`DuckDB` and `PyIceberg`), opening
+/// the table through the catalog, see exactly `expected`. Runs when
+/// `DEXAFLOW_ICEBERG_READERS` names a Python interpreter with both.
+fn assert_readers_agree(l: &Live, t: &Table, expected: &[i64]) {
+    let Some(python) = env("DEXAFLOW_ICEBERG_READERS") else {
+        eprintln!("DEXAFLOW_ICEBERG_READERS is not set: the catalog reader check is skipped");
+        return;
+    };
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/iceberg_rest_readers.py");
+    let out = std::process::Command::new(python)
+        .arg("-I")
+        .arg(script)
+        .arg(&l.uri)
+        .arg(l.warehouse.as_deref().unwrap_or(""))
+        .arg(&t.namespace)
+        .arg(&t.name)
+        .arg(&l.endpoint)
+        .arg("id")
+        .env("AWS_ACCESS_KEY_ID", &l.key)
+        .env("AWS_SECRET_ACCESS_KEY", &l.secret)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "readers failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    for reader in ["pyiceberg", "duckdb"] {
+        let ids: Vec<i64> = v[reader]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i.as_i64().unwrap())
+            .collect();
+        assert_eq!(ids, expected, "{reader}");
+    }
+}
+
 /// The table as the catalog serves it.
 async fn load(l: &Live, t: &Table) -> Value {
     let client = reqwest::Client::new();
@@ -246,10 +293,9 @@ async fn load(l: &Live, t: &Table) -> Value {
     if let Some(w) = &l.warehouse {
         url = format!("{url}?warehouse={w}");
     }
-    let config: Value = serde_json::from_slice(
-        &client.get(url).send().await.unwrap().bytes().await.unwrap(),
-    )
-    .unwrap();
+    let config: Value =
+        serde_json::from_slice(&client.get(url).send().await.unwrap().bytes().await.unwrap())
+            .unwrap();
     let prefix = config["overrides"]["prefix"]
         .as_str()
         .or_else(|| config["defaults"]["prefix"].as_str())
@@ -285,6 +331,9 @@ struct Counters {
     conflicts: AtomicUsize,
     arrived: tokio::sync::Notify,
     release: tokio::sync::Notify,
+    /// Set while a late commit is held: the next commit waits for it.
+    late: std::sync::atomic::AtomicBool,
+    landed: tokio::sync::Notify,
 }
 
 struct Proxy {
@@ -312,20 +361,23 @@ async fn proxy(upstream: &str) -> Proxy {
             let Ok((sock, _)) = listener.accept().await else {
                 return;
             };
-            let (f, c, up, bp) = (Arc::clone(&f), Arc::clone(&c), upstream.clone(), base_path.clone());
+            let (f, c, up, bp) = (
+                Arc::clone(&f),
+                Arc::clone(&c),
+                upstream.clone(),
+                base_path.clone(),
+            );
             tokio::spawn(async move {
                 let _ = serve(sock, &up, &bp, f, c).await;
             });
         }
     });
-    Proxy {
-        uri,
-        fault,
-        n,
-    }
+    Proxy { uri, fault, n }
 }
 
-async fn read_request(sock: &mut TcpStream) -> Option<(String, String, Vec<(String, String)>, Vec<u8>)> {
+async fn read_request(
+    sock: &mut TcpStream,
+) -> Option<(String, String, Vec<(String, String)>, Vec<u8>)> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
     let head_end = loop {
@@ -384,7 +436,11 @@ async fn serve(
 ) -> Option<()> {
     let (method, path, headers, body) = read_request(&mut sock).await?;
     let rest = path.strip_prefix(base_path).unwrap_or(&path);
-    let host = upstream.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+    let host = upstream
+        .splitn(4, '/')
+        .take(3)
+        .collect::<Vec<_>>()
+        .join("/");
     let url = format!("{host}{base_path}{rest}");
     let is_commit = method == "POST" && rest.contains("/tables/") && !rest.ends_with("/metrics");
     let this = if is_commit {
@@ -393,6 +449,11 @@ async fn serve(
     } else {
         Fault::None
     };
+    if is_commit && this == Fault::None && n.late.swap(false, Ordering::SeqCst) {
+        // The retry of a held commit is let through only after that one
+        // landed, so it meets the requirement the late commit broke.
+        n.landed.notified().await;
+    }
     let forward = || async {
         let client = reqwest::Client::new();
         let mut req = client.request(method.parse().unwrap(), &url);
@@ -406,7 +467,8 @@ async fn serve(
         (status, answer.bytes().await.unwrap().to_vec())
     };
     let err = |code: u16, kind: &str| {
-        format!(r#"{{"error":{{"message":"injected","type":"{kind}","code":{code}}}}}"#).into_bytes()
+        format!(r#"{{"error":{{"message":"injected","type":"{kind}","code":{code}}}}}"#)
+            .into_bytes()
     };
     let count = |s: u16| {
         if s == 200 {
@@ -443,9 +505,11 @@ async fn serve(
             // Past the sink's 5 s timeout, so it gives up, reads the table
             // back, finds nothing and retries on the same head; the retry
             // is answered only after this one landed.
+            n.late.store(true, Ordering::SeqCst);
             tokio::time::sleep(Duration::from_secs(6)).await;
             let (s, _) = forward().await;
             count(s);
+            n.landed.notify_one();
             drop(sock);
         }
     }
@@ -466,7 +530,9 @@ async fn a_table_published_through_the_catalog_is_listed_and_readable() {
     // A replay finds its commit through the catalog.
     assert_eq!(s.commit(&m1).await.unwrap(), CommitOutcome::AlreadyApplied);
     assert_eq!(
-        s.status(&CommitId::of(&stream(), &generation("r2"))).await.unwrap(),
+        s.status(&CommitId::of(&stream(), &generation("r2")))
+            .await
+            .unwrap(),
         CommitStatus::Applied
     );
     // The catalog serves the table: two snapshots, the sink head in the
@@ -486,7 +552,10 @@ async fn a_table_published_through_the_catalog_is_listed_and_readable() {
     );
     let hint = l
         .store
-        .head(&Path::from(format!("{}/metadata/version-hint.text", t.root)))
+        .head(&Path::from(format!(
+            "{}/metadata/version-hint.text",
+            t.root
+        )))
         .await;
     assert!(matches!(hint, Err(object_store::Error::NotFound { .. })));
     // A replace drops the appended rows for readers of the catalog.
@@ -500,10 +569,14 @@ async fn a_table_published_through_the_catalog_is_listed_and_readable() {
     .await;
     assert_eq!(s.commit(&m3).await.unwrap(), CommitOutcome::Applied);
     assert_eq!(visible_ids(&l, &s).await, (500..510).collect::<Vec<_>>());
+    assert_readers_agree(&l, &t, &(500..510).collect::<Vec<_>>());
     // The commit check succeeds on an existing table and changes nothing.
     s.check_catalog().await.unwrap();
     let after = load(&l, &t).await;
-    assert_eq!(after["metadata"]["current-snapshot-id"], load(&l, &t).await["metadata"]["current-snapshot-id"]);
+    assert_eq!(
+        after["metadata"]["current-snapshot-id"],
+        load(&l, &t).await["metadata"]["current-snapshot-id"]
+    );
     assert_eq!(after["metadata"]["snapshots"].as_array().unwrap().len(), 3);
 }
 
@@ -512,7 +585,14 @@ async fn a_concurrent_commit_is_refused_by_the_requirement_and_retried() {
     let Some(l) = live() else { return };
     let t = table(&l);
     let direct = sink(&l, &t, &l.uri, Maintenance::Engine).await;
-    let first = manifest(&direct, "r1", LoadMode::Append, Expected::Cursor(None), 0..10).await;
+    let first = manifest(
+        &direct,
+        "r1",
+        LoadMode::Append,
+        Expected::Cursor(None),
+        0..10,
+    )
+    .await;
     assert_eq!(direct.commit(&first).await.unwrap(), CommitOutcome::Applied);
 
     // The proxied sink reads the head, then another writer commits before
@@ -520,21 +600,47 @@ async fn a_concurrent_commit_is_refused_by_the_requirement_and_retried() {
     // sink retries on the new head because its precondition still holds.
     let p = proxy(&l.uri).await;
     let raced = sink(&l, &t, &p.uri, Maintenance::Engine).await;
-    let theirs = manifest(&direct, "r2", LoadMode::Append, Expected::Cursor(None), 10..20).await;
-    let ours = manifest(&raced, "r3", LoadMode::Append, Expected::Cursor(None), 20..30).await;
+    let theirs = manifest(
+        &direct,
+        "r2",
+        LoadMode::Append,
+        Expected::Cursor(None),
+        10..20,
+    )
+    .await;
+    let ours = manifest(
+        &raced,
+        "r3",
+        LoadMode::Append,
+        Expected::Cursor(None),
+        20..30,
+    )
+    .await;
     *p.fault.lock().await = Fault::Hold;
     let held = tokio::spawn(async move {
         let out = raced.commit(&ours).await;
         (raced, out)
     });
     p.n.arrived.notified().await;
-    assert_eq!(direct.commit(&theirs).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(
+        direct.commit(&theirs).await.unwrap(),
+        CommitOutcome::Applied
+    );
     p.n.release.notify_one();
     let (raced, out) = held.await.unwrap();
     assert_eq!(out.unwrap(), CommitOutcome::Applied);
-    assert_eq!(p.n.conflicts.load(Ordering::SeqCst), 1, "the held commit met a 409");
-    assert_eq!(p.n.commits.load(Ordering::SeqCst), 1, "and its retry applied");
+    assert_eq!(
+        p.n.conflicts.load(Ordering::SeqCst),
+        1,
+        "the held commit met a 409"
+    );
+    assert_eq!(
+        p.n.commits.load(Ordering::SeqCst),
+        1,
+        "and its retry applied"
+    );
     assert_eq!(visible_ids(&l, &raced).await, (0..30).collect::<Vec<_>>());
+    assert_readers_agree(&l, &t, &(0..30).collect::<Vec<_>>());
 
     // A replace planned against r1 loses to the appends: a conflict, never
     // a publish on a table it did not plan from.
@@ -577,14 +683,12 @@ async fn an_unknown_commit_state_is_read_back_before_any_retry() {
     // retry meets a 409 and the commit ends already applied, once.
     *p.fault.lock().await = Fault::LateApply;
     let m5 = manifest(&s, "r5", LoadMode::Append, Expected::Cursor(None), 40..50).await;
-    let outcome = s.commit(&m5).await.unwrap();
-    assert!(
-        matches!(outcome, CommitOutcome::Applied | CommitOutcome::AlreadyApplied),
-        "{outcome:?}"
-    );
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    let conflicts = p.n.conflicts.load(Ordering::SeqCst);
+    assert_eq!(s.commit(&m5).await.unwrap(), CommitOutcome::AlreadyApplied);
+    assert_eq!(p.n.conflicts.load(Ordering::SeqCst), conflicts + 1);
 
     assert_eq!(visible_ids(&l, &s).await, (0..50).collect::<Vec<_>>());
+    assert_readers_agree(&l, &t, &(0..50).collect::<Vec<_>>());
     let loaded = load(&l, &t).await;
     let snaps = loaded["metadata"]["snapshots"].as_array().unwrap();
     assert_eq!(snaps.len(), 5, "one snapshot per commit, never two");
@@ -617,7 +721,13 @@ async fn only_the_maintenance_owner_deletes_replaced_files() {
             Maintenance::Catalog => assert_eq!(deleted, 0, "the engine deleted nothing"),
             Maintenance::Engine => assert!(deleted > 0, "the sweep removed the replaced files"),
         }
-        assert_eq!(load(&l, &t).await["metadata"]["snapshots"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            load(&l, &t).await["metadata"]["snapshots"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         assert_eq!(visible_ids(&l, &s).await, (10..20).collect::<Vec<_>>());
     }
 }
