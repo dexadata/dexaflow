@@ -1245,7 +1245,25 @@ async fn connections_use_tls_and_check_the_server() {
     let err = read_ssl(&source, &db).await.unwrap_err().to_string();
     assert!(err.contains("certificate"), "{err}");
     // The right root, a name the certificate does not hold.
-    let source = PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn()).with_tls(trusted);
+    let source =
+        PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn()).with_tls(trusted.clone());
+    let err = read_ssl(&source, &db).await.unwrap_err().to_string();
+    assert!(err.contains("certificate"), "{err}");
+    // verify-ca, with the root as PEM text in the connection's extras: the
+    // chain is checked, the name is not, so the address reads over TLS.
+    let mut extras = serde_json::Map::new();
+    extras.insert("sslmode".into(), "verify-ca".into());
+    extras.insert(
+        "sslrootcert".into(),
+        String::from_utf8(pem.clone()).unwrap().into(),
+    );
+    let verify_ca = dexaflow_source_postgres::tls(&extras).unwrap();
+    let source = PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn()).with_tls(verify_ca);
+    assert!(read_ssl(&source, &db).await.unwrap(), "verify-ca over TLS");
+    // Without the name check the chain still has to reach the roots: the
+    // public ones do not vouch for the test root.
+    let source = PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn())
+        .with_tls(Tls::verify_full().without_name_check());
     let err = read_ssl(&source, &db).await.unwrap_err().to_string();
     assert!(err.contains("certificate"), "{err}");
     // Plain text only when asked for: the kit's own config says disable.

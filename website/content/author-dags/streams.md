@@ -128,6 +128,42 @@ table out when the first publish creates it; the column type comes from the
 rows, so there is no `data_type`. A table that already exists with another
 layout fails the commit and is left as it is: use a new table to change it.
 
+## Source connections
+
+A Postgres source requires TLS and checks the server: the connection's
+`sslmode` extra is `verify-full` (the default, the certificate must chain to
+a trusted root and name the host), `verify-ca`, or `disable` for a network
+you trust. `require`, `prefer` and `allow` encrypt without checking who
+answers, so they are refused. The trusted roots are the public ones unless
+the `sslrootcert` extra names others, as the PEM text itself (the way a
+Google key travels in `keyfile_dict`) or as the path of a file inside the
+task's pod.
+
+A managed Postgres usually presents a certificate from its provider's own
+CA, which the public roots do not know. Put that CA in the connection:
+
+```json
+{
+  "sslmode": "verify-full",
+  "sslrootcert": "-----BEGIN CERTIFICATE-----\nMIIE...\n-----END CERTIFICATE-----\n"
+}
+```
+
+- **Amazon RDS and Aurora**: the certificate names the instance endpoint,
+  so connect by the endpoint's host name with `verify-full` and the RDS CA
+  bundle for the region, from the AWS guide to SSL/TLS with RDS.
+- **Google Cloud SQL**: download the instance's server CA certificate
+  (`server-ca.pem`). Connect with `verify-full` by a host name the
+  certificate holds; when it names no host you can connect by, as with a
+  private IP address, use `verify-ca`.
+- **Azure Database for PostgreSQL**: connect by the server's host name with
+  `verify-full` and the root certificates Microsoft lists for the service.
+
+`verify-ca` checks that the certificate chains to the CA you gave, its
+dates and signatures, but not the host name, so it needs `sslrootcert`:
+with the provider's own CA only that provider's servers pass, where with
+the public roots any site's certificate would.
+
 ## Parallel data tasks
 
 `data_tasks: N` gives a stream N data tasks instead of one, fixed when the
