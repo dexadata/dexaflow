@@ -7,7 +7,8 @@ import (
 
 // sizingConfigs is every combination of executor.unit (set or not),
 // executor.defaults.resources and executor.defaults.limits (none, cpu,
-// memory, both), the space the property tests below cover.
+// memory, both, with and without default requests), the space the property
+// tests below cover.
 func sizingConfigs(t *testing.T) map[string]TaskSizing {
 	t.Helper()
 	unit, err := ParseResourceUnit(ResourceUnitConfig{CPU: "250m", Memory: "512Mi"})
@@ -20,12 +21,20 @@ func sizingConfigs(t *testing.T) map[string]TaskSizing {
 		"memory": {Requests: &ResourceQuantity{Memory: "512Mi"}, Limits: &ResourceQuantity{Memory: "512Mi"}},
 		"both":   {Requests: &ResourceQuantity{CPU: "500m", Memory: "512Mi"}, Limits: &ResourceQuantity{CPU: "500m", Memory: "512Mi"}},
 	}
-	limits := map[string][2]string{"none": {}, "cpu": {"2", ""}, "memory": {"", "4Gi"}, "both": {"2", "4Gi"}}
+	limits := map[string]TaskDefaultsConfig{
+		"none":   {},
+		"cpu":    {LimitsCPU: "2"},
+		"memory": {LimitsMemory: "4Gi"},
+		"both":   {LimitsCPU: "2", LimitsMemory: "4Gi"},
+		// Default requests below the limits (#3121).
+		"both with requests": {LimitsCPU: "2", LimitsMemory: "4Gi", RequestsCPU: "250m", RequestsMemory: "512Mi"},
+		"cpu with request":   {LimitsCPU: "2", RequestsCPU: "250m"},
+	}
 	out := map[string]TaskSizing{}
 	for _, u := range []*ResourceUnit{nil, unit} {
 		for bn, b := range bases {
 			for ln, l := range limits {
-				dl, err := ParseDefaultLimits(l[0], l[1])
+				dl, err := ParseTaskDefaults(l)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -105,6 +114,10 @@ func TestWarmReasonCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := &Resources{Requests: &ResourceQuantity{CPU: "500m", Memory: "512Mi"}, Limits: &ResourceQuantity{CPU: "500m", Memory: "512Mi"}}
+	burst, err := ParseTaskDefaults(TaskDefaultsConfig{LimitsCPU: "2", LimitsMemory: "4Gi", RequestsCPU: "250m", RequestsMemory: "512Mi"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	tasks := sizingTasks()
 	cases := []struct {
 		name string
@@ -122,6 +135,9 @@ func TestWarmReasonCases(t *testing.T) {
 		{"limits equal in another notation", TaskSizing{Limits: mustLimits(t, "2", "4Gi")}, "equal in millicpus", true},
 		{"nothing configured, task declares limits", TaskSizing{}, "limits only", false},
 		{"nothing configured, task declares nothing", TaskSizing{}, "nothing", true},
+		{"default requests: a smaller request stays warm", TaskSizing{Limits: burst}, "requests only", true},
+		{"default requests: a smaller memory request stays warm", TaskSizing{Limits: burst}, "memory request", true},
+		{"default requests: a request above the default one", TaskSizing{Limits: burst}, "both", false},
 	}
 	for _, c := range cases {
 		if got := c.s.WarmReason(tasks[c.task]) == ""; got != c.fits {

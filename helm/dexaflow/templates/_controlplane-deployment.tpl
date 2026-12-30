@@ -395,6 +395,21 @@ spec:
               value: {{ .memory | quote }}
             {{- end }}
             {{- end }}
+            {{- $defaultLimits := .ctx.Values.executor.defaults.limits | default dict }}
+            {{- with .ctx.Values.executor.defaults.requests }}
+            {{- /* A default request renders only beside the default limit of its
+                   dimension: the server refuses a request without one (#3121),
+                   so setting the limit to "" drops the request with it. */}}
+            {{- if and .cpu $defaultLimits.cpu }}
+            # Default task CPU request below the default limit (#3121).
+            - name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU
+              value: {{ .cpu | quote }}
+            {{- end }}
+            {{- if and .memory $defaultLimits.memory }}
+            - name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_MEMORY
+              value: {{ .memory | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .ctx.Values.executor.unit }}
             {{- if or .cpu .memory }}
             # Resource unit of one pool slot (ADR 0066): tasks are sized

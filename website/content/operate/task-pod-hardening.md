@@ -178,7 +178,7 @@ the failure shows up under load and not in testing.
 
 ### Default task limits
 
-An operator can close that gap from the chart without touching any DAG:
+Since 0.7.0 the chart closes that gap by default, without touching any DAG:
 
 ```yaml
 executor:
@@ -186,6 +186,9 @@ executor:
     limits:
       cpu: "2"
       memory: 4Gi
+    requests:
+      cpu: 250m
+      memory: 512Mi
 ```
 
 (`DEXAFLOW_EXECUTOR_DEFAULTS_LIMITS_CPU` and `_MEMORY` outside Helm.) Each value
@@ -195,17 +198,27 @@ empty, including a task that declares `requests` only. The rules:
 - A limit the DAG declares is never changed.
 - A request above the default raises the filled limit to that request, because
   the apiserver rejects a request above its limit.
-- Where the request is empty too, Kubernetes sets it to the limit, exactly as a
-  `LimitRange` default does. A task that declares nothing therefore also
-  *requests* the default limit, so size it for what the nodes can schedule, or
-  pair it with `executor.defaults.resources` to give those tasks a smaller,
-  Guaranteed size first.
-- A task that declares only some requests gets the default limit in the other
-  dimension, and Kubernetes then sets that dimension's request to the limit too.
-  With `limits.memory: 4Gi`, a task declaring only `requests.cpu: 100m` also
-  requests 4Gi of memory, and may stay Pending on nodes with less free memory.
-  Declare the memory request (or limit) on such tasks to keep them small.
-- Either value may be set alone. Both empty (the default) adds no limit.
+- Where the request is empty too, it gets the default request
+  (`executor.defaults.requests`, #3121): the task reserves 250m and 512Mi and
+  may burst up to 2 CPU and 4Gi (Burstable QoS). The limit is the task's speed
+  ceiling: a CPU-bound task runs up to the limit when the node has the CPU, and
+  is throttled there. With the default request empty, Kubernetes sets the
+  request to the limit, exactly as a `LimitRange` default does, so a task that
+  declares nothing *reserves* the whole limit.
+- A task that declares only some requests gets the default limit and the
+  default request in the other dimension. A task declaring only
+  `requests.cpu: 100m` reserves 100m and 512Mi, with 2 CPU and 4Gi as ceilings.
+- Each default request needs the default limit of its dimension, at least as
+  large: the server refuses to boot otherwise, since a request alone would
+  leave a task with no ceiling. The chart renders a request only beside its
+  limit, so setting a limit to `""` drops its request too.
+- The trade-off: Burstable tasks share the node's spare CPU, so a busy
+  neighbour can slow a task down to its request, and under memory pressure a
+  Burstable pod is evicted before a Guaranteed one. For tasks that need a fixed
+  size, declare `requests` equal to `limits` on the task, or set
+  `executor.defaults.resources`, which applies first and is Guaranteed.
+- Either limit may be set alone. Set both to `""` to add no limit (the
+  behaviour before 0.7.0), and `requests` to `""` to reserve the whole limit.
 - With warm pools on (`execution.warmPoolsEnabled`) and no `executor.unit`, a
   warm worker pod gets what a task that declares nothing gets on a dedicated
   pod (`executor.defaults.resources`, then these limits), so it also requests
