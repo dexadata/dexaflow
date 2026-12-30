@@ -113,6 +113,7 @@ async fn execute(spec: &Spec, observer: Arc<dyn StepObserver>) -> Outcome {
         generation: spec.generation.clone(),
         mode: LoadMode::Append,
         expected: spec.expected.clone(),
+        cursor_column: Some("id".into()),
         cursor_to: Some(Cursor(spec.cursor_to.clone())),
     };
     let copy = FileCursorCopy::new(&spec.root.join("copy"));

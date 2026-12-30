@@ -33,6 +33,9 @@ pub struct Db {
     pub tables: BTreeMap<String, Vec<i64>>,
     /// Head rows by head table key.
     pub heads: BTreeMap<String, Vec<(Option<String>, Option<String>)>>,
+    /// The identity column of each head row, as JSON.
+    #[serde(default)]
+    pub identities: BTreeMap<String, String>,
     /// Commit ids by log table key, in publish order, with their cursors.
     pub logs: BTreeMap<String, Vec<(String, Option<String>)>>,
     /// Every job by id.
@@ -184,6 +187,10 @@ impl Warehouse for FileWarehouse {
             Some([(Some(id), cursor)]) => Ok(Some(SinkHead {
                 commit_id: CommitId::parse(id)?,
                 cursor: cursor.clone().map(Cursor),
+                identity: db
+                    .identities
+                    .get(&tables.head.key())
+                    .map(|j| serde_json::from_str(j).expect("identity decodes")),
             })),
             Some(_) => Err(Error::Invalid("head holds more than one row".into())),
         }
@@ -353,6 +360,10 @@ impl Warehouse for FileWarehouse {
                     Some(p.commit_id.to_string()),
                     p.cursor_to.as_ref().map(|c| c.0.clone()),
                 )],
+            );
+            db.identities.insert(
+                p.tables.head.key(),
+                serde_json::to_string(&p.identity).expect("identity encodes"),
             );
             db.logs.entry(p.tables.log.key()).or_default().push((
                 p.commit_id.to_string(),

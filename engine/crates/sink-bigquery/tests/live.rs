@@ -155,6 +155,7 @@ async fn appends_conflicts_and_replace_against_bigquery() {
         mode,
         expected,
         cursor_to: to.map(|c| Cursor(c.into())),
+        cursor_column: to.map(|_| "id".to_owned()),
     };
 
     let first = generation("r1");
@@ -260,6 +261,11 @@ async fn appends_conflicts_and_replace_against_bigquery() {
         expected: Expected::Replaces(Some(CommitId::of(&stream(), &g3))),
         commit_id: CommitId::of(&stream(), &g3),
         cursor_to: None,
+        identity: dexaflow_engine_core::StreamIdentity {
+            stream: stream(),
+            mode: LoadMode::Append,
+            cursor_column: None,
+        },
         stream: "t/d/live".into(),
         generation: g3.key(),
         rows: 0,
@@ -352,6 +358,7 @@ async fn the_type_table_holds_against_bigquery() {
             mode: LoadMode::Replace,
             expected: Expected::Replaces(None),
             cursor_to: None,
+            cursor_column: None,
         },
         &[m],
         &AssumeLive,
