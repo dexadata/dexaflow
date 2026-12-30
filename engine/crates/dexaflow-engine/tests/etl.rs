@@ -902,6 +902,17 @@ fn a_cursor_in_replace_mode_is_a_contract_error() {
 }
 
 #[test]
+fn a_single_task_incremental_stream_keeps_the_snapshot_view() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.cursor = Some(("id", Some(0)));
+    let plan = attempt(&fx, "run1", "plan", "append").ok();
+    // One data task has no pods to share a window with, so the small
+    // table reads in one snapshot.
+    assert_eq!(plan["source"]["view"], "session_snapshot", "{plan}");
+}
+
+#[test]
 fn a_fanned_out_incremental_stream_plans_a_window_its_data_tasks_can_share() {
     let Some(conn) = pg() else { return };
     let mut fx = Fixture::new(&conn);
