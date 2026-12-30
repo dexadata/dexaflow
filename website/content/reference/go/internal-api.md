@@ -1817,7 +1817,7 @@ type UIDeps struct {
 ```
 
 <a name="UIPluginImportError"></a>
-## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L175>)
+## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L178>)
 
 UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
 
@@ -1855,7 +1855,7 @@ func (p *UIPlugins) BaseBundleURLs() []string
 BaseBundleURLs are the bundle URLs of the react\_apps whose destination is "base": the apps that render on every page, which the UI shell preloads \(Airflow 3.4 base\_react\_app\_bundle\_urls\).
 
 <a name="UIPlugins.ImportErrors"></a>
-### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L178>)
+### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L181>)
 
 ```go
 func (p *UIPlugins) ImportErrors() []UIPluginImportError
@@ -1864,7 +1864,7 @@ func (p *UIPlugins) ImportErrors() []UIPluginImportError
 ImportErrors are the plugins that did not load.
 
 <a name="UIPlugins.Len"></a>
-### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L171>)
+### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L174>)
 
 ```go
 func (p *UIPlugins) Len() int

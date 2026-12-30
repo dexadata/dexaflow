@@ -55,7 +55,8 @@ func TestPatchDagTakesTheSchedulingStateOfAirflow34(t *testing.T) {
 		{`{"scheduling_state":"paused"}`, http.StatusOK, boolPtr(true)},
 		{`{"scheduling_state":"active"}`, http.StatusOK, boolPtr(false)},
 		{`{"is_paused":true}`, http.StatusOK, boolPtr(true)},
-		{`{"scheduling_state":"draining"}`, http.StatusBadRequest, nil},
+		{`{"scheduling_state":"draining"}`, http.StatusOK, boolPtr(true)},
+		{`{"is_paused":true,"scheduling_state":"draining"}`, http.StatusOK, boolPtr(true)},
 		{`{"scheduling_state":"sleepy"}`, http.StatusBadRequest, nil},
 		{`{"is_paused":false,"scheduling_state":"paused"}`, http.StatusBadRequest, nil},
 		{`{}`, http.StatusBadRequest, nil},
@@ -95,7 +96,9 @@ func TestBulkDagsPausesAndResumesEachDag(t *testing.T) {
 	}
 }
 
-func TestBulkDagsReportsDrainingPerDag(t *testing.T) {
+// TestBulkDagsDrainsAsAPause pins the drain of the Dags list: a Dexaflow
+// pause lets the runs in progress finish, so draining is a pause.
+func TestBulkDagsDrainsAsAPause(t *testing.T) {
 	srv, repo := pauseServer("a", "b")
 	body := `{"actions":[{"action":"update","entities":[{"dag_id":"a","scheduling_state":"draining"},{"dag_id":"b","scheduling_state":"paused"}]}]}`
 	rec := authGet(srv, http.MethodPatch, "/api/v2/dags/bulk", body)
@@ -106,12 +109,11 @@ func TestBulkDagsReportsDrainingPerDag(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Update == nil || !reflect.DeepEqual(out.Update.Success, []string{"b"}) || len(out.Update.Errors) != 1 ||
-		out.Update.Errors[0]["status_code"] != float64(http.StatusBadRequest) {
-		t.Fatalf("update = %+v, want b applied and one 400 for a", out.Update)
+	if out.Update == nil || !reflect.DeepEqual(out.Update.Success, []string{"a", "b"}) || len(out.Update.Errors) != 0 {
+		t.Fatalf("update = %+v, want a and b applied", out.Update)
 	}
-	if _, touched := repo.set["a"]; touched {
-		t.Error("draining a changed its pause")
+	if !reflect.DeepEqual(repo.set, map[string]bool{"a": true, "b": true}) {
+		t.Errorf("paused = %v, want both paused", repo.set)
 	}
 }
 

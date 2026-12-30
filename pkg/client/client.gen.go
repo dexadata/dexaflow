@@ -56,6 +56,24 @@ func (e CreateAPITokenRequestScope) Valid() bool {
 	}
 }
 
+// Defines values for DAGSchedulingState.
+const (
+	DAGSchedulingStateActive DAGSchedulingState = "active"
+	DAGSchedulingStatePaused DAGSchedulingState = "paused"
+)
+
+// Valid indicates whether the value is a known member of the DAGSchedulingState enum.
+func (e DAGSchedulingState) Valid() bool {
+	switch e {
+	case DAGSchedulingStateActive:
+		return true
+	case DAGSchedulingStatePaused:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DAGBulkBodyActionsAction.
 const (
 	Create DAGBulkBodyActionsAction = "create"
@@ -145,19 +163,19 @@ func (e DAGRunState) Valid() bool {
 
 // Defines values for DAGUpdateSchedulingState.
 const (
-	Active   DAGUpdateSchedulingState = "active"
-	Draining DAGUpdateSchedulingState = "draining"
-	Paused   DAGUpdateSchedulingState = "paused"
+	DAGUpdateSchedulingStateActive   DAGUpdateSchedulingState = "active"
+	DAGUpdateSchedulingStateDraining DAGUpdateSchedulingState = "draining"
+	DAGUpdateSchedulingStatePaused   DAGUpdateSchedulingState = "paused"
 )
 
 // Valid indicates whether the value is a known member of the DAGUpdateSchedulingState enum.
 func (e DAGUpdateSchedulingState) Valid() bool {
 	switch e {
-	case Active:
+	case DAGUpdateSchedulingStateActive:
 		return true
-	case Draining:
+	case DAGUpdateSchedulingStateDraining:
 		return true
-	case Paused:
+	case DAGUpdateSchedulingStatePaused:
 		return true
 	default:
 		return false
@@ -428,6 +446,27 @@ func (e WarmPoolReportState) Valid() bool {
 	}
 }
 
+// Defines values for ListDagsParamsSchedulingState.
+const (
+	ListDagsParamsSchedulingStateActive   ListDagsParamsSchedulingState = "active"
+	ListDagsParamsSchedulingStateDraining ListDagsParamsSchedulingState = "draining"
+	ListDagsParamsSchedulingStatePaused   ListDagsParamsSchedulingState = "paused"
+)
+
+// Valid indicates whether the value is a known member of the ListDagsParamsSchedulingState enum.
+func (e ListDagsParamsSchedulingState) Valid() bool {
+	switch e {
+	case ListDagsParamsSchedulingStateActive:
+		return true
+	case ListDagsParamsSchedulingStateDraining:
+		return true
+	case ListDagsParamsSchedulingStatePaused:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListDagRunsParamsState.
 const (
 	ListDagRunsParamsStateFailed  ListDagRunsParamsState = "failed"
@@ -690,6 +729,9 @@ type DAG struct {
 	RelativeFileloc  *string                 `json:"relative_fileloc,omitempty"`
 	ScheduleInterval *map[string]interface{} `json:"schedule_interval,omitempty"`
 
+	// SchedulingState Airflow 3.4's scheduling state: paused when is_paused, else active. A paused Dexaflow DAG lets its running runs finish, so it never reads draining.
+	SchedulingState *DAGSchedulingState `json:"scheduling_state,omitempty"`
+
 	// Tags The DAG's tags. Each also carries dag_id and dag_display_name, as Airflow 3.3's DagTagResponse does.
 	Tags *[]struct {
 		Name *string `json:"name,omitempty"`
@@ -705,6 +747,9 @@ type DAG struct {
 	// TimetableSummary The raw schedule; null for a DAG with no schedule.
 	TimetableSummary *string `json:"timetable_summary,omitempty"`
 }
+
+// DAGSchedulingState Airflow 3.4's scheduling state: paused when is_paused, else active. A paused Dexaflow DAG lets its running runs finish, so it never reads draining.
+type DAGSchedulingState string
 
 // DAGBulkBody defines model for DAGBulkBody.
 type DAGBulkBody struct {
@@ -797,11 +842,11 @@ type DAGRunCreate struct {
 type DAGUpdate struct {
 	IsPaused *bool `json:"is_paused,omitempty"`
 
-	// SchedulingState The Airflow 3.4 form of is_paused: paused pauses, active resumes. draining (stop new runs, let running ones finish) is refused with 400: a paused DAG also holds the tasks of its running runs.
+	// SchedulingState The Airflow 3.4 form of is_paused: paused and draining pause, active resumes. A paused Dexaflow DAG lets its running runs finish, which is the drain; it cannot hold their tasks.
 	SchedulingState *DAGUpdateSchedulingState `json:"scheduling_state,omitempty"`
 }
 
-// DAGUpdateSchedulingState The Airflow 3.4 form of is_paused: paused pauses, active resumes. draining (stop new runs, let running ones finish) is refused with 400: a paused DAG also holds the tasks of its running runs.
+// DAGUpdateSchedulingState The Airflow 3.4 form of is_paused: paused and draining pause, active resumes. A paused Dexaflow DAG lets its running runs finish, which is the drain; it cannot hold their tasks.
 type DAGUpdateSchedulingState string
 
 // DagCallbackTry One try of a run's DAG-level callback attempt (ADR 0113).
@@ -1287,7 +1332,13 @@ type ListDagsParams struct {
 	Tags       *[]string `form:"tags,omitempty" json:"tags,omitempty"`
 	OnlyActive *bool     `form:"only_active,omitempty" json:"only_active,omitempty"`
 	Paused     *bool     `form:"paused,omitempty" json:"paused,omitempty"`
+
+	// SchedulingState Airflow 3.4's state filter: active and paused act as paused=false and paused=true, and draining matches no DAG. Another value answers 422.
+	SchedulingState *ListDagsParamsSchedulingState `form:"scheduling_state,omitempty" json:"scheduling_state,omitempty"`
 }
+
+// ListDagsParamsSchedulingState defines parameters for ListDags.
+type ListDagsParamsSchedulingState string
 
 // ListDagRunsParams defines parameters for ListDagRuns.
 type ListDagRunsParams struct {
@@ -3781,6 +3832,18 @@ func NewListDagsRequest(server string, params *ListDagsParams) (*http.Request, e
 		if params.Paused != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "paused", *params.Paused, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SchedulingState != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "scheduling_state", *params.SchedulingState, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -6868,6 +6931,8 @@ type ListDagsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *DAGCollection
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *Error
 	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
 	ApplicationproblemJSON503 *AuthUnavailable
 	// Headers503 the parsed response headers for an HTTP 503 response
@@ -6877,6 +6942,11 @@ type ListDagsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListDagsResponse) GetJSON200() *DAGCollection {
 	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ListDagsResponse) GetJSON422() *Error {
+	return r.JSON422
 }
 
 // GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
@@ -10646,6 +10716,13 @@ func ParseListDagsResponse(rsp *http.Response) (*ListDagsResponse, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest AuthUnavailable

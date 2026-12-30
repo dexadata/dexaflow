@@ -155,16 +155,16 @@ backend, in three tiers:
 | **Core** | `GET /ui/dags/recent_task_instance_state_counts` (3.4) | the task states of each listed DAG's running runs, or of its latest run when none runs, newest try of each task; the ids the UI sends are the `latest_dag_runs` ids of `/ui/dags` |
 | **Core** | `GET /ui/dags/timetable_types` (3.4) | the timetable classes the DAGs use: no schedule is `NullTimetable`, `@once` `OnceTimetable`, `@continuous` `ContinuousTimetable`, a cron or preset `CronTriggerTimetable`; `/ui/dags` and `/api/v2/dags` filter on them (`timetable_type`) |
 | Degrade | `GET /ui/dags/folders` (3.4) | the bundle root alone: every DAG is its own `<dag_id>/dag.py`, so the UI keeps the folder panel closed |
-| Degrade | `GET /ui/dagBundles/count` (3.4) | `1`: the UI never labels a DAG by its bundle |
+| Degrade | `GET /ui/dagBundles/count` (3.4) | `0`, as `GET /api/v2/dagBundles` lists none: the UI labels a DAG by its bundle only above one |
 | Degrade | `GET /ui/assets`, `/ui/assets/{asset_id}/partitions`, `/ui/calendar/{dag_id}/deadlines`, `/ui/dags/{dag_id}/dagRuns/{dag_run_id}/execution`, `.../callbacks/{callback_id}/logs`, `/ui/grid/loop-history/{dag_id}/{group_id}` (3.4) | the empty value of each schema |
 | Degrade | `GET /ui/grid/loop/{dag_id}/{run_id}/{group_id}` (3.4) | `404`: task loops are refused at compile time, so no group is a loop |
 | **Core** | `GET /ui/dependencies` | `BaseGraphResponse` (`nodes`, `edges`): the DAGs of the tenant tied by `ExternalTaskSensor` (`sensor:` nodes) and `TriggerDagRunOperator` (`trigger:` nodes), with Airflow's node ids; `node_id` narrows it to the part connected to that node (404 when nothing is), `dependency_type=data` is empty (no asset edges) ([#2344](https://github.com/dexadata/dexaflow/issues/2344)) |
-| Degrade | `GET /ui/backfills` | empty list |
+| Degrade | `GET /ui/backfills` | empty list (backfills: [#3136](https://github.com/dexadata/dexaflow/issues/3136)) |
 | Degrade | `GET /ui/next_run_assets/{dag_id}` | empty |
 | Degrade | `GET /ui/partitioned_dag_runs` | empty (`partitioned_dag_runs: []`, `total: 0`) |
 | Degrade | `GET /ui/pending_partitioned_dag_run/{dag_id}` | `501` (no empty form for a single run) |
-| Degrade | `GET /ui/dags/{dag_id}/dagRuns/{dag_run_id}/deadlines` | empty |
-| Degrade | `GET /ui/dags/{dag_id}/deadlineAlerts` (3.3) | empty |
+| Degrade | `GET /ui/dags/{dag_id}/dagRuns/{dag_run_id}/deadlines` | empty (deadline alerts: [#3137](https://github.com/dexadata/dexaflow/issues/3137)) |
+| Degrade | `GET /ui/dags/{dag_id}/deadlineAlerts` (3.3) | empty ([#3137](https://github.com/dexadata/dexaflow/issues/3137)) |
 | Degrade | `GET /ui/dags/{dag_id}/dagRuns/{dag_run_id}/stats` (3.3) | `duration: null` (the stats panel stays hidden) |
 | Degrade | `GET /ui/teams` | empty |
 | Degrade | `GET /ui/connections/hook_meta` | empty |
@@ -445,11 +445,15 @@ What the 3.4 UI reads that the 3.3 UI did not, and what Dexaflow serves for it:
 - **Pausing by scheduling state.** The pause toggle sends
   `{"scheduling_state": "paused"}` or `"active"` instead of `is_paused`, and
   the Dags list pauses or resumes its selection with
-  `PATCH /api/v2/dags/bulk`. Both are served. `draining` (stop new runs and
-  let the running ones finish) is refused with `400`: a paused Dexaflow DAG
-  also holds the tasks of its running runs, so it cannot stand in for a
-  drain. The UI offers the choice only while a DAG has unfinished runs
-  (`has_unfinished_runs` on `/ui/dags`), and shows the refusal as an error.
+  `PATCH /api/v2/dags/bulk`. Both are served. While a DAG has unfinished
+  runs (`has_unfinished_runs` on `/ui/dags`), the UI asks first: Airflow
+  offers "Drain then pause" (`draining`: no new run starts and the running
+  ones finish) and "Pause now" (`paused`: the running runs' remaining tasks
+  wait for the unpause). A paused Dexaflow DAG lets its running runs finish
+  ([what "paused" means](/concepts/core-concepts/#what-paused-means-and-what-it-does-not-mean)), which is the
+  drain, so the prompt offers the drain alone and `draining` pauses the DAG.
+  A Dexaflow DAG never reads `draining`: it reads `paused` from the moment
+  it is paused.
 - **Comparing two versions.** The Versions tab compares two versions through
   `GET /api/v2/dags/{dag_id}/dagVersions/diff`: each path where the two
   `dag.json` differ, under `/dag` with tasks keyed by task id, with its

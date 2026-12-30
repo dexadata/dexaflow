@@ -694,6 +694,12 @@ paths:
         - name: paused
           in: query
           schema: { type: boolean }
+        - name: scheduling_state
+          in: query
+          description: >-
+            Airflow 3.4's state filter: active and paused act as paused=false and
+            paused=true, and draining matches no DAG. Another value answers 422.
+          schema: { type: string, enum: [active, paused, draining] }
       responses:
         "200":
           description: A page of DAGs
@@ -701,6 +707,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DAGCollection"
+        "422":
+          description: scheduling_state is not active, paused or draining
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 
@@ -2458,6 +2469,13 @@ components:
         dag_id: { type: string }
         dag_display_name: { type: string }
         is_paused: { type: boolean }
+        scheduling_state:
+          type: string
+          enum: [active, paused]
+          description: >-
+            Airflow 3.4's scheduling state: paused when is_paused, else active. A
+            paused Dexaflow DAG lets its running runs finish, so it never reads
+            draining.
         is_stale: { type: boolean }
         is_active: { type: boolean }
         last_parsed_time: { type: string, format: date-time, nullable: true }
@@ -2965,9 +2983,9 @@ components:
           type: string
           enum: [active, paused, draining]
           description: >-
-            The Airflow 3.4 form of is_paused: paused pauses, active resumes.
-            draining (stop new runs, let running ones finish) is refused with
-            400: a paused DAG also holds the tasks of its running runs.
+            The Airflow 3.4 form of is_paused: paused and draining pause,
+            active resumes. A paused Dexaflow DAG lets its running runs finish,
+            which is the drain; it cannot hold their tasks.
 
     DAGBulkBody:
       type: object

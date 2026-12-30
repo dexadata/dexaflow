@@ -8,12 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// errDrainingUnsupported answers a request to drain a DAG, the Airflow 3.4
-// scheduling state that stops new runs and lets the running ones finish.
-// Dexaflow has no such state: a paused DAG also holds the tasks of its
-// running runs, so draining cannot be honored as a pause either.
-var errDrainingUnsupported = errors.New("scheduling_state draining is not supported: set paused or active")
-
 // dagPauseBody is what a DAG pause request may carry: Airflow 3.2's
 // is_paused, or the scheduling_state the Airflow 3.4 UI sends instead.
 type dagPauseBody struct {
@@ -22,9 +16,11 @@ type dagPauseBody struct {
 }
 
 // paused resolves the body to the pause to set. is_paused or a
-// scheduling_state of paused or active is required, a body without either
-// must not read as false (which would unpause the DAG), and the two must
-// agree when both are sent.
+// scheduling_state is required. draining, the Airflow 3.4 state that stops
+// new runs and lets the running ones finish, is a pause: a paused Dexaflow
+// DAG lets its running runs finish (concepts/core-concepts.md). A body
+// without either must not read as false (which would unpause the DAG), and
+// the two must agree when both are sent.
 func (b dagPauseBody) paused() (bool, error) {
 	if b.SchedulingState == nil {
 		if b.IsPaused == nil {
@@ -34,14 +30,12 @@ func (b dagPauseBody) paused() (bool, error) {
 	}
 	var paused bool
 	switch *b.SchedulingState {
-	case "paused":
+	case schedulingPaused, schedulingDraining:
 		paused = true
-	case "active":
+	case schedulingActive:
 		paused = false
-	case "draining":
-		return false, errDrainingUnsupported
 	default:
-		return false, fmt.Errorf("scheduling_state must be paused or active, not %q", *b.SchedulingState)
+		return false, fmt.Errorf("scheduling_state must be active, paused or draining, not %q", *b.SchedulingState)
 	}
 	if b.IsPaused != nil && *b.IsPaused != paused {
 		return false, errors.New("is_paused and scheduling_state disagree")

@@ -87,6 +87,25 @@ func pausedFilter(c *gin.Context) *bool {
 	return &b
 }
 
+// schedulingStateFilter reads the optional Airflow 3.4 ?scheduling_state=
+// list filter onto the paused filter. none reports a filter no DAG matches
+// (draining), and ok false a value it does not know, after answering 422.
+func schedulingStateFilter(c *gin.Context, paused *bool) (filter *bool, none, ok bool) {
+	raw, given := c.GetQuery("scheduling_state")
+	if !given || raw == "" {
+		return paused, false, true
+	}
+	switch raw {
+	case schedulingActive, schedulingPaused:
+		p := raw == schedulingPaused
+		return &p, false, true
+	case schedulingDraining:
+		return paused, true, true
+	}
+	AbortProblem(c, http.StatusUnprocessableEntity, "unprocessable entity", "scheduling_state must be active, paused or draining")
+	return nil, false, false
+}
+
 // favoriteFilter reads the optional ?is_favorite= query param. Absent or unparseable
 // returns nil (no filter); "true"/"false" returns a pointer to the bool.
 func favoriteFilter(c *gin.Context) *bool {
@@ -139,13 +158,21 @@ func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites Fav
 		t0 := time.Now()
 		limit, offset := pagination(c)
 		tenant := tenantOf(c)
+		paused, none, ok := schedulingStateFilter(c, pausedFilter(c))
+		if !ok {
+			return
+		}
+		if none {
+			c.JSON(http.StatusOK, dagWithRunsCollectionDTO{Dags: []dagWithRunsDTO{}})
+			return
+		}
 		filter := domain.DagFilter{
 			DagIDPattern:                c.Query("dag_id_pattern"),
 			DagIDPrefixPattern:          c.Query("dag_id_prefix_pattern"),
 			DagDisplayNamePattern:       c.Query("dag_display_name_pattern"),
 			DagDisplayNamePrefixPattern: c.Query("dag_display_name_prefix_pattern"),
 			LastDagRunState:             c.Query("last_dag_run_state"),
-			Paused:                      pausedFilter(c),
+			Paused:                      paused,
 			Tags:                        parseQueryStrings(c, "tags"),
 			TagsMatchMode:               c.Query("tags_match_mode"),
 			Owners:                      parseQueryStrings(c, "owners"),

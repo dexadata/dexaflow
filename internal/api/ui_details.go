@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -96,6 +97,10 @@ type dagDetailsDTO struct {
 	DefaultArgs               *json.RawMessage `json:"default_args"`
 	Concurrency               *int             `json:"concurrency"`
 	LatestDagVersion          *dagVersionDTO   `json:"latest_dag_version"`
+	// ActiveRunsCount is the DAG's queued and running runs. The DAG header
+	// shows it against max_active_runs, and the DAG page polls the details
+	// only while it is above zero.
+	ActiveRunsCount int `json:"active_runs_count"`
 }
 
 func toDagDetailsDTO(d domain.DAG, now time.Time) dagDetailsDTO {
@@ -183,7 +188,7 @@ func rfc3339Ptr(t *time.Time) *string {
 // latest_dag_version from the version lister: the Graph view reads the
 // version_number from there to fetch version-scoped structure, so a null version
 // leaves the graph blank.
-func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagSpecReader, favorites FavoriteStore) gin.HandlerFunc {
+func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagSpecReader, favorites FavoriteStore, counts DagListCountsReader) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		dagID := c.Param("dag_id")
 		d, err := repo.GetDag(c.Request.Context(), tenantOf(c), dagID)
@@ -192,6 +197,7 @@ func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagS
 			return
 		}
 		dto := toDagDetailsDTO(d, time.Now())
+		dto.ActiveRunsCount = activeRunsCount(c, counts, dagID)
 		// Serve the DAG's author-declared params in Airflow's param-dict shape so
 		// the trigger dialog renders its native typed form. This read is
 		// best-effort: any spec-read failure leaves params as {} and the dialog
@@ -231,4 +237,20 @@ func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagS
 		}
 		c.JSON(http.StatusOK, dto)
 	}
+}
+
+// activeRunsCount reads a DAG's queued and running runs, each state capped
+// like the Dags list counters. Without a counts reader, or when the read
+// fails, it is 0: the header then shows no active run, as before.
+func activeRunsCount(c *gin.Context, counts DagListCountsReader, dagID string) int {
+	if counts == nil {
+		return 0
+	}
+	got, err := counts.DagRunStateCounts(c.Request.Context(), tenantOf(c), []string{dagID}, runStateCountCap)
+	if err != nil {
+		slog.WarnContext(c.Request.Context(), "dag details active runs count failed", "dag_id", dagID, "error", err)
+		return 0
+	}
+	sc := got[dagID]
+	return sc[string(domain.DagRunStateQueued)] + sc[string(domain.DagRunStateRunning)]
 }

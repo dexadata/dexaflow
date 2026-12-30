@@ -20,6 +20,7 @@ type dagResponseDTO struct {
 	DagID                       string      `json:"dag_id"`
 	DagDisplayName              string      `json:"dag_display_name"`
 	IsPaused                    bool        `json:"is_paused"`
+	SchedulingState             string      `json:"scheduling_state"`
 	IsStale                     bool        `json:"is_stale"`
 	LastParsedTime              *string     `json:"last_parsed_time"`
 	LastParseDuration           *float64    `json:"last_parse_duration"`
@@ -77,6 +78,7 @@ func toDagResponse(d domain.DAG, now time.Time) dagResponseDTO {
 		DagID:                       d.DagID,
 		DagDisplayName:              d.DagID,
 		IsPaused:                    d.IsPaused,
+		SchedulingState:             schedulingStateOf(d.IsPaused),
 		IsStale:                     !d.IsActive,
 		LastParsedTime:              rfc3339Ptr(d.LastParsedTime),
 		BundleName:                  &bundle,
@@ -155,4 +157,22 @@ func nextDagRun(d domain.DAG, now time.Time) *time.Time {
 	}
 	next = next.UTC()
 	return &next
+}
+
+// Airflow 3.4 scheduling states. A Dexaflow DAG reads paused or active. A
+// request to drain it pauses it, since a Dexaflow pause already lets the
+// running runs finish; it never reads draining, and a pause cannot hold the
+// tasks of its running runs the way an Airflow paused DAG does.
+const (
+	schedulingActive   = "active"
+	schedulingPaused   = "paused"
+	schedulingDraining = "draining"
+)
+
+// schedulingStateOf is the Airflow 3.4 scheduling_state of a DAG.
+func schedulingStateOf(paused bool) string {
+	if paused {
+		return schedulingPaused
+	}
+	return schedulingActive
 }
