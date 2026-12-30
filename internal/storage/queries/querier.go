@@ -254,9 +254,9 @@ type Querier interface {
 	// oldest first, bounded.
 	DagRunIDsAtLogicalDate(ctx context.Context, arg DagRunIDsAtLogicalDateParams) ([]string, error)
 	// Runs per DAG and state for the Dags list (Airflow 3.4 run_state_counts).
-	// Each (DAG, state) pair reads at most sqlc.arg(cap) runs through the
-	// per-DAG run index, so a DAG with a long history costs no full count; the
-	// UI shows "N+" once a count reaches the cap.
+	// Each (DAG, state) pair reads at most the cap's runs of that state through
+	// idx_dag_runs_dag_state (migration 077), so a DAG with a long history costs
+	// no full count; the UI shows "N+" once a count reaches the cap.
 	DagRunStateCountsCapped(ctx context.Context, arg DagRunStateCountsCappedParams) ([]DagRunStateCountsCappedRow, error)
 	// The version label each listed run is pinned to, in one query. The grid's
 	// ti_summaries stream (polled every few seconds by every open grid) needs it
@@ -1397,7 +1397,7 @@ type Querier interface {
 	// matches.
 	ReadPlanChanges(ctx context.Context, arg ReadPlanChangesParams) ([]ReadPlanChangesRow, error)
 	// Task instance states, newest try of each task, for the running runs of the
-	// given DAGs plus the named runs (sqlc.arg(run_keys) holds "dag_id/run_id").
+	// given DAGs plus the named runs (run_keys holds "dag_id/run_id").
 	// A run without task instances still appears, with a NULL state and 0.
 	RecentRunTaskStateCounts(ctx context.Context, arg RecentRunTaskStateCountsParams) ([]RecentRunTaskStateCountsRow, error)
 	// A pod CREATE was refused by cluster backpressure — a ResourceQuota 403 or an

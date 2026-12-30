@@ -274,6 +274,7 @@ holds, then re-run.
 | 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
 | 075 (`api_token_dag_ids`) | 75 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 74; retry when `api_tokens` is quiet |
 | 076 (`dag_schedule_watermark`) | 76 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 75; retry when `dags` is quiet |
+| 077 (index build) | 77 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_state;` | 76 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's

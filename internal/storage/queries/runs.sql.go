@@ -800,9 +800,9 @@ type DagRunStateCountsCappedRow struct {
 }
 
 // Runs per DAG and state for the Dags list (Airflow 3.4 run_state_counts).
-// Each (DAG, state) pair reads at most sqlc.arg(cap) runs through the
-// per-DAG run index, so a DAG with a long history costs no full count; the
-// UI shows "N+" once a count reaches the cap.
+// Each (DAG, state) pair reads at most the cap's runs of that state through
+// idx_dag_runs_dag_state (migration 077), so a DAG with a long history costs
+// no full count; the UI shows "N+" once a count reaches the cap.
 func (q *Queries) DagRunStateCountsCapped(ctx context.Context, arg DagRunStateCountsCappedParams) ([]DagRunStateCountsCappedRow, error) {
 	rows, err := q.db.Query(ctx, dagRunStateCountsCapped, arg.Cap, arg.TenantID, arg.DagIds)
 	if err != nil {
@@ -4504,7 +4504,7 @@ type RecentRunTaskStateCountsRow struct {
 }
 
 // Task instance states, newest try of each task, for the running runs of the
-// given DAGs plus the named runs (sqlc.arg(run_keys) holds "dag_id/run_id").
+// given DAGs plus the named runs (run_keys holds "dag_id/run_id").
 // A run without task instances still appears, with a NULL state and 0.
 func (q *Queries) RecentRunTaskStateCounts(ctx context.Context, arg RecentRunTaskStateCountsParams) ([]RecentRunTaskStateCountsRow, error) {
 	rows, err := q.db.Query(ctx, recentRunTaskStateCounts, arg.TenantID, arg.DagIds, arg.RunKeys)
