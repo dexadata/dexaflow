@@ -110,3 +110,35 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: database.url still holds the CHANGEME placeholder
+
+  # The migrate Job ran the appVersion image whenever only image.tag was set,
+  # so a server of one release met the migrations of another (a GKE smoke ran
+  # a newer server over a 0.6.4 migrate image). The Job now follows image.tag
+  # unless migrations.image.tag names its own.
+  - it: runs the migrate image of image.tag when migrations.image.tag is unset
+    template: migration-job.yaml
+    set:
+      image.tag: 0.7.0-rc.1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/dexadata/dexaflow-migrate:0.7.0-rc.1
+
+  - it: keeps an explicit migrations.image.tag
+    template: migration-job.yaml
+    set:
+      image.tag: 0.7.0-rc.1
+      migrations.image.tag: 0.7.0-rc.2
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/dexadata/dexaflow-migrate:0.7.0-rc.2
+
+  - it: runs the appVersion migrate image when neither tag is set
+    template: migration-job.yaml
+    chart:
+      appVersion: 9.9.9
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/dexadata/dexaflow-migrate:9.9.9
