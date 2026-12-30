@@ -5,6 +5,7 @@
 //! crate implements [`Source`], and the drivers of the data and commit tasks
 //! are written against the two traits only.
 
+mod cancel;
 mod error;
 mod ids;
 mod observer;
@@ -12,6 +13,7 @@ mod records;
 mod sink;
 mod source;
 
+pub use cancel::{CancelReport, Registered, RemoteWork, StopReason, WorkRegistry};
 pub use error::{BoxError, Error};
 
 /// Field metadata key naming the source's own type of a column the source

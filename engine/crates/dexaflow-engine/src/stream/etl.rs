@@ -29,7 +29,7 @@ use dexaflow_engine_commit::{
 };
 use dexaflow_engine_core::{
     Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NoObserver, Sink,
-    Source, SourcePlan, StreamRef,
+    Source, SourcePlan, StopReason, StreamRef, WorkRegistry,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_postgres::decode::RESCUED_DATA;
@@ -127,7 +127,34 @@ pub struct Finished {
     pub counts: Counts,
 }
 
-/// Runs one stream task to its end. `stop` completes on SIGTERM.
+/// How long a stop waits for the servers to accept the cancels of the
+/// task's remote work: well inside the agent's default stop grace of 10 s
+/// (ADR 0123), so the task still exits before it is killed.
+const CANCEL_WITHIN: Duration = Duration::from_secs(3);
+
+/// `stop`, then the cancels of the work in `work`, bounded by
+/// [`CANCEL_WITHIN`], recorded on the task's span. The agent does not say
+/// yet why it stops a task, so work a retry could pick up is kept.
+async fn stopping(
+    stop: impl std::future::Future<Output = ()> + Send,
+    work: Arc<WorkRegistry>,
+    cx: Context,
+) {
+    stop.await;
+    let report = tokio::time::timeout(CANCEL_WITHIN, work.cancel_all(StopReason::Unknown)).await;
+    let mut attrs = vec![KeyValue::new("dexaflow.timed_out", report.is_err())];
+    if let Ok(r) = report {
+        attrs.push(KeyValue::new("dexaflow.cancelled", i64::from(r.cancelled)));
+        attrs.push(KeyValue::new("dexaflow.kept", i64::from(r.kept)));
+        attrs.push(KeyValue::new("dexaflow.failed", i64::from(r.failed)));
+    }
+    cx.span().add_event("remote_work.cancel", attrs);
+}
+
+/// Runs one stream task to its end. `stop` completes on SIGTERM; then the
+/// task cancels the remote work it owns (the source's running queries) and
+/// a plan or data task ends as stopped. A commit task runs on: its publish
+/// is short and fenced (ADR 0127), and ending it early only delays the run.
 ///
 /// # Errors
 ///
@@ -148,7 +175,11 @@ pub async fn run(
             .map_err(|e| RunError::Contract(format!("stream {}: {e}", spec.name)))?,
         Role::Plan | Role::Commit => Budget::unlimited(),
     };
-    let source = postgres_source(spec, inv.source_connection())?.with_batch_limits(budget.batch);
+    let work = WorkRegistry::new();
+    let source = postgres_source(spec, inv.source_connection())?
+        .with_batch_limits(budget.batch)
+        .with_work_registry(Arc::clone(&work));
+    let stop = stopping(stop, work, cx.clone());
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     let conn = inv.sink_connection();
@@ -190,9 +221,10 @@ async fn dispatch<S: PlanSink>(
 ) -> Result<Ended, RunError> {
     let spec = &inv.stream;
     match spec.role {
-        Role::Plan => plan(inv, source, sink, stream, mode, log, cx)
-            .await
-            .map(|f| Ended::Finished(Box::new(f))),
+        Role::Plan => tokio::select! {
+            r = plan(inv, source, sink, stream, mode, log, cx) => r.map(|f| Ended::Finished(Box::new(f))),
+            () = stop => Err(RunError::Failed(Error::Stopped)),
+        },
         Role::Data => data(inv, source, sink, stream, budget, log, stop, cx).await,
         Role::Commit => commit(inv, sink, stream, log, cx).await,
     }

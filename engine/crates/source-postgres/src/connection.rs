@@ -5,7 +5,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use dexaflow_engine_core::{BoxError, Registered, RemoteWork, WorkRegistry};
 use futures_util::StreamExt;
+use futures_util::future::BoxFuture;
 use futures_util::stream;
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -18,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::tls::MakeTlsConnect;
-use tokio_postgres::{AsyncMessage, Client, Config, NoTls, Socket};
+use tokio_postgres::{AsyncMessage, CancelToken, Client, Config, NoTls, Socket};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::contract::SourceCost;
@@ -383,11 +385,46 @@ fn may_not_measure(code: Option<&SqlState>) -> bool {
 pub(crate) struct Session {
     pub(crate) client: Client,
     cost: Arc<Mutex<SourceCost>>,
+    /// The session in the task's registry of remote work, while it lives.
+    _registered: Option<Registered>,
+}
+
+/// A query running on a session, cancelled through the server's cancel
+/// request. A retry runs the query again, so it is never reattachable.
+struct RunningQuery {
+    token: CancelToken,
+    tls: Tls,
+}
+
+impl RemoteWork for RunningQuery {
+    fn kind(&self) -> &'static str {
+        "postgres_query"
+    }
+
+    fn reattachable(&self) -> bool {
+        false
+    }
+
+    fn cancel(&self) -> BoxFuture<'_, std::result::Result<(), BoxError>> {
+        Box::pin(async move {
+            match self.tls.connector()? {
+                Some(make) => self.token.cancel_query(make).await?,
+                None => self.token.cancel_query(NoTls).await?,
+            }
+            Ok(())
+        })
+    }
 }
 
 impl Session {
-    /// Connects and sets the session up.
-    pub(crate) async fn connect(config: &Config, tls: &Tls, mode: CostMode) -> Result<Self> {
+    /// Connects and sets the session up. With a registry, the session's
+    /// running query can be cancelled through it until the session drops.
+    pub(crate) async fn connect(
+        config: &Config,
+        tls: &Tls,
+        mode: CostMode,
+        work: Option<&Arc<WorkRegistry>>,
+    ) -> Result<Self> {
         let mut config = with_keepalives(config);
         let (client, cost) = match tls.connector()? {
             // Required, so a server that declines TLS ends the connection
@@ -395,8 +432,18 @@ impl Session {
             Some(make) => Self::start(config.ssl_mode(SslMode::Require), make).await?,
             None => Self::start(config.ssl_mode(SslMode::Disable), NoTls).await?,
         };
+        let registered = work.map(|w| {
+            w.register(Arc::new(RunningQuery {
+                token: client.cancel_token(),
+                tls: tls.clone(),
+            }))
+        });
         client.batch_execute(SESSION_SETUP).await?;
-        let session = Self { client, cost };
+        let session = Self {
+            client,
+            cost,
+            _registered: registered,
+        };
         if mode == CostMode::Measure {
             session.measure().await?;
         } else {
