@@ -256,6 +256,7 @@ func listDagsHandler(repo DagRepository) gin.HandlerFunc {
 			Tags:                        parseQueryStrings(c, "tags"),
 			TagsMatchMode:               c.Query("tags_match_mode"),
 			Owners:                      parseQueryStrings(c, "owners"),
+			TimetableTypes:              parseQueryStrings(c, "timetable_type"),
 			OrderBy:                     c.Query("order_by"),
 			Limit:                       limit,
 			Offset:                      offset,

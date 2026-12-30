@@ -146,6 +146,7 @@ func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites Fav
 			Tags:                        parseQueryStrings(c, "tags"),
 			TagsMatchMode:               c.Query("tags_match_mode"),
 			Owners:                      parseQueryStrings(c, "owners"),
+			TimetableTypes:              parseQueryStrings(c, "timetable_type"),
 			IsFavorite:                  favoriteFilter(c),
 			UserID:                      favoriteUserID(c),
 			OrderBy:                     c.Query("order_by"),

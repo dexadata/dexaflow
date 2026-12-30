@@ -63,7 +63,7 @@ func toDagResponse(d domain.DAG, now time.Time) dagResponseDTO {
 		owner = "airflow"
 	}
 	maxRuns := d.MaxActiveRuns
-	bundle := "leoflow"
+	bundle := dagBundleName
 	fileloc := d.DagID + "/dag.py"
 	var version *string
 	if d.CurrentVersion != "" {

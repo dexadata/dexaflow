@@ -287,6 +287,11 @@ WHERE d.tenant_id = $1 AND d.is_active = true
   AND (sqlc.narg('dag_display_name_pattern')::text IS NULL OR d.dag_id ILIKE '%' || sqlc.narg('dag_display_name_pattern') || '%')
   AND (sqlc.narg('dag_display_name_prefix_pattern')::text IS NULL OR d.dag_id ILIKE sqlc.narg('dag_display_name_prefix_pattern') || '%')
   AND (sqlc.narg('owners')::text[] IS NULL OR cardinality(sqlc.narg('owners')::text[]) = 0 OR d.owner = ANY(sqlc.narg('owners')::text[]))
+  AND (sqlc.narg('timetable_types')::text[] IS NULL OR cardinality(sqlc.narg('timetable_types')::text[]) = 0
+       OR (CASE WHEN COALESCE(btrim(d.schedule), '') = '' THEN 'NullTimetable'
+                WHEN lower(btrim(d.schedule)) = '@once' THEN 'OnceTimetable'
+                WHEN lower(btrim(d.schedule)) = '@continuous' THEN 'ContinuousTimetable'
+                ELSE 'CronTriggerTimetable' END) = ANY(sqlc.narg('timetable_types')::text[]))
   AND (
       sqlc.narg('tags')::text[] IS NULL
       OR cardinality(sqlc.narg('tags')::text[]) = 0
@@ -335,6 +340,11 @@ WHERE d.tenant_id = $1 AND d.is_active = true
   AND (sqlc.narg('dag_display_name_pattern')::text IS NULL OR d.dag_id ILIKE '%' || sqlc.narg('dag_display_name_pattern') || '%')
   AND (sqlc.narg('dag_display_name_prefix_pattern')::text IS NULL OR d.dag_id ILIKE sqlc.narg('dag_display_name_prefix_pattern') || '%')
   AND (sqlc.narg('owners')::text[] IS NULL OR cardinality(sqlc.narg('owners')::text[]) = 0 OR d.owner = ANY(sqlc.narg('owners')::text[]))
+  AND (sqlc.narg('timetable_types')::text[] IS NULL OR cardinality(sqlc.narg('timetable_types')::text[]) = 0
+       OR (CASE WHEN COALESCE(btrim(d.schedule), '') = '' THEN 'NullTimetable'
+                WHEN lower(btrim(d.schedule)) = '@once' THEN 'OnceTimetable'
+                WHEN lower(btrim(d.schedule)) = '@continuous' THEN 'ContinuousTimetable'
+                ELSE 'CronTriggerTimetable' END) = ANY(sqlc.narg('timetable_types')::text[]))
   AND (
       sqlc.narg('tags')::text[] IS NULL
       OR cardinality(sqlc.narg('tags')::text[]) = 0
@@ -394,3 +404,16 @@ CROSS JOIN LATERAL jsonb_array_elements(v.spec->'tasks') AS t
 WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.is_active
   AND t->>'type' IN ('external_wait', 'trigger_dag_run')
 ORDER BY d.dag_id, t->>'task_id';
+
+-- name: ListDagTimetableTypes :many
+-- The timetable classes the tenant's active DAGs use, by the name Airflow
+-- gives each schedule (Airflow 3.4 /ui/dags/timetable_types): no schedule is
+-- NullTimetable, @once OnceTimetable, @continuous ContinuousTimetable and a
+-- cron or preset CronTriggerTimetable, Airflow 3's default for a cron string.
+SELECT DISTINCT (CASE WHEN COALESCE(btrim(d.schedule), '') = '' THEN 'NullTimetable'
+            WHEN lower(btrim(d.schedule)) = '@once' THEN 'OnceTimetable'
+            WHEN lower(btrim(d.schedule)) = '@continuous' THEN 'ContinuousTimetable'
+            ELSE 'CronTriggerTimetable' END)::text AS timetable_type
+FROM dags d
+WHERE d.tenant_id = $1 AND d.is_active = true
+ORDER BY 1;

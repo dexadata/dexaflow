@@ -206,6 +206,14 @@ func registerUIViews(r gin.IRouter, deps Dependencies) {
 	if deps.Stores.Dags != nil && deps.Stores.LatestRuns != nil {
 		r.GET("/ui/dags", RequirePermission("read", "dag"), uiDagsHandler(deps.Stores.Dags, deps.Stores.LatestRuns, deps.Stores.Favorites))
 	}
+	if deps.Stores.Dags != nil {
+		r.GET("/ui/dags/folders", RequirePermission("read", "dag"), dagFoldersHandler(deps.Stores.Dags))
+	}
+	if c := deps.Stores.DagListCounts; c != nil {
+		r.GET("/ui/dags/run_state_counts", RequirePermission("read", "dag_run"), dagRunStateCountsHandler(c))
+		r.GET("/ui/dags/recent_task_instance_state_counts", RequirePermission("read", "task_instance"), recentTaskInstanceStateCountsHandler(c))
+		r.GET("/ui/dags/timetable_types", RequirePermission("read", "dag"), dagTimetableTypesHandler(c))
+	}
 	if deps.Stores.DagVersions != nil {
 		r.GET("/api/v2/dags/:dag_id/dagVersions", RequireDeployRead(), dagVersionsHandler(deps.Stores.DagVersions))
 		r.GET("/api/v2/dags/:dag_id/dagVersions/:version_number", RequireDeployRead(), dagVersionHandler(deps.Stores.DagVersions))

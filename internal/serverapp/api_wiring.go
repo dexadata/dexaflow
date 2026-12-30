@@ -471,6 +471,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			Specs:          repo,
 			DagSources:     repo,
 			LatestRuns:     lists.LatestRuns,
+			DagListCounts:  repo,
 			TaskSummary:    lists.TaskSummary,
 			DagVersions:    repo,
 			DashboardStats: dashboardStats(cfg, lists.DashboardStats, extras.aggregates, tel),
