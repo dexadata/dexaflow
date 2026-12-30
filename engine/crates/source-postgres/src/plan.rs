@@ -387,6 +387,32 @@ pub(crate) fn reconcile_schema(
     }
 }
 
+/// The columns a new plan reads, given the column names of the published
+/// table and the policy (ADR 0128 item 7), when no previous plan's schema
+/// is known. A dropped column always fails; the read keeps the source's
+/// column order.
+pub(crate) fn reconcile_names(
+    previous: &[String],
+    current: &[PlannedColumn],
+    policy: OnSchemaChange,
+) -> Result<Vec<PlannedColumn>, SchemaChange> {
+    if let Some(gone) = previous
+        .iter()
+        .find(|old| !current.iter().any(|c| &c.name == *old))
+    {
+        return Err(SchemaChange::Dropped(gone.clone()));
+    }
+    let is_old = |c: &PlannedColumn| previous.contains(&c.name);
+    match policy {
+        OnSchemaChange::Fail => match current.iter().find(|c| !is_old(c)) {
+            Some(added) => Err(SchemaChange::Added(added.name.clone())),
+            None => Ok(current.to_vec()),
+        },
+        OnSchemaChange::AddColumns => Ok(current.to_vec()),
+        OnSchemaChange::IgnoreNew => Ok(current.iter().filter(|c| is_old(c)).cloned().collect()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -982,6 +1008,48 @@ mod tests {
             cast: None,
             decoder: Decoder::Int64,
         }
+    }
+
+    #[test]
+    fn schema_policies_by_column_name() {
+        let prev = ["a".to_owned(), "b".to_owned()];
+        let same = vec![column("a", 20, "bigint"), column("b", 25, "text")];
+        let added = vec![
+            column("a", 20, "bigint"),
+            column("c", 23, "integer"),
+            column("b", 25, "text"),
+        ];
+        for p in [
+            OnSchemaChange::Fail,
+            OnSchemaChange::AddColumns,
+            OnSchemaChange::IgnoreNew,
+        ] {
+            assert_eq!(reconcile_names(&prev, &same, p), Ok(same.clone()));
+            // A type is the sink's to compare: the same names pass here.
+            let retyped = vec![column("a", 23, "integer"), column("b", 25, "text")];
+            assert_eq!(reconcile_names(&prev, &retyped, p), Ok(retyped.clone()));
+            assert_eq!(
+                reconcile_names(
+                    &prev,
+                    &[column("c", 23, "integer"), column("a", 20, "bigint")],
+                    p
+                ),
+                Err(SchemaChange::Dropped("b".into())),
+                "a dropped column wins over an added one"
+            );
+        }
+        assert_eq!(
+            reconcile_names(&prev, &added, OnSchemaChange::Fail),
+            Err(SchemaChange::Added("c".into()))
+        );
+        assert_eq!(
+            reconcile_names(&prev, &added, OnSchemaChange::AddColumns),
+            Ok(added.clone())
+        );
+        assert_eq!(
+            reconcile_names(&prev, &added, OnSchemaChange::IgnoreNew),
+            Ok(same)
+        );
     }
 
     #[test]

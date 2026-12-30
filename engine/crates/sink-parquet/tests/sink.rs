@@ -2599,3 +2599,52 @@ fn readers_see_u32(table: &std::path::Path) {
     assert_eq!(v["pyiceberg"]["pruned_below"], 0, "lower bounds");
     assert_eq!(v["pyiceberg"]["pruned_above"], 0, "upper bounds");
 }
+
+#[tokio::test]
+async fn a_plan_reads_the_published_columns_and_asks_whether_a_schema_fits() {
+    let f = fixture(WriterOptions::default());
+    // Nothing published: no columns, and any schema the sink writes fits.
+    assert_eq!(f.sink.published_columns().await.unwrap(), None);
+    f.sink.accepts(&schema()).await.unwrap();
+
+    let g = generation("r1");
+    let marker = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..3)]).await;
+    let m = manifest(
+        &f.sink,
+        plan(&g, LoadMode::Replace, Expected::Replaces(None), None),
+        &[marker],
+    )
+    .await;
+    f.sink.commit(&m).await.unwrap();
+
+    assert_eq!(
+        f.sink.published_columns().await.unwrap(),
+        Some(vec!["id".to_owned(), "name".to_owned()])
+    );
+    f.sink.accepts(&schema()).await.unwrap();
+
+    let refused = |fields: Vec<Field>| {
+        let sink = &f.sink;
+        async move {
+            match sink.accepts(&Schema::new(fields)).await {
+                Err(Error::SchemaMismatch(m)) => m,
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let id = || Field::new("id", DataType::Int64, false);
+    let name = || Field::new("name", DataType::Utf8, true);
+    let m = refused(vec![
+        id(),
+        name(),
+        Field::new("extra", DataType::Int32, true),
+    ])
+    .await;
+    assert!(m.contains("(new: extra)"), "{m}");
+    let m = refused(vec![id()]).await;
+    assert!(m.contains("(no longer there: name)"), "{m}");
+    let m = refused(vec![id(), Field::new("name", DataType::Int64, true)]).await;
+    assert!(m.contains("(of another type: name)"), "{m}");
+    let m = refused(vec![name(), id()]).await;
+    assert!(m.contains("(the same columns in another order)"), "{m}");
+}

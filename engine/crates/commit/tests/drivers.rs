@@ -348,6 +348,12 @@ impl Sink for RacedSink {
     async fn abort(&self, g: &Generation, a: &Attempt) -> Result<(), Error> {
         self.inner.abort(g, a).await
     }
+    async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
+        self.inner.published_columns().await
+    }
+    async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
+        self.inner.accepts(schema).await
+    }
     async fn cleanup(&self, g: &Generation, id: &CommitId) -> Result<u64, Error> {
         self.inner.cleanup(g, id).await
     }

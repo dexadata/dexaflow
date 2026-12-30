@@ -266,12 +266,7 @@ fn parquet_sink(
     options: WriterOptions,
 ) -> Result<ParquetSink, RunError> {
     let opened = super::store::open(spec, conn)?;
-    let sink = ParquetSink::new(
-        opened.store,
-        opened.root,
-        &opened.location,
-        options,
-    );
+    let sink = ParquetSink::new(opened.store, opened.root, &opened.location, options);
     match retention(conn)
         .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.sink.conn_id)))?
     {
@@ -356,18 +351,54 @@ fn schema_policy(spec: &StreamSpec) -> OnSchemaChange {
     }
 }
 
-/// Fails the plan, before any data task reads a row, on a transform that
-/// cannot run or a column the sink cannot write in the stream's output
-/// (the transform's schema, or the read's without one).
-fn check_output(spec: &StreamSpec, planned: &PgPlan, sink: &impl Sink) -> Result<(), RunError> {
+/// The published table's column names for the stream's schema policy.
+/// With a transform the SELECT list decides the columns, so the source's
+/// own are not compared; the sink still checks the result.
+async fn published_columns<S: Sink>(
+    spec: &StreamSpec,
+    sink: &S,
+) -> Result<Option<Vec<String>>, RunError> {
+    Ok(match &spec.transform {
+        Some(_) => None,
+        None => sink.published_columns().await?,
+    })
+}
+
+/// A source's plan error as the core's: a schema change the policy refused
+/// is a mismatch, since a retry reads the same schema.
+fn plan_error(e: dexaflow_source_postgres::Error) -> Error {
+    match e {
+        dexaflow_source_postgres::Error::SchemaChanged { .. } => Error::SchemaMismatch(format!(
+            "{e}; on_schema_change decides what a new column does"
+        )),
+        e => Error::store(e),
+    }
+}
+
+/// Fails the plan, before any data task reads a row, unless the stream's
+/// output (the transform's schema, or the read's without one) can be
+/// produced, the sink can write each of its columns, and the published
+/// table can take it.
+async fn check_output<S: Sink>(
+    spec: &StreamSpec,
+    source: arrow_schema::SchemaRef,
+    sink: &S,
+) -> Result<(), RunError> {
     let output = match &spec.transform {
-        Some(t) => Transform::plan(&t.sql, planned.schema.arrow_schema())
+        Some(t) => Transform::plan(&t.sql, source)
             .map_err(RunError::Contract)?
             .schema(),
-        None => planned.schema.arrow_schema(),
+        None => source,
     };
     sink.check_writable(&output)
-        .map_err(|e| RunError::Contract(e.to_string()))
+        .map_err(|e| RunError::Contract(e.to_string()))?;
+    sink.accepts(&output).await.map_err(|e| match e {
+        Error::SchemaMismatch(m) => Error::SchemaMismatch(format!(
+            "{m}; set on_schema_change: ignore_new to load without new columns, or write the stream to a new sink path"
+        )),
+        e => e,
+    })?;
+    Ok(())
 }
 
 async fn plan(
@@ -395,6 +426,7 @@ async fn plan(
     // The sink's head is the truth every plan starts from (ADR 0127 item
     // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
     // copy of the cursor yet, so there is none to repair.
+    let published = published_columns(spec, sink).await?;
     let generated = run_plan_task(sink, &NoCopy, &task, |from| async move {
         let request = PlanRequest {
             table,
@@ -403,6 +435,7 @@ async fn plan(
             mode: read_mode(spec, from.as_ref())?,
             on_schema_change: schema_policy(spec),
             previous_schema: None,
+            previous_columns: published,
             split_key: None,
             query: spec.source.query.clone(),
             spread: spec.data_tasks() > 1,
@@ -415,11 +448,11 @@ async fn plan(
             source.plan(&request),
         )
         .await
-        .map_err(Error::store)
+        .map_err(plan_error)
     })
     .await?;
     let planned = &generated.plan;
-    check_output(spec, planned, sink)?;
+    check_output(spec, planned.schema.arrow_schema(), sink).await?;
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;
     cx.span().set_attribute(KeyValue::new(

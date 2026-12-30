@@ -639,9 +639,15 @@ impl ParquetSink {
     /// Fails unless the table at `head` can take files of `schema`.
     fn check_schema(head: Option<&Head>, schema: &TableSchema) -> Result<(), Error> {
         match head.and_then(|h| h.metadata.schema()) {
-            Some(current) if !current.same_columns(schema) => Err(Error::SchemaMismatch(
-                "the table has other columns; the sink does not evolve a table schema yet".into(),
-            )),
+            Some(current) if !current.same_columns(schema) => {
+                let difference = match current.difference(schema) {
+                    d if d.is_empty() => "the same columns in another order".to_owned(),
+                    d => d,
+                };
+                Err(Error::SchemaMismatch(format!(
+                    "the table has other columns ({difference}); the sink does not evolve a table schema yet"
+                )))
+            }
             _ => Ok(()),
         }
     }
@@ -987,6 +993,19 @@ impl Sink for ParquetSink {
 
     async fn maintain(&self) -> Result<Option<u64>, Error> {
         self.sweep_if_due().await
+    }
+
+    async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
+        Ok(self.pointer.current().await?.and_then(|head| {
+            head.metadata
+                .schema()
+                .map(|s| s.fields.iter().map(|c| c.name.clone()).collect())
+        }))
+    }
+
+    async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
+        let (table, _) = TableSchema::of(schema)?;
+        Self::check_schema(self.pointer.current().await?.as_ref(), &table)
     }
 
     async fn cleanup(&self, generation: &Generation, commit_id: &CommitId) -> Result<u64, Error> {

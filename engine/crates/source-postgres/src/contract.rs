@@ -168,6 +168,14 @@ pub struct PlanRequest {
     pub on_schema_change: OnSchemaChange,
     /// The schema the previous plan of this stream recorded.
     pub previous_schema: Option<PlannedSchema>,
+    /// The column names of the table the sink has published, when the
+    /// stream's columns are the source's (no transform). Without a
+    /// `previous_schema`, the schema policy is applied to them by name: a
+    /// column they hold and the source lost fails the plan, and one the
+    /// source gained follows `on_schema_change`. A type change is for the
+    /// sink to refuse, as it knows what its table holds.
+    #[serde(default)]
+    pub previous_columns: Option<Vec<String>>,
     /// An integer column with a btree index to cut key ranges on, for
     /// relations without block ranges and for bounded windows. Its value must
     /// not change under update, as a primary key's does not. Unset, an

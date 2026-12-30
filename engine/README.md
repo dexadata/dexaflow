@@ -170,6 +170,14 @@ the columns the stream writes (after the transform) against the types the
 sink writes, and refuses the stream with every column it cannot write, its
 type and a cast that works, before any data task reads a row; a view or a
 transform that selects or casts those columns plans.
+The plan applies `on_schema_change` before any row is read, against the
+columns of the table the sink has published: a column the source lost or
+retyped fails the plan under every policy, and a new one fails it under
+`fail` (the default) and is left out of the read under `ignore_new`.
+`add_columns` fails the plan too while the sink cannot add a column to its
+table, with a message that names the column, so the choice today is between
+`ignore_new` and a new sink path. With a transform the SELECT list decides
+the columns, and the plan fails when they are not the table's.
 Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
 lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
 broken record, a schema mismatch, another generation published first), 4 a

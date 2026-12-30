@@ -69,6 +69,8 @@ struct Fixture {
     data_tasks: Option<u32>,
     /// The cursor column of an incremental stream, and its safety lag.
     cursor: Option<(&'static str, Option<u64>)>,
+    /// The stream's `on_schema_change`, when it sets one.
+    policy: Option<&'static str>,
 }
 
 impl Fixture {
@@ -99,7 +101,16 @@ impl Fixture {
             transform: None,
             data_tasks: None,
             cursor: None,
+            policy: None,
         }
+    }
+
+    /// Changes the source table, as its owner would between two runs.
+    fn alter_orders(&self, change: &str) {
+        psql(
+            &self.conn,
+            &format!("ALTER TABLE {}.orders {change}", self.schema),
+        );
     }
 
     /// Adds the orders `from..=to`, as a writer would after a run.
@@ -149,6 +160,9 @@ impl Fixture {
         }
         if let Some(n) = self.data_tasks {
             s["data_tasks"] = json!(n);
+        }
+        if let Some(policy) = self.policy {
+            s["on_schema_change"] = json!(policy);
         }
         if let Some((column, lag)) = self.cursor {
             s["cursor_column"] = json!(column);
@@ -1053,4 +1067,122 @@ fn a_fanned_out_incremental_stream_plans_a_window_its_data_tasks_can_share() {
     commit.upstream = vec![("orders.plan", plan), ("orders.data_0", staged)];
     assert_eq!(commit.ok()["rows"], ROWS);
     assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+/// One whole replace run: plan, data, commit.
+fn replace_run(fx: &Fixture, run: &str) -> Value {
+    let plan = attempt(fx, run, "plan", "replace").ok();
+    let mut data = attempt(fx, run, "data", "replace");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    let staged = data.ok();
+    let mut commit = attempt(fx, run, "commit", "replace");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+    commit.ok()
+}
+
+/// The lake's staged and published data files, to tell a plan that failed
+/// before any read from one that failed after.
+fn objects(fx: &Fixture) -> usize {
+    fn walk(dir: &std::path::Path, n: &mut usize) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, n);
+            } else {
+                *n += 1;
+            }
+        }
+    }
+    let mut n = 0;
+    walk(&fx.lake(), &mut n);
+    n
+}
+
+#[test]
+fn a_new_source_column_fails_the_plan_under_the_default_policy() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    let before = objects(&fx);
+
+    let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
+    assert_eq!(code, Some(3), "{log}");
+    assert!(log.contains("extra"), "{log}");
+    assert!(log.contains("on_schema_change"), "{log}");
+    assert_eq!(objects(&fx), before, "the plan wrote nothing");
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+#[test]
+fn ignore_new_loads_the_published_columns_and_leaves_the_new_one_out() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.policy = Some("ignore_new");
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    fx.add_orders(ROWS + 1, ROWS + 10);
+
+    let done = replace_run(&fx, "run2");
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let columns = rt
+        .block_on(dexaflow_engine_core::Sink::published_columns(&fx.sink()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(columns, ["id", "amount", "note", "at"]);
+}
+
+#[test]
+fn add_columns_fails_the_plan_while_the_sink_cannot_evolve_its_table() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.policy = Some("add_columns");
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    let before = objects(&fx);
+
+    let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
+    assert_eq!(code, Some(3), "{log}");
+    assert!(log.contains("new: extra"), "{log}");
+    assert!(log.contains("ignore_new"), "{log}");
+    assert_eq!(objects(&fx), before, "the plan wrote nothing");
+}
+
+#[test]
+fn a_dropped_or_retyped_source_column_fails_the_plan_under_every_policy() {
+    let Some(conn) = pg() else { return };
+    for policy in ["fail", "ignore_new", "add_columns"] {
+        let mut fx = Fixture::new(&conn);
+        fx.policy = Some(policy);
+        assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+
+        fx.alter_orders("ALTER COLUMN amount TYPE double precision");
+        let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
+        assert_eq!(code, Some(3), "{policy}: {log}");
+        assert!(log.contains("of another type: amount"), "{policy}: {log}");
+
+        fx.alter_orders("DROP COLUMN note");
+        let (code, log) = failed(&attempt(&fx, "run3", "plan", "replace"));
+        assert_eq!(code, Some(3), "{policy}: {log}");
+        assert!(log.contains("note"), "{policy}: {log}");
+        assert_eq!(fx.visible_rows(), ROWS as u64, "{policy}");
+    }
+}
+
+#[test]
+fn a_transform_whose_columns_changed_fails_the_plan_not_the_commit() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.transform = Some("SELECT id, note FROM source".into());
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    // A new source column the SELECT list does not name changes nothing.
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    assert_eq!(replace_run(&fx, "run2")["outcome"], "applied");
+
+    fx.transform = Some("SELECT id, note, extra FROM source".into());
+    let (code, log) = failed(&attempt(&fx, "run3", "plan", "replace"));
+    assert_eq!(code, Some(3), "{log}");
+    assert!(log.contains("new: extra"), "{log}");
 }
