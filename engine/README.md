@@ -207,6 +207,14 @@ connector or feature this build lacks, 99 a data task with no split or a
 data or commit task of a run with nothing past the cursor (only with the
 skip file).
 
+On SIGTERM (a stop, ADR 0123) a plan or data task cancels the queries it
+runs on the source server within 3 s, records the outcome on its span and
+ends as stopped (exit 1, retried); a commit task runs on, since its publish
+is short and fenced (ADR 0127). Remote work a retry can pick up again, such
+as a warehouse job with a deterministic id, is kept unless the stop is
+requested or a timeout; the agent does not report the reason yet, so it is
+kept for now.
+
 Every line on stderr is a JSON object with the attempt's keys (`tenant_id`,
 `dag_id`, `run_id`, `task_id`, `try_number`, plus `stream` and `role`). The
 rows and bytes go to `DEXAFLOW_TASK_METRICS_PATH` when it is set.
