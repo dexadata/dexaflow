@@ -220,6 +220,7 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 			ConnID: s.Sink.Connection,
 			Path:   s.Sink.Path,
 			Format: orDefault(s.Sink.Format, domain.StreamFormatParquet),
+			Table:  s.Sink.Table,
 		},
 		Mode:             orDefault(s.Mode, domain.StreamModeReplace),
 		Key:              slices.Clone(s.Key),
@@ -227,6 +228,10 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 		OnSchemaChange:   orDefault(s.OnSchemaChange, domain.StreamSchemaFail),
 		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
 	}
+	if p := s.Sink.PartitionBy; p != nil {
+		out.Sink.PartitionBy = &domain.StreamPartitionBy{Field: p.Field, Granularity: orDefault(p.Granularity, "day")}
+	}
+	out.Sink.ClusterBy = slices.Clone(s.Sink.ClusterBy)
 	if s.DataTasks > 1 {
 		out.DataTasks = s.DataTasks
 	}

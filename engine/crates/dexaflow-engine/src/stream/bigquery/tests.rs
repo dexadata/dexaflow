@@ -110,6 +110,7 @@ fn the_sink_stages_under_the_connection_bucket_and_path() {
         &spec("lake.orders"),
         &gcp(&json!({"project": "acme", "path": "gs://lake-bucket/team", "anonymous": true})),
         (2, 5),
+        WriterOptions::default(),
     )
     .unwrap();
     let shown = format!("{s:?}");
@@ -132,6 +133,7 @@ fn the_sink_carries_the_layout_the_stream_asks_for() {
         &spec,
         &gcp(&json!({"project": "acme", "path": "gs://b", "anonymous": true})),
         (1, 1),
+        WriterOptions::default(),
     )
     .unwrap();
     let shown = format!("{s:?}");
@@ -149,6 +151,7 @@ fn the_sink_carries_the_layout_the_stream_asks_for() {
         &spec,
         &gcp(&json!({"project": "acme", "path": "gs://b", "anonymous": true})),
         (1, 1),
+        WriterOptions::default(),
     )
     .unwrap();
     assert!(format!("{s:?}").contains("granularity: Day"));
@@ -158,6 +161,7 @@ fn the_sink_carries_the_layout_the_stream_asks_for() {
         &spec,
         &gcp(&json!({"project": "acme", "path": "gs://b", "anonymous": true})),
         (1, 1),
+        WriterOptions::default(),
     ));
     assert!(matches!(e, RunError::Contract(_)), "{e}");
 }

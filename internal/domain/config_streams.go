@@ -66,11 +66,17 @@ type StreamTransformConfig struct {
 }
 
 // StreamSinkConfig names the managed connection a stream loads into, the
-// location inside it and the file format.
+// location inside it and the format; a warehouse format also names the
+// table, and the location is then where the files stage.
 type StreamSinkConfig struct {
 	Connection string       `json:"connection" yaml:"connection"`
 	Path       string       `json:"path,omitempty" yaml:"path,omitempty"`
 	Format     StreamFormat `json:"format,omitempty" yaml:"format,omitempty"`
+	Table      string       `json:"table,omitempty" yaml:"table,omitempty"`
+	// PartitionBy and ClusterBy lay out a warehouse table when the first
+	// load creates it, with dbt's names for the same settings.
+	PartitionBy *StreamPartitionBy `json:"partition_by,omitempty" yaml:"partition_by,omitempty"`
+	ClusterBy   []string           `json:"cluster_by,omitempty" yaml:"cluster_by,omitempty"`
 }
 
 // StreamNames returns the names of the declared streams in sorted order, so
@@ -108,6 +114,15 @@ func (s *StreamConfig) validate(field string) error {
 					ErrInvalidStream, field, s.Transform.SQLFile)
 			}
 		}
+	}
+	if s.Sink.Format == StreamFormatBigQuery && s.Sink.Table == "" {
+		return fmt.Errorf("%w: %s.sink.table is required with format bigquery (dataset.table or project.dataset.table)", ErrInvalidStream, field)
+	}
+	if s.Sink.Format != StreamFormatBigQuery && s.Sink.Table != "" {
+		return fmt.Errorf("%w: %s.sink.table applies only to format bigquery", ErrInvalidStream, field)
+	}
+	if err := validateLayout(s.Sink.Format, s.Sink.PartitionBy, s.Sink.ClusterBy); err != nil {
+		return fmt.Errorf("%w: %s.%s", ErrInvalidStream, field, err)
 	}
 	merge := s.Mode == StreamModeMerge
 	if merge && len(s.Key) == 0 {

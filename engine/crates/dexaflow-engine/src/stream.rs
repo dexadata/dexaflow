@@ -224,12 +224,16 @@ pub enum SchemaChange {
     IgnoreNew,
 }
 
-/// The file format of a file sink.
+/// What the sink writes: files of a format, or a warehouse table loaded
+/// from them.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
-    /// Apache Parquet.
+    /// Apache Parquet files, published as a table on object storage.
     Parquet,
+    /// A BigQuery table (`sink.table`), loaded from Parquet files staged
+    /// under `sink.path` in the connection's Cloud Storage bucket.
+    Bigquery,
 }
 
 /// What a stream reads: a table or a query, exactly one.
@@ -257,6 +261,98 @@ pub struct Sink {
     /// The format; absent is Parquet.
     #[serde(default)]
     pub format: Option<Format>,
+    /// The warehouse table, `dataset.table` or `project.dataset.table`;
+    /// only with a warehouse format.
+    #[serde(default)]
+    pub table: Option<String>,
+    /// How the warehouse table is partitioned, as dbt names it.
+    #[serde(default)]
+    pub partition_by: Option<PartitionBy>,
+    /// The warehouse table's clustering columns, as dbt names them.
+    #[serde(default)]
+    pub cluster_by: Vec<String>,
+}
+
+/// The partitioning of a warehouse table: a date or timestamp column and
+/// its unit (dbt's `partition_by`, whose `data_type` the staged schema
+/// gives here).
+#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PartitionBy {
+    /// The column.
+    pub field: String,
+    /// The unit; absent is a day.
+    #[serde(default)]
+    pub granularity: Option<Granularity>,
+}
+
+/// The unit of a time partition.
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Granularity {
+    /// An hour.
+    Hour,
+    /// A day.
+    Day,
+    /// A month.
+    Month,
+    /// A year.
+    Year,
+}
+
+impl Sink {
+    /// The format, Parquet when absent.
+    #[must_use]
+    pub fn format(&self) -> Format {
+        self.format.unwrap_or(Format::Parquet)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.conn_id.is_empty() {
+            return Err("sink.conn_id is empty".into());
+        }
+        if self.path.is_empty() {
+            return Err("sink.path is empty".into());
+        }
+        let layout = self.partition_by.is_some() || !self.cluster_by.is_empty();
+        if layout && self.format() != Format::Bigquery {
+            return Err(
+                "sink.partition_by and sink.cluster_by are only for format bigquery".into(),
+            );
+        }
+        if self
+            .partition_by
+            .as_ref()
+            .is_some_and(|p| p.field.is_empty())
+            || self.cluster_by.iter().any(String::is_empty)
+        {
+            return Err("sink.partition_by and sink.cluster_by name no empty column".into());
+        }
+        if self.cluster_by.len() > dexaflow_sink_bigquery::MAX_CLUSTER_COLUMNS {
+            return Err(format!(
+                "sink.cluster_by names {} columns; BigQuery clusters by at most {}",
+                self.cluster_by.len(),
+                dexaflow_sink_bigquery::MAX_CLUSTER_COLUMNS
+            ));
+        }
+        match (self.format(), self.table.as_deref()) {
+            (Format::Parquet, None) => Ok(()),
+            (Format::Parquet, Some(_)) => {
+                Err("sink.table is only for format bigquery; a parquet sink is its path".into())
+            }
+            (Format::Bigquery, None) => Err("sink.table is required with format bigquery".into()),
+            (Format::Bigquery, Some(t)) => {
+                let parts: Vec<&str> = t.split('.').collect();
+                if (2..=3).contains(&parts.len()) && parts.iter().all(|p| !p.is_empty()) {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "sink.table {t:?} is not dataset.table or project.dataset.table"
+                    ))
+                }
+            }
+        }
+    }
 }
 
 /// The SQL applied between source and sink.
@@ -345,12 +441,7 @@ impl StreamSpec {
         if self.source.table.is_some() == self.source.query.is_some() {
             return Err("the source needs exactly one of table or query".into());
         }
-        if self.sink.conn_id.is_empty() {
-            return Err("sink.conn_id is empty".into());
-        }
-        if self.sink.path.is_empty() {
-            return Err("sink.path is empty".into());
-        }
+        self.sink.validate()?;
         if self.transform.as_ref().is_some_and(|t| t.sql.is_empty()) {
             return Err("transform.sql is empty".into());
         }
@@ -764,6 +855,7 @@ fn failed(
     Ok(code)
 }
 
+pub mod bigquery;
 pub mod budget;
 pub mod etl;
 pub mod offload;

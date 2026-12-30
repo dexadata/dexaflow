@@ -31,6 +31,12 @@ var sinkClasses = map[domain.StreamFormat]map[domain.StreamMode]sinkClass{
 		domain.StreamModeReplace: idempotent,
 		domain.StreamModeAppend:  idempotent,
 	},
+	// BigQuery publishes the rows, the commit id and the cursor in one
+	// multi statement transaction; it has no merge by key yet.
+	domain.StreamFormatBigQuery: {
+		domain.StreamModeReplace: transactional,
+		domain.StreamModeAppend:  transactional,
+	},
 }
 
 // CheckSink refuses a stream whose sink format and mode have no class in

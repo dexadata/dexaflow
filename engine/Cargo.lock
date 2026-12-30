@@ -1052,6 +1052,7 @@ dependencies = [
  "datafusion-sql",
  "dexaflow-engine-commit",
  "dexaflow-engine-core",
+ "dexaflow-sink-bigquery",
  "dexaflow-sink-parquet",
  "dexaflow-source-postgres",
  "futures",
