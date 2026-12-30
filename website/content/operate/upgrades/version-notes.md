@@ -2461,3 +2461,27 @@ chart, but it is best effort: no CI job runs it and a bug that only Helm 3
 shows does not block a release. Upstream Helm 3 stopped taking security fixes
 in November 2026. Argo CD and Flux render with their own Helm library, so
 check which major they embed. See [compatibility](/reference/compatibility/).
+
+## Upgrading to 0.7.0: the schema lists the words a value takes
+
+Thirteen values now take only a fixed list of words, and `helm install` and
+`helm upgrade` refuse any other before rendering: `profile`, `tenancy.mode`,
+`datastore`, `deployment.strategy`, `logs.persistence.accessMode`,
+`logs.sink.provider`, `auth.agentTokenTransport`, `auth.secretLivenessMode`,
+`auth.secretScoping`, `auth.oidc.logout`, `deploy.requireDigest`,
+`executor.unit.enforce` and `service.type`. The lists are in
+[the Helm chart page](/operate/helm-chart/#values-are-checked-before-anything-renders).
+
+Almost every value refused here was already refused by the template or by
+the server at boot, so a release that starts on 0.6.x passes. Three cases did
+pass before and are refused now:
+
+- a value with spaces around it, such as `deployment.strategy: "Recreate "`,
+  which the template used to trim;
+- a `logs.persistence.accessMode` that is not a PVC access mode while
+  `logs.persistence.enabled` is false, which nothing read;
+- `service.type: ExternalName`, which renders a Service no client can reach
+  the control plane through.
+
+Fix the value. `helm upgrade --skip-schema-validation` renders without the
+schema as a last resort, and the template and server checks still apply.
