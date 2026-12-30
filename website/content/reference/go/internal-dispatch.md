@@ -553,8 +553,14 @@ type PlatformDefaults struct {
     // Limits fills an empty CPU or memory limit on every task pod, after the task
     // and L0 resources above are chosen (executor.defaults.limits_*, #537). Nil:
     // no default limit. Not applied with a unit, which always sets both limits.
-    // Without a unit the same limits also size the warm pods (see WarmPolicy).
+    // Without a unit the warm pods are sized by WarmLimits instead (see
+    // WarmPolicy).
     Limits *domain.DefaultLimits
+    // WarmLimits sizes the warm pods when there is no unit, and decides which
+    // tasks fit one (#3124): the limits a task that declares nothing gets on a
+    // dedicated pod, that is the L0 Resources limits with Limits filling the
+    // dimensions they leave empty. Nil falls back to Limits.
+    WarmLimits *domain.DefaultLimits
     // PodSecurity carries the task-pod hardening choices. It lives here, not in
     // the DAG spec, on purpose: whether untrusted task code may run as root is a
     // cluster-operator decision. Exposing it per-DAG would let an author elevate
