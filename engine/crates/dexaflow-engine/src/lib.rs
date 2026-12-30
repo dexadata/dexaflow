@@ -14,6 +14,7 @@ use std::io::Write;
 
 pub mod bash;
 pub mod stream;
+pub mod telemetry;
 
 /// The version this binary reports.
 ///

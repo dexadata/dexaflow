@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/connuri"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // streamOperator is the operator of a stream task (ADR 0126 item 2), which
@@ -39,6 +42,9 @@ type streamTaskFile struct {
 	Version int             `json:"version"`
 	Task    streamIdentity  `json:"task"`
 	Stream  json.RawMessage `json:"stream"`
+	// Upstream holds the recorded return values of the task's upstreams and
+	// their ancestors, by task id, as JSON.
+	Upstream map[string]json.RawMessage `json:"upstream,omitempty"`
 }
 
 // streamIdentity is the attempt a stream task file describes.
@@ -79,7 +85,8 @@ type typedConnection struct {
 // engineEnvNames are the variables of the agent's environment the engine
 // gets, by exact name: the process basics, the proxy and CA settings a TLS
 // client reads, the workload identity pointers a cloud SDK reads (files and
-// ids, no key), and the variables of the contract. Everything else, the
+// ids, no key), the trace context and OTLP exporter settings, and the
+// variables of the contract. Everything else, the
 // agent's token, the pod's secrets, cloud keys, the DAG's own environment,
 // stays with the agent. Object storage credentials reach the engine either as
 // the sink connection's typed fields or through the pod's workload identity:
@@ -95,6 +102,18 @@ var engineEnvNames = map[string]bool{
 	"AZURE_CLIENT_ID":                        true, "AZURE_TENANT_ID": true, "AZURE_FEDERATED_TOKEN_FILE": true, "AZURE_AUTHORITY_HOST": true,
 	streamTaskFileEnv: true, streamConnectionsFileEnv: true, streamResultFileEnv: true, attemptEpochEnv: true,
 	TaskStateSocketEnv: true,
+	// The trace the engine's spans join and the OTLP exporter's settings.
+	// The OTEL_EXPORTER_OTLP_*HEADERS variables stay out: they usually carry
+	// a collector's token.
+	"TRACEPARENT": true, "TRACESTATE": true,
+	"OTEL_SDK_DISABLED": true, "OTEL_TRACES_EXPORTER": true, "OTEL_SERVICE_NAME": true, "OTEL_RESOURCE_ATTRIBUTES": true,
+	"OTEL_TRACES_SAMPLER": true, "OTEL_TRACES_SAMPLER_ARG": true,
+	"OTEL_EXPORTER_OTLP_ENDPOINT": true, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": true,
+	"OTEL_EXPORTER_OTLP_PROTOCOL": true, "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL": true,
+	"OTEL_EXPORTER_OTLP_TIMEOUT": true, "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT": true,
+	"OTEL_EXPORTER_OTLP_CERTIFICATE": true, "OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE": true,
+	"OTEL_BSP_SCHEDULE_DELAY": true, "OTEL_BSP_EXPORT_TIMEOUT": true, "OTEL_BSP_MAX_QUEUE_SIZE": true,
+	"OTEL_BSP_MAX_EXPORT_BATCH_SIZE": true,
 }
 
 // engineEnvAllowed reports whether the variable kv, NAME=value, reaches the
@@ -120,7 +139,7 @@ func allowedEngineEnv(base []string) []string {
 			last[name] = i
 		}
 	}
-	env := make([]string, 0, len(last)+4)
+	env := make([]string, 0, len(last))
 	for i, kv := range base {
 		name, _, _ := strings.Cut(kv, "=")
 		if j, ok := last[name]; ok && j == i {
@@ -137,7 +156,7 @@ func allowedEngineEnv(base []string) []string {
 // the agent only checks it is JSON. The files go in a fresh 0700 directory
 // under tmpRoot (the system's when empty); the caller removes dir after the
 // engine exits.
-func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, tmpRoot, resultPath string) (env []string, dir string, err error) {
+func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, upstream map[string]json.RawMessage, tmpRoot, resultPath string) (env []string, dir string, err error) {
 	raw := strings.TrimSpace(spec.GetStreamJson())
 	if raw == "" {
 		return nil, "", fmt.Errorf("%w %q has no stream spec", errStreamSpec, spec.GetTaskId())
@@ -159,7 +178,7 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, t
 		return nil, "", fmt.Errorf("creating the stream file directory: %w", err)
 	}
 	taskPath, connPath := filepath.Join(dir, "task.json"), filepath.Join(dir, "connections.json")
-	task := streamTaskFile{Version: streamTaskFileVersion, Task: identityOf(spec), Stream: json.RawMessage(raw)}
+	task := streamTaskFile{Version: streamTaskFileVersion, Task: identityOf(spec), Stream: json.RawMessage(raw), Upstream: upstream}
 	if err := writePrivateJSON(taskPath, task); err != nil {
 		return nil, dir, err
 	}
@@ -176,6 +195,27 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, t
 		env = append(env, streamResultFileEnv+"="+resultPath)
 	}
 	return env, dir, nil
+}
+
+// streamUpstream reads the return value of every task a stream task may
+// read from: its direct upstreams, then their ancestors (xcomPullable). An
+// upstream with no value, or one that is not JSON, is left out: the engine
+// names the value it needs and lacks.
+func streamUpstream(ctx context.Context, fetcher xcomFetcher, spec *agentv1.TaskSpec) (map[string]json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	for _, id := range xcomPullable(spec) {
+		resp, err := fetcher.FetchXCom(ctx, &agentv1.FetchXComRequest{UpstreamTaskId: id, Key: "return_value"})
+		if status.Code(err) == codes.NotFound {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w %q: fetching the return value of %q: %w", errStreamSpec, spec.GetTaskId(), id, err)
+		}
+		if v := resp.GetValue(); json.Valid(v) {
+			out[id] = json.RawMessage(v)
+		}
+	}
+	return out, nil
 }
 
 // typedConnections parses the declared connections into their typed fields.

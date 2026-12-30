@@ -267,6 +267,11 @@ func TestStreamEngineEnvironmentIsAnAllowList(t *testing.T) {
 		"AWS_ACCESS_KEY_ID=AKIA2", "AWS_SECRET_ACCESS_KEY=" + streamTestSecret, "AWS_SESSION_TOKEN=" + streamTestSecret,
 		"GOOGLE_APPLICATION_CREDENTIALS=/secrets/key.json", "AZURE_CLIENT_SECRET=" + streamTestSecret,
 		"LEOFLOW_SERVER_ADDR=server:9090",
+		"TRACEPARENT=00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "TRACESTATE=k=v",
+		"OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318", "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
+		"OTEL_SERVICE_NAME=engine", "OTEL_RESOURCE_ATTRIBUTES=k8s.pod.name=p", "OTEL_TRACES_SAMPLER=parentbased_always_on",
+		"OTEL_EXPORTER_OTLP_HEADERS=authorization=" + streamTestSecret,
+		"OTEL_EXPORTER_OTLP_TRACES_HEADERS=authorization=" + streamTestSecret,
 	}
 	if err := r.Run(context.Background()); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -287,6 +292,7 @@ func TestStreamEngineEnvironmentIsAnAllowList(t *testing.T) {
 		"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS",
 		"AZURE_CLIENT_SECRET", "LEOFLOW_SERVER_ADDR", "DAG_SETTING", "SNOWFLAKE_PASSWORD",
 		"PYTHONUNBUFFERED", "LEOFLOW_RETURN_VALUE_PATH", "AIRFLOW_CTX_DAG_ID",
+		"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
 	} {
 		if names[name] {
 			t.Errorf("engine env has %s, which is not on the allow list", name)
@@ -296,6 +302,8 @@ func TestStreamEngineEnvironmentIsAnAllowList(t *testing.T) {
 		"PATH", "TZ", "LANG", "AWS_ROLE_ARN", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_REGION",
 		"DEXAFLOW_STREAM_TASK_FILE", "DEXAFLOW_STREAM_CONNECTIONS_FILE", "DEXAFLOW_ATTEMPT_EPOCH",
 		"DEXAFLOW_TASK_STATE_SOCKET",
+		"TRACEPARENT", "TRACESTATE", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL",
+		"OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_TRACES_SAMPLER",
 	} {
 		if !names[name] {
 			t.Errorf("engine env lacks %s", name)
@@ -418,10 +426,50 @@ func TestBuildEnvLeavesOtherTasksAlone(t *testing.T) {
 	}
 }
 
-func keysOf(m map[string]typedConnection) []string {
+func keysOf[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
 	}
 	return out
+}
+
+// A commit task gets the recorded return values of the tasks it depends on,
+// and of their ancestors, in the task file's upstream map (ADR 0127 items 2
+// and 4): the data tasks' markers and the plan's generation. An upstream with
+// no value, or one that is not JSON, is left out; the engine names what it
+// lacks.
+func TestStreamTaskFileCarriesTheUpstreamReturnValues(t *testing.T) {
+	spec := streamSpec()
+	spec.TaskId = "orders.commit"
+	spec.StreamJson = strings.Replace(spec.GetStreamJson(), `"role":"data"`, `"role":"commit"`, 1)
+	spec.DependsOn = []string{"orders.data", "orders.data_1"}
+	spec.XcomAncestors = []string{"orders.plan", "prepare"}
+	client := streamClient(spec)
+	client.xcom = map[string]*agentv1.FetchXComResponse{
+		"orders.plan":   {Value: []byte(`{"dexaflow_stream":"plan","stream":"orders"}`)},
+		"orders.data":   {Value: []byte(`{"dexaflow_stream":"data","marker":"m"}`)},
+		"orders.data_1": {Value: []byte(`not json`)},
+	}
+	cmd := &engineCmd{writeResult: true, result: `{"dexaflow_stream":"commit"}`}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	r.ReturnPath = filepath.Join(t.TempDir(), "return_value.json")
+	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	var task struct {
+		Upstream map[string]json.RawMessage `json:"upstream"`
+	}
+	if err := json.Unmarshal(cmd.taskFile, &task); err != nil {
+		t.Fatalf("task file %s: %v", cmd.taskFile, err)
+	}
+	if len(task.Upstream) != 2 {
+		t.Fatalf("upstream = %v, want orders.plan and orders.data only", keysOf(task.Upstream))
+	}
+	if string(task.Upstream["orders.plan"]) != `{"dexaflow_stream":"plan","stream":"orders"}` ||
+		string(task.Upstream["orders.data"]) != `{"dexaflow_stream":"data","marker":"m"}` {
+		t.Errorf("upstream = %s", cmd.taskFile)
+	}
 }

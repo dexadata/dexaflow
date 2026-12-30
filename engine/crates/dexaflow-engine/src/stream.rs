@@ -17,6 +17,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
 
+use crate::EXIT_OK;
+
+use opentelemetry::trace::{SpanKind, TraceContextExt};
+use opentelemetry::{Context, KeyValue};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -39,6 +43,10 @@ pub const EXIT_CONTRACT: u8 = 3;
 
 /// Exit code of a stream whose source or sink has no connector in this build.
 pub const EXIT_UNSUPPORTED: u8 = 4;
+
+/// Exit code of a stream task that failed while it ran: a connector, the
+/// sink's atomic step or a stop. The agent's retries apply.
+pub const EXIT_FAILED: u8 = 1;
 
 /// A credential. It is read from the connections file and handed to a
 /// connector; it is never displayed, and its `Debug` is redacted.
@@ -151,6 +159,18 @@ pub enum Role {
     Data,
     /// Publishes the staged files in the sink's atomic step.
     Commit,
+}
+
+impl Role {
+    /// The name of the task's span: `engine.<role>`.
+    #[must_use]
+    pub const fn span_name(self) -> &'static str {
+        match self {
+            Self::Plan => "engine.plan",
+            Self::Data => "engine.data",
+            Self::Commit => "engine.commit",
+        }
+    }
 }
 
 impl fmt::Display for Role {
@@ -320,6 +340,11 @@ struct TaskFile {
     #[serde(default)]
     task: Identity,
     stream: StreamSpec,
+    /// The recorded return values of the tasks this one depends on, by
+    /// task id: the plan's for a data task, the plan's and the data tasks'
+    /// for a commit task. An agent that predates the map sends none.
+    #[serde(default)]
+    upstream: BTreeMap<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -392,6 +417,8 @@ pub struct Invocation {
     pub task: Identity,
     /// The stream spec.
     pub stream: StreamSpec,
+    /// The return values of the tasks this one depends on, by task id.
+    pub upstream: BTreeMap<String, Value>,
     connections: BTreeMap<String, Connection>,
 }
 
@@ -420,6 +447,7 @@ impl Invocation {
         Ok(Self {
             task: task.task,
             stream: task.stream,
+            upstream: task.upstream,
             connections: conns.connections,
         })
     }
@@ -471,9 +499,10 @@ fn read_json<T: for<'de> Deserialize<'de>>(
     })
 }
 
-/// Runs one stream task: reads the contract, says what it runs on `stderr`,
-/// and returns the exit code. This build has no connector yet, so a valid
-/// stream ends with [`EXIT_UNSUPPORTED`] naming the one it lacks.
+/// Runs one stream task: reads the contract, runs the task's role on its
+/// connectors (see [`etl`]), writes the return value to the result file and
+/// the counts to the metrics file, and returns the exit code. Every line on
+/// `stderr` is a JSON object with the attempt's keys.
 ///
 /// # Errors
 ///
@@ -486,27 +515,161 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
             return Ok(EXIT_CONTRACT);
         }
     };
-    writeln!(
-        stderr,
-        "stream {}: {} task {}, try {}.{}, source {} ({}) to sink {} ({})",
-        inv.stream.name,
-        inv.stream.role,
-        inv.task.task_id,
-        inv.task.try_number,
-        inv.task.attempt_epoch,
-        inv.stream.source.conn_id,
-        inv.source_connection().conn_type,
-        inv.stream.sink.conn_id,
-        inv.sink_connection().conn_type,
+    let mut log = report::Log::new(stderr, &inv.task, &inv.stream.name, inv.stream.role);
+    log.info(
+        "stream task started",
+        &[
+            (
+                "source_conn_id",
+                Value::from(inv.stream.source.conn_id.clone()),
+            ),
+            (
+                "source_conn_type",
+                Value::from(inv.source_connection().conn_type.clone()),
+            ),
+            ("sink_conn_id", Value::from(inv.stream.sink.conn_id.clone())),
+            (
+                "sink_conn_type",
+                Value::from(inv.sink_connection().conn_type.clone()),
+            ),
+            ("attempt_epoch", Value::from(inv.task.attempt_epoch)),
+        ],
     )?;
-    writeln!(
-        stderr,
-        "stream {}: no source connector for conn_type {} in this build",
-        inv.stream.name,
-        inv.source_connection().conn_type
-    )?;
-    Ok(EXIT_UNSUPPORTED)
+    let telemetry = match crate::telemetry::Telemetry::init(env) {
+        Ok(t) => t,
+        Err(e) => {
+            log.line(
+                "WARN",
+                "tracing is off for this task",
+                &[("error", Value::from(e))],
+            )?;
+            crate::telemetry::Telemetry::off()
+        }
+    };
+    let cx = crate::telemetry::start(
+        &crate::telemetry::parent(env),
+        inv.stream.role.span_name(),
+        SpanKind::Internal,
+        span_attributes(&inv),
+    );
+    let code = execute(env, &inv, &mut log, &cx);
+    if let Ok(code) = &code {
+        cx.span()
+            .set_attribute(KeyValue::new("process.exit.code", i64::from(*code)));
+    }
+    cx.span().end();
+    drop(cx);
+    telemetry.shutdown();
+    code
 }
+
+/// The attributes of the task's span: the attempt keys under `dexaflow.*`.
+fn span_attributes(inv: &Invocation) -> Vec<KeyValue> {
+    vec![
+        KeyValue::new("dexaflow.tenant_id", inv.task.tenant_id.clone()),
+        KeyValue::new("dexaflow.dag_id", inv.task.dag_id.clone()),
+        KeyValue::new("dexaflow.run_id", inv.task.run_id.clone()),
+        KeyValue::new("dexaflow.task_id", inv.task.task_id.clone()),
+        KeyValue::new("dexaflow.try_number", i64::from(inv.task.try_number)),
+        KeyValue::new(
+            "dexaflow.attempt_epoch",
+            i64::try_from(inv.task.attempt_epoch).unwrap_or(i64::MAX),
+        ),
+        KeyValue::new("dexaflow.stream", inv.stream.name.clone()),
+        KeyValue::new("dexaflow.stream.role", inv.stream.role.to_string()),
+    ]
+}
+
+/// Runs the task under `cx` and returns its exit code.
+fn execute(
+    env: &dyn Fn(&str) -> Option<String>,
+    inv: &Invocation,
+    log: &mut report::Log<'_>,
+    cx: &Context,
+) -> std::io::Result<u8> {
+    let fail = |log: &mut report::Log<'_>, msg: String| -> std::io::Result<u8> {
+        crate::telemetry::fail(cx, &msg);
+        log.error("stream task failed", &msg)?;
+        Ok(EXIT_FAILED)
+    };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => return fail(log, format!("starting the runtime: {e}")),
+    };
+    let started = std::time::Instant::now();
+    let result = runtime.block_on(async {
+        let stop = async {
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(mut term) => {
+                    term.recv().await;
+                }
+                Err(_) => std::future::pending::<()>().await,
+            }
+        };
+        etl::run(inv, log, stop, cx).await
+    });
+    let seconds = started.elapsed().as_secs_f64();
+    match result {
+        Ok(done) => {
+            if let Err(e) = report::write_metrics(env, done.counts) {
+                log.line(
+                    "WARN",
+                    "writing the outcome metrics failed",
+                    &[("error", Value::from(e.to_string()))],
+                )?;
+            }
+            cx.span().set_attribute(KeyValue::new(
+                "dexaflow.rows_written",
+                i64::try_from(done.counts.rows_written).unwrap_or(i64::MAX),
+            ));
+            cx.span().set_attribute(KeyValue::new(
+                "dexaflow.bytes_written",
+                i64::try_from(done.counts.bytes_written).unwrap_or(i64::MAX),
+            ));
+            let body = match serde_json::to_string(&done.output) {
+                Ok(b) => b,
+                Err(e) => return fail(log, format!("encoding the result: {e}")),
+            };
+            if let Some(path) = env(RESULT_FILE_ENV).filter(|p| !p.is_empty())
+                && let Err(e) = std::fs::write(&path, body)
+            {
+                return fail(log, format!("writing the result file: {e}"));
+            }
+            log.info(
+                "stream task succeeded",
+                &[("duration_seconds", Value::from(seconds))],
+            )?;
+            Ok(EXIT_OK)
+        }
+        Err(e) => {
+            let code = match &e {
+                etl::RunError::Unsupported(_) => EXIT_UNSUPPORTED,
+                etl::RunError::Contract(_) => EXIT_CONTRACT,
+                etl::RunError::Failed(_) => EXIT_FAILED,
+            };
+            crate::telemetry::fail(cx, &e);
+            log.line(
+                "ERROR",
+                "stream task failed",
+                &[
+                    ("error", Value::from(e.to_string())),
+                    ("exit_code", Value::from(code)),
+                    ("duration_seconds", Value::from(seconds)),
+                ],
+            )?;
+            Ok(code)
+        }
+    }
+}
+
+pub mod etl;
+pub mod report;
+pub mod store;
+pub mod transform;
+pub mod values;
 
 #[cfg(test)]
 mod tests;

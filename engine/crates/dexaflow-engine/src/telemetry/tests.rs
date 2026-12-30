@@ -1,0 +1,89 @@
+#![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::{Arc, Mutex};
+
+use opentelemetry::trace::{Status, TraceContextExt, Tracer, TracerProvider};
+use opentelemetry_sdk::error::OTelSdkResult;
+use opentelemetry_sdk::trace::{SpanData, SpanExporter};
+
+use super::*;
+
+/// Keeps every span it is given.
+#[derive(Debug, Clone, Default)]
+struct Kept(Arc<Mutex<Vec<SpanData>>>);
+
+impl SpanExporter for Kept {
+    fn export(&self, batch: Vec<SpanData>) -> impl Future<Output = OTelSdkResult> + Send {
+        self.0.lock().unwrap().extend(batch);
+        std::future::ready(Ok(()))
+    }
+}
+
+/// Ends a fresh span with `result` while its context is still held, so only
+/// `end` can end it, and returns the span as exported.
+fn ended(result: &Result<(), String>) -> SpanData {
+    let kept = Kept::default();
+    let provider = SdkTracerProvider::builder()
+        .with_simple_exporter(kept.clone())
+        .build();
+    let tracer = provider.tracer("test");
+    let cx = Context::new().with_span(tracer.start("sink.stage"));
+    end(&cx, result, vec![KeyValue::new("dexaflow.rows", 3)]);
+    let spans = kept.0.lock().unwrap().clone();
+    drop(cx);
+    assert_eq!(
+        spans.len(),
+        1,
+        "end exports the span before its context drops"
+    );
+    spans.into_iter().next().unwrap()
+}
+
+#[test]
+fn a_span_that_succeeds_ends_with_its_attributes() {
+    let span = ended(&Ok(()));
+    assert_eq!(span.status, Status::Unset);
+    assert!(
+        span.attributes
+            .iter()
+            .any(|kv| kv.key.as_str() == "dexaflow.rows")
+    );
+}
+
+#[test]
+fn a_span_that_fails_ends_with_the_error_and_an_exception_event() {
+    let span = ended(&Err("disk full".to_owned()));
+    assert_eq!(span.status, Status::error("disk full"));
+    assert!(
+        span.attributes
+            .iter()
+            .all(|kv| kv.key.as_str() != "dexaflow.rows"),
+        "the success attributes are left out"
+    );
+    let event = span.events.iter().next().unwrap();
+    assert_eq!(event.name, "exception");
+}
+
+#[test]
+fn an_endpoint_asks_for_an_exporter_unless_the_sdk_or_traces_are_off() {
+    let with = |vars: &[(&str, &str)]| {
+        let vars: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        wanted(&|k: &str| vars.get(k).cloned())
+    };
+    let ep = ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://c:4318");
+    assert!(!with(&[]));
+    assert!(!with(&[("OTEL_EXPORTER_OTLP_ENDPOINT", " ")]));
+    assert!(with(&[ep]));
+    assert!(with(&[(
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        "http://c:4318"
+    )]));
+    assert!(!with(&[ep, ("OTEL_SDK_DISABLED", " TRUE")]));
+    assert!(with(&[ep, ("OTEL_SDK_DISABLED", "false")]));
+    assert!(!with(&[ep, ("OTEL_TRACES_EXPORTER", "none")]));
+    assert!(with(&[ep, ("OTEL_TRACES_EXPORTER", "otlp")]));
+    assert!(!with(&[("OTEL_SDK_DISABLED", "true")]));
+}

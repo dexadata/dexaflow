@@ -349,17 +349,35 @@ fn run_reports_a_contract_error_on_stderr_with_its_exit_code() {
 #[test]
 fn run_names_the_stream_and_the_connector_it_lacks_and_no_secret() {
     let scratch = Scratch::new();
-    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let conns = connections_json()
+        .replace(r#""sslmode":"require""#, r#""sslmode":"verify-full""#)
+        .replace(r#""conn_type":"aws""#, r#""conn_type":"wasb""#);
+    let env = env_of(&scratch, &task_json(STREAM), &conns);
     let (code, err) = run_with(&env);
-    assert_eq!(code, EXIT_UNSUPPORTED);
+    assert_eq!(code, EXIT_UNSUPPORTED, "{err}");
+    let lines: Vec<serde_json::Value> = err
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
+        .collect();
+    let started = &lines[0];
+    assert_eq!(started["msg"], "stream task started", "{err}");
+    assert_eq!(started["stream"], "orders");
+    assert_eq!(started["role"], "data");
+    assert_eq!(started["task_id"], "orders.data");
+    assert_eq!(started["try_number"], 2);
+    assert_eq!(started["attempt_epoch"], 3);
+    assert_eq!(started["dag_id"], "etl");
+    assert_eq!(started["run_id"], "r");
+    assert_eq!(started["tenant_id"], "t1");
+    assert_eq!(started["source_conn_type"], "postgres");
+    assert_eq!(started["sink_conn_type"], "wasb");
+    let failed = &lines[lines.len() - 1];
+    assert_eq!(failed["level"], "ERROR");
+    assert_eq!(failed["exit_code"], 4);
     assert!(
-        err.contains("stream orders: data task orders.data, try 2.3"),
-        "{err}"
-    );
-    assert!(err.contains("source pg_main (postgres)"), "{err}");
-    assert!(err.contains("sink lake (aws)"), "{err}");
-    assert!(
-        err.contains("no source connector for conn_type postgres"),
+        failed["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("no sink connector for conn_type wasb")),
         "{err}"
     );
     assert!(!err.contains(SECRET), "{err}");

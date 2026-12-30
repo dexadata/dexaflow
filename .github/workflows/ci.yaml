@@ -654,7 +654,7 @@ jobs:
   e2e-lite-gates:
     name: E2E Lite (feature gates)
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:18
@@ -711,6 +711,25 @@ jobs:
       - name: Lite dbt (duckdb) e2e (#573)
         if: ${{ !cancelled() }}
         run: bash test/e2e/lite-dbt.sh
+      - name: Install the pinned Rust toolchain (stream e2e)
+        if: ${{ !cancelled() }}
+        run: |
+          cd engine
+          rustup show active-toolchain || rustup toolchain install
+      - name: Cache the engine build (stream e2e)
+        if: ${{ !cancelled() }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            engine/target
+          key: engine-e2e-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml') }}-${{ hashFiles('engine/Cargo.lock') }}
+          restore-keys: |
+            engine-e2e-${{ runner.os }}-${{ hashFiles('engine/rust-toolchain.toml') }}-
+      - name: Stream on Local, Postgres to Parquet with a killed data task (ADR 0127)
+        if: ${{ !cancelled() }}
+        run: bash test/e2e/lite-stream.sh
 
   # ─────────────────────────────────────────────────────────────────────
   # Headless SPA crash smoke (test/e2e/ui-smoke.js): boots Lite (managed PG, no

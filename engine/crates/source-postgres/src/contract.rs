@@ -6,8 +6,10 @@
 //! and the data task reads it back.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
+use arrow_schema::{Schema, SchemaRef};
 use dexaflow_engine_core::SourcePlan;
 pub use dexaflow_engine_core::{Estimate, SourceCost, ViewKind};
 use serde::{Deserialize, Serialize};
@@ -65,6 +67,21 @@ pub struct PlannedColumn {
 pub struct PlannedSchema {
     /// Columns in read order.
     pub columns: Vec<PlannedColumn>,
+}
+
+impl PlannedSchema {
+    /// The Arrow schema of every batch a read of this plan produces, known
+    /// before any split is read: a data task opens its sink writer with it,
+    /// also when its plan has no split.
+    #[must_use]
+    pub fn arrow_schema(&self) -> SchemaRef {
+        Arc::new(Schema::new(
+            self.columns
+                .iter()
+                .map(|c| c.decoder.field(&c.name))
+                .collect::<Vec<_>>(),
+        ))
+    }
 }
 
 /// What a new plan does when the source schema differs from the previous
@@ -334,5 +351,47 @@ mod tests {
     fn cursor_values_order_within_a_kind() {
         assert!(CursorValue::Integer(1) < CursorValue::Integer(2));
         assert!(CursorValue::TimestampTz(-1) < CursorValue::TimestampTz(0));
+    }
+
+    #[test]
+    fn a_plans_arrow_schema_is_the_schema_its_reads_produce() {
+        let columns = vec![
+            PlannedColumn {
+                name: "id".into(),
+                source_type: "bigint".into(),
+                source_oid: 20,
+                source_typmod: -1,
+                type_oid: 20,
+                typmod: -1,
+                cast: None,
+                decoder: Decoder::Int64,
+            },
+            PlannedColumn {
+                name: "note".into(),
+                source_type: "text".into(),
+                source_oid: 25,
+                source_typmod: -1,
+                type_oid: 25,
+                typmod: -1,
+                cast: None,
+                decoder: Decoder::Text,
+            },
+        ];
+        let schema = PlannedSchema { columns };
+        let decoded = crate::decode::CopyDecoder::new(
+            &schema
+                .columns
+                .iter()
+                .map(|c| crate::decode::DecodeColumn {
+                    name: c.name.clone(),
+                    decoder: c.decoder.clone(),
+                })
+                .collect::<Vec<_>>(),
+            crate::decode::BatchLimits::default(),
+        )
+        .unwrap()
+        .schema();
+        assert_eq!(schema.arrow_schema(), decoded);
+        assert_eq!(schema.arrow_schema().fields().len(), 2);
     }
 }
