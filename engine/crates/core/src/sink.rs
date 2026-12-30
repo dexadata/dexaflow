@@ -72,6 +72,17 @@ pub trait Sink: Send + Sync {
     /// The class this sink guarantees for `mode`.
     fn class(&self, mode: LoadMode) -> SinkClass;
 
+    /// Checks that the sink writes every column of `schema`, the rows a
+    /// stream's data tasks will stage, so a plan refuses what they could
+    /// not write before any of them reads a row (ADR 0128 item 6). Every
+    /// sink answers with its own type table.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] naming every column the sink has no type
+    /// for, with its type and a cast that works.
+    fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error>;
+
     /// Prepares staging for one data task attempt. Every batch must have
     /// `schema`.
     ///

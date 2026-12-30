@@ -740,6 +740,46 @@ fn a_transform_filters_and_computes_the_rows_the_commit_publishes() {
 }
 
 #[test]
+fn a_column_the_sink_cannot_write_fails_the_plan_before_any_read() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    // Types the source maps but the sink has no Iceberg type for.
+    psql(
+        &conn,
+        &format!(
+            "ALTER TABLE {s}.orders ADD COLUMN d interval DEFAULT '1 day', \
+             ADD COLUMN tags int[] DEFAULT '{{1,2}}', ADD COLUMN big numeric(50,2) DEFAULT 1",
+            s = fx.schema
+        ),
+    );
+    let (code, stderr) = failed(&attempt(&fx, "run1", "plan", "replace"));
+    assert_eq!(code, Some(3), "{stderr}");
+    for says in [
+        "the sink cannot write 3 of the stream's columns",
+        "column d: Interval(MonthDayNano)",
+        "column tags: List(",
+        "column big: Decimal256(50, 2)",
+        "cast it to text",
+        "precision 38 or less",
+    ] {
+        assert!(stderr.contains(says), "{says}: {stderr}");
+    }
+    // Nothing was staged or published.
+    assert!(!fx.lake().join("raw/orders").exists() || fx.visible_rows() == 0);
+    // A stream that selects only the columns the sink writes still plans
+    // and loads.
+    fx.transform = Some("SELECT id, note FROM source".into());
+    let plan = attempt(&fx, "run2", "plan", "replace").ok();
+    let mut data = attempt(&fx, "run2", "data", "replace");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    let staged = data.ok();
+    let mut commit = attempt(&fx, "run2", "commit", "replace");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+    assert_eq!(commit.ok()["rows"], ROWS);
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+#[test]
 fn a_transform_over_many_rows_fails_the_plan_as_a_contract_error() {
     let Some(conn) = pg() else { return };
     let mut fx = Fixture::new(&conn);

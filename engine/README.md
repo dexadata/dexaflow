@@ -126,7 +126,11 @@ token of EKS, the container credentials endpoint or the instance metadata.
 DataFusion SQL planner and compiled into physical expressions that run on
 each batch (`src/stream/transform.rs`); only row by row queries and
 immutable functions are accepted (not `random()` or `now()`), so the result
-does not depend on the splits or on when a retry runs.
+does not depend on the splits or on when a retry runs. The plan also checks
+the columns the stream writes (after the transform) against the types the
+sink writes, and refuses the stream with every column it cannot write, its
+type and a cast that works, before any data task reads a row; a view or a
+transform that selects or casts those columns plans.
 Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
 lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
 broken record, a schema mismatch, another generation published first), 4 a

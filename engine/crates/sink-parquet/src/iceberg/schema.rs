@@ -139,6 +139,40 @@ pub(crate) enum StructTag {
     Struct,
 }
 
+/// What to cast a column of type `t` to so the sink can write it.
+fn cast_hint(t: &DataType) -> &'static str {
+    match t {
+        DataType::Decimal128(..)
+        | DataType::Decimal256(..)
+        | DataType::Decimal32(..)
+        | DataType::Decimal64(..) => {
+            "cast it to a decimal of precision 38 or less with a scale of 0 or more, or to text"
+        }
+        DataType::UInt8 | DataType::UInt16 => "cast it to a signed integer",
+        DataType::UInt32 => "cast it to a 64 bit signed integer",
+        DataType::UInt64 => "cast it to a decimal of precision 20, or to text",
+        DataType::Timestamp(..) | DataType::Time32(_) | DataType::Time64(_) => {
+            "cast it to a time or timestamp of microseconds"
+        }
+        _ => "cast it to text",
+    }
+}
+
+/// The columns of `arrow` the sink has no Iceberg type for, each with its
+/// type and a cast that works; empty when the sink writes every column.
+/// The plan checks this before any data task reads a row.
+pub(crate) fn unwritable_columns(arrow: &Schema) -> Vec<String> {
+    arrow
+        .fields()
+        .iter()
+        .filter_map(|f| {
+            Primitive::of(f.data_type())
+                .err()
+                .map(|e| format!("column {}: {e}; {}", f.name(), cast_hint(f.data_type())))
+        })
+        .collect()
+}
+
 impl TableSchema {
     /// The schema of `arrow`, and `arrow` with the field ids stamped on its
     /// fields.
@@ -194,11 +228,13 @@ impl TableSchema {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
-    use arrow_schema::{DataType, Field, Schema, TimeUnit};
+    use arrow_schema::{DataType, Field, IntervalUnit, Schema, TimeUnit};
+    use dexaflow_engine_core::Error;
     use parquet::arrow::PARQUET_FIELD_ID_META_KEY;
 
-    use super::{Primitive, TableSchema};
+    use super::{Primitive, TableSchema, unwritable_columns};
 
     fn all_types() -> Schema {
         Schema::new(vec![
@@ -321,5 +357,66 @@ mod tests {
         for good in ["\"decimal(38,0)\"", "\"fixed[1]\""] {
             assert!(serde_json::from_str::<Primitive>(good).is_ok(), "{good}");
         }
+    }
+
+    #[test]
+    fn every_column_the_sink_cannot_write_is_named_with_a_cast_that_works() {
+        let f = |name: &str, t: DataType| Field::new(name, t, true);
+        let schema = Schema::new(vec![
+            f("ok", DataType::Int64),
+            f("d", DataType::Interval(IntervalUnit::MonthDayNano)),
+            f("big", DataType::Decimal256(50, 2)),
+            f("neg", DataType::Decimal128(10, -2)),
+            f("wide", DataType::Decimal128(39, 0)),
+            f("u8", DataType::UInt8),
+            f("u16", DataType::UInt16),
+            f("u32", DataType::UInt32),
+            f("u64", DataType::UInt64),
+            f("ns", DataType::Timestamp(TimeUnit::Nanosecond, None)),
+            f("t32", DataType::Time32(TimeUnit::Millisecond)),
+            f("t64", DataType::Time64(TimeUnit::Nanosecond)),
+            f("fine", DataType::Utf8),
+        ]);
+        let bad = unwritable_columns(&schema);
+        let hint = |col: &str| {
+            bad.iter()
+                .find(|b| b.starts_with(&format!("column {col}: ")))
+                .unwrap_or_else(|| panic!("{col} not in {bad:?}"))
+                .rsplit("; ")
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(bad.len(), 11, "{bad:?}");
+        assert_eq!(hint("d"), "cast it to text");
+        for col in ["big", "neg", "wide"] {
+            assert!(hint(col).contains("precision 38 or less"), "{col}");
+        }
+        assert_eq!(hint("u8"), "cast it to a signed integer");
+        assert_eq!(hint("u16"), "cast it to a signed integer");
+        assert_eq!(hint("u32"), "cast it to a 64 bit signed integer");
+        assert!(hint("u64").contains("precision 20"));
+        for col in ["ns", "t32", "t64"] {
+            assert_eq!(
+                hint(col),
+                "cast it to a time or timestamp of microseconds",
+                "{col}"
+            );
+        }
+        assert!(bad[0].starts_with("column d: Interval(MonthDayNano) has no Iceberg type"));
+        let fine = Schema::new(vec![f("ok", DataType::Int64)]);
+        assert_eq!(unwritable_columns(&fine), Vec::<String>::new());
+        let sink = crate::ParquetSink::new(
+            std::sync::Arc::new(object_store::memory::InMemory::new()),
+            object_store::path::Path::from("t"),
+            "memory:///t",
+            crate::WriterOptions::default(),
+        );
+        assert!(dexaflow_engine_core::Sink::check_writable(&sink, &fine).is_ok());
+        let e = dexaflow_engine_core::Sink::check_writable(&sink, &schema).unwrap_err();
+        assert!(
+            matches!(&e, Error::SchemaMismatch(m) if m.starts_with("the sink cannot write 11 of the stream's columns: column d:")),
+            "{e}"
+        );
     }
 }

@@ -316,6 +316,9 @@ impl Sink for RacedSink {
     fn class(&self, mode: LoadMode) -> dexaflow_engine_core::SinkClass {
         self.inner.class(mode)
     }
+    fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
+        self.inner.check_writable(schema)
+    }
     async fn open(
         &self,
         s: &StreamRef,

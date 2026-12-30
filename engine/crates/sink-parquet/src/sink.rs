@@ -765,6 +765,20 @@ impl Sink for ParquetSink {
         SinkClass::Idempotent
     }
 
+    /// Answers with the Iceberg type table of the engine's schema mapping.
+    fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
+        let bad = crate::iceberg::schema::unwritable_columns(schema);
+        if bad.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::SchemaMismatch(format!(
+                "the sink cannot write {} of the stream's columns: {}",
+                bad.len(),
+                bad.join("; ")
+            )))
+        }
+    }
+
     fn open(
         &self,
         stream: &StreamRef,
