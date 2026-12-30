@@ -687,8 +687,7 @@ inject_fault() { # kind duration_seconds
       declare_window "pgrestart" "$start" "$((start + 120))" "docker restart of the soak Postgres, then Lite started again if it stopped"
       docker restart -t 10 leoflow-soak-postgres >/dev/null 2>&1 \
         || warn "pgrestart: docker restart of leoflow-soak-postgres failed"
-      local i
-      for i in $(seq 1 60); do pg_query_ok && break; sleep 1; done
+      for _ in $(seq 1 60); do pg_query_ok && break; sleep 1; done
       sleep 5
       if ! kill -0 "$LITE_PID" 2>/dev/null || ! curl -fsS --max-time 3 "$API/readyz" >/dev/null 2>&1; then
         log "pgrestart: Lite stopped with its key-migration lock session (ADR 0065); starting it again"
