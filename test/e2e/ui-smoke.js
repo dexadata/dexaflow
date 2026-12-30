@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 //
-// Headless SPA crash smoke: drives the embedded Airflow UI (3.3) of a running
+// Headless SPA crash smoke: drives the embedded Airflow UI (3.4) of a running
 // Dexaflow control plane and fails if any screen throws an uncaught error.
 //
 // It exists because the Go API tests cannot see the React layer: the connector
@@ -23,6 +23,7 @@ const fs = require('fs');
 const { apiTokensFlow } = require('./ui-api-tokens');
 const { paritySteps } = require('./ui-airflow-parity');
 const { clickableSteps } = require('./ui-clickables');
+const { airflow34Steps } = require('./ui-airflow34');
 
 const URL = process.env.LEOFLOW_URL || 'http://localhost:18080';
 // Without LEOFLOW_USER the bootstrap admin is found by trying the current
@@ -259,9 +260,10 @@ async function resolveUser() {
     }
     page.off('response', onResp);
     if (streams.length > 4) throw new Error(`Mark as failed re-streamed the grid ${streams.length} times`);
-    // The header badge shows the new state without a reload.
-    const header = page.locator('h2, [role=heading]').filter({ hasText: markTask }).first();
-    const badge = await header.locator('xpath=..').innerText({ timeout: 5000 }).catch(() => '');
+    // The header badge shows the new state without a reload. Airflow 3.4
+    // renders the badge beside the title, inside the header card.
+    const header = page.locator('[data-testid=header-card]').filter({ hasText: markTask }).first();
+    const badge = await header.innerText({ timeout: 5000 }).catch(() => '');
     if (!/Failed/i.test(badge)) throw new Error(`state badge still stale after Mark as failed: "${badge.slice(0, 80)}"`);
     const ti = await apiGet(`/api/v2/dags/hello/dagRuns/${markRun}/taskInstances/${markTask}`);
     if (ti.state !== 'failed') throw new Error(`server state after Mark as failed = ${ti.state}`);
@@ -279,17 +281,31 @@ async function resolveUser() {
       if (ti.try_number >= 2 && ['success', 'failed'].includes(ti.state)) break;
     }
     if (!(ti.try_number >= 2)) throw new Error(`clear did not start a second attempt (try_number ${ti.try_number}, state ${ti.state})`);
+    // Each tab must load its own attempt, not the latest one again: the log
+    // request names the try, and the two tabs render different lines (each
+    // try logs its own timestamps). Airflow 3.4 no longer prints the attempt
+    // file name in the viewer, so the request is what names the try.
+    const fetched = new Set();
+    const onLog = (r) => {
+      const m = r.url().match(/\/logs\/(\d+)(\?|$)/);
+      if (m && r.status() === 200) fetched.add(Number(m[1]));
+    };
+    page.on('response', onLog);
     await page.goto(`${URL}/dags/hello/runs/${markRun}/tasks/${markTask}`, { waitUntil: 'networkidle' });
+    const rendered = {};
     for (const tryNo of [1, 2]) {
       const tab = page.getByRole('button', { name: new RegExp(`^${tryNo}$`) }).first();
       if (!(await tab.count())) throw new Error(`no attempt tab for try ${tryNo}`);
       await tab.click({ timeout: 5000 });
-      // The viewer names the attempt file it rendered; seeing it proves this
-      // tab loaded its own attempt, not the latest one again. (No wait on the
-      // request: the latest attempt is already loaded, and a revisited tab is
-      // served from the query cache.)
-      await page.getByText(`attempt=${tryNo}.log`).first().waitFor({ timeout: 8000 })
-        .catch(() => { throw new Error(`attempt ${tryNo} tab did not render its own log`); });
+      for (let i = 0; i < 16 && !fetched.has(tryNo); i++) await page.waitForTimeout(500);
+      if (!fetched.has(tryNo)) throw new Error(`attempt ${tryNo} tab did not request its own log`);
+      await page.locator('[data-testid=virtualized-list]').first().waitFor({ timeout: 8000 });
+      await page.waitForTimeout(500);
+      rendered[tryNo] = await page.locator('[data-testid=virtualized-list]').first().innerText();
+    }
+    page.off('response', onLog);
+    if (!rendered[1] || rendered[1] === rendered[2]) {
+      throw new Error('attempt 1 tab did not render its own log');
     }
   });
 
@@ -429,6 +445,11 @@ async function resolveUser() {
   // (ui-clickables.js, on the ui_clickables fixture DAG).
   for (const s of clickableSteps({ page, url: URL, token: mintToken })) await step(s.name, s.run);
 
+  // The Airflow 3.4 screens that read the endpoints added for it: the Dags
+  // list counters, the user menu, the pause toggle, the bulk resume and the
+  // version diff (ui-airflow34.js, on the hello DAG).
+  for (const s of airflow34Steps({ page, url: URL, user: USER, token: mintToken })) await step(s.name, s.run);
+
   // UI plugins (#1456): the job points ui.plugins_dir at test/e2e/ui-plugins,
   // whose run-notes plugin declares a react_app on task instances. Its tab
   // appears on a task instance page, and the UI imports the bundle from
@@ -442,9 +463,15 @@ async function resolveUser() {
     if (!ti) throw new Error(`run ${run.dag_run_id} has no task instance`);
     await page.goto(`${URL}/dags/hello/runs/${encodeURIComponent(run.dag_run_id)}/tasks/${encodeURIComponent(ti.task_id)}`,
       { waitUntil: 'networkidle' });
-    // The task instance page's tabs are links in Airflow 3's SPA, not ARIA tabs.
-    await page.getByRole('link', { name: 'Run notes' }).or(page.getByRole('tab', { name: 'Run notes' }))
-      .first().click({ timeout: 8000 });
+    // The task instance page's tabs are links in Airflow 3's SPA, not ARIA
+    // tabs. Airflow 3.4 moves the tabs that do not fit the row into a "More"
+    // menu and keeps a hidden copy of each for measuring, so the visible link
+    // is picked by its target, through the menu when it overflowed.
+    const tab = page.locator('a[href$="/plugin/run-notes"]:visible').first();
+    if (!(await tab.count())) {
+      await page.locator('[data-testid=nav-tabs-more]').first().click({ timeout: 8000 });
+    }
+    await tab.click({ timeout: 8000 });
     await page.waitForURL(/\/plugin\/run-notes$/, { timeout: 5000 });
     await page.getByText(`Run notes for ${ti.task_id} in hello/${run.dag_run_id}`).waitFor({ timeout: 8000 });
   });
