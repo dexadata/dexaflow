@@ -41,10 +41,11 @@ The Bash pilot (issue #2943). The agent routes a `bash` task here when its
 environment has `DEXAFLOW_ENGINE_BASH=1` and it finds the binary
 (`DEXAFLOW_ENGINE_BINARY`, else `dexaflow-engine` on `PATH`). Without the
 flag, or when the binary is missing, the agent runs the task as before and
-logs why. No image ships the binary yet: until the engine image work (#2944)
-puts it in task images, the flag in a cluster only logs that warning and
-keeps today's path. To try it, put the binary in the task image or on the
-agent's `PATH` by hand.
+logs why. The task base image (`runtime/Dockerfile`, and so every DAG image
+built from it) ships the binary at `/usr/local/bin/dexaflow-engine`, built
+from `engine/` at the same commit as the agent (#3046); the build argument
+`ENGINE_IMAGE` takes the binary from an image instead, such as the engine
+image of the same release, to skip the Rust build.
 
 - A command without `{{` or `{%` runs as `bash -c <command>`.
 - A templated command is rendered natively when it only uses
@@ -57,6 +58,14 @@ agent's `PATH` by hand.
   names or value types) runs the `--fallback` program, which the agent sets
   to the Python runtime's `--bash` mode, after one line naming the reason.
   Without a fallback the engine exits 3 and runs nothing.
+- BashOperator's `env`, `append_env` and `cwd` (#2996) arrive as JSON in
+  `LEOFLOW_BASH_SPEC` and the engine applies them as the agent's plain path
+  and the Python runtime do (#3047): `env` replaces the environment, keeping
+  only the `AIRFLOW_CTX_` variables, unless `append_env`; bash is still found
+  with the engine's `PATH`. A missing `cwd`, or one that is not a directory,
+  fails with Airflow's message and exit 1 before anything runs. An env value
+  or a `cwd` with a template is rendered with the same subset, unquoted;
+  anything else there runs the fallback, which reads the spec itself.
 
 The engine replaces itself with the program it runs (`exec`), so the task's
 pid, signals, streams and exit code are the program's own: SIGTERM and the
