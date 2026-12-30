@@ -1,0 +1,152 @@
+//! The sink side of the connector contract (ADR 0129 item 2).
+
+use std::future::Future;
+
+use arrow_array::RecordBatch;
+use arrow_schema::SchemaRef;
+
+use crate::{
+    Attempt, CommitId, DoneMarker, Error, Generation, LoadMode, Manifest, SinkHead, StreamRef,
+};
+
+/// What a sink guarantees for one load mode (ADR 0127 item 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SinkClass {
+    /// Data, commit id and cursor are written in one transaction.
+    Transactional,
+    /// The publish is one conditional write that carries the commit id.
+    Idempotent,
+    /// Neither: a superseded commit attempt can apply twice. Merge and
+    /// incremental modes are refused on it.
+    AtLeastOnce,
+}
+
+/// What a commit did (ADR 0127 item 6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommitOutcome {
+    /// This call published the generation.
+    Applied,
+    /// The commit id was already recorded; nothing changed.
+    AlreadyApplied,
+}
+
+/// Whether a commit id is recorded in the sink.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommitStatus {
+    /// The generation is published.
+    Applied,
+    /// A publish was attempted and the sink reports it failed for good.
+    Failed,
+    /// The sink has no record of the commit id.
+    Absent,
+}
+
+/// The writer of one data task attempt.
+pub trait StagedWriter: Send {
+    /// Accepts one batch. It waits while the sink is busy (backpressure).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the batch's schema is not the plan's;
+    /// [`Error::Store`] when the backend fails.
+    fn write(&mut self, batch: &RecordBatch) -> impl Future<Output = Result<(), Error>> + Send;
+
+    /// Finishes every file, writes the done marker, and returns the
+    /// marker's location: the value the data task returns.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn prepare(self) -> impl Future<Output = Result<String, Error>> + Send;
+
+    /// Abandons the attempt: the file being written is dropped and no
+    /// marker is written. Cleanup is best effort.
+    fn abort(self) -> impl Future<Output = ()> + Send;
+}
+
+/// A sink connector.
+pub trait Sink: Send + Sync {
+    /// The writer of one attempt.
+    type Writer: StagedWriter;
+
+    /// The class this sink guarantees for `mode`.
+    fn class(&self, mode: LoadMode) -> SinkClass;
+
+    /// Prepares staging for one data task attempt. Every batch must have
+    /// `schema`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn open(
+        &self,
+        stream: &StreamRef,
+        generation: &Generation,
+        attempt: &Attempt,
+        schema: SchemaRef,
+    ) -> impl Future<Output = Result<Self::Writer, Error>> + Send;
+
+    /// Reads the done marker at `location`, as a data task returned it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the location is not a marker of this sink;
+    /// [`Error::Store`] when the backend fails.
+    fn read_marker(&self, location: &str)
+    -> impl Future<Output = Result<DoneMarker, Error>> + Send;
+
+    /// The latest publish stored in the sink, or `None` before the first.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn read_cursor(&self) -> impl Future<Output = Result<Option<SinkHead>, Error>> + Send;
+
+    /// Publishes `manifest` in one atomic step that applies only if its
+    /// commit id is new and its precondition holds (ADR 0127 item 6).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Conflict`] when another generation published first;
+    /// [`Error::Invalid`] when a listed file is missing or differs;
+    /// [`Error::Store`] when the backend fails.
+    fn commit(
+        &self,
+        manifest: &Manifest,
+    ) -> impl Future<Output = Result<CommitOutcome, Error>> + Send;
+
+    /// Whether `commit_id` is recorded.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn status(
+        &self,
+        commit_id: &CommitId,
+    ) -> impl Future<Output = Result<CommitStatus, Error>> + Send;
+
+    /// Discards the staging of one attempt.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn abort(
+        &self,
+        generation: &Generation,
+        attempt: &Attempt,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
+
+    /// Deletes everything `generation` staged except the files its
+    /// published manifest lists (ADR 0127 item 9), and returns how many
+    /// objects it deleted.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `commit_id` is not published, so nothing is
+    /// deleted before a publish; [`Error::Store`] when the backend fails.
+    fn cleanup(
+        &self,
+        generation: &Generation,
+        commit_id: &CommitId,
+    ) -> impl Future<Output = Result<u64, Error>> + Send;
+}

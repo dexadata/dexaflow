@@ -257,6 +257,9 @@ func validateProject(dir string, cfg *domain.DexaflowConfig) error {
 	if verr := cfg.Validate(); verr != nil {
 		return fmt.Errorf("invalid %s: %w", projectConfigPath(dir), verr)
 	}
+	if serr := checkStreamsProject(dir, cfg); serr != nil {
+		return serr
+	}
 	return errDbtBlockWithDagSource(dir, cfg)
 }
 
@@ -294,8 +297,12 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 	}
 	// Self-heal the extracted parser sources before running the parser, so a binary
 	// upgrade (new features like dbt vs a stale ~/.dexaflow/pysrc) never surfaces as
-	// a confusing "not supported" error (#239).
-	ensurePysrc(cmd)
+	// a confusing "not supported" error (#239). A streams-only project runs no
+	// parser, so it needs none (#2948).
+	streamsOnly := isStreamsOnly(dir, cfg)
+	if !streamsOnly {
+		ensurePysrc(cmd)
+	}
 	// The image is the --image flag when set, else derived from the dexaflow.yaml
 	// registry block (url/image_name:tag), so a yaml-driven build needs no flag.
 	// The resolved value flows into dag.json and the build, keeping the
@@ -307,6 +314,16 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 	if cfg.Dbt != nil {
 		return runDbtCompile(cmd, dir, o, cfg, image)
 	}
+	if streamsOnly {
+		return runStreamsCompile(cmd, dir, o, cfg, image)
+	}
+	return runParserCompile(cmd, dir, o, cfg, image)
+}
+
+// runParserCompile compiles a dag.py project: the parser writes dag.json,
+// the dbt groups and streams it places are expanded, and the shared overlay,
+// validation and build tail follow.
+func runParserCompile(cmd *cobra.Command, dir string, o compileOptions, cfg *domain.DexaflowConfig, image string) error {
 	command, err := resolveParserCommand(cmd, o.parserCmd)
 	if err != nil {
 		return err
@@ -326,6 +343,9 @@ func runCompile(cmd *cobra.Command, dir string, o compileOptions) error {
 		return rerr
 	}
 	if eerr := expandDbtGroupsInFile(cmd, dir, o.output, cfg, o.local); eerr != nil {
+		return eerr
+	}
+	if eerr := expandStreamsInFile(cmd.ErrOrStderr(), dir, o.output, cfg); eerr != nil {
 		return eerr
 	}
 	if oerr := overlayProject(o.output, cfg); oerr != nil {
@@ -1164,10 +1184,17 @@ func overlayProject(dagJSONPath string, cfg *domain.DexaflowConfig) error {
 	if cerr := overlayCallbacks(&spec, cfg.Callbacks); cerr != nil {
 		return cerr
 	}
-	if verr := validateTaskBindings(cfg.Tasks, spec.Tasks); verr != nil {
+	if verr := validateTaskBindings(cfg.Tasks, &spec); verr != nil {
 		return verr
 	}
 	for i := range spec.Tasks {
+		// A data task of a stream with several data tasks takes the
+		// override of <stream>.data first, then its own (ADR 0126 item 11).
+		if key := sharedDataTaskKey(&spec, spec.Tasks[i]); key != "" {
+			if override := cfg.Tasks[key]; override != nil {
+				applyTaskOverride(&spec.Tasks[i], override)
+			}
+		}
 		if override := cfg.Tasks[spec.Tasks[i].TaskID]; override != nil {
 			applyTaskOverride(&spec.Tasks[i], override)
 		}
@@ -1234,17 +1261,21 @@ func overlayCallbacks(spec *domain.DAGSpec, cfg *domain.CallbacksConfig) error {
 }
 
 // validateTaskBindings guards the YAML↔task binding: every key in the dexaflow.yaml
-// tasks block must name a task_id present in the compiled DAG, so a typo fails the
+// tasks block must name a task_id present in the compiled DAG, or the shared
+// <stream>.data key of a stream with several data tasks, so a typo fails the
 // compile instead of silently overriding nothing (ADR 0023).
-func validateTaskBindings(overrides map[string]*domain.TaskConfig, tasks []domain.TaskSpec) error {
+func validateTaskBindings(overrides map[string]*domain.TaskConfig, spec *domain.DAGSpec) error {
 	if len(overrides) == 0 {
 		return nil
 	}
-	known := make(map[string]struct{}, len(tasks))
-	ids := make([]string, 0, len(tasks))
-	for _, t := range tasks {
+	known := make(map[string]struct{}, len(spec.Tasks))
+	ids := make([]string, 0, len(spec.Tasks))
+	for _, t := range spec.Tasks {
 		known[t.TaskID] = struct{}{}
 		ids = append(ids, t.TaskID)
+		if key := sharedDataTaskKey(spec, t); key != "" {
+			known[key] = struct{}{}
+		}
 	}
 	for id := range overrides {
 		if _, ok := known[id]; !ok {
@@ -1253,6 +1284,21 @@ func validateTaskBindings(overrides map[string]*domain.TaskConfig, tasks []domai
 		}
 	}
 	return nil
+}
+
+// sharedDataTaskKey is the tasks: key that reaches every data task of the
+// stream t belongs to, <stream task group>.data, when t is a data task of a
+// stream with several of them; "" otherwise. With one data task that key is
+// the task's own id.
+func sharedDataTaskKey(spec *domain.DAGSpec, t domain.TaskSpec) string {
+	if t.Stream == nil || t.Stream.Role != domain.StreamRoleData {
+		return ""
+	}
+	stream, ok := spec.Streams[t.Stream.Name]
+	if !ok || stream.DataTaskCount() < 2 {
+		return ""
+	}
+	return t.TaskGroup + "." + string(domain.StreamRoleData)
 }
 
 // dbtProfileConn extracts the managed connection id from a dbt task's compiled

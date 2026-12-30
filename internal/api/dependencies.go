@@ -307,6 +307,10 @@ type ExecutionDeps struct {
 	// mode is on: registering a new version that names one with a source
 	// answers 400, so new deploys move to SourceModeImage.
 	SourceModePrevious []string
+	// EngineTasks is experimental.engine (ADR 0126 item 10). Off, registering
+	// a version with a stream task, or making one current, answers 400 naming
+	// the setting.
+	EngineTasks bool
 	// SourcePackages is execution.source_mode.packages while source mode is
 	// on (ADR 0125): registering a version that carries a source package
 	// answers 400 while it is off, and when the package fails its checks.
