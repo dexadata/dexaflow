@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -30,6 +31,25 @@ func TestStreamConfigAcceptsABigQuerySink(t *testing.T) {
 		if err := streamsConfig(s).Validate(); err != nil {
 			t.Fatalf("%s: %v", table, err)
 		}
+	}
+}
+
+// dbt's names are accepted beside ours (ADR 0134): unique_key for key, and
+// on_schema_change ignore for ignore_new.
+func TestStreamConfigAcceptsDbtNames(t *testing.T) {
+	s := validStream()
+	s.Mode = StreamModeMerge
+	s.UniqueKey = []string{"id"}
+	s.OnSchemaChange = StreamSchemaIgnore
+	if err := streamsConfig(s).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.MergeKey(); !slices.Equal(got, []string{"id"}) {
+		t.Fatalf("MergeKey() = %v", got)
+	}
+	s.UniqueKey, s.Key = nil, []string{"k"}
+	if got := s.MergeKey(); !slices.Equal(got, []string{"k"}) {
+		t.Fatalf("MergeKey() = %v", got)
 	}
 }
 
@@ -107,7 +127,7 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 		{"sql_file absolute", func(s *StreamConfig) {
 			s.Transform = &StreamTransformConfig{SQLFile: "/etc/t.sql"}
 		}, "streams.orders.transform.sql_file"},
-		{"merge without key", func(s *StreamConfig) { s.Mode = StreamModeMerge }, "streams.orders.key is required"},
+		{"merge without key", func(s *StreamConfig) { s.Mode = StreamModeMerge }, "streams.orders.unique_key is required"},
 		{"key without merge", func(s *StreamConfig) { s.Mode = StreamModeAppend; s.Key = []string{"id"} }, "streams.orders.key applies only"},
 		{"key with default mode", func(s *StreamConfig) { s.Key = []string{"id"} }, "streams.orders.key applies only"},
 		{"no sink path", func(s *StreamConfig) { s.Sink.Path = "" }, "/streams/orders/sink"},
@@ -146,6 +166,10 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
 			s.Sink.ClusterBy = []string{"a", "b", "c", "d", "e"}
 		}, "/streams/orders/sink/cluster_by"},
+		{"key and unique_key", func(s *StreamConfig) {
+			s.Mode, s.Key, s.UniqueKey = StreamModeMerge, []string{"id"}, []string{"id"}
+		}, "streams.orders sets both key and unique_key"},
+		{"unique_key without merge", func(s *StreamConfig) { s.UniqueKey = []string{"id"} }, "streams.orders.unique_key applies only to mode merge"},
 		{"negative data tasks", func(s *StreamConfig) { s.DataTasks = -1 }, "/streams/orders/data_tasks"},
 		{"too many data tasks", func(s *StreamConfig) { s.DataTasks = MaxStreamDataTasks + 1 }, "/streams/orders/data_tasks"},
 	}
