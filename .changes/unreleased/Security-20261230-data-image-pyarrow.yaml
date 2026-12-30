@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+  **The data runtime image ships pyarrow 26.0.1.** The `py3.11-data` task image locked pyarrow 26.0.0, affected by CVE-2026-111497 (critical, fixed in 26.0.1). The lock moves to 26.0.1 and nothing else changes. Rebuild DAG images based on the data image to pick it up.
+time: 2026-12-30T12:30:00.000000+00:00
