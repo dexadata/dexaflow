@@ -62,6 +62,18 @@ var deployReads = map[string]bool{
 // dexaflow:read. Adding a GET route without RequirePermission or RequireScope
 // fails TestScopeGateClassifiesEveryRoute until it is listed here or guarded.
 var scopelessReads = map[string]bool{
+	// Empty answers of the Airflow 3.4 UI reads Dexaflow does not serve.
+	"GET /api/v2/dagBundles":                                               true,
+	"GET /api/v2/dagBundles/:bundle_name":                                  true,
+	"GET /api/v2/dagBundles/:bundle_name/files":                            true,
+	"GET /ui/dags/:dag_id/dagRuns/:dag_run_id/execution":                   true,
+	"GET /ui/dags/:dag_id/dagRuns/:dag_run_id/callbacks/:callback_id/logs": true,
+	"GET /ui/dagBundles/count":                                             true,
+	"GET /ui/grid/loop/:dag_id/:run_id/:group_id":                          true,
+	"GET /ui/grid/loop-history/:dag_id/:group_id":                          true,
+	"GET /ui/assets":                                     true,
+	"GET /ui/assets/:asset_id/partitions":                true,
+	"GET /ui/calendar/:dag_id/deadlines":                 true,
 	"GET /ui/auth/me":                                    true,
 	"GET /ui/auth/menus":                                 true,
 	"GET /ui/dashboard/dag_stats":                        true,
@@ -76,15 +88,15 @@ var scopelessReads = map[string]bool{
 	"GET /ui/dags/:dag_id/dagRuns/:dag_run_id/deadlines": true,
 	"GET /ui/dags/:dag_id/dagRuns/:dag_run_id/stats":     true,
 	// A token never lists tokens (ADR 0074).
-	"GET /api/v2/apiTokens":            true,
-	"GET /api/v2/dagWarnings":          true,
-	"GET /api/v2/plugins":              true,
-	"GET /api/v2/plugins/importErrors": true,
-	"GET /api/v2/assets":               true,
-	"GET /api/v2/assets/events":        true,
-	"GET /api/v2/providers":            true,
-	"GET /api/v2/jobs":                 true,
-	"GET /api/v2/config":               true,
+	"GET /api/v2/apiTokens":                                    true,
+	"GET /api/v2/dagWarnings":                                  true,
+	"GET /api/v2/plugins":                                      true,
+	"GET /api/v2/plugins/importErrors":                         true,
+	"GET /api/v2/assets":                                       true,
+	"GET /api/v2/assets/events":                                true,
+	"GET /api/v2/providers":                                    true,
+	"GET /api/v2/jobs":                                         true,
+	"GET /api/v2/config":                                       true,
 	"GET /api/v2/dags/:dag_id/dagRuns/:dag_run_id/hitlDetails": true,
 	// Airflow 3.3 calls Dexaflow does not serve (airflow33_unserved.go).
 	"GET /api/v2/assets/:asset_id/state-store":                         true,

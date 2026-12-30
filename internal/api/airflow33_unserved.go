@@ -43,6 +43,7 @@ const (
 	featureStateStore         = "the state store"
 	featurePartitionRuns      = "partitioned Dag runs"
 	featureAssetEvents        = "clearing queued asset events"
+	featureDagBundles         = "browsing Dag bundles"
 )
 
 // taskStateStoreAction reports whether a task instance catch-all action
@@ -79,7 +80,10 @@ func registerAirflow33Unserved(r *gin.Engine, deps Dependencies) {
 	r.DELETE("/api/v2/dags/:dag_id/assets/queuedEvents", notAvailable(featureAssetEvents))
 	r.GET("/api/v2/assets/:asset_id/queuedEvents", apiEmptyCollection("queued_events"))
 	r.DELETE("/api/v2/assets/:asset_id/queuedEvents", notAvailable(featureAssetEvents))
-	r.GET("/api/v2/dags/:dag_id/assets/:asset_id/queuedEvents", apiEmptyCollection("queued_events"))
+	// One queued event, Airflow's QueuedEventResponse: none is ever queued.
+	r.GET("/api/v2/dags/:dag_id/assets/:asset_id/queuedEvents", func(c *gin.Context) {
+		AbortProblem(c, http.StatusNotFound, "not found", "queued event not found")
+	})
 	r.DELETE("/api/v2/dags/:dag_id/assets/:asset_id/queuedEvents", notAvailable(featureAssetEvents))
 
 	r.GET("/api/v2/assets/:asset_id/state-store", apiEmptyCollection("asset_state_store"))
@@ -91,6 +95,12 @@ func registerAirflow33Unserved(r *gin.Engine, deps Dependencies) {
 	// The task state store is the task's own memory (ADR 0124): the API reads
 	// and deletes it (registerTaskStateStore) but does not write it.
 	r.PUT(taskStateStorePath+"/:key", notAvailable(featureStateStore))
+
+	// Dag bundles (Airflow 3.4 Browse menu, kept out of the menu): Dexaflow
+	// deploys each DAG as an image, not from a bundle of files.
+	r.GET("/api/v2/dagBundles", apiEmptyCollection("dag_bundles"))
+	r.GET("/api/v2/dagBundles/:bundle_name", notAvailable(featureDagBundles))
+	r.GET("/api/v2/dagBundles/:bundle_name/files", notAvailable(featureDagBundles))
 
 	r.GET("/ui/partitioned_dag_runs", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"partitioned_dag_runs": []any{}, "total": 0})
