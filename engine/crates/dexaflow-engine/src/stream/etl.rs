@@ -4,11 +4,17 @@
 //! - The plan task reads the sink's head (the truth, item 8), fixes the
 //!   generation from its own attempt (item 2), asks the source for a plan
 //!   and returns both.
-//! - A data task takes the plan from its upstream values, reads every split
-//!   through one source session, at most the plan's connection count at
-//!   once, into attempt scoped staging (item 3), and returns its done
-//!   marker (item 4).
-//! - The commit task takes the plan and the data values and publishes
+//! - The plan also fixes which data task reads which split
+//!   ([`crate::fanout::assign`], ADR 0126 item 11): under a session
+//!   snapshot every split goes to the first data task; otherwise they
+//!   spread over at most the plan's connection count of tasks.
+//! - A data task takes the plan from its upstream values, reads its share of
+//!   the splits through one source session, at most its share of the plan's
+//!   connection count at once, into attempt scoped staging (item 3), and
+//!   returns its done marker (item 4). A task the plan gave nothing skips
+//!   itself.
+//! - The commit task takes the plan and the data values, checks it has the
+//!   marker of every data task with work and no other, and publishes
 //!   exactly those markers in the sink's atomic step (items 4 to 9).
 //!
 //! Every retry of a data or commit task reads the same plan value, so it
@@ -27,11 +33,12 @@ use dexaflow_source_postgres::{
     ConnectionLimits, OnSchemaChange, Plan as PgPlan, PlanRequest, PostgresSession, PostgresSource,
     contract::Mode as PgMode, contract::Split, sql::TableRef,
 };
-use futures::{StreamExt, TryStreamExt};
+use futures::{StreamExt, TryFutureExt, TryStreamExt};
 use opentelemetry::trace::{SpanKind, TraceContextExt};
 use opentelemetry::{Context, KeyValue};
 use serde_json::json;
 
+use crate::fanout::{self, Assignment, View, Work};
 use crate::telemetry;
 
 use super::report::{Counts, Log};
@@ -61,13 +68,29 @@ impl std::fmt::Display for RunError {
 }
 
 impl From<Error> for RunError {
+    /// An error a retry gets again (a broken record, a schema mismatch,
+    /// another generation published first, a generation that can no longer
+    /// publish) is a contract error; the rest may pass on a retry.
     fn from(e: Error) -> Self {
-        Self::Failed(e)
+        match e {
+            Error::Invalid(_) | Error::SchemaMismatch(_) | Error::Conflict | Error::Stale(_) => {
+                Self::Contract(e.to_string())
+            }
+            Error::Store(_) | Error::NotLive | Error::Stopped => Self::Failed(e),
+        }
     }
 }
 
 /// The connection types of the Postgres source.
 const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
+
+/// How a task that did not fail ended.
+pub enum Ended {
+    /// It ran: its return value and counts.
+    Finished(Box<Finished>),
+    /// A data task the plan gave no split: the reason, for the skip file.
+    Skipped(String),
+}
 
 /// What a finished task reports: its return value and its counts.
 pub struct Finished {
@@ -87,7 +110,7 @@ pub async fn run(
     log: &mut Log<'_>,
     stop: impl std::future::Future<Output = ()> + Send,
     cx: &Context,
-) -> Result<Finished, RunError> {
+) -> Result<Ended, RunError> {
     let spec = &inv.stream;
     let mode = load_mode(spec)?;
     let source = postgres_source(spec, inv.source_connection())?;
@@ -95,9 +118,13 @@ pub async fn run(
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     match spec.role {
-        Role::Plan => plan(inv, &source, &sink, mode, log, cx).await,
+        Role::Plan => plan(inv, &source, &sink, mode, log, cx)
+            .await
+            .map(|f| Ended::Finished(Box::new(f))),
         Role::Data => data(inv, &source, &sink, stream, log, stop, cx).await,
-        Role::Commit => commit(inv, &sink, stream, log, cx).await,
+        Role::Commit => commit(inv, &sink, stream, log, cx)
+            .await
+            .map(|f| Ended::Finished(Box::new(f))),
     }
 }
 
@@ -162,7 +189,15 @@ fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
     }
     match spec.mode() {
         Mode::Replace => Ok(LoadMode::Replace),
-        Mode::Append => Ok(LoadMode::Append),
+        // Without a cursor an append reads the whole table, so every run,
+        // and every cleared plan of a run, would add every row again: that
+        // breaks "every row once" (ADR 0127). It waits for the incremental
+        // cursor, which reads only the rows past the stored one.
+        Mode::Append => Err(RunError::Unsupported(
+            "mode append needs cursor_column (an incremental stream), which this build does not dispatch yet; \
+             without it every run would add the whole table again, so use mode replace"
+                .into(),
+        )),
         Mode::Merge => Err(RunError::Unsupported(
             "mode merge has no sink in this build".into(),
         )),
@@ -268,6 +303,7 @@ async fn plan(
         Transform::plan(&t.sql, planned.schema.arrow_schema()).map_err(RunError::Contract)?;
     }
     let estimate = planned.estimate();
+    let assignment = assign_splits(spec, &planned)?;
     cx.span().set_attribute(KeyValue::new(
         "dexaflow.splits",
         count(planned.splits().len() as u64),
@@ -281,6 +317,11 @@ async fn plan(
             ("rows_estimate", json!(estimate.rows)),
             ("bytes_estimate", json!(estimate.bytes)),
             ("split_reason", json!(planned.split_reason)),
+            ("data_tasks", json!(spec.data_tasks())),
+            (
+                "reading_data_tasks",
+                json!(assignment.expected_markers().count()),
+            ),
         ],
     );
     let generation = Generation {
@@ -296,6 +337,7 @@ async fn plan(
         expected,
         cursor_to: None,
         splits: planned.splits().len(),
+        assignment: assignment.shares().to_vec(),
         rows_estimate: estimate.rows,
         bytes_estimate: estimate.bytes,
         source: serde_json::to_value(&planned)
@@ -305,6 +347,99 @@ async fn plan(
         output: Output::Plan(output),
         counts: Counts::default(),
     })
+}
+
+/// Spreads the plan's splits over the stream's data tasks. The splits carry
+/// no size, so they count as equal and spread by count; the plan's
+/// connection count is the most tasks that read, so their shares of it
+/// ([`Assignment::connection_share`]) never add up past what the plan chose.
+fn assign_splits(spec: &StreamSpec, planned: &PgPlan) -> Result<Assignment, RunError> {
+    let view = match planned.view() {
+        dexaflow_engine_core::ViewKind::SessionSnapshot => View::Session,
+        dexaflow_engine_core::ViewKind::BoundedWindow => View::BoundedWindow,
+        dexaflow_engine_core::ViewKind::Immutable => View::Immutable,
+    };
+    let sizes = vec![1; planned.splits().len()];
+    let limit = u32::try_from(planned.connections().max(1)).unwrap_or(u32::MAX);
+    fanout::assign(view, &sizes, spec.data_tasks(), Some(limit))
+        .map_err(|e| RunError::Contract(format!("stream {}: {e}", spec.name)))
+}
+
+/// The plan's assignment, as its value carries it.
+fn assignment_of(up: &Upstream) -> Result<Assignment, RunError> {
+    Assignment::from_shares(up.plan.assignment.clone(), up.plan.splits)
+        .map_err(|e| RunError::Contract(format!("stream {}: {e}", up.plan.stream)))
+}
+
+/// The commit protocol's view of this data task attempt (ADR 0127 item 3).
+fn data_task(
+    inv: &Invocation,
+    up: &Upstream,
+    stream: StreamRef,
+    schema: arrow_schema::SchemaRef,
+) -> Result<DataTask, RunError> {
+    Ok(DataTask {
+        stream,
+        generation: up.plan.generation.clone(),
+        attempt: Attempt::new(
+            &inv.task.task_id,
+            inv.task.try_number,
+            inv.task.attempt_epoch,
+        )?,
+        schema,
+    })
+}
+
+/// What this data task reads of the plan.
+enum Share {
+    /// These splits, by plan index, at most `width` at once.
+    Read { splits: Vec<usize>, width: usize },
+    /// Nothing: the reason it skips.
+    Skip(String),
+}
+
+/// This data task's share of the plan's splits, and its share of the plan's
+/// connection count, from the assignment the plan value carries.
+fn data_share(inv: &Invocation, up: &Upstream, planned: &PgPlan) -> Result<Share, RunError> {
+    let spec = &inv.stream;
+    if planned.splits().len() != up.plan.splits {
+        return Err(RunError::Contract(format!(
+            "stream {}: the plan value names {} splits but its source plan has {}",
+            spec.name,
+            up.plan.splits,
+            planned.splits().len()
+        )));
+    }
+    let assignment = assignment_of(up)?;
+    if assignment.data_tasks() != spec.data_tasks() {
+        return Err(RunError::Contract(format!(
+            "stream {}: the plan spread its splits over {} data tasks, this task belongs to {}; clear the plan to start a new generation",
+            spec.name,
+            assignment.data_tasks(),
+            spec.data_tasks()
+        )));
+    }
+    let index = spec.index();
+    match assignment
+        .work(index)
+        .map_err(|e| RunError::Contract(format!("stream {}: {e}", spec.name)))?
+    {
+        Work::Read(splits) => {
+            let limit = u32::try_from(planned.connections().max(1)).unwrap_or(u32::MAX);
+            let width = usize::try_from(assignment.connection_share(limit))
+                .unwrap_or(1)
+                .max(1);
+            Ok(Share::Read {
+                splits: splits.to_vec(),
+                width,
+            })
+        }
+        Work::Skip => Ok(Share::Skip(format!(
+            "stream {}: data task {index} of {} has no split",
+            spec.name,
+            assignment.data_tasks()
+        ))),
+    }
 }
 
 fn upstream(inv: &Invocation) -> Result<Upstream, RunError> {
@@ -319,28 +454,26 @@ async fn data(
     log: &mut Log<'_>,
     stop: impl std::future::Future<Output = ()> + Send,
     cx: &Context,
-) -> Result<Finished, RunError> {
+) -> Result<Ended, RunError> {
     let up = upstream(inv)?;
     let planned: PgPlan = serde_json::from_value(up.plan.source.clone())
         .map_err(|e| RunError::Contract(format!("the plan value does not decode: {e}")))?;
-    let transform = match &inv.stream.transform {
-        Some(t) => Some(
-            Transform::plan(&t.sql, planned.schema.arrow_schema()).map_err(RunError::Contract)?,
-        ),
-        None => None,
+    let index = inv.stream.index();
+    let (share, width) = match data_share(inv, &up, &planned)? {
+        Share::Read { splits, width } => (splits, width),
+        Share::Skip(reason) => return Ok(Ended::Skipped(reason)),
     };
-    let task = DataTask {
-        stream,
-        generation: up.plan.generation.clone(),
-        attempt: Attempt::new(
-            &inv.task.task_id,
-            inv.task.try_number,
-            inv.task.attempt_epoch,
-        )?,
-        schema: transform
-            .as_ref()
-            .map_or_else(|| planned.schema.arrow_schema(), Transform::schema),
-    };
+    let transform = inv
+        .stream
+        .transform
+        .as_ref()
+        .map(|t| Transform::plan(&t.sql, planned.schema.arrow_schema()))
+        .transpose()
+        .map_err(RunError::Contract)?;
+    let schema = transform
+        .as_ref()
+        .map_or_else(|| planned.schema.arrow_schema(), Transform::schema);
+    let task = data_task(inv, &up, stream, schema)?;
     let conn = inv.source_connection();
     let session = traced(
         cx,
@@ -351,7 +484,6 @@ async fn data(
     )
     .await
     .map_err(|e| RunError::Failed(Error::store(e)))?;
-    let width = planned.connections().max(1);
     let rows = std::sync::atomic::AtomicU64::new(0);
     let bytes = std::sync::atomic::AtomicU64::new(0);
     let kept = std::sync::atomic::AtomicU64::new(0);
@@ -359,10 +491,15 @@ async fn data(
     let marker = {
         let session = &session;
         let stage = &stage;
-        let batches = futures::stream::iter(planned.splits().iter().enumerate())
-            .map(|(i, split)| read_split(session, split, i, conn, stage))
-            .buffer_unordered(width)
-            .try_flatten_unordered(width)
+        let splits = planned.splits();
+        let batches = futures::stream::iter(share.iter().map(|&i| (i, &splits[i])))
+            // A split's read starts only when the flatten takes it, so at
+            // most `width` are open at once: the task's share of the plan's
+            // connections.
+            .map(|(i, split)| {
+                Box::pin(read_split(session, split, i, conn, stage).try_flatten_stream())
+            })
+            .flatten_unordered(width)
             .inspect_ok(|b: &RecordBatch| {
                 use std::sync::atomic::Ordering::Relaxed;
                 rows.fetch_add(b.num_rows() as u64, Relaxed);
@@ -391,7 +528,7 @@ async fn data(
     let files = done.files.len() as u64;
     let written: u64 = done.files.iter().map(|f| f.bytes).sum();
     let fields = staged_fields(
-        [rows, read, files, written, planned.splits().len() as u64],
+        [rows, read, files, written, share.len() as u64],
         &marker,
         &cost,
     );
@@ -400,10 +537,11 @@ async fn data(
     cx.span()
         .set_attribute(KeyValue::new("dexaflow.files", count(files)));
     let _ = log.info("stream data staged", &fields);
-    Ok(Finished {
+    Ok(Ended::Finished(Box::new(Finished {
         output: Output::Data(DataOutput {
             version: VALUE_VERSION,
             stream: inv.stream.name.clone(),
+            index,
             marker,
             rows,
             files,
@@ -415,7 +553,7 @@ async fn data(
             bytes_read: bytes.into_inner(),
             bytes_written: written,
         },
-    })
+    })))
 }
 
 async fn commit(
@@ -432,6 +570,19 @@ async fn commit(
             inv.stream.name
         )));
     }
+    // Every data task with work must have handed its marker, and none
+    // without (ADR 0127 item 4): a missing one would publish without its
+    // rows.
+    let present: std::collections::BTreeSet<u32> = up.data.iter().map(|(_, d)| d.index).collect();
+    if present.len() != up.data.len() {
+        return Err(RunError::Contract(format!(
+            "stream {}: two data values upstream carry the same data task index",
+            inv.stream.name
+        )));
+    }
+    assignment_of(&up)?
+        .check_markers(&present)
+        .map_err(|e| RunError::Contract(format!("stream {}: {e}", inv.stream.name)))?;
     let markers: Vec<String> = up.data.iter().map(|(_, d)| d.marker.clone()).collect();
     let rows: u64 = up.data.iter().map(|(_, d)| d.rows).sum();
     let plan = CommitPlan {

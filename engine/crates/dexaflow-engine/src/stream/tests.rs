@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::{
-    CONNECTIONS_FILE_ENV, ContractError, EXIT_CONTRACT, EXIT_UNSUPPORTED, Invocation, Mode, Role,
-    SchemaChange, TASK_FILE_ENV, run,
+    CONNECTIONS_FILE_ENV, ContractError, EXIT_CONTRACT, EXIT_SKIP, EXIT_UNSUPPORTED, Invocation,
+    Mode, Role, SKIP_FILE_ENV, SchemaChange, TASK_FILE_ENV, run, skip,
 };
 
 const SECRET: &str = "s3cr3t-p@ss";
@@ -239,6 +239,30 @@ fn refuses_a_stream_the_go_side_also_refuses() {
             r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"transform":{"sql":""}}"#,
             "transform.sql",
         ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"data_tasks":0}"#,
+            "data_tasks 0",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"data_tasks":65}"#,
+            "data_tasks 65",
+        ),
+        (
+            r#"{"name":"o","role":"data","index":3,"source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"data_tasks":3}"#,
+            "index 3",
+        ),
+        (
+            r#"{"name":"o","role":"data","index":1,"source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"}}"#,
+            "index 1",
+        ),
+        (
+            r#"{"name":"o","role":"plan","index":1,"source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"data_tasks":3}"#,
+            "only a data task has an index",
+        ),
+        (
+            r#"{"name":"o","role":"commit","index":2,"source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p"},"data_tasks":3}"#,
+            "only a data task has an index",
+        ),
     ];
     let conns = r#"{"connections":{"a":{"conn_type":"postgres"},"b":{"conn_type":"aws"}}}"#;
     for (stream, want) in bad {
@@ -399,4 +423,63 @@ fn run_fails_when_stderr_is_closed() {
     let scratch = Scratch::new();
     let env = env_of(&scratch, &task_json(STREAM), &connections_json());
     assert!(run(&|k| env.get(k).cloned(), &mut Closed).is_err());
+}
+
+#[test]
+fn reads_the_fan_out_of_a_data_task() {
+    let scratch = Scratch::new();
+    let stream = r#"{"name":"orders","role":"data","index":2,"data_tasks":3,"source":{"conn_id":"pg_main","table":"public.orders"},"sink":{"conn_id":"lake","path":"raw/orders"}}"#;
+    let env = env_of(&scratch, &task_json(stream), &connections_json());
+    let inv = load(&env).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(inv.stream.index(), 2);
+    assert_eq!(inv.stream.data_tasks(), 3);
+
+    // The bound itself is accepted: the last of 64 data tasks.
+    let last = r#"{"name":"orders","role":"data","index":63,"data_tasks":64,"source":{"conn_id":"pg_main","table":"public.orders"},"sink":{"conn_id":"lake","path":"raw/orders"}}"#;
+    let env = env_of(&scratch, &task_json(last), &connections_json());
+    let inv = load(&env).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((inv.stream.index(), inv.stream.data_tasks()), (63, 64));
+
+    // The fields are left out for one data task and for index 0.
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let inv = load(&env).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((inv.stream.index(), inv.stream.data_tasks()), (0, 1));
+}
+
+#[test]
+fn skip_writes_the_reason_to_the_skip_file() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("skip.txt").display().to_string();
+    let env = HashMap::from([(SKIP_FILE_ENV.to_owned(), path.clone())]);
+    assert_eq!(
+        skip(&|k| env.get(k).cloned(), "data task 2 of 3 has no split"),
+        Ok(())
+    );
+    assert_eq!(EXIT_SKIP, 99, "the agent's skip code");
+    assert_eq!(
+        fs::read_to_string(&path).ok().as_deref(),
+        Some("data task 2 of 3 has no split")
+    );
+}
+
+#[test]
+fn skip_without_its_file_says_why() {
+    // Exit 99 alone is a failure to the agent; an engine that cannot write
+    // the file says why and fails instead.
+    let err = skip(&|_| None, "no split").err().unwrap_or_default();
+    assert!(err.contains(SKIP_FILE_ENV), "{err}");
+    let scratch = Scratch::new();
+    let env = HashMap::from([(
+        SKIP_FILE_ENV.to_owned(),
+        scratch
+            .0
+            .join("missing")
+            .join("skip.txt")
+            .display()
+            .to_string(),
+    )]);
+    let err = skip(&|k| env.get(k).cloned(), "no split")
+        .err()
+        .unwrap_or_default();
+    assert!(err.contains("cannot write the skip file"), "{err}");
 }

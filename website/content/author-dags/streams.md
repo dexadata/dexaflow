@@ -33,7 +33,8 @@ streams:
 
 Each stream compiles to a task group named after it, holding three tasks
 that run one after the other: `orders.plan`, `orders.data` and
-`orders.commit` ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)).
+`orders.commit` (a stream with [several data tasks](#parallel-data-tasks)
+has `orders.data_0`, `orders.data_1` and so on) ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)).
 Only the commit task changes what a reader of the sink sees. The graph and
 the grid show the group as one node that expands to the three tasks, and
 `tasks:` overrides address them by these ids (for example `orders.data`).
@@ -48,11 +49,12 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.connection` | yes | Managed connection the stream loads into. |
 | `sink.path` | yes | Location inside the sink, such as a prefix of a bucket. |
 | `sink.format` | no | `parquet`, the default and only format for now. |
-| `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). |
+| `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`, once incremental streams run: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the previous run committed. Only with `append` or `merge`. |
 | `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). Only with `cursor_column`. |
 | `on_schema_change` | no | What a new plan does when the source schema changed: `fail` (default), `add_columns` or `ignore_new`. |
+| `data_tasks` | no | How many data tasks read the stream in parallel pods, `1` (default) to `64`. See [parallel data tasks](#parallel-data-tasks). |
 
 Both connections are declared for the stream's tasks by the compiler, so
 you do not need to list them under `connections:`. The sink decides what a
@@ -70,6 +72,70 @@ clearing an append stream repeats that window
 ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). `dexaflow compile` and
 `dexaflow validate` refuse a stream that breaks a rule above and name the
 field, for example `streams.orders.key is required when mode is merge`.
+
+## Parallel data tasks
+
+`data_tasks: N` gives a stream N data tasks instead of one, fixed when the
+DAG compiles, so the scheduler sees ordinary tasks and needs no change
+([ADR 0126](/project/adrs/0126-native-engine-runtime/)):
+
+```yaml
+streams:
+  orders:
+    source:
+      connection: warehouse_pg
+      table: public.orders
+    sink:
+      connection: lake
+      path: orders/
+    mode: append
+    cursor_column: updated_at
+    data_tasks: 4
+```
+
+The stream's group then holds `orders.plan`, `orders.data_0` to
+`orders.data_3` and `orders.commit`. Each data task waits for the plan, and
+the commit waits for all of them. At run time the plan cuts the source into
+splits and spreads them over the data tasks, the largest first to the least
+loaded one. A data task the plan gave no split skips itself and shows as
+skipped; the commit runs once none of its data tasks failed
+(`none_failed_min_one_success`), checks that every data task that got
+splits returned its files, and publishes all of them in the sink's one
+atomic step, so a reader that follows the sink's log sees the load whole or
+not at all ([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). A
+failed data task stops the commit.
+
+Every data task reads the one view the plan fixed
+([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)).
+Spreading splits over pods is only safe when that view can be read from any
+pod and any retry: a durable snapshot, a bounded window on `cursor_column`,
+or files listed at plan time. A retry of a data task then reads the same
+view. A view that lives in one database transaction (a session snapshot)
+cannot leave its pod or survive a retry: the stream then reads on one data
+task, as ADR 0128 says. The plan gives every split to `orders.data_0`, which
+reads them over parallel connections inside its transaction, the other data
+tasks skip, and a retry takes a new snapshot, which the commit protocol
+keeps consistent. Which view a run gets is the source connector's choice,
+made at plan time; for the Postgres source a full refresh (no
+`cursor_column`) is a session snapshot, so `data_tasks` above 1 only adds
+pods that start and skip.
+
+Each data task holds its own source connections, so N data tasks can open N
+times the connections of one. In `dexaflow local`, which has no pools, the
+plan spreads the splits over at most as many data tasks as the connection's
+limit allows and splits the limit between them, so together they never open
+more than it. `pool` and `pool_slots` set on `stream(...)` reach every data
+task, and a `tasks:` override of `orders.data` applies to each of them
+before an override of one of them by its own id, such as `orders.data_2`.
+
+Changing `data_tasks` renames the data tasks: going from 1 to 4 turns
+`orders.data` into `orders.data_0` and adds three new ids, which start
+without history in the grid. For a stream placed with
+`stream(...)` and `depends_on_past=True`, a new data task waits forever on
+its missing instance in the previous run unless
+`ignore_first_depends_on_past=True` is set too, so set it before you change
+the count. Do not mark a held data task success by hand: it would
+return no files, and the commit refuses to publish without them.
 
 ## The SQL of a stream
 
@@ -106,8 +172,9 @@ order and in batches of any size, so a query that needs several rows at
 once (an aggregate, `DISTINCT`, a window function, `ORDER BY`, `LIMIT`, a
 join, a union or a subquery) is refused when the plan task runs; compute it
 in a view the source reads, or in a task after the stream over the table
-it published. A volatile function such as `random()` is refused too,
-because the retry of a data task must load the same rows. The plan task
+it published. A function whose result is not fixed by its arguments, such
+as `random()` or `now()`, is refused too, because the retry of a data task
+must load the same rows. The plan task
 checks the SQL against the source's columns, so a query that cannot run
 fails the run before any row is read.
 
@@ -147,10 +214,10 @@ with DAG("mixed", schedule="@daily"):
     prepare >> stream("orders") >> report
 ```
 
-The compiler replaces `stream("orders")` with the stream's three tasks: the
+The compiler replaces `stream("orders")` with the stream's tasks: the
 plan waits for `prepare`, and `report` waits for the commit. Of what you set
 on `stream(...)`, the trigger rule goes to the plan, `pool` and `pool_slots`
-go to the data task, which opens the source connections, and the retries,
+go to every data task, each of which opens its own source connections, and the retries,
 retry delays, execution timeout, `depends_on_past`, `wait_for_downstream`
 and `ignore_first_depends_on_past` go to all three. Nothing else set on it
 is carried; use `tasks.<name>.<role>` in `dexaflow.yaml` for the rest. A

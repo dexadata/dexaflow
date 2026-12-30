@@ -65,6 +65,8 @@ struct Fixture {
     remote: Option<(Value, Arc<dyn ObjectStore>, StorePath, String)>,
     /// The stream's transform SQL.
     transform: Option<String>,
+    /// The stream's data task count, when it fans out.
+    data_tasks: Option<u32>,
 }
 
 impl Fixture {
@@ -93,6 +95,7 @@ impl Fixture {
             conn: conn.to_owned(),
             remote: None,
             transform: None,
+            data_tasks: None,
         }
     }
 
@@ -127,6 +130,9 @@ impl Fixture {
         });
         if let Some(sql) = &self.transform {
             s["transform"] = json!({"sql": sql});
+        }
+        if let Some(n) = self.data_tasks {
+            s["data_tasks"] = json!(n);
         }
         s
     }
@@ -179,14 +185,24 @@ struct Attempt<'a> {
     try_number: u32,
     epoch: u64,
     upstream: Vec<(&'a str, Value)>,
+    /// The data task's index in a fanned out stream.
+    index: Option<u32>,
 }
 
 impl Attempt<'_> {
     fn command(&self) -> (Command, PathBuf, PathBuf) {
+        let task_id = match self.index {
+            Some(i) => format!("orders.{}_{i}", self.role),
+            None => format!("orders.{}", self.role),
+        };
         let tag = format!(
             "{}-{}-{}-{}",
-            self.run, self.role, self.try_number, self.epoch
+            self.run, task_id, self.try_number, self.epoch
         );
+        let mut stream = self.fx.stream(self.role, self.mode);
+        if let Some(i) = self.index {
+            stream["index"] = json!(i);
+        }
         let task = self.fx.dir.join(format!("{tag}.task.json"));
         let conns = self.fx.dir.join(format!("{tag}.conns.json"));
         let result = self.fx.dir.join(format!("{tag}.result.json"));
@@ -200,10 +216,10 @@ impl Attempt<'_> {
             "version": 1,
             "task": {
                 "tenant_id": "default", "dag_id": "lake_load", "dag_version": "v1",
-                "run_id": self.run, "task_id": format!("orders.{}", self.role),
+                "run_id": self.run, "task_id": task_id,
                 "try_number": self.try_number, "attempt_epoch": self.epoch
             },
-            "stream": self.fx.stream(self.role, self.mode),
+            "stream": stream,
             "upstream": upstream,
         });
         std::fs::write(&task, body.to_string()).unwrap();
@@ -263,7 +279,130 @@ fn attempt<'a>(fx: &'a Fixture, run: &'a str, role: &'a str, mode: &'a str) -> A
         try_number: 1,
         epoch: 1,
         upstream: Vec::new(),
+        index: None,
     }
+}
+
+/// Runs `a` to its end and returns its exit code and log.
+fn failed(a: &Attempt<'_>) -> (Option<i32>, String) {
+    let (mut cmd, _, _) = a.command();
+    let out = cmd.output().unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn a_fanned_out_stream_reads_a_session_snapshot_on_its_first_data_task() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.data_tasks = Some(3);
+    let plan = attempt(&fx, "run1", "plan", "replace").ok();
+    // A full refresh of Postgres reads under one session snapshot, which
+    // cannot cross pods (ADR 0128 item 1): every split on data task 0.
+    let shares = plan["assignment"].as_array().unwrap();
+    assert_eq!(shares.len(), 3, "{plan}");
+    assert_eq!(
+        u64::try_from(shares[0].as_array().unwrap().len()).unwrap(),
+        plan["splits"].as_u64().unwrap()
+    );
+    assert_eq!((&shares[1], &shares[2]), (&json!([]), &json!([])));
+    let data = |index: u32| {
+        let mut d = attempt(&fx, "run1", "data", "replace");
+        d.index = Some(index);
+        d.upstream = vec![("orders.plan", plan.clone())];
+        d
+    };
+    let first = data(0).ok();
+    assert_eq!(
+        (first["index"].as_u64(), first["rows"].as_u64()),
+        (Some(0), Some(ROWS as u64))
+    );
+
+    // Data task 1 skips: the reason in the skip file, the agent's skip code.
+    let skip_file = fx.dir.join("skip-1.txt");
+    let d1 = data(1);
+    let (mut cmd, result, _) = d1.command();
+    let out = cmd
+        .env("DEXAFLOW_STREAM_SKIP_FILE", &skip_file)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(99), "{stderr}");
+    assert!(stderr.contains("stream task skipped"), "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(&skip_file).ok().as_deref(),
+        Some("stream orders: data task 1 of 3 has no split")
+    );
+    assert!(!result.exists(), "a skipped data task returns no value");
+    // Without the skip file the agent would read 99 as a failure: the
+    // engine fails instead, with the contract code.
+    let (code, stderr) = failed(&data(2));
+    assert_eq!(code, Some(3), "{stderr}");
+    assert!(
+        stderr.contains("DEXAFLOW_STREAM_SKIP_FILE is not set"),
+        "{stderr}"
+    );
+
+    // The commit refuses a missing marker and a marker the plan gave no
+    // split, before publishing anything.
+    let commit = |upstream: Vec<(&'static str, Value)>| {
+        let mut c = attempt(&fx, "run1", "commit", "replace");
+        c.upstream = upstream;
+        c
+    };
+    let mut stray = first.clone();
+    stray["index"] = json!(1);
+    let (code, stderr) = failed(&commit(vec![
+        ("orders.plan", plan.clone()),
+        ("orders.data_1", stray),
+    ]));
+    assert_eq!(code, Some(3), "{stderr}");
+    assert!(
+        stderr.contains("data task 0 got splits from the plan but returned no done marker"),
+        "{stderr}"
+    );
+    let mut stray = first.clone();
+    stray["index"] = json!(2);
+    let (code, stderr) = failed(&commit(vec![
+        ("orders.plan", plan.clone()),
+        ("orders.data_0", first.clone()),
+        ("orders.data_2", stray),
+    ]));
+    assert_eq!(code, Some(3), "{stderr}");
+    assert!(
+        stderr.contains("data task 2 returned a done marker but the plan gave it no split"),
+        "{stderr}"
+    );
+    assert!(!Path::new(&fx.lake().join("raw/orders/metadata")).exists());
+
+    let done = commit(vec![
+        ("orders.plan", plan.clone()),
+        ("orders.data_0", first),
+    ])
+    .ok();
+    assert_eq!(done["outcome"], "applied");
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+#[test]
+fn a_data_task_of_another_fan_out_than_its_plan_is_a_contract_error() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.data_tasks = Some(2);
+    let plan = attempt(&fx, "run1", "plan", "replace").ok();
+    // The DAG was redeployed with another data_tasks under the same plan.
+    fx.data_tasks = Some(3);
+    let mut d = attempt(&fx, "run1", "data", "replace");
+    d.index = Some(0);
+    d.upstream = vec![("orders.plan", plan)];
+    let (code, stderr) = failed(&d);
+    assert_eq!(code, Some(3), "{stderr}");
+    assert!(
+        stderr.contains("spread its splits over 2 data tasks"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -355,7 +494,8 @@ fn a_commit_of_an_old_plan_after_a_newer_publish_fails_without_publishing() {
     let (mut cmd, _, _) = c.command();
     let out = cmd.output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    // A retry gets the same answer: a contract error, not a retryable one.
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
     assert!(
         stderr.contains("another generation published first"),
         "{stderr}"
@@ -364,19 +504,17 @@ fn a_commit_of_an_old_plan_after_a_newer_publish_fails_without_publishing() {
 }
 
 #[test]
-fn an_append_stream_adds_each_generation() {
+fn an_append_stream_without_a_cursor_is_refused_before_it_reads() {
+    // It would add the whole table on every run and every cleared plan.
     let Some(conn) = pg() else { return };
     let fx = Fixture::new(&conn);
-    for (n, run) in ["run1", "run2"].into_iter().enumerate() {
-        let plan = attempt(&fx, run, "plan", "append").ok();
-        let mut d = attempt(&fx, run, "data", "append");
-        d.upstream = vec![("orders.plan", plan.clone())];
-        let staged = d.ok();
-        let mut c = attempt(&fx, run, "commit", "append");
-        c.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
-        assert_eq!(c.ok()["outcome"], "applied");
-        assert_eq!(fx.visible_rows(), ROWS as u64 * (n as u64 + 1));
-    }
+    let (code, stderr) = failed(&attempt(&fx, "run1", "plan", "append"));
+    assert_eq!(code, Some(4), "{stderr}");
+    assert!(
+        stderr.contains("mode append needs cursor_column"),
+        "{stderr}"
+    );
+    assert!(!Path::new(&fx.lake().join("raw/orders/metadata")).exists());
 }
 
 #[test]

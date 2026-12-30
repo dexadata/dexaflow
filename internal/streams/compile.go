@@ -193,16 +193,19 @@ func Prepare(dir, name string, s *domain.StreamConfig, runs int) (string, error)
 
 // inherit copies to a stream's tasks what dag.py set on its placeholder:
 // the trigger rule on the plan, which takes the placeholder's upstream, the
-// pool and pool slots on the data task, which holds the source connections
-// (ADR 0128 item 4), and the retry, timeout and depends_on_past settings on
-// every task, each with its own copy, the way default_args reach every
-// operator. Anything else set on the placeholder is not carried; Warnings
-// names what a user would miss.
+// pool and pool slots on every data task, each of which holds its own
+// source connections (ADR 0128 item 4), and the retry, timeout and
+// depends_on_past settings on every task, each with its own copy, the way
+// default_args reach every operator. The commit keeps the trigger rule
+// Render gave it. Anything else set on the placeholder is not carried;
+// Warnings names what a user would miss.
 func inherit(tasks []domain.TaskSpec, p domain.TaskSpec) {
 	tasks[0].TriggerRule = p.TriggerRule
-	tasks[1].Pool = p.Pool
-	tasks[1].PoolSlots = p.PoolSlots
 	for i := range tasks {
+		if tasks[i].Stream.Role == domain.StreamRoleData {
+			tasks[i].Pool = p.Pool
+			tasks[i].PoolSlots = p.PoolSlots
+		}
 		tasks[i].Retries = cloneInt(p.Retries)
 		tasks[i].RetryDelaySeconds = cloneInt(p.RetryDelaySeconds)
 		tasks[i].RetryExponentialBackoff = p.RetryExponentialBackoff

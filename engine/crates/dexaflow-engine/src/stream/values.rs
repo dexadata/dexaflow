@@ -50,6 +50,10 @@ pub struct PlanOutput {
     pub source: Value,
     /// Splits in the plan.
     pub splits: usize,
+    /// The splits of each data task, by data task index: fixed by the plan
+    /// so every data task and retry of the generation reads the same share
+    /// (the static fan out of ADR 0126 item 11).
+    pub assignment: Vec<Vec<usize>>,
     /// Rows the source estimated.
     pub rows_estimate: u64,
     /// Bytes the source estimated.
@@ -63,6 +67,8 @@ pub struct DataOutput {
     pub version: u32,
     /// The stream.
     pub stream: String,
+    /// Which data task of the stream wrote it.
+    pub index: u32,
     /// The done marker's location, which the commit task reads.
     pub marker: String,
     /// Rows written.
@@ -123,8 +129,17 @@ impl Upstream {
         let mut plan = None;
         let mut data = Vec::new();
         for (task, value) in values {
-            let Ok(out) = serde_json::from_value::<Output>(value.clone()) else {
-                continue;
+            // A value of another task is skipped; one tagged as a stream
+            // value that does not decode is an error, so a newer or broken
+            // shape never reads as a missing value.
+            let out = match serde_json::from_value::<Output>(value.clone()) {
+                Ok(out) => out,
+                Err(_) if value.get("dexaflow_stream").is_none() => continue,
+                Err(e) => {
+                    return Err(UpstreamError(format!(
+                        "the value of {task} is a stream value this engine cannot read: {e}"
+                    )));
+                }
             };
             match out {
                 Output::Plan(p) if p.stream == stream => {
@@ -181,6 +196,7 @@ mod tests {
             cursor_to: None,
             source: serde_json::json!({"splits": []}),
             splits: 0,
+            assignment: vec![vec![]],
             rows_estimate: 0,
             bytes_estimate: 0,
         }
@@ -190,6 +206,7 @@ mod tests {
         DataOutput {
             version: VALUE_VERSION,
             stream: stream.into(),
+            index: 0,
             marker: marker.into(),
             rows: 3,
             files: 1,
@@ -230,6 +247,21 @@ mod tests {
         assert_eq!(
             up.data,
             vec![("orders.data".to_owned(), data("orders", "m1"))]
+        );
+    }
+
+    #[test]
+    fn a_tagged_value_that_does_not_decode_is_an_error_not_a_gap() {
+        let mut values = map(&[("orders.plan", Output::Plan(plan("orders")))]);
+        values.insert(
+            "orders.data".into(),
+            serde_json::json!({"dexaflow_stream": "data", "stream": "orders"}),
+        );
+        values.insert("other".into(), serde_json::json!({"x": 1}));
+        let e = Upstream::of("orders", &values).unwrap_err();
+        assert!(
+            e.0.starts_with("the value of orders.data is a stream value this engine cannot read"),
+            "{e}"
         );
     }
 

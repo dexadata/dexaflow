@@ -211,6 +211,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type StreamSource](<#StreamSource>)
 - [type StreamSourceConfig](<#StreamSourceConfig>)
 - [type StreamSpec](<#StreamSpec>)
+  - [func \(s \*StreamSpec\) DataTaskCount\(\) int](<#StreamSpec.DataTaskCount>)
 - [type StreamTransform](<#StreamTransform>)
 - [type StreamTransformConfig](<#StreamTransformConfig>)
 - [type SuspensionMode](<#SuspensionMode>)
@@ -490,6 +491,12 @@ const MaxMarkerRecursionDepth = 100
 const MaxSourceModeBytes = 128 << 10
 ```
 
+<a name="MaxStreamDataTasks"></a>MaxStreamDataTasks bounds StreamSpec.DataTasks. Each data task is a pod per run that reads at the same time as the others, from a source the operator usually does not own \(ADR 0128 item 4\), so the bound is about the source, not about Dexaflow.
+
+```go
+const MaxStreamDataTasks = 64
+```
+
 <a name="MaxStreamSafetyLagSeconds"></a>MaxStreamSafetyLagSeconds bounds SafetyLagSeconds \(ten years\), the same bound the time sensors use.
 
 ```go
@@ -691,7 +698,7 @@ CheckDockerfileWord refuses a value the Dockerfile format would split into new w
 The value is named in the error because a stray newline in YAML is invisible in the source.
 
 <a name="CheckEngineTasks"></a>
-## func [CheckEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L146>)
+## func [CheckEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L169>)
 
 ```go
 func CheckEngineTasks(enabled bool, d *DAGSpec) error
@@ -866,7 +873,7 @@ func NewTenantSchemaCompiler() *jsonschema.Compiler
 NewTenantSchemaCompiler returns a JSON Schema compiler for a schema a tenant wrote, such as a DAG param schema. Add the schema under TenantSchemaURL so errors never name a local path. It resolves references into the schema itself \(its "$defs"\) and the standard draft meta\-schemas the library ships, and refuses every other "$ref": no local file and no remote URL is loaded.
 
 <a name="NormalizeStartDate"></a>
-## func [NormalizeStartDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L152>)
+## func [NormalizeStartDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L158>)
 
 ```go
 func NormalizeStartDate(v string) (string, error)
@@ -1577,7 +1584,7 @@ type DAG struct {
 ```
 
 <a name="DAGConfig"></a>
-## type [DAGConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L124-L134>)
+## type [DAGConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L130-L140>)
 
 DAGConfig is the dag: block of dexaflow.yaml: the DAG fields of a project whose DAG is its streams \(\#2948\), which has no DAG file to declare them.
 
@@ -1766,7 +1773,7 @@ func (d *DAGSpec) DeclaresCallback(kind string) bool
 DeclaresCallback reports whether the DAG declares the DAG\-level callback kind \(DagCallbackOnFailure or DagCallbackOnSuccess\).
 
 <a name="DAGSpec.HasEngineTasks"></a>
-### func \(\*DAGSpec\) [HasEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L140>)
+### func \(\*DAGSpec\) [HasEngineTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L163>)
 
 ```go
 func (d *DAGSpec) HasEngineTasks() bool
@@ -1822,7 +1829,7 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
 
 <a name="DAGSpec.TaskStreamJSON"></a>
-### func \(\*DAGSpec\) [TaskStreamJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L163>)
+### func \(\*DAGSpec\) [TaskStreamJSON](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L186>)
 
 ```go
 func (d *DAGSpec) TaskStreamJSON(t TaskSpec) ([]byte, error)
@@ -2478,7 +2485,7 @@ func (c *DexaflowConfig) BakedFileAllowed(rel string) bool
 BakedFileAllowed reports whether rel, a context\-relative slash path as the secret warnings print it, is listed in allow\_baked\_files. An entry matches after cleaning \("./.env" and ".aws/" name .env and .aws\); a bare name only matches at the project root.
 
 <a name="DexaflowConfig.StreamNames"></a>
-### func \(\*DexaflowConfig\) [StreamNames](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L73>)
+### func \(\*DexaflowConfig\) [StreamNames](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L79>)
 
 ```go
 func (c *DexaflowConfig) StreamNames() []string
@@ -3354,7 +3361,7 @@ type StagingVolumeState struct {
 ```
 
 <a name="StreamConfig"></a>
-## type [StreamConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L21-L45>)
+## type [StreamConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L21-L51>)
 
 StreamConfig is one entry of the streams: section of dexaflow.yaml \(ADR 0126, Dexa Engine\): extract from a source, apply an optional SQL transform, load into a sink. The map key is the stream's name, which names its task group and prefixes its plan, data and commit task ids. Experimental: the compiler refuses a stream unless DEXAFLOW\_EXPERIMENTAL\_ENGINE is set.
 
@@ -3383,11 +3390,17 @@ type StreamConfig struct {
     // OnSchemaChange is what a new plan does with a changed source schema
     // (ADR 0128 item 7): fail (the default), add_columns or ignore_new.
     OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty" yaml:"on_schema_change,omitempty"`
+    // DataTasks is how many data tasks read the stream in parallel, fixed at
+    // compile time (ADR 0126 item 11): 1 (the default) to MaxStreamDataTasks.
+    // The plan spreads its splits over them, a data task with no split skips
+    // itself, and a source view that cannot cross pods reads on the first
+    // one only (ADR 0128 item 1).
+    DataTasks int `json:"data_tasks,omitempty" yaml:"data_tasks,omitempty"`
 }
 ```
 
 <a name="StreamFormat"></a>
-## type [StreamFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L64>)
+## type [StreamFormat](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L65>)
 
 StreamFormat is the file format of a file sink. Empty means StreamFormatParquet.
 
@@ -3402,7 +3415,7 @@ const StreamFormatParquet StreamFormat = "parquet"
 ```
 
 <a name="StreamMode"></a>
-## type [StreamMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L36>)
+## type [StreamMode](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L37>)
 
 StreamMode is how a stream's rows land in the sink \(ADR 0127 item 11\).
 
@@ -3424,7 +3437,7 @@ const (
 ```
 
 <a name="StreamRole"></a>
-## type [StreamRole](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L20>)
+## type [StreamRole](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L21>)
 
 StreamRole is which part of a stream's commit protocol a task performs \(ADR 0127 item 1\).
 
@@ -3449,7 +3462,7 @@ const (
 ```
 
 <a name="StreamSchemaChange"></a>
-## type [StreamSchemaChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L50>)
+## type [StreamSchemaChange](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L51>)
 
 StreamSchemaChange is what a new plan does when the source schema changed \(ADR 0128 item 7\).
 
@@ -3471,7 +3484,7 @@ const (
 ```
 
 <a name="StreamSink"></a>
-## type [StreamSink](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L130-L134>)
+## type [StreamSink](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L153-L157>)
 
 StreamSink is where a stream writes: a path under a managed connection, in Format.
 
@@ -3484,7 +3497,7 @@ type StreamSink struct {
 ```
 
 <a name="StreamSinkConfig"></a>
-## type [StreamSinkConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L64-L68>)
+## type [StreamSinkConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L70-L74>)
 
 StreamSinkConfig names the managed connection a stream loads into, the location inside it and the file format.
 
@@ -3497,7 +3510,7 @@ type StreamSinkConfig struct {
 ```
 
 <a name="StreamSource"></a>
-## type [StreamSource](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L117-L121>)
+## type [StreamSource](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L140-L144>)
 
 StreamSource is what a stream reads: a table or a query over a managed connection, exactly one of the two.
 
@@ -3510,7 +3523,7 @@ type StreamSource struct {
 ```
 
 <a name="StreamSourceConfig"></a>
-## type [StreamSourceConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L49-L53>)
+## type [StreamSourceConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L55-L59>)
 
 StreamSourceConfig names the managed connection a stream reads and what it reads there: a table or a query, exactly one.
 
@@ -3523,7 +3536,7 @@ type StreamSourceConfig struct {
 ```
 
 <a name="StreamSpec"></a>
-## type [StreamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L80-L102>)
+## type [StreamSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L87-L115>)
 
 StreamSpec is one stream of a DAG, an entry of dag.json's \`streams\` keyed by the stream's name: what it reads, how it transforms and where it loads. The compiler writes it from the \`streams\` section of dexaflow.yaml. Each of the stream's tasks names it \(TaskStream\); the agent hands the engine the definition with the task's role \(DAGSpec.TaskStreamJSON\). It carries connection ids, never credentials.
 
@@ -3550,11 +3563,26 @@ type StreamSpec struct {
     // OnSchemaChange is what a new plan does with a changed source schema;
     // empty is fail.
     OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty"`
+    // DataTasks is how many data tasks the stream has, fixed at compile
+    // time (the static fan out of ADR 0126 item 11); zero means one. The
+    // plan spreads its splits over them and a data task left with no split
+    // skips itself; under a view that cannot cross pods (a session snapshot,
+    // ADR 0128 item 1) every split goes to the first one.
+    DataTasks int `json:"data_tasks,omitempty"`
 }
 ```
 
+<a name="StreamSpec.DataTaskCount"></a>
+### func \(\*StreamSpec\) [DataTaskCount](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L119>)
+
+```go
+func (s *StreamSpec) DataTaskCount() int
+```
+
+DataTaskCount is the number of data tasks of s: DataTasks, or one when it is unset.
+
 <a name="StreamTransform"></a>
-## type [StreamTransform](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L124-L126>)
+## type [StreamTransform](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L147-L149>)
 
 StreamTransform is the SQL a stream applies to the rows it read.
 
@@ -3565,7 +3593,7 @@ type StreamTransform struct {
 ```
 
 <a name="StreamTransformConfig"></a>
-## type [StreamTransformConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L57-L60>)
+## type [StreamTransformConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L63-L66>)
 
 StreamTransformConfig is a stream's SQL, written inline \(SQL\) or in a file relative to dexaflow.yaml \(SQLFile\), never both.
 
@@ -3881,7 +3909,7 @@ func (t TaskSpec) EffectivePoolSlots() int
 EffectivePoolSlots is the number of pool slots the task takes: its PoolSlots, or 1 when unset \(ADR 0066\).
 
 <a name="TaskSpec.IsEngineTask"></a>
-### func \(TaskSpec\) [IsEngineTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L137>)
+### func \(TaskSpec\) [IsEngineTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L160>)
 
 ```go
 func (t TaskSpec) IsEngineTask() bool
@@ -3990,7 +4018,7 @@ type TaskStateEntry struct {
 ```
 
 <a name="TaskStream"></a>
-## type [TaskStream](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L106-L113>)
+## type [TaskStream](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/stream.go#L125-L136>)
 
 TaskStream is a stream task's dag.json \`stream\` property: which stream of the DAG the task belongs to and its part of the commit protocol.
 
@@ -4002,6 +4030,10 @@ type TaskStream struct {
     Name string `json:"name"`
     // Role is the part of the commit protocol this task performs.
     Role StreamRole `json:"role"`
+    // Index is which data task of the stream this is, from 0 to
+    // StreamSpec.DataTaskCount() - 1; only a data task has one. The plan
+    // assigns splits by index.
+    Index int `json:"index,omitempty"`
 }
 ```
 

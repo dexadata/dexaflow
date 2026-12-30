@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dexadata/dexaflow/internal/domain"
+	"github.com/dexadata/dexaflow/internal/streams"
 	agentv1 "github.com/dexadata/dexaflow/proto/agent/v1"
 )
 
@@ -66,5 +68,51 @@ func TestStreamEngineContract(t *testing.T) {
 		if strings.HasPrefix(e.Name(), "dexaflow-stream-") {
 			t.Errorf("%s left behind after the run", e.Name())
 		}
+	}
+}
+
+// TestStreamEngineContractFanOut hands the real engine a data task of a
+// stream with three data tasks, its spec built by the compiler and the DAG
+// the way the server builds it: the engine takes the index and the count and
+// goes on to the source connection, which it refuses for its sslmode, not
+// the task file.
+func TestStreamEngineContractFanOut(t *testing.T) {
+	bin := os.Getenv("DEXAFLOW_ENGINE_CONTRACT_BINARY")
+	if bin == "" {
+		t.Skip("DEXAFLOW_ENGINE_CONTRACT_BINARY is not set")
+	}
+	abs, err := filepath.Abs(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(engineBinaryEnv, abs)
+	cfg := &domain.StreamConfig{
+		Source:    domain.StreamSourceConfig{Connection: "pg_main", Table: "public.orders"},
+		Sink:      domain.StreamSinkConfig{Connection: "lake", Path: "raw/orders"},
+		DataTasks: 3,
+	}
+	tasks, _, def := streams.Render(streams.Input{Name: "orders", Config: cfg})
+	dag := &domain.DAGSpec{Streams: map[string]domain.StreamSpec{"orders": def}}
+	raw, err := dag.TaskStreamJSON(tasks[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := streamSpec()
+	spec.TaskId, spec.StreamJson = tasks[3].TaskID, string(raw)
+	client := streamClient(spec)
+	sink := &recordingSink{}
+	r := newRunner(client, &fakeCmd{}, sink)
+	r.Cmd = NewExecRunner()
+	r.ReturnPath = filepath.Join(t.TempDir(), "return_value.json")
+	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
+
+	_ = r.Run(context.Background())
+
+	last := client.reports[len(client.reports)-1]
+	log := strings.Join(sink.lines, "\n")
+	if last.GetExitCode() != 3 || !strings.Contains(log, `"task_id":"orders.data_2"`) ||
+		!strings.Contains(log, `connection pg_main: invalid stream: sslmode \"require\" is not supported`) {
+		t.Fatalf("last report = %v exit %d, want orders.data_2 to reach the source connection; log:\n%s",
+			last.GetState(), last.GetExitCode(), log)
 	}
 }

@@ -34,6 +34,10 @@ type engineCmd struct {
 	connPath    string
 	resultPath  string
 	writeResult bool
+	// skip, when set, is written to the skip file before exiting with
+	// exitCode, as the engine does for a data task with no split.
+	skip     string
+	skipPath string
 }
 
 func (c *engineCmd) Run(_ context.Context, argv, env []string, _, _ io.Writer) (int, error) {
@@ -58,6 +62,12 @@ func (c *engineCmd) Run(_ context.Context, argv, env []string, _, _ io.Writer) (
 	c.connFile, c.connMode = read(c.connPath)
 	if info, err := os.Stat(filepath.Dir(c.connPath)); err == nil {
 		c.dirMode = info.Mode().Perm()
+	}
+	c.skipPath = envValue(env, "DEXAFLOW_STREAM_SKIP_FILE")
+	if c.skip != "" && c.skipPath != "" {
+		if err := os.WriteFile(c.skipPath, []byte(c.skip), 0o600); err != nil {
+			c.readErr = err
+		}
 	}
 	if c.writeResult && c.resultPath != "" {
 		if err := os.WriteFile(c.resultPath, []byte(c.result), 0o600); err != nil {
@@ -471,5 +481,53 @@ func TestStreamTaskFileCarriesTheUpstreamReturnValues(t *testing.T) {
 	if string(task.Upstream["orders.plan"]) != `{"dexaflow_stream":"plan","stream":"orders"}` ||
 		string(task.Upstream["orders.data"]) != `{"dexaflow_stream":"data","marker":"m"}` {
 		t.Errorf("upstream = %s", cmd.taskFile)
+	}
+}
+
+// A data task the plan left without a split skips itself (the static fan
+// out of ADR 0126 item 11): the engine writes the reason to the skip file the
+// agent names and exits with the skip code, and the agent reports the
+// attempt skipped and pushes no return value, so the commit reads no marker
+// for it.
+func TestRunnerSkipsAStreamDataTaskWithNoSplit(t *testing.T) {
+	client := streamClient(streamSpec())
+	cmd := &engineCmd{skip: "stream orders: data task 2 of 3 has no split", exitCode: skipExitCode}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	dir := t.TempDir()
+	r.ReturnPath = filepath.Join(dir, "return_value.json")
+	r.SkipPath = filepath.Join(dir, "skip.txt")
+	r.TmpDir = filepath.Join(dir, "tmp")
+
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if cmd.skipPath != r.SkipPath {
+		t.Fatalf("DEXAFLOW_STREAM_SKIP_FILE = %q, want the runner's skip path %q", cmd.skipPath, r.SkipPath)
+	}
+	if last := client.states[len(client.states)-1]; last != agentv1.TaskState_TASK_STATE_SKIPPED {
+		t.Fatalf("final state = %v, want skipped", last)
+	}
+	if len(client.pushed) != 0 {
+		t.Errorf("pushed = %v, want no return value from a skipped data task", client.pushed)
+	}
+}
+
+// The skip code alone, with no skip file, is an ordinary failure, as for
+// every other task kind: an engine that crashes with 99 never reads as a
+// data task with no work.
+func TestRunnerFailsAStreamExitingWithTheSkipCodeAndNoFile(t *testing.T) {
+	client := streamClient(streamSpec())
+	cmd := &engineCmd{exitCode: skipExitCode}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	dir := t.TempDir()
+	r.ReturnPath = filepath.Join(dir, "return_value.json")
+	r.SkipPath = filepath.Join(dir, "skip.txt")
+	r.TmpDir = filepath.Join(dir, "tmp")
+
+	_ = r.Run(context.Background())
+	if last := client.states[len(client.states)-1]; last != agentv1.TaskState_TASK_STATE_FAILED {
+		t.Fatalf("final state = %v, want failed", last)
 	}
 }

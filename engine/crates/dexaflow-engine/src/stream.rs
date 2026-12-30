@@ -24,6 +24,8 @@ use opentelemetry::{Context, KeyValue};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::fanout::MAX_DATA_TASKS;
+
 /// Names the task file.
 pub const TASK_FILE_ENV: &str = "DEXAFLOW_STREAM_TASK_FILE";
 
@@ -33,6 +35,11 @@ pub const CONNECTIONS_FILE_ENV: &str = "DEXAFLOW_STREAM_CONNECTIONS_FILE";
 /// Names the file a successful run writes its result to; the agent pushes it
 /// as the task's return value.
 pub const RESULT_FILE_ENV: &str = "DEXAFLOW_STREAM_RESULT_FILE";
+
+/// Names the file a data task the plan left without a split writes its
+/// reason to before it exits with [`EXIT_SKIP`]; the agent then reports the
+/// attempt skipped (the static fan out of ADR 0126 item 11).
+pub const SKIP_FILE_ENV: &str = "DEXAFLOW_STREAM_SKIP_FILE";
 
 /// The task file shape this engine reads.
 pub const TASK_FILE_VERSION: u32 = 1;
@@ -47,6 +54,11 @@ pub const EXIT_UNSUPPORTED: u8 = 4;
 /// Exit code of a stream task that failed while it ran: a connector, the
 /// sink's atomic step or a stop. The agent's retries apply.
 pub const EXIT_FAILED: u8 = 1;
+
+/// Exit code of a data task that skips itself, with its reason in the skip
+/// file. It is the agent's skip code for every task kind; without the file
+/// the agent reads it as a failure.
+pub const EXIT_SKIP: u8 = 99;
 
 /// A credential. It is read from the connections file and handed to a
 /// connector; it is never displayed, and its `Debug` is redacted.
@@ -282,6 +294,13 @@ pub struct StreamSpec {
     /// The schema change setting; absent is fail.
     #[serde(default)]
     pub on_schema_change: Option<SchemaChange>,
+    /// The stream's data task count (static fan out); absent is one.
+    #[serde(default)]
+    pub data_tasks: Option<u32>,
+    /// Which data task this is; absent is the first. Only a data task has
+    /// one.
+    #[serde(default)]
+    pub index: Option<u32>,
 }
 
 impl StreamSpec {
@@ -295,6 +314,18 @@ impl StreamSpec {
     #[must_use]
     pub fn on_schema_change(&self) -> SchemaChange {
         self.on_schema_change.unwrap_or(SchemaChange::Fail)
+    }
+
+    /// The stream's data task count, one when absent.
+    #[must_use]
+    pub fn data_tasks(&self) -> u32 {
+        self.data_tasks.unwrap_or(1)
+    }
+
+    /// This data task's index, 0 when absent.
+    #[must_use]
+    pub fn index(&self) -> u32 {
+        self.index.unwrap_or(0)
     }
 
     /// Checks what the Go side checks at register, since the engine also runs
@@ -329,6 +360,29 @@ impl StreamSpec {
         }
         if self.safety_lag_seconds.is_some() && self.cursor_column.is_none() {
             return Err("safety_lag_seconds needs cursor_column".into());
+        }
+        self.validate_fan_out()
+    }
+
+    fn validate_fan_out(&self) -> Result<(), String> {
+        let n = self.data_tasks();
+        if n == 0 || n > MAX_DATA_TASKS {
+            return Err(format!(
+                "data_tasks {n} is not between 1 and {MAX_DATA_TASKS}"
+            ));
+        }
+        if self.index.is_some() && self.role != Role::Data {
+            return Err(format!(
+                "a {} task has index {}; only a data task has an index",
+                self.role,
+                self.index()
+            ));
+        }
+        if self.index() >= n {
+            return Err(format!(
+                "data task index {} is outside a stream of {n} data tasks",
+                self.index()
+            ));
         }
         Ok(())
     }
@@ -613,7 +667,30 @@ fn execute(
     });
     let seconds = started.elapsed().as_secs_f64();
     match result {
-        Ok(done) => {
+        Ok(etl::Ended::Skipped(reason)) => {
+            cx.span()
+                .set_attribute(KeyValue::new("dexaflow.skipped", true));
+            match skip(env, &reason) {
+                Ok(()) => {
+                    log.info(
+                        "stream task skipped",
+                        &[
+                            ("reason", Value::from(reason)),
+                            ("duration_seconds", Value::from(seconds)),
+                        ],
+                    )?;
+                    Ok(EXIT_SKIP)
+                }
+                Err(why) => {
+                    // The agent named no usable skip file: its contract,
+                    // which a retry does not change.
+                    crate::telemetry::fail(cx, &why);
+                    log.error("stream task failed", &why)?;
+                    Ok(EXIT_CONTRACT)
+                }
+            }
+        }
+        Ok(etl::Ended::Finished(done)) => {
             if let Err(e) = report::write_metrics(env, done.counts) {
                 log.line(
                     "WARN",
@@ -670,6 +747,26 @@ pub mod report;
 pub mod store;
 pub mod transform;
 pub mod values;
+
+/// Skips this data task: writes `reason` to the skip file, so that its exit
+/// with [`EXIT_SKIP`] reads as skipped to the agent. A data task does this
+/// when the plan gave it no split ([`crate::fanout::Work::Skip`]).
+///
+/// # Errors
+///
+/// Why the skip file could not be written: the task then fails, since exit
+/// 99 alone reads as a failure.
+pub fn skip(env: &dyn Fn(&str) -> Option<String>, reason: &str) -> Result<(), String> {
+    let Some(path) = env(SKIP_FILE_ENV).filter(|p| !p.is_empty()) else {
+        return Err(format!("{SKIP_FILE_ENV} is not set; cannot skip: {reason}"));
+    };
+    std::fs::write(&path, reason).map_err(|e| {
+        format!(
+            "cannot write the skip file {path}: {}; cannot skip: {reason}",
+            e.kind()
+        )
+    })
+}
 
 #[cfg(test)]
 mod tests;

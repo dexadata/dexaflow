@@ -355,7 +355,8 @@
           "key": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "Columns a merge matches rows on. Only with mode merge." },
           "cursor_column": { "type": "string", "minLength": 1, "description": "Makes the stream incremental (ADR 0128 item 3). Only with mode append or merge." },
           "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Longest time a source transaction may stay open (ADR 0128 item 3). Only with cursor_column." },
-          "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "default": "fail", "description": "What a new plan does with a changed source schema (ADR 0128 item 7)." }
+          "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "default": "fail", "description": "What a new plan does with a changed source schema (ADR 0128 item 7)." },
+          "data_tasks": { "type": "integer", "minimum": 1, "maximum": 64, "default": 1, "description": "Number of data tasks that read the stream in parallel pods, fixed at compile time (ADR 0126 item 11). The plan spreads its splits over them; one with no split is skipped. A source view that cannot cross pods (a Postgres full refresh) reads on the first one only (ADR 0128)." }
         }
       }
     },

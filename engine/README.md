@@ -81,13 +81,23 @@ the task's upstream tasks, so plan, data and commit chain through return
 values only:
 
 - **plan** reads the sink's head, plans the source and returns the
-  generation, the expected head and the source's plan with its splits.
-- **data** reads every split of that plan into attempt scoped staging and
-  returns its done marker with the rows, files and bytes.
-- **commit** publishes exactly the markers of its upstream data tasks in one
-  atomic step and returns `applied` or `already_applied`.
+  generation, the expected head, the source's plan with its splits and
+  which data task reads which split (`assignment`, `src/fanout.rs`).
+- **data** reads its share of the splits into attempt scoped staging and
+  returns its done marker with the rows, files and bytes. With
+  `data_tasks` above one, a data task the plan gave nothing writes the
+  reason to `DEXAFLOW_STREAM_SKIP_FILE` and exits 99, which the agent
+  reports as skipped. Under a session snapshot (a Postgres full refresh)
+  every split goes to the first data task, since the snapshot cannot cross
+  pods; otherwise they spread over at most the plan's connection count of
+  tasks, each opening its share of those connections.
+- **commit** checks it has the marker of every data task with work and no
+  other, then publishes exactly those markers in one atomic step and
+  returns `applied` or `already_applied`.
 
-Today a stream reads Postgres (`postgres`) into Parquet on a local directory
+Today a stream runs with mode `replace` only (an append needs the
+incremental cursor, not dispatched yet, or every run would add the whole
+table again) and reads Postgres (`postgres`) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
 bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
@@ -97,10 +107,14 @@ from the pod's workload identity: the metadata server on GKE, the web identity
 token of EKS, the container credentials endpoint or the instance metadata.
 `src/stream/store.rs` has the details. A transform is one `SELECT` over the table `source`, planned with the
 DataFusion SQL planner and compiled into physical expressions that run on
-each batch (`src/stream/transform.rs`); only row by row queries and no
-volatile function are accepted, so the result does not depend on the splits.
-Exit codes: 0 done, 1 failed, 3
-contract error, 4 a connector or feature this build lacks.
+each batch (`src/stream/transform.rs`); only row by row queries and
+immutable functions are accepted (not `random()` or `now()`), so the result
+does not depend on the splits or on when a retry runs.
+Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
+lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
+broken record, a schema mismatch, another generation published first), 4 a
+connector or feature this build lacks, 99 a data task with no split (only
+with the skip file).
 
 Every line on stderr is a JSON object with the attempt's keys (`tenant_id`,
 `dag_id`, `run_id`, `task_id`, `try_number`, plus `stream` and `role`). The
@@ -121,7 +135,8 @@ bucket at `DEXAFLOW_ENGINE_TEST_S3` (`http://key:secret@host:port/bucket`, CI
 runs LocalStack) and a real GCS bucket at `DEXAFLOW_ENGINE_TEST_GCS`
 (`gs://bucket/prefix`, optional, as the emulators lack the XML multipart
 upload the writer uses), and
-`test/e2e/lite-stream.sh` runs a stream on Local with a killed data task.
+`test/e2e/lite-stream.sh` runs a stream on Local with a killed data task,
+and one fanned out to three data tasks.
 
 The conformance kit of a connector runs against a real server. For the
 Postgres source, point `DEXAFLOW_ENGINE_TEST_PG` at a server where the user

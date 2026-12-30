@@ -44,6 +44,7 @@ func TestStreamConfigAcceptsEveryOptionalField(t *testing.T) {
 	s.CursorColumn = "updated_at"
 	s.SafetyLagSeconds = &lag
 	s.OnSchemaChange = "add_columns"
+	s.DataTasks = MaxStreamDataTasks
 	if err := streamsConfig(s).Validate(); err != nil {
 		t.Fatalf("valid stream rejected: %v", err)
 	}
@@ -94,6 +95,8 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 		{"cursor with default mode", func(s *StreamConfig) { s.CursorColumn = "u" }, "streams.orders.cursor_column needs mode append or merge"},
 		{"cursor with replace", func(s *StreamConfig) { s.Mode = StreamModeReplace; s.CursorColumn = "u" }, "streams.orders.cursor_column needs mode append or merge"},
 		{"lag without cursor", func(s *StreamConfig) { s.SafetyLagSeconds = &lag }, "streams.orders.safety_lag_seconds needs cursor_column"},
+		{"negative data tasks", func(s *StreamConfig) { s.DataTasks = -1 }, "/streams/orders/data_tasks"},
+		{"too many data tasks", func(s *StreamConfig) { s.DataTasks = MaxStreamDataTasks + 1 }, "/streams/orders/data_tasks"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
