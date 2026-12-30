@@ -204,12 +204,22 @@ git push -u origin fix/clear-error-message
   before merging), and no pull request workflow depends on a repository
   secret. See "Pull requests from a fork" in
   [`CONTRIBUTING.md`](https://github.com/dexadata/dexaflow/blob/main/CONTRIBUTING.md).
-- **Public APIs do not break by accident.** The API compatibility check
-  compares `proto/` (`buf breaking`), `docs/api/openapi.yaml` (`oasdiff
-  breaking`) and the exported API of every package under `pkg/` (`apidiff`)
-  with the base branch. An intended break needs the **`breaking-change`**
-  label, applied by a maintainer, and a changelog fragment of kind `Changed` or
-  `Removed` that names it. Run `scripts/api-compat.sh <checkout-of-main>` to see the verdict locally.
+- **Public APIs and the other stable surfaces do not break by accident.** The
+  API compatibility check compares `proto/` (`buf breaking`),
+  `docs/api/openapi.yaml` (`oasdiff breaking`), the exported API of every
+  package under `pkg/` (`apidiff`) and the surfaces that
+  `scripts/surface-compat.py` reads (the Helm values schema, the
+  `dexaflow.yaml` and DAG schemas, the generated CLI and settings references:
+  a removed value, key, variable, command or flag is a break, and what the
+  [stability page](/project/stability/) marks Experimental is left out). It
+  compares with the base branch and again with the last GA tag. Against the
+  base, an intended break needs the **`breaking-change`** label, applied by a
+  maintainer, and a changelog fragment of kind `Breaking`, `Changed` or
+  `Removed` that names it. Against the GA, every break since that release is
+  listed, and the check passes while the pending changelog announces one of
+  those kinds. Run `scripts/api-compat.sh <checkout-of-main>`, or
+  `API_COMPAT_AGAINST=ga scripts/api-compat.sh <checkout-of-the-tag>`, to see
+  the verdict locally.
 - **Performance changes show their numbers.** A pull request that touches the
   scheduler, storage, API, UI, executor or domain packages gets a Benchmarks
   job: the baseline benchmarks run six times on the base branch and on the

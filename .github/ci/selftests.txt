@@ -75,6 +75,8 @@ scripts/release-notes.sh
 scripts/release-promote-images.sh
 scripts/release-promote-plan.sh
 scripts/release-verify-images.sh
+scripts/selftest-harness.sh
+scripts/surface-compat.py
 scripts/trivy-report.py
 test/e2e/daemonless-deploy-e2e.sh
 test/gcp/lib/experiment.sh
@@ -91,4 +93,3 @@ test/soak/cluster/soak-cluster.sh
 test/soak/soak.sh
 test/soak/warmpool-ab.sh
 website/scripts/ci/render-version-config.py
-scripts/selftest-harness.sh

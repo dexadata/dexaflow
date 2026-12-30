@@ -1,8 +1,12 @@
 # Fails a pull request that breaks a public API without saying so: the agent
-# gRPC protocol (buf breaking), the REST API (oasdiff on docs/api/openapi.yaml)
-# and the Go packages under pkg/ (apidiff), each against the base branch. An
-# intended break passes with the `breaking-change` label and a changelog
-# fragment of kind Changed or Removed. See scripts/api-compat.sh (#1554).
+# gRPC protocol (buf breaking), the REST API (oasdiff on docs/api/openapi.yaml),
+# the Go packages under pkg/ (apidiff) and the other stable surfaces of ADR
+# 0133 (Helm values, dexaflow.yaml, the DAG schema, the CLI and the settings,
+# scripts/surface-compat.py), against the base branch and against the last GA
+# tag. Against the base, an intended break passes with the `breaking-change`
+# label and a changelog fragment of kind Breaking, Changed or Removed; against
+# the GA, with such an entry in the pending changelog. See
+# scripts/api-compat.sh (#1554, #3074).
 #
 # A standalone workflow, like the CHANGELOG guard, so it can trigger on
 # `labeled` / `unlabeled`: applying the label re-runs this check alone.
@@ -79,7 +83,37 @@ jobs:
           else
             echo "set=0" >> "$GITHUB_OUTPUT"
           fi
-      - name: Compare proto, OpenAPI and the pkg/ packages with the base branch
+      - name: Compare proto, OpenAPI, pkg/ and the stable surfaces with the base branch
         env:
           BREAKING_CHANGE_LABEL: ${{ steps.label.outputs.set }}
         run: bash scripts/api-compat.sh "$RUNNER_TEMP/base"
+      # The newest GA tag of the line the base branch releases: any for main,
+      # the minor's own for release-X.Y. Read with ls-remote, so the checkout
+      # stays shallow and fetches one tag.
+      - name: Check out the last GA tag beside the pull request
+        id: ga
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          case "$BASE_REF" in
+            release-*) minor="${BASE_REF#release-}"; pattern="^v${minor//./\\.}\.[0-9]+$" ;;
+          esac
+          tag="$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | grep -E "$pattern" | sort -V | tail -1 || true)"
+          if [ -z "$tag" ]; then
+            echo "::notice::no GA tag for $BASE_REF yet: nothing to compare against"
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+          git worktree add --detach "$RUNNER_TEMP/ga" "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Compare the same surfaces with the last GA tag
+        if: steps.ga.outputs.tag != ''
+        env:
+          API_COMPAT_AGAINST: ga
+          GA_TAG: ${{ steps.ga.outputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "Against $GA_TAG"
+          bash scripts/api-compat.sh "$RUNNER_TEMP/ga"

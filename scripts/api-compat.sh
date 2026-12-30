@@ -14,6 +14,18 @@
 #   - proto/          buf breaking, with the rules buf.yaml selects
 #   - OpenAPI         oasdiff breaking, failing on ERR level changes
 #   - every package under pkg/   apidiff, incompatible changes only
+#   - the Helm values, dexaflow.yaml, the DAG schema, the CLI and the server
+#     settings, which ADR 0133 also declares stable: scripts/surface-compat.py,
+#     where a removed value, key, variable, command or flag is a break and
+#     what the stability page marks Experimental is left out (#3074)
+#
+# It runs a second time against the last GA tag (API_COMPAT_AGAINST=ga), so a
+# break that lands in two steps, or several breaks between a GA and the next
+# minor, are seen together. There the question is what users of that GA will
+# meet, not what this pull request does: a break passes when the head's
+# pending changelog (its fragments, or the [Unreleased] section an rc folded)
+# has an entry of kind Breaking, Changed or Removed. The label is per pull
+# request, so it plays no part against the GA.
 #
 # A break is allowed when it is intended and announced: the pull request
 # carries the `breaking-change` label AND adds a changelog fragment of kind
@@ -30,6 +42,8 @@
 #   BREAKING_CHANGE_LABEL=0|1 scripts/api-compat.sh <base-checkout-dir>
 #       Run from the head checkout. <base-checkout-dir> is a checkout of the
 #       base branch (CI makes one with `git worktree add`).
+#   API_COMPAT_AGAINST=ga scripts/api-compat.sh <ga-checkout-dir>
+#       The same checks against a checkout of the last GA tag.
 #   scripts/api-compat.sh --self-test
 #
 # Locally, against main:
@@ -62,6 +76,35 @@ new_fragment_kinds() {
 		[ -e "$base/$FRAGMENT_DIR/$(basename "$f")" ] && continue
 		fragment_kind "$f"
 	done
+}
+
+# pending_announced <head-dir>: true when the head's pending changelog has an
+# entry of kind Breaking, Changed or Removed: a fragment, or a heading of that
+# kind in [Unreleased] (an rc folds the fragments there).
+pending_announced() {
+	local head="$1" f
+	for f in "$head/$FRAGMENT_DIR"/*.yaml "$head/$FRAGMENT_DIR"/*.yml; do
+		[ -f "$f" ] || continue
+		fragment_kind "$f" | grep -qE "$ANNOUNCE_KINDS_RE" && return 0
+	done
+	[ -f "$head/CHANGELOG.md" ] || return 1
+	awk '/^## \[Unreleased\]/ { u = 1; next } u && /^## / { exit } u && /^### (Breaking|Changed|Removed)[[:space:]]*$/ { found = 1 } END { exit !found }' "$head/CHANGELOG.md"
+}
+
+# decide_ga <found-breaks:0|1> <announced:0|1>: the decision against the last
+# GA tag. Returns 0 when the pull request may merge.
+decide_ga() {
+	if [ "$1" != 1 ]; then
+		echo "OK: no breaking change to a stable surface since the last GA."
+		return 0
+	fi
+	if [ "$2" = 1 ]; then
+		echo "OK: the breaks above since the last GA are announced in the pending changelog."
+		return 0
+	fi
+	echo "FAIL: since the last GA this branch breaks a stable surface (see above), and its pending changelog announces no break."
+	echo "Restore compatibility, or add a changelog fragment of kind Breaking, Changed or Removed that names the break (make changelog)."
+	return 1
 }
 
 # decide <found-breaks:0|1> <label:0|1> <new fragment kinds, newline separated>
@@ -132,6 +175,14 @@ go_breaks() { # <base-dir>
 	return "$found"
 }
 
+surfaces_breaks() { # <base-dir>
+	local out rc=0
+	command -v python3 >/dev/null 2>&1 || { echo "python3 is not installed"; return 2; }
+	out=$(python3 "$ROOT/scripts/surface-compat.py" "$1" "$ROOT" 2>&1) || rc=$?
+	printf '%s\n' "$out" | awk 'NF'
+	case "$rc" in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
+}
+
 # public_go_pkgs: every Go package under pkg/ in the head, as ./pkg/<path>,
 # one per line. A failure to list them is a failure of the check.
 public_go_pkgs() {
@@ -146,15 +197,26 @@ run() { # <base-dir>
 		mapfile -t GO_PKGS < <(public_go_pkgs) || true
 		[ "${#GO_PKGS[@]}" -gt 0 ] || { echo "FAIL: no Go package found under pkg/" >&2; return 2; }
 	fi
-	for name in proto openapi go; do
+	local against="${API_COMPAT_AGAINST:-base}" what="the base branch"
+	# Against the GA a listed break is a warning: whether it fails depends on
+	# the changelog, and decide_ga says so in the line that ends the run.
+	local level=error
+	[ "$against" = ga ] && { what="the last GA tag"; level=warning; }
+	for name in proto openapi go surfaces; do
 		rc=0; out=$("${name}_breaks" "$base" 2>&1) || rc=$?
 		case "$rc" in
 			0) echo "OK   ${name}: no breaking change" ;;
-			1) echo "::error::${name}: breaking change against the base branch"; printf '%s\n' "$out" | sed 's/^/     /'; breaks=1 ;;
+			1) echo "::${level}::${name}: breaking change against $what"; printf '%s\n' "$out" | sed 's/^/     /'; breaks=1 ;;
 			*) echo "::error::${name}: the check could not run"; printf '%s\n' "$out" | sed 's/^/     /'; broken=1 ;;
 		esac
 	done
 	[ "$broken" -eq 0 ] || { echo "FAIL: at least one API check could not run; fix the job, not the pull request."; return 2; }
+	if [ "$against" = ga ]; then
+		local announced=0
+		pending_announced "$ROOT" && announced=1
+		decide_ga "$breaks" "$announced"
+		return
+	fi
 	decide "$breaks" "${BREAKING_CHANGE_LABEL:-0}" "$(new_fragment_kinds "$ROOT" "$base")"
 }
 
@@ -180,6 +242,18 @@ self_test() {
 	_expect "a break with the label and a Changed fragment passes" 0 "announced" -- decide 1 1 $'Fixed\nChanged'
 	_expect "a break with the label and a Removed fragment passes" 0 "announced" -- decide 1 1 "Removed"
 	_expect "a break with the label and a Breaking fragment passes" 0 "announced" -- decide 1 1 "Breaking"
+
+	# Against the last GA: the pending changelog decides, not the label.
+	_expect "ga: no break passes" 0 "since the last GA" -- decide_ga 0 0
+	_expect "ga: an unannounced break fails" 1 "announces no break" -- decide_ga 1 0
+	_expect "ga: an announced break passes" 0 "announced" -- decide_ga 1 1
+	mkdir -p "$tmp/p1/$FRAGMENT_DIR" "$tmp/p2" "$tmp/p3"
+	printf 'kind: Removed\nbody: x\n' >"$tmp/p1/$FRAGMENT_DIR/r.yaml"
+	printf '# C\n\n## [Unreleased]\n\n### Changed\n\n- y\n\n## [1.0.0] - 2026-01-01\n' >"$tmp/p2/CHANGELOG.md"
+	printf '# C\n\n## [Unreleased]\n\n### Fixed\n\n- y\n\n## [1.0.0] - 2026-01-01\n\n### Removed\n\n- old\n' >"$tmp/p3/CHANGELOG.md"
+	_expect "ga: a pending Removed fragment announces" 0 "" -- pending_announced "$tmp/p1"
+	_expect "ga: a Changed heading in [Unreleased] announces" 0 "" -- pending_announced "$tmp/p2"
+	_expect "ga: a Removed heading of a dated section does not" 1 "" -- pending_announced "$tmp/p3"
 
 	# Which fragments are new.
 	mkdir -p "$tmp/h/$FRAGMENT_DIR" "$tmp/b/$FRAGMENT_DIR"
