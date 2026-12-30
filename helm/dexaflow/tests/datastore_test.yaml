@@ -70,7 +70,7 @@ tests:
     template: deployment.yaml
     asserts:
       - failedTemplate:
-          errorPattern: "datastore must be redis, postgres or empty"
+          errorPattern: "at ./datastore.: value must be one of"
 
   - it: datastore postgres publishes the tail on demand even on the legacy profile
     set:

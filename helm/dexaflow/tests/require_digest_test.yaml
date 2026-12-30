@@ -68,11 +68,11 @@ tests:
       deploy.requireDigest: refuse
     asserts:
       - failedTemplate:
-          errorPattern: deploy.requireDigest must be off, warn or enforce
+          errorPattern: "at ./deploy/requireDigest.: value must be one of"
   - it: refuses true
     template: deployment.yaml
     set:
       deploy.requireDigest: true
     asserts:
       - failedTemplate:
-          errorPattern: deploy.requireDigest must be off, warn or enforce
+          errorPattern: "at ./deploy/requireDigest.: value must be one of"
