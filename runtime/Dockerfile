@@ -26,6 +26,12 @@ ARG PYTHON_VERSION=3.11
 # platform that runs DAGs on the runtime as is, with no image build (engine
 # source mode). `data` is built for PYTHON_VERSION 3.11 only: its lock is.
 ARG RUNTIME_VARIANT=base
+# ENGINE_IMAGE is where the Dexa Engine binary comes from (#3046): the
+# `engine-build` stage below by default, which builds it from engine/ at the
+# same commit as the agent, or an image that holds the same binary at
+# /usr/local/bin/dexaflow-engine, such as the engine image of the same release
+# (ghcr.io/dexadata/dexaflow-engine:X.Y.Z), to skip the Rust build.
+ARG ENGINE_IMAGE=engine-build
 
 # ── Stage 1: build the static agent binary ───────────────────────────────────
 # Deliberately still bookworm while stage 2 is trixie: do not "fix" the
@@ -62,7 +68,38 @@ RUN CGO_ENABLED=0 go build -trimpath \
 	-ldflags="-s -w -X 'github.com/dexadata/dexaflow/internal/version.version=${VERSION}' -X 'github.com/dexadata/dexaflow/internal/version.gitCommit=${GIT_COMMIT}' -X 'github.com/dexadata/dexaflow/internal/version.buildDate=${BUILD_DATE}'" \
 	-o /out/dexaflow-agent ./cmd/dexaflow-agent
 
-# ── Stage 2: runtime base ─────────────────────────────────────────────────────
+# ── Stage 2: the Dexa Engine binary (#3046) ─────────────────────────────────
+# The same build as engine/Dockerfile: the toolchain engine/rust-toolchain.toml
+# pins, cargo-auditable so the image scan sees the Rust crates, and the
+# release's version without its leading v. The binary goes to the place the
+# agent looks for it with no DEXAFLOW_ENGINE_BINARY (`dexaflow-engine` on
+# PATH). DEXAFLOW_ENGINE_BASH and the stream task kind stay off by default,
+# so a task runs as before; only the image grows by the binary.
+FROM rust:1-slim-trixie AS engine-build
+WORKDIR /src
+COPY engine/rust-toolchain.toml /toolchain/rust-toolchain.toml
+RUN set -eux; \
+	channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' /toolchain/rust-toolchain.toml)"; \
+	test -n "$channel"; \
+	rustup toolchain install "$channel" --profile minimal; \
+	rustup default "$channel"; \
+	cargo install --locked cargo-auditable@0.7.8
+COPY engine/ .
+ARG VERSION=dev
+RUN set -eux; \
+	RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"$/\1/p' /toolchain/rust-toolchain.toml)"; \
+	export RUSTUP_TOOLCHAIN; \
+	DEXAFLOW_VERSION="${VERSION#v}" cargo auditable build --release --locked --bin dexaflow-engine; \
+	install -D -m 0755 target/release/dexaflow-engine /usr/local/bin/dexaflow-engine; \
+	rm -rf target; \
+	/usr/local/bin/dexaflow-engine --version
+
+# The tag is in ENGINE_IMAGE: a stage name by default, or an image the build
+# names with its version.
+# hadolint ignore=DL3006
+FROM ${ENGINE_IMAGE} AS engine
+
+# ── Stage 3: runtime base ─────────────────────────────────────────────────────
 # Debian 13 (trixie). The suite is pinned explicitly rather than left implicit
 # so a base-image move is a reviewable diff, not a silent consequence of
 # upstream retagging.
@@ -130,6 +167,7 @@ COPY --from=agent-build /out/dexaflow-agent /usr/local/bin/dexaflow-agent
 # Pre-rename name, kept as a link: control planes and DAG images from before the
 # rename launch the agent as `leoflow-agent`, and executor.agent_path defaults to it.
 RUN ln -s dexaflow-agent /usr/local/bin/leoflow-agent
+COPY --from=engine /usr/local/bin/dexaflow-engine /usr/local/bin/dexaflow-engine
 COPY runtime/python /opt/leoflow-runtime
 
 # pip is pinned to one release on every Python line (#1299). The slim base images
@@ -234,7 +272,7 @@ WORKDIR /home/leoflow
 # The agent is PID 1; it fetches the task spec and runs the user code.
 ENTRYPOINT ["dexaflow-agent"]
 
-# ── Stage 3 (variant `data`): the base plus connectors and dbt ───────────────
+# ── Stage 4 (variant `data`): the base plus connectors and dbt ───────────────
 # Every package comes from runtime/data/requirements.txt, compiled with hashes
 # from requirements.in (runtime/data/README.md), so a rebuild installs the same
 # files and pip refuses anything else. The lock repeats the base's own pins
