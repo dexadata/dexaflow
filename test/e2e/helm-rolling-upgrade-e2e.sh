@@ -12,8 +12,21 @@
 #   4. Assert:
 #      - the Service never had zero ready endpoints during the upgrade;
 #      - every task of the triggered runs ends success (no user rail failure);
-#      - no cron run was created twice for one logical date;
-#      - every pod runs the candidate image and the schema is ready.
+#      - no cron run was created twice for one logical date, and no minute
+#        from the candidate's upgrade on has no run (a late run is fine, a
+#        missing one is not);
+#      - every pod runs the candidate image and the schema is ready;
+#      - with DEXAFLOW_E2E_EXPECT_PROFILE, the Deployment's profile
+#        annotation; with DEXAFLOW_E2E_EXPECT_SECRET_SCOPING, the secret
+#        scoping mode the candidate's boot log names.
+#
+# An install older than the documented upgrade path (#3078: one from before
+# 0.5.10, with no profile annotation and older migrations) goes through the
+# releases that path names first: DEXAFLOW_E2E_HOPS lists them, or "auto"
+# picks the newest patch of the previous release's minor and the newest GA
+# of every minor between it and the candidate (a minor is upgraded from the
+# latest patch of the previous minor). The cron DAG keeps running through
+# every hop; the long task and the fan-out cross the last one.
 #
 # Requirements: kind (a cluster named $CLUSTER already exists, as
 # helm/kind-action creates it, or the script creates one), kubectl, helm,
@@ -71,6 +84,27 @@ done
 PREV="${DEXAFLOW_E2E_PREVIOUS:-$(git -C "$ROOT" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- '-' | sort -V | tail -1)}"
 [ -n "$PREV" ] || fail "no GA tag found: fetch the tags, or set DEXAFLOW_E2E_PREVIOUS"
 log "previous release: $PREV"
+
+# minor_of v0.5.9 -> 0.5
+minor_of() { local v="${1#v}"; v="${v%%-*}"; printf '%s' "${v%.*}"; }
+CANDIDATE_MINOR="$(minor_of "$(awk '/^version:/{print $2; exit}' "$ROOT/helm/dexaflow/Chart.yaml")")"
+# auto_hops: the newest patch of PREV's minor when newer than PREV, then the
+# newest GA of every minor after it and before the candidate's.
+auto_hops() {
+  local tags m newest
+  tags="$(git -C "$ROOT" tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)"
+  for m in $(printf '%s\n' "$tags" | sed -E 's/^v([0-9]+\.[0-9]+)\..*/\1/' | uniq); do
+    [ "$(printf '%s\n%s\n' "$m" "$(minor_of "$PREV")" | sort -V | head -1)" = "$(minor_of "$PREV")" ] || continue
+    [ "$m" = "$CANDIDATE_MINOR" ] && continue
+    [ "$(printf '%s\n%s\n' "$m" "$CANDIDATE_MINOR" | sort -V | tail -1)" = "$CANDIDATE_MINOR" ] || continue
+    newest="$(printf '%s\n' "$tags" | grep -E "^v${m//./\\.}\.[0-9]+$" | tail -1)"
+    [ "$newest" = "$PREV" ] && continue
+    printf '%s\n' "$newest"
+  done
+}
+HOPS="${DEXAFLOW_E2E_HOPS:-}"
+[ "$HOPS" = auto ] && HOPS="$(auto_hops | tr '\n' ' ')"
+[ -n "$HOPS" ] && log "documented path before the candidate: $HOPS"
 
 # forward points 127.0.0.1:18080 at the Service: the API is active-active, and
 # a forward to one pod would end with that pod during the rollout.
@@ -214,6 +248,24 @@ log "register the DAGs and start the work that crosses the upgrade"
 register upgrade_long
 register upgrade_fanout
 register upgrade_cron
+
+# The documented path before the candidate, with the cron DAG running. Each
+# hop is the published chart of that release with its own images.
+for hop in $HOPS; do
+  log "helm upgrade to $hop on the documented path"
+  stop_pf
+  helm upgrade "$RELEASE" "$CHART_OCI" --version "${hop#v}" -n "$NS" --reset-then-reuse-values \
+    --wait --timeout 600s >"$WORKDIR/hop.log" 2>&1 || { cat "$WORKDIR/hop.log" >&2; fail "helm upgrade to $hop"; }
+  kubectl -n "$NS" rollout status deploy/"$RELEASE" --timeout=300s >/dev/null || fail "the rollout to $hop did not finish"
+  forward || fail "no port-forward to the API on $hop"
+  code="$(curl -s -o /dev/null -w '%{http_code}' "$API/readyz")"
+  [ "$code" = 200 ] || fail "/readyz answers $code on $hop"
+  pass "$hop serves, the cron DAG keeps running"
+done
+if [ -n "$HOPS" ]; then
+  TOKEN="$(admin_token "$WORKDIR/dexaflow-prev" "$API" e2e-admin)" || fail "the bootstrap admin cannot log in after the documented path"
+fi
+
 LONG_RUN="$(trigger upgrade_long)"
 FANOUT_RUN="$(trigger upgrade_fanout)"
 [ -n "$LONG_RUN" ] && [ "$LONG_RUN" != null ] && [ -n "$FANOUT_RUN" ] && [ "$FANOUT_RUN" != null ] \
@@ -240,6 +292,7 @@ WATCH_PID=$!
 
 log "helm upgrade to this tree's chart and images while the tasks run"
 stop_pf
+CANDIDATE_START="$(date -u +%s)"
 # --reset-then-reuse-values, as the upgrade guide says: plain --reuse-values
 # drops the defaults of keys the previous chart did not have, and a template
 # that validates such a key then fails on "<nil>".
@@ -284,6 +337,16 @@ distinct="$(jq '[.dag_runs[].logical_date] | unique | length' <<<"$runs")"
 [ "$total" = "$distinct" ] || fail "the cron DAG has $total runs for $distinct logical dates: a run was created twice"
 pass "the cron DAG created $total runs, one per logical date"
 
+# Every minute from the candidate's upgrade on has its run (#2631): a slot
+# may run late, but a due slot with no run is a lost run. The minute the
+# upgrade started may straddle, so the check starts one minute later, and
+# the last minute may not be due yet.
+missing="$(jq -r --argjson from "$((CANDIDATE_START + 60))" --argjson to "$(( $(date -u +%s) - 90 ))" '
+  [.dag_runs[].logical_date | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601] as $have
+  | [range(($from / 60 | ceil) * 60; $to; 60)] - $have | map(todate) | join(" ")' <<<"$runs")"
+[ -z "$missing" ] || fail "the cron DAG has no run for: $missing"
+pass "no cron slot from the candidate's upgrade on is missing a run"
+
 log "the release runs the candidate and the schema is ready"
 images="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component!=migrate" \
   --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\n"}{end}' | sort -u)"
@@ -292,5 +355,20 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "$API/readyz")"
 [ "$code" = 200 ] || fail "/readyz answers $code after the upgrade"
 pass "every control plane pod runs dexaflow-server:e2e and /readyz answers 200"
 
+if [ -n "${DEXAFLOW_E2E_EXPECT_PROFILE:-}" ]; then
+  profile="$(kubectl -n "$NS" get deploy "$RELEASE" -o jsonpath='{.metadata.annotations.dexaflow\.dexadata\.ai/profile}')"
+  [ "$profile" = "$DEXAFLOW_E2E_EXPECT_PROFILE" ] || fail "the Deployment renders profile '${profile:-<none>}', want $DEXAFLOW_E2E_EXPECT_PROFILE"
+  pass "the Deployment renders the $profile profile"
+fi
+if [ -n "${DEXAFLOW_E2E_EXPECT_SECRET_SCOPING:-}" ]; then
+  pod="$(kubectl -n "$NS" get pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component!=migrate" \
+    --field-selector=status.phase=Running -o name | head -1)"
+  kubectl -n "$NS" logs "$pod" >"$WORKDIR/boot.log" 2>&1 || true
+  scoping_lines="$(grep -E 'secret_scoping' "$WORKDIR/boot.log" || true)"
+  grep -q "\"$DEXAFLOW_E2E_EXPECT_SECRET_SCOPING\"" <<<"$scoping_lines" ||
+    fail "the boot log of $pod names no secret scoping mode $DEXAFLOW_E2E_EXPECT_SECRET_SCOPING: $(grep -E 'secret_scoping' "$WORKDIR/boot.log" | head -3)"
+  pass "the candidate boots with secret scoping $DEXAFLOW_E2E_EXPECT_SECRET_SCOPING"
+fi
+
 echo
-echo "HELM ROLLING UPGRADE E2E ($PREV to this tree): all assertions held"
+echo "HELM ROLLING UPGRADE E2E ($PREV${HOPS:+ through $HOPS} to this tree): all assertions held"

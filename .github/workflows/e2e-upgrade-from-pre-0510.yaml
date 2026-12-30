@@ -1,0 +1,77 @@
+name: E2E upgrade from before 0.5.10
+
+# An install created before 0.5.10 (#3078): no profile annotation on its
+# Deployment, Redis as its datastore, the migrations of its time and DAG images
+# built with its runtime. It is upgraded with runs in flight along the
+# documented path (the newest patch of its minor, then the newest GA of each
+# minor up to the candidate's, scripts in test/e2e/helm-rolling-upgrade-e2e.sh)
+# and then to this tree. Besides the rolling upgrade's assertions (a ready
+# endpoint throughout, every task success, no cron run created twice, no cron
+# slot left without a run), it checks what 0.7.0 changed for such installs:
+# the Deployment renders the cluster profile and the server enforces secret
+# scoping. It runs on minor release candidates, on pull requests that change
+# the chart or the migrations, and on demand. It cannot run only nightly: the
+# changes it guards land in pull requests to the chart and the migrations,
+# and a minor's rc is where an old install meets them.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.0-rc.*"]
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: "Release to start from (empty: v0.5.9)"
+        required: false
+        default: ""
+  pull_request:
+    branches: [main, "release-*"]
+    paths:
+      - "helm/**"
+      - "migrations/**"
+      - "test/e2e/helm-rolling-upgrade-e2e.sh"
+      - ".github/workflows/e2e-upgrade-from-pre-0510.yaml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOPROXY: https://proxy.golang.org|direct
+  GO_VERSION: "1.26.12"
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  from-pre-0510:
+    name: kind, v0.5.9 along the documented path to this tree with runs in flight
+    runs-on: ubuntu-26.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The tags, to find the previous GA release.
+          fetch-depth: 0
+      - uses: ./.github/actions/docker-hub-mirror
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        with:
+          version: v4.2.0
+      - uses: helm/kind-action@06c1ae10762d3b9c1644e7fe69596ae519e015a2 # v1.15.0
+        with:
+          cluster_name: dexaflow-upgrade
+      - name: Upgrade a v0.5.9 install along the documented path with runs in flight
+        env:
+          DEXAFLOW_E2E_KIND_CLUSTER: dexaflow-upgrade
+          DEXAFLOW_E2E_PREVIOUS: ${{ inputs.previous || 'v0.5.9' }}
+          DEXAFLOW_E2E_HOPS: auto
+          DEXAFLOW_E2E_EXPECT_PROFILE: cluster
+          DEXAFLOW_E2E_EXPECT_SECRET_SCOPING: enforce
+        run: bash test/e2e/helm-rolling-upgrade-e2e.sh
