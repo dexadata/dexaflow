@@ -582,6 +582,7 @@ impl ParquetSink {
             &Publish {
                 commit_id: m.commit_id.clone(),
                 cursor: m.cursor_to.clone(),
+                identity: m.identity(),
                 mode: m.mode,
                 manifest_list,
                 now_ms: now,
@@ -823,7 +824,11 @@ impl Sink for ParquetSink {
                     Some(StoredCursor::Inline(c)) => Some(c),
                     Some(StoredCursor::Digest(d)) => Some(self.long_cursor(&commit_id, &d).await?),
                 };
-                Ok(Some(SinkHead { commit_id, cursor }))
+                Ok(Some(SinkHead {
+                    commit_id,
+                    cursor,
+                    identity: h.metadata.identity()?,
+                }))
             }
             None => Ok(None),
         }

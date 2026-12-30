@@ -167,3 +167,32 @@ a write in the sink. It has to rest on one atomic step in the sink.
 - **A clear counter per stream as the generation.** It needs a change in
   the clear path of the control plane; the plan attempt's identity gives
   the same property with what exists.
+
+## Amendment (2026-12-30): the head records the stream that wrote it
+
+The sink's head (item 8) recorded only the commit id and the cursor, so a
+plan could start from a cursor another stream, mode or cursor column
+stored, and lose or repeat rows with a successful exit: a stream switched
+from replace to append appended every row again, a new cursor column
+reused the old column's bound and never loaded the new rows, and a second
+stream on the same sink path inherited the first's cursor and loaded
+nothing.
+
+Every publish now records, next to the commit id and the cursor, the
+stream's identity: the stream reference (tenant, DAG, stream), the mode and
+the cursor column. A plan whose head records another identity fails as a
+contract error naming both, and never plans from that cursor. Two cases
+are taken:
+
+- a full refresh (replace, no cursor) of the same stream follows any mode,
+  because it replaces everything and reads no cursor;
+- a head written before this change, with no identity, is taken when what
+  it implies agrees with the stream: a stored cursor means an incremental
+  stream, none means a full refresh.
+
+A deliberate change of mode or cursor column on a sink path that already
+holds data needs a new sink path until an explicit reset exists. Each sink
+stores the identity in its own atomic step: the Parquet sink in the table
+properties and snapshot summary (`dexaflow.stream`), the BigQuery sink in
+its head table.
+

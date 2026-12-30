@@ -10,11 +10,13 @@ use std::future::Future;
 
 use dexaflow_engine_core::{
     CommitPlan, Cursor, Error, Expected, Generation, LoadMode, Sink, SinkClass, SourcePlan,
-    StreamRef,
+    StreamIdentity, StreamRef,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::CursorCopy;
+#[cfg(doc)]
+use dexaflow_engine_core::SinkHead;
 
 /// Who a plan task attempt is and what it plans.
 #[derive(Debug, Clone)]
@@ -26,9 +28,28 @@ pub struct PlanTask {
     pub generation: Generation,
     /// How the commit changes what a reader sees.
     pub mode: LoadMode,
-    /// Whether the stream reads past a cursor (ADR 0128 item 3) rather than
-    /// everything every run.
-    pub incremental: bool,
+    /// The cursor column of a stream that reads past a cursor (ADR 0128
+    /// item 3); `None` for one that reads everything every run.
+    pub cursor_column: Option<String>,
+}
+
+impl PlanTask {
+    /// Whether the stream reads past a cursor.
+    #[must_use]
+    pub fn incremental(&self) -> bool {
+        self.cursor_column.is_some()
+    }
+
+    /// The identity the sink's head must record for this stream to plan
+    /// from it, and that its publish records.
+    #[must_use]
+    pub fn identity(&self) -> StreamIdentity {
+        StreamIdentity {
+            stream: self.stream.clone(),
+            mode: self.mode,
+            cursor_column: self.cursor_column.clone(),
+        }
+    }
 }
 
 /// What a plan task fixed for its generation: the plan task's return value.
@@ -40,8 +61,8 @@ pub struct PlannedGeneration<P> {
     pub generation: Generation,
     /// Replace or append.
     pub mode: LoadMode,
-    /// Whether the stream is incremental.
-    pub incremental: bool,
+    /// The cursor column of an incremental stream.
+    pub cursor_column: Option<String>,
     /// The sink's cursor the window starts after; `None` before the first
     /// publish, and for a full refresh.
     pub from: Option<Cursor>,
@@ -62,10 +83,16 @@ pub struct PlannedGeneration<P> {
 }
 
 impl<P> PlannedGeneration<P> {
+    /// Whether the stream is incremental.
+    #[must_use]
+    pub fn incremental(&self) -> bool {
+        self.cursor_column.is_some()
+    }
+
     /// The precondition of the publish (ADR 0127 item 6).
     #[must_use]
     pub fn expected(&self) -> Expected {
-        if self.incremental {
+        if self.incremental() {
             Expected::Cursor(self.from.clone())
         } else {
             Expected::Replaces(self.replaces.clone())
@@ -81,6 +108,7 @@ impl<P> PlannedGeneration<P> {
             mode: self.mode,
             expected: self.expected(),
             cursor_to: self.cursor_to.clone(),
+            cursor_column: self.cursor_column.clone(),
         }
     }
 }
@@ -96,8 +124,9 @@ impl<P> PlannedGeneration<P> {
 ///
 /// # Errors
 ///
-/// [`Error::Invalid`] for an incremental stream in replace mode, or on a
-/// sink that is at least once for the mode; the error of the sink or of
+/// [`Error::Invalid`] for an incremental stream in replace mode, on a
+/// sink that is at least once for the mode, or on a head another stream,
+/// mode or cursor column published ([`SinkHead::check_identity`]); the error of the sink or of
 /// `plan_with`. A copy that fails is never an error.
 pub async fn run_plan_task<S, C, P, F, Fut>(
     sink: &S,
@@ -112,30 +141,35 @@ where
     F: FnOnce(Option<Cursor>) -> Fut,
     Fut: Future<Output = Result<P, Error>>,
 {
-    if task.incremental && task.mode == LoadMode::Replace {
+    if task.incremental() && task.mode == LoadMode::Replace {
         return Err(Error::Invalid(
             "an incremental stream appends or merges; replace reads everything every run".into(),
         ));
     }
-    if task.incremental && sink.class(task.mode) == SinkClass::AtLeastOnce {
+    if task.incremental() && sink.class(task.mode) == SinkClass::AtLeastOnce {
         return Err(Error::Invalid(
             "an incremental stream needs a sink that publishes exactly once for its mode".into(),
         ));
     }
     let head = sink.read_cursor().await?;
+    // A cursor means something only to the stream, mode and column that
+    // stored it: never plan from another's.
+    if let Some(h) = &head {
+        h.check_identity(&task.identity())?;
+    }
     // The copy is a cache: one that cannot be read is repaired like one that
     // differs, and one that cannot be written never stops the stream.
     let repaired_copy = match copy.read(&task.stream).await {
         Ok(copied) if copied == head => false,
         _ => copy.write(&task.stream, head.as_ref()).await.is_ok(),
     };
-    let from = if task.incremental {
+    let from = if task.incremental() {
         head.as_ref().and_then(|h| h.cursor.clone())
     } else {
         None
     };
     let plan = plan_with(from.clone()).await?;
-    let (cursor_to, publish) = if task.incremental {
+    let (cursor_to, publish) = if task.incremental() {
         match plan.bound() {
             Some(b) if Some(&b) != from.as_ref() => (Some(b), true),
             _ => (from.clone(), false),
@@ -147,7 +181,7 @@ where
         stream: task.stream.clone(),
         generation: task.generation.clone(),
         mode: task.mode,
-        incremental: task.incremental,
+        cursor_column: task.cursor_column.clone(),
         from,
         replaces: head.map(|h| h.commit_id),
         cursor_to,

@@ -17,7 +17,7 @@ pub use ids::{Attempt, CommitId, Generation, StreamRef, check_name};
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{
     ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest, SinkHead,
-    StagedFile, schema_fingerprint,
+    StagedFile, StreamIdentity, schema_fingerprint,
 };
 pub use sink::{CommitOutcome, CommitStatus, Sink, SinkClass, StagedWriter};
 pub use source::{Estimate, Session, Source, SourceCost, SourcePlan, ViewKind};

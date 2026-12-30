@@ -51,6 +51,9 @@ pub struct PlanOutput {
     pub expected: Expected,
     /// The cursor the commit stores, for an incremental stream.
     pub cursor_to: Option<Cursor>,
+    /// The cursor column, which the commit records with the sink's head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_column: Option<String>,
     /// Whether the generation publishes. An incremental run with nothing
     /// past the stored cursor publishes nothing, so its data and commit
     /// tasks skip. Absent in a value of an older engine: it published.
@@ -202,6 +205,7 @@ mod tests {
                 plan_epoch: 2,
             },
             mode: LoadMode::Replace,
+            cursor_column: None,
             expected: Expected::Replaces(None),
             cursor_to: None,
             publish: true,
