@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use arrow_array::Int64Array;
 use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead};
-use dexaflow_sink_bigquery::{Publish, PublishOutcome, TableId, Tables, Warehouse};
+use dexaflow_sink_bigquery::{Layout, Publish, PublishOutcome, TableId, Tables, Warehouse};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +44,26 @@ pub struct Db {
     /// Publishes still to run and commit, and then lose their reply in
     /// transit.
     pub lost_publish_replies: u32,
+    /// The column names of each loaded stage, from its files.
+    #[serde(default)]
+    pub stage_columns: BTreeMap<String, Vec<String>>,
+    /// The layout each target was created with, as `(partition field and
+    /// unit, clustering)`; a target missing here has none.
+    #[serde(default)]
+    pub layouts: BTreeMap<String, LayoutRecord>,
+}
+
+/// A target's partition (field, unit) and clustering columns.
+pub type LayoutRecord = (Option<(String, String)>, Vec<String>);
+
+fn record(layout: &Layout) -> LayoutRecord {
+    (
+        layout
+            .partition
+            .as_ref()
+            .map(|p| (p.field.clone(), p.granularity.name().to_owned())),
+        layout.cluster.clone(),
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -125,19 +145,24 @@ impl FileWarehouse {
     }
 }
 
-fn read_ids(uri: &str) -> Vec<i64> {
+/// The ids in column 0 of the file at `uri` and its column names, from
+/// one read: a racing process may sweep the file right after.
+fn read_ids(uri: &str) -> (Vec<i64>, Vec<String>) {
     let bytes = bytes_of(uri);
     let mut ids = Vec::new();
-    for b in ParquetRecordBatchReaderBuilder::try_new(bytes)
-        .unwrap()
-        .build()
-        .unwrap()
-    {
+    let builder = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
+    let columns = builder
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.name().clone())
+        .collect();
+    for b in builder.build().unwrap() {
         let b = b.unwrap();
         let col = b.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
         ids.extend(col.values().iter().copied());
     }
-    ids
+    (ids, columns)
 }
 
 fn bytes_of(uri: &str) -> bytes::Bytes {
@@ -209,35 +234,61 @@ impl Warehouse for FileWarehouse {
                 );
                 return Err(Error::Invalid(message));
             }
-            let ids: Vec<i64> = uris.iter().flat_map(|u| read_ids(u)).collect();
+            let mut ids = Vec::new();
+            let mut columns = None;
+            for u in uris {
+                let (more, names) = read_ids(u);
+                ids.extend(more);
+                columns.get_or_insert(names);
+            }
             let n = ids.len() as u64;
             db.tables.insert(stage.key(), ids);
+            if let Some(names) = columns {
+                db.stage_columns.insert(stage.key(), names);
+            }
             db.jobs.insert(job_id.into(), Job::Loaded(n));
             Ok(n)
         })
     }
 
-    async fn prepare(&self, tables: &Tables, stage: Option<&TableId>) -> Result<(), Error> {
+    async fn prepare(
+        &self,
+        tables: &Tables,
+        stage: Option<&TableId>,
+        layout: &Layout,
+    ) -> Result<(), Error> {
         self.with(|db| {
             db.heads
                 .entry(tables.head.key())
                 .or_insert_with(|| vec![(None, None)]);
             db.logs.entry(tables.log.key()).or_default();
-            if !db.tables.contains_key(&tables.target.key()) {
+            let target = tables.target.key();
+            if !db.tables.contains_key(&target) {
                 if stage.is_none() {
                     return Err(Error::Invalid("no stage to create the target from".into()));
                 }
-                db.tables.insert(tables.target.key(), Vec::new());
+                db.tables.insert(target.clone(), Vec::new());
+                if !layout.is_empty() {
+                    db.layouts.insert(target, record(layout));
+                }
+                return Ok(());
+            }
+            let found = db.layouts.get(&target).cloned().unwrap_or_default();
+            if !layout.is_empty() && found != record(layout) {
+                return Err(Error::Invalid(format!(
+                    "{target} is laid out as {found:?}; the stream asks for {:?}",
+                    record(layout)
+                )));
             }
             Ok(())
         })
     }
 
     async fn publish(&self, job_id: &str, p: &Publish) -> Result<PublishOutcome, Error> {
-        // The files hold one column, `id`: the publish inserts exactly the
-        // staged columns.
-        if p.stage.is_some() {
-            assert_eq!(p.columns, vec!["id".to_owned()], "publish columns");
+        // The publish inserts exactly the staged columns.
+        if let Some(stage) = &p.stage {
+            let staged = self.read().stage_columns.get(&stage.key()).cloned();
+            assert_eq!(Some(p.columns.clone()), staged, "publish columns");
         }
         self.with(|db| {
             if let Some(job) = db.jobs.get(job_id) {

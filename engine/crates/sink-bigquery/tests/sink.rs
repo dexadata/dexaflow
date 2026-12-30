@@ -28,7 +28,9 @@ use dexaflow_engine_core::{
     Attempt, CommitId, CommitOutcome, CommitPlan, CommitStatus, Cursor, Error, Expected,
     Generation, LoadMode, NoObserver, Sink, SinkClass, StreamRef,
 };
-use dexaflow_sink_bigquery::{BigQuerySink, TableId};
+use dexaflow_sink_bigquery::{
+    BigQuerySink, Granularity, MAX_CLUSTER_COLUMNS, PartitionBy, TableId,
+};
 use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
 use object_store::local::LocalFileSystem;
 use object_store::path::Path;
@@ -572,4 +574,206 @@ async fn abort_discards_the_attempt_staging() {
         .await
         .unwrap();
     assert!(!staged.exists());
+}
+
+fn timed_schema() -> SchemaRef {
+    Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new(
+            "at",
+            DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into())),
+            false,
+        ),
+        Field::new("day", DataType::Date32, false),
+    ]))
+}
+
+async fn stage_timed(sink: &BigQuerySink<FileWarehouse>, g: &Generation, ids: &[i64]) -> String {
+    use arrow_array::{Date32Array, TimestampMicrosecondArray};
+    let n = ids.len();
+    let batch = RecordBatch::try_new(
+        timed_schema(),
+        vec![
+            Arc::new(Int64Array::from(ids.to_vec())),
+            Arc::new(TimestampMicrosecondArray::from(vec![0_i64; n]).with_timezone("UTC")),
+            Arc::new(Date32Array::from(vec![0_i32; n])),
+        ],
+    )
+    .unwrap();
+    run_data_task(
+        sink,
+        &DataTask {
+            stream: stream(),
+            generation: g.clone(),
+            attempt: Attempt::new("orders.data", 1, 1).unwrap(),
+            schema: timed_schema(),
+        },
+        futures::stream::iter([Ok(batch)]),
+        futures::future::pending(),
+        &NoObserver,
+    )
+    .await
+    .unwrap()
+}
+
+fn by_hour() -> PartitionBy {
+    PartitionBy {
+        field: "at".into(),
+        granularity: Granularity::Hour,
+    }
+}
+
+/// The first publish creates the target with the stream's partitioning and
+/// clustering; later ones find it so and load on.
+#[tokio::test]
+async fn a_layout_creates_the_target_partitioned_and_clustered() {
+    let f = Fixture::new();
+    let sink = f
+        .sink(1)
+        .with_layout(Some(by_hour()), vec!["id".into(), "day".into()])
+        .unwrap();
+    let g1 = generation("r1");
+    let m = stage_timed(&sink, &g1, &[1, 2]).await;
+    run_commit_task(
+        &sink,
+        plan(&g1, LoadMode::Append, Expected::Cursor(None), Some("2")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let layouts = f.warehouse.read().layouts;
+    assert_eq!(
+        layouts.get(&target().key()),
+        Some(&(
+            Some(("at".to_owned(), "HOUR".to_owned())),
+            vec!["id".to_owned(), "day".to_owned()]
+        ))
+    );
+    let g2 = generation("r2");
+    let m = stage_timed(&sink, &g2, &[3]).await;
+    run_commit_task(
+        &sink,
+        plan(&g2, LoadMode::Append, cursor("2"), Some("3")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(f.warehouse.ids(&target()), vec![1, 2, 3]);
+}
+
+/// A target that exists laid out otherwise is refused, and nothing is
+/// published; a stream that asks for no layout takes the target as it is.
+#[tokio::test]
+async fn a_target_laid_out_otherwise_is_refused() {
+    let f = Fixture::new();
+    let plain = f.sink(1);
+    let g1 = generation("r1");
+    let m = stage_timed(&plain, &g1, &[1]).await;
+    run_commit_task(
+        &plain,
+        plan(&g1, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+
+    let laid_out = f.sink(1).with_layout(Some(by_hour()), vec![]).unwrap();
+    let g2 = generation("r2");
+    let m = stage_timed(&laid_out, &g2, &[2]).await;
+    let err = run_commit_task(
+        &laid_out,
+        plan(&g2, LoadMode::Append, cursor("1"), Some("2")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await;
+    assert!(
+        matches!(&err, Err(Error::Invalid(m)) if m.contains("laid out")),
+        "{err:?}"
+    );
+    assert_eq!(f.warehouse.ids(&target()), vec![1]);
+    assert_eq!(
+        plain.read_cursor().await.unwrap().unwrap().cursor,
+        Some(Cursor("1".into()))
+    );
+}
+
+/// A partition or cluster column the stream does not have, or one that is
+/// not a date or a timestamp, fails before any load job runs.
+#[tokio::test]
+async fn a_layout_on_a_column_that_cannot_hold_it_fails_before_loading() {
+    let f = Fixture::new();
+    let cases: [(Option<PartitionBy>, Vec<String>, &str); 4] = [
+        (
+            Some(PartitionBy {
+                field: "id".into(),
+                granularity: Granularity::Day,
+            }),
+            vec![],
+            "date or timestamp",
+        ),
+        (
+            Some(PartitionBy {
+                field: "day".into(),
+                granularity: Granularity::Hour,
+            }),
+            vec![],
+            "no hour partitions",
+        ),
+        (
+            Some(PartitionBy {
+                field: "missing".into(),
+                granularity: Granularity::Day,
+            }),
+            vec![],
+            "no column missing",
+        ),
+        (None, vec!["gone".into()], "cluster_by"),
+    ];
+    for (i, (partition, cluster, want)) in cases.into_iter().enumerate() {
+        let sink = f.sink(1).with_layout(partition, cluster).unwrap();
+        let g = generation(&format!("r{i}"));
+        let m = stage_timed(&sink, &g, &[1]).await;
+        let err = run_commit_task(
+            &sink,
+            plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1")),
+            &[m],
+            &AssumeLive,
+            &NoObserver,
+        )
+        .await;
+        assert!(
+            matches!(&err, Err(Error::Invalid(m)) if m.contains(want)),
+            "{want}: {err:?}"
+        );
+    }
+    assert!(f.warehouse.read().jobs.is_empty(), "a load job ran");
+}
+
+#[test]
+fn a_layout_the_service_would_refuse_is_refused_up_front() {
+    let f = Fixture::new();
+    let five: Vec<String> = ["a", "b", "c", "d", "e"].map(String::from).to_vec();
+    assert!(matches!(
+        f.sink(1).with_layout(None, five),
+        Err(Error::Invalid(_))
+    ));
+    let twice = vec!["a".to_owned(), "a".to_owned()];
+    assert!(matches!(
+        f.sink(1).with_layout(None, twice),
+        Err(Error::Invalid(_))
+    ));
+    let bad = Some(PartitionBy {
+        field: "a`b".into(),
+        granularity: Granularity::Day,
+    });
+    assert!(f.sink(1).with_layout(bad, vec![]).is_err());
+    assert_eq!(MAX_CLUSTER_COLUMNS, 4);
 }

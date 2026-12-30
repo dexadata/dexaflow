@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead};
 use dexaflow_sink_bigquery::{
-    Publish, PublishOutcome, RestWarehouse, TableId, Tables, TokenSource, Warehouse,
+    Granularity, Layout, Partition, Publish, PublishOutcome, RestWarehouse, TableId, Tables,
+    TimeType, TokenSource, Warehouse,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -56,6 +57,8 @@ struct State {
     log: Vec<String>,
     /// Authorization headers seen.
     auth: Vec<String>,
+    /// Table resources by `dataset/tables/table`.
+    tables: HashMap<String, Value>,
 }
 
 struct Fake {
@@ -212,6 +215,10 @@ fn answer(
             };
             (200, out)
         }
+        ("GET", Some(("datasets", table))) => match st.tables.get(table) {
+            Some(meta) => (200, meta.clone()),
+            None => (404, json!({"error": {"message": "Not found: Table"}})),
+        },
         other => panic!("unexpected request {other:?}"),
     }
 }
@@ -512,7 +519,7 @@ async fn prepare_and_drop_report_a_missing_dataset() {
     .await;
     let w = fake.warehouse(None);
     let t = tables();
-    let err = w.prepare(&t, None).await;
+    let err = w.prepare(&t, None, &Layout::default()).await;
     assert!(
         matches!(&err, Err(Error::Invalid(m)) if m.contains("dataset proj.ds does not exist")),
         "{err:?}"
@@ -596,4 +603,89 @@ async fn an_unreachable_service_is_a_store_error() {
     let w = RestWarehouse::new("proj", None, Arc::new(Token(Ok("tok".into()))))
         .with_endpoint(&format!("http://{addr}"));
     assert!(matches!(w.head(&tables()).await, Err(Error::Store(_))));
+}
+
+fn hourly(cluster: &[&str]) -> Layout {
+    Layout {
+        partition: Some(Partition {
+            field: "at".into(),
+            kind: TimeType::Timestamp,
+            granularity: Granularity::Hour,
+        }),
+        cluster: cluster.iter().map(|c| (*c).to_owned()).collect(),
+    }
+}
+
+#[tokio::test]
+async fn prepare_checks_the_layout_of_the_target_it_finds() {
+    let fake = Fake::start(|_, config| {
+        let sql = config["query"]["query"].as_str().unwrap();
+        assert!(!sql.contains("LIKE"), "a layout creates by select: {sql}");
+        Reply::default()
+    })
+    .await;
+    let t = tables();
+    let stage = t.stage(&commit_id('a')).unwrap();
+    let w = fake.warehouse(None);
+    fake.state.lock().unwrap().tables.insert(
+        "ds/tables/orders".into(),
+        json!({"timePartitioning": {"type": "HOUR", "field": "at"}, "clustering": {"fields": ["id"]}}),
+    );
+    w.prepare(&t, Some(&stage), &hourly(&["id"])).await.unwrap();
+    assert!(
+        fake.log()
+            .iter()
+            .any(|l| l == "GET /bigquery/v2/projects/proj/datasets/ds/tables/orders"),
+        "{:?}",
+        fake.log()
+    );
+    for (want, found) in [
+        (hourly(&["id", "day"]), "clustered by id"),
+        (hourly(&[]), "clustered by id"),
+        (
+            Layout {
+                partition: None,
+                cluster: vec!["id".into()],
+            },
+            "partitioned by at (HOUR)",
+        ),
+    ] {
+        let err = w.prepare(&t, Some(&stage), &want).await;
+        assert!(
+            matches!(&err, Err(Error::Invalid(m)) if m.contains(found) && m.contains("proj.ds.orders")),
+            "{err:?}"
+        );
+    }
+    fake.state
+        .lock()
+        .unwrap()
+        .tables
+        .insert("ds/tables/orders".into(), json!({}));
+    let err = w.prepare(&t, Some(&stage), &hourly(&[])).await;
+    assert!(
+        matches!(&err, Err(Error::Invalid(m)) if m.contains("not partitioned, not clustered")),
+        "{err:?}"
+    );
+    // A table the service cannot find is a service answer, not a pass.
+    fake.state.lock().unwrap().tables.clear();
+    assert!(w.prepare(&t, Some(&stage), &hourly(&[])).await.is_err());
+}
+
+#[tokio::test]
+async fn prepare_without_a_layout_reads_no_table_resource() {
+    let fake = Fake::start(|_, _| Reply::default()).await;
+    let t = tables();
+    fake.warehouse(None)
+        .prepare(
+            &t,
+            Some(&t.stage(&commit_id('a')).unwrap()),
+            &Layout::default(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        !fake.log().iter().any(|l| l.contains("/datasets/")),
+        "{:?}",
+        fake.log()
+    );
 }
