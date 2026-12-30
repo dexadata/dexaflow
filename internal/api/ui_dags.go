@@ -40,6 +40,9 @@ type dagWithRunsDTO struct {
 	LatestDagRuns   []dagRunLightDTO `json:"latest_dag_runs"`
 	PendingActions  []any            `json:"pending_actions"`
 	IsFavorite      bool             `json:"is_favorite"`
+	// HasUnfinishedRuns tells the Airflow 3.4 pause toggle whether to offer
+	// the choice between pausing now and draining.
+	HasUnfinishedRuns bool `json:"has_unfinished_runs"`
 }
 
 type dagWithRunsCollectionDTO struct {
@@ -126,7 +129,7 @@ func strPtrOrNil(s string) *string {
 // uiDagsHandler implements GET /ui/dags: the UI DAG list with per-DAG embedded
 // latest runs, fetched in two constant queries (page of DAGs + one windowed
 // runs query), never per-DAG.
-func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites FavoriteStore) gin.HandlerFunc {
+func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites FavoriteStore, counts DagListCountsReader) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// #217 diagnostic: the SPA polls this every 1s on Lite and reportedly
 		// freezes when a DAG breaks. If a single slow ListDagsWithFilter or
@@ -185,14 +188,42 @@ func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites Fav
 				favs = got
 			}
 		}
+		unfinished := unfinishedRuns(c, counts, ids, runsByDag)
 		now := time.Now()
 		out := dagWithRunsCollectionDTO{Dags: make([]dagWithRunsDTO, 0, len(ds)), TotalEntries: total}
 		for _, d := range ds {
 			dto := toDagWithRunsDTO(d, runsByDag[d.DagID], now)
 			dto.IsFavorite = favs[d.DagID]
+			dto.HasUnfinishedRuns = unfinished[d.DagID]
 			out.Dags = append(out.Dags, dto)
 		}
 		setPaginationLinks(c, total, limit, offset)
 		c.JSON(http.StatusOK, out)
 	}
+}
+
+// unfinishedRuns reports the DAGs of ids with a queued or running run. The
+// run state counts answer it for every run; without them, or when they fail,
+// the latest runs the page already read answer it, which misses an
+// unfinished run older than those.
+func unfinishedRuns(c *gin.Context, counts DagListCountsReader, ids []string, latest map[string][]domain.DagRun) map[string]bool {
+	out := make(map[string]bool, len(ids))
+	if counts != nil && len(ids) > 0 {
+		byDag, err := counts.DagRunStateCounts(c.Request.Context(), tenantOf(c), ids, 1)
+		if err == nil {
+			for id, sc := range byDag {
+				out[id] = sc[string(domain.DagRunStateQueued)]+sc[string(domain.DagRunStateRunning)] > 0
+			}
+			return out
+		}
+		slog.WarnContext(c.Request.Context(), "/ui/dags unfinished runs", "error", err)
+	}
+	for id, runs := range latest {
+		for _, r := range runs {
+			if r.State == domain.DagRunStateQueued || r.State == domain.DagRunStateRunning {
+				out[id] = true
+			}
+		}
+	}
+	return out
 }

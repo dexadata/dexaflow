@@ -204,7 +204,7 @@ func registerUIViews(r gin.IRouter, deps Dependencies) {
 		r.GET("/ui/dags/:dag_id/latest_run", RequirePermission("read", "dag_run"), latestRunHandler(deps.Stores.DagRuns))
 	}
 	if deps.Stores.Dags != nil && deps.Stores.LatestRuns != nil {
-		r.GET("/ui/dags", RequirePermission("read", "dag"), uiDagsHandler(deps.Stores.Dags, deps.Stores.LatestRuns, deps.Stores.Favorites))
+		r.GET("/ui/dags", RequirePermission("read", "dag"), uiDagsHandler(deps.Stores.Dags, deps.Stores.LatestRuns, deps.Stores.Favorites, deps.Stores.DagListCounts))
 	}
 	if deps.Stores.Dags != nil {
 		r.GET("/ui/dags/folders", RequirePermission("read", "dag"), dagFoldersHandler(deps.Stores.Dags))

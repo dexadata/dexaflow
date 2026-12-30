@@ -10,6 +10,8 @@ import (
 // ganttTaskInstanceDTO is the Airflow 3.3 GanttTaskInstance: one attempt of
 // one task, with the moments it was scheduled, queued, started and ended.
 type ganttTaskInstanceDTO struct {
+	ID              string     `json:"id"`
+	MapIndex        int        `json:"map_index"`
 	TaskID          string     `json:"task_id"`
 	TaskDisplayName string     `json:"task_display_name"`
 	TryNumber       int        `json:"try_number"`
@@ -60,6 +62,7 @@ func ganttHandler(tasks TaskInstanceRepository) gin.HandlerFunc {
 			for _, a := range attempts {
 				dto := toTaskInstanceDTO(a)
 				out.TaskInstances = append(out.TaskInstances, ganttTaskInstanceDTO{
+					ID: dto.ID, MapIndex: dto.MapIndex,
 					TaskID: a.TaskID, TaskDisplayName: dto.TaskDisplayName, TryNumber: dto.TryNumber,
 					State: dto.State, ScheduledDttm: a.ScheduledAt, QueuedDttm: a.QueuedAt,
 					StartDate: dto.StartDate, EndDate: dto.EndDate, IsMapped: a.MapIndex >= 0,

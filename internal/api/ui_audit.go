@@ -22,19 +22,21 @@ type AuditLogReader interface {
 // actions against resources; task/run/map fields are null (we audit at the DAG
 // and user level), and dag_id is set only for dag-scoped events.
 type eventLogDTO struct {
-	EventLogID      int64      `json:"event_log_id"`
-	When            time.Time  `json:"when"`
-	DagID           *string    `json:"dag_id"`
-	TaskID          *string    `json:"task_id"`
-	RunID           *string    `json:"run_id"`
-	MapIndex        *int       `json:"map_index"`
-	TryNumber       *int       `json:"try_number"`
-	Event           string     `json:"event"`
-	LogicalDate     *time.Time `json:"logical_date"`
-	Owner           *string    `json:"owner"`
-	Extra           *string    `json:"extra"`
-	DagDisplayName  *string    `json:"dag_display_name"`
-	TaskDisplayName *string    `json:"task_display_name"`
+	EventLogID  int64      `json:"event_log_id"`
+	When        time.Time  `json:"when"`
+	DagID       *string    `json:"dag_id"`
+	TaskID      *string    `json:"task_id"`
+	RunID       *string    `json:"run_id"`
+	MapIndex    *int       `json:"map_index"`
+	TryNumber   *int       `json:"try_number"`
+	Event       string     `json:"event"`
+	LogicalDate *time.Time `json:"logical_date"`
+	Owner       *string    `json:"owner"`
+	// OwnerDisplayName is the Airflow 3.4 name shown for owner.
+	OwnerDisplayName *string `json:"owner_display_name"`
+	Extra            *string `json:"extra"`
+	DagDisplayName   *string `json:"dag_display_name"`
+	TaskDisplayName  *string `json:"task_display_name"`
 }
 
 type eventLogCollectionDTO struct {
@@ -45,10 +47,11 @@ type eventLogCollectionDTO struct {
 // toEventLogDTO maps an audit entry onto the EventLogResponse shape.
 func toEventLogDTO(e domain.AuditLogEntry) eventLogDTO {
 	dto := eventLogDTO{
-		EventLogID: e.ID,
-		When:       e.When,
-		Event:      e.Action,
-		Owner:      strPtrOrNil(e.Owner),
+		EventLogID:       e.ID,
+		When:             e.When,
+		Event:            e.Action,
+		Owner:            strPtrOrNil(e.Owner),
+		OwnerDisplayName: strPtrOrNil(e.Owner),
 	}
 	if e.ResourceType == "dag" && e.ResourceID != "" {
 		dag := e.ResourceID
