@@ -209,8 +209,8 @@ which tells you what to check on your own cluster before you rely on it.
   enforced (k3d does not enforce them), that a ReadWriteMany log volume is
   shared by the API and the scheduler and mounted from two nodes at once, and
   that the PodDisruptionBudget lets one API node drain while the other keeps
-  serving. On every release candidate the same check runs on each Kubernetes minor from 1.27
-  to 1.31.
+  serving. On every release candidate the same check runs on each Kubernetes minor from 1.33
+  to 1.37.
 - **Checked as a contract in CI.** What a cloud controller reads from the
   chart is asserted on the rendered manifests: load balancer annotations reach
   the Service verbatim, and the log volume claims the StorageClass and access

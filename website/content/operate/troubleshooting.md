@@ -61,7 +61,7 @@ kubectl -n <namespace> logs -l app.kubernetes.io/component=migrate --tail=50
 The `dexaflow-migrate` image prints two lines: what happened and what to do,
 then the driver's own error (`driver error: ...`), which is what older images
 printed alone and what the rows below quote. Each failure a retry cannot fix
-exits with its own code, and on Kubernetes 1.31 or newer the Job fails on the
+exits with its own code, and the Job fails on the
 first such pod (`podFailurePolicy`) instead of retrying it three times.
 
 | Log line | Exit | Cause / fix |

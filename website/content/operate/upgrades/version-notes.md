@@ -2427,3 +2427,37 @@ or a trace query sees:
   `observability.otel.skipProbeSpans` and `metrics.dropLegacyNames`, each
   rendering nothing unless set, and `observability.logFormat: console` now
   gives readable logs instead of JSON. See [Tracing](/operate/tracing/).
+
+## Upgrading to 0.7.0: the chart needs Kubernetes 1.33 and Helm 4
+
+`Chart.yaml` declares `kubeVersion: ">=1.33.0-0"`, so `helm install` and
+`helm upgrade` refuse a cluster older than 1.33 before they change anything:
+
+```text
+Error: chart requires kubeVersion: >=1.33.0-0 which is incompatible with Kubernetes v1.31.0
+```
+
+Check the control plane version first with `kubectl version`, and upgrade the
+cluster before the chart. Managed versions such as `v1.33.5-gke.1200` pass.
+Every Kubernetes the chart supported before 1.33 is out of upstream support.
+There is no value that brings the old floor back: stay on 0.6.x until the
+cluster is on 1.33.
+
+The floor lets the chart drop two version gates:
+
+- `deployment.preStopSleepSeconds` above 0 always renders the `sleep`
+  preStop hook. Before, the hook was left out below 1.30 and the install
+  notes said so.
+- The migrate Job always carries its `podFailurePolicy`, so a failure a retry
+  cannot fix fails the Job on the first pod. Before, the policy was left out
+  below 1.31.
+
+`helm template` without `--kube-version` still renders, because Helm 4
+assumes a recent version. Pass `--kube-version` with your cluster's version
+when you render offline, so the check runs.
+
+Helm 4 is the supported client. Helm 3 (3.8 or later) still installs the
+chart, but it is best effort: no CI job runs it and a bug that only Helm 3
+shows does not block a release. Upstream Helm 3 stopped taking security fixes
+in November 2026. Argo CD and Flux render with their own Helm library, so
+check which major they embed. See [compatibility](/reference/compatibility/).

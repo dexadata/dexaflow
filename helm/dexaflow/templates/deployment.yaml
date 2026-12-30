@@ -145,10 +145,7 @@ because the sleep runs before SIGTERM and that same grace still has to cover the
 ~35s of shutdown that follows, so spending all of it on the sleep guarantees a
 SIGKILL mid-drain. Checked against the EFFECTIVE grace: the chart ships
 terminationGracePeriodSeconds unset, which means the apiserver's own default of
-30, not "no limit". Deliberately NOT gated on the apiserver version the way the
-hook itself is (#918): below 1.30 the hook does not render, but the value pair is
-still a contradiction the operator asked for, and telling them now beats a
-rejected install on their next control-plane upgrade.
+30, not "no limit".
 */ -}}
 {{- $preStopSleep := int .Values.deployment.preStopSleepSeconds -}}
 {{- if gt $preStopSleep 0 -}}

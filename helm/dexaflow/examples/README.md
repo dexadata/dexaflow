@@ -23,8 +23,8 @@ plain Postgres + Redis pods first, then pointing the chart at them.
 
 ## Prerequisites
 
-- A Kubernetes cluster (`kubectl cluster-info` works).
-- `helm` v3.16+.
+- A Kubernetes cluster, 1.33 or later (`kubectl cluster-info` works).
+- `helm` v4 (Helm 3.8 and later is best effort).
 - Outbound access to `docker.io` (or any mirror) for the official
   `postgres:18-alpine` and `redis:7-alpine` images.
 
