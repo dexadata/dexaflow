@@ -7,7 +7,6 @@ deploy/Dockerfile.migrate via `make migrate-image`) bundles the Dexaflow
 migrations at .Values.migrations.path. Override migrations.image to use your own,
 or set migrations.enabled=false to migrate out of band.
 */}}
-{{- $migrateTag := .Values.migrations.image.tag | default .Chart.AppVersion -}}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -108,7 +107,7 @@ spec:
       {{- end }}
       containers:
         - name: migrate
-          image: "{{ .Values.migrations.image.repository }}:{{ $migrateTag }}"
+          image: {{ include "dexaflow.migrateImage" . | quote }}
           imagePullPolicy: {{ .Values.migrations.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.migrations.securityContext | nindent 12 }}

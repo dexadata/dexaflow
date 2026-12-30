@@ -281,7 +281,7 @@ tenant. Leave it empty unless you serve several tenants.
 {{- if .Values.migrations.enabled }}
 
 Migrations run as a pre-install/pre-upgrade Job using image
-"{{ .Values.migrations.image.repository }}:{{ .Values.migrations.image.tag | default .Chart.AppVersion }}",
+"{{ include "dexaflow.migrateImage" . }}",
 which bundles the Dexaflow migrations at "{{ .Values.migrations.path }}".
 Override migrations.image or set migrations.enabled=false to migrate out of band.
 Index migrations (0.5.1 ships eight) run CONCURRENTLY: each waits for every

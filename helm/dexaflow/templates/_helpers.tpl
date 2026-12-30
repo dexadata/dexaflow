@@ -511,6 +511,16 @@ cert. BYO: the operator-supplied caConfigMap; auto-gen: "<fullname>-agent-ca".
 {{- end -}}
 
 {{/* The image reference, defaulting the tag to the chart appVersion. */}}
+{{/*
+The migrate image: migrations.image.tag, else image.tag, so a server and its
+migrations come from the same release when only image.tag is set, else the
+chart's appVersion.
+*/}}
+{{- define "dexaflow.migrateImage" -}}
+{{- $tag := .Values.migrations.image.tag | default .Values.image.tag | default .Chart.AppVersion -}}
+{{- printf "%s:%s" .Values.migrations.image.repository $tag -}}
+{{- end -}}
+
 {{- define "dexaflow.image" -}}
 {{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
 {{- printf "%s:%s" .Values.image.repository $tag -}}

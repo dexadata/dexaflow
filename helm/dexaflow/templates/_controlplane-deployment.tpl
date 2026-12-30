@@ -1000,7 +1000,7 @@ spec:
             - name: DEXAFLOW_HELM_MIGRATIONS_ENABLED
               value: {{ .ctx.Values.migrations.enabled | toString | quote }}
             - name: DEXAFLOW_HELM_MIGRATE_IMAGE
-              value: {{ printf "%s:%s" .ctx.Values.migrations.image.repository (.ctx.Values.migrations.image.tag | default .ctx.Chart.AppVersion) | quote }}
+              value: {{ include "dexaflow.migrateImage" .ctx | quote }}
             {{- if and .ctx.Values.migrations.onBoot (ne .role "api") }}
             # Self-migration on boot (ADR 0090 decision 4): the embedded
             # migrations, applied when the schema is absent or behind and never

@@ -142,3 +142,14 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].image
           value: ghcr.io/dexadata/dexaflow-migrate:9.9.9
+
+  - it: names the same migrate image to the server
+    template: deployment.yaml
+    set:
+      image.tag: 0.7.0-rc.1
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_HELM_MIGRATE_IMAGE
+            value: ghcr.io/dexadata/dexaflow-migrate:0.7.0-rc.1

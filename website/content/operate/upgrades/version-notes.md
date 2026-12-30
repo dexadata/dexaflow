@@ -2453,3 +2453,8 @@ Two migrate Job fixes need nothing from you: the Job now carries
 pre-install hook in `ImagePullBackOff`, and its name goes through the same
 63-character limit as the other migrate objects. Releases with names under 47
 characters keep the Job name `<fullname>-migrate`.
+
+The migrate Job also follows `image.tag` now. With only `image.tag` set, it
+used to run the migrate image of the chart's `appVersion`, so a newer server
+could start over an older schema. Set `migrations.image.tag` to run another
+migrate image on purpose.
