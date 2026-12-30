@@ -147,3 +147,6 @@ pub fn end<T, E: Display>(cx: &Context, result: &Result<T, E>, attrs: Vec<KeyVal
     }
     span.end();
 }
+
+#[cfg(test)]
+mod tests;

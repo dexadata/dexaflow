@@ -235,8 +235,10 @@ fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
     // the web identity and container credential pointers. The connection's
     // own fields win over them.
     let mut b = AmazonS3Builder::from_env().with_bucket_name(&bucket);
-    match (conn.user.as_deref(), conn.secret.as_ref()) {
-        (Some(id), Some(secret)) if !id.is_empty() => {
+    // An empty login is no access key: the pod's credentials apply.
+    let key_id = conn.user.as_deref().filter(|id| !id.is_empty());
+    match (key_id, conn.secret.as_ref()) {
+        (Some(id), Some(secret)) => {
             b = b
                 .with_access_key_id(id)
                 .with_secret_access_key(secret.expose());
@@ -244,7 +246,7 @@ fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
                 b = b.with_token(token);
             }
         }
-        (Some(id), None) if !id.is_empty() => {
+        (Some(_), None) => {
             return Err(RunError::Contract(format!(
                 "connection {}: an access key id without its secret",
                 spec.sink.conn_id

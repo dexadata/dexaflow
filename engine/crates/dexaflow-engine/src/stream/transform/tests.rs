@@ -160,3 +160,46 @@ fn a_cast_that_fails_on_a_row_fails_the_batch() {
     let t = plan("SELECT CAST(note AS BIGINT) AS n FROM source").unwrap();
     assert!(t.apply(&batch(0, 3)).is_err());
 }
+
+#[test]
+fn an_empty_sql_says_so() {
+    assert_eq!(
+        plan("").err().as_deref(),
+        Some("transform: the SQL is empty")
+    );
+}
+
+#[test]
+fn a_misspelled_function_names_the_one_meant() {
+    let e = plan("SELECT abss(id) AS a FROM source")
+        .err()
+        .unwrap_or_default();
+    assert!(e.contains("Did you mean 'abs'?"), "{e}");
+}
+
+#[test]
+fn sql_forms_that_need_the_expression_planners_plan_and_run() {
+    // POSITION ... IN and SUBSTRING ... FROM are rewritten by the unicode
+    // planner; without it they do not plan.
+    let t = plan("SELECT id, position('1' IN note) AS p, substring(note FROM 2) AS s FROM source")
+        .unwrap();
+    let out = t.apply(&batch(10, 12)).unwrap();
+    let p = out
+        .column(1)
+        .as_any()
+        .downcast_ref::<Int64Array>()
+        .map(|a| a.value(0));
+    let p = p.or_else(|| {
+        out.column(1)
+            .as_any()
+            .downcast_ref::<arrow_array::Int32Array>()
+            .map(|a| i64::from(a.value(0)))
+    });
+    assert_eq!(p, Some(2), "{out:?}");
+    let s = out
+        .column(2)
+        .as_any()
+        .downcast_ref::<StringArray>()
+        .unwrap();
+    assert_eq!(s.value(0), "10");
+}

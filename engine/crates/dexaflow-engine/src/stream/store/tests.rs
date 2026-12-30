@@ -143,3 +143,29 @@ fn no_error_carries_the_secret() {
     ));
     assert!(!e.to_string().contains("hunter2"), "{e}");
 }
+
+#[test]
+fn an_empty_s3_login_is_no_access_key_and_the_pods_credentials_apply() {
+    let o = opened(
+        "t",
+        json!({"conn_type": "aws", "user": "", "extras": {"path": "s3://b", "region_name": "us-east-1"}}),
+    );
+    assert!(o.is_ok(), "{:?}", o.err());
+}
+
+#[test]
+fn a_flag_extra_is_true_as_a_boolean_or_as_text() {
+    for (v, want) in [
+        (json!(true), true),
+        (json!(" TRUE "), true),
+        (json!("yes"), false),
+        (json!(1), false),
+    ] {
+        let c = conn(json!({"conn_type": "google_cloud_platform", "extras": {"anonymous": v}}));
+        assert_eq!(flag(&c, "anonymous"), want, "{v}");
+    }
+    assert!(!flag(
+        &conn(json!({"conn_type": "google_cloud_platform"})),
+        "anonymous"
+    ));
+}
