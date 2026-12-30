@@ -76,9 +76,10 @@ func listUndeclaredSecrets(ctx context.Context, w io.Writer, c *apiclient.Client
 		return 0, writeLine(w, fmt.Sprintf("Every DAG declares the secrets of its tasks (%d read): nothing changes under auth.secret_scoping: enforce.", len(ids)))
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "DAG\tKIND\tTASKS THAT DECLARE NONE")
-	for _, l := range lines {
-		_, _ = fmt.Fprintln(tw, l)
+	for _, l := range append([]string{"DAG\tKIND\tTASKS THAT DECLARE NONE"}, lines...) {
+		if _, err := fmt.Fprintln(tw, l); err != nil {
+			return 0, err
+		}
 	}
 	if err := tw.Flush(); err != nil {
 		return 0, err

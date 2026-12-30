@@ -55,8 +55,9 @@ func TestUndeclaredSecretsListsWhatEnforceTakesAway(t *testing.T) {
 		t.Fatalf("listUndeclaredSecrets: %v", err)
 	}
 	// Column widths vary; compare each line with its spaces collapsed.
-	var rows []string
-	for _, l := range strings.Split(sb.String(), "\n") {
+	split := strings.Split(sb.String(), "\n")
+	rows := make([]string, 0, len(split))
+	for _, l := range split {
 		rows = append(rows, strings.Join(strings.Fields(l), " "))
 	}
 	out := strings.Join(rows, "\n")
