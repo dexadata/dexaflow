@@ -1,8 +1,10 @@
-suite: install profile, cluster defaults on new installs and kept on upgrade (#2323)
+suite: install profile, cluster defaults unless profile legacy is set (#2323, #3069)
 # A fresh install gets the cluster profile: buffered dispatch, raised Kubernetes
-# client limits with a maintenance client, and GOMEMLIMIT. `helm upgrade` keeps
-# the profile of the live release, read from the annotation on its Deployment;
-# a Deployment from before profiles has none and keeps the legacy defaults.
+# client limits with a maintenance client, and GOMEMLIMIT. Since 0.7.0 an
+# upgrade gets it too: the profile annotation of the live Deployment is no
+# longer inherited, so a release from before 0.5.10 (no annotation) and one
+# that inherited legacy from it (annotation legacy) both move to cluster. Only
+# profile: legacy in the values keeps the old defaults.
 templates:
   # secret.yaml is in scope so the deployment's checksum/secret include resolves.
   - deployment.yaml
@@ -136,7 +138,7 @@ tests:
       - failedTemplate:
           errorPattern: 'profile must be cluster, legacy or empty \(got "fast"\)'
 
-  - it: an upgrade of a release from before profiles keeps the legacy defaults
+  - it: an upgrade of a release from before profiles renders the cluster profile
     template: deployment.yaml
     release:
       name: dexaflow
@@ -154,6 +156,67 @@ tests:
             name: dexaflow
             namespace: dexaflow
             labels: {app.kubernetes.io/instance: dexaflow}
+          spec: {template: {spec: {containers: [{name: server}]}}}
+    asserts:
+      - equal:
+          path: metadata.annotations["dexaflow.dexadata.ai/profile"]
+          value: cluster
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_DISPATCH_BUFFER_SIZE, value: "512"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_LEASE_FENCING, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GOMEMLIMIT, value: 409MiB}
+
+  # 0.5.10 to 0.6.x stamped legacy on a release from before profiles, so the
+  # annotation alone cannot tell an inherited legacy from a chosen one; the
+  # choice lives in the values (profile: legacy).
+  - it: an upgrade of a release that inherited legacy renders the cluster profile
+    template: deployment.yaml
+    release:
+      name: dexaflow
+      namespace: dexaflow
+      upgrade: true
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: dexaflow
+            namespace: dexaflow
+            labels: {app.kubernetes.io/instance: dexaflow}
+            annotations: {dexaflow.dexadata.ai/profile: legacy}
+          spec: {template: {spec: {containers: [{name: server}]}}}
+    asserts:
+      - equal:
+          path: metadata.annotations["dexaflow.dexadata.ai/profile"]
+          value: cluster
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_EXECUTOR_PENDING_TIMEOUT_SECONDS, value: "900"}
+
+  - it: profile legacy set on an upgrade keeps the old defaults
+    template: deployment.yaml
+    release:
+      name: dexaflow
+      namespace: dexaflow
+      upgrade: true
+    set:
+      profile: legacy
+    kubernetesProvider:
+      scheme: *scheme
+      objects:
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: dexaflow
+            namespace: dexaflow
+            labels: {app.kubernetes.io/instance: dexaflow}
+            annotations: {dexaflow.dexadata.ai/profile: legacy}
           spec: {template: {spec: {containers: [{name: server}]}}}
     asserts:
       - equal:
@@ -193,29 +256,7 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: DEXAFLOW_SCHEDULER_DISPATCH_BUFFER_SIZE, value: "512"}
 
-  - it: an upgrade reads only this release's Deployment
-    template: deployment.yaml
-    release:
-      name: dexaflow
-      namespace: dexaflow
-      upgrade: true
-    kubernetesProvider:
-      scheme: *scheme
-      objects:
-        - apiVersion: apps/v1
-          kind: Deployment
-          metadata:
-            name: other
-            namespace: dexaflow
-            labels: {app.kubernetes.io/instance: other}
-            annotations: {dexaflow.dexadata.ai/profile: cluster}
-          spec: {template: {spec: {containers: [{name: server}]}}}
-    asserts:
-      - equal:
-          path: metadata.annotations["dexaflow.dexadata.ai/profile"]
-          value: legacy
-
-  - it: an explicit profile wins over the live one on upgrade
+  - it: an explicit profile cluster renders cluster on upgrade
     template: deployment.yaml
     release:
       name: dexaflow
