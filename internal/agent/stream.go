@@ -30,6 +30,10 @@ const (
 	streamConnectionsFileEnv = "DEXAFLOW_STREAM_CONNECTIONS_FILE"
 	streamResultFileEnv      = "DEXAFLOW_STREAM_RESULT_FILE"
 	streamSkipFileEnv        = "DEXAFLOW_STREAM_SKIP_FILE"
+	// streamFinalFailureFileEnv names the file the engine writes when it
+	// fails in a way a retry repeats (its exit 3 and 4); the agent then
+	// reports the failure as final (FinalFailurePath).
+	streamFinalFailureFileEnv = "DEXAFLOW_STREAM_FINAL_FAILURE_FILE"
 )
 
 // streamTaskFileVersion is the version of the task file's shape. A change
@@ -103,6 +107,7 @@ var engineEnvNames = map[string]bool{
 	"AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": true,
 	"AZURE_CLIENT_ID":                        true, "AZURE_TENANT_ID": true, "AZURE_FEDERATED_TOKEN_FILE": true, "AZURE_AUTHORITY_HOST": true,
 	streamTaskFileEnv: true, streamConnectionsFileEnv: true, streamResultFileEnv: true, streamSkipFileEnv: true,
+	streamFinalFailureFileEnv: true,
 	// The attempt epoch and the metrics file come from the environment every
 	// task gets (runContextEnv, outputPathEnv).
 	attemptEpochEnv: true, metricsPathEnv: true,
@@ -201,6 +206,9 @@ func streamEnv(spec *agentv1.TaskSpec, base []string, conns map[string]string, u
 	if out.skip != "" {
 		env = append(env, streamSkipFileEnv+"="+out.skip)
 	}
+	if out.finalFailure != "" {
+		env = append(env, streamFinalFailureFileEnv+"="+out.finalFailure)
+	}
 	return env, dir, nil
 }
 
@@ -226,10 +234,10 @@ func streamUpstream(ctx context.Context, fetcher xcomFetcher, spec *agentv1.Task
 }
 
 // streamOutputs are the files the engine may write for the agent: the
-// result, pushed as the return value, and the skip reason. An empty path
-// leaves its variable unset.
+// result, pushed as the return value, the skip reason, and the reason of a
+// failure a retry repeats. An empty path leaves its variable unset.
 type streamOutputs struct {
-	result, skip string
+	result, skip, finalFailure string
 }
 
 // typedConnections parses the declared connections into their typed fields.

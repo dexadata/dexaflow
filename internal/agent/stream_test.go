@@ -38,6 +38,10 @@ type engineCmd struct {
 	// exitCode, as the engine does for a data task with no split.
 	skip     string
 	skipPath string
+	// final, when set, is written to the final failure file before exiting
+	// with exitCode, as the engine does for a failure a retry repeats.
+	final     string
+	finalPath string
 }
 
 func (c *engineCmd) Run(_ context.Context, argv, env []string, _, _ io.Writer) (int, error) {
@@ -62,6 +66,12 @@ func (c *engineCmd) Run(_ context.Context, argv, env []string, _, _ io.Writer) (
 	c.connFile, c.connMode = read(c.connPath)
 	if info, err := os.Stat(filepath.Dir(c.connPath)); err == nil {
 		c.dirMode = info.Mode().Perm()
+	}
+	c.finalPath = envValue(env, "DEXAFLOW_STREAM_FINAL_FAILURE_FILE")
+	if c.final != "" && c.finalPath != "" {
+		if err := os.WriteFile(c.finalPath, []byte(c.final), 0o600); err != nil {
+			return 1, err
+		}
 	}
 	c.skipPath = envValue(env, "DEXAFLOW_STREAM_SKIP_FILE")
 	if c.skip != "" && c.skipPath != "" {
@@ -536,6 +546,62 @@ func TestRunnerFailsAStreamExitingWithTheSkipCodeAndNoFile(t *testing.T) {
 	_ = r.Run(context.Background())
 	if last := client.states[len(client.states)-1]; last != agentv1.TaskState_TASK_STATE_FAILED {
 		t.Fatalf("final state = %v, want failed", last)
+	}
+}
+
+// A failure a retry repeats (the engine's exit 3 and 4) is reported final:
+// the engine writes its reason to the final failure file the agent names,
+// and the scheduler does not spend the task's retries on it (#3144).
+func TestRunnerReportsAStreamFailureARetryRepeatsAsFinal(t *testing.T) {
+	client := streamClient(streamSpec())
+	cmd := &engineCmd{final: "invalid stream: unknown cursor column", exitCode: 3}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	r.Cmd = cmd
+	dir := t.TempDir()
+	r.ReturnPath = filepath.Join(dir, "return_value.json")
+	r.FinalFailurePath = filepath.Join(dir, "final_failure.txt")
+	r.TmpDir = filepath.Join(dir, "tmp")
+
+	_ = r.Run(context.Background())
+	if cmd.finalPath != r.FinalFailurePath {
+		t.Fatalf("DEXAFLOW_STREAM_FINAL_FAILURE_FILE = %q, want the runner's final failure path %q", cmd.finalPath, r.FinalFailurePath)
+	}
+	last := client.reports[len(client.reports)-1]
+	if last.GetState() != agentv1.TaskState_TASK_STATE_FAILED || last.GetExitCode() != 3 || !last.GetFinal() {
+		t.Fatalf("last report = %v exit %d final %v, want failed, 3, final", last.GetState(), last.GetExitCode(), last.GetFinal())
+	}
+}
+
+// An ordinary engine failure (exit 1, no file) keeps the task's retries, and
+// so does a runner with no final failure path, which names no file.
+func TestRunnerKeepsTheRetriesOfAnOrdinaryStreamFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		finalPath bool
+		cmd       *engineCmd
+	}{
+		{"exit 1 and no file", true, &engineCmd{exitCode: 1}},
+		{"no path named", false, &engineCmd{final: "x", exitCode: 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := streamClient(streamSpec())
+			r := newRunner(client, &fakeCmd{}, &recordingSink{})
+			r.Cmd = tc.cmd
+			dir := t.TempDir()
+			r.ReturnPath = filepath.Join(dir, "return_value.json")
+			if tc.finalPath {
+				r.FinalFailurePath = filepath.Join(dir, "final_failure.txt")
+			}
+			r.TmpDir = filepath.Join(dir, "tmp")
+			_ = r.Run(context.Background())
+			if !tc.finalPath && countEnv(tc.cmd.env, "DEXAFLOW_STREAM_FINAL_FAILURE_FILE") != 0 {
+				t.Errorf("the engine got a final failure file with no path set")
+			}
+			last := client.reports[len(client.reports)-1]
+			if last.GetState() != agentv1.TaskState_TASK_STATE_FAILED || last.GetFinal() {
+				t.Fatalf("last report = %v final %v, want failed and not final", last.GetState(), last.GetFinal())
+			}
+		})
 	}
 }
 

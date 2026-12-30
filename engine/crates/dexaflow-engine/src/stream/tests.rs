@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::{
-    CONNECTIONS_FILE_ENV, ContractError, EXIT_CONTRACT, EXIT_SKIP, EXIT_UNSUPPORTED, Invocation,
-    Mode, Role, SKIP_FILE_ENV, SchemaChange, TASK_FILE_ENV, run, skip,
+    CONNECTIONS_FILE_ENV, ContractError, EXIT_CONTRACT, EXIT_SKIP, EXIT_UNSUPPORTED,
+    FINAL_FAILURE_FILE_ENV, Invocation, Mode, Role, SKIP_FILE_ENV, SchemaChange, TASK_FILE_ENV,
+    final_failure, run, skip,
 };
 
 const SECRET: &str = "s3cr3t-p@ss";
@@ -482,4 +483,63 @@ fn skip_without_its_file_says_why() {
         .err()
         .unwrap_or_default();
     assert!(err.contains("cannot write the skip file"), "{err}");
+}
+
+#[test]
+fn a_contract_error_before_the_task_loads_is_marked_final() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("final.txt").display().to_string();
+    let env = HashMap::from([(FINAL_FAILURE_FILE_ENV.to_owned(), path.clone())]);
+    let (code, err) = run_with(&env);
+    assert_eq!(code, EXIT_CONTRACT, "{err}");
+    let reason = fs::read_to_string(&path).unwrap_or_default();
+    assert!(reason.contains(TASK_FILE_ENV), "{reason}");
+}
+
+#[test]
+fn a_failure_a_retry_repeats_is_marked_final_with_its_reason_and_no_secret() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("final.txt").display().to_string();
+    let conns = connections_json()
+        .replace(r#""sslmode":"require""#, r#""sslmode":"verify-full""#)
+        .replace(r#""conn_type":"aws""#, r#""conn_type":"wasb""#);
+    let mut env = env_of(&scratch, &task_json(STREAM), &conns);
+    env.insert(FINAL_FAILURE_FILE_ENV.to_owned(), path.clone());
+    let (code, err) = run_with(&env);
+    assert_eq!(code, EXIT_UNSUPPORTED, "{err}");
+    let reason = fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        reason.contains("no sink connector for conn_type wasb"),
+        "{reason}"
+    );
+    assert!(!reason.contains(SECRET), "{reason}");
+}
+
+#[test]
+fn a_final_failure_file_that_cannot_be_written_keeps_the_exit_code_and_warns() {
+    let scratch = Scratch::new();
+    let conns = connections_json()
+        .replace(r#""sslmode":"require""#, r#""sslmode":"verify-full""#)
+        .replace(r#""conn_type":"aws""#, r#""conn_type":"wasb""#);
+    let mut env = env_of(&scratch, &task_json(STREAM), &conns);
+    env.insert(
+        FINAL_FAILURE_FILE_ENV.to_owned(),
+        scratch
+            .0
+            .join("missing")
+            .join("final.txt")
+            .display()
+            .to_string(),
+    );
+    let (code, err) = run_with(&env);
+    assert_eq!(code, EXIT_UNSUPPORTED, "{err}");
+    assert!(err.contains("marking the failure final failed"), "{err}");
+    assert!(err.contains("the failure keeps its retries"), "{err}");
+}
+
+#[test]
+fn final_failure_without_its_variable_writes_nothing() {
+    assert_eq!(final_failure(&|_| None, "why"), Ok(()));
+    let env = HashMap::from([(FINAL_FAILURE_FILE_ENV.to_owned(), String::new())]);
+    assert_eq!(final_failure(&|k| env.get(k).cloned(), "why"), Ok(()));
 }

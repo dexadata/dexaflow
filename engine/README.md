@@ -104,6 +104,11 @@ values only:
   other, then publishes exactly those markers in one atomic step and
   returns `applied` or `already_applied`.
 
+A failure a retry repeats (exit 3, a contract error, and exit 4, a missing
+connector) is also written, with its reason, to the file the agent names in
+`DEXAFLOW_STREAM_FINAL_FAILURE_FILE`; the agent then reports the failure as
+final and the task's retries are not spent on it. Exit 1 keeps the retries.
+
 A stream runs with mode `replace`, or `append` with `cursor_column` (an
 append without a cursor would add the whole table again on every run, so it
 is refused). An incremental stream's plan reads the sink's head and plans
