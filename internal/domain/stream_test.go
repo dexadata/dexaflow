@@ -61,6 +61,9 @@ func TestStreamIsAccepted(t *testing.T) {
 			s.Mode, s.CursorColumn, s.SafetyLagSeconds = StreamModeAppend, "id", &zero
 		},
 		"same connection":   func(s *StreamSpec) { s.Sink.ConnID = "pg_main" },
+		"catalog": func(s *StreamSpec) {
+			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Namespace: []string{"sales", "raw"}, Table: "orders"}
+		},
 		"unqualified table": func(s *StreamSpec) { s.Source.Table = "orders" },
 		"bigquery table":    func(s *StreamSpec) { s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders" },
 		"bigquery with project": func(s *StreamSpec) {
@@ -314,6 +317,18 @@ func TestStreamRefusals(t *testing.T) {
 		"unknown type policy":   {func(s *StreamSpec) { s.UnknownTypes = "skip" }, "unknown_types"},
 		"bad value policy":      {func(s *StreamSpec) { s.OnBadValue = "drop" }, "on_bad_value"},
 		"empty transform":       {func(s *StreamSpec) { s.Transform = &StreamTransform{} }, "transform.sql"},
+		"catalog without connection": {func(s *StreamSpec) {
+			s.Sink.Catalog = &StreamCatalog{Namespace: []string{"sales"}, Table: "orders"}
+		}, "conn_id"},
+		"catalog without namespace": {func(s *StreamSpec) {
+			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Table: "orders"}
+		}, "namespace"},
+		"catalog with an empty level": {func(s *StreamSpec) {
+			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Namespace: []string{"sales", ""}, Table: "orders"}
+		}, "namespace"},
+		"catalog without table": {func(s *StreamSpec) {
+			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Namespace: []string{"sales"}}
+		}, "table"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -351,6 +366,11 @@ func TestStreamTaskRefusals(t *testing.T) {
 		"stream without tasks":    {func(d *DAGSpec) { d.Streams["invoices"] = ordersStream() }, `"invoices"`},
 		"undeclared source":       {func(d *DAGSpec) { d.Tasks[1].Connections = []string{"lake"} }, `"pg_main"`},
 		"undeclared sink":         {func(d *DAGSpec) { d.Tasks[1].Connections = []string{"pg_main"} }, `"lake"`},
+		"undeclared catalog": {func(d *DAGSpec) {
+			s := d.Streams["orders"]
+			s.Sink.Catalog = &StreamCatalog{ConnID: "lake_catalog", Namespace: []string{"sales"}, Table: "orders"}
+			d.Streams["orders"] = s
+		}, `"lake_catalog"`},
 		"no declared connections": {func(d *DAGSpec) { d.Tasks[1].Connections = nil }, "declare"},
 	}
 	for name, tc := range cases {

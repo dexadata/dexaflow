@@ -209,6 +209,9 @@ type StreamSink struct {
 	Table       string             `json:"table,omitempty"`
 	PartitionBy *StreamPartitionBy `json:"partition_by,omitempty"`
 	ClusterBy   []string           `json:"cluster_by,omitempty"`
+	// Catalog is the Iceberg REST catalog that publishes the table; nil
+	// publishes through the table's own metadata file.
+	Catalog *StreamCatalog `json:"catalog,omitempty"`
 }
 
 // StreamPartitionBy partitions a warehouse table by a date or timestamp
@@ -251,6 +254,24 @@ func validateLayout(format StreamFormat, p *StreamPartitionBy, cluster []string)
 		}
 	}
 	return nil
+}
+
+// StreamCatalog is the catalog table a sink publishes through: the
+// catalog's managed connection, the namespace levels and the table name.
+type StreamCatalog struct {
+	ConnID    string   `json:"conn_id"`
+	Namespace []string `json:"namespace"`
+	Table     string   `json:"table"`
+}
+
+// ConnIDs returns the managed connections the stream names: source, sink
+// and, when the sink has one, its catalog.
+func (s *StreamSpec) ConnIDs() []string {
+	ids := []string{s.Source.ConnID, s.Sink.ConnID}
+	if s.Sink.Catalog != nil {
+		ids = append(ids, s.Sink.Catalog.ConnID)
+	}
+	return ids
 }
 
 // IsEngineTask reports whether the engine runtime runs t (ADR 0126 item 1).
@@ -463,7 +484,7 @@ func (d *DAGSpec) validateStreamTask(t TaskSpec) error {
 	if len(declared) == 0 {
 		declared = d.Connections
 	}
-	for _, id := range []string{stream.Source.ConnID, stream.Sink.ConnID} {
+	for _, id := range stream.ConnIDs() {
 		if !slices.Contains(declared, id) {
 			return fmt.Errorf("stream task %q uses connection %q, which neither the task nor the DAG declare under connections", t.TaskID, id)
 		}
@@ -526,6 +547,20 @@ func (s *StreamSpec) validateEnds() error {
 		}
 	default:
 		return fmt.Errorf("sink.format %q is not parquet or bigquery", s.Sink.Format)
+	}
+	if c := s.Sink.Catalog; c != nil {
+		if s.Sink.Format == StreamFormatBigQuery {
+			return fmt.Errorf("sink.catalog is only for format parquet")
+		}
+		if c.ConnID == "" {
+			return fmt.Errorf("sink.catalog.conn_id is empty")
+		}
+		if len(c.Namespace) == 0 || slices.Contains(c.Namespace, "") {
+			return fmt.Errorf("sink.catalog.namespace needs one or more non empty levels")
+		}
+		if c.Table == "" {
+			return fmt.Errorf("sink.catalog.table is empty")
+		}
 	}
 	return validateLayout(s.Sink.Format, s.Sink.PartitionBy, s.Sink.ClusterBy)
 }

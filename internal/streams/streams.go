@@ -205,6 +205,9 @@ func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec, domain.StreamSpe
 // once.
 func Connections(s *domain.StreamConfig) []string {
 	conns := []string{s.Source.Connection, s.Sink.Connection}
+	if s.Sink.Catalog != nil {
+		conns = append(conns, s.Sink.Catalog.Connection)
+	}
 	slices.Sort(conns)
 	return slices.Compact(conns)
 }
@@ -234,6 +237,13 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 		out.Sink.PartitionBy = &domain.StreamPartitionBy{Field: p.Field, Granularity: orDefault(p.Granularity, "day")}
 	}
 	out.Sink.ClusterBy = slices.Clone(s.Sink.ClusterBy)
+	if c := s.Sink.Catalog; c != nil {
+		out.Sink.Catalog = &domain.StreamCatalog{
+			ConnID:    c.Connection,
+			Namespace: strings.Split(c.Namespace, "."),
+			Table:     c.Table,
+		}
+	}
 	if s.DataTasks > 1 {
 		out.DataTasks = s.DataTasks
 	}
