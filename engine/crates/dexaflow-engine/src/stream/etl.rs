@@ -44,6 +44,7 @@ use serde_json::json;
 use crate::fanout::{self, Assignment, View, Work};
 use crate::telemetry;
 
+use super::budget::{self, Budget};
 use super::report::{Counts, Log};
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
@@ -116,15 +117,23 @@ pub async fn run(
 ) -> Result<Ended, RunError> {
     let spec = &inv.stream;
     let mode = load_mode(spec)?;
-    let source = postgres_source(spec, inv.source_connection())?;
-    let sink = parquet_sink(spec, inv.sink_connection())?;
+    // Only a data task holds rows: it reads and writes within the memory
+    // limit of its pod, and one too small to work in fails here, with a
+    // message, where the kernel would kill it without one.
+    let budget = match spec.role {
+        Role::Data => Budget::of(budget::detect())
+            .map_err(|e| RunError::Contract(format!("stream {}: {e}", spec.name)))?,
+        Role::Plan | Role::Commit => Budget::unlimited(),
+    };
+    let source = postgres_source(spec, inv.source_connection())?.with_batch_limits(budget.batch);
+    let sink = parquet_sink(spec, inv.sink_connection(), budget.writer.clone())?;
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     match spec.role {
         Role::Plan => plan(inv, &source, &sink, stream, mode, log, cx)
             .await
             .map(|f| Ended::Finished(Box::new(f))),
-        Role::Data => data(inv, &source, &sink, stream, log, stop, cx).await,
+        Role::Data => data(inv, &source, &sink, stream, &budget, log, stop, cx).await,
         Role::Commit => commit(inv, &sink, stream, log, cx).await,
     }
 }
@@ -251,13 +260,17 @@ fn postgres_source(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSourc
 /// The sink of `spec` on its connection's store. A file system connection
 /// roots the sink at its `path` extra (or its host) joined with the
 /// stream's `sink.path`.
-fn parquet_sink(spec: &StreamSpec, conn: &Connection) -> Result<ParquetSink, RunError> {
+fn parquet_sink(
+    spec: &StreamSpec,
+    conn: &Connection,
+    options: WriterOptions,
+) -> Result<ParquetSink, RunError> {
     let opened = super::store::open(spec, conn)?;
     let sink = ParquetSink::new(
         opened.store,
         opened.root,
         &opened.location,
-        WriterOptions::default(),
+        options,
     );
     match retention(conn)
         .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.sink.conn_id)))?
@@ -561,11 +574,16 @@ fn upstream(inv: &Invocation) -> Result<Upstream, RunError> {
     Upstream::of(&inv.stream.name, &inv.upstream).map_err(|e| RunError::Contract(e.to_string()))
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the parts of one task invocation and the budget it reads within"
+)]
 async fn data(
     inv: &Invocation,
     source: &PostgresSource,
     sink: &ParquetSink,
     stream: StreamRef,
+    budget: &Budget,
     log: &mut Log<'_>,
     stop: impl std::future::Future<Output = ()> + Send,
     cx: &Context,
@@ -578,9 +596,10 @@ async fn data(
         return Ok(Ended::Skipped(nothing_past(&up)));
     }
     let (share, width) = match data_share(inv, &up, &planned)? {
-        Share::Read { splits, width } => (splits, width),
+        Share::Read { splits, width } => (splits, budget.read_width(width)),
         Share::Skip(reason) => return Ok(Ended::Skipped(reason)),
     };
+    let _ = log.info("memory budget", &budget.fields(width));
     let transform = inv
         .stream
         .transform

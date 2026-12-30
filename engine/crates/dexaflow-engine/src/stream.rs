@@ -764,6 +764,7 @@ fn failed(
     Ok(code)
 }
 
+pub mod budget;
 pub mod etl;
 pub mod report;
 pub mod store;

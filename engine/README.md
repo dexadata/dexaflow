@@ -140,6 +140,20 @@ retention: an hourly full refresh with `retention_hours: 24` keeps about 25
 copies of the table. A sweep that fails is logged as a warning and does not
 fail the task; the next commit past the interval tries again.
 
+A data task reads and writes within the memory limit of its pod
+(`src/stream/budget.rs`). It reads the limit from its cgroup and sizes its
+batches, row groups, upload parts and source connections to fit 85% of it,
+with the defaults as the ceiling (four connections, 16 MiB batches, 64 MiB
+row groups, from about 500 MiB up); the "memory budget" line of the task log
+shows what it chose. Under 110 MiB the task fails with a message before it
+reads a row, and a single value larger than an eighth of the budget fails
+with its column and row, where the kernel would otherwise kill the task with
+no message. A stream task also starts itself once more with
+`MALLOC_MMAP_THRESHOLD_=1048576` unless the variable is set, so glibc returns
+large blocks to the system when they are freed. Measured with the real
+binary: rows of 2 KB peak at 121 MiB under a 256 MiB limit and 64 MiB under
+128 MiB, and rows with 8 MiB values at 183 MiB under 256 MiB.
+
 A transform is one `SELECT` over the table `source`, planned with the
 DataFusion SQL planner and compiled into physical expressions that run on
 each batch (`src/stream/transform.rs`); only row by row queries and

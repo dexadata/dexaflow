@@ -336,6 +336,7 @@ async fn empty_wide_and_large_inputs() {
             .with_batch_limits(dexaflow_source_postgres::decode::BatchLimits {
                 rows: 1000,
                 bytes: 1 << 20,
+                max_value_bytes: usize::MAX,
             });
     let plan = source.plan(&full(db.table("empty"))).await.unwrap();
     assert_eq!(plan.splits, vec![Split::Whole]);

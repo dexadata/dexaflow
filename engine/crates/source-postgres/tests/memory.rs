@@ -52,6 +52,7 @@ async fn peak_memory_stays_under_the_declared_budget() {
         .with_batch_limits(BatchLimits {
             rows: 65_536,
             bytes: 512 << 10,
+            max_value_bytes: usize::MAX,
         });
     let plan = source.plan(&full(db.table("m"))).await.unwrap();
     assert_eq!(plan.view, ViewKind::SessionSnapshot);

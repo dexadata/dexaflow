@@ -117,10 +117,11 @@ fn a_sink_retention_below_the_floor_is_a_contract_error_naming_the_connection() 
     let conn = |hours: u64| {
         sink_connection(&json!({"path": dir.to_string_lossy(), "retention_hours": hours}))
     };
-    let Err(RunError::Contract(e)) = parquet_sink(&spec, &conn(23)) else {
+    let Err(RunError::Contract(e)) = parquet_sink(&spec, &conn(23), WriterOptions::default())
+    else {
         panic!("a retention under the floor was accepted");
     };
     assert!(e.contains("connection lake: retention_hours"), "{e}");
     assert!(e.contains("floor"), "{e}");
-    assert!(parquet_sink(&spec, &conn(24)).is_ok());
+    assert!(parquet_sink(&spec, &conn(24), WriterOptions::default()).is_ok());
 }
