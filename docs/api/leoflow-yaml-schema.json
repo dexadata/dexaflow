@@ -347,8 +347,11 @@
             "additionalProperties": false,
             "properties": {
               "connection": { "type": "string", "minLength": 1, "description": "Managed connection id the stream loads into." },
-              "path": { "type": "string", "minLength": 1, "description": "Location inside the sink, such as a prefix of an object store bucket." },
-              "format": { "type": "string", "enum": ["parquet"], "default": "parquet" }
+              "path": { "type": "string", "minLength": 1, "description": "Location inside the sink, such as a prefix of an object store bucket. With format bigquery, where the files stage before the load." },
+              "format": { "type": "string", "enum": ["parquet", "bigquery"], "default": "parquet", "description": "parquet writes a table of Parquet files at path; bigquery loads table from Parquet files staged at path in the connection's Cloud Storage bucket." },
+              "table": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){1,2}$", "description": "The BigQuery table, dataset.table or project.dataset.table. Required with format bigquery, refused otherwise." },
+              "partition_by": { "type": "object", "additionalProperties": false, "required": ["field"], "properties": { "field": { "type": "string", "minLength": 1, "description": "A date or timestamp column of the rows loaded." }, "granularity": { "type": "string", "enum": ["hour", "day", "month", "year"], "default": "day", "description": "The partition unit; a date column has no hour partitions." } }, "description": "Partitions the BigQuery table when the first load creates it, as dbt's partition_by does (the column type comes from the rows, so there is no data_type). Only with format bigquery. A table found partitioned otherwise fails the load." },
+              "cluster_by": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "Clusters the BigQuery table by up to four columns when the first load creates it, as dbt's cluster_by does. Only with format bigquery. A table found clustered otherwise fails the load." }
             }
           },
           "mode": { "type": "string", "enum": ["replace", "append", "merge"], "default": "replace", "description": "Load mode (ADR 0127 item 11). merge needs key." },

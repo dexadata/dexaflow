@@ -45,10 +45,11 @@ use crate::fanout::{self, Assignment, View, Work};
 use crate::telemetry;
 
 use super::budget::{self, Budget};
+use super::bigquery;
 use super::report::{Counts, Log};
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
-use super::{Connection, Invocation, Mode, Role, SchemaChange, StreamSpec};
+use super::{Connection, Format, Invocation, Mode, Role, SchemaChange, StreamSpec};
 
 /// Why a stream task failed after its contract was read.
 #[derive(Debug)]
@@ -126,15 +127,45 @@ pub async fn run(
         Role::Plan | Role::Commit => Budget::unlimited(),
     };
     let source = postgres_source(spec, inv.source_connection())?.with_batch_limits(budget.batch);
-    let sink = parquet_sink(spec, inv.sink_connection(), budget.writer.clone())?;
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
+    let conn = inv.sink_connection();
+    match spec.sink.format() {
+        Format::Parquet => {
+            let sink = parquet_sink(spec, conn, budget.writer.clone())?;
+            dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
+        }
+        Format::Bigquery => {
+            let attempt = (inv.task.try_number, inv.task.attempt_epoch);
+            let sink = bigquery::sink(spec, conn, attempt, budget.writer.clone())?;
+            dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
+        }
+    }
+}
+
+/// Runs the task's role against `sink`, whichever sink the stream names.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the parts of one task invocation, passed through to its role"
+)]
+async fn dispatch<S: Sink>(
+    inv: &Invocation,
+    source: &PostgresSource,
+    sink: &S,
+    stream: StreamRef,
+    mode: LoadMode,
+    budget: &Budget,
+    log: &mut Log<'_>,
+    stop: impl std::future::Future<Output = ()> + Send,
+    cx: &Context,
+) -> Result<Ended, RunError> {
+    let spec = &inv.stream;
     match spec.role {
-        Role::Plan => plan(inv, &source, &sink, stream, mode, log, cx)
+        Role::Plan => plan(inv, source, sink, stream, mode, log, cx)
             .await
             .map(|f| Ended::Finished(Box::new(f))),
-        Role::Data => data(inv, &source, &sink, stream, &budget, log, stop, cx).await,
-        Role::Commit => commit(inv, &sink, stream, log, cx).await,
+        Role::Data => data(inv, source, sink, stream, budget, log, stop, cx).await,
+        Role::Commit => commit(inv, sink, stream, log, cx).await,
     }
 }
 
@@ -401,10 +432,10 @@ async fn check_output<S: Sink>(
     Ok(())
 }
 
-async fn plan(
+async fn plan<S: Sink>(
     inv: &Invocation,
     source: &PostgresSource,
-    sink: &ParquetSink,
+    sink: &S,
     stream: StreamRef,
     mode: LoadMode,
     log: &mut Log<'_>,
@@ -611,10 +642,10 @@ fn upstream(inv: &Invocation) -> Result<Upstream, RunError> {
     clippy::too_many_arguments,
     reason = "the parts of one task invocation and the budget it reads within"
 )]
-async fn data(
+async fn data<S: Sink>(
     inv: &Invocation,
     source: &PostgresSource,
-    sink: &ParquetSink,
+    sink: &S,
     stream: StreamRef,
     budget: &Budget,
     log: &mut Log<'_>,
@@ -714,9 +745,9 @@ async fn data(
     })))
 }
 
-async fn commit(
+async fn commit<S: Sink>(
     inv: &Invocation,
-    sink: &ParquetSink,
+    sink: &S,
     stream: StreamRef,
     log: &mut Log<'_>,
     cx: &Context,
