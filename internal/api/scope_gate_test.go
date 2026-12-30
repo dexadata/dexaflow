@@ -19,6 +19,7 @@ import (
 // to every scoped token.
 var scopedWrites = map[string]string{
 	"PATCH /api/v2/dags/:dag_id":                                                              auth.ScopeRun,
+	"PATCH /api/v2/dags/bulk":                                                                 auth.ScopeRun,
 	"POST /api/v2/dags/:dag_id/dagRuns":                                                       auth.ScopeRun,
 	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id":                                          auth.ScopeRun,
 	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances/:task_id":                   auth.ScopeRun,

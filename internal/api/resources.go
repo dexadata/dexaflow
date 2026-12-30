@@ -323,21 +323,17 @@ func getDagHandler(repo DagRepository) gin.HandlerFunc {
 
 func patchDagHandler(repo DagRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var body struct {
-			IsPaused *bool `json:"is_paused"`
-		}
+		var body dagPauseBody
 		if err := c.ShouldBindJSON(&body); err != nil {
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
-		// is_paused is all this route sets. A body without it must not read as
-		// false, which would unpause the DAG for a request that asked for
-		// something else.
-		if body.IsPaused == nil {
-			AbortProblem(c, http.StatusBadRequest, "bad request", "is_paused (true or false) is required")
+		paused, err := body.paused()
+		if err != nil {
+			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
-		d, err := repo.SetPausedBy(c.Request.Context(), tenantOf(c), actorOf(c), c.Param("dag_id"), *body.IsPaused)
+		d, err := repo.SetPausedBy(c.Request.Context(), tenantOf(c), actorOf(c), c.Param("dag_id"), paused)
 		if err != nil {
 			handleRepoError(c, err)
 			return
@@ -1422,6 +1418,9 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 		// Pause and unpause are run control (ADR 0067). A change that lets this
 		// route set more than is_paused must revisit its scope.
 		g.PATCH("/:dag_id", RequireScopedPermission("write", "dag", auth.ScopeRun), patchDagHandler(deps.Stores.Dags))
+		// The Airflow 3.4 Dags list pauses and resumes the selected DAGs here;
+		// the static segment wins over :dag_id.
+		g.PATCH("/bulk", RequireScopedPermission("write", "dag", auth.ScopeRun), bulkDagsHandler(deps.Stores.Dags))
 		g.DELETE("/:dag_id", RequireUndeployPermission(deps.Issuers.DeployViaIssuer), deleteDagHandler(deps.Stores.Dags, deps.Stores.Audit))
 	}
 	if deps.Stores.DagRuns != nil {

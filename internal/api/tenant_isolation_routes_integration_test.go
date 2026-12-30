@@ -105,6 +105,8 @@ func xtWriteBodies(f *routeWalkFixture) map[string]string {
 		"PATCH /api/v2/variables": fmt.Sprintf(
 			`{"actions":[{"action":"update","entities":[{"key":%q,"value":"changed-by-a"}]},{"action":"delete","entities":[%q]}]}`,
 			f.variable, f.variable),
+		"PATCH /api/v2/dags/bulk": fmt.Sprintf(
+			`{"actions":[{"action":"update","entities":[{"dag_id":%q,"scheduling_state":"paused"}]}]}`, f.dagID),
 		"PATCH /api/v2/connections": fmt.Sprintf(
 			`{"actions":[{"action":"update","entities":[{"connection_id":%q,"conn_type":"http","host":"changed-by-a"}]},{"action":"delete","entities":[%q]}]}`,
 			f.connection, f.connection),
@@ -130,6 +132,7 @@ var ownTenantWrites = map[string]bool{
 	"PATCH /api/v2/dags/:dag_id/dagRuns":                           true,
 	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances": true,
 	"PATCH /api/v2/variables":                                      true,
+	"PATCH /api/v2/dags/bulk":                                      true,
 	"PATCH /api/v2/connections":                                    true,
 	"POST /api/v2/pools":                                           true,
 	"POST /api/v2/users":                                           true,

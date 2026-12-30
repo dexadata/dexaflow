@@ -1,0 +1,137 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/dexadata/dexaflow/internal/auth"
+	"github.com/dexadata/dexaflow/internal/domain"
+)
+
+// pauseSetRecorder is a fakeDagRepo that remembers every pause it was asked for.
+type pauseSetRecorder struct {
+	*fakeDagRepo
+	set map[string]bool
+}
+
+func (p *pauseSetRecorder) SetPausedBy(ctx context.Context, tenant, actor, dagID string, paused bool) (domain.DAG, error) {
+	d, err := p.fakeDagRepo.SetPausedBy(ctx, tenant, actor, dagID, paused)
+	if err == nil {
+		p.set[dagID] = paused
+	}
+	return d, err
+}
+
+func pauseServer(dags ...string) (*gin.Engine, *pauseSetRecorder) {
+	repo := &pauseSetRecorder{fakeDagRepo: &fakeDagRepo{}, set: map[string]bool{}}
+	for _, id := range dags {
+		repo.dags = append(repo.dags, domain.DAG{DagID: id})
+	}
+	srv := newTestServer(Dependencies{
+		Observability: ObservabilityDeps{Logger: discardLogger()},
+		Server:        ServerDeps{CORSOrigins: []string{"*"}},
+		Auth: AuthDeps{
+			Authenticator: &fakeAuthn{user: &auth.User{ID: "u1", TenantID: "default", Roles: []string{"admin"}}},
+			RateLimiter:   auth.NewRateLimiter(100, time.Minute),
+		},
+		Stores: StoreDeps{Dags: repo},
+	})
+	return srv, repo
+}
+
+func TestPatchDagTakesTheSchedulingStateOfAirflow34(t *testing.T) {
+	srv, repo := pauseServer("etl")
+	for _, tc := range []struct {
+		body   string
+		status int
+		paused *bool
+	}{
+		{`{"scheduling_state":"paused"}`, http.StatusOK, boolPtr(true)},
+		{`{"scheduling_state":"active"}`, http.StatusOK, boolPtr(false)},
+		{`{"is_paused":true}`, http.StatusOK, boolPtr(true)},
+		{`{"scheduling_state":"draining"}`, http.StatusBadRequest, nil},
+		{`{"scheduling_state":"sleepy"}`, http.StatusBadRequest, nil},
+		{`{"is_paused":false,"scheduling_state":"paused"}`, http.StatusBadRequest, nil},
+		{`{}`, http.StatusBadRequest, nil},
+	} {
+		delete(repo.set, "etl")
+		rec := authGet(srv, http.MethodPatch, "/api/v2/dags/etl", tc.body)
+		if rec.Code != tc.status {
+			t.Errorf("%s: status %d, want %d (%s)", tc.body, rec.Code, tc.status, rec.Body.String())
+		}
+		got, ok := repo.set["etl"]
+		switch {
+		case tc.paused == nil && ok:
+			t.Errorf("%s: paused set to %v, want untouched", tc.body, got)
+		case tc.paused != nil && (!ok || got != *tc.paused):
+			t.Errorf("%s: paused = %v (set %v), want %v", tc.body, got, ok, *tc.paused)
+		}
+	}
+}
+
+func TestBulkDagsPausesAndResumesEachDag(t *testing.T) {
+	srv, repo := pauseServer("a", "b")
+	body := `{"actions":[{"action":"update","action_on_non_existence":"skip","entities":[
+		{"dag_id":"a","scheduling_state":"paused"},{"dag_id":"b","is_paused":false},{"dag_id":"ghost","scheduling_state":"paused"}]}]}`
+	rec := authGet(srv, http.MethodPatch, "/api/v2/dags/bulk", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var out bulkResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Update == nil || !reflect.DeepEqual(out.Update.Success, []string{"a", "b"}) || len(out.Update.Errors) != 0 {
+		t.Fatalf("update = %+v, want a and b applied, ghost skipped", out.Update)
+	}
+	if !reflect.DeepEqual(repo.set, map[string]bool{"a": true, "b": false}) {
+		t.Errorf("paused = %v", repo.set)
+	}
+}
+
+func TestBulkDagsReportsDrainingPerDag(t *testing.T) {
+	srv, repo := pauseServer("a", "b")
+	body := `{"actions":[{"action":"update","entities":[{"dag_id":"a","scheduling_state":"draining"},{"dag_id":"b","scheduling_state":"paused"}]}]}`
+	rec := authGet(srv, http.MethodPatch, "/api/v2/dags/bulk", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var out bulkResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Update == nil || !reflect.DeepEqual(out.Update.Success, []string{"b"}) || len(out.Update.Errors) != 1 ||
+		out.Update.Errors[0]["status_code"] != float64(http.StatusBadRequest) {
+		t.Fatalf("update = %+v, want b applied and one 400 for a", out.Update)
+	}
+	if _, touched := repo.set["a"]; touched {
+		t.Error("draining a changed its pause")
+	}
+}
+
+func TestBulkDagsRefusesCreateAndDelete(t *testing.T) {
+	srv, repo := pauseServer("a")
+	body := `{"actions":[{"action":"create","entities":[{"dag_id":"a"}]},{"action":"delete","entities":["a"]}]}`
+	rec := authGet(srv, http.MethodPatch, "/api/v2/dags/bulk", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var out bulkResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Create == nil || len(out.Create.Errors) != 1 || out.Delete == nil || len(out.Delete.Errors) != 1 {
+		t.Errorf("create %+v delete %+v, want one error each", out.Create, out.Delete)
+	}
+	if len(repo.dags) != 1 || len(repo.set) != 0 {
+		t.Error("a refused action changed the DAG")
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }
