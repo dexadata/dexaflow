@@ -2427,3 +2427,29 @@ or a trace query sees:
   `observability.otel.skipProbeSpans` and `metrics.dropLegacyNames`, each
   rendering nothing unless set, and `observability.logFormat: console` now
   gives readable logs instead of JSON. See [Tracing](/operate/tracing/).
+
+## Upgrading to 0.7.0: the chart refuses placeholder and missing secrets
+
+The render now fails, with the value to set, when:
+
+- neither `auth.jwtSecret` nor `auth.existingSecret` is set. Such an install
+  never started: every control-plane pod stayed in
+  `CreateContainerConfigError` on the missing `jwtSecret` key;
+- an inline secret still holds a `CHANGEME` placeholder of the example values:
+  `secretKey`, `auth.jwtSecret`, `auth.serviceToken`,
+  `auth.oidc.clientSecret`, `bootstrap.password`, or a `database.url`,
+  `database.readUrl` or `redis.url` with `CHANGEME` in it. The `secretKey` of
+  `values-ha.yaml` is 32 characters and passed the length check, so an install
+  copied verbatim encrypted every Connection with a key printed in the
+  repository. If yours did, treat the Connections and Variables stored under
+  it as readable by anyone who can read the database.
+
+A value read from an existing Secret is not checked. The NOTES now also warn
+when no `secretKey` is set: without it the Connections and Variables API
+answers `503`.
+
+Two migrate Job fixes need nothing from you: the Job now carries
+`imagePullSecrets`, so a private registry mirror no longer leaves the
+pre-install hook in `ImagePullBackOff`, and its name goes through the same
+63-character limit as the other migrate objects. Releases with names under 47
+characters keep the Job name `<fullname>-migrate`.

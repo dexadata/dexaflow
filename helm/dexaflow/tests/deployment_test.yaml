@@ -638,6 +638,7 @@ tests:
     set:
       database.url: postgres://h/d
       redis.url: redis://h/0
+      auth.jwtSecret: s
     asserts:
       # restricted Pod Security Admission requires a RuntimeDefault (or Localhost)
       # seccomp profile at the pod or container level. The chart claimed this
