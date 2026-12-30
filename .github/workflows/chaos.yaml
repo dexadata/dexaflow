@@ -39,7 +39,7 @@ env:
 
 jobs:
   chaos:
-    name: k3d, chaos scenarios A to D
+    name: k3d, chaos scenarios A to E
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     services:

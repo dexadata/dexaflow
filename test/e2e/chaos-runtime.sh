@@ -28,6 +28,14 @@
 #      refusing a REAL candidate (the same cycle's reconcile has already settled
 #      them by the first tick, so cycle ordering alone explains the result), the
 #      window after the grace opens, and #915's presence rule.
+#   E) Postgres outage on the Postgres datastore (#3077): since 0.6.3 a new
+#      install keeps XCom, the live tail and the counters in Postgres, so
+#      Postgres is its only state dependency. Restart both roles without Redis,
+#      start three tasks that push XCom and print while they run, stop the
+#      Postgres container for 20 seconds and start it again. Assert the run
+#      ends success with every XCom value read downstream, no task needed a
+#      second try, no task is left running or queued in a run that ended, and
+#      the api serves /readyz again.
 #
 # Select a subset with LEOFLOW_CHAOS_ONLY (e.g. LEOFLOW_CHAOS_ONLY=D, or "BD");
 # the shared setup always runs, so any scenario works on its own.
@@ -67,8 +75,11 @@ SCHED_METRICS_PORT="9092"
 GRPC_PORT="9091"
 API="http://localhost:${API_HTTP_PORT}"
 HOST_ADDR="${LEOFLOW_E2E_HOST_ADDR:-$([ "$(uname -s)" = Linux ] && echo host.k3d.internal || echo host.docker.internal)}"
-# The dev Postgres container to restart in scenario C (future); its name differs
-# between `make dev-up` (compose) and a standalone run. Overridable.
+# The Postgres container scenario E stops and starts: CHAOS_PG_CONTAINER, or
+# the one container publishing port 5432 (the workflow's service container,
+# or the compose one of `make dev-up`).
+PGOUT_DAG_IMAGE="leoflow-pgout-dag:dev"
+PGOUT_DAG_ID="pgoutdag"
 API_PID=""; SCHED_PID=""; TOKEN=""; FAILED=0
 # SCHED_STARTED_AT is when the scheduler process last started; its leadership
 # (and so the reapers' settling grace) starts right after it.
@@ -234,11 +245,15 @@ fi
 
 log "Starting scheduler + api role processes"
 start_scheduler
-LEOFLOW_SERVER_ROLE=api \
-LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${API_HTTP_PORT}" \
-LEOFLOW_SERVER_METRICS_ADDR="0.0.0.0:${API_METRICS_PORT}" \
-  "$ROOT/bin/leoflow-server" >"${WORKDIR}/api.log" 2>&1 &
-API_PID=$!
+start_api() {
+  printf '\n==== api start %s ====\n' "$(date -u +%FT%TZ)" >>"${WORKDIR}/api.log"
+  LEOFLOW_SERVER_ROLE=api \
+  LEOFLOW_SERVER_HTTP_ADDR="0.0.0.0:${API_HTTP_PORT}" \
+  LEOFLOW_SERVER_METRICS_ADDR="0.0.0.0:${API_METRICS_PORT}" \
+    "$ROOT/bin/leoflow-server" >>"${WORKDIR}/api.log" 2>&1 &
+  API_PID=$!
+}
+start_api
 
 # Wait for the api to actually serve, and fail HERE with both role logs if it
 # does not. A fixed sleep let a control plane that died at boot (an unmigrated
@@ -915,6 +930,148 @@ scenario_outage_recovery() {
   fi
 }
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Scenario E: a Postgres outage on the Postgres datastore (#3077)
+# ─────────────────────────────────────────────────────────────────────────────
+setup_pgoutdag() {
+  log "E-setup: scaffolding pgoutdag (three producers push XCom and print, one consumer reads them)"
+  "$ROOT/bin/leoflow" init "$WORKDIR/$PGOUT_DAG_ID" >/dev/null
+  cat >> "$WORKDIR/$PGOUT_DAG_ID/dexaflow.yaml" <<YAML
+build:
+  platforms:
+    - ${HOST_PLATFORM}
+YAML
+  cat > "$WORKDIR/$PGOUT_DAG_ID/dag.py" <<'PY'
+"""pgoutdag: tasks that use XCom and the live tail while Postgres goes away."""
+from __future__ import annotations
+import time
+from airflow.sdk import DAG, task
+
+
+@task
+def produce(n: int) -> str:
+    # Prints through the outage, so the log stream and the tail are in use
+    # when Postgres stops, and returns after it is back.
+    for i in range(60):
+        print(f"pgout: producer {n} line {i}", flush=True)
+        time.sleep(1)
+    return f"value-{n}"
+
+
+@task
+def consume(values: list[str]) -> str:
+    joined = ",".join(sorted(values))
+    print(f"pgout: consumer saw {joined}", flush=True)
+    return joined
+
+
+with DAG("pgoutdag", schedule=None, catchup=False, tags=["chaos"]):
+    consume([produce.override(task_id=f"produce_{n}")(n) for n in range(3)])
+PY
+  cat > "$WORKDIR/$PGOUT_DAG_ID/Dockerfile" <<DOCKER
+FROM ${BASE_IMAGE}
+COPY dag.py /home/leoflow/dag.py
+ENV PYTHONPATH=/home/leoflow
+DOCKER
+  "$ROOT/bin/leoflow" compile "$WORKDIR/$PGOUT_DAG_ID" --image "$PGOUT_DAG_IMAGE" --build --dockerfile Dockerfile -o "$WORKDIR/$PGOUT_DAG_ID/dag.json" >/dev/null \
+    || fatal "E: compiling pgoutdag failed"
+  k3d_import "$CLUSTER" "$PGOUT_DAG_IMAGE" || fatal "E: k3d import of pgoutdag failed"
+  deregister_dag "$PGOUT_DAG_ID"
+  "$ROOT/bin/leoflow" push "$WORKDIR/$PGOUT_DAG_ID/dag.json" --server "$API" --token "$TOKEN" >/dev/null \
+    || fatal "E: pushing $PGOUT_DAG_ID failed"
+  unpause_dag "$API" "$PGOUT_DAG_ID" "$TOKEN" || fatal "E: unpausing $PGOUT_DAG_ID failed"
+}
+
+pgout_tis() {  # $1=run: "<task_id> <state> <try_number>" per line
+  curl -fsS --max-time 10 -H "Authorization: Bearer $TOKEN" \
+    "$API/api/v2/dags/$PGOUT_DAG_ID/dagRuns/$1/taskInstances" 2>/dev/null \
+    | jq -r '.task_instances[] | "\(.task_id) \(.state) \(.try_number)"'
+}
+
+pgout_run_state() {  # $1=run
+  curl -fsS --max-time 10 -H "Authorization: Bearer $TOKEN" \
+    "$API/api/v2/dags/$PGOUT_DAG_ID/dagRuns/$1" 2>/dev/null | jq -r '.state // "unknown"'
+}
+
+scenario_postgres_outage() {
+  log "SCENARIO E: Postgres stops for 20s under running tasks on the Postgres datastore; nothing is lost"
+  local pg="${CHAOS_PG_CONTAINER:-}"
+  if [ -z "$pg" ]; then
+    pg="$(docker ps -q --filter publish=5432 | head -1)"
+  fi
+  [ -n "$pg" ] || { bad "E: no Postgres container to stop (set CHAOS_PG_CONTAINER)"; return; }
+
+  # The Postgres datastore: no Redis, so XCom, the tail and the counters all
+  # live in the database this scenario takes away (ADR 0117).
+  log "E: restarting both roles on the Postgres datastore"
+  kill "$SCHED_PID" "$API_PID" 2>/dev/null; wait "$SCHED_PID" "$API_PID" 2>/dev/null; SCHED_PID=""; API_PID=""
+  export LEOFLOW_REDIS_URL="" LEOFLOW_DATASTORE=postgres
+  start_scheduler
+  start_api
+  wait_api || { bad "E: the api did not serve on the Postgres datastore (api.log)"; return; }
+  wait_scheduler_status healthy 90 || { bad "E: the scheduler did not report healthy on the Postgres datastore"; return; }
+  setup_pgoutdag
+
+  local run
+  run="$(curl -fsS --max-time 10 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -d '{}' "$API/api/v2/dags/$PGOUT_DAG_ID/dagRuns" | jq -r '.dag_run_id')"
+  [ -n "$run" ] && [ "$run" != "null" ] || { bad "E: no run id"; return; }
+
+  local deadline running=0
+  deadline=$(( $(date +%s) + 150 ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    running="$(pgout_tis "$run" | awk '$1 ~ /^produce_/ && $2 == "running"' | wc -l | tr -d ' ')"
+    [ "${running:-0}" -ge 3 ] && break
+    sleep 3
+  done
+  [ "${running:-0}" -ge 3 ] || { bad "E: only ${running:-0} of 3 producers reached running"; return; }
+  sleep 10
+  ok "E: three producers run and print on the Postgres datastore"
+
+  log "E: stopping Postgres ($pg) for 20s"
+  docker stop -t 5 "$pg" >/dev/null || { bad "E: docker stop $pg failed"; return; }
+  sleep 20
+  docker start "$pg" >/dev/null || { bad "E: docker start $pg failed: the database stays down"; return; }
+  deadline=$(( $(date +%s) + 60 ))
+  until docker exec "$pg" pg_isready -q 2>/dev/null; do
+    [ "$(date +%s)" -gt "$deadline" ] && { bad "E: Postgres did not accept connections 60s after its start"; return; }
+    sleep 2
+  done
+  ok "E: Postgres is back"
+
+  deadline=$(( $(date +%s) + 300 )); local state=""
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    state="$(pgout_run_state "$run")"
+    case "$state" in success|failed) break ;; esac
+    sleep 5
+  done
+  local tis; tis="$(pgout_tis "$run")"
+  if [ "$state" = success ]; then
+    ok "E: the run ended success after the outage"
+  else
+    bad "E: the run ended '$state' after the outage: $(echo "$tis" | tr '\n' ';')"
+  fi
+  if [ -n "$(awk '$2 == "running" || $2 == "queued" || $2 == "scheduled"' <<<"$tis")" ]; then
+    bad "E: a task is left in a live state in a run that ended: $(echo "$tis" | tr '\n' ';')"
+  else
+    ok "E: no task is left running, queued or scheduled"
+  fi
+  if [ -n "$(awk '$3 != 1' <<<"$tis")" ]; then
+    bad "E: a task needed another try across the outage: $(echo "$tis" | tr '\n' ';')"
+  else
+    ok "E: every task ran once"
+  fi
+  local joined
+  joined="$(curl -fsS --max-time 10 -H "Authorization: Bearer $TOKEN" \
+    "$API/api/v2/dags/$PGOUT_DAG_ID/dagRuns/$run/taskInstances/consume/xcomEntries/return_value" 2>/dev/null | jq -r '.value')"
+  case "$joined" in
+    *value-0,value-1,value-2*) ok "E: the consumer read every producer's XCom ($joined)" ;;
+    *) bad "E: the consumer's XCom is '$joined', want value-0,value-1,value-2" ;;
+  esac
+  local code; code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$API/readyz")"
+  [ "$code" = 200 ] && ok "E: the api answers /readyz 200 after the outage" || bad "E: /readyz answers $code after the outage"
+}
+
 # run_scenario runs one scenario unless LEOFLOW_CHAOS_ONLY names a subset that
 # excludes its letter. The shared setup above is unconditional, so a single
 # scenario can be iterated on without paying for the others' sleeps.
@@ -932,6 +1089,8 @@ run_scenario A scenario_scheduler_crash
 run_scenario B scenario_task_pod_kill
 run_scenario C scenario_durable_outcome_recovery
 run_scenario D scenario_outage_recovery
+# Last: it moves the control plane to the Postgres datastore for good.
+run_scenario E scenario_postgres_outage
 
 printf '\n\033[1m===== chaos-runtime summary =====\033[0m\n'
 if [ "$FAILED" -ne 0 ]; then
