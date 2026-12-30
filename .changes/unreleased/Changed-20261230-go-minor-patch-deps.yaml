@@ -1,0 +1,8 @@
+kind: Changed
+body: |-
+  **Go dependencies move to their newest minor and patch releases**, among them
+  gin 1.13.0, pgx 5.14.0, go-redis 9.24.1, gRPC 1.86.0, OpenTelemetry 1.48.0,
+  the AWS SDK and the Google Cloud clients. The Kubernetes client libraries
+  stay on 0.37, because 0.38 needs Go 1.27 and binaries are still built with
+  Go 1.26.12.
+time: 2026-12-30T21:30:00.000000+00:00

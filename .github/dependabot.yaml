@@ -11,6 +11,13 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    # k8s.io 0.38 declares go 1.27.0 and the module is pinned to the Go 1.26
+    # line (toolchain go1.26.12): grouped with the rest, it turned every Go job
+    # of the minor-and-patch pull request red (#3044). The client libraries
+    # move with the Go line, by hand; patch releases of 0.37 still come through.
+    ignore:
+      - dependency-name: "k8s.io/*"
+        update-types: ["version-update:semver-minor"]
     labels: ["dependencies", "go"]
     open-pull-requests-limit: 10
 
