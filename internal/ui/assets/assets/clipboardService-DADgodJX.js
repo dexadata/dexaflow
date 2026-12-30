@@ -1,0 +1,1 @@
+import{Ws as e}from"./textModel-bl6p4EBS.js";var t=e(`clipboardService`);export{t};

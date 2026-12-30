@@ -206,10 +206,13 @@ RESOURCES = {
 }
 
 # The DAG delete dialog of the bundle: the generic dialog called with the
-# DAG's display name as resourceName and no deleteButtonText, right after the
-# warning string is read. The names are minified, so they are captured.
+# DAG's display name as resourceName and no deleteButtonText, after the
+# warning string is read with the dags translator. The names are minified, so
+# they are captured, and the JSX runtime's name is not fixed either (3.3 named
+# it c, 3.4 names it d and wraps the call in the compiler's memo cache).
 DIALOG_CALL = re.compile(
-    r"(dagActions\.delete\.warning`\)[^;]{0,80};.{0,400}?\(0,c\.jsx\)\((?P<dialog>[\w$]+),\{)"
+    r"(?P<tr>[\w$]+)\(`dagActions\.delete\.warning`\)"
+    r"(?P<mid>[^;]{0,80};.{0,600}?\(0,[\w$]+\.jsx\)\((?P<dialog>[\w$]+),\{)"
     r"isDeleting:(?P<deleting>[\w$]+),onClose:(?P<close>[\w$]+),onDelete:(?P<delete>[\w$]+),"
     r"open:(?P<open>[\w$]+),resourceName:(?P<name>[\w$]+),title:(?P<title>[\w$]+),"
     r"warningText:(?P<warning>[\w$]+)\}\)",
@@ -229,16 +232,12 @@ def patch_bundle(bundle_dir):
             if "dagActions.delete.resource" in src:
                 continue  # already patched
             sys.exit(f"FAIL: {path}: the Dag delete dialog call moved; update DIALOG_CALL")
-        # The translator of the dialog's own component reads dags.json.
-        t = re.search(r"\{t:([\w$]+)\}=rF\(`dags`\)", src[max(0, m.start() - 2500):m.start()])
-        if t is None:
-            sys.exit(f"FAIL: {path}: no dags translator before the Dag delete dialog")
-        tr = t.group(1)
         g = m.groupdict()
         call = (
-            f"{m.group(1)}deleteButtonText:{g['title']},isDeleting:{g['deleting']},onClose:{g['close']},"
+            f"{g['tr']}(`dagActions.delete.warning`){g['mid']}"
+            f"deleteButtonText:{g['title']},isDeleting:{g['deleting']},onClose:{g['close']},"
             f"onDelete:{g['delete']},open:{g['open']},"
-            f"resourceName:{tr}(`dagActions.delete.resource`,{{dagName:{g['name']}}}),"
+            f"resourceName:{g['tr']}(`dagActions.delete.resource`,{{dagName:{g['name']}}}),"
             f"title:{g['title']},warningText:{g['warning']}}})"
         )
         src = src[: m.start()] + call + src[m.end():]
