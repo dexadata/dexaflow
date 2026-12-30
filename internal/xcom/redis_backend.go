@@ -205,8 +205,8 @@ func (b *RedisBackend) List(ctx context.Context, pattern string) ([]string, erro
 func scanKeys(ctx context.Context, c redis.Cmdable, pattern string) ([]string, error) {
 	var keys []string
 	iter := c.Scan(ctx, 0, pattern, 100).Iterator()
-	for iter.Next(ctx) {
-		keys = append(keys, iter.Val())
+	for key := range iter.Vals(ctx) {
+		keys = append(keys, key)
 	}
 	if err := iter.Err(); err != nil {
 		return nil, fmt.Errorf("scanning xcom keys: %w", err)
