@@ -206,12 +206,13 @@ empty, including a task that declares `requests` only. The rules:
   requests 4Gi of memory, and may stay Pending on nodes with less free memory.
   Declare the memory request (or limit) on such tasks to keep them small.
 - Either value may be set alone. Both empty (the default) adds no limit.
-- With warm pools on (`execution.warmPoolsEnabled`) and no `executor.unit`, the
-  same limits size every warm worker pod, so a task placed on a warm worker runs
-  under the same cap. Each warm pod therefore also requests the default limits
-  while it waits idle. A task whose own limit would be larger (a declared limit,
-  or a request, above the default) is not placed on a warm worker and takes a
-  dedicated pod, where it keeps that limit.
+- With warm pools on (`execution.warmPoolsEnabled`) and no `executor.unit`, a
+  warm worker pod gets what a task that declares nothing gets on a dedicated
+  pod (`executor.defaults.resources`, then these limits), so it also requests
+  that while it waits idle. A task runs on a warm worker only when it would get
+  there exactly the limits it gets on a dedicated pod; one with another limit
+  (a declared limit, or a request above the default) takes a dedicated pod,
+  where it keeps that limit.
 - With `executor.unit` set, the unit already gives every task and every warm pod
   both limits, and these values are not used.
 

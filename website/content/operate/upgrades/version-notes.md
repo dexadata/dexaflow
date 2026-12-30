@@ -2427,3 +2427,26 @@ or a trace query sees:
   `observability.otel.skipProbeSpans` and `metrics.dropLegacyNames`, each
   rendering nothing unless set, and `observability.logFormat: console` now
   gives readable logs instead of JSON. See [Tracing](/operate/tracing/).
+
+## Upgrading to 0.7.0: warm workers run a task only with its own limits
+
+Nothing changes with `executor.unit` set, or without warm pools
+(`execution.warmPoolsEnabled`). With warm pools on and no unit, a task now
+runs on a warm worker only when it would get there exactly the CPU, memory and
+ephemeral storage limits it gets on a dedicated pod. These tasks move from
+warm workers to dedicated pods:
+
+- a task whose declared limit is below the warm pod's (it ran under the larger
+  one);
+- a task that declares an ephemeral storage limit the warm pod does not have
+  (it ran without it);
+- a task that declares only requests, when `executor.defaults.limits` differs
+  from `executor.defaults.resources`;
+- with neither `executor.defaults.resources` nor `executor.defaults.limits`
+  set, a task that declares any limit (it ran unbounded on a warm worker).
+
+Check: the register response of `dexaflow deploy` lists each task's
+execution mode; a task that moved shows `dedicated` with the reason. To keep a
+task warm, declare the same limits the warm pod has, or none. Warm pods that
+are already running keep their old spec until their lifetime or idle TTL
+ends them.

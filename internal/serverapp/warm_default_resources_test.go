@@ -56,11 +56,11 @@ func TestWarmPodSpecFuncAppliesDefaultResources(t *testing.T) {
 
 // TestWarmPolicyMatchesWarmPodSize (#3124): the placement decision and the
 // warm pod spec come from the same limits. A task that declares nothing fits;
-// a task that a dedicated pod would give a larger CPU limit than the warm pod
-// has takes a dedicated pod instead of running under the smaller one.
+// a task that a dedicated pod would give another limit than the warm pod has
+// takes a dedicated pod instead of running under the warm pod's.
 func TestWarmPolicyMatchesWarmPodSize(t *testing.T) {
 	cfg := config.PlatformDefaultsSection{ResourcesCPU: "500m", ResourcesMemory: "512Mi"}
-	policy := domain.WarmPolicy{Enabled: true, Limits: platformDefaults(cfg).WarmDefaultLimits()}
+	policy := domain.WarmPolicy{Enabled: true, Sizing: platformDefaults(cfg).Sizing()}
 	v := domain.WarmVersion{Image: "reg/dag:v1"}
 
 	if r := policy.DedicatedReason(v, domain.TaskSpec{TaskID: "plain"}); r != "" {
@@ -70,8 +70,14 @@ func TestWarmPolicyMatchesWarmPodSize(t *testing.T) {
 	if r := policy.DedicatedReason(v, big); r == "" {
 		t.Errorf("a task requesting 1 CPU was placed on a 500m warm pod; want a dedicated pod")
 	}
+	// A smaller declared limit would be raised to the warm pod's on a warm
+	// worker, so it takes a dedicated pod too (#3127); the same limits fit.
 	small := domain.TaskSpec{TaskID: "small", Resources: &domain.Resources{Limits: &domain.ResourceQuantity{CPU: "250m", Memory: "256Mi"}}}
-	if r := policy.DedicatedReason(v, small); r != "" {
-		t.Errorf("a task within the warm pod's limits: reason %q; want warm placement", r)
+	if r := policy.DedicatedReason(v, small); r == "" {
+		t.Errorf("a task with a 250m limit was placed on a 500m warm pod; want a dedicated pod")
+	}
+	same := domain.TaskSpec{TaskID: "same", Resources: &domain.Resources{Limits: &domain.ResourceQuantity{CPU: "0.5", Memory: "512Mi"}}}
+	if r := policy.DedicatedReason(v, same); r != "" {
+		t.Errorf("a task with the warm pod's limits: reason %q; want warm placement", r)
 	}
 }

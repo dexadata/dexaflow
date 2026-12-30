@@ -99,8 +99,8 @@ func TestWarmPlacementReasonVersion(t *testing.T) {
 
 // TestWarmPlacementReasonSize: with a resource unit a warm pod is one unit, so
 // only a size-1 task without resources fits on it (ADR 0066 §3); without a
-// unit, a task whose limit on a dedicated pod would be above the default
-// limits the warm pod gets takes a dedicated pod (#537).
+// unit, a task runs warm only with exactly the limits it would get on a
+// dedicated pod, smaller ones included (#3127).
 func TestWarmPlacementReasonSize(t *testing.T) {
 	unit, err := ParseResourceUnit(ResourceUnitConfig{CPU: "250m", Memory: "512Mi"})
 	if err != nil {
@@ -118,13 +118,15 @@ func TestWarmPlacementReasonSize(t *testing.T) {
 		task   TaskSpec
 		want   string
 	}{
-		{"unit, size 1", WarmPolicy{Enabled: true, Unit: unit}, TaskSpec{}, ""},
-		{"unit, size 4", WarmPolicy{Enabled: true, Unit: unit}, TaskSpec{PoolSlots: 4}, "size 4 is above the warm pod's 1 unit"},
-		{"unit, own resources", WarmPolicy{Enabled: true, Unit: unit}, TaskSpec{Resources: small}, "resources set (a warm pod is 1 unit)"},
-		{"limits, small task", WarmPolicy{Enabled: true, Limits: limits}, TaskSpec{Resources: small}, ""},
-		{"limits, big task", WarmPolicy{Enabled: true, Limits: limits}, TaskSpec{Resources: big}, "resources above the warm pod's default limits"},
-		{"unit wins over limits", WarmPolicy{Enabled: true, Unit: unit, Limits: limits}, TaskSpec{}, ""},
-		{"no unit, no limits", WarmPolicy{Enabled: true}, TaskSpec{Resources: big, PoolSlots: 4}, ""},
+		{"unit, size 1", WarmPolicy{Enabled: true, Sizing: TaskSizing{Unit: unit}}, TaskSpec{}, ""},
+		{"unit, size 4", WarmPolicy{Enabled: true, Sizing: TaskSizing{Unit: unit}}, TaskSpec{PoolSlots: 4}, "size 4 is above the warm pod's 1 unit"},
+		{"unit, own resources", WarmPolicy{Enabled: true, Sizing: TaskSizing{Unit: unit}}, TaskSpec{Resources: small}, "resources set (a warm pod is 1 unit)"},
+		{"limits, small task", WarmPolicy{Enabled: true, Sizing: TaskSizing{Limits: limits}}, TaskSpec{Resources: small}, "cpu limit differs from the warm pod's"},
+		{"limits, big task", WarmPolicy{Enabled: true, Sizing: TaskSizing{Limits: limits}}, TaskSpec{Resources: big}, "cpu limit differs from the warm pod's"},
+		{"limits, task declaring the same limits", WarmPolicy{Enabled: true, Sizing: TaskSizing{Limits: limits}}, TaskSpec{Resources: &Resources{Limits: &ResourceQuantity{CPU: "1000m", Memory: "1Gi"}}}, ""},
+		{"unit wins over limits", WarmPolicy{Enabled: true, Sizing: TaskSizing{Unit: unit, Limits: limits}}, TaskSpec{}, ""},
+		{"no unit, no limits", WarmPolicy{Enabled: true}, TaskSpec{Resources: big, PoolSlots: 4}, "cpu limit differs from the warm pod's"},
+		{"no unit, no limits, size 4 declaring nothing", WarmPolicy{Enabled: true}, TaskSpec{PoolSlots: 4}, ""},
 	}
 	for _, c := range cases {
 		if got := c.policy.DedicatedReason(WarmVersion{Image: "etl:v1"}, c.task); got != c.want {
@@ -135,8 +137,7 @@ func TestWarmPlacementReasonSize(t *testing.T) {
 
 // TestWarmPolicyHasWarmTask: a version keeps a warm pool only when one of its
 // tasks may be placed on a warm worker (#2065), decided per task exactly as
-// DedicatedReason decides it: the size against the unit or the default
-// limits, the ServiceAccount and the placement fields. A version with no task
+// DedicatedReason decides it: the size against the sizing rule, the ServiceAccount and the placement fields. A version with no task
 // has none.
 func TestWarmPolicyHasWarmTask(t *testing.T) {
 	unit, err := ParseResourceUnit(ResourceUnitConfig{CPU: "250m", Memory: "512Mi"})
@@ -159,11 +160,12 @@ func TestWarmPolicyHasWarmTask(t *testing.T) {
 		tasks  []TaskSpec
 		want   bool
 	}{
-		{"unit, every task declares resources", WarmPolicy{Unit: unit}, []TaskSpec{sized, big}, false},
-		{"unit, every task is size 2", WarmPolicy{Unit: unit}, []TaskSpec{wide, wide}, false},
-		{"unit, one size-1 task without resources", WarmPolicy{Unit: unit}, []TaskSpec{sized, wide, plain}, true},
-		{"limits, every task above them", WarmPolicy{Limits: limits}, []TaskSpec{big}, false},
-		{"limits, one task within them", WarmPolicy{Limits: limits}, []TaskSpec{big, sized}, true},
+		{"unit, every task declares resources", WarmPolicy{Sizing: TaskSizing{Unit: unit}}, []TaskSpec{sized, big}, false},
+		{"unit, every task is size 2", WarmPolicy{Sizing: TaskSizing{Unit: unit}}, []TaskSpec{wide, wide}, false},
+		{"unit, one size-1 task without resources", WarmPolicy{Sizing: TaskSizing{Unit: unit}}, []TaskSpec{sized, wide, plain}, true},
+		{"limits, every task above them", WarmPolicy{Sizing: TaskSizing{Limits: limits}}, []TaskSpec{big}, false},
+		{"limits, one task within them", WarmPolicy{Sizing: TaskSizing{Limits: limits}}, []TaskSpec{big, sized, plain}, true},
+		{"limits, no task with exactly them", WarmPolicy{Sizing: TaskSizing{Limits: limits}}, []TaskSpec{big, sized}, false},
 		{"no unit, no limits", WarmPolicy{}, []TaskSpec{big, wide}, true},
 		{"every task pins another ServiceAccount or sets labels", WarmPolicy{ServiceAccount: "dexaflow-task"}, []TaskSpec{pinned, placed}, false},
 		{"no task", WarmPolicy{}, nil, false},
@@ -174,7 +176,7 @@ func TestWarmPolicyHasWarmTask(t *testing.T) {
 		}
 		someWarm := false
 		for _, task := range c.tasks {
-			someWarm = someWarm || WarmPolicy{Enabled: true, ServiceAccount: c.policy.ServiceAccount, Unit: c.policy.Unit, Limits: c.policy.Limits}.
+			someWarm = someWarm || WarmPolicy{Enabled: true, ServiceAccount: c.policy.ServiceAccount, Sizing: c.policy.Sizing}.
 				DedicatedReason(WarmVersion{Image: "etl:v1"}, task) == ""
 		}
 		if someWarm != c.want {

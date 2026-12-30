@@ -119,8 +119,6 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type DefaultLimits](<#DefaultLimits>)
   - [func ParseDefaultLimits\(cpu, memory string\) \(\*DefaultLimits, error\)](<#ParseDefaultLimits>)
   - [func \(l \*DefaultLimits\) Apply\(r Resources\) Resources](<#DefaultLimits.Apply>)
-  - [func \(l \*DefaultLimits\) WarmEligible\(t TaskSpec\) bool](<#DefaultLimits.WarmEligible>)
-  - [func \(l \*DefaultLimits\) WarmResources\(\) \*Resources](<#DefaultLimits.WarmResources>)
 - [type DefaultResources](<#DefaultResources>)
   - [func \(d \*DefaultResources\) AsResources\(\) \*Resources](<#DefaultResources.AsResources>)
 - [type DeployDefaults](<#DeployDefaults>)
@@ -179,10 +177,9 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(u \*ResourceUnit\) Apply\(t TaskSpec\) \*Resources](<#ResourceUnit.Apply>)
   - [func \(u \*ResourceUnit\) Check\(t TaskSpec\) \(warned, refused error\)](<#ResourceUnit.Check>)
   - [func \(u \*ResourceUnit\) CheckSpec\(d \*DAGSpec\) \(warned \[\]error, refused error\)](<#ResourceUnit.CheckSpec>)
-  - [func \(u \*ResourceUnit\) WarmEligible\(t TaskSpec\) bool](<#ResourceUnit.WarmEligible>)
-  - [func \(u \*ResourceUnit\) WarmResources\(\) \*Resources](<#ResourceUnit.WarmResources>)
 - [type ResourceUnitConfig](<#ResourceUnitConfig>)
 - [type Resources](<#Resources>)
+  - [func FillDimensions\(r Resources, base \*Resources\) Resources](<#FillDimensions>)
 - [type RunTaskInstance](<#RunTaskInstance>)
 - [type SafeError](<#SafeError>)
   - [func \(e \*SafeError\) ClientMessage\(\) string](<#SafeError.ClientMessage>)
@@ -202,6 +199,10 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [type TaskGroupSpec](<#TaskGroupSpec>)
 - [type TaskInstance](<#TaskInstance>)
 - [type TaskInstanceFilter](<#TaskInstanceFilter>)
+- [type TaskSizing](<#TaskSizing>)
+  - [func \(s TaskSizing\) Resolve\(t TaskSpec\) Resources](<#TaskSizing.Resolve>)
+  - [func \(s TaskSizing\) WarmPod\(\) \*Resources](<#TaskSizing.WarmPod>)
+  - [func \(s TaskSizing\) WarmReason\(t TaskSpec\) string](<#TaskSizing.WarmReason>)
 - [type TaskSpec](<#TaskSpec>)
   - [func \(t TaskSpec\) AirflowClass\(\) \(module, class string\)](<#TaskSpec.AirflowClass>)
   - [func \(t TaskSpec\) EffectivePoolSlots\(\) int](<#TaskSpec.EffectivePoolSlots>)
@@ -2180,24 +2181,6 @@ func (l *DefaultLimits) Apply(r Resources) Resources
 
 Apply returns r with every empty CPU or memory limit filled from the defaults. A declared limit is never changed, and requests are left as they are: where a request is empty Kubernetes sets it to the limit, as it does for a LimitRange default. A filled limit is raised to the request of the same dimension when that is larger, because the API server rejects a request above its limit. r is not modified.
 
-<a name="DefaultLimits.WarmEligible"></a>
-### func \(\*DefaultLimits\) [WarmEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L94>)
-
-```go
-func (l *DefaultLimits) WarmEligible(t TaskSpec) bool
-```
-
-WarmEligible reports whether a task fits a warm pod sized by WarmResources: in every dimension with a default limit, the limit the task would get on a dedicated pod \(its declared limit, or the default raised to its request\) is not above the default. A larger task takes a dedicated pod, where it keeps that limit, instead of running under the warm pod's smaller one. Without default limits every task is eligible, as before.
-
-<a name="DefaultLimits.WarmResources"></a>
-### func \(\*DefaultLimits\) [WarmResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/default_limits.go#L80>)
-
-```go
-func (l *DefaultLimits) WarmResources() *Resources
-```
-
-WarmResources is what a warm pod \(ADR 0058\) gets from the default limits when no executor.unit is set: the limits of a task that declares nothing, with Kubernetes setting the requests to them. A warm pod is created before any task is known, so this is the only way the default limits reach a task placed on a warm worker. Nil without default limits, leaving warm pods unsized as before.
-
 <a name="DefaultResources"></a>
 ## type [DefaultResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config.go#L237-L240>)
 
@@ -3038,24 +3021,6 @@ func (u *ResourceUnit) CheckSpec(d *DAGSpec) (warned []error, refused error)
 
 CheckSpec runs Check on every task of the DAG: refused is the first refusal, warned every tolerated misfit. Nil unit: both nil.
 
-<a name="ResourceUnit.WarmEligible"></a>
-### func \(\*ResourceUnit\) [WarmEligible](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L253>)
-
-```go
-func (u *ResourceUnit) WarmEligible(t TaskSpec) bool
-```
-
-WarmEligible reports whether a task may be placed on a warm pod. A warm pod is one unit, so with a unit set only a size\-1 task that declares no resources fits on it; any other task takes a dedicated pod. Without a unit every task is eligible, as before.
-
-<a name="ResourceUnit.WarmResources"></a>
-### func \(\*ResourceUnit\) [WarmResources](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L238>)
-
-```go
-func (u *ResourceUnit) WarmResources() *Resources
-```
-
-WarmResources is what a warm pod \(ADR 0058\) gets while a unit is set: one unit as requests and limits. Nil without a unit, leaving warm pods as before.
-
 <a name="ResourceUnitConfig"></a>
 ## type [ResourceUnitConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/resource_unit.go#L27-L32>)
 
@@ -3088,6 +3053,15 @@ type Resources struct {
     Claims []map[string]any `json:"claims,omitempty" yaml:"claims,omitempty"`
 }
 ```
+
+<a name="FillDimensions"></a>
+### func [FillDimensions](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L117>)
+
+```go
+func FillDimensions(r Resources, base *Resources) Resources
+```
+
+FillDimensions copies into r, for each of cpu, memory and ephemeral storage, the request and limit of base when r sets neither for that dimension. A dimension r sets at all stays entirely r's: taking base's request beside r's own limit could ask for more than the limit, which the API server refuses. Without this, a task declaring only an ephemeral\-storage limit \(ADR 0054\) dropped the platform cpu and memory default and ran BestEffort.
 
 <a name="RunTaskInstance"></a>
 ## type [RunTaskInstance](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/run.go#L314-L318>)
@@ -3407,6 +3381,48 @@ type TaskInstanceFilter struct {
     Offset         int
 }
 ```
+
+<a name="TaskSizing"></a>
+## type [TaskSizing](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L19-L23>)
+
+TaskSizing is the one rule that decides a task pod's CPU, memory and ephemeral storage \(\#3127\). A dedicated pod, the warm worker pod \(ADR 0058\) and the choice of which tasks may run on a warm worker all derive from it, so they cannot disagree: before, each kept its own copy, and a default one of them forgot gave the same task a different ceiling depending on where it landed \(\#3124\).
+
+Unit is executor.unit \(ADR 0066 §3\), Base the L0 default of executor.defaults.resources \(ADR 0023\), Limits executor.defaults.limits\_\* \(\#537\). Any of them may be nil.
+
+```go
+type TaskSizing struct {
+    Unit   *ResourceUnit
+    Base   *Resources
+    Limits *DefaultLimits
+}
+```
+
+<a name="TaskSizing.Resolve"></a>
+### func \(TaskSizing\) [Resolve](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L29>)
+
+```go
+func (s TaskSizing) Resolve(t TaskSpec) Resources
+```
+
+Resolve is what task t gets on a dedicated pod. With a unit the unit sizes every task \(ResourceUnit.Apply\). Without one the task's own resources win per dimension, Base fills each dimension the task left empty \(\#802\), and the default limits fill any CPU or memory limit still empty.
+
+<a name="TaskSizing.WarmPod"></a>
+### func \(TaskSizing\) [WarmPod](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L44>)
+
+```go
+func (s TaskSizing) WarmPod() *Resources
+```
+
+WarmPod is what a warm worker pod gets. A warm pod is created before any task is known, so it is sized for a task that declares nothing: one unit with a unit set, otherwise Resolve of an empty task. Nil when that sets nothing, leaving the pod unsized.
+
+<a name="TaskSizing.WarmReason"></a>
+### func \(TaskSizing\) [WarmReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/task_sizing.go#L70>)
+
+```go
+func (s TaskSizing) WarmReason(t TaskSpec) string
+```
+
+WarmReason is why task t may not run on a warm worker, or "" when it may. With a unit a warm pod is one unit, so only a size 1 task that declares no resources fits \(ADR 0066 §3, unchanged\). Without one, t fits only when it would run on the warm pod exactly as on a dedicated pod: the same limit in every dimension \(CPU, memory and ephemeral storage, an empty limit matching only an empty one\), and no request above what the warm pod reserves in a dimension it reserves. So a task never gets a larger or a smaller ceiling, or a dropped one, by landing on a warm worker. Where the warm pod reserves nothing, the limit is empty on both pods too \(the limits are equal\), so the task runs unbounded either way and only the scheduler's reservation for its request differs; it stays warm, as before.
 
 <a name="TaskSpec"></a>
 ## type [TaskSpec](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L261-L385>)
@@ -4258,7 +4274,7 @@ type VariablePatch struct {
 ```
 
 <a name="WarmPolicy"></a>
-## type [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L36-L58>)
+## type [WarmPolicy](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L34-L54>)
 
 WarmPolicy is what decides whether a task attempt may run on a warm worker: whether warm pools are on, and the operator settings a warm pod is created with before any task is known. Dispatch places an attempt with it, and the register response reports each task's mode with it, so the report says what dispatch does.
 
@@ -4270,11 +4286,9 @@ type WarmPolicy struct {
     // ServiceAccount is the operator's default task ServiceAccount, the one a
     // warm worker runs as for its whole life.
     ServiceAccount string
-    // Unit is executor.unit (ADR 0066 §3): with it a warm pod is one unit.
-    Unit *ResourceUnit
-    // Limits is executor.defaults.limits_* (#537): without a unit they size
-    // the warm pod.
-    Limits *DefaultLimits
+    // Sizing is the task sizing rule (#3127): it sizes the warm pod and
+    // decides which tasks run on one exactly as on a dedicated pod.
+    Sizing TaskSizing
     // SourceModeImage is the runtime image when source mode is on, "" when it
     // is off (ADR 0067 §3).
     SourceModeImage string
@@ -4289,7 +4303,7 @@ type WarmPolicy struct {
 ```
 
 <a name="WarmPolicy.DedicatedReason"></a>
-### func \(WarmPolicy\) [DedicatedReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L90>)
+### func \(WarmPolicy\) [DedicatedReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L86>)
 
 ```go
 func (p WarmPolicy) DedicatedReason(v WarmVersion, t TaskSpec) string
@@ -4298,7 +4312,7 @@ func (p WarmPolicy) DedicatedReason(v WarmVersion, t TaskSpec) string
 DedicatedReason says why an attempt of task t of version v takes a dedicated pod, or "" when it may be placed on a warm worker. Warm placement degrades, it never strands: a task the warm pod could not run as its own pod would takes the dedicated path.
 
 <a name="WarmPolicy.HasWarmTask"></a>
-### func \(WarmPolicy\) [HasWarmTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L102>)
+### func \(WarmPolicy\) [HasWarmTask](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L98>)
 
 ```go
 func (p WarmPolicy) HasWarmTask(tasks []TaskSpec) bool
@@ -4307,7 +4321,7 @@ func (p WarmPolicy) HasWarmTask(tasks []TaskSpec) bool
 HasWarmTask reports whether at least one of tasks may be placed on a warm worker of a version VersionReason accepts: the per\-task half of DedicatedReason. A version with no such task keeps no warm pool, since its idle workers would serve none of its tasks \(\#2065\); a version with no task has none.
 
 <a name="WarmPolicy.VersionReason"></a>
-### func \(WarmPolicy\) [VersionReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L72>)
+### func \(WarmPolicy\) [VersionReason](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L68>)
 
 ```go
 func (p WarmPolicy) VersionReason(v WarmVersion) string
@@ -4348,7 +4362,7 @@ EffectiveMinIdle resolves the warm\-worker target for one dag\_version under mod
 - The resolved value is clamped to \[0, max\_pool\_size\] so an author can never provision more warmth than the operator's per\-version cap allows, and a nonsensical negative never underflows.
 
 <a name="WarmVersion"></a>
-## type [WarmVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L62-L68>)
+## type [WarmVersion](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/warm_placement.go#L58-L64>)
 
 WarmVersion is what of a DAG version the warm decision reads: the image its tasks run, whether it carries its dag.py, and its staging block.
 
