@@ -4,7 +4,7 @@
 
 use std::future::Future;
 
-use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead};
+use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead, StreamIdentity};
 
 use crate::TableId;
 
@@ -130,6 +130,9 @@ pub struct Publish {
     pub commit_id: CommitId,
     /// The cursor the head row stores.
     pub cursor_to: Option<Cursor>,
+    /// Who publishes, which the head row records (ADR 0127 amendment of
+    /// 2026-12-30).
+    pub identity: StreamIdentity,
     /// `tenant/dag/stream`, for the log.
     pub stream: String,
     /// The generation key, for the log.
