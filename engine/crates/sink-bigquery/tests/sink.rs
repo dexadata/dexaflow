@@ -1018,3 +1018,37 @@ async fn a_column_of_another_type_is_refused_at_plan_time() {
         "{err:?}"
     );
 }
+
+#[tokio::test]
+async fn a_datetime_column_for_a_zoneless_timestamp_is_refused_never_retyped() {
+    // A table that holds a zoneless timestamp as DATETIME (made by hand, or
+    // by an older build that took either) is refused at plan time with the
+    // column and both types named: the load would give the column TIMESTAMP.
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1]).await;
+    run_commit_task(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    f.warehouse.with(|db| {
+        db.target_types
+            .insert(target().key(), vec!["DATETIME".to_owned()]);
+    });
+    let zoneless = Schema::new(vec![Field::new(
+        "id",
+        DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, None),
+        false,
+    )]);
+    let err = sink.accepts(&zoneless).await;
+    assert!(
+        matches!(&err, Err(Error::SchemaMismatch(m)) if m.contains("id is TIMESTAMP in the stream and DATETIME in the table")),
+        "{err:?}"
+    );
+}

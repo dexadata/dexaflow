@@ -336,3 +336,26 @@ stores the identity in its own atomic step: the Parquet sink in the table
 properties and snapshot summary (`dexaflow.stream`), the BigQuery sink in
 its head table.
 
+
+## Amendment (2026-12-31): BigQuery job ids belong to one sink instance
+
+Item 7 named a load job "whose id is derived from the commit id and the
+try" as an idempotent publish. The first run against BigQuery showed the
+id is not unique: the commit id, the try and the attempt epoch repeat
+across two installs writing to one project and after a reset of the
+Dexaflow database, and BigQuery keeps a job id for months, so a load was
+answered by an old job that had loaded another table.
+
+Every BigQuery job id now ends with a token the sink draws when it is
+built. The id lets one sink ask for its own job again after a lost reply,
+and nothing more. Exactly once rests on the commit id, as for every sink:
+
+- the target changes only in the publish transaction, which checks the
+  head first (item 6) and records the commit id with the rows. A commit
+  attempt killed after BigQuery accepted its publish is retried under a
+  new try, a new sink and new job ids; the retry finds the commit id in
+  the head and publishes nothing (the kill injection suite of the sink);
+- a load job writes only the stage table of its commit, never the target.
+  Every attempt of a commit loads that stage from the same manifest files
+  with `WRITE_TRUNCATE`, so a load of a dead attempt that finishes late
+  leaves the same rows there.
