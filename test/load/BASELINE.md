@@ -6,13 +6,12 @@ machine; when a batch of the performance plan closes, its rows are updated here.
 
 Each section names the commit, release and host it was recorded on. The Go
 benchmarks, the scheduler tick read and the query plans were re-recorded
-2026-11-06 on `main` at `3c8c1ede` (the v0.5.9 candidate: v0.5.9-rc.2 plus
-#2373) with the v0.5.10 benchmark changes of #1617 and #2324, on a 4 vCPU Intel
-Xeon at 2.10 GHz with 15 GB of RAM (the host of the v0.5.0 recording), Go
-1.26.10 and Postgres 16.15 with default settings. They describe v0.5.9, after
-the v0.5.1 performance changes. Absolute times move with the machine; compare
-ratios, and re-record both sides on the same host. The v0.5.0 numbers they
-replace are in the history of this file (`fc4b56c`).
+2026-12-31 on the `v0.6.5` tag with the query plans fix of #3238, on a 4 vCPU
+Intel Xeon at 2.10 GHz with 15 GB of RAM (the host type of the v0.5.0 and
+v0.5.9 recordings), Go 1.26.12 and PostgreSQL 18.7 with default settings, now
+the one tested PostgreSQL major. Absolute times move with the machine; compare
+ratios, and re-record both sides on the same host. The v0.5.9 numbers they
+replace (Postgres 16.15) are in the history of this file.
 
 ## Go benchmarks
 
@@ -32,22 +31,22 @@ not its absolute times.
 
 | Benchmark | Case | Time | Memory | Allocations |
 |---|---|---:|---:|---:|
-| `BenchmarkStepSteadyState` | 100 runs x 20 tasks | 0.455 ms | 406 KiB | 1,423 |
-| `BenchmarkStepSteadyState` | 1,000 runs x 20 tasks | 4.73 ms | 4.07 MiB | 14,029 |
-| `BenchmarkStepSteadyState` | 200 runs x 500 tasks | 20.9 ms | 17.9 MiB | 3,023 |
-| `BenchmarkStepQueueFanOut` | 1,000 tasks | 0.583 ms | 479 KiB | 89 |
-| `BenchmarkStepQueueFanOut` | 5,000 tasks | 3.28 ms | 2.62 MiB | 140 |
-| `BenchmarkPlanRunFanOut` | 100 tasks | 19.2 µs | 17.4 KiB | 12 |
-| `BenchmarkPlanRunFanOut` | 1,000 tasks | 182 µs | 182 KiB | 14 |
-| `BenchmarkPlanRunFanOut` | 5,000 tasks | 1.01 ms | 859 KiB | 26 |
-| `BenchmarkActiveRunProjection` | 20 tasks | 10.2 µs | 17.0 KiB | 52 |
-| `BenchmarkActiveRunProjection` | 500 tasks | 178 µs | 455 KiB | 212 |
-| `BenchmarkTopoSortFanOut` | 1,000 tasks | 0.745 ms | 839 KiB | 1,031 |
-| `BenchmarkTopoSortFanOut` | 5,000 tasks | 3.83 ms | 3.93 MiB | 5,071 |
-| `BenchmarkStaticHandlerBundle` | 5 MB bundle, gzip | 0.574 ms | 2.01 MiB | 36 |
-| `BenchmarkStaticHandlerBundle` | 5 MB bundle, identity | 6.78 ms | 16.0 MiB | 42 |
-| `BenchmarkWarmPoolTick` | 60 versions, run | 50.2 µs | 52.8 KiB | 51 |
-| `BenchmarkWarmPoolTick` | 60 versions, rationed prewarm | 72.6 µs | 64.4 KiB | 88 |
+| `BenchmarkStepSteadyState` | 100 runs x 20 tasks | 0.507 ms | 420 KiB | 1,426 |
+| `BenchmarkStepSteadyState` | 1,000 runs x 20 tasks | 4.96 ms | 4.12 MiB | 14,028 |
+| `BenchmarkStepSteadyState` | 200 runs x 500 tasks | 25.6 ms | 18.7 MiB | 3,026 |
+| `BenchmarkStepQueueFanOut` | 1,000 tasks | 0.703 ms | 488 KiB | 98 |
+| `BenchmarkStepQueueFanOut` | 5,000 tasks | 3.99 ms | 2.66 MiB | 149 |
+| `BenchmarkPlanRunFanOut` | 100 tasks | 28.4 µs | 18.1 KiB | 12 |
+| `BenchmarkPlanRunFanOut` | 1,000 tasks | 262 µs | 190 KiB | 14 |
+| `BenchmarkPlanRunFanOut` | 5,000 tasks | 1.49 ms | 899 KiB | 26 |
+| `BenchmarkActiveRunProjection` | 20 tasks | 9.08 µs | 14.0 KiB | 32 |
+| `BenchmarkActiveRunProjection` | 500 tasks | 181 µs | 354 KiB | 203 |
+| `BenchmarkTopoSortFanOut` | 1,000 tasks | 0.851 ms | 1.10 MiB | 1,031 |
+| `BenchmarkTopoSortFanOut` | 5,000 tasks | 4.45 ms | 5.38 MiB | 5,071 |
+| `BenchmarkStaticHandlerBundle` | 5 MB bundle, gzip | 0.439 ms | 2.01 MiB | 39 |
+| `BenchmarkStaticHandlerBundle` | 5 MB bundle, identity | 5.10 ms | 16.0 MiB | 42 |
+| `BenchmarkWarmPoolTick` | 60 versions, run | 58.0 µs | 60.1 KiB | 51 |
+| `BenchmarkWarmPoolTick` | 60 versions, rationed prewarm | 77.5 µs | 76.4 KiB | 88 |
 
 `BenchmarkActiveRunProjection` now calls `projectRunState`, the function
 `ActiveRuns` runs for each run (#1617); before, it timed a copy of that code, so
@@ -59,13 +58,17 @@ the cap rations (ADR 0082).
 
 What stands out:
 
-- Against v0.5.0, the v0.5.1 changes show where they were aimed: queueing a
-  5,000-task fan out went from 118 ms to 3.3 ms, the topological sort of 5,000
-  tasks from 68.6 ms to 3.8 ms, and serving the UI bundle with gzip from 417 ms
-  to 0.57 ms (the compressed bundle is cached).
-- `BenchmarkStepSteadyState` at 1,000 runs x 20 tasks is level with v0.5.0
-  (4.73 ms against 4.76 ms): the tick's planning cost did not move, and its
-  database read, which dominates the real tick, is below.
+- The scheduler's planning got slower from v0.5.9 to v0.6.5. Run interleaved
+  on this host (6 rounds each, Go 1.26.12, benchstat, p = 0.002), `PlanRun`
+  takes 40% to 51% longer on a fan out, `BenchmarkStepSteadyState` 15% to
+  36% longer and `BenchmarkStepQueueFanOut` 29% to 35% longer, with memory up
+  1% to 5% and allocations level. `plan.go` grew with branching and the run
+  state rules of 0.6.x. The absolute cost is still small (5 ms of planning
+  for 1,000 active runs x 20 tasks, against a database read of about 160 ms
+  below), and the incremental tick of ADR 0115 skips it for runs that did not
+  change. It is worth a profile before 1.0.
+- The UI bundle served with gzip stays under 0.5 ms, and the topological sort
+  of 5,000 tasks under 5 ms.
 
 ## Scheduler tick read
 
@@ -84,6 +87,7 @@ runs, spec cache warm.
 |---|---|---:|---:|---:|
 | `BenchmarkActiveRunsIntegration`, v0.5.10 | 200 runs x 500 task instances | 555 ms | 555 MiB | 1,326,364 |
 | `BenchmarkActiveRunsIntegration`, #2325 | 200 runs x 500 task instances | 140 ms | 90 MiB | 363,600 |
+| `BenchmarkActiveRunsIntegration`, v0.6.5, PostgreSQL 18.7 | 200 runs x 500 task instances | 168 ms | 118 MiB | 364,512 |
 
 This is the read before planning, every tick. Before #2325 it was 27 times the
 planning cost of the same 200 x 500 case above (`BenchmarkStepSteadyState`,
@@ -109,33 +113,34 @@ audit rows in one tenant, about 2.3 GB. Postgres execution time from
 
 | Query | Caller | Median ms | Best ms | Worst ms | Trigger ms | Seq scans |
 |---|---|---:|---:|---:|---:|---|
-| ListDagsFiltered (state) | /ui/dags state chip | 4.3 | 3.5 | 4.5 | 0.0 | none |
+| ListDagsFiltered (state) | /ui/dags state chip | 4.1 | 3.3 | 5.6 | 0.0 | none |
 | ListDagsFiltered | /ui/dags | 0.2 | 0.2 | 0.3 | 0.0 | none |
-| CountDagsFiltered (state) | /ui/dags state chip | 5.0 | 3.3 | 5.8 | 0.0 | dags |
-| CountDagsByLatestRunState | dashboard | 3.6 | 3.4 | 3.7 | 0.0 | dags |
-| CountDagRunStatesInWindow | dashboard history | 66.0 | 63.2 | 67.7 | 0.0 | dag_runs, dags |
-| CountTaskInstanceStatesInWindow | dashboard history | 811.5 | 793.4 | 816.5 | 0.0 | dag_runs, dags, task_instances |
-| ListActiveDagRuns | scheduler tick | 0.6 | 0.5 | 0.6 | 0.0 | none |
-| ListRunningTasks | pod-lost reaper | 1.8 | 1.6 | 1.9 | 0.0 | dags |
-| ListActiveStagingVolumes | staging GC | 0.7 | 0.7 | 0.7 | 0.0 | staging_volumes |
+| CountDagsFiltered (state) | /ui/dags state chip | 3.9 | 3.2 | 3.9 | 0.0 | dags |
+| CountDagsByLatestRunState | dashboard | 3.5 | 2.8 | 3.5 | 0.0 | dags |
+| CountDagRunStatesInWindow | dashboard history | 61.7 | 59.4 | 62.4 | 0.0 | dag_runs, dags |
+| CountTaskInstanceStatesInWindow | dashboard history | 880.3 | 867.7 | 922.1 | 0.0 | dag_runs, dags, task_instances |
+| ListActiveDagRuns | scheduler tick | 0.5 | 0.5 | 0.6 | 0.0 | none |
+| ListRunningTasks | pod-lost reaper | 1.7 | 1.6 | 1.7 | 0.0 | dags |
+| ListActiveStagingVolumes | staging GC | 0.6 | 0.5 | 0.6 | 0.0 | staging_volumes |
 | PoolSlotUsage | /api/v2/pools | 0.3 | 0.3 | 0.3 | 0.0 | none |
-| CountAuditLogs (dag) | audit page | 0.7 | 0.6 | 0.9 | 0.0 | none |
+| CountAuditLogs (dag) | audit page | 0.7 | 0.5 | 1.0 | 0.0 | none |
 | ListAuditLogs (dag) | audit page | 0.1 | 0.1 | 0.1 | 0.0 | none |
 | ListAuditLogsAfter (dag) | audit page by cursor | 0.1 | 0.1 | 0.1 | 0.0 | none |
-| ListDagRunsByDagAfter | /api/v2 dag runs by cursor | 0.1 | 0.1 | 0.2 | 0.0 | none |
-| DeleteDag | DAG deletion | 76.0 | 55.0 | 76.1 | 75.1 | none |
+| ListDagRunsByDagAfter | /api/v2 dag runs by cursor | 0.1 | 0.1 | 0.1 | 0.0 | none |
+| DeleteDag | DAG deletion | 97.2 | 96.3 | 98.9 | 95.3 | none |
 
 What stands out:
 
-- Every query the v0.5.1 changes targeted is now a few milliseconds: the latest
-  run state queries went from 320 to 450 ms to 3.6 to 5.0 ms,
-  `ListActiveStagingVolumes` from 404 ms to 0.7 ms, `PoolSlotUsage` from
-  296 ms to 0.3 ms, and `DeleteDag` with 51 versions from 4.8 s to 76 ms.
+- On PostgreSQL 18 every hot query is within a few milliseconds of its v0.5.9
+  time on PostgreSQL 16, with the same plans: the latest run state queries
+  3.5 to 4.1 ms, `ListActiveStagingVolumes` 0.6 ms, `PoolSlotUsage` 0.3 ms,
+  the audit page under 1 ms.
 - The dashboard history counts still count every row of their window:
-  `CountTaskInstanceStatesInWindow` takes 812 ms here (710 ms at v0.5.0, inside
-  the noise of a seed that differs run to run) and `CountDagRunStatesInWindow`
-  66 ms. They are the only rows above 20 ms; the release checklist compares
-  them with the previous release.
+  `CountTaskInstanceStatesInWindow` takes 880 ms (812 ms on v0.5.9) and
+  `CountDagRunStatesInWindow` 62 ms. They are the only rows above 20 ms; the
+  release checklist compares them with the previous release.
+- `DeleteDag` with 51 versions takes 97 ms (76 ms on v0.5.9), most of it in
+  the foreign key cascades, just under its 100 ms bar.
 
 ## Code-only deploy
 
@@ -264,16 +269,16 @@ these ids are served by the API, so the change needs its own decision.
 ## Targets
 
 The gates of the performance plan, set against the v0.5.0 numbers, and where
-the v0.5.9 rows above stand. Two were never met and are no longer absolute bars
+the v0.6.5 rows above stand. Two were never met and are no longer absolute bars
 of the release checklist; its section "Amended bars and known failures" says
 why.
 
-| Gate | v0.5.0 | Target | v0.5.9 (rows above) |
+| Gate | v0.5.0 | Target | v0.6.5 (rows above) |
 |---|---|---|---|
-| Scheduler tick, 1,000 active runs x 20 tasks (batch 3) | 4.76 ms | under 2 ms | Not met: 4.73 ms. The checklist compares it with the previous release (B1) instead |
-| UI bundle served with gzip (batch 4) | 417 ms | under 5 ms | Met: 0.57 ms. Still an absolute bar (B2) |
-| Hot queries above, at this dataset size (batch 2) | up to 710 ms | each under 20 ms | Met except the dashboard history counts (66 ms and 812 ms), which count every row of their window; the checklist compares them with the previous release (C1) |
-| DeleteDag with 51 versions (batch 2) | 4,768 ms | under 100 ms | Met: 76 ms. Still an absolute bar (C1) |
+| Scheduler tick, 1,000 active runs x 20 tasks (batch 3) | 4.76 ms | under 2 ms | Not met: 4.96 ms. The checklist compares it with the previous release (B1) instead |
+| UI bundle served with gzip (batch 4) | 417 ms | under 5 ms | Met: 0.44 ms. Still an absolute bar (B2) |
+| Hot queries above, at this dataset size (batch 2) | up to 710 ms | each under 20 ms | Met except the dashboard history counts (62 ms and 880 ms), which count every row of their window; the checklist compares them with the previous release (C1) |
+| DeleteDag with 51 versions (batch 2) | 4,768 ms | under 100 ms | Met: 97 ms. Still an absolute bar (C1) |
 
 ## Accepted changes of the bar
 
