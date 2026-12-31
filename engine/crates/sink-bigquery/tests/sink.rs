@@ -847,3 +847,73 @@ impl dexaflow_engine_core::SourcePlan for NoRows {
         None
     }
 }
+
+#[tokio::test]
+async fn the_published_columns_are_the_target_columns() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    assert_eq!(sink.published_columns().await.unwrap(), None);
+    sink.accepts(&schema()).await.unwrap();
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1, 2]).await;
+    run_commit_task(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        sink.published_columns().await.unwrap(),
+        Some(vec!["id".to_owned()])
+    );
+    sink.accepts(&schema()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_schema_the_target_cannot_take_is_refused_at_plan_time() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1]).await;
+    run_commit_task(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let wider = Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+    ]);
+    let renamed = Schema::new(vec![Field::new("key", DataType::Int64, false)]);
+    for (schema, names) in [(wider, ["name", ""]), (renamed, ["key", "id"])] {
+        let err = sink.accepts(&schema).await;
+        assert!(
+            matches!(&err, Err(Error::SchemaMismatch(m)) if names.iter().all(|n| m.contains(n)) && m.contains("proj.lake.orders")),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
+fn a_column_the_staging_cannot_write_is_refused() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    sink.check_writable(&schema()).unwrap();
+    let nested = Schema::new(vec![Field::new(
+        "tags",
+        DataType::List(Arc::new(Field::new("item", DataType::Utf8, true))),
+        true,
+    )]);
+    let err = sink.check_writable(&nested);
+    assert!(
+        matches!(&err, Err(Error::SchemaMismatch(m)) if m.contains("tags")),
+        "{err:?}"
+    );
+}
