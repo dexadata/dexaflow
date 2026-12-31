@@ -102,7 +102,7 @@
         "context": {
           "type": "string",
           "default": ".",
-          "description": "Ignored: the build always uses the directory holding dexaflow.yaml, and a value other than '.' earns a warning (#1062)."
+          "description": "Not supported: the build always reads the directory holding dexaflow.yaml, so only '.' is accepted; any other value is refused (#1062)."
         },
         "platforms": {
           "type": "array",
@@ -112,7 +112,7 @@
         "labels": {
           "type": "object",
           "additionalProperties": { "type": "string" },
-          "description": "Ignored: no label is set on the image, whichever builder runs, and a project that sets one earns a warning."
+          "description": "Not supported: no builder sets a label on the image, so a non-empty map is refused (#1062)."
         },
         "remote_builder": {
           "type": "object",

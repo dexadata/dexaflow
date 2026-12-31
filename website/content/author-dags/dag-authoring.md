@@ -716,6 +716,14 @@ as a `NameError`, is not a refusal and keeps its own class and traceback.
 - **Setup and teardown tasks** (`as_setup()`, `as_teardown()`, `@setup`,
   `@teardown`): refused at compile; express the cleanup as a downstream task
   with `trigger_rule="all_done"`. Not planned beyond the refusal.
+- **Task loops** (`.loop()` on a `@task_group`, new in Airflow 3.4): refused
+  at compile. A loop decides its number of iterations at run time, and a
+  compiled DAG has a fixed set of tasks. Unroll a loop with a known bound
+  into a chain of groups, or keep the loop inside one task's code.
+- **Names new in the Airflow 3.4 Task SDK** (`ChainRetryPolicy`,
+  `AssetAndTimeSchedule`, `AssetTriggeredTimetable`, `LoopDecision`,
+  `deadline_reference`, `BaseDeadlineReference`): refused when `dag.py`
+  imports them.
 - **`chain_linear()`**: not available; use `chain()`, `cross_downstream()` or
   `>>` with lists. `chain()`, `cross_downstream()` and edge `Label`s compile
   (see [Dependencies between tasks](#dependencies-between-tasks)).

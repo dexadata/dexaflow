@@ -230,7 +230,7 @@ func checkOutputWritable(output string) error {
 // checkProjectPreconditions runs the checks that apply to every project before
 // the dag.py and dbt paths diverge: the dexaflow.yaml must validate, it must not
 // declare a dbt: block alongside a dag.py (#1015), and a deprecated Python line
-// or a build field nothing applies earns a warning the author can still act on.
+// earns a warning the author can still act on.
 //
 // Grouped rather than inlined so every entry point gets all of them by
 // construction. warnDeprecatedPython landing on only the dag.py branch would
@@ -246,7 +246,6 @@ func checkProjectPreconditions(cmd *cobra.Command, dir string, cfg *domain.Dexaf
 	// Stderr, not stdout: the compile summary and any piped output stay clean.
 	// Advisory only: a write failure here must not fail an otherwise good run.
 	warnDeprecatedPython(cmd.ErrOrStderr(), cfg)
-	warnIgnoredBuildFields(cmd.ErrOrStderr(), filepath.Base(projectConfigPath(dir)), cfg)
 	return nil
 }
 

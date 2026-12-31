@@ -138,3 +138,28 @@ func TestRelevantTaskInstanceTieGoesToTheFirstCreatedIntegration(t *testing.T) {
 		t.Fatalf("relevant task instance = %s; want load, the first created", spec.DagCallbackTIJSON)
 	}
 }
+
+// A DAG callback of a declared-only version (ADR 0055, domain.SecretUseGate)
+// carries the version's declared-only gates on its agent spec like any task
+// of that version, so the secret RPCs hold it to its declared names.
+func TestCallbackAttemptSpecCarriesTheDeclaredOnlyGatesIntegration(t *testing.T) {
+	f, ctx := newCallbackFixture(t, []string{domain.DagCallbackOnFailure})
+	f.exec(t, `UPDATE dag_versions SET spec = spec || '{"variables_declared_only": true, "connections_declared_only": true}'::jsonb
+		WHERE dag_id = (SELECT dag_id FROM dag_runs WHERE id = $1)`, f.runRow)
+	f.settle(t, ctx, true)
+	exec := storage.NewExecutionStore(f.pg)
+	spec, err := exec.TaskSpec(ctx, auth.AgentIdentity{TenantID: uuidText(f.tenant), RunID: f.runUUID(), TaskID: domain.DagCallbackTaskID, TryNumber: 1})
+	if err != nil {
+		t.Fatalf("TaskSpec for the callback: %v", err)
+	}
+	if !spec.VariablesDeclaredOnly || !spec.ConnectionsDeclaredOnly {
+		t.Fatalf("callback declared-only gates = %v/%v; want the version's true/true", spec.VariablesDeclaredOnly, spec.ConnectionsDeclaredOnly)
+	}
+	task, err := exec.TaskSpec(ctx, auth.AgentIdentity{TenantID: uuidText(f.tenant), RunID: f.runUUID(), TaskID: "extract", TryNumber: 1})
+	if err != nil {
+		t.Fatalf("TaskSpec for a task: %v", err)
+	}
+	if !task.VariablesDeclaredOnly || !task.ConnectionsDeclaredOnly {
+		t.Fatalf("task declared-only gates = %v/%v; want true/true (fixture check)", task.VariablesDeclaredOnly, task.ConnectionsDeclaredOnly)
+	}
+}

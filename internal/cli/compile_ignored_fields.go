@@ -70,19 +70,3 @@ func warnShadowedByDockerfile(w io.Writer, s dockerfileShadow, cfg *domain.Dexaf
 		"%s (a project Dockerfile is the escape hatch of ADR 0003)\n",
 		s.dockerfile, strings.Join(fields, ", "), name, verb, pronoun, pronoun, name)
 }
-
-// warnIgnoredBuildFields warns about the build fields the config file
-// (configFile, dexaflow.yaml or a legacy leoflow.yaml) accepts and nothing
-// applies: build.context other than "." (the build always uses the DAG
-// directory, #1062) and build.labels (no label is set on the image).
-func warnIgnoredBuildFields(w io.Writer, configFile string, cfg *domain.DexaflowConfig) {
-	if cfg.Build == nil {
-		return
-	}
-	if c := strings.TrimSpace(cfg.Build.Context); c != "" && filepath.Clean(c) != "." {
-		termf(w, "warning: build.context is ignored: the build always uses the directory holding %s, not %q (#1062)\n", configFile, cfg.Build.Context)
-	}
-	if len(cfg.Build.Labels) > 0 {
-		termln(w, "warning: build.labels is ignored: no label is set on the image, whichever builder runs")
-	}
-}
