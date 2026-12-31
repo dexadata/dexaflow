@@ -176,6 +176,7 @@ async fn execute(spec: &Spec, observer: Arc<dyn StepObserver>) -> Outcome {
                 expected: expected.clone(),
                 cursor_to: cursor_to.clone(),
                 cursor_column: cursor_to.as_ref().map(|_| "at".to_owned()),
+                capture: dexaflow_engine_core::Capture::Cursor,
             };
             let copy = FileCursorCopy::new(&spec.root.join("copy"));
             match run_commit_task_with_copy(

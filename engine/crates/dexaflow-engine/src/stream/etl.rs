@@ -641,6 +641,7 @@ async fn commit(
         expected: up.plan.expected.clone(),
         cursor_to: up.plan.cursor_to.clone(),
         cursor_column: up.plan.cursor_column.clone(),
+        capture: dexaflow_engine_core::Capture::Cursor,
     };
     let report = traced(
         cx,

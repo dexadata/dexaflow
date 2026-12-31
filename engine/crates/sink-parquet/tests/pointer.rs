@@ -126,6 +126,7 @@ impl Table {
                 expected: Expected::Cursor(head.and_then(|h| h.cursor)),
                 cursor_to: Some(Cursor(run.into())),
                 cursor_column: None,
+                capture: dexaflow_engine_core::Capture::Cursor,
             },
             vec![marker],
         )
