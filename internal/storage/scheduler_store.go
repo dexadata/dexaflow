@@ -109,7 +109,7 @@ func taskInstanceMaps(tis []planTaskInstance) taskMaps {
 	for _, ti := range tis {
 		m.states[ti.TaskID] = domain.TaskState(ti.State)
 		m.tries[ti.TaskID] = int(ti.TryNumber)
-		m.maxTries[ti.TaskID] = int(ti.MaxTries)
+		m.maxTries[ti.TaskID] = plannedMaxTries(ti)
 		if ti.EndedAt.Valid {
 			t := ti.EndedAt.Time
 			m.endedAt[ti.TaskID] = &t
@@ -1058,6 +1058,25 @@ func (s *SchedulerStore) ListReapCandidates(ctx context.Context) ([]execution.Re
 
 // pgLockNotAvailable is the SQLSTATE a NOWAIT row lock raises when another
 // transaction holds a conflicting lock.
+// plannedMaxTries is the retry budget the planner reads for ti. A final
+// failure (AirflowFailException, a sensor timeout) keeps the task's retries in
+// max_tries, as Airflow reports them (#3109), so its budget is spent here
+// instead: the planner never moves it to up_for_retry. A clear resets the mark
+// with the rest of the attempt.
+func plannedMaxTries(ti planTaskInstance) int {
+	if ti.LastFailureKind != nil && *ti.LastFailureKind == failureKindFinal &&
+		domain.TaskState(ti.State) == domain.TaskStateFailed {
+		return min(int(ti.MaxTries), int(ti.TryNumber))
+	}
+	return int(ti.MaxTries)
+}
+
+// failureKindFinal is the last_failure_kind of a failure that must not be
+// retried: the task raised AirflowFailException, or a sensor timed out. The
+// retry budget stays as the task declared it (#3109); the planner reads the
+// mark instead.
+const failureKindFinal = "final"
+
 const pgLockNotAvailable = "55P03"
 
 // ReapRun fails an orphaned dag run, then any of its still-active task
