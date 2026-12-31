@@ -230,14 +230,17 @@ jobs:
           # A pull request and the merge queue mutate the lines they change;
           # a push, the weekly run and a manual run mutate the whole
           # workspace, as the Go side splits it (ADR 0101). Three builds at
-          # once fit the runner's four cores. The unmutated suite takes about
-          # 20 s on the runner with three builds beside it, so a 60 s limit
-          # stops a hung mutant without failing a slow but caught one.
+          # once fit the runner's four cores. The unmutated suite runs
+          # without a limit: a change to the core reaches every crate, and
+          # with the Postgres and catalog suites it takes over a minute on
+          # the runner. Each mutant then gets twice the unmutated time, and
+          # never less than 60 s, so a hung mutant stops without failing a
+          # slow but caught one.
           if [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "merge_group" ]; then
             git diff --relative "$BASE...$HEAD" > "$RUNNER_TEMP/engine.diff"
-            cargo mutants --workspace --jobs 3 --timeout 60 --shard "$SHARD/4" --in-diff "$RUNNER_TEMP/engine.diff"
+            cargo mutants --workspace --jobs 3 --minimum-test-timeout 60 --timeout-multiplier 2 --shard "$SHARD/4" --in-diff "$RUNNER_TEMP/engine.diff"
           else
-            cargo mutants --workspace --jobs 3 --timeout 60 --shard "$SHARD/4"
+            cargo mutants --workspace --jobs 3 --minimum-test-timeout 60 --timeout-multiplier 2 --shard "$SHARD/4"
           fi
 
   engine:
