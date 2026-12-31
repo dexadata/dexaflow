@@ -17,9 +17,12 @@
 # DOCS_PROMOTE_TOKEN secret (a fine-grained token of a maintainer or a bot,
 # Contents and Pull requests read and write on this repository) the pull
 # request runs CI and merges itself through the queue. Without it the job
-# still opens the pull request and says, in a warning, to close and reopen it,
-# which starts CI as the person who did; cut-release.sh, run by a person, says
-# the same when it finds a pull request whose checks never started.
+# pushes the branch and, where the repository lets GITHUB_TOKEN open pull
+# requests, opens it and says, in a warning, to close and reopen it, which
+# starts CI as the person who did. Where it may not, the job ends green with
+# a notice: cut-release.sh, run by a person right after, opens the pull
+# request on the pushed branch, and says so too when it finds one whose
+# checks never started.
 #
 # The changelog sync (#1937). A patch GA (vX.Y.Z, Z > 0) folds its changelog on
 # release-X.Y, and `changelog: sync vX.Y.Z to main` brings it back. Only the
@@ -108,7 +111,19 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ans="$(bash scripts/docs-promote.sh "$TAG" --pr --fetch --auto-merge)"
+          rc=0
+          ans="$(bash scripts/docs-promote.sh "$TAG" --pr --fetch --auto-merge)" || rc=$?
+          # Exit 3: the branch is pushed but GITHUB_TOKEN may not open pull
+          # requests in this repository. The cut runs the same promotion as a
+          # person right after this and opens the pull request on the pushed
+          # branch, so without the secret that is the expected path, not a
+          # failure (it kept main red after every GA).
+          if [ "$rc" = 3 ] && [ "$HAS_PROMOTE_TOKEN" != true ]; then
+            echo "::notice::pushed docs/promote-$TAG; scripts/cut-release.sh opens its pull request, or open it by hand: gh pr create --base main --head docs/promote-$TAG --label skip-changelog"
+            echo "Docs root promotion for $TAG: branch docs/promote-$TAG pushed, pull request left to the cut." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ "$rc" = 0 ] || exit "$rc"
           if [ -z "$ans" ]; then
             echo "The documentation root already serves $TAG or a newer GA: nothing to promote." >> "$GITHUB_STEP_SUMMARY"
             exit 0
