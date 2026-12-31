@@ -16,7 +16,7 @@ use std::fmt;
 
 use dexaflow_engine_core::Error;
 
-use crate::catalog::{CatalogAuth, CatalogConfig, Maintenance};
+use crate::catalog::{CatalogAuth, CatalogConfig, Maintenance, TableLocation};
 use crate::iceberg::schema::TableSchema;
 
 /// The catalogs with a profile of their own.
@@ -409,10 +409,16 @@ impl Profile {
         {
             broken.push("its OAuth scope must name a role, session:role:<ROLE>".into());
         }
-        if self.location == LocationRule::CatalogChooses {
-            broken.push(
-                "it chooses the table location itself, which this build does not follow yet".into(),
-            );
+        match (self.location, c.location) {
+            (LocationRule::CatalogChooses, TableLocation::Sink) => broken
+                .push("it chooses the table location itself; set the location to catalog".into()),
+            (LocationRule::Required, TableLocation::Catalog) => {
+                broken.push("it needs the table location in the create; set it to sink".into());
+            }
+            _ => {}
+        }
+        if c.vended_credentials && !self.vends_credentials {
+            broken.push("it vends no storage credentials".into());
         }
         if !self.format_versions.contains(&WRITTEN_FORMAT_VERSION) {
             broken.push(format!(
@@ -494,6 +500,11 @@ mod tests {
             table,
         );
         c.profile = kind;
+        c.location = if kind.profile().location == LocationRule::CatalogChooses {
+            TableLocation::Catalog
+        } else {
+            TableLocation::Sink
+        };
         c.auth = CatalogAuth::Token("t".into());
         c.maintenance = kind
             .profile()
@@ -643,12 +654,37 @@ mod tests {
             .err()
             .map_or_else(String::new, |e| e.to_string());
         assert!(e.contains("SigV4") && e.contains("one level"), "{e}");
+        let mut c = config(CatalogKind::BigLake, &["a"], "t");
+        c.location = TableLocation::Sink;
         let e = CatalogKind::BigLake
             .profile()
-            .check_config(&config(CatalogKind::BigLake, &["a"], "t"))
+            .check_config(&c)
             .err()
             .map_or_else(String::new, |e| e.to_string());
         assert!(e.contains("location"), "{e}");
+    }
+
+    #[test]
+    fn a_catalog_placed_table_and_vended_credentials_follow_the_profile() {
+        let mut unity = config(CatalogKind::Unity, &["sales"], "orders");
+        unity.vended_credentials = true;
+        assert!(CatalogKind::Unity.profile().check_config(&unity).is_ok());
+        let mut s3 = config(CatalogKind::S3Tables, &["sales"], "orders");
+        s3.vended_credentials = true;
+        let e = CatalogKind::S3Tables
+            .profile()
+            .check_config(&s3)
+            .err()
+            .map_or_else(String::new, |e| e.to_string());
+        assert!(e.contains("vends no storage credentials"), "{e}");
+        let mut glue = config(CatalogKind::Glue, &["sales"], "orders");
+        glue.location = TableLocation::Catalog;
+        let e = CatalogKind::Glue
+            .profile()
+            .check_config(&glue)
+            .err()
+            .map_or_else(String::new, |e| e.to_string());
+        assert!(e.contains("needs the table location"), "{e}");
     }
 
     #[test]

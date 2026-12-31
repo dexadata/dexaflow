@@ -137,6 +137,13 @@ pub async fn run(
     match spec.sink.format() {
         Format::Parquet => {
             let sink = parquet_sink(inv, budget.writer.clone())?;
+            // The tasks after the plan write where the catalog put the
+            // table, with the keys it vends when the connection asks for
+            // them.
+            let sink = match spec.role {
+                Role::Plan => sink,
+                Role::Data | Role::Commit => sink.at_catalog_table().await?,
+            };
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
         Format::Bigquery => {

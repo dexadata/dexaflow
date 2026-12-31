@@ -13,7 +13,12 @@
 //!   removes files; the catalog's profile decides when absent), `catalog`
 //!   (the profile, one of `generic`, `horizon`, `unity`, `glue`,
 //!   `s3tables`, `biglake`; found from the URI when absent) and
-//!   `billing_project` (sent as `x-goog-user-project`, catalog `biglake` only). Any
+//!   `billing_project` (sent as `x-goog-user-project`, catalog `biglake` only),
+//!   `location` (`sink`: the table goes where the sink connection and path
+//!   name; `catalog`: the catalog chooses; the profile decides when absent)
+//!   and `credentials` (`connection`, the default: the sink connection's
+//!   keys write the files; `vended`: keys the catalog vends, renewed before
+//!   they expire). Any
 //!   other extra is refused, so a typo never changes what a load does
 //!   quietly.
 //!
@@ -21,7 +26,9 @@
 
 use std::time::Duration;
 
-use dexaflow_sink_parquet::{CatalogAuth, CatalogConfig, CatalogKind, Maintenance};
+use dexaflow_sink_parquet::{
+    CatalogAuth, CatalogConfig, CatalogKind, LocationRule, Maintenance, TableLocation,
+};
 use serde_json::Value;
 
 use super::etl::RunError;
@@ -40,6 +47,8 @@ const KNOWN_EXTRAS: &[&str] = &[
     "maintenance",
     "catalog",
     "billing_project",
+    "location",
+    "credentials",
 ];
 
 fn text<'a>(conn: &'a Connection, name: &str) -> Option<&'a str> {
@@ -102,8 +111,37 @@ pub fn config(catalog: &SinkCatalog, conn: &Connection) -> Result<CatalogConfig,
             "connection {id}: sslrootcert must be the PEM text of the roots, not a path"
         )));
     }
+    profile(id, conn, &uri, &mut c)?;
+    c.auth = match (text(conn, "token"), conn.user.as_deref(), &conn.secret) {
+        (Some(_), Some(_), _) => {
+            return Err(RunError::Contract(format!(
+                "connection {id}: set a token or a client id and secret, not both"
+            )));
+        }
+        (Some(t), None, _) => CatalogAuth::Token(t.to_owned()),
+        (None, Some(user), Some(secret)) if !user.is_empty() => CatalogAuth::ClientCredentials {
+            client_id: user.to_owned(),
+            client_secret: secret.expose().to_owned(),
+            scope: text(conn, "scope").map(str::to_owned),
+            server_uri: text(conn, "oauth2_server_uri").map(str::to_owned),
+        },
+        (None, Some(user), None) if !user.is_empty() => {
+            return Err(RunError::Contract(format!(
+                "connection {id}: a client id needs its secret as the password"
+            )));
+        }
+        _ => CatalogAuth::None,
+    };
+    c.timeout = Duration::from_secs(30);
+    Ok(c)
+}
+
+/// The catalog's profile, and what follows from it: who runs maintenance,
+/// where a new table goes, whose keys write the files, and the headers the
+/// catalog asks for.
+fn profile(id: &str, conn: &Connection, uri: &str, c: &mut CatalogConfig) -> Result<(), RunError> {
     c.profile = match text(conn, "catalog") {
-        None => CatalogKind::detect(&uri),
+        None => CatalogKind::detect(uri),
         Some(name) => CatalogKind::parse(name).ok_or_else(|| {
             let known: Vec<&str> = CatalogKind::ALL.iter().map(|k| k.name()).collect();
             RunError::Contract(format!(
@@ -127,6 +165,27 @@ pub fn config(catalog: &SinkCatalog, conn: &Connection) -> Result<CatalogConfig,
         .profile()
         .maintenance(asked)
         .map_err(|e| RunError::Contract(format!("connection {id}: {e}")))?;
+    c.location = match text(conn, "location") {
+        None if c.profile.profile().location == LocationRule::CatalogChooses => {
+            TableLocation::Catalog
+        }
+        None | Some("sink") => TableLocation::Sink,
+        Some("catalog") => TableLocation::Catalog,
+        Some(other) => {
+            return Err(RunError::Contract(format!(
+                "connection {id}: location {other:?} is not sink or catalog"
+            )));
+        }
+    };
+    c.vended_credentials = match text(conn, "credentials") {
+        None | Some("connection") => false,
+        Some("vended") => true,
+        Some(other) => {
+            return Err(RunError::Contract(format!(
+                "connection {id}: credentials {other:?} is not connection or vended"
+            )));
+        }
+    };
     if let Some(project) = text(conn, "billing_project") {
         if c.profile != CatalogKind::BigLake {
             return Err(RunError::Contract(format!(
@@ -136,28 +195,7 @@ pub fn config(catalog: &SinkCatalog, conn: &Connection) -> Result<CatalogConfig,
         c.headers
             .push(("x-goog-user-project".to_owned(), project.to_owned()));
     }
-    c.auth = match (text(conn, "token"), conn.user.as_deref(), &conn.secret) {
-        (Some(_), Some(_), _) => {
-            return Err(RunError::Contract(format!(
-                "connection {id}: set a token or a client id and secret, not both"
-            )));
-        }
-        (Some(t), None, _) => CatalogAuth::Token(t.to_owned()),
-        (None, Some(user), Some(secret)) if !user.is_empty() => CatalogAuth::ClientCredentials {
-            client_id: user.to_owned(),
-            client_secret: secret.expose().to_owned(),
-            scope: text(conn, "scope").map(str::to_owned),
-            server_uri: text(conn, "oauth2_server_uri").map(str::to_owned),
-        },
-        (None, Some(user), None) if !user.is_empty() => {
-            return Err(RunError::Contract(format!(
-                "connection {id}: a client id needs its secret as the password"
-            )));
-        }
-        _ => CatalogAuth::None,
-    };
-    c.timeout = Duration::from_secs(30);
-    Ok(c)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -233,6 +271,26 @@ mod tests {
         .unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(plain.profile, CatalogKind::Generic);
         assert_eq!(plain.maintenance, Maintenance::Engine);
+        assert_eq!(plain.location, dexaflow_sink_parquet::TableLocation::Sink);
+        assert!(!plain.vended_credentials);
+        // Unity Catalog places its tables; the connection may ask for keys.
+        assert_eq!(
+            unity.location,
+            dexaflow_sink_parquet::TableLocation::Catalog
+        );
+        let vended = config(
+            &catalog(),
+            &conn(
+                json!({"conn_type": "iceberg_rest", "host": "http://lk:8181/catalog",
+                "extras": {"location": "catalog", "credentials": "vended"}}),
+            ),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(
+            vended.location,
+            dexaflow_sink_parquet::TableLocation::Catalog
+        );
+        assert!(vended.vended_credentials);
     }
 
     #[test]
@@ -270,6 +328,8 @@ mod tests {
                 "extras": {"token": "t"}}),
             json!({"conn_type": "iceberg_rest", "host": "h", "extras": {"catalog": "nessie"}}),
             json!({"conn_type": "iceberg_rest", "host": "h", "extras": {"billing_project": "p"}}),
+            json!({"conn_type": "iceberg_rest", "host": "h", "extras": {"location": "here"}}),
+            json!({"conn_type": "iceberg_rest", "host": "h", "extras": {"credentials": "mine"}}),
             json!({"conn_type": "iceberg_rest",
                 "host": "https://dbc-1.cloud.databricks.com/api/2.1/unity-catalog/iceberg-rest",
                 "extras": {"maintenance": "engine"}}),

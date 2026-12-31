@@ -71,6 +71,12 @@ runs:
           echo "DEXAFLOW_ICEBERG_REST_S3_KEY=test"
           echo "DEXAFLOW_ICEBERG_REST_S3_SECRET=test"
           echo "DEXAFLOW_ENGINE_TEST_ICEBERG_REST=http://127.0.0.1:8181/catalog?warehouse=lake&prefix=wh"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_WAREHOUSE=vend"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_S3_ENDPOINT=http://127.0.0.1:9010"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_S3_BUCKET=vend-lake"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_S3_KEY=minioadmin"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_S3_SECRET=minioadmin"
+          echo "DEXAFLOW_ENGINE_TEST_ICEBERG_REST_VENDED=http://127.0.0.1:8181/catalog?warehouse=vend"
         } >> "$GITHUB_ENV"
 
     - name: Install the pinned toolchain

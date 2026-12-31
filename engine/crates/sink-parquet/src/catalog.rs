@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 use crate::iceberg::metadata::{COMMIT_ID, CURSOR, CURSOR_SHA256, TableMetadata};
 use crate::iceberg::schema::TableSchema;
 use crate::pointer::{Head, TablePointer};
-use crate::profile::CatalogKind;
+use crate::profile::{CatalogKind, LocationRule};
 
 /// Who expires snapshots and removes the files they no longer name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,6 +47,18 @@ pub enum Maintenance {
     /// The catalog (or its operator): the engine never expires a snapshot
     /// and never deletes a file under the table that a published snapshot
     /// may name.
+    Catalog,
+}
+
+/// Where a table the plan creates is put.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TableLocation {
+    /// At the location the sink connection and path name, given in the
+    /// create.
+    #[default]
+    Sink,
+    /// Where the catalog chooses: the create gives none, and every task
+    /// after the plan writes under the location the catalog records.
     Catalog,
 }
 
@@ -114,6 +126,12 @@ pub struct CatalogConfig {
     pub timeout: Duration,
     /// The catalog's profile: what it accepts (#3194).
     pub profile: CatalogKind,
+    /// Where a table the plan creates is put.
+    pub location: TableLocation,
+    /// Whether the data files are written with storage credentials the
+    /// catalog vends (`X-Iceberg-Access-Delegation: vended-credentials`),
+    /// renewed before they expire, instead of the sink connection's.
+    pub vended_credentials: bool,
     /// Headers every request carries besides the credential, such as
     /// `BigLake`'s `x-goog-user-project`. Never a secret: they may appear
     /// in errors.
@@ -135,6 +153,13 @@ impl CatalogConfig {
             root_pem: None,
             timeout: Duration::from_secs(30),
             profile: CatalogKind::detect(uri),
+            location: if CatalogKind::detect(uri).profile().location == LocationRule::CatalogChooses
+            {
+                TableLocation::Catalog
+            } else {
+                TableLocation::Sink
+            },
+            vended_credentials: false,
             headers: Vec::new(),
         }
     }
@@ -193,6 +218,9 @@ pub(crate) struct RestPointer {
     client: reqwest::Client,
     config: CatalogConfig,
     location: String,
+    /// The URI of the sink store's root, under which a table the catalog
+    /// places must lie when the sink connection's credentials write it.
+    store_url: Option<String>,
     settings: tokio::sync::OnceCell<Settings>,
     token: Mutex<Option<Token>>,
     unknown: AtomicU32,
@@ -235,10 +263,41 @@ fn version_of(location: &str) -> u64 {
     u64::from_be_bytes(b) >> 1
 }
 
+/// The string properties of one object.
+fn strings(v: &Value) -> BTreeMap<String, String> {
+    v.as_object().map_or_else(BTreeMap::new, |o| {
+        o.iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+            .collect()
+    })
+}
+
+/// The vended storage properties of a `LoadTableResult` or a
+/// `LoadCredentialsResponse` for files under `location`.
+fn storage_properties(v: &Value, location: &str) -> Option<BTreeMap<String, String>> {
+    let best = v
+        .get("storage-credentials")
+        .and_then(Value::as_array)
+        .and_then(|creds| {
+            creds
+                .iter()
+                .filter_map(|c| Some((c.get("prefix")?.as_str()?, c.get("config")?)))
+                .filter(|(prefix, _)| location.starts_with(prefix.trim_end_matches('/')))
+                .max_by_key(|(prefix, _)| prefix.len())
+                .map(|(_, config)| strings(config))
+        });
+    best.or_else(|| v.get("config").map(strings))
+        .filter(|m| !m.is_empty())
+}
+
 impl RestPointer {
     /// A pointer for the table of `config`, whose data the sink writes
     /// under `location`.
-    pub(crate) fn new(config: CatalogConfig, location: &str) -> Result<Self, Error> {
+    pub(crate) fn new(
+        config: CatalogConfig,
+        location: &str,
+        store_url: Option<String>,
+    ) -> Result<Self, Error> {
         let mut builder = reqwest::Client::builder()
             .timeout(config.timeout)
             .connect_timeout(config.timeout.min(Duration::from_secs(10)));
@@ -263,6 +322,7 @@ impl RestPointer {
             client,
             config,
             location: location.trim_end_matches('/').to_owned(),
+            store_url,
             settings: tokio::sync::OnceCell::new(),
             token: Mutex::new(None),
             unknown: AtomicU32::new(0),
@@ -271,6 +331,10 @@ impl RestPointer {
 
     pub(crate) fn maintenance(&self) -> Maintenance {
         self.config.maintenance
+    }
+
+    pub(crate) fn config(&self) -> &CatalogConfig {
+        &self.config
     }
 
     fn token_endpoint(&self) -> String {
@@ -354,6 +418,9 @@ impl RestPointer {
             let mut req = self.client.request(method.clone(), url);
             for (k, v) in &self.config.headers {
                 req = req.header(k.as_str(), v.as_str());
+            }
+            if self.config.vended_credentials {
+                req = req.header("X-Iceberg-Access-Delegation", "vended-credentials");
             }
             if let Some(t) = token {
                 req = req.bearer_auth(t);
@@ -551,11 +618,28 @@ impl RestPointer {
                 "the catalog table has other columns or field ids than the stream writes".into(),
             ));
         }
-        if head.metadata.location.trim_end_matches('/') != self.location {
-            return Err(Error::Invalid(format!(
-                "the catalog table is at {}, not at {} where the sink writes",
-                head.metadata.location, self.location
-            )));
+        let at = head.metadata.location.trim_end_matches('/');
+        match (self.config.location, self.config.vended_credentials) {
+            (TableLocation::Sink, _) if at != self.location => {
+                return Err(Error::Invalid(format!(
+                    "the catalog table is at {at}, not at {} where the sink writes",
+                    self.location
+                )));
+            }
+            // The sink connection's credentials write the files, so the
+            // table must be in its store.
+            (TableLocation::Catalog, false)
+                if !self
+                    .store_url
+                    .as_deref()
+                    .is_some_and(|base| at.starts_with(base)) =>
+            {
+                return Err(Error::Invalid(format!(
+                    "the catalog put the table at {at}, outside the sink connection's store; \
+                     use the catalog's vended credentials or a sink connection for that place"
+                )));
+            }
+            _ => {}
         }
         Ok(head)
     }
@@ -563,15 +647,17 @@ impl RestPointer {
     /// Creates the empty table. `Ok(None)` when another writer created it
     /// first or the answer was lost: the caller loads it again.
     async fn create(&self, schema: &TableSchema) -> Result<Option<Head>, Error> {
-        let body = json!({
+        let mut body = json!({
             "name": self.config.table,
-            "location": self.location,
             "schema": schema,
             "partition-spec": { "spec-id": 0, "fields": [] },
             "write-order": { "order-id": 0, "fields": [] },
             "stage-create": false,
             "properties": { "format-version": "2" },
         });
+        if self.config.location == TableLocation::Sink {
+            body["location"] = json!(self.location);
+        }
         let url = format!(
             "{}/namespaces/{}/tables",
             self.base().await?,
@@ -675,6 +761,47 @@ impl RestPointer {
         Ok(None)
     }
 
+    /// The location the catalog records for the table, which the plan
+    /// created.
+    pub(crate) async fn table_location(&self) -> Result<String, Error> {
+        match self.load().await? {
+            Some(h) => Ok(h.metadata.location.trim_end_matches('/').to_owned()),
+            None => Err(Error::Invalid(
+                "the catalog has no such table; the plan of the stream creates it".into(),
+            )),
+        }
+    }
+
+    /// The storage properties the catalog vends for files under
+    /// `location`: the entry of `storage-credentials` with the longest
+    /// prefix of it, else the `config` of the table. Read from the
+    /// credentials endpoint when the catalog lists it, else from a load of
+    /// the table. The values are secrets: they never reach an error.
+    pub(crate) async fn vended(&self, location: &str) -> Result<BTreeMap<String, String>, Error> {
+        let endpoint = "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials";
+        let listed = self
+            .settings()
+            .await?
+            .endpoints
+            .as_ref()
+            .is_some_and(|e| e.iter().any(|x| x == endpoint));
+        let url = self.table_url().await?;
+        let (url, what) = if listed {
+            (format!("{url}/credentials"), "load credentials")
+        } else {
+            (url, "load table")
+        };
+        let v = match self.call(Method::GET, &url, None).await {
+            Answer::Ok(v) => v,
+            other => return Err(Self::fail(other, what)),
+        };
+        storage_properties(&v, location).ok_or_else(|| {
+            Error::Invalid(format!(
+                "the catalog vended no storage credentials for the table ({what})"
+            ))
+        })
+    }
+
     /// Proves the commit path: the configuration answers, the commit
     /// endpoint is listed when the catalog lists endpoints, and, for a
     /// table that exists, a commit with both requirements and no updates
@@ -758,7 +885,7 @@ mod tests {
     fn pointer(maintenance: Maintenance) -> RestPointer {
         let mut c = CatalogConfig::new("http://catalog", vec!["ns".into()], "t");
         c.maintenance = maintenance;
-        RestPointer::new(c, "s3://b/t").unwrap_or_else(|e| unreachable!("{e}"))
+        RestPointer::new(c, "s3://b/t", None).unwrap_or_else(|e| unreachable!("{e}"))
     }
 
     fn publish(t: &TableMetadata, run: &str, now: i64, expire: i64) -> TableMetadata {
@@ -817,10 +944,13 @@ mod tests {
             "orders",
         );
         c.auth = super::CatalogAuth::Token("t".into());
-        let e = RestPointer::new(c, "s3://b/t")
+        let e = RestPointer::new(c, "s3://b/t", None)
             .err()
             .map_or_else(String::new, |e| e.to_string());
-        assert!(e.contains("catalog unity") && e.contains("\"Sales\""), "{e}");
+        assert!(
+            e.contains("catalog unity") && e.contains("\"Sales\""),
+            "{e}"
+        );
     }
 
     #[tokio::test]
@@ -829,9 +959,14 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .unwrap_or_else(|e| unreachable!("{e}"));
-        let addr = listener.local_addr().unwrap_or_else(|e| unreachable!("{e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| unreachable!("{e}"));
         let seen = tokio::spawn(async move {
-            let (mut sock, _) = listener.accept().await.unwrap_or_else(|e| unreachable!("{e}"));
+            let (mut sock, _) = listener
+                .accept()
+                .await
+                .unwrap_or_else(|e| unreachable!("{e}"));
             let mut buf = vec![0u8; 8192];
             let n = sock.read(&mut buf).await.unwrap_or(0);
             let body = "{}";
@@ -849,7 +984,7 @@ mod tests {
         let mut c = CatalogConfig::new(&format!("http://{addr}"), vec!["s".into()], "t");
         c.headers
             .push(("x-goog-user-project".into(), "bill-1".into()));
-        let p = RestPointer::new(c, "s3://b/t").unwrap_or_else(|e| unreachable!("{e}"));
+        let p = RestPointer::new(c, "s3://b/t", None).unwrap_or_else(|e| unreachable!("{e}"));
         let _ = p.settings().await;
         let request = seen.await.unwrap_or_default();
         assert!(request.starts_with("get /v1/config"), "{request}");

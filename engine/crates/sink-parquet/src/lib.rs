@@ -36,9 +36,10 @@ mod pointer;
 mod profile;
 mod sink;
 mod staging;
+mod vended;
 mod writer;
 
-pub use catalog::{CatalogAuth, CatalogConfig, Maintenance};
+pub use catalog::{CatalogAuth, CatalogConfig, Maintenance, TableLocation};
 pub use profile::{AuthKind, CatalogKind, DeleteKind, IdentifierCase, LocationRule, Profile};
 pub use sink::{Clock, DEFAULT_RETENTION, MIN_RETENTION, ParquetSink, TableFile};
 pub use staging::ParquetStaging;

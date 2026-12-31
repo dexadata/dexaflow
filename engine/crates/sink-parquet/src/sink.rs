@@ -37,7 +37,7 @@ use object_store::path::Path;
 use object_store::{ObjectMeta, ObjectStore, ObjectStoreExt, PutMode, PutOptions};
 use serde::Deserialize;
 
-use crate::catalog::{CatalogConfig, Maintenance, RestPointer};
+use crate::catalog::{CatalogConfig, Maintenance, RestPointer, TableLocation};
 use crate::iceberg::avro::{self, DataFile, Entry, ManifestFile, Status};
 use crate::iceberg::metadata::{Publish, StoredCursor, TableMetadata, sha256_hex, snapshot_id};
 use crate::iceberg::schema::TableSchema;
@@ -190,10 +190,56 @@ impl ParquetSink {
     /// [`Error::Invalid`] when the configuration names no table or its
     /// root certificates do not parse.
     pub fn with_catalog(mut self, config: CatalogConfig) -> Result<Self, Error> {
-        let rest = Arc::new(RestPointer::new(config, self.layout.location())?);
+        let rest = Arc::new(RestPointer::new(
+            config,
+            self.layout.location(),
+            self.layout.store_url(),
+        )?);
         self.pointer = Arc::clone(&rest) as Arc<dyn TablePointer>;
         self.catalog = Some(rest);
         Ok(self)
+    }
+
+    /// The sink at the table's place in the catalog, for the tasks after
+    /// the plan: under the location the catalog recorded when it chose it,
+    /// and with the store signed by the keys it vends when the connection
+    /// asks for them. Any other sink is returned as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the catalog has no such table (the plan
+    /// creates it) or put it outside the sink connection's store with no
+    /// vended keys, [`Error::Store`] when it cannot be reached.
+    pub async fn at_catalog_table(self) -> Result<Self, Error> {
+        let Some(rest) = self.catalog.clone() else {
+            return Ok(self);
+        };
+        let vended = rest.config().vended_credentials;
+        if rest.config().location == TableLocation::Sink && !vended {
+            return Ok(self);
+        }
+        let location = rest.table_location().await?;
+        let (store, root) = if vended {
+            crate::vended::s3_store(Arc::clone(&rest), &location).await?
+        } else {
+            let rel = self
+                .layout
+                .store_url()
+                .and_then(|base| location.strip_prefix(&base).map(str::to_owned))
+                .ok_or_else(|| {
+                    Error::Invalid(format!(
+                        "the catalog put the table at {location}, outside the sink connection's store"
+                    ))
+                })?;
+            let root = Path::parse(&rel).map_err(|e| Error::Invalid(format!("{location}: {e}")))?;
+            (Arc::clone(&self.store), root)
+        };
+        Ok(Self {
+            store,
+            layout: Layout::new(root, &location),
+            pointer: rest as Arc<dyn TablePointer>,
+            ..self
+        })
     }
 
     /// Proves the catalog's commit path before any data is written: the

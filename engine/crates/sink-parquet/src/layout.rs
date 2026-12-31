@@ -51,6 +51,20 @@ impl Layout {
         &self.location
     }
 
+    /// The URI of the store's own root, which `location` names the table
+    /// root under (`s3://bucket/` for a table at `s3://bucket/a/b`), ending
+    /// in `/`; `None` when the location does not end with the root.
+    pub(crate) fn store_url(&self) -> Option<String> {
+        let root = self.root.as_ref();
+        if root.is_empty() {
+            return Some(format!("{}/", self.location));
+        }
+        self.location
+            .strip_suffix(root)
+            .filter(|base| base.ends_with('/'))
+            .map(str::to_owned)
+    }
+
     /// The URI of `rel`.
     pub(crate) fn uri(&self, rel: &str) -> String {
         format!("{}/{rel}", self.location)
@@ -225,6 +239,19 @@ mod tests {
             plan_try: 1,
             plan_epoch: 3,
         }
+    }
+
+    #[test]
+    fn the_store_url_is_the_location_without_the_root() {
+        let l = Layout::new(Path::from("wh/sales/orders"), "s3://lake/wh/sales/orders/");
+        assert_eq!(l.store_url().as_deref(), Some("s3://lake/"));
+        let bare = Layout::new(Path::from(""), "s3://lake");
+        assert_eq!(bare.store_url().as_deref(), Some("s3://lake/"));
+        // A location that does not end with the root names no store root.
+        let odd = Layout::new(Path::from("other"), "s3://lake/wh");
+        assert_eq!(odd.store_url(), None);
+        let partial = Layout::new(Path::from("orders"), "s3://lake/wh/sales_orders");
+        assert_eq!(partial.store_url(), None);
     }
 
     #[test]

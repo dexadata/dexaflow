@@ -214,6 +214,10 @@ impl Fixture {
                 table,
             );
             config.warehouse = c["extras"]["warehouse"].as_str().map(str::to_owned);
+            if c["extras"]["location"] == "catalog" {
+                config.location = dexaflow_sink_parquet::TableLocation::Catalog;
+            }
+            config.vended_credentials = c["extras"]["credentials"] == "vended";
             return sink.with_catalog(config).unwrap();
         }
         let dir = self.lake().join("raw/orders");
@@ -228,11 +232,18 @@ impl Fixture {
 
     fn visible_rows(&self) -> u64 {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(self.sink().visible_files())
-            .unwrap()
-            .iter()
-            .map(|f| f.rows)
-            .sum()
+        rt.block_on(async {
+            let sink = self.sink();
+            // A table the plan has not created yet has no rows.
+            match sink.at_catalog_table().await {
+                Ok(s) => s.visible_files().await,
+                Err(_) => Ok(Vec::new()),
+            }
+        })
+        .unwrap()
+        .iter()
+        .map(|f| f.rows)
+        .sum()
     }
 }
 
@@ -806,11 +817,36 @@ fn a_stream_publishes_once_to_an_s3_bucket() {
 /// under in the bucket of `DEXAFLOW_ENGINE_TEST_S3`.
 #[test]
 fn a_stream_publishes_once_through_an_iceberg_rest_catalog() {
+    rest_catalog_kill_retry_rerun("DEXAFLOW_ENGINE_TEST_ICEBERG_REST", &[]);
+}
+
+/// The same through a warehouse that places the table itself and vends
+/// short lived keys (`DEXAFLOW_ENGINE_TEST_ICEBERG_REST_VENDED`): no task
+/// after the plan uses the sink connection's keys.
+#[test]
+fn a_stream_publishes_once_where_the_catalog_places_it_with_vended_keys() {
+    rest_catalog_kill_retry_rerun(
+        "DEXAFLOW_ENGINE_TEST_ICEBERG_REST_VENDED",
+        &[("location", "catalog"), ("credentials", "vended")],
+    );
+}
+
+/// The same where the catalog places the table in the sink connection's
+/// bucket, written with the connection's own keys.
+#[test]
+fn a_stream_publishes_once_where_the_catalog_places_it_in_the_sink_bucket() {
+    rest_catalog_kill_retry_rerun(
+        "DEXAFLOW_ENGINE_TEST_ICEBERG_REST",
+        &[("location", "catalog")],
+    );
+}
+
+fn rest_catalog_kill_retry_rerun(catalog_env: &str, more: &[(&str, &str)]) {
     let Some(conn) = pg() else { return };
     let Some(url) = bucket_env("DEXAFLOW_ENGINE_TEST_S3") else {
         return;
     };
-    let Some(cat) = bucket_env("DEXAFLOW_ENGINE_TEST_ICEBERG_REST") else {
+    let Some(cat) = bucket_env(catalog_env) else {
         return;
     };
     let query: BTreeMap<String, String> = cat.query_pairs().into_owned().collect();
@@ -853,6 +889,9 @@ fn a_stream_publishes_once_through_an_iceberg_rest_catalog() {
     if let Some(w) = query.get("warehouse") {
         extras.insert("warehouse".into(), json!(w));
     }
+    for (k, v) in more {
+        extras.insert((*k).into(), json!(v));
+    }
     fx.catalog = Some((
         json!({"conn_type": "iceberg_rest", "host": uri, "extras": extras}),
         fx.schema.clone(),
@@ -884,6 +923,16 @@ fn a_stream_publishes_once_through_an_iceberg_rest_catalog() {
         table["metadata"]["snapshots"].as_array().unwrap().len(),
         1,
         "{table}"
+    );
+    // Every file the snapshot names is under the location the catalog
+    // records, wherever that location came from.
+    let location = table["metadata"]["location"].as_str().unwrap();
+    let list = table["metadata"]["snapshots"][0]["manifest-list"]
+        .as_str()
+        .unwrap();
+    assert!(
+        list.starts_with(&format!("{}/", location.trim_end_matches('/'))),
+        "{list} is outside {location}"
     );
 }
 

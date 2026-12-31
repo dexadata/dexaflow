@@ -39,7 +39,10 @@ use dexaflow_engine_core::{
     Attempt, CommitId, CommitOutcome, CommitPlan, CommitStatus, Error, Expected, Generation,
     LoadMode, Manifest, Sink, StagedWriter, StreamRef,
 };
-use dexaflow_sink_parquet::{CatalogAuth, CatalogConfig, Maintenance, ParquetSink, WriterOptions};
+use dexaflow_sink_parquet::{
+    CatalogAuth, CatalogConfig, Maintenance, ParquetSink, TableLocation, WriterOptions,
+};
+use futures::StreamExt;
 use object_store::aws::AmazonS3Builder;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt};
@@ -339,6 +342,10 @@ struct Counters {
     /// Set while a late commit is held: the next commit waits for it.
     late: std::sync::atomic::AtomicBool,
     landed: tokio::sync::Notify,
+    /// Storage credential answers that went through.
+    vends: AtomicUsize,
+    /// Rewrite every vended expiry to one second from now.
+    short_credentials: std::sync::atomic::AtomicBool,
 }
 
 struct Proxy {
@@ -432,6 +439,33 @@ async fn respond(sock: &mut TcpStream, status: u16, body: &[u8]) {
     let _ = sock.shutdown().await;
 }
 
+/// `body` with every vended expiry one second from now.
+fn shorten_expiry(body: &[u8]) -> Vec<u8> {
+    let Ok(mut v) = serde_json::from_slice::<Value>(body) else {
+        return body.to_vec();
+    };
+    let soon = (SystemTime::now() + Duration::from_secs(1))
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        .to_string();
+    if let Some(creds) = v
+        .get_mut("storage-credentials")
+        .and_then(Value::as_array_mut)
+    {
+        for c in creds {
+            if let Some(config) = c.get_mut("config").and_then(Value::as_object_mut) {
+                for k in ["expiration-time", "s3.session-token-expires-at-ms"] {
+                    if config.contains_key(k) {
+                        config.insert(k.into(), Value::String(soon.clone()));
+                    }
+                }
+            }
+        }
+    }
+    serde_json::to_vec(&v).unwrap()
+}
+
 async fn serve(
     mut sock: TcpStream,
     upstream: &str,
@@ -484,9 +518,20 @@ async fn serve(
     };
     match this {
         Fault::None => {
-            let (s, b) = forward().await;
+            let (s, mut b) = forward().await;
             if is_commit {
                 count(s);
+            }
+            if method == "GET"
+                && rest
+                    .split('?')
+                    .next()
+                    .is_some_and(|r| r.ends_with("/credentials"))
+            {
+                n.vends.fetch_add(1, Ordering::SeqCst);
+                if n.short_credentials.load(Ordering::SeqCst) {
+                    b = shorten_expiry(&b);
+                }
             }
             respond(&mut sock, s, &b).await;
         }
@@ -738,6 +783,142 @@ async fn only_the_maintenance_owner_deletes_replaced_files() {
 }
 
 // ------------------------------------------------------ killed commits
+
+/// A warehouse of the same catalog that places tables itself and vends
+/// short lived keys for them, and admin keys to its store for the checks.
+struct Vending {
+    warehouse: String,
+    bucket: String,
+    store: Arc<dyn ObjectStore>,
+}
+
+fn vending() -> Option<Vending> {
+    let Some(warehouse) = env("DEXAFLOW_ICEBERG_REST_VENDED_WAREHOUSE") else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "DEXAFLOW_ICEBERG_REST_VENDED_WAREHOUSE is required under CI"
+        );
+        eprintln!(
+            "DEXAFLOW_ICEBERG_REST_VENDED_WAREHOUSE is unset: the vended credentials test is skipped"
+        );
+        return None;
+    };
+    let bucket =
+        env("DEXAFLOW_ICEBERG_REST_VENDED_S3_BUCKET").unwrap_or_else(|| "vend-lake".into());
+    let store = AmazonS3Builder::new()
+        .with_bucket_name(&bucket)
+        .with_endpoint(
+            env("DEXAFLOW_ICEBERG_REST_VENDED_S3_ENDPOINT")
+                .unwrap_or_else(|| "http://127.0.0.1:9010".into()),
+        )
+        .with_allow_http(true)
+        .with_region("us-east-1")
+        .with_access_key_id(
+            env("DEXAFLOW_ICEBERG_REST_VENDED_S3_KEY").unwrap_or_else(|| "minioadmin".into()),
+        )
+        .with_secret_access_key(
+            env("DEXAFLOW_ICEBERG_REST_VENDED_S3_SECRET").unwrap_or_else(|| "minioadmin".into()),
+        )
+        .build()
+        .unwrap();
+    Some(Vending {
+        warehouse,
+        bucket,
+        store: Arc::new(store),
+    })
+}
+
+#[tokio::test]
+#[allow(
+    clippy::many_single_char_names,
+    reason = "the helpers of this file use the same names"
+)]
+async fn a_table_the_catalog_places_is_written_with_the_keys_it_vends_and_renews() {
+    let Some(l) = live() else { return };
+    let Some(v) = vending() else { return };
+    let p = proxy(&l.uri).await;
+    p.n.short_credentials.store(true, Ordering::SeqCst);
+    let t = table(&l);
+    let mut c = CatalogConfig::new(&p.uri, vec![t.namespace.clone()], &t.name);
+    c.warehouse = Some(v.warehouse.clone());
+    c.auth = l.auth.clone();
+    c.location = TableLocation::Catalog;
+    c.vended_credentials = true;
+    c.timeout = Duration::from_secs(5);
+    let sink = || {
+        // The sink connection's store, which holds no key to the catalog's.
+        ParquetSink::new(
+            Arc::clone(&l.store),
+            Path::from(t.root.as_str()),
+            &t.location,
+            WriterOptions::default(),
+        )
+        .with_catalog(c.clone())
+        .unwrap()
+    };
+    // The plan creates the table where the catalog chooses.
+    let plan = sink();
+    plan.ensure_table(&schema()).await.unwrap();
+    plan.check_catalog().await.unwrap();
+    let placed = Live {
+        warehouse: Some(v.warehouse.clone()),
+        ..live().unwrap()
+    };
+    let location = load(&placed, &t).await["metadata"]["location"]
+        .as_str()
+        .unwrap()
+        .trim_end_matches('/')
+        .to_owned();
+    assert!(
+        location.starts_with(&format!("s3://{}/", v.bucket)),
+        "{location}"
+    );
+    assert_ne!(location, t.location);
+    // The tasks after the plan write there with the vended keys, and fetch
+    // them again once the first set is about to expire.
+    let s = sink().at_catalog_table().await.unwrap();
+    let m1 = manifest(&s, "r1", LoadMode::Append, Expected::Cursor(None), 0..100).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let m2 = manifest(&s, "r2", LoadMode::Append, Expected::Cursor(None), 100..150).await;
+    assert_eq!(s.commit(&m1).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(s.commit(&m2).await.unwrap(), CommitOutcome::Applied);
+    assert!(
+        p.n.vends.load(Ordering::SeqCst) >= 2,
+        "the keys were never renewed ({} fetches)",
+        p.n.vends.load(Ordering::SeqCst)
+    );
+    // The files are in the catalog's store under its location, and nothing
+    // went to the sink connection's.
+    let prefix = location
+        .strip_prefix(&format!("s3://{}/", v.bucket))
+        .unwrap()
+        .to_owned();
+    let mut ids = Vec::new();
+    for file in s.visible_files().await.unwrap() {
+        let path = Path::from(format!("{prefix}/{}", file.path));
+        let bytes = v.store.get(&path).await.unwrap().bytes().await.unwrap();
+        for b in ParquetRecordBatchReaderBuilder::try_new(bytes)
+            .unwrap()
+            .build()
+            .unwrap()
+        {
+            let b = b.unwrap();
+            let col = b.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            ids.extend(col.values().iter().copied());
+        }
+    }
+    ids.sort_unstable();
+    assert_eq!(ids, (0..150).collect::<Vec<_>>());
+    let stray: Vec<_> = l
+        .store
+        .list(Some(&Path::from(t.root.as_str())))
+        .collect::<Vec<_>>()
+        .await;
+    assert!(
+        stray.is_empty(),
+        "files under the sink connection's root: {stray:?}"
+    );
+}
 
 const KILL_ENV: &str = "DEXAFLOW_REST_KILL_SPEC";
 const KILL_TAG: &str = "RESTKILL";

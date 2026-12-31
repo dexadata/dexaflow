@@ -183,19 +183,30 @@ catalog's base URI (the part before `/v1`), its login and password are an
 OAuth2 client id and secret, or its `token` extra is a bearer token. Other
 extras: `warehouse`, `scope`, `oauth2_server_uri`, `sslrootcert` (the PEM
 text of a private CA), `maintenance` (`engine` or `catalog`), `catalog`
-(the catalog's profile, see below) and `billing_project` (BigLake only, sent
-as `x-goog-user-project`).
+(the catalog's profile, see below), `billing_project` (BigLake only, sent
+as `x-goog-user-project`), `location` and `credentials` (both below).
 
 With a catalog, the catalog is the only pointer to the table. The plan task
 creates the table in the catalog when it does not exist, at the location the
-sink connection and `sink.path` name, before any data is written there, and
-proves it can commit to it. The commit task publishes each load in one
+sink connection and `sink.path` name (or where the catalog chooses, see
+below), before any data is written there, and proves it can commit to it. The commit task publishes each load in one
 catalog commit that holds only if the table is still at the snapshot the
 plan saw, so `replace` and `append` stay exactly once. A commit whose answer
 is lost (a timeout, or a 500, 502 or 504) is read back from the catalog
-before it is retried, so it is never applied twice. The data files are
-written with the sink connection's credentials, which must reach the
-location the catalog records for the table.
+before it is retried, so it is never applied twice.
+
+`location` says where a new table goes: `sink`, at the sink connection and
+`sink.path`, or `catalog`, where the catalog chooses (the create then names
+no location, and every task after the plan writes under the location the
+catalog records). The catalog's profile decides when it is absent.
+
+`credentials` says whose keys write the data files: `connection`, the
+default, the sink connection's keys, which must reach the table's location
+(with `location: catalog`, the catalog must place it in the sink
+connection's bucket); or `vended`, short lived keys the catalog vends for
+the table (`X-Iceberg-Access-Delegation: vended-credentials`), fetched again
+before they expire, so a stream runs past their lifetime. Vended keys are
+read for S3 locations in this build.
 
 `maintenance` says who expires old snapshots and removes the files they no
 longer name. With `engine`, the commits expire snapshots past the retention
@@ -227,12 +238,12 @@ Limits of this build, which the plan names when a stream meets them:
 
 - `horizon`, `unity`, `s3tables` and `biglake` choose the location of a new
   table themselves (Horizon refuses one in the create, BigLake adds a random
-  suffix), and the sink does not follow a location it did not choose yet,
-  so streams into them fail at plan.
+  suffix), so `location: sink` is refused there; `glue` needs one in the
+  create, so `location: catalog` is refused there.
 - `glue` and `s3tables` sign requests with AWS SigV4, which the sink does
   not do yet.
-- Storage credentials vended by the catalog are not used yet: the data files
-  are written with the sink connection's credentials.
+- Vended keys are read for S3 only; a table on Google Cloud Storage or Azure
+  needs `credentials: connection` for now. `s3tables` vends none.
 
 A catalog that removes unreferenced files on its own schedule (S3 Tables
 after 3 days by default, Unity Catalog's predictive optimization, Snowflake)
