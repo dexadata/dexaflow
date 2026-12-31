@@ -350,3 +350,34 @@ func TestSecretScopingPermissiveHonorsADeclaredOnlyVersion(t *testing.T) {
 		t.Errorf("connections are not declared-only: want the whole vault, got %v", cresp.ConnectionUris)
 	}
 }
+
+// TestSecretScopingPermissiveHonorsADeclaredOnlyConnectionsVersion is the
+// connections side of TestSecretScopingPermissiveHonorsADeclaredOnlyVersion:
+// a version declared-only for connections receives no connection when it
+// declared none, while its variables stay the whole vault.
+func TestSecretScopingPermissiveHonorsADeclaredOnlyConnectionsVersion(t *testing.T) {
+	store := &fakeStore{spec: TaskSpec{ConnectionsDeclaredOnly: true}}
+	srv, a := newServer(store)
+	sec := &fakeSecrets{
+		vars:  map[string]string{"FOO": "bar", "BAR": "baz"},
+		conns: map[string]string{"pg": "postgres://u:p@h/db", "redis": "redis://h:6379"},
+	}
+	srv.SetSecrets(sec, true)
+	srv.SetSecretScoping(ScopingPermissive)
+	ctx := ctxWithToken(t, a)
+
+	cresp, err := srv.GetConnections(ctx, &agentv1.GetConnectionsRequest{})
+	if err != nil {
+		t.Fatalf("GetConnections: %v", err)
+	}
+	if len(cresp.ConnectionUris) != 0 || !sec.scopedConn {
+		t.Errorf("declared-only with nothing declared: want no connection through the scoped path, got %v scoped=%v", cresp.ConnectionUris, sec.scopedConn)
+	}
+	vresp, err := srv.GetVariables(ctx, &agentv1.GetVariablesRequest{})
+	if err != nil {
+		t.Fatalf("GetVariables: %v", err)
+	}
+	if len(vresp.Variables) != 2 || sec.scopedVar {
+		t.Errorf("variables are not declared-only: want the whole vault, got %v scoped=%v", vresp.Variables, sec.scopedVar)
+	}
+}
