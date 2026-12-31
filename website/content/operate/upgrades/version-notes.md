@@ -2808,3 +2808,22 @@ Before upgrading, search your projects for `context:` and `labels:` under
 `build:` and remove them. If a monorepo needed a parent directory as the
 context, keep `dexaflow.yaml` in the directory the build should read and list
 the shared files in `include_paths`.
+
+## Upgrading to 0.7.0: the agent dials with TLS unless told otherwise
+
+The task agent dials the control plane with TLS when `LEOFLOW_AGENT_INSECURE`
+(or `DEXAFLOW_AGENT_INSECURE`) is unset
+([#2810](https://github.com/dexadata/dexaflow/issues/2810)). Before, unset
+meant plaintext, and since 0.6.3 the agent warned about it. Only `true` dials in
+plaintext now, and the warning is gone.
+
+Every built-in executor states the mode, so installs that only use them see no
+change. Task pods and warm workers get `false` with the CA when
+`executor.agent_tls_ca_configmap` is set, and `true` without it, which is what
+they dialed before. Dexaflow Local sets `true`.
+
+Only an agent you start yourself, from a custom executor, a script or an image
+entrypoint, can reach the default. If it logged the 0.6.3 warning, it was
+dialing in plaintext: set `LEOFLOW_AGENT_INSECURE=true` to keep that, or give
+it the CA in `LEOFLOW_AGENT_TLS_CA` against a control plane with a gRPC
+certificate.

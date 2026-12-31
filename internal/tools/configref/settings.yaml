@@ -2573,11 +2573,12 @@ environment:
   - name: AGENT_INSECURE
     group: task
     description: >-
-      `false` makes the agent dial the control plane over TLS. Any other value,
-      or unset, dials in plaintext. Set to `false` when the server has a gRPC
-      certificate. The Kubernetes executor sets `false` and Dexaflow Local's subprocess
-      executor sets `true`; an agent started with it unset logs a warning,
-      because the unset default becomes TLS in v1.0.0.
+      `true` makes the agent dial the control plane in plaintext. Unset, empty
+      or any other value dials over TLS (since 0.7.0; before, only `false` did).
+      Every built-in executor sets it: the Kubernetes executor sets `false`
+      with the CA from `executor.agent_tls_ca_configmap` and `true` without one,
+      and Dexaflow Local's subprocess executor sets `true`. Only an agent you
+      start yourself can reach the default.
   - name: AGENT_PARENT_PID
     group: task
     description: >-
