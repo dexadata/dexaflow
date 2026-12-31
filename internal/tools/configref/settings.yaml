@@ -1604,6 +1604,23 @@ settings:
       only a CPU request also requests this memory, and warm worker pods carry it
       too); either may be set alone. Empty (the default) sets no limit. Helm:
       `executor.defaults.limits.memory`.
+  executor.defaults.requests_cpu:
+    edition: Cluster
+    description: >-
+      Default CPU **request** below the default CPU limit (e.g. `250m`). A task
+      whose resources leave the CPU request and limit empty reserves this
+      request and may burst up to `executor.defaults.limits_cpu` (Burstable QoS),
+      instead of Kubernetes setting the request to the limit. Needs the default
+      CPU limit, at least as large. A task's own request or limit wins. Empty
+      (the default) keeps request = limit. Not applied with `executor.unit`.
+      Helm: `executor.defaults.requests.cpu`.
+  executor.defaults.requests_memory:
+    edition: Cluster
+    description: >-
+      Default memory **request** below the default memory limit (e.g. `512Mi`).
+      Same rules as the CPU request above; it needs
+      `executor.defaults.limits_memory`. Empty (the default) keeps request =
+      limit. Helm: `executor.defaults.requests.memory`.
   execution.warm_pools_enabled:
     edition: Cluster
     description: >-

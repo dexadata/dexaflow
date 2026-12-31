@@ -106,22 +106,39 @@ EDGE_CASES = [
 ]
 
 
-def _dag_bash_commands() -> list[str]:
-    """The templated ``bash_command`` string literals of every DAG in the repository's
-    examples and test DAGs (an f-string or a computed value is left out)."""
-    out = []
+# The Airflow conformance DAGs (#3072) use every template Airflow offers, on
+# purpose, to compare runs with the reference. The pilot renders a subset and
+# hands the rest to the runtime, so those commands are checked for identical
+# rendering or a fallback, not for native rendering.
+CONFORMANCE = REPO / "test" / "conformance"
+
+
+def _dag_paths(conformance: bool) -> list[Path]:
+    """The DAG files of the repository's examples and test DAGs, split between the
+    conformance suite (``conformance=True``) and everything else."""
+    paths = []
     for root in ("examples", "test"):
         for path in sorted((REPO / root).rglob("*.py")):
-            try:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-            except (SyntaxError, UnicodeDecodeError):
-                continue
-            for node in ast.walk(tree):
-                if isinstance(node, ast.keyword) and node.arg == "bash_command":
-                    value = node.value
-                    if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                        if "{{" in value.value or "{%" in value.value:
-                            out.append(value.value)
+            if path.is_relative_to(CONFORMANCE) == conformance:
+                paths.append(path)
+    return paths
+
+
+def _dag_bash_commands(conformance: bool = False) -> list[str]:
+    """The templated ``bash_command`` string literals of the DAGs ``_dag_paths``
+    names (an f-string or a computed value is left out)."""
+    out = []
+    for path in _dag_paths(conformance):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.keyword) and node.arg == "bash_command":
+                value = node.value
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    if "{{" in value.value or "{%" in value.value:
+                        out.append(value.value)
     return out
 
 
@@ -227,6 +244,12 @@ def test_example_dag_commands_render_natively_and_identically(monkeypatch, stub_
         engine = _engine(command, env, stub_dir)
         assert engine is not None, f"the pilot must render {command!r} natively"
         assert engine == _python(command, env, monkeypatch)
+
+
+def test_conformance_dag_commands_render_identically_or_fall_back(monkeypatch, stub_dir):
+    commands = _dag_bash_commands(conformance=True)
+    assert commands, "no templated bash_command found in test/conformance/"
+    _check(commands, monkeypatch, stub_dir)
 
 
 def test_edge_cases_render_identically_or_fall_back(monkeypatch, stub_dir):

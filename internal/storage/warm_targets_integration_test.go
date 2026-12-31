@@ -144,7 +144,7 @@ func TestActiveWarmTargetsSkipsVersionWithNoWarmTaskIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	sched.SetWarmExecution(storage.WarmExecution{Pools: domain.WarmPoolDefaults{Enabled: true, MinIdleWorkers: 1, MaxPoolSize: 8}}, nil,
-		domain.WarmPolicy{Enabled: true, Unit: unit})
+		domain.WarmPolicy{Enabled: true, Sizing: domain.TaskSizing{Unit: unit}})
 
 	suffix := time.Now().UnixNano()
 	sized := &domain.Resources{Requests: &domain.ResourceQuantity{CPU: "100m"}}

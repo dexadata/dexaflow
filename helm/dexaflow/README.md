@@ -2,7 +2,7 @@
 
 ![Version: 0.6.5](https://img.shields.io/badge/Version-0.6.5-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.6.5](https://img.shields.io/badge/AppVersion-0.6.5-informational?style=flat-square)
 
-Dexaflow control plane, a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
+Dexaflow control plane, a GitOps-first, container-native workflow orchestrator compatible with the Apache Airflow 3.2 UI and REST API.
 
 Deploys the Dexaflow **control plane** (`dexaflow-server`) into Kubernetes for a
 production-like install: distinct from the host-run `test/e2e/e2e.sh` smoke.
@@ -254,7 +254,7 @@ What the chart needs from each:
 | **PostgreSQL** | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. |
 | **Redis** (optional) | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. The live log tail uses Streams. |
 
-The PoC recipe ([`examples/poc.yaml`](examples/poc.yaml)) runs the official
+The PoC recipe ([`examples/poc.yaml`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/poc.yaml)) runs the official
 Postgres image at a tested version, with no Redis. When pointing at managed
 cloud datastores (RDS, Cloud SQL, ElastiCache, Memorystore), check that the
 engine version is a supported one.
@@ -695,9 +695,12 @@ differ from what's committed.
 | executor.defaults.executionAllowlist.images | list | `[]` | When not empty, the only DAG images that may run: exact references (`busybox:1.36`) or prefixes ending in `*` (`registry.example.com/team-a/*`). Empty (default) allows any. |
 | executor.defaults.executionAllowlist.priorityClasses | list | `[]` | When not empty, the only `priority_class_name` values a DAG may set. Empty (default) allows any. |
 | executor.defaults.executionAllowlist.serviceAccounts | list | `[]` | When not empty, the only `execution.service_account` values a DAG may name. A task that names none runs as the task ServiceAccount (`taskServiceAccount`), which is not checked. Empty (default) allows any. |
-| executor.defaults.limits | object | `{"cpu":"","memory":""}` | Default CPU and memory **limit** for every task pod whose resources leave that limit empty, including a task that declares requests only (#537). A declared limit is never changed, a request above the default raises the filled limit to the request, and where the request is empty too Kubernetes sets it to the limit (as a `LimitRange` default does). A task declaring only a CPU request therefore also requests the default memory limit, and the other way round. Without `executor.unit` a warm worker pod (`execution.warmPoolsEnabled`) gets the limits a task that declares nothing gets on a dedicated pod: `executor.defaults.resources` where set, these limits for the rest; a task whose own limit would be larger takes a dedicated pod. Either may be set alone. Empty (default) sets no limit. Not applied with `executor.unit`, which always sets both limits. Kubernetes quantities. |
-| executor.defaults.limits.cpu | string | `""` | Default CPU limit (e.g. `2`). Empty = no default limit. |
-| executor.defaults.limits.memory | string | `""` | Default memory limit (e.g. `4Gi`). Empty = no default limit. |
+| executor.defaults.limits | object | `{"cpu":"2","memory":"4Gi"}` | Default CPU and memory **limit** for every task pod whose resources leave that limit empty, including a task that declares requests only (#537). A declared limit is never changed, a request above the default raises the filled limit to the request, and where the request is empty too it gets `executor.defaults.requests` (or, with that empty, Kubernetes sets it to the limit, as a `LimitRange` default does). Without `executor.unit` a warm worker pod (`execution.warmPoolsEnabled`) gets what a task that declares nothing gets on a dedicated pod (`executor.defaults.resources` where set, these limits for the rest), and a task runs on one only with exactly the limits it would get on a dedicated pod. Either may be set alone. Defaults to 2 CPU and 4Gi since 0.7.0, so every task pod has a ceiling; empty sets no limit. Not applied with `executor.unit`, which always sets both limits. Kubernetes quantities. |
+| executor.defaults.limits.cpu | string | `"2"` | Default CPU limit. Every task pod gets a CPU ceiling unless it declares its own limit. Set `""` to drop the default limit (0.7.0 changed it from `""`). |
+| executor.defaults.limits.memory | string | `"4Gi"` | Default memory limit. Every task pod gets a memory ceiling unless it declares its own limit. Set `""` to drop the default limit (0.7.0 changed it from `""`). |
+| executor.defaults.requests | object | `{"cpu":"250m","memory":"512Mi"}` | Default CPU and memory **request** below the default limits (#3121). A task pod whose resources leave a dimension's request and limit empty reserves this request and may burst up to the default limit (Burstable QoS), instead of reserving the whole limit. A task's own request or limit wins. Each needs the default limit of its dimension, at least as large: the chart renders a request only beside its limit, so setting a limit to `""` drops its request too. Not applied with `executor.unit`. Kubernetes quantities. |
+| executor.defaults.requests.cpu | string | `"250m"` | Default CPU request (0.7.0). Set `""` to reserve the whole default limit instead. |
+| executor.defaults.requests.memory | string | `"512Mi"` | Default memory request (0.7.0). Set `""` to reserve the whole default limit instead. |
 | executor.defaults.resources | object | `{"cpu":"","memory":""}` | Default CPU **and** memory, each for a task that sets none of its own. Set BOTH: the control plane applies each value as its own request AND limit, and Kubernetes grants Guaranteed QoS (least likely to be throttled/evicted under node pressure) only when requests == limits for cpu AND memory. Setting just one lands the task in **Burstable** with NO request or limit at all on the other dimension (nothing else fills it in), and the control plane logs a boot WARN naming the missing key (#802). Empty (default) leaves tasks with no platform resource floor, i.e. BestEffort QoS unless the DAG sets its own (#725). Kubernetes quantities. |
 | executor.defaults.resources.cpu | string | `""` | Default CPU request+limit (e.g. `250m`, `1`). Empty = unset. Set together with `memory`. |
 | executor.defaults.resources.memory | string | `""` | Default memory request+limit (e.g. `256Mi`, `1Gi`). Empty = unset. Set together with `cpu`. |
@@ -900,3 +903,10 @@ differ from what's committed.
 | ui.rerunWithLatestVersion | string | `null` | Default of the "run on the latest version" switch in the clear and backfill dialogs: `true` or `false`. Null (the default) keeps each dialog's own default. |
 | ui.stylesheetUrls | list | `[]` | Extra stylesheets every UI page loads, typically the web fonts a `theme` names (for example a Google Fonts CSS URL). Each must be http(s) or root-relative and contain no comma, because the list travels comma-joined in `DEXAFLOW_UI_STYLESHEET_URLS`. |
 | ui.theme | object | `{}` | Theme for the bundled UI, in the shape of Airflow's `[api] theme` (#1289): `tokens` (Chakra design tokens, for example `colors.brand` with shades 50 to 950 and `fonts.heading`/`fonts.body`/`fonts.mono`), `globalCss`, `icon` and `icon_dark_mode`. Rendered as compact JSON in `DEXAFLOW_UI_THEME`. Empty (the default) keeps the stock look. The server refuses to boot on an unknown top-level key, or an icon that is not an http(s) URL or a root-relative path. |
+
+## Trademarks
+
+Apache Airflow®, Apache and Airflow are either registered trademarks or
+trademarks of the [Apache Software Foundation](https://www.apache.org/) in the
+United States and/or other countries. Dexaflow is an independent project, not
+affiliated with or endorsed by the ASF.

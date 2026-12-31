@@ -70,9 +70,62 @@ tests:
             name: DEXAFLOW_EXECUTOR_DEFAULTS_RESOURCES_MEMORY
             value: 256Mi
 
-  - it: no default task limit env when executor.defaults.limits is unset (#537)
+  - it: the default task limits and requests render by default (#3121, 0.7.0)
     template: deployment.yaml
     asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_LIMITS_CPU
+            value: "2"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_LIMITS_MEMORY
+            value: 4Gi
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU
+            value: 250m
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_MEMORY
+            value: 512Mi
+
+  - it: a default request keeps its own dimension when the other limit is empty (#3121)
+    template: deployment.yaml
+    set:
+      executor.defaults.limits.memory: ""
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU
+            value: 250m
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_MEMORY
+          any: true
+
+  - it: an empty default limit drops the default request of its dimension (#3121)
+    template: deployment.yaml
+    set:
+      executor.defaults.limits.cpu: ""
+      executor.defaults.limits.memory: ""
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_MEMORY
+          any: true
       - notContains:
           path: spec.template.spec.containers[0].env
           content:

@@ -13,9 +13,60 @@ import (
 // declares no resources at all, so a task declaring requests alone, or any task
 // on a cluster without the default, runs with no limit. A nil *DefaultLimits
 // means none is configured and Apply is a no-op.
+//
+// It may also carry a default request below each limit (#3121): a dimension
+// the task leaves entirely empty then reserves that request and may burst up
+// to the limit, instead of Kubernetes setting the request to the limit.
 type DefaultLimits struct {
 	cpu    string
 	memory string
+	// requestCPU and requestMemory are the default requests, "" when unset.
+	requestCPU    string
+	requestMemory string
+}
+
+// TaskDefaultsConfig is executor.defaults.limits_* and requests_* as
+// configured.
+type TaskDefaultsConfig struct {
+	LimitsCPU, LimitsMemory     string
+	RequestsCPU, RequestsMemory string
+}
+
+// ParseTaskDefaults parses the default limits and the default requests below
+// them. All empty means none (nil, nil). A default request needs a default
+// limit in its dimension, at least as large: without one it would leave the
+// task with no ceiling, and the API server refuses a request above its limit.
+func ParseTaskDefaults(c TaskDefaultsConfig) (*DefaultLimits, error) {
+	l, err := ParseDefaultLimits(c.LimitsCPU, c.LimitsMemory)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range []struct{ key, request, limit string }{
+		{"executor.defaults.requests_cpu", c.RequestsCPU, c.LimitsCPU},
+		{"executor.defaults.requests_memory", c.RequestsMemory, c.LimitsMemory},
+	} {
+		if d.request == "" {
+			continue
+		}
+		q, err := resource.ParseQuantity(d.request)
+		if err != nil {
+			return nil, fmt.Errorf("%s %q is not a Kubernetes quantity: %w", d.key, d.request, err)
+		}
+		if q.Sign() <= 0 {
+			return nil, fmt.Errorf("%s %q must be positive", d.key, d.request)
+		}
+		if d.limit == "" {
+			return nil, fmt.Errorf("%s %q needs the default limit of the same dimension: a request alone leaves a task with no limit", d.key, d.request)
+		}
+		if !notAbove(d.request, d.limit) {
+			return nil, fmt.Errorf("%s %q is above the default limit %q", d.key, d.request, d.limit)
+		}
+	}
+	if l == nil {
+		return nil, nil //nolint:nilnil // nothing configured is the no-op value
+	}
+	l.requestCPU, l.requestMemory = c.RequestsCPU, c.RequestsMemory
+	return l, nil
 }
 
 // ParseDefaultLimits parses the configured default limits. Both empty means
@@ -41,9 +92,10 @@ func ParseDefaultLimits(cpu, memory string) (*DefaultLimits, error) {
 }
 
 // Apply returns r with every empty CPU or memory limit filled from the
-// defaults. A declared limit is never changed, and requests are left as they
-// are: where a request is empty Kubernetes sets it to the limit, as it does for
-// a LimitRange default. A filled limit is raised to the request of the same
+// defaults. A declared limit is never changed, and a declared request is left
+// as it is. Where the request of a filled dimension is empty too, it gets the
+// default request when one is set (#3121); otherwise Kubernetes sets it to the
+// limit, as it does for a LimitRange default. A filled limit is raised to the request of the same
 // dimension when that is larger, because the API server rejects a request above
 // its limit. r is not modified.
 func (l *DefaultLimits) Apply(r Resources) Resources {
@@ -60,46 +112,24 @@ func (l *DefaultLimits) Apply(r Resources) Resources {
 		requests = *r.Requests
 	}
 	if limits.CPU == "" && l.cpu != "" {
+		if requests.CPU == "" {
+			requests.CPU = l.requestCPU
+		}
 		limits.CPU = larger(l.cpu, requests.CPU)
 	}
 	if limits.Memory == "" && l.memory != "" {
+		if requests.Memory == "" {
+			requests.Memory = l.requestMemory
+		}
 		limits.Memory = larger(l.memory, requests.Memory)
 	}
 	if limits != (ResourceQuantity{}) {
 		out.Limits = &limits
 	}
+	if requests != (ResourceQuantity{}) {
+		out.Requests = &requests
+	}
 	return out
-}
-
-// WarmResources is what a warm pod (ADR 0058) gets from the default limits
-// when no executor.unit is set: the limits of a task that declares nothing,
-// with Kubernetes setting the requests to them. A warm pod is created before
-// any task is known, so this is the only way the default limits reach a task
-// placed on a warm worker. Nil without default limits, leaving warm pods
-// unsized as before.
-func (l *DefaultLimits) WarmResources() *Resources {
-	if l == nil {
-		return nil
-	}
-	r := l.Apply(Resources{})
-	return &r
-}
-
-// WarmEligible reports whether a task fits a warm pod sized by WarmResources:
-// in every dimension with a default limit, the limit the task would get on a
-// dedicated pod (its declared limit, or the default raised to its request) is
-// not above the default. A larger task takes a dedicated pod, where it keeps
-// that limit, instead of running under the warm pod's smaller one. Without
-// default limits every task is eligible, as before.
-func (l *DefaultLimits) WarmEligible(t TaskSpec) bool {
-	if l == nil || t.Resources == nil {
-		return true
-	}
-	got := l.Apply(*t.Resources).Limits
-	if got == nil {
-		return true
-	}
-	return notAbove(got.CPU, l.cpu) && notAbove(got.Memory, l.memory)
 }
 
 // notAbove reports whether quantity v is at most bound. An empty bound (no
