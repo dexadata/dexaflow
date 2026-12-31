@@ -28,23 +28,24 @@
 //! | Arrow (staged Parquet) | BigQuery |
 //! |---|---|
 //! | Boolean | BOOL |
-//! | Int8, Int16, Int32, Int64 | INT64 |
+//! | Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32 | INT64 |
+//! | UInt64 (staged as decimal(20, 0)) | NUMERIC |
 //! | Float32, Float64 | FLOAT64 (NaN and infinities kept) |
-//! | Decimal128(p, s), p <= 38 | NUMERIC when p - s <= 29 and s <= 9, BIGNUMERIC otherwise |
+//! | Decimal32, Decimal64, Decimal128(p, s), p <= 38 | NUMERIC when p - s <= 29 and s <= 9, BIGNUMERIC otherwise |
 //! | Utf8, LargeUtf8 | STRING |
 //! | Binary, LargeBinary, FixedSizeBinary(n) | BYTES |
 //! | Date32 | DATE |
 //! | Time64(us) | TIME |
 //! | Timestamp(us, UTC) | TIMESTAMP |
-//! | Timestamp(us, no zone) | DATETIME |
+//! | Timestamp(us, no zone) | DATETIME; the plan check also takes TIMESTAMP until the live test pins it |
 //!
-//! Nested types, unsigned integers, timestamps in other units and decimals
-//! wider than 38 digits are refused by the staging writer. JSON arrives as
+//! Nested types, timestamps in other units and decimals wider than 38
+//! digits are refused at plan time, by the staging's type table. JSON arrives as
 //! STRING.
 //! The live test (`tests/live.rs`) loads one column of each and checks the
 //! table BigQuery made.
 //!
-//! Experimental: nothing in Dexaflow calls it yet.
+//! Experimental: a stream selects it with `sink.format: bigquery`.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod names;
