@@ -706,11 +706,23 @@ func keepsExtraSecret(incoming *string, stored string) bool {
 		return false
 	}
 	if incoming == nil || *incoming == secretMask {
-		return redactExtra(stored) != stored
+		return extraHoldsSecret(stored)
 	}
 	var in map[string]any
 	if json.Unmarshal([]byte(*incoming), &in) != nil {
 		return false
 	}
 	return containsMask(in)
+}
+
+// extraHoldsSecret reports whether a stored extra holds a value the read API
+// masks: a sensitive key at any depth, or an extra that is not a JSON object,
+// which the read API masks whole. It compares keys, not redactExtra's text,
+// since redactExtra also rewrites the spacing of an extra with no secret.
+func extraHoldsSecret(extra string) bool {
+	n, err := parseOrderedJSON(extra)
+	if err != nil || n.kind != '{' {
+		return true
+	}
+	return n.holdsSecret()
 }

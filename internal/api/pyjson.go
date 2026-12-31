@@ -162,3 +162,16 @@ func writePythonRune(b *bytes.Buffer, r rune) {
 		fmt.Fprintf(b, `\u%04x`, r)
 	}
 }
+
+// holdsSecret reports whether n has a sensitive key at any depth.
+func (n *jsonNode) holdsSecret() bool {
+	for i, v := range n.values {
+		if n.kind == '{' && isSensitiveKey(n.keys[i]) {
+			return true
+		}
+		if v.holdsSecret() {
+			return true
+		}
+	}
+	return false
+}
