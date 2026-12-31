@@ -727,3 +727,26 @@ async fn prepare_without_a_layout_reads_no_table_resource() {
         fake.log()
     );
 }
+
+#[tokio::test]
+async fn the_columns_of_a_table_are_its_fields_or_nothing() {
+    let fake = Fake::start(|_, _| Reply::default()).await;
+    let w = fake.warehouse(None);
+    let t = tables();
+    assert_eq!(w.columns(&t.target).await.unwrap(), None);
+    fake.state.lock().unwrap().tables.insert(
+        "ds/tables/orders".into(),
+        json!({"schema": {"fields": [{"name": "id", "type": "INT64"}, {"name": "at", "type": "TIMESTAMP"}]}}),
+    );
+    assert_eq!(
+        w.columns(&t.target).await.unwrap(),
+        Some(vec!["id".to_owned(), "at".to_owned()])
+    );
+    // A table resource without a schema is not an empty table.
+    fake.state
+        .lock()
+        .unwrap()
+        .tables
+        .insert("ds/tables/orders".into(), json!({}));
+    assert!(w.columns(&t.target).await.is_err());
+}
