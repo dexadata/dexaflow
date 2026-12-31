@@ -45,6 +45,11 @@ pub(crate) enum Frame {
         /// The end of the log the server has sent.
         wal_end: u64,
     },
+    /// The server sent nothing for the silence limit, not even an answer
+    /// to the statuses that asked for one. A sender that decodes a large
+    /// transaction of tables outside the publication is silent like this
+    /// and alive; the reader finds out which it is.
+    Quiet,
 }
 
 /// What to read and how patient to be.
@@ -85,6 +90,8 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 pub(crate) struct Conn {
     io: Box<dyn Io>,
     buf: BytesMut,
+    /// The process id of the server's end, when the server told it.
+    pid: Option<i32>,
 }
 
 impl Conn {
@@ -92,6 +99,7 @@ impl Conn {
         Self {
             io,
             buf: BytesMut::with_capacity(64 * 1024),
+            pid: None,
         }
     }
 
@@ -242,6 +250,7 @@ pub(crate) async fn handshake(io: Box<dyn Io>, config: &Config) -> Result<Conn, 
         match conn.message().await? {
             (b'Z', _) => return Ok(conn),
             (b'E', body) => return Err(server_error(body)),
+            (b'K', mut body) if body.len() >= 4 => conn.pid = Some(body.get_i32()),
             _ => {}
         }
     }
@@ -399,6 +408,7 @@ pub(crate) struct Stream {
     rx: mpsc::Receiver<Result<Frame, Error>>,
     shared: Arc<Shared>,
     task: JoinHandle<()>,
+    pid: Option<i32>,
 }
 
 impl Drop for Stream {
@@ -437,8 +447,20 @@ impl Stream {
             wake: Notify::new(),
         });
         let (tx, rx) = mpsc::channel(options.queue.max(1));
+        let pid = conn.pid;
         let task = tokio::spawn(pump(conn, tx, Arc::clone(&shared), options));
-        Ok(Self { rx, shared, task })
+        Ok(Self {
+            rx,
+            shared,
+            task,
+            pid,
+        })
+    }
+
+    /// The process id of the server process that sends the stream, when
+    /// the server told it.
+    pub(crate) fn sender(&self) -> Option<i32> {
+        self.pid
     }
 
     /// The next message. Safe to drop unfinished: no message is lost.
@@ -530,10 +552,9 @@ async fn run(
             read = conn.fill(), if pending.is_none() => read?,
             _ = tick.tick() => {
                 if pending.is_none() && heard.elapsed() > options.silence {
-                    return Err(store(format!(
-                        "postgres log connection: the server sent nothing for {} s",
-                        options.silence.as_secs()
-                    )));
+                    // Told once for each silence limit that passes.
+                    pending = Some(Frame::Quiet);
+                    heard = Instant::now();
                 }
                 let flushed = shared.flushed.load(Ordering::SeqCst);
                 conn.send(&status(received, flushed, true)).await?;
@@ -866,6 +887,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_servers_process_id_is_kept_when_it_is_whole() {
+        for (key, want) in [
+            (&[0, 0, 1, 2, 9, 9, 9, 9][..], Some(258)),
+            // Cut short: no id, and no fault.
+            (&[0, 1][..], None),
+        ] {
+            let (client, mut server) = tokio::io::duplex(4096);
+            let cfg = config("host=h user=ana");
+            let task = tokio::spawn(async move { handshake(Box::new(client), &cfg).await });
+            read_startup(&mut server).await;
+            server
+                .write_all(&message(b'R', &[0, 0, 0, 0]))
+                .await
+                .unwrap();
+            server.write_all(&message(b'K', key)).await.unwrap();
+            server.write_all(&message(b'Z', b"I")).await.unwrap();
+            assert_eq!(task.await.unwrap().unwrap().pid, want);
+        }
+    }
+
+    #[tokio::test]
     async fn the_database_defaults_to_the_user() {
         let (client, mut server) = tokio::io::duplex(4096);
         let cfg = config("host=h user=ana application_name=mine");
@@ -1093,15 +1135,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_silent_server_is_a_lost_connection() {
-        let (mut stream, _server) = started(Options {
+    async fn a_silent_server_is_told_to_the_reader_once_for_each_limit() {
+        let (mut stream, mut server) = started(Options {
             status_every: Duration::from_millis(10),
             silence: Duration::from_millis(40),
             ..options()
         })
         .await;
-        let err = stream.recv().await.unwrap_err();
-        assert!(matches!(&err, Error::Store(e) if e.to_string().contains("sent nothing")));
+        let began = std::time::Instant::now();
+        assert_eq!(stream.recv().await.unwrap(), Frame::Quiet);
+        assert_eq!(stream.recv().await.unwrap(), Frame::Quiet);
+        assert!(began.elapsed() >= Duration::from_millis(80));
+        // The stream goes on when the server speaks again.
+        server.write_all(&xlog(0x40, b"a")).await.unwrap();
+        assert_eq!(
+            stream.recv().await.unwrap(),
+            Frame::Data(Bytes::from_static(b"a"))
+        );
     }
 
     #[tokio::test]

@@ -44,6 +44,20 @@
 //! of its table with the column named. `TRUNCATE` of a captured table
 //! stops the stream; leave it out of the publication as above.
 //!
+//! # Large transactions
+//!
+//! The server sends a transaction when it commits, whole, after it kept
+//! its changes in memory and spilled the rest to its disk
+//! (`logical_decoding_work_mem`): this reader asks for protocol version
+//! 1, which does not stream open transactions. A long transaction of a
+//! captured table therefore arrives all at once and late.
+//!
+//! While the server decodes a large transaction of tables outside the
+//! publication it sends nothing at all, not even an answer to a status.
+//! A silent server is therefore not a lost connection by itself: past
+//! [`LogOptions::silence`] the reader asks the server whether the process
+//! that sends the stream still runs, and waits on while it does.
+//!
 //! # Taking over
 //!
 //! A slot serves one reader. When the slot is still held (a pod that froze
@@ -91,8 +105,9 @@ pub struct LogOptions {
     /// How often the server is told how far the stream is and asked for a
     /// sign of life.
     pub status_every: Duration,
-    /// How long the server may send nothing before the connection counts
-    /// as lost.
+    /// How long the server may send nothing before the reader asks, over
+    /// its other connection, whether the process that sends the stream
+    /// still runs. The connection counts as lost when it does not.
     pub silence: Duration,
 }
 
@@ -330,6 +345,7 @@ impl LogSource for PostgresLogSource {
             tables: tables.iter().cloned().collect(),
             limits: self.options.limits,
             idle_every: self.options.idle_every,
+            silence: self.options.silence,
             relations: HashMap::new(),
             types: HashMap::new(),
             queue: VecDeque::new(),
@@ -423,6 +439,8 @@ struct Captured {
 enum Step {
     Message(Message),
     KeepAlive(u64),
+    /// The server was silent for the silence limit.
+    Quiet,
 }
 
 /// An open read of a slot.
@@ -433,6 +451,7 @@ pub struct PostgresLogReader {
     tables: HashSet<String>,
     limits: BatchLimits,
     idle_every: Duration,
+    silence: Duration,
     /// By relation OID; `None` for a published table the stream does not
     /// capture.
     relations: HashMap<u32, Option<Captured>>,
@@ -477,7 +496,11 @@ impl LogReader for PostgresLogReader {
                         Step::Message(pgoutput::parse(data).map_err(|e| broken(&e))?)
                     }
                     Frame::KeepAlive { wal_end } => Step::KeepAlive(wal_end),
+                    Frame::Quiet => Step::Quiet,
                 });
+            }
+            if matches!(self.stash, Some(Step::Quiet)) {
+                self.sender_alive().await?;
             }
             if let Some(Step::Message(Message::Relation(relation))) = &self.stash
                 && self.resolved.is_none()
@@ -508,6 +531,32 @@ fn differs(old: &Cell, new: &Cell) -> bool {
 }
 
 impl PostgresLogReader {
+    /// Asks the server, over the other connection, whether the process
+    /// that sends the stream still runs. It sends nothing, and answers no
+    /// status, while it decodes a transaction that changed many rows of
+    /// tables outside the publication, for as long as that takes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the process is gone or cannot be asked for:
+    /// the connection is lost.
+    async fn sender_alive(&self) -> Result<(), Error> {
+        let lost = || {
+            Error::store(format!(
+                "postgres log connection: the server sent nothing for {} s and its sender is gone",
+                self.silence.as_secs()
+            ))
+        };
+        let pid = self.stream.sender().ok_or_else(lost)?;
+        let running = self
+            .session
+            .client
+            .query_opt("SELECT 1 FROM pg_stat_replication WHERE pid = $1", &[&pid])
+            .await
+            .map_err(failed)?;
+        running.map(|_| ()).ok_or_else(lost)
+    }
+
     /// Whether `relation` is a captured table in a shape not seen yet.
     fn is_new_shape(&self, relation: &Relation) -> bool {
         if !self.tables.contains(&table_name(relation)) {
@@ -706,6 +755,7 @@ impl PostgresLogReader {
                 }
                 return Ok(());
             }
+            Step::Quiet => return Ok(()),
             Step::Message(message) => message,
         };
         match message {
