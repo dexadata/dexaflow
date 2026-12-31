@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_admin_runs/
 title: "dexaflow admin runs"
 linkTitle: "admin runs"
-weight: 8
+weight: 9
 ---
 
 Inspect DAG runs across the control plane.

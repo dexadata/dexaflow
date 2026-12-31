@@ -103,7 +103,12 @@ The three-step flow is: **create** the Variable/Connection (UI or API, above) â†
 The control plane's secret-delivery policy (`auth.secret_scoping`, [ADR
 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)) has two modes:
 
-- **`permissive`** (the shipped default) scopes each kind apart. A task whose
+- **`enforce`** (the default of a cluster server since 0.7.0) delivers
+  **only** the declared subset: an undeclared name is not delivered, and
+  `Variable.get`/`BaseHook.get_connection` for it comes back empty/missing, so
+  a DAG that declares nothing receives nothing.
+- **`permissive`** (the default in Dexaflow Local, and a cluster setting an
+  operator may choose) scopes each kind apart. A task whose
   DAG declares at least one Variable receives **only** its declared Variables,
   and likewise for Connections: `Variable.get` or `BaseHook.get_connection` for
   a name of that kind it did not declare comes back empty or missing. A task
@@ -114,11 +119,8 @@ The control plane's secret-delivery policy (`auth.secret_scoping`, [ADR
   kind on each control plane replica, not on every attempt. Count distinct DAGs
   with `declared=0` to size the migration backlog
   ([#800](https://github.com/dexadata/dexaflow/issues/800)).
-- **`enforce`** delivers **only** the declared subset: an undeclared name is
-  not delivered, and `Variable.get`/`BaseHook.get_connection` for it comes back
-  empty/missing, exactly like a declared-secrets task that requested nothing.
 
-**Declare anyway, even under `permissive`.** It documents your DAG's real
+**Declare even under `permissive`.** It documents your DAG's real
 dependencies, matches how a deploy already warns you about missing
 *connections* (see [Deploy your first Cluster DAG](/operate/first-cluster-dag/#when-it-doesnt-work)),
 and is what makes the DAG portable to a tenant running `enforce`: the

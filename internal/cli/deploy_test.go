@@ -331,7 +331,13 @@ func TestRepinImageInSpec(t *testing.T) {
 
 func TestDeployCommandRejectsMissingRegistry(t *testing.T) {
 	// A scaffolded project has no registry: deploy must fail at the guard,
-	// before touching any builder or server.
+	// before touching any builder or server. The user's own login could
+	// point at a live server that serves a default registry, which would
+	// pass the guard, so the test runs with an empty HOME, no server and no
+	// registry in the environment.
+	isolatedHome(t)
+	t.Setenv("DEXAFLOW_REGISTRY", "")
+	t.Setenv("LEOFLOW_REGISTRY", "")
 	dir := filepath.Join(t.TempDir(), "proj")
 	if _, _, err := run(t, "init", dir); err != nil {
 		t.Fatalf("init: %v", err)
