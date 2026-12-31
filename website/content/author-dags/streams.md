@@ -38,6 +38,9 @@ has `orders.data_0`, `orders.data_1` and so on) ([ADR 0127](/project/adrs/0127-s
 Only the commit task changes what a reader of the sink sees. The graph and
 the grid show the group as one node that expands to the three tasks, and
 `tasks:` overrides address them by these ids (for example `orders.data`).
+The commit task shows as `commit · merge`, `commit · append` or
+`commit · replace`, after the stream's mode: a merge runs inside it, with no
+task of its own.
 
 ## Fields
 
