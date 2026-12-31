@@ -3,8 +3,9 @@
 //! the files.
 //!
 //! The tests run when `DEXAFLOW_ICEBERG_REST_URI` names a catalog (for
-//! example Lakekeeper at `http://localhost:8181/catalog`) and skip with a
-//! note otherwise. The other variables:
+//! example Lakekeeper at `http://localhost:8181/catalog`, as
+//! `scripts/ci-lakekeeper.sh` starts it in CI) and skip with a note
+//! otherwise, except under CI, where they fail. The other variables:
 //!
 //! - `DEXAFLOW_ICEBERG_REST_WAREHOUSE`: the warehouse asked for in the
 //!   configuration call.
@@ -66,6 +67,10 @@ struct Live {
 
 fn live() -> Option<Live> {
     let Some(uri) = env("DEXAFLOW_ICEBERG_REST_URI") else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "DEXAFLOW_ICEBERG_REST_URI is required under CI"
+        );
         eprintln!("DEXAFLOW_ICEBERG_REST_URI is unset: the REST catalog tests are skipped");
         return None;
     };
