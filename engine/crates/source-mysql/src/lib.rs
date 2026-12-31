@@ -17,6 +17,7 @@
 mod cost;
 pub mod decode;
 pub mod error;
+pub mod log;
 mod plan;
 pub mod source;
 pub mod sql;
