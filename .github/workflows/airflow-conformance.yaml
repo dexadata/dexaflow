@@ -12,12 +12,17 @@ name: Airflow conformance
 # what catches a reference that went stale (a new Airflow patch, a DAG or a
 # scenario edited without recording again), and it costs an Airflow install.
 #
-# Nightly and on rc tags, not on pull requests: the job takes one runner for
-# about ten minutes. A red nightly on main is a change of behaviour nobody
+# Nightly and on rc tags, and on pull requests to v1-next only: the job takes
+# one runner for about ten minutes. A red nightly on main is a change of behaviour nobody
 # listed (or a gap that closed while its entry stayed), and the Branch red
 # watch's daily sweep reports it in the "CI is red" issue like any red main.
 # The rc review cites the run on the tag (AGENTS.md, review 4).
 on:
+  # A pull request to v1-next, the branch of the 1.0.0 conformance fixes,
+  # runs the Dexaflow side: closing a gap is what those pull requests are for,
+  # and each one deletes the entry of the gap it closes.
+  pull_request:
+    branches: [v1-next]
   schedule:
     - cron: "37 5 * * *" # daily, 05:37 UTC
   push:
@@ -32,8 +37,8 @@ on:
 permissions:
   contents: read
 
-# The concurrency pattern every workflow here uses (see e2e-gates.yaml). This
-# workflow has no pull_request trigger, so every run of it stands alone.
+# The concurrency pattern every workflow here uses (see e2e-gates.yaml): a new
+# push to a pull request cancels its older run.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
