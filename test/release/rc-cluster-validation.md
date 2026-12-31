@@ -10,7 +10,8 @@ validate"): this file is that checklist.
 
 **Target configuration:** install the
 [production profile](https://dexaflow.dexadata.ai/operate/production-profile/)
-(`values-ha.yaml`, managed Postgres and Redis, object log sink) unless a row
+(`values-ha.yaml`, managed Postgres on the Postgres datastore with no Redis,
+object log sink) unless a row
 says otherwise. It is the configuration the project recommends for production,
 and a row run on anything else proves that other configuration only (#2297).
 

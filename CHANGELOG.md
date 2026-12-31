@@ -8,6 +8,8 @@ The 0.4 series and older are in docs/changelog/, one file per series: [0.4](docs
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-30
+
 ### Changed
 
 - **The Lite edition is called Local** (#2870). The command is `dexaflow local`, the UI pill reads LOCAL and the docs say Dexaflow Local. Every Lite name keeps working: `dexaflow lite` and `dexaflow dev` run the same command, the `lite_executor` and `lite_port` config keys are read (the new `local_executor` and `local_port` win when both are set), `ui.edition: lite` means `local`, and `DEXAFLOW_LITE_VENVS_ROOT` is still read. Nothing changes on disk, so an existing install needs nothing.
@@ -41,6 +43,8 @@ The 0.4 series and older are in docs/changelog/, one file per series: [0.4](docs
 - **A parser error names the dag.py line** (#3084). When `dag.py` raised an exception while it was imported, such as a `ValueError` from the DAG's own code, `dexaflow compile` and `dexaflow deploy` led with only `ValueError: <message>`. The summary now ends with the DAG file and the line of its deepest frame there, as in `ValueError: bad start_date (dag.py, line 4)`. A compile refusal already named its line and is unchanged.
 
 ### Security
+
+- **The data runtime image ships pyarrow 26.0.1.** The `py3.11-data` task image locked pyarrow 26.0.0, affected by CVE-2026-111497 (critical, fixed in 26.0.1). The lock moves to 26.0.1 and nothing else changes. Rebuild DAG images based on the data image to pick it up.
 
 - **An image allowlist prefix no longer admits a sibling repository** (#2827). An `execution_allowlist.images` entry that ends in `*` in the middle of a path component, such as `ghcr.io/acme*`, was a plain string prefix, so it also admitted `ghcr.io/acme-evil/x`. The `*` now stands for the rest of that path component only: `ghcr.io/acme/app` and `ghcr.io/acme-tools:v1` still pass, `ghcr.io/acme-evil/x` is refused. Entries ending in `/*`, `:*` or `@*`, exact references and the lone `*` match as before. Check the boot warnings before upgrading: an image the list now refuses fails at register.
 

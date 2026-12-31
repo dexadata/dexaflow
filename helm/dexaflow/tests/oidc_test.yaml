@@ -504,7 +504,7 @@ tests:
       auth.oidc.logout: global
     asserts:
       - failedTemplate:
-          errorPattern: "auth.oidc.logout must be idp or local"
+          errorPattern: "at ./auth/oidc/logout.: value must be one of"
 
   - it: renders no sign-out setting while SSO is off
     template: deployment.yaml

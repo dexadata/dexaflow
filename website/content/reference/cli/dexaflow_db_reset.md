@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_db_reset/
 title: "dexaflow db reset"
 linkTitle: "db reset"
-weight: 42
+weight: 43
 ---
 
 Drop, recreate, and migrate the Local database (DESTRUCTIVE).

@@ -1,27 +1,24 @@
 # Dexaflow Helm values for evaluating the chart end-to-end on a single
-# Kubernetes cluster, using PLAIN OFFICIAL postgres + redis images as
-# ephemeral datastores (kubectl apply, no Bitnami chart).
+# Kubernetes cluster, using the PLAIN OFFICIAL postgres image as an ephemeral
+# database (kubectl apply, no Bitnami chart). No Redis: the install runs on
+# the Postgres datastore, as the production profile does.
 #
 # NOT FOR PRODUCTION. The minimal manifests in the companion README are
-# configured for evaluation (no persistence, no HA, no auth on Redis). For
-# real deploys, point database.url / redis.url at managed services (RDS,
-# ElastiCache, CloudSQL, Memorystore, your own HA cluster) and drop the
-# kubectl-apply step entirely.
+# configured for evaluation (no persistence, no HA). For real deploys, point
+# database.url at a managed Postgres (RDS, Cloud SQL, Azure Database, your own
+# HA cluster) and drop the kubectl-apply step entirely.
 #
 # Companion recipe: helm/dexaflow/examples/README.md walks through the
 # datastores + helm install + verification.
 
-# Datastore endpoints: must match the Service names declared in the
-# README's `kubectl apply` step (deliberately the same names the old
-# Bitnami recipe used so existing installs upgrade in place).
+# Database endpoint: must match the Service name declared in the README's
+# `kubectl apply` step (deliberately the same name the old Bitnami recipe
+# used so existing installs upgrade in place).
 #
 # Tested against:
 #   postgres:18-alpine  (Service: pg-postgresql)
-#   redis:7-alpine      (Service: redis-master)
 database:
   url: postgres://dexaflow:dexaflow-poc@pg-postgresql:5432/dexaflow?sslmode=disable
-redis:
-  url: redis://redis-master:6379/0
 
 # Fixture credentials. Replace before any real use, even for a temporary
 # demo on a shared cluster.

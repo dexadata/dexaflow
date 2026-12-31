@@ -380,7 +380,7 @@ tests:
       logs.persistence.accessMode: ""
     asserts:
       - failedTemplate:
-          errorMessage: "logs.persistence.accessMode=\"\" (kind string) is not a PersistentVolumeClaim access mode the control plane can use: set ReadWriteOnce (single replica, the chart default), ReadWriteMany (HA, on an RWX StorageClass: EFS, Filestore, Azure Files, NFS, CephFS, Longhorn-rwx) or ReadWriteOncePod. ReadOnlyMany is a real access mode but the control plane WRITES task logs into this volume, so it is refused here too. An unrecognized value matched neither the single-writer refusal nor the Recreate update-strategy auto-selection, so the install rendered clean and then failed at the apiserver, or surged a RollingUpdate onto a volume only one pod can hold. See #905."
+          errorPattern: "at ./logs/persistence/accessMode.: value must be one of"
 
   - it: refuses a mis-cased logs.persistence.accessMode typo
     template: deployment.yaml
@@ -388,7 +388,7 @@ tests:
       logs.persistence.accessMode: readWriteMany
     asserts:
       - failedTemplate:
-          errorMessage: "logs.persistence.accessMode=\"readWriteMany\" (kind string) is not a PersistentVolumeClaim access mode the control plane can use: set ReadWriteOnce (single replica, the chart default), ReadWriteMany (HA, on an RWX StorageClass: EFS, Filestore, Azure Files, NFS, CephFS, Longhorn-rwx) or ReadWriteOncePod. ReadOnlyMany is a real access mode but the control plane WRITES task logs into this volume, so it is refused here too. An unrecognized value matched neither the single-writer refusal nor the Recreate update-strategy auto-selection, so the install rendered clean and then failed at the apiserver, or surged a RollingUpdate onto a volume only one pod can hold. See #905."
+          errorPattern: "at ./logs/persistence/accessMode.: value must be one of"
 
   - it: refuses ReadOnlyMany, a real access mode the control plane cannot write to
     template: deployment.yaml
@@ -396,7 +396,7 @@ tests:
       logs.persistence.accessMode: ReadOnlyMany
     asserts:
       - failedTemplate:
-          errorMessage: "logs.persistence.accessMode=\"ReadOnlyMany\" (kind string) is not a PersistentVolumeClaim access mode the control plane can use: set ReadWriteOnce (single replica, the chart default), ReadWriteMany (HA, on an RWX StorageClass: EFS, Filestore, Azure Files, NFS, CephFS, Longhorn-rwx) or ReadWriteOncePod. ReadOnlyMany is a real access mode but the control plane WRITES task logs into this volume, so it is refused here too. An unrecognized value matched neither the single-writer refusal nor the Recreate update-strategy auto-selection, so the install rendered clean and then failed at the apiserver, or surged a RollingUpdate onto a volume only one pod can hold. See #905."
+          errorPattern: "at ./logs/persistence/accessMode.: value must be one of"
 
   # A refusal that garbles the value it names is a worse diagnostic than one that
   # names it plainly. Both new messages ran the QUOTED verb over an interface
@@ -424,10 +424,11 @@ tests:
           path: spec.strategy.type
           value: Recreate
 
-  # A bogus access mode with no PVC at all is dead config, not a broken install:
-  # nothing reads it, so the guard stays out of the way: the same "model the
-  # rendered spec" rule the drain-grace guard follows.
-  - it: ignores the access mode when logs persistence is off, where nothing reads it
+  # Until 0.7.0 a bogus access mode with no PVC at all was let through as dead
+  # config. The schema lists the three modes (internal/tools/chartschema), and
+  # a schema cannot see that persistence is off, so it is refused like any
+  # other typo: a value that can never be right is better caught early.
+  - it: refuses a bogus access mode even when logs persistence is off (0.7.0 schema)
     template: deployment.yaml
     set:
       logs.persistence.enabled: false
@@ -435,8 +436,8 @@ tests:
       logs.sink.provider: s3
       logs.sink.bucket: leoflow-task-logs
     asserts:
-      - hasDocuments:
-          count: 1
+      - failedTemplate:
+          errorPattern: "at ./logs/persistence/accessMode.: value must be one of"
 
   # ─── An explicit RollingUpdate must not defeat the Recreate auto-selection ─
   # A RollingUpdate surges a replacement pod BEFORE the old one is gone, and a
@@ -486,7 +487,7 @@ tests:
       deployment.strategy: rollingupdate
     asserts:
       - failedTemplate:
-          errorMessage: "deployment.strategy=\"rollingupdate\" (kind string) is not a Deployment update strategy: set RollingUpdate, Recreate, or \"\" to let the chart auto-select (Recreate over a single-writer logs PVC, RollingUpdate otherwise). The value is rendered verbatim into spec.strategy.type and compared exactly, so an unrecognized spelling used to bypass both the single-writer RollingUpdate refusal and the auto-selection: the apiserver then rejected the install, or (for a spelling it accepts after trimming, like a trailing space) accepted the surge onto a volume only one pod can hold. See #905."
+          errorPattern: "at ./deployment/strategy.: value must be one of"
 
   - it: refuses a deployment.strategy with a trailing space, which the apiserver would ACCEPT
     template: deployment.yaml
@@ -494,24 +495,19 @@ tests:
       deployment.strategy: "RollingUpdate "
     asserts:
       - failedTemplate:
-          errorMessage: "deployment.strategy=RollingUpdate cannot roll over logs.persistence.accessMode=ReadWriteOnce: a RollingUpdate surges a replacement pod before the old one is gone, and a single-writer volume attaches to one node/pod, so the surge pod hangs in ContainerCreating on a Multi-Attach error and the rollout never converges, on a single replica that is a control plane that never comes back, while helm reports success. Leave deployment.strategy empty and the chart auto-selects Recreate for a single-writer logs PVC, or move the logs off it: logs.persistence.enabled=false with logs.sink.provider=s3|gcs (recommended), or logs.persistence.accessMode=ReadWriteMany on an RWX StorageClass. See #905."
+          errorPattern: "at ./deployment/strategy.: value must be one of"
 
-  # The allowlist trims BEFORE it compares, so stray whitespace is normalized
-  # rather than refused: an exact-compare allowlist would reject this spelling
-  # outright, and the operator asked for something the chart supports. The
-  # trailing space is unobservable in the parsed spec (YAML strips it from a
-  # plain scalar), which is exactly why the same spelling had to be caught at
-  # the guard above instead.
-  - it: trims whitespace off an otherwise valid deployment.strategy rather than refusing it
+  # Until 0.7.0 the template trimmed stray whitespace before it compared. The
+  # schema compares the value as written, so the spelling is refused before
+  # any template runs; the template's own trim stays for a render with
+  # --skip-schema-validation.
+  - it: refuses stray whitespace around an otherwise valid deployment.strategy (0.7.0 schema)
     template: deployment.yaml
     set:
       deployment.strategy: "Recreate "
     asserts:
-      - hasDocuments:
-          count: 1
-      - equal:
-          path: spec.strategy.type
-          value: Recreate
+      - failedTemplate:
+          errorPattern: "at ./deployment/strategy.: value must be one of"
 
   - it: allows an explicit RollingUpdate on a ReadWriteMany logs PVC
     template: deployment.yaml
@@ -609,6 +605,13 @@ tests:
       minorVersion: 30
     values:
       - ../examples/values-ha.yaml
+    # The example's CHANGEME placeholders are refused at render: an install
+    # replaces them, so the test does too.
+    set:
+      database.url: postgres://dexaflow:pw@postgres:5432/dexaflow?sslmode=require
+      auth.jwtSecret: jwt-signing-secret-of-the-test
+      secretKey: 0123456789abcdef0123456789abcdef  # gitleaks:allow, test fixture, not a credential
+      logs.sink.bucket: task-logs
     asserts:
       - equal:
           path: spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds
@@ -617,29 +620,11 @@ tests:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 60
-  # The `sleep` hook action is gated on PodLifecycleSleepAction, which is beta and
-  # ON only from 1.30. On 1.29 the feature gate is alpha and OFF, so the apiserver
-  # nils the field and its own validation then rejects the resulting empty
-  # `preStop: {}` with "must specify a handler type", the Deployment create is
-  # REJECTED and `helm install` hard-fails, the hook is NOT silently dropped.
-  # Before 1.29 the field does not exist in the API types at all, so it is pruned
-  # at decode and the same empty handler is what validation sees: 1.27 and 1.28
-  # behave exactly like 1.26 here, and 1.29 is the only release where the field
-  # exists and the gate is off. The project's floor is 1.27 (see the installation page), so
-  # the render has to be gated on the capability; a `kubeVersion` in Chart.yaml
-  # would instead refuse to install on 1.27-1.29 at all.
-  - it: omits the preStop hook on a 1.29 apiserver, where the sleep action is alpha and off
-    template: deployment.yaml
-    capabilities:
-      majorVersion: 1
-      minorVersion: 29
-    set:
-      deployment.preStopSleepSeconds: 5
-    asserts:
-      - isNull:
-          path: spec.template.spec.containers[0].lifecycle
+  # The `sleep` hook action is GA on every Kubernetes the chart supports
+  # (kubeVersion >=1.33 in Chart.yaml), so the hook renders whenever the value
+  # is above 0, with no capability gate.
 
-  - it: renders the preStop sleep hook when asked for on a 1.30 apiserver
+  - it: renders the preStop sleep hook when asked for
     template: deployment.yaml
     capabilities:
       majorVersion: 1
@@ -783,23 +768,7 @@ tests:
           path: spec.template.metadata.annotations["karpenter.sh/do-not-disrupt"]
           value: "true"
 
-  # An operator who sets the value on a cluster below 1.30 gets nothing, and the
-  # render is the only place that knows it. NOTES.txt already carries four
-  # warnings of exactly this shape, so say it there rather than leaving the omit
-  # silent. Both the renderer and this warning ask the same helper whether the
-  # hook is supported, so the two cannot drift apart (#918).
-  - it: NOTES warn that the preStop sleep is dropped on a 1.29 apiserver
-    template: NOTES.txt
-    capabilities:
-      majorVersion: 1
-      minorVersion: 29
-    set:
-      deployment.preStopSleepSeconds: 5
-    asserts:
-      - matchRegexRaw:
-          pattern: "WARNING: deployment.preStopSleepSeconds=5 is set, but this apiserver"
-
-  - it: NOTES stay quiet about the preStop sleep on a 1.30 apiserver, where it renders
+  - it: NOTES stay quiet about the preStop sleep now that it always renders
     template: NOTES.txt
     capabilities:
       majorVersion: 1
@@ -810,16 +779,6 @@ tests:
       - notMatchRegexRaw:
           pattern: "WARNING: deployment.preStopSleepSeconds"
 
-  - it: NOTES stay quiet about the preStop sleep when it is off, even below 1.30
-    template: NOTES.txt
-    capabilities:
-      majorVersion: 1
-      minorVersion: 29
-    set:
-      deployment.preStopSleepSeconds: 0
-    asserts:
-      - notMatchRegexRaw:
-          pattern: "WARNING: deployment.preStopSleepSeconds"
 
   # ─── NOTES: say the trap out loud ────────────────────────────────────────
   - it: NOTES warn when a PDB is forced onto a single replica

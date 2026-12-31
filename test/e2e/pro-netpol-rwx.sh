@@ -15,7 +15,7 @@ set -uo pipefail
 
 CLUSTER="leoflow-netpol-rwx"
 NS="leoflow"
-CALICO_VER="v3.28.2"
+CALICO_VER="v3.33.1"
 KIND_NODE_IMAGE="${KIND_NODE_IMAGE:-}"
 KIND_WORKERS="${KIND_WORKERS:-0}"
 SECRET_KEY="$(openssl rand -hex 32)"   # ADR 0019: exactly 32 raw bytes or 64 hex chars

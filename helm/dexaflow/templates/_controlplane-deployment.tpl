@@ -136,7 +136,7 @@ spec:
       securityContext:
         {{- toYaml .ctx.Values.podSecurityContext | nindent 8 }}
       containers:
-        - name: leoflow-server
+        - name: dexaflow-server
           image: {{ include "dexaflow.image" .ctx | quote }}
           imagePullPolicy: {{ .ctx.Values.image.pullPolicy }}
           securityContext:
@@ -554,9 +554,20 @@ spec:
             - name: DEXAFLOW_RETENTION_DRY_RUN
               value: "true"
             {{- end }}
-            {{- with .ctx.Values.database.statementTimeoutMs }}
+            {{- /* The main pool's statement timeout (#3045 follow-up): 30 s under the
+                 cluster profile, but only where the scheduler has a pool of its
+                 own and so never carries it, which lease fencing ($fence, on in
+                 the profile) and schedulerMaxConns each open. Nothing under
+                 legacy unless set; a set value wins, and 0 renders nothing. */}}
+            {{- $stmt := .ctx.Values.database.statementTimeoutMs }}
+            {{- if kindIs "invalid" $stmt }}
+            {{- if and (eq (include "dexaflow.profile" .ctx) "cluster") (or (eq (toString $fence) "true") (gt (int (.ctx.Values.database.schedulerMaxConns | default 0)) 0)) }}
+            {{- $stmt = 30000 }}
+            {{- end }}
+            {{- end }}
+            {{- if and (not (kindIs "invalid" $stmt)) (ne (toString $stmt) "0") }}
             - name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS
-              value: {{ . | quote }}
+              value: {{ $stmt | quote }}
             {{- end }}
             {{- with .ctx.Values.database.connMaxLifetimeJitterMs }}
             - name: DEXAFLOW_DATABASE_CONN_MAX_LIFETIME_JITTER_MS
@@ -1000,7 +1011,7 @@ spec:
             - name: DEXAFLOW_HELM_MIGRATIONS_ENABLED
               value: {{ .ctx.Values.migrations.enabled | toString | quote }}
             - name: DEXAFLOW_HELM_MIGRATE_IMAGE
-              value: {{ printf "%s:%s" .ctx.Values.migrations.image.repository (.ctx.Values.migrations.image.tag | default .ctx.Chart.AppVersion) | quote }}
+              value: {{ include "dexaflow.migrateImage" .ctx | quote }}
             {{- if and .ctx.Values.migrations.onBoot (ne .role "api") }}
             # Self-migration on boot (ADR 0090 decision 4): the embedded
             # migrations, applied when the schema is absent or behind and never
@@ -1322,16 +1333,11 @@ spec:
             periodSeconds: {{ .ctx.Values.probes.liveness.periodSeconds }}
             timeoutSeconds: {{ .ctx.Values.probes.liveness.timeoutSeconds }}
             failureThreshold: {{ .ctx.Values.probes.liveness.failureThreshold }}
-          {{- /* dexaflow.preStopSleepHookSupported holds the capability test and the
-               reasoning behind it: the native `sleep` action is gated on
-               PodLifecycleSleepAction, and below 1.30 rendering the hook REJECTS
-               the Deployment rather than being silently dropped, so the render is
-               gated instead of Chart.yaml's kubeVersion (#918). NOTES.txt asks the
-               same helper, so what it warns about and what this renders can never
-               disagree. No `exec` fallback: the image is distroless, so a command
-               hook has no shell and no sleep binary to call. */ -}}
-          {{- $sleepHookSupported := eq (include "dexaflow.preStopSleepHookSupported" .ctx) "true" }}
-          {{- if and (gt (int .ctx.Values.deployment.preStopSleepSeconds) 0) $sleepHookSupported }}
+          {{- /* The native `sleep` action is GA on every Kubernetes the chart
+               supports (Chart.yaml kubeVersion, 1.33 and later since 0.7.0), so
+               the render gate of #918 is gone. No `exec` fallback: the image is
+               distroless, so a command hook has no shell and no sleep binary. */ -}}
+          {{- if gt (int .ctx.Values.deployment.preStopSleepSeconds) 0 }}
           # Endpoint removal is asynchronous. From the moment this replica starts
           # terminating, kube-proxy and every already-connected client still hold
           # it in their endpoint set for a propagation window, so task pods keep

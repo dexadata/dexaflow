@@ -31,7 +31,7 @@ Operator commands for a running Dexaflow control plane (Cluster). These act over
 ### SEE ALSO
 
 * [dexaflow](/reference/cli/dexaflow/)	 - Dexaflow is a GitOps-first, container-native workflow orchestrator.
-* [dexaflow admin dags](/reference/cli/dexaflow_admin_dags/)	 - Pause or unpause registered DAGs.
+* [dexaflow admin dags](/reference/cli/dexaflow_admin_dags/)	 - Pause or unpause registered DAGs, or list the ones that declare no secrets.
 * [dexaflow admin drain](/reference/cli/dexaflow_admin_drain/)	 - Pause every DAG, then wait for active runs to finish (quiesce for maintenance).
 * [dexaflow admin health](/reference/cli/dexaflow_admin_health/)	 - Report control-plane health; non-zero exit when unhealthy.
 * [dexaflow admin runs](/reference/cli/dexaflow_admin_runs/)	 - Inspect DAG runs across the control plane.

@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_auth_tokens/
 title: "dexaflow auth tokens"
 linkTitle: "auth tokens"
-weight: 17
+weight: 18
 ---
 
 List and revoke API tokens.

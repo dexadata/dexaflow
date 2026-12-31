@@ -44,10 +44,11 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
-      # kindest/node images published for kind v0.24.0, pinned by digest. The
-      # oldest is 1.27, the floor the chart still renders for.
+      # kindest/node images published for kind v0.33.0, pinned by digest. The
+      # oldest is 1.33, the floor Chart.yaml declares in kubeVersion; a pull
+      # request runs the newest.
       matrix:
-        k8s: ${{ fromJSON(github.event_name == 'pull_request' && '["1.31"]' || '["1.27","1.28","1.29","1.30","1.31"]') }}
+        k8s: ${{ fromJSON(github.event_name == 'pull_request' && '["1.37"]' || '["1.33","1.34","1.35","1.36","1.37"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +58,7 @@ jobs:
       - name: Install kind + kubectl
         run: |
           set -euo pipefail
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/kind https://kind.sigs.k8s.io/dl/v0.24.0/kind-linux-amd64
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
           sudo install -m0755 /tmp/kind /usr/local/bin/kind
           kv="$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 https://dl.k8s.io/release/stable.txt)"
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/kubectl "https://dl.k8s.io/release/$kv/bin/linux/amd64/kubectl"
@@ -75,11 +76,11 @@ jobs:
         run: |
           set -euo pipefail
           case "$K8S_MINOR" in
-            1.27) img="kindest/node:v1.27.16@sha256:2d21a61643eafc439905e18705b8186f3296384750a835ad7a005dceb9546d20" ;;
-            1.28) img="kindest/node:v1.28.13@sha256:45d319897776e11167e4698f6b14938eb4d52eb381d9e3d7a9086c16c69a8110" ;;
-            1.29) img="kindest/node:v1.29.8@sha256:d46b7aa29567e93b27f7531d258c372e829d7224b25e3fc6ffdefed12476d3aa" ;;
-            1.30) img="kindest/node:v1.30.4@sha256:976ea815844d5fa93be213437e3ff5754cd599b040946b5cca43ca45c2047114" ;;
-            1.31) img="kindest/node:v1.31.0@sha256:53df588e04085fd41ae12de0c3fe4c72f7013bba32a20e7325357a1ac94ba865" ;;
+            1.33) img="kindest/node:v1.33.12@sha256:3f5c8443c620245e4d355cfe09e96a91ead32ceaa569d3f1ca9edf0cb2fe2ff4" ;;
+            1.34) img="kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d" ;;
+            1.35) img="kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0" ;;
+            1.36) img="kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed" ;;
+            1.37) img="kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5" ;;
             *) echo "no kindest/node image pinned for $K8S_MINOR"; exit 1 ;;
           esac
           KIND_NODE_IMAGE="$img" bash test/e2e/pro-netpol-rwx.sh
