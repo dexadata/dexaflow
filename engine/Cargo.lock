@@ -1142,6 +1142,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "dexaflow-sink-databricks"
+version = "0.0.0"
+dependencies = [
+ "arrow-schema",
+ "dexaflow-engine-core",
+ "dexaflow-engine-credentials",
+ "dexaflow-sink-parquet",
+ "dexaflow-sink-warehouse",
+ "form_urlencoded",
+ "object_store",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "dexaflow-sink-parquet"
 version = "0.0.0"
 dependencies = [
@@ -1193,6 +1211,7 @@ dependencies = [
  "dexaflow-sink-parquet",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

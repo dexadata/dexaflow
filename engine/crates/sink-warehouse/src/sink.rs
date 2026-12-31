@@ -308,6 +308,7 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
         let Some(table) = self.warehouse.columns(&self.tables.target).await? else {
             return Ok(());
         };
+        self.warehouse.check_target(&self.tables).await?;
         let found: Vec<String> = table.iter().map(|c| c.name.clone()).collect();
         // Each stream column by the name the target stores it under.
         let want: Vec<(&str, String)> = schema

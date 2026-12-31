@@ -261,6 +261,24 @@ pub trait Warehouse: Send + Sync {
         table: &Self::Table,
     ) -> impl Future<Output = Result<Option<Vec<Column>>, Error>> + Send;
 
+    /// Fails unless the target that exists can take a publish, for what the
+    /// warehouse needs beyond its columns (Databricks: catalog commits on
+    /// every table the transaction writes). The plan calls it before any
+    /// row is read, so the refusal comes then, naming what to change. The
+    /// default needs nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] naming what the target lacks;
+    /// [`Error::Store`] when the service fails.
+    fn check_target(
+        &self,
+        tables: &Tables<Self::Table>,
+    ) -> impl Future<Output = Result<(), Error>> + Send {
+        let _ = tables;
+        async { Ok(()) }
+    }
+
     /// How the target folds the column names it is given (Spec 0002):
     /// Snowflake stores `order_id` as `ORDER_ID`. The default stores names
     /// as given.
@@ -387,5 +405,10 @@ mod tests {
         assert_eq!(w.name_fold(), NameFold::Exact);
         assert_eq!(w.load_types(&DataType::Int64), &[] as &[&str]);
         assert_eq!(w.statement_cost("id"), vec![]);
+        let t = Tables::of(Name("d".into(), "orders".into())).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        assert!(rt.block_on(w.check_target(&t)).is_ok());
     }
 }
