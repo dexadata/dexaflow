@@ -191,7 +191,7 @@ impl LogHead {
 mod tests {
     use std::cmp::Ordering;
 
-    use super::{LogHead, PositionOrder, Snapshot, TableState};
+    use super::{LOG_HEAD_MAX_BYTES, PositionOrder, Snapshot, StreamHead, TableHead};
     use crate::{Cursor, Error};
 
     /// Positions are decimal numbers in these tests.
@@ -207,103 +207,130 @@ mod tests {
         }
     }
 
-    fn head(epoch: u64, position: &str) -> LogHead {
-        LogHead::first(epoch, position)
+    fn stream(epoch: u64, position: &str) -> StreamHead {
+        StreamHead::first(epoch, position)
     }
 
     #[test]
-    fn a_head_survives_the_cursor_it_travels_in() -> Result<(), Error> {
-        let mut h = head(3, "100");
-        h.complete_to_micros = Some(1_798_670_000_000_000);
-        h.tables.insert(
-            "public.t".to_owned(),
-            TableState {
-                schema_version: 2,
-                snapshot: Snapshot::Running {
-                    chunks_done: 4,
-                    next_key: Some("[41]".to_owned()),
-                },
+    fn a_table_head_survives_the_cursor_it_travels_in() -> Result<(), Error> {
+        let h = TableHead {
+            snapshot: Snapshot::Running {
+                chunks_done: 4,
+                next_key: Some("[41]".to_owned()),
             },
-        );
-        let cursor = h.encode()?;
-        assert_eq!(LogHead::decode(&cursor)?, h);
+            schema_version: 2,
+            ..TableHead::first("100")
+        };
+        assert_eq!(TableHead::decode(&h.encode()?)?, h);
+        Ok(())
+    }
+
+    #[test]
+    fn a_stream_head_survives_its_stored_text() -> Result<(), Error> {
+        let mut h = stream(3, "100");
+        h.complete_to_micros = Some(1_798_670_000_000_000);
+        h.tables.insert("public.t".to_owned());
+        assert_eq!(StreamHead::decode(&h.encode()?)?, h);
         Ok(())
     }
 
     #[test]
     fn a_cursor_of_a_scheduled_stream_is_not_a_log_head() {
         for text in ["2026-12-30T00:00:00Z", "42", "{}", r#"{"log_head":2}"#] {
-            let got = LogHead::decode(&Cursor(text.to_owned()));
+            let got = TableHead::decode(&Cursor(text.to_owned()));
+            assert!(matches!(got, Err(Error::Invalid(_))), "{text}: {got:?}");
+            let got = StreamHead::decode(text);
             assert!(matches!(got, Err(Error::Invalid(_))), "{text}: {got:?}");
         }
+        // One kind of head is not the other.
+        let table = TableHead::first("1").encode().map(|c| c.0).unwrap_or_default();
+        assert!(StreamHead::decode(&table).is_err());
     }
 
+    /// A table skips a transaction at or below the later of its own head
+    /// and the stream head: a table that published before a crash is ahead
+    /// of the stream, and a table with no changes is covered by the stream.
     #[test]
-    fn a_transaction_at_or_below_the_head_is_already_applied() -> Result<(), Error> {
-        let h = head(1, "100");
-        assert!(h.covers("99", &Numbers)?);
-        assert!(h.covers("100", &Numbers)?);
-        assert!(!h.covers("101", &Numbers)?);
+    fn a_table_skips_what_it_or_the_stream_already_holds() -> Result<(), Error> {
+        let ahead = TableHead::first("150");
+        let behind = TableHead::first("20");
+        let s = stream(1, "100");
+        for (table, commit, covered) in [
+            (&ahead, "100", true),
+            (&ahead, "150", true),
+            (&ahead, "151", false),
+            (&behind, "20", true),
+            (&behind, "100", true),
+            (&behind, "101", false),
+        ] {
+            assert_eq!(
+                table.covers(commit, &s, &Numbers)?,
+                covered,
+                "table at {} commit {commit}",
+                table.position
+            );
+        }
         Ok(())
     }
 
     #[test]
     fn a_position_the_source_cannot_order_is_an_error_not_a_skip() {
-        let got = head(1, "100").covers("0/16B3748", &Numbers);
+        let got = TableHead::first("100").covers("0/16B3748", &stream(1, "100"), &Numbers);
         assert!(matches!(got, Err(Error::Invalid(_))), "{got:?}");
     }
 
     #[test]
-    fn an_older_attempt_cannot_advance_the_head() {
-        let got = head(5, "100").advance(4, "200", &Numbers);
+    fn an_older_attempt_cannot_advance_the_stream_head() {
+        let got = stream(5, "100").advance(4, "200", &Numbers);
         assert!(matches!(got, Err(Error::NotLive)), "{got:?}");
     }
 
     #[test]
-    fn the_head_never_moves_backwards() {
-        let got = head(5, "100").advance(5, "99", &Numbers);
+    fn neither_head_moves_backwards() {
+        let got = stream(5, "100").advance(5, "99", &Numbers);
+        assert!(matches!(got, Err(Error::Invalid(_))), "{got:?}");
+        let got = TableHead::first("100").advance("99", &Numbers);
         assert!(matches!(got, Err(Error::Invalid(_))), "{got:?}");
     }
 
     #[test]
-    fn advancing_keeps_table_state_and_takes_the_newer_epoch() -> Result<(), Error> {
-        let mut h = head(5, "100");
-        h.tables.insert(
-            "public.t".to_owned(),
-            TableState {
-                schema_version: 1,
-                snapshot: Snapshot::Done,
-            },
-        );
+    fn advancing_keeps_the_rest_and_takes_the_newer_epoch() -> Result<(), Error> {
+        let mut h = stream(5, "100");
+        h.tables.insert("public.t".to_owned());
+        h.complete_to_micros = Some(7);
         let next = h.advance(6, "250", &Numbers)?;
-        assert_eq!(next.position, "250");
-        assert_eq!(next.epoch, 6);
+        assert_eq!((next.position.as_str(), next.epoch), ("250", 6));
         assert_eq!(next.tables, h.tables);
-        // Publishing snapshot progress or a watermark alone keeps the position.
+        assert_eq!(next.complete_to_micros, Some(7));
+        // A publish that carries only a newer watermark keeps the position.
         assert_eq!(next.advance(6, "250", &Numbers)?.position, "250");
+
+        let table = TableHead {
+            schema_version: 3,
+            snapshot: Snapshot::Done,
+            ..TableHead::first("100")
+        };
+        let moved = table.advance("250", &Numbers)?;
+        assert_eq!(moved.position, "250");
+        assert_eq!((moved.schema_version, moved.snapshot), (3, Snapshot::Done));
         Ok(())
     }
 
     #[test]
-    fn a_head_over_the_size_bound_is_refused() {
-        let mut h = head(1, "100");
-        let state = TableState {
-            schema_version: 1,
-            snapshot: Snapshot::Done,
-        };
+    fn a_stream_head_over_the_size_bound_is_refused() {
+        let mut h = stream(1, "100");
         for i in 0..2_000 {
-            h.tables
-                .insert(format!("public.table_{i:06}"), state.clone());
+            h.tables.insert(format!("public.table_{i:06}"));
         }
         assert!(h.encode().is_ok(), "2,000 tables fit");
-        for i in 2_000..40_000 {
-            h.tables
-                .insert(format!("public.table_{i:06}"), state.clone());
+        for i in 2_000..60_000 {
+            h.tables.insert(format!("public.table_{i:06}"));
         }
         let got = h.encode();
         assert!(
-            matches!(&got, Err(Error::Invalid(m)) if m.contains("40000 tables")),
+            matches!(&got, Err(Error::Invalid(m)) if m.contains("60000 tables")),
             "{got:?}"
         );
+        assert!(LOG_HEAD_MAX_BYTES >= 1024 * 1024);
     }
 }
