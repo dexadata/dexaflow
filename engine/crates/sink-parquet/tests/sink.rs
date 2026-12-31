@@ -2648,3 +2648,9 @@ async fn a_plan_reads_the_published_columns_and_asks_whether_a_schema_fits() {
     let m = refused(vec![name(), id()]).await;
     assert!(m.contains("(the same columns in another order)"), "{m}");
 }
+
+#[test]
+fn the_parquet_sink_stores_a_column_under_its_own_name() {
+    let f = fixture(WriterOptions::default());
+    assert_eq!(f.sink.stored_name("Order_Id"), "Order_Id");
+}

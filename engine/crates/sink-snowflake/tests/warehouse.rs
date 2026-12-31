@@ -355,3 +355,59 @@ async fn a_stream_matches_its_upper_case_columns() {
         "{text}"
     );
 }
+
+#[tokio::test]
+async fn columns_that_fold_to_one_name_are_refused_naming_both() {
+    use arrow_schema::{DataType, Field, Schema};
+    use dexaflow_engine_core::Sink as _;
+    let dir = tempfile::tempdir().unwrap();
+    let schema = Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("a", DataType::Utf8, true),
+        Field::new("A", DataType::Utf8, true),
+    ]);
+    let s = common::start().await;
+    s.reply(
+        200,
+        &common::result(&json!([["ID", "NUMBER"], ["A", "TEXT"]])),
+    );
+    let e = sink(&s, dir.path()).accepts(&schema).await.unwrap_err();
+    let text = e.to_string();
+    assert!(matches!(e, Error::SchemaMismatch(_)), "{text}");
+    assert!(text.contains("a and A are both stored as A"), "{text}");
+    assert_eq!(sink(&s, dir.path()).stored_name("order_id"), "ORDER_ID");
+}
+
+#[tokio::test]
+async fn a_quoted_mixed_case_column_is_read_as_stored() {
+    use arrow_schema::{DataType, Field, Schema};
+    use dexaflow_engine_core::Sink as _;
+    let dir = tempfile::tempdir().unwrap();
+    let schema = Schema::new(vec![Field::new("order_id", DataType::Int64, false)]);
+    let s = common::start().await;
+    s.reply(200, &common::result(&json!([["Order_Id", "NUMBER"]])));
+    let e = sink(&s, dir.path()).accepts(&schema).await.unwrap_err();
+    let text = e.to_string();
+    assert!(
+        text.contains("the stream adds order_id (stored as ORDER_ID, the table has Order_Id)"),
+        "{text}"
+    );
+    assert!(text.contains("the table also has Order_Id"), "{text}");
+
+    let upper = Schema::new(vec![Field::new("ORDER_ID", DataType::Int64, false)]);
+    let s = common::start().await;
+    s.reply(200, &common::result(&json!([["Order_Id", "NUMBER"]])));
+    let text = sink(&s, dir.path())
+        .accepts(&upper)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        text.contains("the stream adds ORDER_ID (the table has Order_Id)"),
+        "{text}"
+    );
+
+    let s = common::start().await;
+    s.reply(200, &common::result(&json!([["ORDER_ID", "NUMBER"]])));
+    sink(&s, dir.path()).accepts(&schema).await.unwrap();
+}
