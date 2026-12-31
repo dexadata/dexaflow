@@ -21,6 +21,16 @@
 //! head reaches [`TableHead::whole_at`], a change published after a chunk
 //! may be older than the chunk's row of the same key.
 //!
+//! A table can be loaded again, or its load stopped, on request
+//! ([`LoadRequests`]): the driver reads the requests at each transaction
+//! edge, so nothing is written on the source to ask. A new load starts
+//! from the first key and its rows are reads like any other. The head
+//! records the request and the `_seq` the load starts at
+//! ([`TableHead::loaded_from_seq`]): a load cannot show a row that is no
+//! longer in the source, so a sink that keeps one row a key removes, once
+//! the stream head is past [`TableHead::whole_at`], the rows whose last
+//! change is older than that `_seq`.
+//!
 //! What the next attempt finds after a stop between those steps:
 //!
 //! - Between two table publishes, or after the last and before the stream
@@ -84,6 +94,25 @@ pub trait TableSinks: Send + Sync {
     }
 }
 
+/// What an operator asked for one table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadRequest {
+    /// The number of the request, higher than every earlier one of the
+    /// table. A table takes a request once.
+    pub number: u32,
+    /// Stop the load that runs, when true; load the table again from its
+    /// first key, when false.
+    pub stop: bool,
+}
+
+/// The requests to load a captured table again or to stop its load, as
+/// the control plane holds them. The driver asks at each transaction edge,
+/// so an answer must be cheap: a value in memory or a small file.
+pub trait LoadRequests: std::fmt::Debug + Send + Sync {
+    /// The last request for `table`, if there was one.
+    fn request(&self, table: &str) -> Option<LoadRequest>;
+}
+
 /// Who a capture task attempt is and when it publishes.
 #[derive(Debug, Clone)]
 pub struct CaptureTask {
@@ -100,6 +129,9 @@ pub struct CaptureTask {
     /// The rows of one chunk of a table's initial load; zero for a stream
     /// that follows the log only.
     pub snapshot_rows: u64,
+    /// Where requests to load a table again or to stop its load come
+    /// from. Read only by a stream that loads tables.
+    pub loads: Option<Arc<dyn LoadRequests>>,
 }
 
 /// What a capture task attempt did.
@@ -137,6 +169,8 @@ struct Table<S: Sink> {
     /// is what the sink holds.
     snapshot: Snapshot,
     whole_at: Option<String>,
+    load_request: u32,
+    loaded_from_seq: Option<i64>,
 }
 
 /// What the driver waits for between two steps.
@@ -264,6 +298,7 @@ where
     {
         let mut stop = pin!(stop);
         loop {
+            self.requests();
             let wake = {
                 let source = self.source;
                 let wanted = self.wanted();
@@ -388,6 +423,39 @@ where
         Ok(())
     }
 
+    /// Takes the requests that are new, at a transaction edge: a table
+    /// asked to load again starts from its first key, and a load asked to
+    /// stop reads no more chunks. The request is stored with the table's
+    /// next rows, and taken again by an attempt that starts before that.
+    fn requests(&mut self) {
+        let Some(loads) = &self.task.loads else {
+            return;
+        };
+        if self.task.snapshot_rows == 0 || self.open.is_some() {
+            return;
+        }
+        for (name, table) in &mut self.tables {
+            let Some(request) = loads.request(name) else {
+                continue;
+            };
+            if request.number <= table.load_request || table.shape.key.is_empty() {
+                continue;
+            }
+            table.load_request = request.number;
+            if request.stop {
+                if table.snapshot != Snapshot::Done {
+                    table.snapshot = Snapshot::Stopped;
+                }
+            } else {
+                table.snapshot = Snapshot::Pending;
+                table.whole_at = None;
+                table.loaded_from_seq = i64::try_from(table.pending)
+                    .ok()
+                    .and_then(|p| table.head.next_seq.checked_add(p));
+            }
+        }
+    }
+
     /// The next chunk to read: the first table with a key whose initial
     /// load is not over, and the key to read after. None inside a
     /// transaction: a chunk is asked for at an edge only.
@@ -399,7 +467,7 @@ where
             let after = match &table.snapshot {
                 Snapshot::Pending => None,
                 Snapshot::Running { next_key, .. } => next_key.clone(),
-                Snapshot::Done => return None,
+                Snapshot::Done | Snapshot::Stopped => return None,
             };
             (!table.shape.key.is_empty()).then(|| (table.shape.clone(), after))
         })
@@ -418,7 +486,7 @@ where
         };
         let done = match &table.snapshot {
             Snapshot::Running { chunks_done, .. } => *chunks_done,
-            Snapshot::Pending | Snapshot::Done => 0,
+            Snapshot::Pending | Snapshot::Done | Snapshot::Stopped => 0,
         };
         table.snapshot = if let Some(key) = chunk.next {
             Snapshot::Running {
@@ -494,6 +562,8 @@ where
                 touched: false,
                 snapshot: head.snapshot.clone(),
                 whole_at: head.whole_at.clone(),
+                load_request: head.load_request,
+                loaded_from_seq: head.loaded_from_seq,
                 head,
             },
         );
@@ -606,6 +676,8 @@ where
         let mut next = table.head.advance(to, table.pending, self.source)?;
         next.snapshot = table.snapshot.clone();
         next.whole_at.clone_from(&table.whole_at);
+        next.load_request = table.load_request;
+        next.loaded_from_seq = table.loaded_from_seq;
         let cursor = next.encode()?;
         let plan = CommitPlan {
             stream: table.stream.clone(),
@@ -635,6 +707,8 @@ where
             table.touched = false;
             table.snapshot = table.head.snapshot.clone();
             table.whole_at.clone_from(&table.head.whole_at);
+            table.load_request = table.head.load_request;
+            table.loaded_from_seq = table.head.loaded_from_seq;
         }
         self.pending = 0;
     }

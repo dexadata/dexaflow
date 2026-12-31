@@ -76,6 +76,9 @@ pub enum Snapshot {
     /// Every chunk is published; the table follows the log only. See
     /// [`TableHead::whole_at`] for when the table holds every row.
     Done,
+    /// The load was stopped on request before its end: the table follows
+    /// the log only and does not hold every row.
+    Stopped,
 }
 
 /// The head of one captured table, stored as its sink's cursor.
@@ -106,6 +109,25 @@ pub struct TableHead {
     /// by `_seq` is the source table at the stream head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whole_at: Option<String>,
+    /// The number of the last request to load the table again, or to stop
+    /// its load, that this head took; zero when there was none. A request
+    /// with a higher number is new.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub load_request: u32,
+    /// The `_seq` of the first row of the last load started on request.
+    /// A row of the table whose last change is below it was not seen by
+    /// that load: once the stream head is past [`TableHead::whole_at`],
+    /// such a row is no longer in the source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaded_from_seq: Option<i64>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature serde calls"
+)]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl TableHead {
@@ -120,6 +142,8 @@ impl TableHead {
             snapshot: Snapshot::Pending,
             next_seq: 0,
             whole_at: None,
+            load_request: 0,
+            loaded_from_seq: None,
         }
     }
 
@@ -363,6 +387,26 @@ mod tests {
             ..TableHead::first("100")
         };
         assert_eq!(TableHead::decode(&h.encode()?)?, h);
+        Ok(())
+    }
+
+    #[test]
+    fn a_table_head_stores_a_load_request_only_when_it_took_one() -> Result<(), Error> {
+        let plain = TableHead::first("100");
+        let text = plain.encode()?.0;
+        assert!(!text.contains("load_request"), "{text}");
+        assert!(!text.contains("loaded_from_seq") && !text.contains("whole_at"));
+        let asked = TableHead {
+            snapshot: Snapshot::Stopped,
+            load_request: 3,
+            loaded_from_seq: Some(17),
+            whole_at: Some("120".to_owned()),
+            ..plain
+        };
+        let text = asked.encode()?.0;
+        assert!(text.contains(r#""load_request":3"#), "{text}");
+        assert!(text.contains(r#""snapshot":"stopped""#), "{text}");
+        assert_eq!(TableHead::decode(&asked.encode()?)?, asked);
         Ok(())
     }
 
