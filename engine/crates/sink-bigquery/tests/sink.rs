@@ -1020,3 +1020,83 @@ async fn a_column_of_another_type_is_refused_at_plan_time() {
         "{err:?}"
     );
 }
+
+#[tokio::test]
+async fn a_datetime_column_for_a_zoneless_timestamp_is_refused_never_retyped() {
+    // A table that holds a zoneless timestamp as DATETIME (made by hand, or
+    // by an older build that took either) is refused at plan time with the
+    // column and both types named: the load would give the column TIMESTAMP.
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1]).await;
+    run_commit_task(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    f.warehouse.with(|db| {
+        db.target_types
+            .insert(target().key(), vec!["DATETIME".to_owned()]);
+    });
+    let zoneless = Schema::new(vec![Field::new(
+        "id",
+        DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, None),
+        false,
+    )]);
+    let err = sink.accepts(&zoneless).await;
+    assert!(
+        matches!(&err, Err(Error::SchemaMismatch(m)) if m.contains("id is TIMESTAMP in the stream and DATETIME in the table")),
+        "{err:?}"
+    );
+}
+
+/// A commit attempt that dies after its load leaves the stage of its
+/// commit filled; the next attempt, a new sink with job ids of its own,
+/// loads the same files into the same stage again. The load replaces the
+/// stage (`WRITE_TRUNCATE`, checked in the REST configuration test), so the
+/// rows never double, and a late run of the dead attempt's load can only
+/// rewrite that stage with the same rows, never the target.
+#[tokio::test]
+async fn a_second_load_of_one_commit_replaces_its_stage_never_doubles_it() {
+    let f = Fixture::new();
+    f.warehouse
+        .with(|db| db.concurrent_aborts = dexaflow_sink_bigquery::MAX_PUBLISH_RUNS + 1);
+    let dead = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&dead, &g, &[1, 2, 3]).await;
+    let p = plan(&g, LoadMode::Append, Expected::Cursor(None), Some("3"));
+    // The first attempt loads, then never publishes.
+    let err = run_commit_task(
+        &dead,
+        p.clone(),
+        std::slice::from_ref(&m),
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(err.is_retryable(), "{err}");
+    let stage_table = dead.tables().stage(&CommitId::of(&stream(), &g)).unwrap();
+    assert_eq!(f.warehouse.ids(&stage_table), [1, 2, 3]);
+
+    let r = run_commit_task(&f.sink(2), p, &[m], &AssumeLive, &NoObserver)
+        .await
+        .unwrap();
+    assert_eq!(r.outcome, CommitOutcome::Applied);
+    assert_eq!(f.warehouse.ids(&target()), [1, 2, 3]);
+    let loads: Vec<String> = f
+        .warehouse
+        .read()
+        .jobs
+        .keys()
+        .filter(|j| j.starts_with("dexaflow_load_"))
+        .cloned()
+        .collect();
+    assert_eq!(loads.len(), 2, "{loads:?}");
+}
