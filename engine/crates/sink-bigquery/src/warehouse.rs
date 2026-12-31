@@ -252,11 +252,8 @@ pub trait Warehouse: Send + Sync {
     ) -> impl Future<Output = Result<Option<Vec<Column>>, Error>> + Send;
 
     /// What the job `job_id` this warehouse ran used, or `None` when it
-    /// does not know. The default knows none.
-    fn job_cost(&self, job_id: &str) -> Option<JobCost> {
-        let _ = job_id;
-        None
-    }
+    /// does not know.
+    fn job_cost(&self, job_id: &str) -> Option<JobCost>;
 
     /// Drops `table` if it exists.
     ///
