@@ -419,6 +419,7 @@ async fn the_stream_head_row_against_bigquery() {
         mode: LoadMode::Append,
         cursor_column: None,
         capture: dexaflow_engine_core::Capture::Log,
+        unique_key: Vec::new(),
     };
     let store = BigQueryStreamHeads::new(live.warehouse(), &beside, &identity).unwrap();
     let table = store.table().clone();

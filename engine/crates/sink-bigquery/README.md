@@ -27,7 +27,14 @@ a table of its own beside the targets,
 publishes. `BigQueryStreamHeads` writes it in one transaction that applies
 only if the row still has the version the attempt read and no newer
 epoch; a write whose reply was lost is asked again under the same job id
-and read back, never repeated. Each table is exactly once; tables are not
+and read back, never repeated. A write that lost to a concurrent one is a
+conflict: the attempt replans instead of retrying. An equal epoch may
+write, since within one attempt the version read decides: a second head
+from a stale read conflicts on the version. The table's name hashes the
+stream's whole identity, so the same stream name in another DAG or tenant
+never shares a head. When a stream is removed from its DAG, its head table
+stays until `BigQueryStreamHeads::remove` drops it; nothing calls that yet,
+so drop the table by hand until the stream sweep does. Each table is exactly once; tables are not
 consistent with each other at an instant, and the stream head's time is
 the one up to which all of them are.
 
@@ -67,8 +74,20 @@ on the staging prefix.
   published. Staged Parquet that no publish took, from a run that never
   reached its commit, is deleted by the commit task's maintenance once it
   is older than the retention (a week).
-- A stream head write is one small query on a one row table (10 MB billed
-  minimum each), once per publish round of a log capture stream.
+- A log capture stream pays this per table and per publish round, and its
+  head write once per round, so the round interval sets the cost. Each
+  publish references four tables (stage, target, head, log), so it bills at
+  least 40 MB; a head write bills at least 10 MB. With one round a minute,
+  a table costs 1,440 load jobs and about 58 GB billed a day (about 1.6 TiB
+  a month), and the head about 14 GB a day; with one round every 5 seconds,
+  17,280 load jobs and about 690 GB a day per table. Two quotas bound the
+  interval: 100,000 load jobs per project a day (about 69 tables at one
+  round a minute) and 25 DML statements per table every 10 seconds. The
+  commit span carries `dexaflow.sink.bytes_billed` and
+  `dexaflow.sink.slot_ms` for each publish, and
+  `BigQueryStreamHeads::write_attributes` gives the same for each head
+  write. List prices and quotas as of December 2026: US$ 6.25 per TiB on
+  demand, the first TiB a month free.
 
 ## Types
 

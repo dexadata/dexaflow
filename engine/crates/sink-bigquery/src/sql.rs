@@ -228,37 +228,47 @@ pub(crate) fn stream_head(table: &TableId) -> String {
     format!("SELECT head, version, epoch FROM {}", table.sql())
 }
 
-/// The conditional write of a stream head row. The table is created
-/// outside the transaction (BigQuery runs no DDL inside one); inside it, a
-/// write already stored answers `already_applied`, and any other row than
-/// the one read raises [`HEAD_CONFLICT`]. Its last statement's single
-/// value is `applied` or `already_applied`.
+/// The conditional write of a stream head row. The first write creates
+/// the table, outside the transaction (BigQuery runs no DDL inside one);
+/// later writes run no DDL at all, since BigQuery allows five metadata
+/// updates per table every ten seconds. Inside the transaction, a write
+/// already stored answers `already_applied`, and any other row than the
+/// one read raises [`HEAD_CONFLICT`]. Its last statement's single value is
+/// `applied` or `already_applied`.
 pub(crate) fn replace_stream_head(w: &HeadWrite) -> String {
     let t = w.table.sql();
-    let change = if w.found.is_some() {
-        format!(
-            "UPDATE {t} SET head = @head, version = @version, epoch = @epoch, \
-             written_at = CURRENT_TIMESTAMP() WHERE version = @found AND epoch <= @epoch;\n\
-             IF @@row_count != 1 THEN\n\
-             \x20 ROLLBACK TRANSACTION;\n\
-             \x20 RAISE USING MESSAGE = '{HEAD_CONFLICT}';\n\
-             END IF;\n"
+    let (create, change) = if w.found.is_some() {
+        (
+            String::new(),
+            format!(
+                "UPDATE {t} SET head = @head, version = @version, epoch = @epoch, \
+                 written_at = CURRENT_TIMESTAMP() WHERE version = @found AND epoch <= @epoch;\n\
+                 IF @@row_count != 1 THEN\n\
+                 \x20 ROLLBACK TRANSACTION;\n\
+                 \x20 RAISE USING MESSAGE = '{HEAD_CONFLICT}';\n\
+                 END IF;\n"
+            ),
         )
     } else {
-        format!(
-            "IF (SELECT COUNT(*) FROM {t}) != 0 THEN\n\
-             \x20 ROLLBACK TRANSACTION;\n\
-             \x20 RAISE USING MESSAGE = '{HEAD_CONFLICT}';\n\
-             END IF;\n\
-             INSERT INTO {t} (head, version, epoch, written_at) \
-             VALUES (@head, @version, @epoch, CURRENT_TIMESTAMP());\n"
+        (
+            format!(
+                "CREATE TABLE IF NOT EXISTS {t} (head STRING NOT NULL, version INT64 NOT NULL, \
+                 epoch INT64 NOT NULL, written_at TIMESTAMP NOT NULL) \
+                 OPTIONS (expiration_timestamp = NULL);\n\
+                 ALTER TABLE {t} SET OPTIONS (expiration_timestamp = NULL);\n"
+            ),
+            format!(
+                "IF (SELECT COUNT(*) FROM {t}) != 0 THEN\n\
+                 \x20 ROLLBACK TRANSACTION;\n\
+                 \x20 RAISE USING MESSAGE = '{HEAD_CONFLICT}';\n\
+                 END IF;\n\
+                 INSERT INTO {t} (head, version, epoch, written_at) \
+                 VALUES (@head, @version, @epoch, CURRENT_TIMESTAMP());\n"
+            ),
         )
     };
     format!(
-        "CREATE TABLE IF NOT EXISTS {t} (head STRING NOT NULL, version INT64 NOT NULL, \
-         epoch INT64 NOT NULL, written_at TIMESTAMP NOT NULL);\n\
-         ALTER TABLE {t} SET OPTIONS (expiration_timestamp = NULL);\n\
-         BEGIN TRANSACTION;\n\
+        "{create}BEGIN TRANSACTION;\n\
          IF EXISTS (SELECT 1 FROM {t} WHERE version = @version AND head = @head) THEN\n\
          \x20 COMMIT TRANSACTION;\n\
          \x20 SELECT 'already_applied' AS outcome;\n\
@@ -566,13 +576,10 @@ SELECT 'applied' AS outcome;"
     fn a_stream_head_write_replaces_only_the_version_it_read() {
         let w = head_write(Some(4));
         let s = replace_stream_head(&w);
-        // DDL runs before the transaction: BigQuery takes none inside one.
+        // A later write runs no DDL: the table exists since the first.
         let begin = s.find("BEGIN TRANSACTION").unwrap();
-        assert!(s.find("CREATE TABLE IF NOT EXISTS").unwrap() < begin, "{s}");
-        assert!(
-            s.find("expiration_timestamp = NULL").unwrap() < begin,
-            "{s}"
-        );
+        assert_eq!(begin, 0, "{s}");
+        assert!(!s.contains("CREATE") && !s.contains("ALTER"), "{s}");
         // A write already stored is answered, not repeated.
         let already = s.find("'already_applied'").unwrap();
         let update = s
@@ -611,6 +618,11 @@ SELECT 'applied' AS outcome;"
         let w = head_write(None);
         let s = replace_stream_head(&w);
         assert!(!s.contains("UPDATE"), "{s}");
+        // The first write makes the table, before the transaction: BigQuery
+        // takes no DDL inside one.
+        let begin = s.find("BEGIN TRANSACTION").unwrap();
+        assert!(s.starts_with("CREATE TABLE IF NOT EXISTS `p.d._dexaflow_stream_s_0123456789abcdef_head` (head STRING NOT NULL, version INT64 NOT NULL, epoch INT64 NOT NULL, written_at TIMESTAMP NOT NULL) OPTIONS (expiration_timestamp = NULL);"), "{s}");
+        assert!(s.find("ALTER TABLE").unwrap() < begin, "{s}");
         let empty = s
             .find("IF (SELECT COUNT(*) FROM `p.d._dexaflow_stream_s_0123456789abcdef_head`) != 0 THEN\n  ROLLBACK TRANSACTION;\n  RAISE USING MESSAGE = 'dexaflow-stream-head-conflict';")
             .unwrap();

@@ -10,10 +10,12 @@
 
 use std::fmt::Write as _;
 
-use dexaflow_engine_core::{Error, HeadVersion, StreamHead, StreamHeadStore, StreamRef};
+use std::sync::Mutex;
+
+use dexaflow_engine_core::{Error, HeadVersion, StreamHead, StreamHeadStore, StreamIdentity};
 use sha2::{Digest, Sha256};
 
-use crate::warehouse::{HeadWrite, PublishOutcome, StoredHead, Warehouse};
+use crate::warehouse::{HeadWrite, JobCost, PublishOutcome, StoredHead, Warehouse};
 use crate::{MAX_PUBLISH_RUNS, TableId, names};
 
 /// How many characters of the stream's name the table name keeps; the
@@ -26,20 +28,25 @@ pub struct BigQueryStreamHeads<W> {
     warehouse: W,
     table: TableId,
     key: String,
+    /// What the last write's job cost, when the warehouse knows.
+    cost: Mutex<Option<JobCost>>,
 }
 
 impl<W: Warehouse> BigQueryStreamHeads<W> {
-    /// The stream head of `stream`, in a table of the dataset of `beside`
-    /// (any target of the stream): `_dexaflow_stream_<name>_<hash>_head`,
-    /// where the hash covers tenant, DAG and stream, so two streams never
-    /// share a row and publishes to different streams never contend.
+    /// The stream head of the stream `identity` names, in a table of the
+    /// dataset of `beside` (any target of the stream):
+    /// `_dexaflow_stream_<name>_<hash>_head`, where the hash covers the
+    /// whole identity (tenant, DAG, stream, mode, capture), so two streams
+    /// never share a row, and writes of different streams never contend:
+    /// BigQuery aborts a transaction on a conflict per table.
     ///
     /// # Errors
     ///
     /// [`Error::Invalid`] when the derived name is not a table name.
-    pub fn new(warehouse: W, beside: &TableId, stream: &StreamRef) -> Result<Self, Error> {
-        let key = hash(stream);
-        let name: String = stream
+    pub fn new(warehouse: W, beside: &TableId, identity: &StreamIdentity) -> Result<Self, Error> {
+        let key = hash(identity)?;
+        let name: String = identity
+            .stream
             .stream()
             .chars()
             .take(NAME_CHARS)
@@ -50,7 +57,42 @@ impl<W: Warehouse> BigQueryStreamHeads<W> {
             warehouse,
             table,
             key,
+            cost: Mutex::new(None),
         })
+    }
+
+    /// What the last write cost, as metric attributes the caller sets on
+    /// its span (the names [`crate::BigQuerySink`] uses for a publish):
+    /// every write is a query job billed by the bytes it reads.
+    #[must_use]
+    pub fn write_attributes(&self) -> Vec<(&'static str, u64)> {
+        let cost = *self
+            .cost
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cost.map_or_else(Vec::new, |c| {
+            vec![
+                ("dexaflow.sink.bytes_billed", c.bytes_billed),
+                ("dexaflow.sink.slot_ms", c.slot_ms),
+            ]
+        })
+    }
+
+    /// Drops the table, for a stream removed from its DAG: nothing reads
+    /// a head whose stream is gone, and the table would stay otherwise.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the service fails.
+    pub async fn remove(&self) -> Result<(), Error> {
+        self.warehouse.drop_table(&self.table).await
+    }
+
+    fn record_cost(&self, job_id: &str) {
+        *self
+            .cost
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = self.warehouse.job_cost(job_id);
     }
 
     /// The table that holds the row.
@@ -83,9 +125,11 @@ impl<W: Warehouse> BigQueryStreamHeads<W> {
     }
 }
 
-/// The first 16 hex characters of a hash of the stream's parts.
-fn hash(stream: &StreamRef) -> String {
-    short_hash([stream.tenant(), stream.dag(), stream.stream()])
+/// The first 16 hex characters of a hash of the stream's identity.
+fn hash(identity: &StreamIdentity) -> Result<String, Error> {
+    let text = serde_json::to_string(identity)
+        .map_err(|e| Error::Invalid(format!("stream identity: {e}")))?;
+    Ok(short_hash([text.as_str()]))
 }
 
 /// The first 16 hex characters of a hash of `parts`, each length prefixed.
@@ -132,7 +176,13 @@ impl<W: Warehouse> StreamHeadStore for BigQueryStreamHeads<W> {
     /// Writes the row, asking a run whose reply was lost again under the
     /// same job id first, and reading the row back before a new run: a
     /// write that committed and lost its reply is found there, so it is
-    /// never taken for a conflict and never repeated.
+    /// never taken for a conflict and never repeated. A write that lost to
+    /// a concurrent one is a conflict, never a retry.
+    ///
+    /// The row refuses an older epoch, behind the check of
+    /// [`StreamHead::advance`], and lets an equal one write: within one
+    /// attempt the version read decides, so a second head from a stale
+    /// read conflicts on the version and never overwrites the first.
     async fn replace(
         &self,
         found: Option<&HeadVersion>,
@@ -159,16 +209,24 @@ impl<W: Warehouse> StreamHeadStore for BigQueryStreamHeads<W> {
                 result = self.warehouse.replace_stream_head(&id, &w).await;
             }
             match result {
-                Ok(PublishOutcome::Applied | PublishOutcome::AlreadyApplied) => return Ok(done),
+                Ok(PublishOutcome::Applied | PublishOutcome::AlreadyApplied) => {
+                    self.record_cost(&id);
+                    return Ok(done);
+                }
+                // The row moved, or a concurrent write on the table won:
+                // this attempt lost the race and replans, never retries
+                // into a loop. A run of this very write that committed
+                // before a lost reply is the one exception, and the row
+                // shows it.
                 Err(Error::Conflict) => {
-                    // A run of this write that committed before a lost
-                    // reply makes a later run see its own row.
                     return if is_write(self.stored().await?.as_ref(), &w) {
                         Ok(done)
                     } else {
                         Err(Error::Conflict)
                     };
                 }
+                // The reply was lost or the service failed: the row tells
+                // whether the write applied.
                 Err(Error::Store(e)) => {
                     let stored = self.stored().await?;
                     if is_write(stored.as_ref(), &w) {

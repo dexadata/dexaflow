@@ -45,6 +45,7 @@ fn identity_of(tenant: &str, dag: &str, stream: &str) -> StreamIdentity {
         mode: LoadMode::Append,
         cursor_column: None,
         capture: Capture::Log,
+        unique_key: Vec::new(),
     }
 }
 

@@ -67,8 +67,7 @@ impl JobError {
         }
         // A transaction that lost to a concurrent one on the same tables,
         // and the service's own transient failures, can be retried.
-        let transient = self.message.contains("concurrent update")
-            || self.message.contains("Could not serialize access")
+        let transient = lost_race(&self.message)
             || matches!(
                 self.reason.as_str(),
                 "backendError"
@@ -86,6 +85,12 @@ impl JobError {
             Error::Invalid(msg)
         }
     }
+}
+
+/// Whether a job failed because a concurrent transaction on the same
+/// table committed first.
+fn lost_race(message: &str) -> bool {
+    message.contains("concurrent update") || message.contains("Could not serialize access")
 }
 
 /// The outcome of a job.
@@ -707,7 +712,12 @@ impl Warehouse for RestWarehouse {
             &sql::replace_stream_head(write),
             &sql::replace_stream_head_params(write),
         );
-        self.script(job_id, config, "stream head write").await
+        match self.script(job_id, config, "stream head write").await {
+            // Only another write of this stream's head touches the table, so
+            // a transaction that lost to a concurrent one lost the race.
+            Err(Error::Store(e)) if lost_race(&e.to_string()) => Err(Error::Conflict),
+            other => other,
+        }
     }
 
     async fn drop_table(&self, table: &TableId) -> Result<(), Error> {
