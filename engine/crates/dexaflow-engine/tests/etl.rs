@@ -83,6 +83,9 @@ struct Fixture {
     pg_sink: bool,
     /// Another sink and its connection, in place of the local directory.
     other_sink: Option<(Value, Value)>,
+    /// The operator's connection limit, which the task file carries under
+    /// `limits` (version 2), as the Local edition sets it.
+    max_connections: Option<u32>,
 }
 
 impl Fixture {
@@ -119,6 +122,7 @@ impl Fixture {
             catalog: None,
             pg_sink: false,
             other_sink: None,
+            max_connections: None,
         }
     }
 
@@ -355,7 +359,7 @@ impl Attempt<'_> {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), v.clone()))
             .collect();
-        let body = json!({
+        let mut body = json!({
             "version": 1,
             "task": {
                 "tenant_id": "default", "dag_id": "lake_load", "dag_version": "v1",
@@ -365,6 +369,10 @@ impl Attempt<'_> {
             "stream": stream,
             "upstream": upstream,
         });
+        if let Some(n) = self.fx.max_connections {
+            body["version"] = json!(2);
+            body["limits"] = json!({"max_connections": n});
+        }
         std::fs::write(&task, body.to_string()).unwrap();
         std::fs::write(&conns, self.fx.connections().to_string()).unwrap();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_dexaflow-engine"));
@@ -1934,4 +1942,40 @@ fn a_stopped_data_task_cancels_its_query_on_the_server() {
         );
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+
+/// The fields of the first log line of `log` whose message is `msg`.
+fn logged(log: &str, msg: &str) -> Value {
+    log.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["msg"] == msg)
+        .unwrap_or_else(|| panic!("no {msg:?} line in:\n{log}"))
+}
+
+#[test]
+fn the_operators_connection_limit_bounds_what_the_plan_and_its_data_task_open() {
+    let Some(conn) = pg() else { return };
+    let run = |limit: Option<u32>| {
+        let mut fx = Fixture::new(&conn);
+        fx.max_connections = limit;
+        let (plan, log) = attempt(&fx, "run1", "plan", "replace").ok_logged();
+        let planned = logged(&log, "stream planned")["connections"]
+            .as_u64()
+            .unwrap();
+        let mut d = attempt(&fx, "run1", "data", "replace");
+        d.upstream = vec![("orders.plan", plan.clone())];
+        let (data, log) = d.ok_logged();
+        let width = logged(&log, "memory budget")["read_width"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(data["rows"].as_u64(), Some(ROWS as u64));
+        (planned, width)
+    };
+    let (default_planned, _) = run(None);
+    let (planned, width) = run(Some(1));
+    assert_eq!(planned, 1, "a limit of 1 plans one connection");
+    assert!(width <= 1, "read width {width} under a limit of 1");
+    // The default plans a snapshot holder and a reader, so the limit is what
+    // brought it down to one.
+    assert!(default_planned > planned, "{default_planned} <= {planned}");
 }
