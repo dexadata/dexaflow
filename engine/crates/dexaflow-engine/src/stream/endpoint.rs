@@ -23,6 +23,12 @@
 //!   `x-amz-security-token`), which the S3 client keeps across a redirect to
 //!   another host. No custom endpoint is allowed, loopback included: an S3
 //!   compatible store takes an access key pair or `anonymous`.
+//! - [`Credentials::Vended`]: storage credentials that a catalog issued
+//!   together with this endpoint, in the same response (an Iceberg REST
+//!   `loadTable` or credentials answer). They were issued for that store, so
+//!   any `http` or `https` host is allowed. The caller passes this kind only
+//!   when both come from one catalog response; an endpoint from the
+//!   connection's extras, or the pod's own session, is [`Credentials::Session`].
 //!
 //! Every client the engine builds from a connection that takes an endpoint
 //! from it calls [`check`] with the kind of credentials it sends.
@@ -50,6 +56,8 @@ pub enum Credentials {
     Bearer,
     /// A session token in a header the client keeps across redirects.
     Session,
+    /// Storage credentials a catalog issued together with this endpoint.
+    Vended,
 }
 
 /// Checks the endpoint `url` that the `name` extra of connection
@@ -83,7 +91,7 @@ pub fn check(
         )));
     };
     match credentials {
-        Credentials::None | Credentials::Static => return Ok(()),
+        Credentials::None | Credentials::Static | Credentials::Vended => return Ok(()),
         Credentials::Bearer if is_loopback(&host) => return Ok(()),
         Credentials::Bearer => {}
         Credentials::Session => {
@@ -193,7 +201,11 @@ mod tests {
 
     #[test]
     fn credentials_a_catalog_vended_with_its_endpoint_go_to_that_endpoint() {
-        for url in ["https://minio.example.com:9000", "http://lakekeeper-minio:9000", "http://127.0.0.1:9000"] {
+        for url in [
+            "https://minio.example.com:9000",
+            "http://lakekeeper-minio:9000",
+            "http://127.0.0.1:9000",
+        ] {
             check("catalog", "s3.endpoint", url, Credentials::Vended)
                 .unwrap_or_else(|e| panic!("{url}: {e}"));
         }
