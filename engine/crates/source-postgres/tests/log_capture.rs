@@ -329,6 +329,7 @@ async fn captured(stored: i64) {
             flush_rows: 40,
             flush_every: Duration::from_millis(15),
             snapshot_rows: if stored > 0 { 25 } else { 0 },
+            loads: None,
         };
         let life = Duration::from_millis(20 + (epoch * 37) % 90);
         if epoch % 2 == 0 {

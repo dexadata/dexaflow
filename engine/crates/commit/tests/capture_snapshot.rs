@@ -13,6 +13,10 @@
 
 mod support;
 
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use dexaflow_engine_commit::{CaptureTask, LoadRequest, LoadRequests};
 use dexaflow_engine_core::{Error, Snapshot, StreamHeadStore};
 use support::{Script, lake, run, script, task};
 
@@ -23,7 +27,7 @@ fn loaded(a: &[i64], transactions: Vec<(u64, Vec<(&'static str, Vec<i64>)>)>) ->
     s
 }
 
-fn chunked(epoch: u64, flush_rows: u64) -> dexaflow_engine_commit::CaptureTask {
+fn chunked(epoch: u64, flush_rows: u64) -> CaptureTask {
     let mut task = task(epoch, flush_rows);
     task.snapshot_rows = 2;
     task
@@ -192,4 +196,191 @@ async fn a_load_goes_on_across_attempts_and_publishes_as_it_goes() {
             .count(),
         20
     );
+}
+
+/// The requests an operator made, as the control plane would hold them.
+#[derive(Debug, Default)]
+struct Asked(Mutex<BTreeMap<String, LoadRequest>>);
+
+impl Asked {
+    fn ask(&self, table: &str, number: u32, stop: bool) {
+        let request = LoadRequest { number, stop };
+        self.0.lock().unwrap().insert(table.to_owned(), request);
+    }
+}
+
+impl LoadRequests for Asked {
+    fn request(&self, table: &str) -> Option<LoadRequest> {
+        self.0.lock().unwrap().get(table).copied()
+    }
+}
+
+fn asking(epoch: u64, asked: &Arc<Asked>) -> CaptureTask {
+    let mut task = chunked(epoch, 1000);
+    task.loads = Some(Arc::clone(asked) as Arc<dyn LoadRequests>);
+    task
+}
+
+/// A table already loaded is loaded again when asked: from its first key,
+/// its rows reads once more, and the head says which request it took and
+/// where the new load starts. The same request is not taken twice.
+#[tokio::test]
+async fn a_table_is_loaded_again_on_request_once() {
+    let mut s = loaded(&[1, 2, 3], vec![(10, vec![("a", vec![9])])]);
+    let lake = lake();
+    let asked = Arc::new(Asked::default());
+    run(&s, &lake, &lake.head(), &asking(1, &asked))
+        .await
+        .unwrap();
+    let first = lake.table_head("a").await;
+    assert_eq!((first.next_seq, first.load_request), (4, 0));
+    assert_eq!(first.loaded_from_seq, None);
+
+    // The source lost a row and gained one since; then the operator asks.
+    s.stored
+        .lock()
+        .unwrap()
+        .insert("a".to_owned(), vec![1, 3, 4]);
+    s.as_of = 15;
+    asked.ask("a", 1, false);
+    // A table that is not captured with a key, or not at all, takes none.
+    asked.ask("nowhere", 1, false);
+    run(&s, &lake, &lake.head(), &asking(2, &asked))
+        .await
+        .unwrap();
+    let changes = lake.changes("a").await;
+    let all: Vec<(i64, &str)> = changes.iter().map(|c| (c.1, c.2.as_str())).collect();
+    assert_eq!(
+        all,
+        [
+            (1, "read"),
+            (2, "read"),
+            (3, "read"),
+            (9, "insert"),
+            (1, "read"),
+            (3, "read"),
+            (4, "read")
+        ]
+    );
+    let head = lake.table_head("a").await;
+    assert_eq!(
+        (head.snapshot.clone(), head.load_request),
+        (Snapshot::Done, 1)
+    );
+    // Rows last changed below this were not in the source at the reload.
+    assert_eq!(head.loaded_from_seq, Some(4));
+    assert_eq!(head.whole_at.as_deref(), Some("15"));
+
+    let chunks = s.chunks.lock().unwrap().len();
+    run(&s, &lake, &lake.head(), &asking(3, &asked))
+        .await
+        .unwrap();
+    assert_eq!(lake.rows("a").await, 7);
+    // Only the empty table b is asked again.
+    assert_eq!(s.chunks.lock().unwrap().len(), chunks + 1);
+    assert_eq!(lake.table_head("a").await, head);
+}
+
+/// A load that runs is stopped when asked: no more chunks, and the head
+/// says the table is not whole. A later request loads it from the start.
+#[tokio::test]
+async fn a_running_load_stops_on_request_and_a_later_request_starts_it_again() {
+    let mut s = loaded(&(1..=40).collect::<Vec<_>>(), vec![]);
+    let lake = lake();
+    let asked = Arc::new(Asked::default());
+    run(&s, &lake, &lake.head(), &asking(1, &asked))
+        .await
+        .unwrap();
+    assert!(matches!(
+        lake.table_head("a").await.snapshot,
+        Snapshot::Running { .. }
+    ));
+    let read = lake.rows("a").await;
+    assert!(read > 0 && read < 40);
+
+    asked.ask("a", 1, true);
+    let before = s
+        .chunks
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.0 == "a")
+        .count();
+    // The stop is stored with the table's next rows.
+    s.transactions.push((10, vec![("a", vec![100])]));
+    run(&s, &lake, &lake.head(), &asking(2, &asked))
+        .await
+        .unwrap();
+    let after = s
+        .chunks
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.0 == "a")
+        .count();
+    assert_eq!(after, before);
+    let head = lake.table_head("a").await;
+    assert_eq!(
+        (head.snapshot.clone(), head.load_request),
+        (Snapshot::Stopped, 1)
+    );
+    assert_eq!((head.whole_at.clone(), head.loaded_from_seq), (None, None));
+    assert_eq!(lake.rows("a").await, read + 1);
+
+    // An older or repeated request changes nothing; a newer one loads.
+    asked.ask("a", 2, false);
+    let mut epoch = 2;
+    loop {
+        epoch += 1;
+        run(&s, &lake, &lake.head(), &asking(epoch, &asked))
+            .await
+            .unwrap();
+        if lake.table_head("a").await.snapshot == Snapshot::Done {
+            break;
+        }
+        assert!(epoch < 40, "the load does not end");
+    }
+    let head = lake.table_head("a").await;
+    assert_eq!(head.load_request, 2);
+    assert_eq!(head.loaded_from_seq, Some(i64::try_from(read).unwrap() + 1));
+    let changes = lake.changes("a").await;
+    let again: Vec<i64> = changes
+        .iter()
+        .filter(|c| c.0 > i64::try_from(read).unwrap())
+        .map(|c| c.1)
+        .collect();
+    assert_eq!(again, (1..=40).collect::<Vec<_>>());
+
+    // A stop of a load that ended leaves it ended.
+    asked.ask("a", 3, true);
+    s.transactions.push((20, vec![("a", vec![200])]));
+    run(&s, &lake, &lake.head(), &asking(epoch + 1, &asked))
+        .await
+        .unwrap();
+    let head = lake.table_head("a").await;
+    assert_eq!((head.snapshot, head.load_request), (Snapshot::Done, 3));
+    assert!(head.whole_at.is_some());
+}
+
+/// A stream that loads nothing takes no request, and a table without a key
+/// cannot be loaded.
+#[tokio::test]
+async fn a_request_needs_a_stream_that_loads_and_a_table_with_a_key() {
+    let asked = Arc::new(Asked::default());
+    asked.ask("a", 1, false);
+    let s = loaded(&[1, 2], vec![(10, vec![("a", vec![9])])]);
+    let lake = lake();
+    let mut task = asking(1, &asked);
+    task.snapshot_rows = 0;
+    run(&s, &lake, &lake.head(), &task).await.unwrap();
+    assert_eq!(lake.table_head("a").await.load_request, 0);
+
+    let mut keyless = loaded(&[1, 2], vec![(10, vec![("a", vec![9])])]);
+    keyless.keyless = vec!["a"];
+    let lake = self::lake();
+    run(&keyless, &lake, &lake.head(), &asking(1, &asked))
+        .await
+        .unwrap();
+    assert_eq!(lake.table_head("a").await.load_request, 0);
+    assert_eq!(lake.rows("a").await, 1);
 }

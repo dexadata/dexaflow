@@ -343,6 +343,7 @@ pub fn task(epoch: u64, flush_rows: u64) -> CaptureTask {
         flush_rows,
         flush_every: Duration::from_secs(3600),
         snapshot_rows: 0,
+        loads: None,
     }
 }
 
