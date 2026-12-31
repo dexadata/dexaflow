@@ -24,7 +24,7 @@ use std::time::Duration;
 use arrow_array::Int64Array;
 use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead};
 use dexaflow_sink_bigquery::{
-    JobCost, Layout, Publish, PublishOutcome, TableId, Tables, Warehouse,
+    Column, JobCost, Layout, Publish, PublishOutcome, TableId, Tables, Warehouse,
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,9 @@ pub struct Db {
     /// from.
     #[serde(default)]
     pub target_columns: BTreeMap<String, Vec<String>>,
+    /// The BigQuery type of each target column, in the same order.
+    #[serde(default)]
+    pub target_types: BTreeMap<String, Vec<String>>,
 }
 
 /// The bytes and slot time every publish job of the fake reports.
@@ -289,6 +292,9 @@ impl Warehouse for FileWarehouse {
                     .and_then(|st| db.stage_columns.get(&st.key()))
                     .cloned()
                 {
+                    // The staged files hold the `id` column only.
+                    db.target_types
+                        .insert(target.clone(), vec!["INT64".to_owned(); cols.len()]);
                     db.target_columns.insert(target.clone(), cols);
                 }
                 if !layout.is_empty() {
@@ -401,14 +407,21 @@ impl Warehouse for FileWarehouse {
         })
     }
 
-    async fn columns(&self, table: &TableId) -> Result<Option<Vec<String>>, Error> {
+    async fn columns(&self, table: &TableId) -> Result<Option<Vec<Column>>, Error> {
         let db = self.read();
-        Ok(db.tables.contains_key(&table.key()).then(|| {
-            db.target_columns
-                .get(&table.key())
-                .cloned()
-                .unwrap_or_default()
-        }))
+        let key = table.key();
+        if !db.tables.contains_key(&key) {
+            return Ok(None);
+        }
+        let names = db.target_columns.get(&key).cloned().unwrap_or_default();
+        let kinds = db.target_types.get(&key).cloned().unwrap_or_default();
+        Ok(Some(
+            names
+                .into_iter()
+                .zip(kinds)
+                .map(|(name, kind)| Column { name, kind })
+                .collect(),
+        ))
     }
 
     async fn drop_table(&self, table: &TableId) -> Result<(), Error> {
