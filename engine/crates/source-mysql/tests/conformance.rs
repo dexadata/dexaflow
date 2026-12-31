@@ -543,6 +543,82 @@ async fn on_schema_change_decides_the_next_plan() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_published_names_decide_the_next_plan_through_the_sinks_fold() {
+    use dexaflow_engine_core::NameFold;
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec("CREATE TABLE pn (id int PRIMARY KEY, Amount int, note text)")
+        .await;
+    let source = db.source(one_conn());
+    let table = db.table("pn");
+    let next = |previous: &[&str], policy, fold| {
+        let mut r = full(table.clone());
+        r.previous_columns = Some(previous.iter().map(|&p| p.to_owned()).collect());
+        r.on_schema_change = policy;
+        r.name_fold = fold;
+        r
+    };
+    // The sink's upper case names are the source's columns.
+    let p = source
+        .plan(&next(
+            &["ID", "AMOUNT", "NOTE"],
+            OnSchemaChange::Fail,
+            NameFold::Upper,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(p.columns.len(), 3);
+    // A new column is named as the source spells it; ignore_new leaves it.
+    let e = source
+        .plan(&next(
+            &["ID", "NOTE"],
+            OnSchemaChange::Fail,
+            NameFold::Upper,
+        ))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("\"Amount\" was added"), "{e}");
+    let p = source
+        .plan(&next(
+            &["ID", "NOTE"],
+            OnSchemaChange::IgnoreNew,
+            NameFold::Upper,
+        ))
+        .await
+        .unwrap();
+    let names: Vec<&str> = p.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["id", "note"]);
+    // A dropped column is named as the sink stores it, under every policy.
+    for policy in [
+        OnSchemaChange::Fail,
+        OnSchemaChange::AddColumns,
+        OnSchemaChange::IgnoreNew,
+    ] {
+        let e = source
+            .plan(&next(
+                &["ID", "AMOUNT", "NOTE", "GONE"],
+                policy,
+                NameFold::Upper,
+            ))
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("\"GONE\" was dropped"), "{e}");
+    }
+    // Without the fold the sink's names are other columns.
+    let e = source
+        .plan(&next(
+            &["ID", "AMOUNT", "NOTE"],
+            OnSchemaChange::AddColumns,
+            NameFold::Exact,
+        ))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("\"ID\" was dropped"), "{e}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_snapshot_budget_refuses_or_falls_back() {
     let Some(mut db) = Db::new().await else {
         return;

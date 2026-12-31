@@ -205,6 +205,13 @@ retyped fails the plan under every policy, and a new one fails it under
 table, with a message that names the column, so the choice today is between
 `ignore_new` and a new sink path. With a transform the SELECT list decides
 the columns, and the plan fails when they are not the table's.
+A sink that stores names in one case (a warehouse that upper cases
+unquoted identifiers) says so, and the plan compares the source's names
+with the table's in that case, naming a new column as the source spells
+it; two source columns the sink would store as one name fail the plan
+under every policy, naming both. The MySQL source applies the same policy
+to the published table, and it refuses `on_bad_value: rescue` and reads
+no column type it has no mapping for, naming the column and a cast.
 Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
 lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
 broken record, a schema mismatch, another generation published first), 4 a

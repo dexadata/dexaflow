@@ -7,6 +7,7 @@
 
 mod error;
 mod ids;
+mod names;
 mod observer;
 mod records;
 mod sink;
@@ -19,6 +20,7 @@ pub use error::{BoxError, Error};
 /// item 6, amendment of 2026-12-30). A sink records it with the column.
 pub const SOURCE_TYPE_KEY: &str = "dexaflow.source_type";
 pub use ids::{Attempt, CommitId, Generation, StreamRef, check_name};
+pub use names::NameFold;
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{
     ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest, SinkHead,

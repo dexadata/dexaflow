@@ -311,6 +311,8 @@ fn a_mysql_table_loads_every_row_once_through_a_killed_data_task() {
     let (plan, done) = whole_run(&fx, "run1", "replace");
     assert_eq!(plan["dexaflow_stream"], "plan");
     assert_eq!(plan["source"]["view"], "session_snapshot", "{plan}");
+    // MySQL reads no column as its text: every type it plans is mapped.
+    assert!(plan.get("text_columns").is_none(), "{plan}");
     let done = done.unwrap();
     assert_eq!(done["outcome"], "applied", "{done}");
     assert_eq!(done["rows"], ROWS);

@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use dexaflow_engine_core::NameFold;
+
 use crate::values::OnSchemaChange;
 
 /// A column of a plan, as the schema policy compares it.
@@ -31,6 +33,15 @@ pub enum SchemaChange {
         /// New type as the source names it.
         to: String,
     },
+    /// Two source columns are one name in a sink that folds names.
+    FoldCollision {
+        /// The first of the two, as the source spells it.
+        first: String,
+        /// The second, as the source spells it.
+        second: String,
+        /// The name the sink would store for both.
+        stored: String,
+    },
 }
 
 impl fmt::Display for SchemaChange {
@@ -41,6 +52,15 @@ impl fmt::Display for SchemaChange {
             Self::Retyped { column, from, to } => {
                 write!(f, "column {column:?} changed type from {from} to {to}")
             }
+            Self::FoldCollision {
+                first,
+                second,
+                stored,
+            } => write!(
+                f,
+                "columns {first:?} and {second:?} are both stored as {stored:?} by the sink; \
+                 rename one in a view"
+            ),
         }
     }
 }
@@ -93,6 +113,62 @@ pub fn reconcile_schema<C: PlanColumn>(
         }
     }
     let is_old = |c: &C| previous.iter().any(|o| o.name() == c.name());
+    match policy {
+        OnSchemaChange::Fail => match current.iter().find(|c| !is_old(c)) {
+            Some(added) => Err(SchemaChange::Added(added.name().to_owned())),
+            None => Ok(current.to_vec()),
+        },
+        OnSchemaChange::AddColumns => Ok(current.to_vec()),
+        OnSchemaChange::IgnoreNew => Ok(current.iter().filter(|c| is_old(c)).cloned().collect()),
+    }
+}
+
+/// Fails when two of `current` are one name in a sink that stores names
+/// with `fold`: it could hold only one of them, whatever the policy. A
+/// plan checks it on every load, the first included. O(n) on the column
+/// count.
+///
+/// # Errors
+///
+/// [`SchemaChange::FoldCollision`], naming the first two such columns.
+pub fn check_fold<C: PlanColumn>(current: &[C], fold: NameFold) -> Result<(), SchemaChange> {
+    match fold.collision(current.iter().map(PlanColumn::name)) {
+        Some((first, second, stored)) => Err(SchemaChange::FoldCollision {
+            first: first.to_owned(),
+            second: second.to_owned(),
+            stored,
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The columns a new plan reads, given the column names of the published
+/// table and the policy (ADR 0128 item 7), when no previous plan's schema
+/// is known. The sink stores names with `fold`, so each source name is
+/// compared folded; a difference is reported in the spelling of its side:
+/// a dropped column as the sink stores it, an added one as the source
+/// spells it. A dropped column always fails; the read keeps the source's
+/// column order. O(n x m) on column counts, which are small.
+///
+/// # Errors
+///
+/// A fold collision, then the first change the policy does not accept.
+pub fn reconcile_names<C: PlanColumn>(
+    previous: &[String],
+    current: &[C],
+    policy: OnSchemaChange,
+    fold: NameFold,
+) -> Result<Vec<C>, SchemaChange> {
+    check_fold(current, fold)?;
+    let stored: Vec<std::borrow::Cow<'_, str>> =
+        current.iter().map(|c| fold.apply(c.name())).collect();
+    if let Some(gone) = previous
+        .iter()
+        .find(|old| !stored.iter().any(|s| s == old.as_str()))
+    {
+        return Err(SchemaChange::Dropped(gone.clone()));
+    }
+    let is_old = |c: &C| previous.iter().any(|p| *p == fold.apply(c.name()));
     match policy {
         OnSchemaChange::Fail => match current.iter().find(|c| !is_old(c)) {
             Some(added) => Err(SchemaChange::Added(added.name().to_owned())),
@@ -202,6 +278,134 @@ mod tests {
         assert_eq!(
             first_difference(&plan, &[Col("a", "int"), Col("b", "text"), Col("z", "int")]),
             Some(SchemaChange::Added("z".into()))
+        );
+    }
+
+    const POLICIES: [OnSchemaChange; 3] = [
+        OnSchemaChange::Fail,
+        OnSchemaChange::AddColumns,
+        OnSchemaChange::IgnoreNew,
+    ];
+
+    fn names(n: &[&str]) -> Vec<String> {
+        n.iter().map(|&s| s.to_owned()).collect()
+    }
+
+    #[test]
+    fn published_names_decide_the_next_plan_by_policy() {
+        let prev = names(&["a", "b"]);
+        let same = [Col("a", "int"), Col("b", "text")];
+        let added = [Col("a", "int"), Col("c", "int"), Col("b", "text")];
+        for p in POLICIES {
+            assert_eq!(
+                reconcile_names(&prev, &same, p, NameFold::Exact),
+                Ok(same.to_vec())
+            );
+            // A type is the sink's to compare: the same names pass here.
+            let retyped = [Col("a", "bigint"), Col("b", "text")];
+            assert_eq!(
+                reconcile_names(&prev, &retyped, p, NameFold::Exact),
+                Ok(retyped.to_vec())
+            );
+            assert_eq!(
+                reconcile_names(
+                    &prev,
+                    &[Col("c", "int"), Col("a", "int")],
+                    p,
+                    NameFold::Exact
+                ),
+                Err(SchemaChange::Dropped("b".into())),
+                "a dropped column wins over an added one"
+            );
+        }
+        assert_eq!(
+            reconcile_names(&prev, &added, OnSchemaChange::Fail, NameFold::Exact),
+            Err(SchemaChange::Added("c".into()))
+        );
+        assert_eq!(
+            reconcile_names(&prev, &added, OnSchemaChange::AddColumns, NameFold::Exact),
+            Ok(added.to_vec())
+        );
+        assert_eq!(
+            reconcile_names(&prev, &added, OnSchemaChange::IgnoreNew, NameFold::Exact),
+            Ok(same.to_vec())
+        );
+    }
+
+    #[test]
+    fn a_folding_sink_compares_its_names_through_the_fold() {
+        let prev = names(&["ID", "AMOUNT"]);
+        let same = [Col("id", "bigint"), Col("amount", "text")];
+        for p in POLICIES {
+            assert_eq!(
+                reconcile_names(&prev, &same, p, NameFold::Upper),
+                Ok(same.to_vec())
+            );
+            // A dropped column is the sink's name; nothing in the source has it.
+            assert_eq!(
+                reconcile_names(&prev, &same[..1], p, NameFold::Upper),
+                Err(SchemaChange::Dropped("AMOUNT".into()))
+            );
+        }
+        let added = [
+            Col("id", "bigint"),
+            Col("Note", "text"),
+            Col("amount", "text"),
+        ];
+        // An added column is named as the source spells it.
+        assert_eq!(
+            reconcile_names(&prev, &added, OnSchemaChange::Fail, NameFold::Upper),
+            Err(SchemaChange::Added("Note".into()))
+        );
+        assert_eq!(
+            reconcile_names(&prev, &added, OnSchemaChange::IgnoreNew, NameFold::Upper),
+            Ok(same.to_vec())
+        );
+        assert_eq!(
+            reconcile_names(
+                &names(&["id", "amount"]),
+                &same,
+                OnSchemaChange::Fail,
+                NameFold::Lower
+            ),
+            Ok(same.to_vec())
+        );
+        // Without the fold every column would be new and both old ones gone.
+        assert_eq!(
+            reconcile_names(&prev, &same, OnSchemaChange::Fail, NameFold::Exact),
+            Err(SchemaChange::Dropped("ID".into()))
+        );
+    }
+
+    #[test]
+    fn two_source_columns_one_folded_name_fail_under_every_policy() {
+        let current = [
+            Col("id", "bigint"),
+            Col("Amount", "text"),
+            Col("AMOUNT", "int"),
+        ];
+        let collide = SchemaChange::FoldCollision {
+            first: "Amount".into(),
+            second: "AMOUNT".into(),
+            stored: "AMOUNT".into(),
+        };
+        assert_eq!(check_fold(&current, NameFold::Upper), Err(collide.clone()));
+        for p in POLICIES {
+            assert_eq!(
+                reconcile_names(&names(&["ID"]), &current, p, NameFold::Upper),
+                Err(collide.clone())
+            );
+            assert_eq!(
+                reconcile_names(&names(&["ID", "AMOUNT"]), &current, p, NameFold::Upper),
+                Err(collide.clone()),
+                "the collision wins over every other change"
+            );
+        }
+        assert_eq!(check_fold(&current, NameFold::Exact), Ok(()));
+        assert_eq!(
+            collide.to_string(),
+            "columns \"Amount\" and \"AMOUNT\" are both stored as \"AMOUNT\" by the sink; \
+             rename one in a view"
         );
     }
 }

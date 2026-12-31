@@ -149,3 +149,31 @@ fn a_span_names_the_database_only_when_the_connection_has_one() {
             .any(|kv| kv.key.as_str() == "db.namespace" && kv.value.to_string() == "postgres")
     );
 }
+
+#[test]
+fn the_rescue_column_is_found_and_left_out_in_the_sinks_spelling() {
+    let spec = |rescue: bool| -> StreamSpec {
+        let mut v = json!({
+            "name": "orders",
+            "role": "plan",
+            "source": {"conn_id": "pg", "table": "t"},
+            "sink": {"conn_id": "lake", "path": "p"},
+        });
+        if rescue {
+            v["on_bad_value"] = json!("rescue");
+        }
+        serde_json::from_value(v).unwrap()
+    };
+    let upper = || Some(vec!["ID".to_owned(), "_RESCUED_DATA".to_owned()]);
+    assert_eq!(
+        with_rescue(&spec(true), upper(), NameFold::Upper).unwrap(),
+        Some(vec!["ID".to_owned()])
+    );
+    assert!(with_rescue(&spec(false), upper(), NameFold::Upper).is_err());
+    // Under the stream's own spelling the upper case column is another.
+    assert!(with_rescue(&spec(true), upper(), NameFold::Exact).is_err());
+    assert_eq!(
+        with_rescue(&spec(true), None, NameFold::Upper).unwrap(),
+        None
+    );
+}

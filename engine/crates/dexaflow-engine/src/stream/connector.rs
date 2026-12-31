@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use arrow_schema::SchemaRef;
-use dexaflow_engine_core::{Cursor, Error, Source};
+use dexaflow_engine_core::{Cursor, Error, NameFold, Source};
 use dexaflow_source_contract::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange};
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_postgres::PostgresSource;
@@ -48,7 +48,8 @@ pub trait Connector: Source<Plan: Planned> + Sized + 'static {
 
     /// The plan request of a stream, past the sink's cursor `from`, with
     /// the column names of the table the sink has published (`None` with a
-    /// transform or before the first publish) for the schema policy.
+    /// transform or before the first publish) for the schema policy, in the
+    /// spelling of the sink's `fold`.
     ///
     /// # Errors
     ///
@@ -60,13 +61,13 @@ pub trait Connector: Source<Plan: Planned> + Sized + 'static {
         conn: &Connection,
         from: Option<&Cursor>,
         published: Option<Vec<String>>,
+        fold: NameFold,
     ) -> Result<Self::Request, RunError>;
 
     /// Asks `request` to read `columns` as the source's own text, for types
     /// the sink cannot hold. Returns whether the source can; one that
     /// cannot leaves them to the sink check, which refuses them by name.
-    fn read_as_text(request: &mut Self::Request, columns: Vec<String>) -> bool {
-        let _ = (request, columns);
+    fn read_as_text(_request: &mut Self::Request, _columns: Vec<String>) -> bool {
         false
     }
 
@@ -129,6 +130,23 @@ fn table_name(spec: &StreamSpec) -> Result<&str, RunError> {
     })
 }
 
+/// A schema change a plan refused, as the core's mismatch: a retry reads
+/// the same schema. The policy decides a new column, so the message says
+/// so; it cannot help two columns one name in the sink.
+fn schema_mismatch(
+    e: &dyn std::fmt::Display,
+    change: &dexaflow_source_contract::SchemaChange,
+) -> Error {
+    match change {
+        dexaflow_source_contract::SchemaChange::FoldCollision { .. } => {
+            Error::SchemaMismatch(e.to_string())
+        }
+        _ => Error::SchemaMismatch(format!(
+            "{e}; on_schema_change decides what a new column does"
+        )),
+    }
+}
+
 fn contract(spec: &StreamSpec, e: impl std::fmt::Display) -> RunError {
     RunError::Contract(format!("connection {}: {e}", spec.source.conn_id))
 }
@@ -179,6 +197,7 @@ impl Connector for PostgresSource {
         _conn: &Connection,
         from: Option<&Cursor>,
         published: Option<Vec<String>>,
+        fold: NameFold,
     ) -> Result<Self::Request, RunError> {
         use dexaflow_source_postgres::sql::TableRef;
         use dexaflow_source_postgres::{
@@ -212,6 +231,7 @@ impl Connector for PostgresSource {
                 Some(OnBadValue::Rescue) => PgOnBadValue::Rescue,
                 Some(OnBadValue::Fail) | None => PgOnBadValue::Fail,
             },
+            name_fold: fold,
         })
     }
 
@@ -222,9 +242,9 @@ impl Connector for PostgresSource {
 
     fn plan_error(e: Self::Error) -> Error {
         match e {
-            dexaflow_source_postgres::Error::SchemaChanged { .. } => Error::SchemaMismatch(
-                format!("{e}; on_schema_change decides what a new column does"),
-            ),
+            dexaflow_source_postgres::Error::SchemaChanged { ref change, .. } => {
+                schema_mismatch(&e, change)
+            }
             e => Error::store(e),
         }
     }
@@ -276,7 +296,8 @@ impl Connector for MySqlSource {
         spec: &StreamSpec,
         conn: &Connection,
         from: Option<&Cursor>,
-        _published: Option<Vec<String>>,
+        published: Option<Vec<String>>,
+        fold: NameFold,
     ) -> Result<Self::Request, RunError> {
         use dexaflow_source_mysql::TableRef;
         if spec.on_bad_value == Some(OnBadValue::Rescue) {
@@ -309,6 +330,8 @@ impl Connector for MySqlSource {
             mode: read_mode(spec, from).map_err(RunError::from)?,
             on_schema_change: schema_policy(spec),
             previous_schema: None,
+            previous_columns: published,
+            name_fold: fold,
             split_key: None,
             spread: spec.data_tasks() > 1,
         })
@@ -316,9 +339,9 @@ impl Connector for MySqlSource {
 
     fn plan_error(e: Self::Error) -> Error {
         match e {
-            dexaflow_source_mysql::Error::SchemaChanged { .. } => Error::SchemaMismatch(format!(
-                "{e}; on_schema_change decides what a new column does"
-            )),
+            dexaflow_source_mysql::Error::SchemaChanged { ref change, .. } => {
+                schema_mismatch(&e, change)
+            }
             dexaflow_source_mysql::Error::Refused { .. }
             | dexaflow_source_mysql::Error::InvalidRequest(_) => Error::Invalid(e.to_string()),
             e => Error::store(e),

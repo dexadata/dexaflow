@@ -44,11 +44,11 @@ use std::time::Duration;
 
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
-use dexaflow_engine_core::{Estimate, SourceCost, SourcePlan, ViewKind};
+use dexaflow_engine_core::{Estimate, NameFold, SourceCost, SourcePlan, ViewKind};
 use dexaflow_source_contract::{
     BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, SchemaChange, Window,
-    choose_view, estimate_seconds, first_difference, lower_bound, reader_connections,
-    reconcile_schema, split_count, task_connections, upper_bound,
+    check_fold, choose_view, estimate_seconds, first_difference, lower_bound, reader_connections,
+    reconcile_names, reconcile_schema, split_count, task_connections, upper_bound,
 };
 use futures_util::Stream;
 use futures_util::future::BoxFuture;
@@ -106,10 +106,20 @@ pub struct PlanRequest {
     pub casts: BTreeMap<String, String>,
     /// Full refresh or incremental.
     pub mode: Mode,
-    /// Schema policy against `previous_schema`.
+    /// Schema policy against `previous_schema`, or else against
+    /// `previous_columns`.
     pub on_schema_change: OnSchemaChange,
     /// The columns the previous plan of this stream recorded.
     pub previous_schema: Option<Vec<PlannedColumn>>,
+    /// The column names of the table the sink has published, in its
+    /// spelling, when no previous plan's schema is known (ADR 0128 item 7).
+    #[serde(default)]
+    pub previous_columns: Option<Vec<String>>,
+    /// How the sink stores column names: `previous_columns` are in its
+    /// spelling, and two source columns it would store as one name fail
+    /// the plan.
+    #[serde(default)]
+    pub name_fold: NameFold,
     /// A column with a single column unique index to cut key ranges on,
     /// when the primary key is not one integer column. Unset, an
     /// incremental stream's integer cursor cuts its window.
@@ -132,6 +142,8 @@ impl PlanRequest {
             mode: Mode::FullRefresh,
             on_schema_change: OnSchemaChange::Fail,
             previous_schema: None,
+            previous_columns: None,
+            name_fold: NameFold::Exact,
             split_key: None,
             spread: false,
         }
@@ -308,10 +320,17 @@ impl MySqlSource {
         } = table_info(&mut c, table).await?;
 
         let current = planned_columns(&describe(&mut c, table).await?, request)?;
-        let columns = match &request.previous_schema {
-            Some(prev) => reconcile_schema(prev, &current, request.on_schema_change)
+        // Two columns the sink would store as one name fail every load, the
+        // first included, whatever the policy.
+        check_fold(&current, request.name_fold).map_err(|change| schema_changed(table, change))?;
+        let columns = match (&request.previous_schema, &request.previous_columns) {
+            (Some(prev), _) => reconcile_schema(prev, &current, request.on_schema_change)
                 .map_err(|change| schema_changed(table, change))?,
-            None => current,
+            (None, Some(names)) => {
+                reconcile_names(names, &current, request.on_schema_change, request.name_fold)
+                    .map_err(|change| schema_changed(table, change))?
+            }
+            (None, None) => current,
         };
 
         let incremental = matches!(request.mode, Mode::Incremental { .. });
@@ -1291,6 +1310,31 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_signed_or_narrow_integer_cursor_cuts_a_window() {
+        let col = |name: &str, decoder| PlannedColumn {
+            name: name.into(),
+            source_type: String::new(),
+            cast: None,
+            decoder,
+        };
+        let columns = [
+            col("id", Decoder::Int64),
+            col("small", Decoder::UInt16),
+            col("big", Decoder::UInt64),
+            col("at", Decoder::DateTime),
+        ];
+        assert!(is_integer_cursor(&columns, "id"));
+        assert!(is_integer_cursor(&columns, "small"));
+        // An unsigned 64 bit value does not fit the signed bounds of a cut.
+        assert!(!is_integer_cursor(&columns, "big"));
+        assert!(!is_integer_cursor(&columns, "at"));
+        assert!(!is_integer_cursor(&columns, "missing"));
+        // The name and the type must both be the cursor's.
+        assert!(!is_integer_cursor(&[col("id", Decoder::Text)], "id"));
+        assert!(!is_integer_cursor(&[col("other", Decoder::Int64)], "id"));
+    }
 
     fn src(name: &str, data_type: &str) -> SourceColumn {
         SourceColumn {

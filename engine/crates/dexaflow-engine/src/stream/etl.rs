@@ -28,8 +28,8 @@ use dexaflow_engine_commit::{
     AssumeLive, DataTask, NoCopy, PlanTask, run_commit_task, run_data_task, run_plan_task,
 };
 use dexaflow_engine_core::{
-    Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NoObserver, Session,
-    Sink, SourceCost, SourcePlan, StreamRef,
+    Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NameFold, NoObserver,
+    Session, Sink, SourceCost, SourcePlan, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_mysql::MySqlSource;
@@ -437,12 +437,14 @@ async fn published_columns<S: Sink>(
 fn with_rescue(
     spec: &StreamSpec,
     published: Option<Vec<String>>,
+    fold: NameFold,
 ) -> Result<Option<Vec<String>>, Error> {
     let Some(mut columns) = published else {
         return Ok(None);
     };
     let rescue = matches!(spec.on_bad_value, Some(OnBadValue::Rescue));
-    match (rescue, columns.iter().any(|c| c == RESCUED_DATA)) {
+    let stored = fold.apply(RESCUED_DATA);
+    match (rescue, columns.iter().any(|c| *c == stored)) {
         (true, false) => Err(Error::SchemaMismatch(format!(
             "on_bad_value: rescue adds the column {RESCUED_DATA}, which the table published at \
              this sink path does not have; write the stream to a new sink path to rescue values"
@@ -452,7 +454,7 @@ fn with_rescue(
              on_bad_value: rescue; keep on_bad_value: rescue, or write the stream to a new sink path"
         ))),
         _ => {
-            columns.retain(|c| c != RESCUED_DATA);
+            columns.retain(|c| *c != stored);
             Ok(Some(columns))
         }
     }
@@ -499,10 +501,12 @@ async fn plan_source<C: Connector, S: Sink>(
 ) -> Result<C::Plan, Error> {
     let spec = &inv.stream;
     let conn = inv.source_connection();
-    let mut request = C::request(spec, conn, from.as_ref(), published).map_err(|e| match e {
-        RunError::Failed(e) => e,
-        other => Error::Invalid(other.to_string()),
-    })?;
+    let mut request = C::request(spec, conn, from.as_ref(), published, sink.name_fold()).map_err(
+        |e| match e {
+            RunError::Failed(e) => e,
+            other => Error::Invalid(other.to_string()),
+        },
+    )?;
     let planned = traced(
         cx,
         "source.plan",
@@ -579,14 +583,14 @@ async fn plan<C: Connector, S: PlanSink>(
         cursor_column: spec.cursor_column.clone(),
     };
     // A request the source cannot make fails before the sink is read.
-    C::request(spec, inv.source_connection(), None, None)?;
+    C::request(spec, inv.source_connection(), None, None, sink.name_fold())?;
     // A store that would let two commits both publish fails the plan
     // before any read (issue #3156).
     sink.check_publish(&task.generation).await?;
     // The sink's head is the truth every plan starts from (ADR 0127 item
     // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
     // copy of the cursor yet, so there is none to repair.
-    let published = with_rescue(spec, published_columns(spec, sink).await?)?;
+    let published = with_rescue(spec, published_columns(spec, sink).await?, sink.name_fold())?;
     let generated = run_plan_task(sink, &NoCopy, &task, |from| {
         plan_source(inv, source, sink, from, published, cx)
     })

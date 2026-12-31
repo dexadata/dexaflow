@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use arrow_schema::{Field, Schema, SchemaRef};
-use dexaflow_engine_core::{Cursor, SOURCE_TYPE_KEY, SourcePlan};
+use dexaflow_engine_core::{Cursor, NameFold, SOURCE_TYPE_KEY, SourcePlan};
 pub use dexaflow_engine_core::{Estimate, SourceCost, ViewKind};
 pub use dexaflow_source_contract::{ConnectionLimits, CursorValue, Mode, OnSchemaChange, Window};
 use serde::{Deserialize, Serialize};
@@ -185,6 +185,11 @@ pub struct PlanRequest {
     /// What a read does with a value its column cannot hold.
     #[serde(default)]
     pub on_bad_value: OnBadValue,
+    /// How the sink stores column names: `previous_columns` are in its
+    /// spelling, and two source columns it would store as one name fail
+    /// the plan.
+    #[serde(default)]
+    pub name_fold: NameFold,
 }
 
 /// One unit of reading.

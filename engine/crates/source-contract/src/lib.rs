@@ -20,5 +20,7 @@ pub use decide::{
     choose_view, estimate_seconds, lower_bound, reader_connections, split_count, task_connections,
     upper_bound,
 };
-pub use schema::{PlanColumn, SchemaChange, first_difference, reconcile_schema};
+pub use schema::{
+    PlanColumn, SchemaChange, check_fold, first_difference, reconcile_names, reconcile_schema,
+};
 pub use values::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, Window};
