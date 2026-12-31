@@ -123,7 +123,11 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Tests under the coverage floor
-        run: cargo llvm-cov --workspace --locked --fail-under-lines "$COVERAGE_FLOOR"
+        # A connector whose server the test environment did not start (its
+        # code did not change) leaves the floor: ENGINE_COVERAGE_IGNORE.
+        run: |
+          cargo llvm-cov --workspace --locked --fail-under-lines "$COVERAGE_FLOOR" \
+            ${ENGINE_COVERAGE_IGNORE:+--ignore-filename-regex "$ENGINE_COVERAGE_IGNORE"}
 
       - name: Dependency policy (advisories, licenses, sources)
         run: cargo deny check

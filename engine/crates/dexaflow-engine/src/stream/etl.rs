@@ -32,6 +32,7 @@ use dexaflow_engine_core::{
     Session, Sink, SourceCost, SourcePlan, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
+use dexaflow_source_mongodb::MongoSource;
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_postgres::PostgresSource;
 use dexaflow_source_postgres::decode::RESCUED_DATA;
@@ -45,7 +46,7 @@ use crate::telemetry;
 
 use super::bigquery;
 use super::budget::{self, Budget};
-use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned};
+use super::connector::{Connector, MONGODB_TYPES, MYSQL_TYPES, POSTGRES_TYPES, Planned};
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
@@ -121,12 +122,15 @@ pub async fn run(
         run_with::<PostgresSource>(inv, log, stop, cx).await
     } else if MYSQL_TYPES.contains(&conn_type) {
         run_with::<MySqlSource>(inv, log, stop, cx).await
+    } else if MONGODB_TYPES.contains(&conn_type) {
+        run_with::<MongoSource>(inv, log, stop, cx).await
     } else {
         Err(RunError::Unsupported(format!(
             "no source connector for conn_type {conn_type} in this build (supported: {})",
             POSTGRES_TYPES
                 .iter()
                 .chain(MYSQL_TYPES)
+                .chain(MONGODB_TYPES)
                 .copied()
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -432,6 +436,13 @@ async fn published_columns<S: Sink>(
     })
 }
 
+/// Whether the plan reads the sink's published schema for the source: only
+/// a source that asks for it, and not with a transform, whose SELECT list
+/// decides the columns.
+fn reads_published_schema<C: Connector>(spec: &StreamSpec) -> bool {
+    C::READS_PUBLISHED_SCHEMA && spec.transform.is_none()
+}
+
 /// The published columns the source compares its own with: the rescue
 /// column is the stream's, not the source's, so it is left out. A stream
 /// keeps its rescue setting for the life of its table: turning it on adds
@@ -440,11 +451,14 @@ fn with_rescue(
     spec: &StreamSpec,
     published: Option<Vec<String>>,
     fold: NameFold,
+    rescues_by_default: bool,
 ) -> Result<Option<Vec<String>>, Error> {
     let Some(mut columns) = published else {
         return Ok(None);
     };
-    let rescue = matches!(spec.on_bad_value, Some(OnBadValue::Rescue));
+    let rescue = spec
+        .on_bad_value
+        .map_or(rescues_by_default, |v| v == OnBadValue::Rescue);
     let stored = fold.apply(RESCUED_DATA);
     match (rescue, columns.iter().any(|c| *c == stored)) {
         (true, false) => Err(Error::SchemaMismatch(format!(
@@ -499,6 +513,7 @@ async fn plan_source<C: Connector, S: Sink>(
     sink: &S,
     from: Option<Cursor>,
     published: Option<Vec<String>>,
+    published_schema: Option<arrow_schema::SchemaRef>,
     cx: &Context,
 ) -> Result<C::Plan, Error> {
     let spec = &inv.stream;
@@ -509,6 +524,9 @@ async fn plan_source<C: Connector, S: Sink>(
             other => Error::Invalid(other.to_string()),
         },
     )?;
+    if let Some(schema) = published_schema {
+        C::with_published_schema(&mut request, schema);
+    }
     let planned = traced(
         cx,
         "source.plan",
@@ -592,9 +610,21 @@ async fn plan<C: Connector, S: PlanSink>(
     // The sink's head is the truth every plan starts from (ADR 0127 item
     // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
     // copy of the cursor yet, so there is none to repair.
-    let published = with_rescue(spec, published_columns(spec, sink).await?, sink.name_fold())?;
+    let published = with_rescue(
+        spec,
+        published_columns(spec, sink).await?,
+        sink.name_fold(),
+        C::RESCUES_BY_DEFAULT,
+    )?;
+    // A source without a schema of its own takes its kinds from the table
+    // after the first publish; with a transform the SELECT list decides.
+    let published_schema = if reads_published_schema::<C>(spec) {
+        sink.published_schema().await?
+    } else {
+        None
+    };
     let generated = run_plan_task(sink, &NoCopy, &task, |from| {
-        plan_source(inv, source, sink, from, published, cx)
+        plan_source(inv, source, sink, from, published, published_schema, cx)
     })
     .await?;
     let planned = &generated.plan;

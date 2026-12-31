@@ -9,6 +9,7 @@ use std::time::Duration;
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{Cursor, Error, NameFold, Source};
 use dexaflow_source_contract::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange};
+use dexaflow_source_mongodb::MongoSource;
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_postgres::PostgresSource;
 
@@ -39,6 +40,17 @@ pub trait Connector: Source<Plan: Planned> + Sized + 'static {
     /// The `db.operation.name` of a split's read.
     const READ_OPERATION: &'static str;
 
+    /// Whether a stream that names no `on_bad_value` rescues bad values:
+    /// a source whose values can miss their column (a schemaless
+    /// collection) rescues by default, the others fail (ADR 0128 item 6,
+    /// amendment of 2026-12-30).
+    const RESCUES_BY_DEFAULT: bool = false;
+
+    /// Whether the plan reads the sink's published schema for the request
+    /// ([`Connector::with_published_schema`]): a source without a schema of
+    /// its own takes its kinds from it after the first publish.
+    const READS_PUBLISHED_SCHEMA: bool = false;
+
     /// The source of a stream's connection, reading in batches of `limits`.
     ///
     /// # Errors
@@ -64,6 +76,10 @@ pub trait Connector: Source<Plan: Planned> + Sized + 'static {
         fold: NameFold,
     ) -> Result<Self::Request, RunError>;
 
+    /// Gives `request` the schema the sink published, with its field
+    /// metadata, when [`Connector::READS_PUBLISHED_SCHEMA`] asks for it.
+    fn with_published_schema(_request: &mut Self::Request, _schema: SchemaRef) {}
+
     /// Asks `request` to read `columns` as the source's own text, for types
     /// the sink cannot hold. Returns whether the source can; one that
     /// cannot leaves them to the sink check, which refuses them by name.
@@ -87,6 +103,10 @@ pub const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
 
 /// The connection types of the MySQL source.
 pub const MYSQL_TYPES: &[&str] = &["mysql"];
+
+/// The connection types of the MongoDB source: the MongoDB provider's
+/// `mongo`, and `mongodb`.
+pub const MONGODB_TYPES: &[&str] = &["mongo", "mongodb"];
 
 /// The source's read mode: past the sink's cursor `from` for an
 /// incremental stream, everything otherwise.
@@ -357,6 +377,106 @@ impl Connector for MySqlSource {
             | MyError::DefinitionChanged { .. }
             | MyError::InvalidRequest(_) => Error::Invalid(e.to_string()),
             e => Error::store(e),
+        }
+    }
+}
+
+impl Planned for dexaflow_source_mongodb::Plan {
+    fn arrow_schema(&self) -> SchemaRef {
+        dexaflow_source_mongodb::Plan::arrow_schema(self)
+    }
+
+    fn split_reason(&self) -> &str {
+        &self.split_reason
+    }
+}
+
+impl Connector for MongoSource {
+    const SYSTEM: &'static str = "mongodb";
+    const DEFAULT_PORT: u16 = 27017;
+    const DEFAULT_DATABASE: &'static str = "";
+    const READ_OPERATION: &'static str = "find";
+    const RESCUES_BY_DEFAULT: bool = true;
+    const READS_PUBLISHED_SCHEMA: bool = true;
+
+    fn build(spec: &StreamSpec, conn: &Connection, limits: BatchLimits) -> Result<Self, RunError> {
+        let config = dexaflow_source_mongodb::Config::from_connection(
+            conn.host.as_deref(),
+            conn.port,
+            conn.database.as_deref(),
+            conn.user.as_deref(),
+            conn.secret.as_ref().map(super::Secret::expose),
+            &conn.extras,
+        )
+        .map_err(|e| contract(spec, e))?;
+        Ok(Self::new(config, ConnectionLimits::default()).with_batch_limits(limits))
+    }
+
+    /// A table is `database.collection`, or a collection of the
+    /// connection's database. A database name has no dot, so the first one
+    /// splits; the collection's own name may hold more.
+    fn request(
+        spec: &StreamSpec,
+        conn: &Connection,
+        from: Option<&Cursor>,
+        published: Option<Vec<String>>,
+        fold: NameFold,
+    ) -> Result<Self::Request, RunError> {
+        use dexaflow_source_mongodb::{
+            CollectionRef, OnBadValue as MongoOnBadValue, UnknownTypes as MongoUnknownTypes,
+        };
+        let name = table_name(spec)?;
+        let collection = match conn.database.as_deref().filter(|d| !d.is_empty()) {
+            Some(database) if !name.contains('.') => CollectionRef::new(database, name),
+            _ => match name.split_once('.') {
+                Some((database, collection)) => CollectionRef::new(database, collection),
+                None => {
+                    return Err(contract(
+                        spec,
+                        format!(
+                            "source.table {name:?} names no database and the connection has none; \
+                             write it as database.collection"
+                        ),
+                    ));
+                }
+            },
+        };
+        let mut request = dexaflow_source_mongodb::PlanRequest::full(collection);
+        request.mode = read_mode(spec, from).map_err(RunError::from)?;
+        request.on_schema_change = schema_policy(spec);
+        request.published_columns = published;
+        request.name_fold = fold;
+        request.unknown_types = match spec.unknown_types() {
+            UnknownTypes::Text => MongoUnknownTypes::Text,
+            UnknownTypes::Fail => MongoUnknownTypes::Fail,
+        };
+        // A document may hold any type in any field, so the default keeps
+        // the row and rescues the value.
+        request.on_bad_value = match spec.on_bad_value {
+            Some(OnBadValue::Fail) => MongoOnBadValue::Fail,
+            Some(OnBadValue::Rescue) | None => MongoOnBadValue::Rescue,
+        };
+        Ok(request)
+    }
+
+    fn with_published_schema(request: &mut Self::Request, schema: SchemaRef) {
+        request.published = Some(schema);
+    }
+
+    fn plan_error(e: Self::Error) -> Error {
+        use dexaflow_source_mongodb::Error as MongoError;
+        match e {
+            MongoError::SchemaChanged { .. } => Error::SchemaMismatch(e.to_string()),
+            e if e.is_deterministic() => Error::Invalid(e.to_string()),
+            e => Error::store(e),
+        }
+    }
+
+    fn read_error(e: Self::Error) -> Error {
+        if e.is_deterministic() {
+            Error::Invalid(e.to_string())
+        } else {
+            Error::store(e)
         }
     }
 }

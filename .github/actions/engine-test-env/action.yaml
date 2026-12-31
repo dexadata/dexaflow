@@ -1,8 +1,8 @@
 name: Engine test environment
 description: >-
   The servers, toolchain, cargo tools and readers the engine tests and the
-  mutation shards need: a Postgres and a MySQL with TLS for the conformance
-  kits, the S3
+  mutation shards need: a Postgres and a MySQL with TLS and a MongoDB replica
+  set (only when what its kit covers changed) for the conformance kits, the S3
   bucket of the stream tests (the job declares the LocalStack service), the
   pinned Rust toolchain, the cached cargo tools and build, and the Iceberg
   readers of the kill injection suite. Run after checkout.
@@ -70,6 +70,49 @@ runs:
           sleep 2
         done
         docker logs engine-mysql
+        exit 1
+
+    - name: Start a MongoDB replica set for the conformance kit
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+      run: |
+        # The server starts only when what its tests cover changed: the
+        # MongoDB source, the source contract, the engine's dispatch of a
+        # stream, the lock file or this action. A push, the weekly run and a
+        # manual run start it always. Otherwise the tests read "skip" and
+        # skip, under CI too.
+        url='mongodb://127.0.0.1:27017/?directConnection=true'
+        if [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "merge_group" ]; then
+          if git diff --quiet "$BASE...$HEAD" -- \
+            engine/crates/source-mongodb engine/crates/source-contract \
+            engine/crates/core/src/source.rs engine/crates/dexaflow-engine/src/stream \
+            engine/crates/dexaflow-engine/tests/etl_mongodb.rs engine/Cargo.lock \
+            engine/rust-toolchain.toml .github/actions/engine-test-env; then
+            echo "Nothing the MongoDB kit covers changed: the server is not started."
+            echo "DEXAFLOW_ENGINE_TEST_MONGODB=skip" >> "$GITHUB_ENV"
+            # Its kit did not run, so its lines leave the coverage floor.
+            echo "ENGINE_COVERAGE_IGNORE=${ENGINE_COVERAGE_IGNORE:+$ENGINE_COVERAGE_IGNORE|}crates/source-mongodb/" >> "$GITHUB_ENV"
+            exit 0
+          fi
+        fi
+        echo "DEXAFLOW_ENGINE_TEST_MONGODB=$url" >> "$GITHUB_ENV"
+        # The MongoDB source reads at a cluster time, which needs a replica
+        # set: one member is enough. The kit connects in plain text.
+        docker run -d --name engine-mongodb -p 27017:27017 \
+          mirror.gcr.io/library/mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c \
+          --replSet rs0 --bind_ip_all
+        for _ in $(seq 1 60); do
+          if docker exec engine-mongodb mongosh --quiet --eval \
+            'try { rs.status().ok } catch (e) { rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]}).ok }' \
+            | grep -q 1 && docker exec engine-mongodb mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
+            exit 0
+          fi
+          sleep 2
+        done
+        docker logs engine-mongodb
         exit 1
 
     - name: Create the S3 bucket of the stream tests

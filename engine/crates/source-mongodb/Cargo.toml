@@ -1,0 +1,30 @@
+[package]
+name = "dexaflow-source-mongodb"
+version = "0.0.0"
+description = "Dexa Engine source for MongoDB: raw BSON documents decoded straight into Arrow (ADR 0128, ADR 0129)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+arrow-array = { version = "60.3.0", default-features = false }
+arrow-buffer = { version = "60.3.0", default-features = false }
+arrow-schema = { version = "60.3.0", default-features = false }
+bson = { version = "3.1.0", features = ["serde_json-1"] }
+dexaflow-engine-core = { path = "../core", version = "0.0.0" }
+dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+arrow-select = { version = "60.3.0", default-features = false }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "sync"] }
+
+[lints]
+workspace = true

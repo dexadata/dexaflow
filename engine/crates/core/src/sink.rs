@@ -197,6 +197,22 @@ pub trait Sink: Send + Sync {
     /// [`Error::Store`] when the backend fails.
     fn published_columns(&self) -> impl Future<Output = Result<Option<Vec<String>>, Error>> + Send;
 
+    /// The Arrow schema of the table the sink has published, with the
+    /// source type of each column in its field metadata
+    /// ([`crate::SOURCE_TYPE_KEY`]) where the table keeps one, or `None`
+    /// when it has published nothing or keeps no Arrow types (a warehouse
+    /// table, whose types are the warehouse's own). A source without a
+    /// schema of its own (MongoDB) takes its column kinds from it after the
+    /// first publish (ADR 0128 item 7), so two samples that disagree do not
+    /// retype a column.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn published_schema(&self) -> impl Future<Output = Result<Option<SchemaRef>, Error>> + Send {
+        std::future::ready(Ok(None))
+    }
+
     /// Fails unless the published table can take rows of `schema`, the
     /// schema a plan fixed for its data tasks. A sink that has published
     /// nothing takes any schema it can write. The plan calls this before
@@ -296,5 +312,15 @@ mod tests {
     #[test]
     fn a_sink_that_reports_nothing_has_no_commit_attributes() {
         assert_eq!(Bare.commit_attributes(), Vec::new());
+    }
+
+    #[test]
+    fn a_sink_without_arrow_types_publishes_no_schema() {
+        let mut f = std::pin::pin!(Bare.published_schema());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(matches!(
+            f.as_mut().poll(&mut cx),
+            std::task::Poll::Ready(Ok(None))
+        ));
     }
 }
