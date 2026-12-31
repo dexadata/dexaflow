@@ -13,7 +13,8 @@
 name: CHANGELOG guard
 on:
   pull_request:
-    branches: [main, "release-*"]
+    # v1-next: the 1.0.0 conformance fixes (RELEASING.md), guarded as for main.
+    branches: [main, "release-*", v1-next]
     # edited: a `Skip-changelog: <reason>` line added to the description has
     # to re-run the guard, as the label does (#1560).
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
@@ -116,8 +117,8 @@ jobs:
           fi
       # base_ref goes through the environment rather than into the command text:
       # ${{ }} is substituted before the shell sees it, and git refnames permit
-      # ';', '$(' and backticks. The pin is main and release-* (ADR 0062), and
-      # nothing would catch a refname from a wider pin (#970).
+      # ';', '$(' and backticks. The pin is main, release-* (ADR 0062) and
+      # v1-next, and nothing would catch a refname from a wider pin (#970).
       - name: Fetch the base branch tip
         if: steps.exempt.outputs.exempt != 'true'
         env:
