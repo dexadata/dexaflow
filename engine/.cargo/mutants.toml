@@ -22,4 +22,7 @@ exclude_re = [
   # cleanup of objects nothing reads, which the sweep repeats. No reader
   # of the sink sees a difference.
   'replace Run<.*>::abandon with \(\)',
+  # The shared warehouse trait's default answers an empty list; a mutant
+  # that returns another empty list is the same value.
+  'sink-warehouse/src/warehouse.rs:.*replace Warehouse::statement_cost -> .* with vec!\[\]',
 ]
