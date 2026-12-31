@@ -248,6 +248,7 @@ fn identity() -> StreamIdentity {
         mode: LoadMode::Append,
         cursor_column: Some("id".into()),
         capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: Vec::new(),
     }
 }
 

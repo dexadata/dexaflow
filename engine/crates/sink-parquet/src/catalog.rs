@@ -1602,6 +1602,7 @@ mod tests {
                     mode: LoadMode::Replace,
                     cursor_column: None,
                     capture: dexaflow_engine_core::Capture::Cursor,
+                    unique_key: Vec::new(),
                 },
                 mode: LoadMode::Replace,
                 manifest_list: format!("s3://b/t/metadata/{run}.avro"),

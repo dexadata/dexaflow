@@ -33,6 +33,7 @@ use dexaflow_engine_core::{
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_mysql::MySqlSource;
+use dexaflow_source_object_store::ObjectStoreSource;
 use dexaflow_source_postgres::PostgresSource;
 use dexaflow_source_postgres::decode::RESCUED_DATA;
 use futures::{StreamExt, TryFutureExt};
@@ -43,9 +44,8 @@ use serde_json::json;
 use crate::fanout::{self, Assignment, View, Work};
 use crate::telemetry;
 
-use super::bigquery;
 use super::budget::{self, Budget};
-use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned};
+use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned, is_file_source};
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
@@ -53,6 +53,7 @@ use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALU
 use super::{
     Connection, Format, Invocation, Mode, OnBadValue, Role, SchemaChange, StreamSpec, UnknownTypes,
 };
+use super::{bigquery, postgres};
 
 /// Why a stream task failed after its contract was read.
 #[derive(Debug)]
@@ -123,12 +124,17 @@ pub async fn run(
         run_with::<PostgresSource>(inv, log, stop, cx).await
     } else if MYSQL_TYPES.contains(&conn_type) {
         run_with::<MySqlSource>(inv, log, stop, cx).await
+    } else if is_file_source(conn_type) {
+        run_with::<ObjectStoreSource>(inv, log, stop, cx).await
     } else {
         Err(RunError::Unsupported(format!(
             "no source connector for conn_type {conn_type} in this build (supported: {})",
             POSTGRES_TYPES
                 .iter()
                 .chain(MYSQL_TYPES)
+                .chain(super::store::FILE_TYPES)
+                .chain(super::store::GCS_TYPES)
+                .chain(super::store::S3_TYPES)
                 .copied()
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -169,9 +175,17 @@ async fn run_with<C: Connector>(
             };
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
+        Format::Bigquery if mode == LoadMode::Merge => Err(RunError::Unsupported(
+            "mode merge has no BigQuery sink in this build; use format postgres, or mode append or replace"
+                .into(),
+        )),
         Format::Bigquery => {
             let attempt = (inv.task.try_number, inv.task.attempt_epoch);
             let sink = bigquery::sink(spec, conn, attempt, budget.writer.clone())?;
+            dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
+        }
+        Format::Postgres => {
+            let sink = postgres::sink(spec, conn)?;
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
     }
@@ -201,30 +215,6 @@ async fn dispatch<C: Connector, S: PlanSink>(
         Role::Data => data(inv, source, sink, stream, budget, log, stop, cx).await,
         Role::Commit => commit(inv, sink, stream, log, cx).await,
     }
-}
-
-/// The client attributes of a span to the source database of `C`, by the
-/// stable database and server semantic conventions. No credential.
-fn db_attributes<C: Connector>(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
-    let mut attrs = vec![
-        KeyValue::new("db.system.name", C::SYSTEM),
-        KeyValue::new("db.operation.name", operation),
-    ];
-    let database = conn
-        .database
-        .clone()
-        .unwrap_or_else(|| C::DEFAULT_DATABASE.to_owned());
-    if !database.is_empty() {
-        attrs.push(KeyValue::new("db.namespace", database));
-    }
-    if let Some(host) = &conn.host {
-        attrs.push(KeyValue::new("server.address", host.clone()));
-    }
-    attrs.push(KeyValue::new(
-        "server.port",
-        i64::from(conn.port.unwrap_or(C::DEFAULT_PORT)),
-    ));
-    attrs
 }
 
 /// A count as a span attribute value.
@@ -262,6 +252,15 @@ fn tenant(id: &str) -> String {
 /// (ADR 0128 item 3).
 pub const DEFAULT_SAFETY_LAG: Duration = Duration::from_secs(60);
 
+/// The key a merge matches rows on; empty for every other mode.
+fn merge_key(spec: &StreamSpec, mode: LoadMode) -> Vec<String> {
+    if mode == LoadMode::Merge {
+        spec.key.clone()
+    } else {
+        Vec::new()
+    }
+}
+
 fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
     match (spec.mode(), spec.cursor_column.is_some()) {
         // Only the rows past the stored cursor: every row once (ADR 0127).
@@ -276,9 +275,9 @@ fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
              set cursor_column, or use mode replace"
                 .into(),
         )),
-        (Mode::Merge, _) => Err(RunError::Unsupported(
-            "mode merge has no sink in this build".into(),
-        )),
+        // Upsert by `key`; the plan refuses a sink that cannot merge in
+        // one transaction (ADR 0127 amendment of 2026-12-31, item 1).
+        (Mode::Merge, _) => Ok(LoadMode::Merge),
     }
 }
 
@@ -319,6 +318,8 @@ impl PlanSink for ParquetSink {
 }
 
 impl<W: dexaflow_sink_bigquery::Warehouse> PlanSink for dexaflow_sink_bigquery::BigQuerySink<W> {}
+
+impl PlanSink for dexaflow_sink_postgres::PostgresSink {}
 
 /// The sink of `spec` on its connection's store. A file system connection
 /// roots the sink at its `path` extra (or its host) joined with the
@@ -373,12 +374,12 @@ fn store_sink(
 
 /// The extra of a sink connection that sets how long the sink keeps what
 /// no snapshot names any more, in whole hours.
-const RETENTION_EXTRA: &str = "retention_hours";
+pub(super) const RETENTION_EXTRA: &str = "retention_hours";
 
 /// The retention the sink connection asks for: `retention_hours`, a whole
 /// number of hours as a number or a string. `None` keeps the sink's
 /// default.
-fn retention(conn: &Connection) -> Result<Option<Duration>, String> {
+pub(super) fn retention(conn: &Connection) -> Result<Option<Duration>, String> {
     let hours = match conn.extras.get(RETENTION_EXTRA) {
         None | Some(serde_json::Value::Null) => return Ok(None),
         Some(serde_json::Value::Number(n)) => n.as_u64(),
@@ -551,7 +552,7 @@ async fn plan_source<C: Connector, S: Sink>(
         cx,
         "source.plan",
         SpanKind::Client,
-        db_attributes::<C>(conn, "plan"),
+        C::client_attributes(conn, "plan"),
         source.plan(&request),
     )
     .await
@@ -567,7 +568,7 @@ async fn plan_source<C: Connector, S: Sink>(
         cx,
         "source.plan",
         SpanKind::Client,
-        db_attributes::<C>(conn, "plan"),
+        C::client_attributes(conn, "plan"),
         source.plan(&request),
     )
     .await
@@ -621,6 +622,7 @@ async fn plan<C: Connector, S: PlanSink>(
         generation,
         mode,
         cursor_column: spec.cursor_column.clone(),
+        unique_key: merge_key(spec, mode),
     };
     // A request the source cannot make fails before the sink is read.
     C::request(spec, inv.source_connection(), None, None, sink.name_fold())?;
@@ -685,6 +687,7 @@ async fn plan<C: Connector, S: PlanSink>(
         expected: generated.expected(),
         cursor_to: generated.cursor_to.clone(),
         cursor_column: generated.cursor_column.clone(),
+        unique_key: generated.unique_key.clone(),
         publish: generated.publish,
         splits: planned.splits().len(),
         assignment: assignment.shares().to_vec(),
@@ -861,7 +864,7 @@ async fn data<C: Connector, S: PlanSink>(
         cx,
         "source.open",
         SpanKind::Client,
-        db_attributes::<C>(conn, "open"),
+        C::client_attributes(conn, "open"),
         source.open(&planned),
     )
     .await
@@ -967,6 +970,7 @@ async fn commit<S: Sink>(
         cursor_to: up.plan.cursor_to.clone(),
         cursor_column: up.plan.cursor_column.clone(),
         capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: up.plan.unique_key.clone(),
     };
     let report = traced(
         cx,
@@ -1121,7 +1125,7 @@ async fn read_split<'a, C: Connector>(
     stage: &Context,
     shaping: &Arc<Shaping>,
 ) -> Result<futures::stream::BoxStream<'a, Result<RecordBatch, Error>>, Error> {
-    let mut attrs = db_attributes::<C>(conn, C::READ_OPERATION);
+    let mut attrs = C::client_attributes(conn, C::READ_OPERATION);
     attrs.push(KeyValue::new("dexaflow.split", count(i as u64)));
     let span = telemetry::start(stage, "source.read", SpanKind::Client, attrs);
     match session.read(split).await {

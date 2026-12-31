@@ -230,6 +230,7 @@ async fn manifest(
             cursor_to: None,
             cursor_column: None,
             capture: dexaflow_engine_core::Capture::Cursor,
+            unique_key: Vec::new(),
         },
         vec![m],
     )
@@ -403,6 +404,7 @@ async fn planned_manifest(
             cursor_to: None,
             cursor_column: None,
             capture: dexaflow_engine_core::Capture::Cursor,
+            unique_key: Vec::new(),
         },
         vec![done],
     )
