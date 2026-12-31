@@ -833,6 +833,62 @@ impl Conn {
         Ok(Some(self.slice(&at)))
     }
 
+    /// Sends a command packet that `mysql_common` serialized, command byte
+    /// first, and reads its OK or error reply.
+    pub(crate) async fn command_ok(&mut self, packet: &[u8]) -> Result<()> {
+        let (&cmd, body) = packet
+            .split_first()
+            .ok_or_else(|| protocol("an empty command packet"))?;
+        self.command(cmd, body).await?;
+        let p = self.read_payload().await?;
+        match p.first() {
+            Some(0x00) => Ok(()),
+            Some(0xFF) => Err(server_error(p)),
+            _ => Err(protocol("the server did not answer the command with OK")),
+        }
+    }
+
+    /// Asks for the binlog with a serialized `COM_BINLOG_DUMP_GTID` packet;
+    /// the connection then only reads events with
+    /// [`Conn::next_binlog_event`].
+    pub(crate) async fn start_binlog(&mut self, dump: &[u8]) -> Result<()> {
+        let (&cmd, body) = dump
+            .split_first()
+            .ok_or_else(|| protocol("an empty command packet"))?;
+        self.command(cmd, body).await?;
+        self.streaming = true;
+        Ok(())
+    }
+
+    /// The next binlog event of the dump, without the OK byte the server
+    /// puts before each, or `None` when the server ends the stream. The
+    /// event stays in the buffer until the next read. An error the server
+    /// sends (a purged binlog, a GTID it cannot serve) ends the stream.
+    pub(crate) async fn next_binlog_event(&mut self) -> Result<Option<&[u8]>> {
+        if !self.streaming {
+            return Ok(None);
+        }
+        let at = self.read_at().await?;
+        let p = self.slice(&at);
+        match p.first() {
+            Some(0x00) => Ok(Some(&self.slice(&at)[1..])),
+            Some(0xFE) if p.len() < 9 => {
+                self.streaming = false;
+                Ok(None)
+            }
+            Some(0xFF) => {
+                self.streaming = false;
+                Err(server_error(self.slice(&at)))
+            }
+            _ => {
+                self.streaming = false;
+                Err(protocol(
+                    "a binlog packet that is neither an event nor an end",
+                ))
+            }
+        }
+    }
+
     /// Closes a prepared statement. The server sends no reply.
     pub(crate) async fn close_stmt(&mut self, id: u32) -> Result<()> {
         self.command(COM_STMT_CLOSE, &id.to_le_bytes()).await
