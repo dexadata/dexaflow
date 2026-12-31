@@ -41,7 +41,9 @@ on the staging prefix.
   `dexaflow.sink.slot_ms` on its span, from the statistics of the publish
   job, so the cost of each commit shows in the traces.
 - The stage table expires after seven days, and the commit drops it once
-  published.
+  published. Staged Parquet that no publish took, from a run that never
+  reached its commit, is deleted by the commit task's maintenance once it
+  is older than the retention (a week).
 
 ## Types
 

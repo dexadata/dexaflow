@@ -646,7 +646,9 @@ impl Warehouse for RestWarehouse {
                 f.get("name")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
-                    .ok_or_else(|| Error::store(format!("{} has a field without a name", table.key())))
+                    .ok_or_else(|| {
+                        Error::store(format!("{} has a field without a name", table.key()))
+                    })
             })
             .collect::<Result<_, _>>()
             .map(Some)

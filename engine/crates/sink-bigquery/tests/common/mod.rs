@@ -23,7 +23,9 @@ use std::time::Duration;
 
 use arrow_array::Int64Array;
 use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead};
-use dexaflow_sink_bigquery::{JobCost, Layout, Publish, PublishOutcome, TableId, Tables, Warehouse};
+use dexaflow_sink_bigquery::{
+    JobCost, Layout, Publish, PublishOutcome, TableId, Tables, Warehouse,
+};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::{Deserialize, Serialize};
 
@@ -283,7 +285,10 @@ impl Warehouse for FileWarehouse {
                     return Err(Error::Invalid("no stage to create the target from".into()));
                 }
                 db.tables.insert(target.clone(), Vec::new());
-                if let Some(cols) = stage.and_then(|st| db.stage_columns.get(&st.key())).cloned() {
+                if let Some(cols) = stage
+                    .and_then(|st| db.stage_columns.get(&st.key()))
+                    .cloned()
+                {
                     db.target_columns.insert(target.clone(), cols);
                 }
                 if !layout.is_empty() {
@@ -398,10 +403,12 @@ impl Warehouse for FileWarehouse {
 
     async fn columns(&self, table: &TableId) -> Result<Option<Vec<String>>, Error> {
         let db = self.read();
-        Ok(db
-            .tables
-            .contains_key(&table.key())
-            .then(|| db.target_columns.get(&table.key()).cloned().unwrap_or_default()))
+        Ok(db.tables.contains_key(&table.key()).then(|| {
+            db.target_columns
+                .get(&table.key())
+                .cloned()
+                .unwrap_or_default()
+        }))
     }
 
     async fn drop_table(&self, table: &TableId) -> Result<(), Error> {

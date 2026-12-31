@@ -14,8 +14,8 @@ use dexaflow_engine_core::{
     CommitId, Cursor, Error, Expected, LoadMode, SinkHead, StreamIdentity, StreamRef,
 };
 use dexaflow_sink_bigquery::{
-    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, RestWarehouse, TableId, Tables,
-    TimeType, TokenSource, Warehouse,
+    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, RestWarehouse, TableId,
+    Tables, TimeType, TokenSource, Warehouse,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
