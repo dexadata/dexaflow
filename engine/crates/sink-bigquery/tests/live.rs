@@ -489,3 +489,265 @@ async fn the_stream_head_row_against_bigquery() {
     store.remove().await.unwrap();
     assert_eq!(store.read().await.unwrap(), None);
 }
+
+/// The merge SQL on the service: a batch upsert with its replay and its
+/// refusal of a key twice, then log changes with updates, deletes, kept
+/// values and pruning by a partition column in the key.
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one live scenario whose steps build on each other"
+)]
+async fn merges_by_key_against_bigquery() {
+    use dexaflow_engine_core::{Capture, Op, TableHead, changelog_schema};
+    use dexaflow_sink_bigquery::PartitionBy;
+
+    let Some(live) = Live::new() else { return };
+    let read = |t: &TableId, cols: &str| {
+        let sql = format!("SELECT {cols} FROM {} ORDER BY id", t.sql());
+        let w = live.warehouse();
+        async move { w.rows(&sql).await.unwrap() }
+    };
+    let text = |rows: Vec<Vec<Option<String>>>| -> Vec<Vec<String>> {
+        rows.into_iter()
+            .map(|r| r.into_iter().map(Option::unwrap_or_default).collect())
+            .collect()
+    };
+
+    // Batch: upsert by id.
+    let target = live.table("dexaflow_live_merge");
+    live.drop(&target).await;
+    let sink = live.sink(&target, 1);
+    let named: SchemaRef = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+    ]));
+    let batch = |ids: &[i64], name: &str| {
+        RecordBatch::try_new(
+            Arc::clone(&named),
+            vec![
+                Arc::new(Int64Array::from(ids.to_vec())),
+                Arc::new(StringArray::from(vec![name; ids.len()])),
+            ],
+        )
+        .unwrap()
+    };
+    let merge = |g: &Generation, expected| CommitPlan {
+        stream: stream(),
+        generation: g.clone(),
+        mode: LoadMode::Merge,
+        expected,
+        cursor_to: None,
+        cursor_column: None,
+        capture: Capture::Cursor,
+        unique_key: vec!["id".into()],
+    };
+    let g1 = generation("m1");
+    let m1 = stage(&sink, &g1, batch(&[0, 1, 2, 3], "a")).await;
+    run_commit_task(
+        &sink,
+        merge(&g1, Expected::Replaces(None)),
+        &[m1],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let g2 = generation("m2");
+    let m2 = stage(&sink, &g2, batch(&[1, 2, 3, 4], "b")).await;
+    let c1 = CommitId::of(&stream(), &g1);
+    run_commit_task(
+        &sink,
+        merge(&g2, Expected::Replaces(Some(c1.clone()))),
+        std::slice::from_ref(&m2),
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let want = |rows: &[(i64, &str)]| -> Vec<Vec<String>> {
+        rows.iter()
+            .map(|(i, n)| vec![i.to_string(), (*n).to_owned()])
+            .collect()
+    };
+    assert_eq!(
+        text(read(&target, "id, name").await),
+        want(&[(0, "a"), (1, "b"), (2, "b"), (3, "b"), (4, "b")])
+    );
+    // A later try of the same commit merges nothing again.
+    let again = run_commit_task(
+        &live.sink(&target, 2),
+        merge(&g2, Expected::Replaces(Some(c1))),
+        &[m2],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.outcome, CommitOutcome::AlreadyApplied);
+    // A run holding a key twice is a contract error; nothing changes.
+    let g3 = generation("m3");
+    let m3 = stage(&sink, &g3, batch(&[7, 7], "c")).await;
+    let err = run_commit_task(
+        &sink,
+        merge(&g3, Expected::Replaces(Some(CommitId::of(&stream(), &g2)))),
+        &[m3],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await;
+    assert!(
+        matches!(&err, Err(Error::Invalid(m)) if m.contains("dexaflow-merge-duplicate-key")),
+        "{err:?}"
+    );
+    assert_eq!(text(read(&target, "COUNT(*) AS id").await), [["5"]]);
+    live.drop(&target).await;
+
+    // Log changes, partitioned by day on `at`, keyed by (id, at): every
+    // change carries the partition value, so the merge prunes.
+    let changes = live.table("dexaflow_live_merge_changes");
+    live.drop(&changes).await;
+    let sink = live
+        .sink(&changes, 1)
+        .with_layout(
+            Some(PartitionBy {
+                field: "at".into(),
+                granularity: dexaflow_sink_bigquery::Granularity::Day,
+                immutable: false,
+            }),
+            vec![],
+        )
+        .unwrap();
+    let source: SchemaRef = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+        Field::new(
+            "at",
+            DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+            false,
+        ),
+    ]));
+    let schema = Arc::new(changelog_schema(&source, &["id", "at"]).unwrap());
+    let at = 1_798_675_200_000_000_i64;
+    // (id, op, name, unchanged)
+    let rows = |first_seq: i64, rows: &[(i64, Op, Option<&str>, Option<&str>)]| {
+        let n = rows.len();
+        RecordBatch::try_new(
+            Arc::clone(&schema),
+            vec![
+                Arc::new(Int64Array::from_iter_values(rows.iter().map(|r| r.0))),
+                Arc::new(StringArray::from_iter(rows.iter().map(|r| r.2))),
+                Arc::new(TimestampMicrosecondArray::from(vec![at; n]).with_timezone("UTC")),
+                Arc::new(StringArray::from_iter_values(
+                    rows.iter().map(|r| r.1.as_str()),
+                )),
+                Arc::new(Int64Array::from_iter_values(
+                    first_seq..first_seq + i64::try_from(n).unwrap(),
+                )),
+                Arc::new(StringArray::from(vec!["p"; n])),
+                Arc::new(StringArray::from(vec![Some("7"); n])),
+                Arc::new(TimestampMicrosecondArray::from(vec![Some(at); n]).with_timezone("UTC")),
+                Arc::new(StringArray::from_iter(rows.iter().map(|r| r.3))),
+            ],
+        )
+        .unwrap()
+    };
+    let start = TableHead::first("10");
+    let h1 = start.advance("20", 3, &Numbers).unwrap();
+    let capture = |g: &Generation, from: Option<&TableHead>, to: &TableHead| CommitPlan {
+        stream: stream(),
+        generation: g.clone(),
+        mode: LoadMode::Merge,
+        expected: Expected::Cursor(from.map(|h| h.encode().unwrap())),
+        cursor_to: Some(to.encode().unwrap()),
+        cursor_column: None,
+        capture: Capture::Log,
+        unique_key: vec!["id".into(), "at".into()],
+    };
+    let g1 = generation("c1");
+    let first = rows(
+        start.next_seq,
+        &[
+            (1, Op::Insert, Some("a"), None),
+            (2, Op::Insert, Some("b"), None),
+            (3, Op::Insert, Some("c"), None),
+        ],
+    );
+    let m = stage(&sink, &g1, first).await;
+    run_commit_task(
+        &sink,
+        capture(&g1, None, &h1),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let second = [
+        (1, Op::Update, None, Some(r#"["name"]"#)),
+        (2, Op::Update, Some("z"), None),
+        (2, Op::Update, Some("zz"), None),
+        (3, Op::Delete, None, None),
+        (4, Op::Insert, Some("d"), None),
+        (4, Op::Update, None, Some(r#"["name"]"#)),
+    ];
+    let h2 = h1.advance("30", 6, &Numbers).unwrap();
+    let g2 = generation("c2");
+    let m = stage(&sink, &g2, rows(h1.next_seq, &second)).await;
+    run_commit_task(
+        &sink,
+        capture(&g2, Some(&h1), &h2),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let s = |k: i64| (h1.next_seq + k).to_string();
+    assert_eq!(
+        text(read(&changes, "id, name, _seq").await),
+        [
+            vec!["1".to_owned(), "a".to_owned(), s(0)],
+            vec!["2".to_owned(), "zz".to_owned(), s(2)],
+            vec!["4".to_owned(), "d".to_owned(), s(5)],
+        ]
+    );
+    let columns: Vec<String> = live
+        .warehouse()
+        .column_types(&changes)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(columns, ["id", "name", "at", "_seq", "_commit_ts"]);
+    let attributes = sink.commit_attributes();
+    assert!(
+        !attributes
+            .iter()
+            .any(|(n, _)| *n == dexaflow_sink_bigquery::MERGED_UNPRUNED),
+        "{attributes:?}"
+    );
+    // A kept value for a key the target does not hold is refused.
+    let h3 = h2.advance("40", 1, &Numbers).unwrap();
+    let g3 = generation("c3");
+    let m = stage(
+        &sink,
+        &g3,
+        rows(h2.next_seq, &[(9, Op::Update, None, Some(r#"["name"]"#))]),
+    )
+    .await;
+    let err = run_commit_task(
+        &sink,
+        capture(&g3, Some(&h2), &h3),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await;
+    assert!(
+        matches!(&err, Err(Error::Invalid(m)) if m.contains("dexaflow-merge-unchanged-value-unknown")),
+        "{err:?}"
+    );
+    live.drop(&changes).await;
+}

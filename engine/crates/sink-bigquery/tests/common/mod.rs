@@ -220,7 +220,10 @@ impl FileWarehouse {
 /// The ids in column 0 of the file at `uri` and its column names, from
 /// one read: a racing process may sweep the file right after.
 fn read_ids(uri: &str) -> (Vec<i64>, Vec<String>) {
-    let bytes = bytes_of(uri);
+    ids_in(bytes_of(uri))
+}
+
+fn ids_in(bytes: bytes::Bytes) -> (Vec<i64>, Vec<String>) {
     let mut ids = Vec::new();
     let builder = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
     let columns = builder
@@ -239,9 +242,9 @@ fn read_ids(uri: &str) -> (Vec<i64>, Vec<String>) {
 
 /// The `_seq` and `_op` of each row, or `None` where the file has no such
 /// column.
-fn read_changes(uri: &str) -> Vec<(Option<i64>, Option<String>)> {
+fn read_changes(bytes: bytes::Bytes) -> Vec<(Option<i64>, Option<String>)> {
     use arrow_array::{Array as _, StringArray};
-    let builder = ParquetRecordBatchReaderBuilder::try_new(bytes_of(uri)).unwrap();
+    let builder = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
     let mut out = Vec::new();
     for b in builder.build().unwrap() {
         let b = b.unwrap();
@@ -421,10 +424,11 @@ impl Warehouse for FileWarehouse {
             let mut columns = None;
             let mut changes = Vec::new();
             for u in uris {
-                let (more, names) = read_ids(u);
+                let bytes = bytes_of(u);
+                let (more, names) = ids_in(bytes.clone());
                 ids.extend(more);
                 columns.get_or_insert(names);
-                changes.extend(read_changes(u));
+                changes.extend(read_changes(bytes));
             }
             let n = ids.len() as u64;
             db.tables.insert(stage.key(), ids);
@@ -588,6 +592,7 @@ impl Warehouse for FileWarehouse {
         matches!(self.read().jobs.get(job_id), Some(Job::Published(_))).then_some(JobCost {
             bytes_billed: BYTES_BILLED,
             slot_ms: SLOT_MS,
+            merged_unpruned: false,
         })
     }
 

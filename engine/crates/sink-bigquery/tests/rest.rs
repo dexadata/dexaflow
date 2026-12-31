@@ -770,9 +770,19 @@ async fn a_publish_reports_the_bytes_and_slot_time_its_job_used() {
         w.job_cost("dexaflow_publish_x"),
         Some(JobCost {
             bytes_billed: 10_485_760,
-            slot_ms: 1200
+            slot_ms: 1200,
+            merged_unpruned: false,
         })
     );
+    // A pruning merge that had to read the whole target says so.
+    let fake = Fake::start(|_, _| Reply::rows(vec![vec![Some("applied"), Some("true")]])).await;
+    let w = fake.warehouse(None);
+    w.publish("dexaflow_publish_z", &publish()).await.unwrap();
+    assert!(w.job_cost("dexaflow_publish_z").unwrap().merged_unpruned);
+    let fake = Fake::start(|_, _| Reply::rows(vec![vec![Some("applied"), Some("false")]])).await;
+    let w = fake.warehouse(None);
+    w.publish("dexaflow_publish_w", &publish()).await.unwrap();
+    assert!(!w.job_cost("dexaflow_publish_w").unwrap().merged_unpruned);
     // A job that reports no statistics (a dry run, a cached result) costs
     // nothing.
     let fake = Fake::start(|_, _| Reply::rows(vec![vec![Some("applied")]])).await;
