@@ -318,6 +318,8 @@ pub struct Conn {
     start: usize,
     end: usize,
     joined: Vec<u8>,
+    /// Whether `joined` holds the first packets of a payload that goes on.
+    joining: bool,
     out: Vec<u8>,
     seq: u8,
     connection_id: u32,
@@ -402,6 +404,7 @@ impl Conn {
             start: 0,
             end: 0,
             joined: Vec::new(),
+            joining: false,
             out: Vec::with_capacity(256),
             seq: 0,
             connection_id: 0,
@@ -666,40 +669,45 @@ impl Conn {
 
     /// Reads the next payload and says where it is. It stays there until
     /// the next read.
+    ///
+    /// A read dropped at an await loses nothing: each packet is checked
+    /// and consumed only once it is whole in the buffer, and the part of a
+    /// payload already joined stays in `joined`, so the next call goes on
+    /// where the dropped one stopped.
     async fn read_at(&mut self) -> Result<At> {
-        self.fill(4).await?;
-        let (len, seq) = header(&self.buf[self.start..self.start + 4]);
-        self.check_seq(seq)?;
-        if len < MAX_PAYLOAD {
-            self.fill(4 + len).await?;
-            let s = self.start + 4;
-            self.start = s + len;
-            return Ok(At::Buf(s, s + len));
-        }
-        let mut joined = std::mem::take(&mut self.joined);
-        joined.clear();
-        let mut len = len;
         loop {
-            if joined.len() + len > self.max_payload {
+            self.fill(4).await?;
+            let (len, seq) = header(&self.buf[self.start..self.start + 4]);
+            if !self.joining && len < MAX_PAYLOAD {
+                self.fill(4 + len).await?;
+                self.check_seq(seq)?;
+                let s = self.start + 4;
+                self.start = s + len;
+                return Ok(At::Buf(s, s + len));
+            }
+            let have = if self.joining { self.joined.len() } else { 0 };
+            if have + len > self.max_payload {
+                self.joining = false;
                 return Err(protocol(format!(
                     "the server sent a payload larger than {} bytes",
                     self.max_payload
                 )));
             }
             self.fill(4 + len).await?;
+            // Nothing below awaits.
+            self.check_seq(seq)?;
+            if !self.joining {
+                self.joined.clear();
+                self.joining = true;
+            }
             let s = self.start + 4;
-            joined.extend_from_slice(&self.buf[s..s + len]);
+            self.joined.extend_from_slice(&self.buf[s..s + len]);
             self.start = s + len;
             if len < MAX_PAYLOAD {
-                break;
+                self.joining = false;
+                return Ok(At::Joined);
             }
-            self.fill(4).await?;
-            let (next, seq) = header(&self.buf[self.start..self.start + 4]);
-            self.check_seq(seq)?;
-            len = next;
         }
-        self.joined = joined;
-        Ok(At::Joined)
     }
 
     fn check_seq(&mut self, seq: u8) -> Result<()> {
