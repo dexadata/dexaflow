@@ -746,6 +746,13 @@ func settleOrParkForMark(ctx context.Context, q *queries.Queries, run queries.Da
 // state is a verdict, so it clears an infra failure kind and confirms the row:
 // a reaped task marked failed is neither re-placed nor overridden by a late
 // SUCCESS record (ADR 0052 amendment).
+//
+// As on Airflow, whose set_task_instance_state clears the downstream after
+// the write (#3108), the mark also clears the marked task's downstream task
+// instances that are failed or upstream_failed, in the same transaction, so
+// they run again once their trigger rule is met; when it cleared one and the
+// run had finished, the run goes back to queued. The marked task itself and
+// its upstream are never cleared.
 func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error {
 	dag, err := r.resolveDag(ctx, tenant, dagID)
 	if err != nil {
@@ -755,12 +762,81 @@ func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, ru
 	if err != nil {
 		return mapNotFound(err)
 	}
-	if err := r.q.SetTaskInstanceStateByUser(ctx, queries.SetTaskInstanceStateByUserParams{
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("beginning task state tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() //nolint:errcheck // best-effort; the commit path returns the meaningful error
+	qtx := r.q.WithTx(tx)
+	if err := qtx.SetTaskInstanceStateByUser(ctx, queries.SetTaskInstanceStateByUserParams{
 		State: queries.TaskState(state), TenantID: run.TenantID, DagRunID: run.ID, TaskID: taskID,
 	}); err != nil {
 		return fmt.Errorf("setting task %q state: %w", taskID, err)
 	}
+	if err := r.resumeDownstreamOfMark(ctx, qtx, dag, run, taskID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("committing task state tx: %w", err)
+	}
 	return nil
+}
+
+// resumeDownstreamOfMark clears the failed and upstream_failed task instances
+// downstream of taskID in run, the version the run executes giving the edges,
+// and re-opens the run when it had finished and something was cleared. A run
+// with no recorded version has no edges to follow and is left as it is.
+func (r *Repository) resumeDownstreamOfMark(ctx context.Context, q *queries.Queries, dag queries.Dag, run queries.DagRun, taskID string) error {
+	budget, err := loadClearRetryBudget(ctx, q, dag.TenantID, run.DagVersionID)
+	if err != nil {
+		return err
+	}
+	downstream := downstreamTaskIDs(budget.tasks, taskID)
+	if len(downstream) == 0 {
+		return nil
+	}
+	cleared, err := resetTaskInstances(ctx, q, run, downstream, true, budget)
+	if err != nil {
+		return err
+	}
+	if len(cleared) == 0 {
+		return nil
+	}
+	if err := r.deleteClearedXComAndState(ctx, q, run, cleared); err != nil {
+		return err
+	}
+	// Airflow re-opens only a finished run; a run still going keeps its
+	// state and its start, and the scheduler plans the cleared tasks there.
+	if !domain.DagRunState(run.State).IsTerminal() {
+		return nil
+	}
+	return reopenClearedRun(ctx, q, dag, run, false)
+}
+
+// downstreamTaskIDs lists every task that depends on taskID, directly or
+// through others, in tasks; taskID itself is not listed.
+func downstreamTaskIDs(tasks []domain.TaskSpec, taskID string) []string {
+	children := make(map[string][]string, len(tasks))
+	for _, t := range tasks {
+		for _, up := range t.DependsOn {
+			children[up] = append(children[up], t.TaskID)
+		}
+	}
+	seen := map[string]bool{taskID: true}
+	var out []string
+	queue := []string{taskID}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		for _, child := range children[id] {
+			if !seen[child] {
+				seen[child] = true
+				out = append(out, child)
+				queue = append(queue, child)
+			}
+		}
+	}
+	return out
 }
 
 // SetDagRunNote stores a user's note on a run, from the UI's note editor

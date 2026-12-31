@@ -376,7 +376,10 @@ What the 3.3 UI reads that the 3.2 UI did not, and what Dexaflow serves for it:
   answer. Both the preview and the PATCH now answer the
   `TaskInstanceCollectionResponse` Airflow declares (a bare task instance crashed
   the dialog). The preview lists each task instance in its current state, as
-  Airflow does; the dialog names the target state itself (#2915).
+  Airflow does; the dialog names the target state itself (#2915). As on
+  Airflow, the mark also clears the task's downstream task instances that are
+  `failed` or `upstream_failed`, and puts a finished run back to `queued` when
+  it cleared one, so the downstream runs again (#3108).
 - **XComs page.** `GET /api/v2/dags/~/dagRuns/~/taskInstances/~/xcomEntries`
   lists the live XCom entries of every DAG, with `~` for any of the DAG, the run
   or the task, the `xcom_key`, `xcom_key_pattern`, `dag_display_name_pattern`,
