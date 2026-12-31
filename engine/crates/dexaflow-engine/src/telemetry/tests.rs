@@ -90,6 +90,7 @@ fn errors_are_classed_through_the_layers_they_cross() {
     assert_eq!(Core::Stale(String::new()).error_type(), "stale");
     assert_eq!(Core::NotLive.error_type(), "not_live");
     assert_eq!(Core::Stopped.error_type(), "stopped");
+    assert_eq!(Core::LogGap(String::new()).error_type(), "log_gap");
     assert_eq!(
         Core::SchemaMismatch(String::new()).error_type(),
         "schema_mismatch"

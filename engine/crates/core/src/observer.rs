@@ -33,6 +33,12 @@ pub enum Step {
     /// The commit task wrote Dexaflow's copy of the sink's cursor (ADR 0127
     /// item 8).
     CursorCopied,
+    /// A capture task stored the stream head: every table reached its
+    /// position. The source is not told yet.
+    StreamHeadStored,
+    /// A capture task told the source that the stream head's position is
+    /// stored.
+    SourceAcknowledged,
 }
 
 impl fmt::Display for Step {
@@ -49,6 +55,8 @@ impl fmt::Display for Step {
             Self::Published => f.write_str("published"),
             Self::CleanedUp => f.write_str("cleaned_up"),
             Self::CursorCopied => f.write_str("cursor_copied"),
+            Self::StreamHeadStored => f.write_str("stream_head_stored"),
+            Self::SourceAcknowledged => f.write_str("source_acknowledged"),
         }
     }
 }

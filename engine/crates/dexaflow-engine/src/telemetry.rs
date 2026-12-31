@@ -160,6 +160,7 @@ impl ErrorClass for dexaflow_engine_core::Error {
             E::Stale(_) => "stale".to_owned(),
             E::NotLive => "not_live".to_owned(),
             E::Stopped => "stopped".to_owned(),
+            E::LogGap(_) => "log_gap".to_owned(),
         }
     }
 

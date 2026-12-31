@@ -48,6 +48,7 @@ impl PlanTask {
             stream: self.stream.clone(),
             mode: self.mode,
             cursor_column: self.cursor_column.clone(),
+            capture: dexaflow_engine_core::Capture::Cursor,
         }
     }
 }
@@ -109,6 +110,7 @@ impl<P> PlannedGeneration<P> {
             expected: self.expected(),
             cursor_to: self.cursor_to.clone(),
             cursor_column: self.cursor_column.clone(),
+            capture: dexaflow_engine_core::Capture::Cursor,
         }
     }
 }

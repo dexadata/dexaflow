@@ -453,6 +453,7 @@ mod tests {
                     .unwrap_or_else(|e| unreachable!("{e}")),
                 mode: LoadMode::Append,
                 cursor_column: cursor.map(|_| "at".to_owned()),
+                capture: dexaflow_engine_core::Capture::Cursor,
             },
             mode: LoadMode::Append,
             manifest_list: format!("s3://b/t/metadata/{run}.avro"),

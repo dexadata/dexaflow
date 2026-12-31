@@ -37,6 +37,7 @@ mod profile;
 mod sigv4;
 mod sink;
 mod staging;
+mod stream_head;
 mod vended;
 mod writer;
 
@@ -44,4 +45,5 @@ pub use catalog::{CatalogAuth, CatalogConfig, Maintenance, TableLocation};
 pub use profile::{AuthKind, CatalogKind, DeleteKind, IdentifierCase, LocationRule, Profile};
 pub use sink::{Clock, DEFAULT_RETENTION, EndpointCheck, MIN_RETENTION, ParquetSink, TableFile};
 pub use staging::ParquetStaging;
+pub use stream_head::ObjectStreamHead;
 pub use writer::{Codec, ParquetWriter, WriterOptions};
