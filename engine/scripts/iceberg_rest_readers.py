@@ -34,6 +34,12 @@ def pyiceberg_ids(uri, warehouse, namespace, table, endpoint, key, secret, colum
         },
     )
     t = catalog.load_table((namespace, table))
+    # The PyArrow file IO, which the readers environment installs, with the
+    # test store's keys: Lakekeeper's table config names fsspec, which needs
+    # s3fs.
+    from pyiceberg.io.pyarrow import PyArrowFileIO
+
+    t.io = PyArrowFileIO(dict(catalog.properties))
     return sorted(t.scan().to_arrow().column(column).to_pylist())
 
 
