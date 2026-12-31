@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -14,6 +15,17 @@ import (
 // the fact rather than shared mutable state in the usual sense. Tests set it
 // directly.
 var resolvedTarget targetRecord
+
+// resolvedTargetMu guards resolvedTarget: the deploys of a parallel
+// deploy --all resolve and read it from several goroutines.
+var resolvedTargetMu sync.Mutex
+
+// recordResolvedTarget sets resolvedTarget to rec.
+func recordResolvedTarget(rec targetRecord) {
+	resolvedTargetMu.Lock()
+	defer resolvedTargetMu.Unlock()
+	resolvedTarget = rec
+}
 
 // targetRecord is what resolvedTarget holds.
 type targetRecord struct {
@@ -30,8 +42,11 @@ type targetRecord struct {
 // error, so the 401 explanation lives here instead of at fifteen call sites.
 func apiStatusError(status int, body []byte) error {
 	err := fmt.Errorf("server returned %d: %s", status, quotedBody(body))
-	err = tokenServerHint(err, resolvedTarget.server, resolvedTarget.configured, resolvedTarget.fromConfig)
-	return expiredSessionHint(err, resolvedTarget.server, resolvedTarget.expiredAt)
+	resolvedTargetMu.Lock()
+	rec := resolvedTarget
+	resolvedTargetMu.Unlock()
+	err = tokenServerHint(err, rec.server, rec.configured, rec.fromConfig)
+	return expiredSessionHint(err, rec.server, rec.expiredAt)
 }
 
 // expiredSessionHint says, on a 401, that the saved session expired and how to

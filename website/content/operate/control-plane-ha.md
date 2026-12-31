@@ -120,10 +120,11 @@ in steady state. Nothing is lost, only detected later.
 A fresh install renders the chart's `cluster` profile: buffered dispatch,
 raised Kubernetes client limits with a separate maintenance client,
 `GOMEMLIMIT` from the memory limit, and the live log tail published only while
-someone follows an attempt (`logs.tail.publish: on_demand`, from 0.5.10). An upgrade keeps the profile the release
-was installed with, so releases from before 0.5.10 stay on `legacy` until you
-set `profile: cluster`. The HA overlay below is independent of it. See
-[Upgrading to 0.5.10](/operate/upgrades/version-notes/#upgrading-to-0510-the-install-profile).
+someone follows an attempt (`logs.tail.publish: on_demand`, from 0.5.10).
+Since 0.7.0 an upgrade renders it too, a release installed before 0.5.10
+included; only `profile: legacy` in your values keeps the older defaults. The
+HA overlay below is independent of it. See
+[Upgrading to 0.7.0](/operate/upgrades/version-notes/#upgrading-to-070-every-release-gets-the-cluster-profile).
 
 ### One switch: the HA profile
 
@@ -601,7 +602,7 @@ forces it (an informed choice: the install NOTES say what it costs), and
 Two more details the chart gets right for you:
 
 - **`unhealthyPodEvictionPolicy: AlwaysAllow`** (the chart default; `""` omits
-  the field for apiservers older than 1.27). Kubernetes' own default,
+  the field). Kubernetes' own default,
   `IfHealthyBudget`, refuses to evict even *unhealthy* pods once the budget is
   unmet, so with both replicas unready (bad database credentials after a
   rotation, an image-pull failure, a wedged rollout) a node drain hangs on a
@@ -689,13 +690,9 @@ because it is not leadership:
   `terminationGracePeriodSeconds`, ahead of everything below, so count it in the
   budget (Kubernetes rejects the pod spec outright if the sleep alone exceeds the
   grace, and the chart refuses to render that). 5 s is the low end; raise it when
-  a service-mesh sidecar sits in the path. The hook needs Kubernetes **1.30**,
-  where the native `sleep` action is beta and on by default; it is alpha and
-  *off* in 1.29, and an apiserver without it rejects the empty `preStop: {}` it
-  is left with instead of ignoring it. So the chart renders the hook only on
-  1.30+ and omits it below: a 1.27–1.29 install keeps working, with the
-  pre-hook behavior, and the install notes warn that the value you set had no
-  effect rather than leaving the omit silent.
+  a service-mesh sidecar sits in the path. The native `sleep` action is GA on
+  every Kubernetes the chart installs on (1.33 and later), so the hook renders
+  whenever the value is above 0.
 - **With tasks running, the stop is bounded.** Open agent log streams are
   closed and flushed the moment `SIGTERM` arrives (the agent keeps running its
   task; log shipping is best-effort), idle warm-worker assignment streams end

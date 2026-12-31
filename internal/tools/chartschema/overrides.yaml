@@ -25,3 +25,23 @@ types:
   config.cors.allowedOrigins: [array, string]
   deploy.defaults.platforms: [array, string]
   taskNetworkPolicy.allowMetadataEgress: [array, string]
+
+# Values that accept only these words (0.7.0), and null. The schema refuses a
+# typo or a wrong case at `helm install` instead of the template or the server
+# refusing it later. "" is listed where the chart or the server reads it as
+# unset, and false where a bare `off` (YAML 1.1 false) reaches the template
+# and reads as unset; each list must hold the value's default.
+enums:
+  profile: ["", cluster, legacy]
+  tenancy.mode: ["", single, multi]
+  datastore: ["", redis, postgres]
+  deployment.strategy: ["", RollingUpdate, Recreate]
+  logs.persistence.accessMode: [ReadWriteOnce, ReadWriteMany, ReadWriteOncePod]
+  logs.sink.provider: ["", disk, s3, gcs]
+  auth.agentTokenTransport: ["", envvar, exchange]
+  auth.secretLivenessMode: ["", enforce, observe]
+  auth.secretScoping: ["", permissive, enforce, "off", false]
+  auth.oidc.logout: ["", idp, local]
+  deploy.requireDigest: ["", "off", false, warn, enforce]
+  executor.unit.enforce: ["", refuse, warn]
+  service.type: ["", ClusterIP, NodePort, LoadBalancer]

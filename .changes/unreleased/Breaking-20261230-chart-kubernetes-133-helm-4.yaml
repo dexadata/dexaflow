@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **The chart needs Kubernetes 1.33 or later, and Helm 4 is the supported client.** `Chart.yaml` declares `kubeVersion: ">=1.33.0-0"`, so `helm install` and `helm upgrade` refuse an older cluster before they change anything; stay on 0.6.x until the cluster is upgraded. The `sleep` preStop hook and the migrate Job's `podFailurePolicy` no longer depend on the cluster version. Helm 3 still installs the chart as best effort. The Kubernetes matrix in CI moves to 1.33 to 1.37 ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-chart-needs-kubernetes-133-and-helm-4)).
+time: 2026-12-30T05:00:00.000000+00:00

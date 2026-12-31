@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **Warm workers get the same default limits as dedicated task pods.** With only `executor.defaults.resources` set (no `executor.unit`, no `executor.defaults.limits`), a dedicated task pod was capped at that default while a warm worker pod got no request or limit at all, so the same task's CPU and memory ceiling depended on which pod it landed on, and a warm worker could take a whole node. A warm worker is now sized with the limits a task that declares nothing gets on a dedicated pod (the resources default, then the default limits for a dimension it leaves empty), and a task that a dedicated pod would give a larger limit takes a dedicated pod. Running warm workers keep their spec until they recycle. (#3124)
+time: 2026-12-30T11:10:00.000000+00:00

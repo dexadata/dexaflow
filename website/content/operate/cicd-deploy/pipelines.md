@@ -75,6 +75,13 @@ the logic is the same on every system. On each push to the branch (`--branch`,
    `DEXAFLOW_SUMMARY_FILE` and `DEXAFLOW_REPORT_FILE` (absolute paths) to put
    them somewhere else. The job fails when a DAG fails to deploy.
 
+`deploy --all` deploys up to four projects at once, each with its own deploy
+lock, and prints each project's output whole, in workspace order; one failure
+does not stop the others. Pass `--parallel 1` to deploy one at a time, or a
+higher number when the runner is far from the control plane and most of each
+deploy is waiting on it. Every project that builds an image builds it on the
+runner, so a larger value also runs that many builds side by side.
+
 The registry login is the CI system's own: `GITHUB_TOKEN` for `ghcr.io`,
 workload identity for Artifact Registry and an IAM role for ECR on GitHub, the
 job token (`$CI_REGISTRY_USER`) on GitLab, and the build's service account on

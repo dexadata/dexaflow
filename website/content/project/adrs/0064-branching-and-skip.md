@@ -345,6 +345,11 @@ block (lines 389-427) and the waits / runs columns from its readiness checks
   branching gives the same run state; the existing divergence for a failed
   non-leaf followed by a successful `one_failed` / `all_done` leaf is out of
   scope here and tracked separately.
+
+  > **Note (2026-12, #3097).** Since 0.7.0 `FinalizeRun` decides the run state
+  > from the leaf tasks, as Airflow does: a failed or `upstream_failed` leaf
+  > fails the run, and a failed task in the middle no longer does on its own.
+  > See [the 0.7.0 version notes](/operate/upgrades/version-notes/#upgrading-to-070-the-run-state-follows-the-leaf-tasks).
 - The in-memory transition table needs no change: every skip the planner
   writes is `none -> skipped` (`state_machine.go:24`).
 

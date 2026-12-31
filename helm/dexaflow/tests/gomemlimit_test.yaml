@@ -274,6 +274,7 @@ tests:
     set:
       goMemLimit.enabled: true
       resources.limits.memory: "2.5e8"
+      resources.requests.memory: "2e8"
     template: deployment.yaml
     asserts:
       - contains:

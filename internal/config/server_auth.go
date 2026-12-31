@@ -123,15 +123,14 @@ type AuthSection struct {
 	// it is a local single-user tool where lockouts are pure friction.
 	LoginRateLimitPerMinute int `mapstructure:"login_rate_limit_per_minute"`
 	// SecretScoping is the operator scope-by-declaration policy (ADR 0055 D9):
-	// "permissive" | "enforce" | "off". permissive (the default) delivers only
+	// "permissive" | "enforce" | "off". permissive delivers only
 	// the declared names of a kind to a task that declares any of that kind, and
 	// the whole tenant vault of a kind, with a warning, to a task that declares
 	// none (#800); enforce delivers only the declared subset (empty declaration
 	// → nothing); off disables scoping. It is operator-scoped, NEVER author-settable. Empty
-	// (the default) takes the install default the database recorded at
-	// migration 069: enforce for an install that had no DAG version then,
-	// permissive for one that had (serverapp.resolveSecretScoping). Lite
-	// reads empty as permissive.
+	// (the default) is enforce on a cluster server since 0.7.0 (#3070), an
+	// install that had DAGs at migration 069 included, which boot warns about
+	// (serverapp.resolveSecretScoping). Local reads empty as permissive.
 	SecretScoping string `mapstructure:"secret_scoping"`
 	// SecretLivenessMode gates secret delivery and XCom pushes on task-instance
 	// liveness (ADR 0055 E2, #2690): "observe" | "enforce". enforce (the

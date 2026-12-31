@@ -14,7 +14,8 @@ Each `dexaflow_*` family below is also published under its name from before the
 rename, `leoflow_*`, with the same values, so dashboards and alerts written
 against either name keep working. Set
 `observability.metrics.drop_legacy_names: true` to publish each family once and
-halve the scrape.
+halve the scrape. The Helm chart sets it since 0.7.0 (`metrics.dropLegacyNames`,
+`false` keeps both names).
 
 Labels carry what the meaning names. `dag_id` and `task_id` grow with the DAGs
 you deploy; `path` on the HTTP families is the route template, not the raw URL,

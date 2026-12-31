@@ -98,5 +98,30 @@ func platformDefaults(c config.PlatformDefaultsSection) dispatch.PlatformDefault
 			Limits:   &domain.ResourceQuantity{CPU: c.ResourcesCPU, Memory: c.ResourcesMemory},
 		}
 	}
+	d.WarmLimits = warmLimits(d)
 	return d
+}
+
+// warmLimits is the size of a warm pod without a unit (#3124): the limits a
+// task that declares no resources gets on a dedicated pod. Those are the L0
+// resource limits, with the default limits filling a dimension they leave
+// empty. Sizing the warm pod from the default limits alone let a task that a
+// dedicated pod caps at the L0 default run uncapped on a warm worker, so the
+// ceiling of the same task depended on which pod it landed on. Nil when
+// neither is configured, which leaves warm pods unsized as before.
+func warmLimits(d dispatch.PlatformDefaults) *domain.DefaultLimits {
+	if d.Resources == nil {
+		return d.Limits
+	}
+	r := d.Limits.Apply(*d.Resources)
+	if r.Limits == nil {
+		return d.Limits
+	}
+	limits, err := domain.ParseDefaultLimits(r.Limits.CPU, r.Limits.Memory)
+	if err != nil {
+		// ServerConfig.Validate parses the same quantities and fails boot on an
+		// error, so none reaches here; should one, keep the default limits.
+		return d.Limits
+	}
+	return limits
 }

@@ -51,7 +51,7 @@ tests:
       tenancy.mode: many
     asserts:
       - failedTemplate:
-          errorPattern: tenancy.mode must be single or multi
+          errorPattern: "at ./tenancy/mode.: value must be one of"
 
   - it: refuses false, which is not an unset mode
     template: deployment.yaml
@@ -59,4 +59,4 @@ tests:
       tenancy.mode: false
     asserts:
       - failedTemplate:
-          errorPattern: tenancy.mode must be single or multi
+          errorPattern: "at ./tenancy/mode.: got boolean"

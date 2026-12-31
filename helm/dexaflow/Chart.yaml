@@ -2,11 +2,12 @@ apiVersion: v2
 name: dexaflow
 description: Dexaflow control plane, a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
 type: application
-# version is the chart version; appVersion tracks the leoflow-server image.
+# version is the chart version; appVersion tracks the server image.
 # Both move in lockstep with the release tag (ADR 0028); decouple only if the
 # chart ever needs a cadence of its own for a template-only fix.
-version: 0.6.5-rc.1
-appVersion: "0.6.5-rc.1"
+version: 0.6.5
+appVersion: "0.6.5"
+kubeVersion: ">=1.33.0-0"
 home: https://github.com/dexadata/dexaflow
 sources:
   - https://github.com/dexadata/dexaflow

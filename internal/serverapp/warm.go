@@ -136,10 +136,12 @@ func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, con
 	forced := policy.WarmFields()
 	warmResources := resourceUnit(cfg).WarmResources()
 	if warmResources == nil {
-		// Without a unit, the default task limits (#537) size the warm pod, so a
-		// task placed on a warm worker runs under the same cap as on a dedicated
-		// pod. Nil (nothing configured) leaves warm pods unsized, as before.
-		warmResources = defaults.Limits.WarmResources()
+		// Without a unit, the limits a task that declares nothing gets on a
+		// dedicated pod (the L0 resources, then the default limits of #537) size
+		// the warm pod, so a task placed on a warm worker runs under the same cap
+		// as on a dedicated pod (#3124). Nil (nothing configured) leaves warm pods
+		// unsized, as before.
+		warmResources = defaults.WarmDefaultLimits().WarmResources()
 	}
 	useExchange := cfg.Auth.AgentTokenTransport == config.AgentTokenTransportExchange
 	return func(t executor.WarmTarget) (executor.WarmPodSpec, error) {
@@ -235,7 +237,7 @@ func setWarmPlacer(d *dispatch.Dispatcher, reg *agentrpc.WorkerRegistry) {
 // together. The warm registry, and so the placer, exists exactly when
 // execution.warm_pools_enabled is on.
 func warmPolicy(cfg *config.ServerConfig) domain.WarmPolicy {
-	policy := domain.WarmPolicy{Enabled: cfg.Execution.WarmPoolsEnabled, Limits: defaultLimits(cfg.Executor.Defaults)}
+	policy := domain.WarmPolicy{Enabled: cfg.Execution.WarmPoolsEnabled, Limits: platformDefaults(cfg.Executor.Defaults).WarmDefaultLimits()}
 	if cfg.Executor.Type == "subprocess" {
 		return policy
 	}
