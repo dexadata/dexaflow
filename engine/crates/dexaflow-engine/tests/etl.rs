@@ -74,6 +74,8 @@ struct Fixture {
     /// A Postgres sink: the stream loads `<schema>.orders_copy` on the
     /// test server instead of Parquet files.
     pg_sink: bool,
+    /// Another sink and its connection, in place of the local directory.
+    other_sink: Option<(Value, Value)>,
 }
 
 impl Fixture {
@@ -106,6 +108,7 @@ impl Fixture {
             cursor: None,
             policy: None,
             pg_sink: false,
+            other_sink: None,
         }
     }
 
@@ -138,6 +141,9 @@ impl Fixture {
         let mut all = self.connections_of_sources();
         if self.pg_sink {
             all["connections"]["lake"] = all["connections"]["pg"].clone();
+        }
+        if let Some((_, conn)) = &self.other_sink {
+            all["connections"]["lake"] = conn.clone();
         }
         all
     }
@@ -172,6 +178,9 @@ impl Fixture {
                 "conn_id": "lake", "format": "postgres",
                 "table": format!("{}.orders_copy", self.schema),
             });
+        }
+        if let Some((sink, _)) = &self.other_sink {
+            s["sink"] = sink.clone();
         }
         if mode == "merge" {
             s["key"] = json!(["id"]);
@@ -680,6 +689,24 @@ fn an_append_stream_without_a_cursor_is_refused_before_it_reads() {
         "{stderr}"
     );
     assert!(!Path::new(&fx.lake().join("raw/orders/metadata")).exists());
+}
+
+#[test]
+fn a_merge_stream_to_bigquery_is_refused_before_it_reads() {
+    // The BigQuery merge comes in its own change; until then a merge must
+    // not run as an append.
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.other_sink = Some((
+        json!({"conn_id": "lake", "path": "staging/orders", "format": "bigquery", "table": "lake.orders"}),
+        json!({"conn_type": "google_cloud_platform", "extras": {"project": "p", "path": "gs://b/p"}}),
+    ));
+    let (code, stderr) = failed(&attempt(&fx, "run1", "plan", "merge"));
+    assert_eq!(code, Some(4), "{stderr}");
+    assert!(
+        stderr.contains("mode merge has no BigQuery sink"),
+        "{stderr}"
+    );
 }
 
 #[test]

@@ -1054,6 +1054,7 @@ dependencies = [
  "dexaflow-engine-core",
  "dexaflow-sink-bigquery",
  "dexaflow-sink-parquet",
+ "dexaflow-sink-postgres",
  "dexaflow-source-postgres",
  "futures",
  "object_store",

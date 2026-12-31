@@ -37,6 +37,13 @@ var sinkClasses = map[domain.StreamFormat]map[domain.StreamMode]sinkClass{
 		domain.StreamModeReplace: transactional,
 		domain.StreamModeAppend:  transactional,
 	},
+	// Postgres publishes the staged rows, the commit id and the cursor in
+	// one transaction on the sink database, a merge by key included.
+	domain.StreamFormatPostgres: {
+		domain.StreamModeReplace: transactional,
+		domain.StreamModeAppend:  transactional,
+		domain.StreamModeMerge:   transactional,
+	},
 }
 
 // CheckSink refuses a stream whose sink format and mode have no class in

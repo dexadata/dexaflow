@@ -103,6 +103,40 @@ func (c *DexaflowConfig) validateStreams() error {
 	return nil
 }
 
+// validate checks the fields each format needs: a path for a format that
+// stages files, a table for a warehouse or database table.
+func (k *StreamSinkConfig) validate(field string) error {
+	switch k.Format {
+	case StreamFormatBigQuery:
+		if k.Table == "" {
+			return fmt.Errorf("%w: %s.sink.table is required with format bigquery (dataset.table or project.dataset.table)", ErrInvalidStream, field)
+		}
+	case StreamFormatPostgres:
+		if k.Table == "" {
+			return fmt.Errorf("%w: %s.sink.table is required with format postgres (schema.table)", ErrInvalidStream, field)
+		}
+		if k.Path != "" {
+			return fmt.Errorf("%w: %s.sink.path applies only to formats parquet and bigquery; a postgres sink is its table", ErrInvalidStream, field)
+		}
+		return nil
+	default:
+		if k.Table != "" {
+			return fmt.Errorf("%w: %s.sink.table applies only to formats bigquery and postgres", ErrInvalidStream, field)
+		}
+	}
+	if k.Path == "" {
+		return fmt.Errorf("%w: %s.sink.path is required with format %s", ErrInvalidStream, field, orParquet(k.Format))
+	}
+	return nil
+}
+
+func orParquet(f StreamFormat) StreamFormat {
+	if f == "" {
+		return StreamFormatParquet
+	}
+	return f
+}
+
 func (s *StreamConfig) validate(field string) error {
 	if s.Transform != nil {
 		if s.Transform.SQL != "" && s.Transform.SQLFile != "" {
@@ -115,11 +149,8 @@ func (s *StreamConfig) validate(field string) error {
 			}
 		}
 	}
-	if s.Sink.Format == StreamFormatBigQuery && s.Sink.Table == "" {
-		return fmt.Errorf("%w: %s.sink.table is required with format bigquery (dataset.table or project.dataset.table)", ErrInvalidStream, field)
-	}
-	if s.Sink.Format != StreamFormatBigQuery && s.Sink.Table != "" {
-		return fmt.Errorf("%w: %s.sink.table applies only to format bigquery", ErrInvalidStream, field)
+	if err := s.Sink.validate(field); err != nil {
+		return err
 	}
 	if err := validateLayout(s.Sink.Format, s.Sink.PartitionBy, s.Sink.ClusterBy); err != nil {
 		return fmt.Errorf("%w: %s.%s", ErrInvalidStream, field, err)

@@ -47,12 +47,12 @@ the grid show the group as one node that expands to the three tasks, and
 | `source.table` or `source.query` | exactly one | What it reads. |
 | `transform.sql` or `transform.sql_file` | no | The SQL applied to the rows read. See [the SQL of a stream](#the-sql-of-a-stream). |
 | `sink.connection` | yes | Managed connection the stream loads into. |
-| `sink.path` | yes | Location inside the sink, such as a prefix of a bucket. With `format: bigquery`, the prefix where the load files stage. |
-| `sink.format` | no | `parquet` (the default) or `bigquery`. See [loading into BigQuery](#loading-into-bigquery). |
-| `sink.table` | with `bigquery` | The BigQuery table, `dataset.table` or `project.dataset.table`. Refused by `parquet`. |
+| `sink.path` | with `parquet` and `bigquery` | Location inside the sink, such as a prefix of a bucket. With `format: bigquery`, the prefix where the load files stage. Refused by `postgres`. |
+| `sink.format` | no | `parquet` (the default), `bigquery` or `postgres`. See [loading into BigQuery](#loading-into-bigquery) and [loading into Postgres](#loading-into-postgres). |
+| `sink.table` | with `bigquery` and `postgres` | The BigQuery table, `dataset.table` or `project.dataset.table`, or the Postgres table, `schema.table`. Refused by `parquet`. |
 | `sink.partition_by` | no | `{field, granularity}`: partitions the BigQuery table by a date or timestamp column, by `hour`, `day` (default), `month` or `year`. Only with `bigquery`. |
 | `sink.cluster_by` | no | Up to four columns that cluster the BigQuery table. Only with `bigquery`. |
-| `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
+| `mode` | no | `replace` (default), `append` or `merge` (Postgres only). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
 | `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). A time cursor's window ends this long before the source's clock; an integer cursor waits up to this long for the transactions writing to the table to end, and the plan fails past it. Default `60`. Only with `cursor_column`. |
@@ -66,7 +66,10 @@ mode can promise: a sink that can only deliver at least once refuses
 each load in one conditional write, so `replace` and `append` are exactly
 once for a reader that follows its log. It has no merge by key yet, so a
 `merge` stream to Parquet is refused at compile with
-`there is no sink for format "parquet" in mode "merge"`.
+`there is no sink for format "parquet" in mode "merge"`. Postgres merges
+by key in the publish transaction: a run whose rows hold one key twice, or
+a null key, fails its commit with the target untouched, and a batch merge
+never deletes a row.
 
 Clearing a stream's plan task starts a new load. What that load does is the
 mode's rule: `replace` swaps the previous load's data, `merge` is
@@ -127,6 +130,39 @@ The connection gives the billing project (`project` extra, or the project of
 table out when the first publish creates it; the column type comes from the
 rows, so there is no `data_type`. A table that already exists with another
 layout fails the commit and is left as it is: use a new table to change it.
+
+## Loading into Postgres
+
+`format: postgres` loads a stream into a table on a Postgres connection
+(`postgres`). Each data task copies its rows with binary `COPY` into an
+unlogged stage table of its own beside `sink.table`, and the commit
+publishes them in one transaction that also records the commit and the
+cursor, so every mode is exactly once
+([ADR 0127](/project/adrs/0127-stream-commit-and-retry/)). There is no
+`sink.path`.
+
+```yaml
+streams:
+  orders:
+    source:
+      connection: app_pg
+      table: public.orders
+    sink:
+      connection: analytics_pg
+      format: postgres
+      table: analytics.orders
+    mode: merge
+    key: [id]
+    cursor_column: updated_at
+```
+
+The first publish creates the table from the rows' columns and, for
+`merge`, a unique index on `key`. A table that already exists keeps its
+own definition; a `merge` into one without a unique index on exactly the
+key columns fails the commit. The sink keeps its head, log, marker and
+stage tables in the same schema, named `_dexaflow_<table>_<hash>_...`, so
+the connection's role needs `CREATE` on the schema and write access to the
+table.
 
 ## Parallel data tasks
 

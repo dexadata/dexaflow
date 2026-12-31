@@ -234,6 +234,9 @@ pub enum Format {
     /// A BigQuery table (`sink.table`), loaded from Parquet files staged
     /// under `sink.path` in the connection's Cloud Storage bucket.
     Bigquery,
+    /// A Postgres table (`sink.table`, `schema.table`) on the connection's
+    /// database, copied into stage tables beside it. No `sink.path`.
+    Postgres,
 }
 
 /// What a stream reads: a table or a query, exactly one.
@@ -256,13 +259,14 @@ pub struct Source {
 pub struct Sink {
     /// The connection.
     pub conn_id: String,
-    /// The path under the connection.
+    /// The path under the connection; none with format postgres.
+    #[serde(default)]
     pub path: String,
     /// The format; absent is Parquet.
     #[serde(default)]
     pub format: Option<Format>,
-    /// The warehouse table, `dataset.table` or `project.dataset.table`;
-    /// only with a warehouse format.
+    /// The table: `dataset.table` or `project.dataset.table` in BigQuery,
+    /// `schema.table` in Postgres; only with those formats.
     #[serde(default)]
     pub table: Option<String>,
     /// How the warehouse table is partitioned, as dbt names it.
@@ -311,8 +315,16 @@ impl Sink {
         if self.conn_id.is_empty() {
             return Err("sink.conn_id is empty".into());
         }
-        if self.path.is_empty() {
-            return Err("sink.path is empty".into());
+        match (self.format(), self.path.is_empty()) {
+            (Format::Postgres, false) => {
+                return Err(
+                    "sink.path is not for format postgres; a postgres sink is its table".into(),
+                );
+            }
+            (Format::Parquet | Format::Bigquery, true) => {
+                return Err("sink.path is empty".into());
+            }
+            _ => {}
         }
         let layout = self.partition_by.is_some() || !self.cluster_by.is_empty();
         if layout && self.format() != Format::Bigquery {
@@ -337,9 +349,19 @@ impl Sink {
         }
         match (self.format(), self.table.as_deref()) {
             (Format::Parquet, None) => Ok(()),
-            (Format::Parquet, Some(_)) => {
-                Err("sink.table is only for format bigquery; a parquet sink is its path".into())
-            }
+            (Format::Parquet, Some(_)) => Err(
+                "sink.table is only for format bigquery or postgres; a parquet sink is its path"
+                    .into(),
+            ),
+            (Format::Postgres, None) => Err("sink.table is required with format postgres".into()),
+            (Format::Postgres, Some(t)) => match t.split_once('.') {
+                Some((schema, table))
+                    if !schema.is_empty() && !table.is_empty() && !table.contains('.') =>
+                {
+                    Ok(())
+                }
+                _ => Err(format!("sink.table {t:?} is not schema.table")),
+            },
             (Format::Bigquery, None) => Err("sink.table is required with format bigquery".into()),
             (Format::Bigquery, Some(t)) => {
                 let parts: Vec<&str> = t.split('.').collect();
@@ -859,6 +881,7 @@ pub mod bigquery;
 pub mod budget;
 pub mod etl;
 pub mod offload;
+pub mod postgres;
 pub mod report;
 pub mod store;
 pub mod transform;
