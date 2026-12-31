@@ -23,7 +23,7 @@ use std::sync::Arc;
 use common::{Pg, batch, generation, plan, stage};
 use dexaflow_engine_commit::{AssumeLive, run_commit_task};
 use dexaflow_engine_core::{
-    CommitOutcome, Cursor, Error, Expected, Generation, LoadMode, Step, StepObserver,
+    Capture, CommitOutcome, Cursor, Error, Expected, Generation, LoadMode, Step, StepObserver,
 };
 use dexaflow_sink_postgres::PostgresSink;
 use dexaflow_source_postgres::{TableRef, Tls};
@@ -50,6 +50,8 @@ struct Spec {
     cursor_to: Option<String>,
     markers: Vec<String>,
     mode: LoadMode,
+    #[serde(default)]
+    capture: Capture,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +106,7 @@ fn child_process() {
             spec.cursor_to.as_deref(),
         );
         p.cursor_to = spec.cursor_to.clone().map(Cursor);
+        p.capture = spec.capture;
         match run_commit_task(&sink, p, &spec.markers, &AssumeLive, observer.as_ref()).await {
             Ok(r) if r.outcome == CommitOutcome::Applied => Outcome::Applied,
             Ok(_) => Outcome::AlreadyApplied,
@@ -185,6 +188,7 @@ fn spec(
         cursor_to: to.map(str::to_owned),
         markers,
         mode,
+        capture: Capture::Cursor,
     }
 }
 
@@ -416,4 +420,81 @@ fn two_generations_racing_publish_one_and_the_other_conflicts() {
     );
     assert_eq!(rt.block_on(pg.orders()).len(), 10);
     rt.block_on(pg.drop());
+}
+
+/// The change merge of a log capture, killed at each step of its commit
+/// and retried: every change applies once, the deletes included.
+#[test]
+fn a_change_merge_killed_at_any_step_then_retried_applies_each_change_once() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let published = COMMIT_STEPS.iter().position(|s| *s == "published").unwrap();
+    for (i, at) in COMMIT_STEPS.iter().enumerate() {
+        let Some(pg) = rt.block_on(Pg::new()) else {
+            return;
+        };
+        let sink = pg.sink();
+        let g1 = generation("r1");
+        let inserts: Vec<common::Change<'_>> = (0..100)
+            .map(|k| (k, Some("a"), "insert", k + 1, &[][..]))
+            .collect();
+        let m = rt.block_on(stage(
+            &sink,
+            &g1,
+            "orders.data",
+            vec![common::changes(&inserts)],
+        ));
+        let mut first = spec(
+            &pg,
+            &g1,
+            LoadMode::Merge,
+            Expected::Cursor(None),
+            Some("100"),
+            vec![m],
+        );
+        first.capture = Capture::Log;
+        assert_eq!(run(&first), End::Done(Outcome::Applied));
+
+        let g2 = generation("r2");
+        let mut later: Vec<common::Change<'_>> = (50..150)
+            .map(|k| (k, Some("b"), "update", 200 + k, &[][..]))
+            .collect();
+        later.extend((0..10).map(|k| (k, None, "delete", 400 + k, &[][..])));
+        let m = rt.block_on(stage(
+            &sink,
+            &g2,
+            "orders.data",
+            vec![common::changes(&later)],
+        ));
+        let mut second = spec(
+            &pg,
+            &g2,
+            LoadMode::Merge,
+            Expected::Cursor(Some(Cursor("100".into()))),
+            Some("409"),
+            vec![m],
+        );
+        second.capture = Capture::Log;
+        second.kill_at = Some((*at).into());
+        assert_eq!(run(&second), End::Killed((*at).into()), "kill at {at}");
+        second.kill_at = None;
+        second.try_number = 2;
+        let want = if i >= published {
+            Outcome::AlreadyApplied
+        } else {
+            Outcome::Applied
+        };
+        assert_eq!(run(&second), End::Done(want), "kill at {at}");
+        let got = rt.block_on(pg.orders());
+        assert_eq!(got.len(), 140, "kill at {at}");
+        assert_eq!(got[0].0, 10, "kill at {at}");
+        assert!(
+            got[..40].iter().all(|r| r.1.as_deref() == Some("a")),
+            "kill at {at}"
+        );
+        assert!(
+            got[40..].iter().all(|r| r.1.as_deref() == Some("b")),
+            "kill at {at}"
+        );
+        rt.block_on(pg.drop());
+    }
 }

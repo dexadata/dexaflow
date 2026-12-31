@@ -236,3 +236,58 @@ pub async fn commit(
 pub fn cursor(c: &str) -> Expected {
     Expected::Cursor(Some(Cursor(c.into())))
 }
+
+/// One change: key, name, operation, sequence, and the columns it left
+/// unchanged.
+pub type Change<'a> = (i64, Option<&'a str>, &'a str, i64, &'a [&'a str]);
+
+pub fn changes(rows: &[Change<'_>]) -> RecordBatch {
+    let source = arrow_schema::Schema::new(vec![
+        arrow_schema::Field::new("id", arrow_schema::DataType::Int64, false),
+        arrow_schema::Field::new("name", arrow_schema::DataType::Utf8, true),
+        arrow_schema::Field::new("note", arrow_schema::DataType::Utf8, true),
+    ]);
+    let schema = Arc::new(dexaflow_engine_core::changelog_schema(&source, &["id"]).unwrap());
+    let unchanged: Vec<Option<String>> = rows
+        .iter()
+        .map(|r| (!r.4.is_empty()).then(|| serde_json::to_string(r.4).unwrap()))
+        .collect();
+    let columns: Vec<arrow_array::ArrayRef> = vec![
+        Arc::new(arrow_array::Int64Array::from(
+            rows.iter().map(|r| r.0).collect::<Vec<_>>(),
+        )),
+        Arc::new(arrow_array::StringArray::from(
+            rows.iter().map(|r| r.1).collect::<Vec<_>>(),
+        )),
+        Arc::new(arrow_array::StringArray::from(
+            rows.iter()
+                .map(|r| r.1.map(|n| format!("note of {n}")))
+                .collect::<Vec<_>>(),
+        )),
+        Arc::new(arrow_array::StringArray::from(
+            rows.iter().map(|r| r.2).collect::<Vec<_>>(),
+        )),
+        Arc::new(arrow_array::Int64Array::from(
+            rows.iter().map(|r| r.3).collect::<Vec<_>>(),
+        )),
+        Arc::new(arrow_array::StringArray::from(
+            rows.iter()
+                .map(|r| format!("0/{:X}", r.3))
+                .collect::<Vec<_>>(),
+        )),
+        Arc::new(arrow_array::StringArray::from(vec![
+            None::<&str>;
+            rows.len()
+        ])),
+        Arc::new(
+            arrow_array::TimestampMicrosecondArray::from(
+                rows.iter()
+                    .map(|r| Some(1_000_000 * r.3))
+                    .collect::<Vec<_>>(),
+            )
+            .with_timezone("UTC"),
+        ),
+        Arc::new(arrow_array::StringArray::from(unchanged)),
+    ];
+    RecordBatch::try_new(schema, columns).unwrap()
+}

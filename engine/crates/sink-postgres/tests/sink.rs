@@ -561,7 +561,7 @@ async fn a_marker_counts_the_bytes_its_stage_was_sent() {
 }
 
 #[tokio::test]
-async fn a_commit_refuses_a_manifest_of_another_generation_or_a_log_merge() {
+async fn a_commit_refuses_a_manifest_of_another_generation() {
     let Some(pg) = Pg::new().await else { return };
     let sink = pg.sink();
     let g = generation("r1");
@@ -591,29 +591,6 @@ async fn a_commit_refuses_a_manifest_of_another_generation_or_a_log_merge() {
     old.format = dexaflow_engine_core::FORMAT + 1;
     let err = sink.commit(&old).await;
     assert!(matches!(err, Err(Error::Invalid(_))), "{err:?}");
-    let mut log = manifest(&g, &g);
-    log.mode = LoadMode::Merge;
-    log.unique_key = vec!["id".into()];
-    log.capture = dexaflow_engine_core::Capture::Log;
-    let err = sink.commit(&log).await;
-    assert!(
-        matches!(&err, Err(Error::Invalid(m)) if m.contains("log changes")),
-        "{err:?}"
-    );
-    // A log append and a cursor merge are not refused for that reason.
-    for (mode, capture) in [
-        (LoadMode::Append, dexaflow_engine_core::Capture::Log),
-        (LoadMode::Merge, dexaflow_engine_core::Capture::Cursor),
-    ] {
-        let mut ok = manifest(&g, &g);
-        ok.mode = mode;
-        ok.capture = capture;
-        let err = sink.commit(&ok).await;
-        assert!(
-            !matches!(&err, Err(Error::Invalid(m)) if m.contains("log changes") || m.contains("does not match")),
-            "{err:?}"
-        );
-    }
     pg.drop().await;
 }
 
