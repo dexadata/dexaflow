@@ -151,7 +151,7 @@ pub(crate) fn check_ident(name: &str) -> Result<(), Error> {
 }
 
 /// The first `n` hex digits of the SHA-256 of `text`.
-fn short_hash(text: &str, n: usize) -> String {
+pub(crate) fn short_hash(text: &str, n: usize) -> String {
     let digest = Sha256::digest(text.as_bytes());
     let mut s = digest.iter().fold(String::with_capacity(64), |mut s, b| {
         let _ = write!(s, "{b:02x}");

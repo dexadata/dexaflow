@@ -37,7 +37,17 @@ Modes:
   A run whose rows repeat a key, or hold a null key, fails before it writes
   anything.
 
-A merge of a change capture (`capture: log`) is not built yet (#3190).
+A log capture (`capture: log`) loads its changes in two ways. `append`
+keeps the change log itself: every change is a row, with the change
+columns `_op`, `_seq`, `_position`, `_xid`, `_commit_ts` and `_unchanged`.
+`merge` mirrors the source table by `unique_key`: within a commit the last
+change of a key by `_seq` wins, a winning delete removes the row, and a
+change applies only over a row with a lower `_seq`, so a snapshot row read
+before a later change never overwrites it. A column a change left
+unchanged (a large value Postgres did not log again) keeps the value of an
+earlier change in the commit or of the target; when neither holds it, the
+commit fails and the target is untouched. The merged table keeps the
+source columns, `_seq` and `_commit_ts`.
 
 ### What `replace` costs
 

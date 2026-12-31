@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use arrow_schema::Schema;
-use dexaflow_engine_core::Error;
+use dexaflow_engine_core::{COMMIT_TS, Error, OP, POSITION, SEQ, UNCHANGED, XID};
 use dexaflow_source_postgres::TableRef;
 use dexaflow_source_postgres::sql::quote_ident;
 
@@ -194,6 +194,172 @@ pub(crate) fn null_key(stages: &[TableRef], key: &[String]) -> String {
         "SELECT row({k})::text FROM ({}) s WHERE {nulls} LIMIT 1",
         staged(stages, &k)
     )
+}
+
+/// The change columns a merge target does not keep: what a reader of the
+/// merged table needs is the row, its `_seq` and its `_commit_ts`.
+pub(crate) const STAGE_ONLY: [&str; 4] = [OP, POSITION, XID, UNCHANGED];
+
+/// The temporary table of a change merge: one row per key.
+const CHANGES: &str = "_dexaflow_changes";
+
+/// Drops the change columns a merge target does not keep, from a target
+/// just created like the stage.
+pub(crate) fn drop_stage_only(t: &Tables) -> String {
+    format!(
+        "ALTER TABLE {} {}",
+        t.target.sql(),
+        STAGE_ONLY
+            .iter()
+            .map(|c| format!("DROP COLUMN IF EXISTS {}", quote_ident(c)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+/// A string literal of `s`.
+fn literal(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// The statement that folds the staged changes to one row per key: the
+/// last operation, `_seq` and `_commit_ts` by `_seq`, and each other column
+/// from the last change that gave it, with a flag that says whether any
+/// change of the commit did.
+fn fold_changes(
+    stages: &[TableRef],
+    columns: &[String],
+    key: &[String],
+    rest: &[&String],
+) -> String {
+    let k = list(key);
+    let (op, seq, ts) = (quote_ident(OP), quote_ident(SEQ), quote_ident(COMMIT_TS));
+    let unchanged = quote_ident(UNCHANGED);
+    let mut fold = vec![
+        k.clone(),
+        format!("(array_agg({op} ORDER BY {seq} DESC))[1] AS {op}"),
+        format!("max({seq}) AS {seq}"),
+        format!("(array_agg({ts} ORDER BY {seq} DESC))[1] AS {ts}"),
+    ];
+    for (i, c) in rest.iter().enumerate() {
+        let q = quote_ident(c);
+        let given = format!(
+            "{op} <> 'delete' AND NOT coalesce({unchanged}::jsonb ? {}, false)",
+            literal(c)
+        );
+        fold.push(format!(
+            "(array_agg({q} ORDER BY {seq} DESC) FILTER (WHERE {given}))[1] AS {q}"
+        ));
+        fold.push(format!(
+            "coalesce(bool_or({given}), false) AS \"_dexaflow_known_{i}\""
+        ));
+    }
+    let stage_cols = list(columns);
+    format!(
+        "CREATE TEMP TABLE {CHANGES} ON COMMIT DROP AS SELECT {} FROM ({}) s GROUP BY {k}",
+        fold.join(", "),
+        staged(stages, &stage_cols)
+    )
+}
+
+/// The merge of log changes, inside the publish transaction: the changes
+/// folded to one row per key (the last by `_seq`, each column from the last
+/// change that did not leave it unchanged), a check that every kept value
+/// is known, then the deletes and the upserts, each over a lower `_seq`
+/// only. `columns` are the stage's.
+pub(crate) fn change_merge(
+    t: &Tables,
+    stages: &[TableRef],
+    columns: &[String],
+    key: &[String],
+) -> ChangeMerge {
+    let change = [OP, SEQ, POSITION, XID, COMMIT_TS, UNCHANGED];
+    let rest: Vec<&String> = columns
+        .iter()
+        .filter(|c| !change.contains(&c.as_str()) && !key.contains(c))
+        .collect();
+    let k = list(key);
+    let (op, seq, ts) = (quote_ident(OP), quote_ident(SEQ), quote_ident(COMMIT_TS));
+    let mut cols = key.iter().map(|c| quote_ident(c)).collect::<Vec<_>>();
+    cols.extend(rest.iter().map(|c| quote_ident(c)));
+    cols.extend([seq.clone(), ts.clone()]);
+    let fold = fold_changes(stages, columns, key, &rest);
+    let on = |a: &str, b: &str| {
+        key.iter()
+            .map(|c| format!("{a}.{q} = {b}.{q}", q = quote_ident(c)))
+            .collect::<Vec<_>>()
+            .join(" AND ")
+    };
+    let unknown = if rest.is_empty() {
+        None
+    } else {
+        let missing = (0..rest.len())
+            .map(|i| format!("NOT S.\"_dexaflow_known_{i}\""))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        Some(format!(
+            "SELECT row({})::text FROM {CHANGES} S WHERE S.{op} <> 'delete' AND ({missing}) \
+             AND NOT EXISTS (SELECT 1 FROM {target} T WHERE {}) LIMIT 1",
+            key.iter()
+                .map(|c| format!("S.{}", quote_ident(c)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            on("T", "S"),
+            target = t.target.sql()
+        ))
+    };
+    let newer = |target: &str, change: &str| {
+        format!("({target}.{seq} IS NULL OR {change}.{seq} > {target}.{seq})")
+    };
+    let delete = format!(
+        "DELETE FROM {target} T USING {CHANGES} S WHERE {} AND S.{op} = 'delete' AND {}",
+        on("T", "S"),
+        newer("T", "S"),
+        target = t.target.sql()
+    );
+    let mut values = key
+        .iter()
+        .map(|c| format!("S.{}", quote_ident(c)))
+        .collect::<Vec<_>>();
+    for (i, c) in rest.iter().enumerate() {
+        let q = quote_ident(c);
+        values.push(format!(
+            "CASE WHEN S.\"_dexaflow_known_{i}\" THEN S.{q} ELSE C.{q} END"
+        ));
+    }
+    values.extend([format!("S.{seq}"), format!("S.{ts}")]);
+    let sets = rest
+        .iter()
+        .map(|c| quote_ident(c))
+        .chain([seq.clone(), ts.clone()])
+        .map(|q| format!("{q} = EXCLUDED.{q}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let upsert = format!(
+        "INSERT INTO {target} AS T ({}) SELECT {} FROM {CHANGES} S LEFT JOIN {target} C ON {} \
+         WHERE S.{op} <> 'delete' ON CONFLICT ({k}) DO UPDATE SET {sets} WHERE {}",
+        cols.join(", "),
+        values.join(", "),
+        on("C", "S"),
+        newer("T", "EXCLUDED"),
+        target = t.target.sql()
+    );
+    ChangeMerge {
+        fold,
+        unknown,
+        apply: vec![delete, upsert],
+    }
+}
+
+/// The statements of a change merge, in order.
+pub(crate) struct ChangeMerge {
+    /// Folds the changes into the temporary table.
+    pub(crate) fold: String,
+    /// A key whose kept value neither the commit nor the target holds, as
+    /// text, or no row; `None` when no column can be kept.
+    pub(crate) unknown: Option<String>,
+    /// The deletes, then the upserts.
+    pub(crate) apply: Vec<String>,
 }
 
 #[cfg(test)]

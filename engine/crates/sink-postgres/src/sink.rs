@@ -161,13 +161,7 @@ impl PostgresSink {
     }
 
     async fn connect(&self) -> Result<Client, Error> {
-        dexaflow_source_postgres::connect(&self.config, &self.tls)
-            .await
-            .map_err(|e| match e {
-                dexaflow_source_postgres::Error::Postgres(p) => pg(&p),
-                dexaflow_source_postgres::Error::InvalidRequest(m) => Error::Invalid(m),
-                other => Error::store(other.to_string()),
-            })
+        connect(&self.config, &self.tls).await
     }
 
     async fn exists(&self, c: &Client, t: &TableRef) -> Result<bool, Error> {
@@ -246,6 +240,11 @@ impl PostgresSink {
             false
         } else if let Some(first) = stages.first() {
             create(c, &sql::create_target(t, first)).await?;
+            if changes(manifest) {
+                c.batch_execute(&sql::drop_stage_only(t))
+                    .await
+                    .map_err(|e| pg(&e))?;
+            }
             true
         } else {
             return Ok(());
@@ -317,25 +316,26 @@ impl PostgresSink {
             return Err(e);
         }
         let key = (manifest.mode == LoadMode::Merge).then_some(manifest.unique_key.as_slice());
-        if let Some(key) = key.filter(|_| !stages.is_empty()) {
-            for (query, what) in [
-                (sql::null_key(stages, key), "a null in its key"),
-                (sql::duplicate_key(stages, key), "a key twice"),
-            ] {
-                if let Some(row) = tx.query_opt(&query, &[]).await.map_err(|e| pg(&e))? {
-                    let sample: String = row.get(0);
+        if let Some(key) = key.filter(|_| !stages.is_empty())
+            && let Err(e) = check_keys(&tx, manifest, stages, key).await
+        {
+            tx.rollback().await.map_err(|e| pg(&e))?;
+            return Err(e);
+        }
+        match key.filter(|_| changes(manifest) && !stages.is_empty()) {
+            Some(key) => {
+                if let Err(e) = merge_changes(&tx, t, stages, columns, key).await {
                     tx.rollback().await.map_err(|e| pg(&e))?;
-                    return Err(Error::Invalid(format!(
-                        "the stream's rows hold {what} ({}: {sample}); a merge needs one row per key",
-                        key.join(", ")
-                    )));
+                    return Err(e);
                 }
             }
-        }
-        for statement in
-            sql::publish_rows(t, stages, columns, manifest.mode == LoadMode::Replace, key)
-        {
-            tx.batch_execute(&statement).await.map_err(|e| pg(&e))?;
+            None => {
+                for statement in
+                    sql::publish_rows(t, stages, columns, manifest.mode == LoadMode::Replace, key)
+                {
+                    tx.batch_execute(&statement).await.map_err(|e| pg(&e))?;
+                }
+            }
         }
         let cursor = manifest.cursor_to.as_ref().map(|c| c.0.clone());
         let identity = serde_json::to_string(&manifest.identity())
@@ -441,6 +441,64 @@ impl PostgresSink {
     }
 }
 
+/// Refuses a merge whose staged rows hold a null key, or a key twice in a
+/// batch (changes repeat a key by design: the last one wins).
+async fn check_keys(
+    tx: &tokio_postgres::Transaction<'_>,
+    manifest: &Manifest,
+    stages: &[TableRef],
+    key: &[String],
+) -> Result<(), Error> {
+    let mut checks = vec![(sql::null_key(stages, key), "a null in its key")];
+    if !changes(manifest) {
+        checks.push((sql::duplicate_key(stages, key), "a key twice"));
+    }
+    for (query, what) in checks {
+        if let Some(row) = tx.query_opt(&query, &[]).await.map_err(|e| pg(&e))? {
+            let sample: String = row.get(0);
+            return Err(Error::Invalid(format!(
+                "the stream's rows hold {what} ({}: {sample}); a merge needs one row per key",
+                key.join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Merges the staged log changes into the target inside `tx`; refuses a
+/// commit that keeps a value unchanged no one holds.
+async fn merge_changes(
+    tx: &tokio_postgres::Transaction<'_>,
+    t: &Tables,
+    stages: &[TableRef],
+    columns: &[String],
+    key: &[String],
+) -> Result<(), Error> {
+    let m = sql::change_merge(t, stages, columns, key);
+    tx.batch_execute(&m.fold).await.map_err(|e| pg(&e))?;
+    if let Some(query) = &m.unknown
+        && let Some(row) = tx.query_opt(query, &[]).await.map_err(|e| pg(&e))?
+    {
+        let sample: String = row.get(0);
+        return Err(Error::Invalid(format!(
+            "a change of key ({}: {sample}) leaves a column unchanged that neither \
+             an earlier change of the commit nor {} holds; the source must log the \
+             whole row (REPLICA IDENTITY FULL) or the table must start from a snapshot",
+            key.join(", "),
+            t.target.sql()
+        )));
+    }
+    for statement in &m.apply {
+        tx.batch_execute(statement).await.map_err(|e| pg(&e))?;
+    }
+    Ok(())
+}
+
+/// Whether the manifest merges log changes (rather than rows of a batch).
+fn changes(manifest: &Manifest) -> bool {
+    manifest.mode == LoadMode::Merge && manifest.capture == Capture::Log
+}
+
 /// Counts each stage again in `tx`, which then holds a lock on it.
 async fn recount(
     tx: &tokio_postgres::Transaction<'_>,
@@ -476,11 +534,22 @@ fn short(stage: &TableRef, n: i64, rows: u64) -> Result<(), Error> {
     )))
 }
 
+/// A session on the server `config` names.
+pub(crate) async fn connect(config: &Config, tls: &Tls) -> Result<Client, Error> {
+    dexaflow_source_postgres::connect(config, tls)
+        .await
+        .map_err(|e| match e {
+            dexaflow_source_postgres::Error::Postgres(p) => pg(&p),
+            dexaflow_source_postgres::Error::InvalidRequest(m) => Error::Invalid(m),
+            other => Error::store(other.to_string()),
+        })
+}
+
 /// Runs `CREATE ... IF NOT EXISTS` statements. Two sessions creating one
 /// table at once race on the catalog, and the loser fails with a unique
 /// violation instead of finding the table; the statements run again then,
 /// and find it.
-async fn create(c: &Client, text: &str) -> Result<(), Error> {
+pub(crate) async fn create(c: &Client, text: &str) -> Result<(), Error> {
     let mut last = None;
     for _ in 0..3 {
         match c.batch_execute(text).await {
@@ -753,12 +822,6 @@ impl Sink for PostgresSink {
                 "manifest commit id does not match its generation".into(),
             ));
         }
-        if manifest.mode == LoadMode::Merge && manifest.capture == Capture::Log {
-            return Err(Error::Invalid(
-                "the Postgres sink does not merge log changes yet; publish them with mode append"
-                    .into(),
-            ));
-        }
         let mut c = self.connect().await?;
         self.prepare(&c).await?;
         self.hold_generation(&c, &manifest.generation).await?;
@@ -905,7 +968,14 @@ impl Sink for PostgresSink {
             .iter()
             .map(|r| (r.get(0), r.get(1)))
             .collect();
-        let want: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+        // A merge target of a log capture keeps none of the change columns
+        // only the stage needs.
+        let want: Vec<&str> = schema
+            .fields()
+            .iter()
+            .map(|f| f.name().as_str())
+            .filter(|w| !sql::STAGE_ONLY.contains(w) || found.iter().any(|(f, _)| f == w))
+            .collect();
         let missing: Vec<&str> = want
             .iter()
             .copied()
