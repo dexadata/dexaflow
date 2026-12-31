@@ -22,6 +22,11 @@ exclude_re = [
   # cleanup of objects nothing reads, which the sweep repeats. No reader
   # of the sink sees a difference.
   'replace Run<.*>::abandon with \(\)',
+  # A cached catalog token or vended key is reused while the clock is
+  # before its renewal instant; at that very instant reusing or renewing
+  # are both correct, and no test can stop the clock there.
+  'replace < with <= in RestPointer::bearer',
+  'replace < with <= in <impl CredentialProvider for VendedS3>::get_credential',
   # The shared warehouse trait's default answers an empty list; a mutant
   # that returns another empty list is the same value.
   'sink-warehouse/src/warehouse.rs:.*replace Warehouse::statement_cost -> .* with vec!\[\]',

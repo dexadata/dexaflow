@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use dexaflow_engine_core::{Error, Generation, Sink};
-use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
+use dexaflow_sink_parquet::{CatalogConfig, ParquetSink, WriterOptions};
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use object_store::memory::InMemory;
@@ -103,6 +103,24 @@ async fn a_store_that_honours_create_only_passes_and_keeps_no_probe() {
         .await
         .unwrap();
     assert_eq!(objects(store.as_ref()).await, 0, "the probe is deleted");
+}
+
+#[tokio::test]
+async fn a_sink_that_publishes_through_a_catalog_sends_the_store_no_probe() {
+    // The catalog's commit is the compare and set: the store needs no
+    // conditional writes, and nothing is written to it here.
+    let store = Arc::new(IgnoresIfNoneMatch::default());
+    sink(store.clone())
+        .with_catalog(CatalogConfig::new(
+            "http://127.0.0.1:9/catalog",
+            vec!["ns".into()],
+            "t",
+        ))
+        .unwrap()
+        .check_publish(&generation())
+        .await
+        .unwrap();
+    assert!(store.puts.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

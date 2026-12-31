@@ -65,6 +65,11 @@ impl Primitive {
         })
     }
 
+    /// The Iceberg name of the type (`fixed[16]`, `decimal(10, 2)`).
+    pub(crate) fn type_name(self) -> String {
+        self.name()
+    }
+
     fn name(self) -> String {
         match self {
             Self::Boolean => "boolean".into(),

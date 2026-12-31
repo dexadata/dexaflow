@@ -86,6 +86,17 @@ type StreamSinkConfig struct {
 	// load creates it, with dbt's names for the same settings.
 	PartitionBy *StreamPartitionBy `json:"partition_by,omitempty" yaml:"partition_by,omitempty"`
 	ClusterBy   []string           `json:"cluster_by,omitempty" yaml:"cluster_by,omitempty"`
+	// Catalog publishes the table through an Iceberg REST catalog instead
+	// of its own metadata file (ADR 0127, amendment of 2026-12-30).
+	Catalog *StreamCatalogConfig `json:"catalog,omitempty" yaml:"catalog,omitempty"`
+}
+
+// StreamCatalogConfig names the Iceberg REST catalog a sink publishes
+// through and the table in it. Namespace levels are separated by dots.
+type StreamCatalogConfig struct {
+	Connection string `json:"connection" yaml:"connection"`
+	Namespace  string `json:"namespace" yaml:"namespace"`
+	Table      string `json:"table" yaml:"table"`
 }
 
 // StreamNames returns the names of the declared streams in sorted order, so

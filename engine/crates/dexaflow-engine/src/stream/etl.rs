@@ -48,6 +48,7 @@ use crate::telemetry;
 
 use super::bigquery;
 use super::budget::{self, Budget};
+use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
@@ -138,7 +139,14 @@ pub async fn run(
     let conn = inv.sink_connection();
     match spec.sink.format() {
         Format::Parquet => {
-            let sink = parquet_sink(spec, conn, budget.writer.clone())?;
+            let sink = parquet_sink(inv, budget.writer.clone())?;
+            // The tasks after the plan write where the catalog put the
+            // table, with the keys it vends when the connection asks for
+            // them.
+            let sink = match spec.role {
+                Role::Plan => sink,
+                Role::Data | Role::Commit => sink.at_catalog_table().await?,
+            };
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
         Format::Bigquery => {
@@ -154,7 +162,7 @@ pub async fn run(
     clippy::too_many_arguments,
     reason = "the parts of one task invocation, passed through to its role"
 )]
-async fn dispatch<S: Sink>(
+async fn dispatch<S: PlanSink>(
     inv: &Invocation,
     source: &PostgresSource,
     sink: &S,
@@ -294,10 +302,62 @@ fn postgres_source(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSourc
     Ok(PostgresSource::new(config, ConnectionLimits::default()).with_tls(tls))
 }
 
+/// What a plan asks of a sink beyond the core contract before any data
+/// task writes. A Parquet sink that publishes through a catalog creates
+/// the catalog table there, before any data task writes under its
+/// location, and proves its commit path before a row is read; a warehouse
+/// sink has nothing to prepare.
+trait PlanSink: Sink {
+    fn prepare(
+        &self,
+        _written: &arrow_schema::SchemaRef,
+    ) -> impl std::future::Future<Output = Result<(), RunError>> + Send {
+        std::future::ready(Ok(()))
+    }
+}
+
+impl PlanSink for ParquetSink {
+    async fn prepare(&self, written: &arrow_schema::SchemaRef) -> Result<(), RunError> {
+        self.ensure_table(written).await?;
+        self.check_catalog().await?;
+        Ok(())
+    }
+}
+
+impl<W: dexaflow_sink_bigquery::Warehouse> PlanSink for dexaflow_sink_bigquery::BigQuerySink<W> {}
+
 /// The sink of `spec` on its connection's store. A file system connection
 /// roots the sink at its `path` extra (or its host) joined with the
 /// stream's `sink.path`.
-fn parquet_sink(
+///
+/// A sink that names a catalog publishes through it: the catalog becomes the
+/// table's only pointer (ADR 0127, amendment of 2026-12-30).
+fn parquet_sink(inv: &Invocation, options: WriterOptions) -> Result<ParquetSink, RunError> {
+    let spec = &inv.stream;
+    let sink = store_sink(spec, inv.sink_connection(), options)?;
+    match (&spec.sink.catalog, inv.catalog_connection()) {
+        (Some(c), Some(conn)) => {
+            // The keys a catalog vends go only to the endpoint it vends
+            // them for, in the same answer.
+            let id = c.conn_id.clone();
+            let check = move |url: &str| {
+                super::endpoint::check(&id, "s3.endpoint", url, Credentials::Vended)
+                    .map_err(|e| Error::Invalid(e.to_string()))
+            };
+            Ok(sink
+                .with_catalog(super::catalog::config(c, conn)?)?
+                .with_endpoint_check(Arc::new(check)))
+        }
+        (Some(c), None) => Err(RunError::Contract(format!(
+            "connection {} of the sink catalog was not delivered",
+            c.conn_id
+        ))),
+        (None, _) => Ok(sink),
+    }
+}
+
+/// The sink on the store of `conn`, with its retention.
+fn store_sink(
     spec: &StreamSpec,
     conn: &Connection,
     options: WriterOptions,
@@ -461,7 +521,7 @@ async fn check_output<S: Sink>(
     spec: &StreamSpec,
     source: arrow_schema::SchemaRef,
     sink: &S,
-) -> Result<(), RunError> {
+) -> Result<arrow_schema::SchemaRef, RunError> {
     let output = match &spec.transform {
         Some(t) => Transform::plan(&t.sql, source)
             .map_err(RunError::Contract)?
@@ -476,7 +536,7 @@ async fn check_output<S: Sink>(
         )),
         e => e,
     })?;
-    Ok(())
+    Ok(output)
 }
 
 /// The source's plan of the stream from the cursor `from`. A source column
@@ -574,7 +634,7 @@ fn say_text_columns(planned: &PgPlan, log: &mut Log<'_>, cx: &Context) -> Vec<St
     text_columns
 }
 
-async fn plan<S: Sink>(
+async fn plan<S: PlanSink>(
     inv: &Invocation,
     source: &PostgresSource,
     sink: &S,
@@ -608,7 +668,10 @@ async fn plan<S: Sink>(
     })
     .await?;
     let planned = &generated.plan;
-    check_output(spec, planned.schema.arrow_schema(), sink).await?;
+    let written = check_output(spec, planned.schema.arrow_schema(), sink).await?;
+    // A catalog table is created here, before any data task writes under
+    // its location, and its commit path is proven before a row is read.
+    sink.prepare(&written).await?;
     let text_columns = say_text_columns(planned, log, cx);
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;

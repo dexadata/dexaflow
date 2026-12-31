@@ -612,3 +612,21 @@ fn final_failure_without_its_variable_writes_nothing() {
     let env = HashMap::from([(FINAL_FAILURE_FILE_ENV.to_owned(), String::new())]);
     assert_eq!(final_failure(&|k| env.get(k).cloned(), "why"), Ok(()));
 }
+
+#[test]
+fn a_catalog_namespace_with_an_empty_level_is_refused() {
+    for namespace in ["[]", r#"["sales",""]"#, r#"["","sales"]"#] {
+        let stream = STREAM.replacen(
+            r#""path":"raw/orders"}"#,
+            &format!(
+                r#""path":"raw/orders","catalog":{{"conn_id":"lake","namespace":{namespace},"table":"orders"}}}}"#
+            ),
+            1,
+        );
+        let text = refusal(&task_json(&stream), &connections_json());
+        assert!(
+            text.contains("sink.catalog.namespace"),
+            "{namespace}: {text}"
+        );
+    }
+}

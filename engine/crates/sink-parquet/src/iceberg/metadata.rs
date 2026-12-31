@@ -139,14 +139,24 @@ pub(crate) struct TableMetadata {
     pub(crate) partition_specs: Vec<Spec>,
     pub(crate) default_spec_id: i32,
     pub(crate) last_partition_id: i32,
+    // A catalog may leave out what is empty.
+    #[serde(default)]
     pub(crate) properties: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) current_snapshot_id: Option<i64>,
+    // A catalog may leave out what is empty.
+    #[serde(default)]
     pub(crate) snapshots: Vec<Snapshot>,
+    // A catalog may leave out what is empty.
+    #[serde(default)]
     pub(crate) snapshot_log: Vec<LogEntry>,
+    // A catalog may leave out what is empty.
+    #[serde(default)]
     pub(crate) metadata_log: Vec<MetadataLogEntry>,
     pub(crate) sort_orders: Vec<SortOrder>,
     pub(crate) default_sort_order_id: i32,
+    // A catalog may leave out what is empty.
+    #[serde(default)]
     pub(crate) refs: BTreeMap<String, Ref>,
 }
 
