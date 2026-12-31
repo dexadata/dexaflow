@@ -15,6 +15,13 @@ exclude_re = [
   # these lists only feed the planner's "Did you mean" hint, and the empty
   # list they return is what the mutants return or close to it.
   '<impl ContextProvider for Provider>::(udaf_names|udwf_names|higher_order_function_names)',
+  # The default of `TableSinks::min_publish_interval` is zero, which is
+  # what this mutant returns.
+  'replace TableSinks::min_publish_interval -> Duration with Default::default\(\)',
+  # `abandon` drops the files an attempt was still writing: best effort
+  # cleanup of objects nothing reads, which the sweep repeats. No reader
+  # of the sink sees a difference.
+  'replace Run<.*>::abandon with \(\)',
   # A cached catalog token or vended key is reused while the clock is
   # before its renewal instant; at that very instant reusing or renewing
   # are both correct, and no test can stop the clock there.

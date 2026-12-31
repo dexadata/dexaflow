@@ -1519,6 +1519,7 @@ mod tests {
                     stream: s.clone(),
                     mode: LoadMode::Replace,
                     cursor_column: None,
+                    capture: dexaflow_engine_core::Capture::Cursor,
                 },
                 mode: LoadMode::Replace,
                 manifest_list: format!("s3://b/t/metadata/{run}.avro"),
