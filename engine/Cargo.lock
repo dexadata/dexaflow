@@ -1148,11 +1148,17 @@ dependencies = [
 name = "dexaflow-sink-warehouse"
 version = "0.0.0"
 dependencies = [
+ "arrow-array",
  "arrow-schema",
+ "dexaflow-engine-commit",
  "dexaflow-engine-core",
  "dexaflow-sink-parquet",
+ "futures",
+ "object_store",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

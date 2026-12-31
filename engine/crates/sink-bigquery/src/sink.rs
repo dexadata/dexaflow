@@ -435,4 +435,70 @@ mod tests {
             assert_eq!(load_types(&arrow), want, "{arrow}");
         }
     }
+
+    /// A BigQuery warehouse that is never called.
+    struct Unused;
+
+    #[allow(
+        clippy::unused_async_trait_impl,
+        reason = "a stub that answers at once"
+    )]
+    impl super::Warehouse for Unused {
+        async fn head(
+            &self,
+            _: &super::Tables,
+        ) -> Result<Option<dexaflow_engine_core::SinkHead>, super::Error> {
+            panic!("not called")
+        }
+        async fn committed(
+            &self,
+            _: &super::Tables,
+            _: &dexaflow_engine_core::CommitId,
+        ) -> Result<bool, super::Error> {
+            panic!("not called")
+        }
+        async fn load(
+            &self,
+            _: &str,
+            _: &[String],
+            _: &super::TableId,
+        ) -> Result<u64, super::Error> {
+            panic!("not called")
+        }
+        async fn prepare(
+            &self,
+            _: &super::Tables,
+            _: Option<&super::TableId>,
+            _: &super::Layout,
+        ) -> Result<(), super::Error> {
+            panic!("not called")
+        }
+        async fn publish(
+            &self,
+            _: &str,
+            _: &super::Publish,
+        ) -> Result<super::PublishOutcome, super::Error> {
+            panic!("not called")
+        }
+        async fn columns(
+            &self,
+            _: &super::TableId,
+        ) -> Result<Option<Vec<dexaflow_sink_warehouse::Column>>, super::Error> {
+            panic!("not called")
+        }
+        fn job_cost(&self, _: &str) -> Option<crate::JobCost> {
+            None
+        }
+        async fn drop_table(&self, _: &super::TableId) -> Result<(), super::Error> {
+            panic!("not called")
+        }
+    }
+
+    #[test]
+    fn the_protocol_checks_columns_with_bigquery_rules() {
+        use dexaflow_sink_warehouse::Warehouse as _;
+        let bq = super::Bq(Unused);
+        bq.check_column("order_id").unwrap();
+        assert!(bq.check_column("a`b").is_err());
+    }
 }

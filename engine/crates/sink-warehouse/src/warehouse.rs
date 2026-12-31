@@ -317,4 +317,78 @@ mod tests {
         );
         assert!(Tables::of(Name("d".into(), "x".repeat(190))).is_err());
     }
+
+    /// A warehouse that keeps every default.
+    struct Defaults;
+
+    fn no() -> Error {
+        Error::Invalid("not in this test".into())
+    }
+
+    #[allow(
+        clippy::unused_async_trait_impl,
+        reason = "a stub that answers at once"
+    )]
+    impl Warehouse for Defaults {
+        type Table = Name;
+        type LayoutSpec = ();
+        type Layout = ();
+
+        fn statement_id(
+            &self,
+            _: &str,
+            _: &CommitId,
+            _: (u32, u64),
+            _: u32,
+        ) -> Result<String, Error> {
+            Err(no())
+        }
+        fn check_column(&self, _: &str) -> Result<(), Error> {
+            Err(no())
+        }
+        fn resolve_layout(&self, (): &(), _: &str) -> Result<(), Error> {
+            Err(no())
+        }
+        async fn head(&self, _: &Tables<Name>) -> Result<Option<SinkHead>, Error> {
+            Err(no())
+        }
+        async fn committed(&self, _: &Tables<Name>, _: &CommitId) -> Result<bool, Error> {
+            Err(no())
+        }
+        async fn load(&self, _: &str, _: &[String], _: &Name) -> Result<u64, Error> {
+            Err(no())
+        }
+        async fn prepare(&self, _: &Tables<Name>, _: Option<&Name>, (): &()) -> Result<(), Error> {
+            Err(no())
+        }
+        async fn publish(&self, _: &str, _: &Publish<Name>) -> Result<PublishOutcome, Error> {
+            Err(no())
+        }
+        async fn columns(&self, _: &Name) -> Result<Option<Vec<Column>>, Error> {
+            Err(no())
+        }
+        async fn drop_table(&self, _: &Name) -> Result<(), Error> {
+            Err(no())
+        }
+    }
+
+    #[test]
+    fn the_defaults_report_nothing_and_add_no_column() {
+        let w = Defaults;
+        assert_eq!(w.load_types(&DataType::Int64), &[] as &[&str]);
+        assert_eq!(w.statement_cost("id"), vec![]);
+        let t = Tables::of(Name("d".into(), "orders".into())).unwrap();
+        let added = futures_lite(w.add_columns(&t, &["a".into()]));
+        assert!(matches!(added, Err(Error::Invalid(_))));
+    }
+
+    /// Polls a future that is ready at once.
+    fn futures_lite<F: Future>(f: F) -> F::Output {
+        let mut f = std::pin::pin!(f);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match f.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(v) => v,
+            std::task::Poll::Pending => panic!("the default is not ready at once"),
+        }
+    }
 }
