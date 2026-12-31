@@ -17,13 +17,14 @@ pub const TOKEN_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a whole token request may take.
 pub const TOKEN_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The client of the token endpoints, with [`TOKEN_CONNECT_TIMEOUT`] and
-/// [`TOKEN_REQUEST_TIMEOUT`]. The cache's fetch timeout bounds a fetch
-/// above these.
-pub(crate) fn token_client() -> reqwest::Client {
+/// A client of the token endpoints that connects within `connect` and
+/// finishes within `total` ([`TOKEN_CONNECT_TIMEOUT`] and
+/// [`TOKEN_REQUEST_TIMEOUT`] by default). The cache's fetch timeout bounds
+/// a fetch above these.
+pub(crate) fn token_client(connect: Duration, total: Duration) -> reqwest::Client {
     reqwest::Client::builder()
-        .connect_timeout(TOKEN_CONNECT_TIMEOUT)
-        .timeout(TOKEN_REQUEST_TIMEOUT)
+        .connect_timeout(connect)
+        .timeout(total)
         .build()
         .unwrap_or_default()
 }
@@ -236,7 +237,7 @@ impl ClientCredentials {
         }
         Ok(Self {
             kind,
-            http: token_client(),
+            http: token_client(TOKEN_CONNECT_TIMEOUT, TOKEN_REQUEST_TIMEOUT),
             url,
             client_id: client_id.to_owned(),
             secret,
@@ -250,6 +251,15 @@ impl ClientCredentials {
     #[must_use]
     pub fn with_token_url(mut self, url: &str) -> Self {
         url.clone_into(&mut self.url);
+        self
+    }
+
+    /// Connects within `connect` and finishes a token request within
+    /// `total`, instead of [`TOKEN_CONNECT_TIMEOUT`] and
+    /// [`TOKEN_REQUEST_TIMEOUT`].
+    #[must_use]
+    pub fn with_timeouts(mut self, connect: Duration, total: Duration) -> Self {
+        self.http = token_client(connect, total);
         self
     }
 
