@@ -142,6 +142,7 @@ this page.
 - [ADR 0132: the Lite edition is called Local, and every Lite name keeps working](/project/adrs/0132-the-lite-edition-is-called-local/) (Accepted)
 - [ADR 0134: stream and model settings use dbt's names where the concept is the same](/project/adrs/0134-stream-configs-use-dbt-names/) (Accepted)
 - [ADR 0135: connectors ship in three tiers behind one contract, earn a support level by evidence, and run against paid systems only under cost guardrails](/project/adrs/0135-connector-tiers-support-levels-and-cost/) (Accepted)
+- [ADR 0136: a stream's commit returns a small public value that names where the rows landed, and the plan and data values stay internal](/project/adrs/0136-stream-return-values/) (Proposed)
 
 ## Template
 
