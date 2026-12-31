@@ -8,7 +8,7 @@
 name: Issue claim guard
 on:
   pull_request:
-    branches: [main, "release-*", engine-next]
+    branches: [main, "release-*", engine-next, v1-next]
     types: [opened, synchronize, reopened, edited]
 
 permissions:
