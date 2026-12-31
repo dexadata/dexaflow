@@ -93,6 +93,11 @@ pub struct TableHead {
     /// The table's initial load.
     #[serde(default)]
     pub snapshot: Snapshot,
+    /// The `_seq` of the next change row of this table. It moves with the
+    /// publish that wrote the rows, so the sequence has no gap and no
+    /// repeat across attempts.
+    #[serde(default)]
+    pub next_seq: i64,
 }
 
 impl TableHead {
@@ -105,6 +110,7 @@ impl TableHead {
             position: position.to_owned(),
             schema_version: 1,
             snapshot: Snapshot::Pending,
+            next_seq: 0,
         }
     }
 
@@ -149,16 +155,27 @@ impl TableHead {
             || order.compare(commit, &stream.position)? != Ordering::Greater)
     }
 
-    /// The head after a publish up to `position`. The position may stay,
-    /// for a publish that carries only snapshot chunks.
+    /// The head after a publish of `rows` change rows up to `position`.
+    /// The position may stay, for a publish that carries only snapshot
+    /// chunks.
     ///
     /// # Errors
     ///
     /// [`Error::Invalid`] when `position` is behind the head or cannot be
     /// ordered: a head never moves backwards.
-    pub fn advance(&self, position: &str, order: &impl PositionOrder) -> Result<Self, Error> {
+    pub fn advance(
+        &self,
+        position: &str,
+        rows: u64,
+        order: &impl PositionOrder,
+    ) -> Result<Self, Error> {
+        let next_seq = i64::try_from(rows)
+            .ok()
+            .and_then(|r| self.next_seq.checked_add(r))
+            .ok_or_else(|| Error::Invalid("the change sequence overflows".to_owned()))?;
         Ok(Self {
             position: forward(&self.position, position, order)?,
+            next_seq,
             ..self.clone()
         })
     }
@@ -406,7 +423,7 @@ mod tests {
     fn neither_head_moves_backwards() {
         let got = stream(5, "100").advance(5, "99", &Numbers);
         assert!(matches!(got, Err(Error::Invalid(_))), "{got:?}");
-        let got = TableHead::first("100").advance("99", &Numbers);
+        let got = TableHead::first("100").advance("99", 1, &Numbers);
         assert!(matches!(got, Err(Error::Invalid(_))), "{got:?}");
     }
 
@@ -427,8 +444,10 @@ mod tests {
             snapshot: Snapshot::Done,
             ..TableHead::first("100")
         };
-        let moved = table.advance("250", &Numbers)?;
-        assert_eq!(moved.position, "250");
+        let moved = table
+            .advance("250", 40, &Numbers)?
+            .advance("250", 2, &Numbers)?;
+        assert_eq!((moved.position.as_str(), moved.next_seq), ("250", 42));
         assert_eq!((moved.schema_version, moved.snapshot), (3, Snapshot::Done));
         Ok(())
     }

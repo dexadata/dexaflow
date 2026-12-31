@@ -14,6 +14,7 @@ mod records;
 mod sink;
 mod source;
 
+pub use change::{COMMIT_TS, OP, Op, POSITION, SEQ, UNCHANGED, XID, changelog_schema};
 pub use error::{BoxError, Error};
 
 /// Field metadata key naming the source's own type of a column the source
