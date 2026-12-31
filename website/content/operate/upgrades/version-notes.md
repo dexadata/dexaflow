@@ -2717,6 +2717,53 @@ An install that copied `values-ha.yaml` and still points at a Redis keeps
 it. To move it to Postgres, follow
 [moving an install off Redis](/operate/datastore/#moving-an-install-off-redis).
 
+## Upgrading to 0.7.0: warm workers run a task only with its own limits
+
+Nothing changes with `executor.unit` set, or without warm pools
+(`execution.warmPoolsEnabled`). With warm pools on and no unit, a task now
+runs on a warm worker only when it would get there exactly the CPU, memory and
+ephemeral storage limits it gets on a dedicated pod. These tasks move from
+warm workers to dedicated pods:
+
+- a task whose declared limit is below the warm pod's (it ran under the larger
+  one);
+- a task that declares an ephemeral storage limit the warm pod does not have
+  (it ran without it);
+- a task that declares only requests, when `executor.defaults.limits` differs
+  from `executor.defaults.resources`;
+- with neither `executor.defaults.resources` nor `executor.defaults.limits`
+  set, a task that declares any limit (it ran unbounded on a warm worker).
+
+Check: the register response of `dexaflow deploy` lists each task's
+execution mode; a task that moved shows `dedicated` with the reason. To keep a
+task warm, declare the same limits the warm pod has, or none. Warm pods that
+are already running keep their old spec until their lifetime or idle TTL
+ends them.
+
+## Upgrading to 0.7.0: task pods get a default ceiling
+
+The chart now sets a default limit and a default request for every task pod
+(`executor.defaults.limits`: 2 CPU and 4Gi, `executor.defaults.requests`:
+250m and 512Mi). Before, with the chart's empty defaults, a task that declared
+nothing ran with no limit, and a task that declared only a small request
+escaped every limit.
+
+Affects you when your values leave `executor.defaults.limits` unset and
+`executor.unit` is not set. Check:
+
+- A task that needs more than 2 CPU or 4Gi of memory and declares no limit of
+  its own is now throttled or OOM killed at that ceiling. Declare its
+  `resources`, or raise the defaults.
+- Each task pod now reserves 250m and 512Mi where it declares nothing. A
+  namespace `ResourceQuota` on `requests.*` counts that.
+- With warm pools on, each idle warm worker reserves the same 250m and 512Mi.
+
+To keep the old behaviour, set `executor.defaults.limits.cpu` and `.memory`
+to `""`; the chart then drops the default request of each dimension too.
+`executor.defaults.limits: {}` is not enough, because Helm merges a map with
+the chart's defaults. Outside Helm nothing changes: the server's own defaults
+stay empty.
+
 ## Upgrading to 0.7.0: the runtime moves to the Airflow 3.4 Task SDK
 
 The task runtime image, its data variant and the Local venv install the
