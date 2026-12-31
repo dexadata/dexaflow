@@ -151,7 +151,7 @@ The reasons a task takes a dedicated pod, in the order they are checked:
 | `service_account set` | The task pins a `service_account` other than the warm workers'. |
 | `<field> set` | The task sets a placement field or pod metadata (`node_selector`, `tolerations`, `affinity`, `topology_spread_constraints`, `priority_class_name`, `runtime_class_name`, `termination_grace_period_seconds`, `resource_claims`, `labels`, `annotations`). |
 | `size N is above the warm pod's 1 unit`, `resources set (a warm pod is 1 unit)` | With `executor.unit` a warm pod is one unit, so only a task of size 1 without its own `resources` fits. |
-| `resources above the warm pod's default limits` | Without a unit, the task would get a larger limit on a dedicated pod than the default limits a warm pod has. |
+| `cpu limit differs from the warm pod's` (or `memory`, `ephemeral storage`), `cpu request is above the warm pod's` | Without a unit, a warm pod gets what a task that declares nothing gets on a dedicated pod, and a task runs on one only with exactly the limits it would get on its own pod. Declare the same limits as the warm pod, or none, to keep the task warm. |
 | `no idle warm workers kept for this DAG` | The version's idle target is 0 (`minIdleWorkers: 0` and the DAG declares no `min_idle_workers`), so the reconciler creates no warm worker for it. |
 | `the subprocess executor runs no warm workers`, `pod dispatch is disabled on this server` | Only the Kubernetes executor with pod dispatch on starts the warm pool reconciler. |
 

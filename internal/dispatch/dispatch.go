@@ -130,8 +130,6 @@ type PlatformDefaults struct {
 	// Limits fills an empty CPU or memory limit on every task pod, after the task
 	// and L0 resources above are chosen (executor.defaults.limits_*, #537). Nil:
 	// no default limit. Not applied with a unit, which always sets both limits.
-	// Without a unit the warm pods are sized by WarmLimits instead (see
-	// WarmPolicy).
 	Limits *domain.DefaultLimits
 	// WarmLimits sizes the warm pods when there is no unit, and decides which
 	// tasks fit one (#3124): the limits a task that declares nothing gets on a
@@ -609,13 +607,10 @@ func (d *Dispatcher) checkUnit(runID, dagID string, task domain.TaskSpec) error 
 	return refused
 }
 
-// WarmDefaultLimits is what sizes a warm pod without a unit, and what a task
-// must fit to be placed on one: WarmLimits, or Limits when that is unset.
-func (p PlatformDefaults) WarmDefaultLimits() *domain.DefaultLimits {
-	if p.WarmLimits != nil {
-		return p.WarmLimits
-	}
-	return p.Limits
+// Sizing is the task sizing rule these defaults make (#3127): a dedicated
+// pod, the warm pod and warm placement all derive from it.
+func (p PlatformDefaults) Sizing() domain.TaskSizing {
+	return domain.TaskSizing{Unit: p.Unit, Base: p.Resources, Limits: p.Limits}
 }
 
 // WarmPolicy is the warm placement decision this dispatcher applies (ADR
@@ -627,8 +622,7 @@ func (d *Dispatcher) WarmPolicy() domain.WarmPolicy {
 	return domain.WarmPolicy{
 		Enabled:            d.placer != nil,
 		ServiceAccount:     d.defaultTaskServiceAccount,
-		Unit:               d.defaults.Unit,
-		Limits:             d.defaults.WarmDefaultLimits(),
+		Sizing:             d.defaults.Sizing(),
 		SourceModeImage:    d.sourceModeImage,
 		SourceModePrevious: d.sourceModePrevious,
 		SourceModeWarm:     d.sourceModeWarm,
@@ -645,64 +639,13 @@ func setAssignmentSource(wa *agentv1.WorkAssignment, source string) {
 	wa.DagSourceSha256 = hex.EncodeToString(sum[:])
 }
 
-// taskResources picks the task pod's resources. With a resource unit the unit
-// sizes every task: its own values where it set them, the rest filled so
-// requests never exceed limits (see ResourceUnit.Apply, ADR 0066 §3). Without one, the task's
-// own resources win per dimension, and the L0 platform default (ADR 0023)
-// fills each dimension the task left empty (#802).
-//
-// The default limits then fill any CPU or memory limit still empty (#537).
+// taskResources picks the task pod's resources with the sizing rule
+// (domain.TaskSizing.Resolve): the unit sizes every task when set (ADR 0066
+// §3); without one the task's own resources win per dimension, the L0 default
+// (ADR 0023) fills each dimension it left empty (#802), and the default limits
+// fill any CPU or memory limit still empty (#537).
 func (d *Dispatcher) taskResources(task domain.TaskSpec) domain.Resources {
-	if d.defaults.Unit != nil {
-		return *d.defaults.Unit.Apply(task)
-	}
-	var own domain.Resources
-	if task.Resources != nil {
-		own = *task.Resources
-	}
-	return d.defaults.Limits.Apply(fillDimensions(own, d.defaults.Resources))
-}
-
-// fillDimensions copies into r, for each of cpu, memory and ephemeral storage,
-// the request and limit of base when r sets neither for that dimension. A
-// dimension r sets at all stays entirely r's: taking base's request beside r's
-// own limit could ask for more than the limit, which the API server refuses.
-// Without this, a task declaring only an ephemeral-storage limit (ADR 0054)
-// dropped the platform cpu and memory default and ran BestEffort.
-func fillDimensions(r domain.Resources, base *domain.Resources) domain.Resources {
-	if base == nil {
-		return r
-	}
-	var req, lim, baseReq, baseLim domain.ResourceQuantity
-	if r.Requests != nil {
-		req = *r.Requests
-	}
-	if r.Limits != nil {
-		lim = *r.Limits
-	}
-	if base.Requests != nil {
-		baseReq = *base.Requests
-	}
-	if base.Limits != nil {
-		baseLim = *base.Limits
-	}
-	fill := func(req, lim *string, baseReq, baseLim string) {
-		if *req == "" && *lim == "" {
-			*req, *lim = baseReq, baseLim
-		}
-	}
-	fill(&req.CPU, &lim.CPU, baseReq.CPU, baseLim.CPU)
-	fill(&req.Memory, &lim.Memory, baseReq.Memory, baseLim.Memory)
-	fill(&req.EphemeralStorage, &lim.EphemeralStorage, baseReq.EphemeralStorage, baseLim.EphemeralStorage)
-	out := r
-	out.Requests, out.Limits = nil, nil
-	if req != (domain.ResourceQuantity{}) {
-		out.Requests = &req
-	}
-	if lim != (domain.ResourceQuantity{}) {
-		out.Limits = &lim
-	}
-	return out
+	return d.defaults.Sizing().Resolve(task)
 }
 
 // firstNonEmpty returns a if it is non-empty, otherwise b.
