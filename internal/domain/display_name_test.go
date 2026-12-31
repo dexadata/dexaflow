@@ -18,10 +18,10 @@ func TestTaskDisplayNameIsOptional(t *testing.T) {
 	}
 	raw := `{"schema_version":"1.0","dag_id":"d","tasks":[{"task_id":"t","type":"python","entrypoint":"d:t","display_name":"commit · merge"}]}`
 	var d DAGSpec
-	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+	if err = json.Unmarshal([]byte(raw), &d); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if err := d.Validate(); err != nil {
+	if err = d.Validate(); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
 	if d.Tasks[0].DisplayName != "commit · merge" {
