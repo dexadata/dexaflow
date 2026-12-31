@@ -12,6 +12,8 @@
 set -uo pipefail
 
 PROJECT=${PROJECT:-cp-leoflow-dev}
+SUITES=${SUITES:-next merge source}
+NEXT_REF=${NEXT_REF:-origin/engine-next}
 REPO=${REPO:-$HOME/dev/dexaflow}
 RUN=$(date -u +%Y%m%d%H%M%S)
 DATASET=dexaflow_live_$RUN
@@ -40,7 +42,7 @@ cleanup() {
   trap - EXIT INT TERM
   say "--- cleanup"
   if [ "$made_dataset" = 1 ]; then
-    bq --project_id="$PROJECT" rm -r -f -d "$PROJECT:$DATASET" && say "deleted dataset $DATASET" || say "FAILED to delete dataset $PROJECT:$DATASET (it expires its tables in 1 day; delete it by hand)"
+    bq --project_id="$PROJECT" rm -r -f -d "$PROJECT:$DATASET" && say "deleted dataset $DATASET" || say "FAILED to delete dataset $PROJECT:$DATASET (delete it by hand)"
   fi
   if [ "$made_bucket" = 1 ]; then
     gcloud storage rm -r "gs://$BUCKET" --project="$PROJECT" --quiet && say "deleted bucket $BUCKET" || say "FAILED to delete bucket gs://$BUCKET (objects expire in 1 day; delete it by hand)"
@@ -59,13 +61,13 @@ trap 'say "interrupted"; exit 130' INT TERM
 setup() { say "+ $*"; "$@" >>"$LOG" 2>&1 || { say "SETUP FAILED: $* (see $LOG)"; exit 1; }; }
 
 say "=== live BigQuery session $RUN in project $PROJECT"
-setup git -C "$REPO" fetch origin engine-next live/bigquery-merge feat/engine-bigquery-source
+setup git -C "$REPO" fetch origin engine-next live/bigquery-merge feat/engine-bigquery-source ${NEXT_REF#origin/}
 setup gcloud services enable bigquery.googleapis.com bigquerystorage.googleapis.com storage.googleapis.com --project="$PROJECT"
 
 if bq --project_id="$PROJECT" show "$PROJECT:$DATASET" >/dev/null 2>&1; then
   say "dataset $DATASET already exists: stopping"; exit 1
 fi
-setup bq --project_id="$PROJECT" --location=US mk -d --default_table_expiration 86400 "$PROJECT:$DATASET"
+setup bq --project_id="$PROJECT" --location=US mk -d "$PROJECT:$DATASET"
 made_dataset=1
 
 if gcloud storage buckets describe "gs://$BUCKET" --project="$PROJECT" >/dev/null 2>&1; then
@@ -76,7 +78,8 @@ made_bucket=1
 printf '{"rule":[{"action":{"type":"Delete"},"condition":{"age":1}}]}' >"$WORK/lifecycle.json"
 setup gcloud storage buckets update "gs://$BUCKET" --project="$PROJECT" --lifecycle-file="$WORK/lifecycle.json"
 
-for pair in next:origin/engine-next merge:origin/live/bigquery-merge source:origin/feat/engine-bigquery-source; do
+for pair in next:$NEXT_REF merge:origin/live/bigquery-merge source:origin/feat/engine-bigquery-source; do
+  case " $SUITES " in *" ${pair%%:*} "*) ;; *) continue;; esac
   name=${pair%%:*}; ref=${pair#*:}
   setup git -C "$REPO" worktree add -f --detach "$WORK/$name" "$ref"
   worktrees+=("$WORK/$name")
@@ -117,9 +120,10 @@ billing() {
   case "$billed" in ''|*[!0-9]*) costs+=("$label: job statistics not read ($row)"); return;; esac
   costs+=("$label: jobs,loads,billed_bytes,processed_bytes = $row; list price US\$ $(awk -v b="$billed" 'BEGIN { printf "%.6f", b / 1099511627776 * 6.25 }')")
 }
-suite "BigQuery sink on engine-next" "$WORK/next" cargo test -p dexaflow-sink-bigquery --test live -- --test-threads 1 --nocapture
-suite "BigQuery change sinks G1 + G2" "$WORK/merge" cargo test -p dexaflow-sink-bigquery --test live -- --test-threads 1 --nocapture
-suite "BigQuery source (PR 3276)" "$WORK/source" cargo test -p dexaflow-source-bigquery --test live -- --nocapture
+on() { case " $SUITES " in *" $1 "*) return 0;; esac; return 1; }
+on next && suite "BigQuery sink on $NEXT_REF" "$WORK/next" cargo test -p dexaflow-sink-bigquery --test live -- --test-threads 1 --nocapture
+on merge && suite "BigQuery change sinks G1 + G2" "$WORK/merge" cargo test -p dexaflow-sink-bigquery --test live -- --test-threads 1 --nocapture
+on source && suite "BigQuery source (PR 3276)" "$WORK/source" cargo test -p dexaflow-source-bigquery --test live -- --nocapture
 
 {
   echo "=== result of live BigQuery session $RUN"
