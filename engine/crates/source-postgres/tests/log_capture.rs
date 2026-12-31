@@ -29,8 +29,8 @@ use arrow_array::{Array, RecordBatch};
 use common::Db;
 use dexaflow_engine_commit::{AssumeLive, CaptureTask, TableSinks, run_capture};
 use dexaflow_engine_core::{
-    Attempt, Error, LogTable, NoObserver, OP, SEQ, Sink, StreamHead, StreamHeadStore, StreamRef,
-    TableHead,
+    Attempt, Error, LogTable, NoObserver, OP, SEQ, Sink, Snapshot, StreamHead, StreamHeadStore,
+    StreamRef, TableHead,
 };
 use dexaflow_sink_parquet::{ObjectStreamHead, ParquetSink, WriterOptions};
 use dexaflow_source_postgres::{LogOptions, PostgresLogSource, Tls};
@@ -49,6 +49,14 @@ impl Lake {
             Path::from(format!("lake/{table}")),
             &format!("mem://lake/{table}"),
             WriterOptions::default(),
+        )
+    }
+
+    async fn table_head(&self, table: &str) -> TableHead {
+        let found = self.sink(table).read_cursor().await.unwrap();
+        found.and_then(|f| f.cursor).map_or_else(
+            || TableHead::first("0/0"),
+            |c| TableHead::decode(&c).unwrap(),
         )
     }
 
@@ -94,7 +102,7 @@ impl TableSinks for Lake {
 
 /// The table a changelog describes: its changes applied in `_seq` order.
 /// Fails when a sequence number is missing or there twice.
-fn replay(changes: &[RecordBatch]) -> BTreeMap<i64, (String, Option<i64>)> {
+fn replay(changes: &[RecordBatch], loaded: bool) -> BTreeMap<i64, (String, Option<i64>)> {
     let mut rows: Vec<(i64, String, i64, Option<String>, Option<i64>)> = Vec::new();
     for b in changes {
         let column = |name: &str| b.column_by_name(name).unwrap().clone();
@@ -129,20 +137,30 @@ fn replay(changes: &[RecordBatch]) -> BTreeMap<i64, (String, Option<i64>)> {
             "a change is missing or there twice"
         );
         match op.as_str() {
+            // A table loaded while it changes: a loaded row may be newer
+            // than the changes that follow it, so each change sets or
+            // removes its row whatever was there.
             "delete" => {
-                assert!(state.remove(&id).is_some(), "delete of a row not there");
+                assert!(
+                    state.remove(&id).is_some() || loaded,
+                    "delete of a row not there"
+                );
             }
             "insert" => {
                 assert!(
-                    state.insert(id, (name.unwrap(), qty)).is_none(),
+                    state.insert(id, (name.unwrap(), qty)).is_none() || loaded,
                     "insert over a row"
                 );
             }
             "update" => {
                 assert!(
-                    state.insert(id, (name.unwrap(), qty)).is_some(),
+                    state.insert(id, (name.unwrap(), qty)).is_some() || loaded,
                     "update of a row not there"
                 );
+            }
+            "read" => {
+                assert!(loaded, "a read row in a stream that loads nothing");
+                state.insert(id, (name.unwrap(), qty));
             }
             other => panic!("{other}"),
         }
@@ -203,6 +221,39 @@ fn transaction(i: i64, live: &mut Vec<i64>, next_id: &mut i64) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() {
+    captured(0).await;
+}
+
+/// The table holds rows before the stream starts and is loaded in chunks
+/// while the writer changes and deletes those very rows and the attempts
+/// stop and die: the changelog replayed in order is still the table.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_loaded_while_it_changes_and_attempts_die_ends_equal_to_the_source() {
+    captured(700).await;
+}
+
+fn lsn(text: &str) -> u64 {
+    let (high, low) = text.split_once('/').unwrap();
+    (u64::from_str_radix(high, 16).unwrap() << 32) | u64::from_str_radix(low, 16).unwrap()
+}
+
+/// Whether the load of `table` is over and the stream head is past the
+/// position the table is whole from.
+async fn whole(lake: &Lake, table: &str) -> bool {
+    let head = lake.table_head(table).await;
+    let Some((stream, _)) = lake.head().read().await.unwrap() else {
+        return false;
+    };
+    head.snapshot == Snapshot::Done
+        && head
+            .whole_at
+            .is_some_and(|at| lsn(&at) <= lsn(&stream.position))
+}
+
+/// Captures `orders` while a writer changes it and attempts stop and die.
+/// With `stored` rows in the table before the stream starts, the stream
+/// loads them in chunks.
+async fn captured(stored: i64) {
     let Some(db) = Db::new().await else { return };
     let level: String = db
         .client
@@ -222,6 +273,10 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
     let name = db.schema.clone();
     db.exec("CREATE TABLE orders (id bigint PRIMARY KEY, name text NOT NULL, qty bigint)")
         .await;
+    db.exec(&format!(
+        "INSERT INTO orders SELECT g, 'held' || g, g FROM generate_series(1, {stored}) g"
+    ))
+    .await;
     db.exec(&format!(
         "CREATE PUBLICATION {name} FOR TABLE {name}.orders WITH (publish = 'insert, update, delete')"
     ))
@@ -244,8 +299,9 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
 
     let writer = db.other().await;
     let writing = tokio::spawn(async move {
-        let mut live = Vec::new();
-        let mut next_id = 1;
+        // The writer changes the rows the table already holds too.
+        let mut live: Vec<i64> = (1..=stored).collect();
+        let mut next_id = stored + 1;
         for i in 0..400 {
             let statements = transaction(i, &mut live, &mut next_id);
             writer
@@ -272,6 +328,7 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
             tables: vec![table.clone()],
             flush_rows: 40,
             flush_every: Duration::from_millis(15),
+            snapshot_rows: if stored > 0 { 25 } else { 0 },
         };
         let life = Duration::from_millis(20 + (epoch * 37) % 90);
         if epoch % 2 == 0 {
@@ -304,14 +361,17 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
             assert!(tokio::time::timeout(life, attempt).await.is_err());
             cut += 1;
         }
-        if writing.is_finished() && replay(&lake.changes(&table).await).contains_key(&0) {
+        if writing.is_finished()
+            && replay(&lake.changes(&table).await, stored > 0).contains_key(&0)
+            && (stored == 0 || whole(&lake, &table).await)
+        {
             break;
         }
     }
     writing.await.unwrap();
     assert!(stopped > 3 && cut > 3, "{stopped} stops, {cut} deaths");
 
-    let captured = replay(&lake.changes(&table).await);
+    let captured = replay(&lake.changes(&table).await, stored > 0);
     let rows = db
         .client
         .query("SELECT id, name, qty FROM orders ORDER BY id", &[])
@@ -332,15 +392,7 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
         .iter()
         .map(RecordBatch::num_rows)
         .sum();
-    let cursor = lake
-        .sink(&table)
-        .read_cursor()
-        .await
-        .unwrap()
-        .unwrap()
-        .cursor
-        .unwrap();
-    let head = TableHead::decode(&cursor).unwrap();
+    let head = lake.table_head(&table).await;
     assert_eq!(head.next_seq, i64::try_from(changes).unwrap());
     let (stream, _) = heads.read().await.unwrap().unwrap();
     let stream: StreamHead = stream;
@@ -353,14 +405,28 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
         .await
         .unwrap()
         .get(0);
-    let lsn = |text: &str| {
-        let (high, low) = text.split_once('/').unwrap();
-        (u64::from_str_radix(high, 16).unwrap() << 32) | u64::from_str_radix(low, 16).unwrap()
-    };
     assert!(
         lsn(&confirmed) <= lsn(&stream.position),
         "{confirmed} {stream:?}"
     );
+    if stored > 0 {
+        // Every row the table stored was loaded, and the stream is past the
+        // point the load says the table is whole from.
+        let read: usize = lake
+            .changes(&table)
+            .await
+            .iter()
+            .map(|b| {
+                let op = b.column_by_name(OP).unwrap().as_string::<i32>();
+                op.iter().filter(|op| *op == Some("read")).count()
+            })
+            .sum();
+        assert!(read >= 300, "{read} rows loaded");
+        let whole_at = head.whole_at.expect("a finished load says where it ends");
+        assert!(lsn(&whole_at) <= lsn(&stream.position));
+    } else {
+        assert_eq!((head.snapshot, head.whole_at), (Snapshot::Pending, None));
+    }
 
     db.exec(&format!(
         "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots \

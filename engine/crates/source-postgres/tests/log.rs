@@ -1128,3 +1128,138 @@ async fn a_silent_connection_whose_sender_is_gone_is_lost() {
     drop(reader);
     c.drop().await;
 }
+
+/// Before a load the driver asks for a table's shape; it is the shape the
+/// log sends at the table's next change, whatever its replica identity.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shape_asked_for_is_the_shape_the_log_sends() {
+    let setup = "CREATE TABLE keyed (b bigint, a text, n numeric(12,2), PRIMARY KEY (b, a)); \
+                 CREATE TABLE whole (id bigint PRIMARY KEY, v text, g bigint GENERATED ALWAYS AS (id * 2) STORED); \
+                 ALTER TABLE whole REPLICA IDENTITY FULL; \
+                 CREATE TABLE bare (id bigint, v text); \
+                 ALTER TABLE bare REPLICA IDENTITY FULL; \
+                 CREATE TABLE other (id bigint PRIMARY KEY, code text NOT NULL, gone int); \
+                 CREATE UNIQUE INDEX other_code ON other (code); \
+                 ALTER TABLE other REPLICA IDENTITY USING INDEX other_code; \
+                 ALTER TABLE other DROP COLUMN gone";
+    let names = ["keyed", "whole", "bare", "other"];
+    let Some(c) = Capture::new(setup, &names).await else {
+        return;
+    };
+    let (_, mut reader) = c.open(&names).await;
+    c.run(&[
+        "INSERT INTO keyed VALUES (1, 'a', 1.5)",
+        "INSERT INTO whole VALUES (1, 'a')",
+        "INSERT INTO bare VALUES (1, 'a')",
+        "INSERT INTO other VALUES (1, 'a')",
+    ])
+    .await;
+    let keys = [vec!["b", "a"], vec!["id"], vec![], vec!["code"]];
+    for (name, key) in names.iter().zip(keys) {
+        let asked = c.source.table(&c.table(name)).await.unwrap();
+        assert_eq!(asked.key, key, "{name}");
+        let sent = tx(&mut reader).await.tables;
+        assert_eq!(sent, [asked], "{name}");
+    }
+    let missing = c.source.table(&c.table("nowhere")).await;
+    assert!(
+        matches!(&missing, Err(Error::Invalid(m)) if m.contains("does not exist")),
+        "{missing:?}"
+    );
+    drop(reader);
+    c.drop().await;
+}
+
+/// Chunks follow each other in the order of the key index, each row once,
+/// with a key of several columns whose text sorts by its own collation and
+/// whose numbers do not survive a careless trip through text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_is_read_in_chunks_by_key_each_row_once() {
+    let setup = "CREATE TABLE parts (
+            region text COLLATE \"C\", price numeric(12,4), ratio float8, at timestamptz, id bigint,
+            note text, PRIMARY KEY (region, price, ratio, at));
+         INSERT INTO parts
+         SELECT (ARRAY['a', 'B', 'it''s', 'Z z', 'é'])[1 + g % 5], (g % 7) / 3.0, g / 7.0,
+                timestamptz '2026-01-01 00:00:00.123456+00' + g * interval '1 microsecond',
+                g, repeat('n', g % 40)
+         FROM generate_series(1, 53) g";
+    let Some(c) = Capture::new(setup, &["parts"]).await else {
+        return;
+    };
+    let shape = c.source.table(&c.table("parts")).await.unwrap();
+    let before: String =
+        c.db.client
+            .query_one("SELECT pg_current_wal_insert_lsn()::text", &[])
+            .await
+            .unwrap()
+            .get(0);
+    let (mut ids, mut after, mut chunks) = (Vec::new(), None::<String>, 0);
+    loop {
+        let chunk = c.source.chunk(&shape, after.as_deref(), 10).await.unwrap();
+        chunks += 1;
+        assert!(chunk.batch.num_rows() <= 10);
+        assert_eq!(chunk.batch.num_columns(), 8);
+        assert!(
+            texts(&chunk.batch, "_op")
+                .iter()
+                .all(|op| op.as_deref() == Some("read"))
+        );
+        assert!(
+            texts(&chunk.batch, "_unchanged")
+                .iter()
+                .all(Option::is_none)
+        );
+        // Everything the chunk shows committed before the position it names.
+        assert_ne!(
+            c.source.compare(&chunk.as_of, &before).unwrap(),
+            Ordering::Less
+        );
+        ids.extend(longs(&chunk.batch, "id"));
+        match chunk.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    // Five full chunks and the three rows left: the end is told with the
+    // last rows, not by an empty chunk after them.
+    assert_eq!(chunks, 6);
+    let ordered: Vec<Option<i64>> =
+        c.db.client
+            .query(
+                "SELECT id FROM parts ORDER BY region, price, ratio, at",
+                &[],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| Some(row.get(0)))
+            .collect();
+    assert_eq!(ids, ordered);
+
+    // A table that fills its last chunk ends with it too.
+    let full = c.source.chunk(&shape, None, 53).await.unwrap();
+    assert_eq!((full.batch.num_rows(), full.next), (53, None));
+    // A key that is not one of the table is refused.
+    for bad in ["x", "[]", "[\"a\"]", "[1, 2, 3, 4]"] {
+        let refused = c.source.chunk(&shape, Some(bad), 10).await;
+        assert!(
+            matches!(refused, Err(Error::Invalid(_))),
+            "{bad}: {refused:?}"
+        );
+    }
+    // An empty table is one empty chunk.
+    c.db.exec("DELETE FROM parts").await;
+    let empty = c.source.chunk(&shape, None, 10).await.unwrap();
+    assert_eq!((empty.batch.num_rows(), empty.next), (0, None));
+    assert_eq!(empty.batch.num_columns(), 8);
+
+    // A table that changed since its shape was taken: the attempt ends
+    // and the next one asks for the shape again.
+    c.db.exec("ALTER TABLE parts ADD COLUMN more int").await;
+    let changed = c.source.chunk(&shape, None, 10).await;
+    assert!(
+        matches!(&changed, Err(Error::Store(e)) if e.to_string().contains("changed")),
+        "{changed:?}"
+    );
+    c.drop().await;
+}

@@ -24,7 +24,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use arrow_array::{Array, Int64Array};
-use dexaflow_engine_core::{NoObserver, Step, StepObserver, StreamHeadStore};
+use dexaflow_engine_core::{NoObserver, Snapshot, Step, StepObserver, StreamHeadStore};
 use object_store::local::LocalFileSystem;
 use object_store::{ObjectStore, ObjectStoreExt};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
@@ -33,6 +33,7 @@ use support::{Lake, run, task, three};
 const ROOT_ENV: &str = "DEXAFLOW_CAPTURE_KILL_ROOT";
 const AT_ENV: &str = "DEXAFLOW_CAPTURE_KILL_AT";
 const FLUSH_ENV: &str = "DEXAFLOW_CAPTURE_KILL_FLUSH";
+const LOAD_ENV: &str = "DEXAFLOW_CAPTURE_KILL_LOAD";
 const ACK_FILE: &str = "acknowledged";
 const TAG: &str = "CAPTUREKILL";
 
@@ -70,10 +71,25 @@ fn lake(root: &FsPath, observer: Arc<dyn StepObserver>) -> Lake {
 
 /// One attempt to the end of the script; the positions the source was told
 /// are appended to a file, which survives a kill.
-async fn attempt(root: &FsPath, epoch: u64, flush_rows: u64, observer: Arc<dyn StepObserver>) {
+///
+/// With `load`, table `a` holds six rows and the stream loads it two rows
+/// a chunk.
+async fn attempt(
+    root: &FsPath,
+    epoch: u64,
+    flush_rows: u64,
+    observer: Arc<dyn StepObserver>,
+    load: bool,
+) {
     let lake = lake(root, observer);
     let script = three();
-    let result = run(&script, &lake, &lake.head(), &task(epoch, flush_rows)).await;
+    let mut task = task(epoch, flush_rows);
+    if load {
+        let held = (101..=106).collect();
+        script.stored.lock().unwrap().insert("a".to_owned(), held);
+        task.snapshot_rows = 2;
+    }
+    let result = run(&script, &lake, &lake.head(), &task).await;
     let told = script.acknowledged.lock().unwrap().join("\n");
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -108,6 +124,7 @@ fn child_process() {
         1,
         flush.parse().unwrap(),
         observer,
+        std::env::var(LOAD_ENV).is_ok(),
     ));
     let mut out = std::io::stdout().lock();
     writeln!(out, "{TAG} DONE").unwrap();
@@ -117,7 +134,15 @@ fn child_process() {
 /// Runs the first attempt as a child and kills it at `at`. `false` when
 /// the attempt finished without reaching that step.
 fn killed_at(root: &FsPath, at: &str, flush_rows: u64) -> bool {
-    let mut child = Command::new(std::env::current_exe().unwrap())
+    killed(root, at, flush_rows, false)
+}
+
+fn killed(root: &FsPath, at: &str, flush_rows: u64, load: bool) -> bool {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    if load {
+        command.env(LOAD_ENV, "1");
+    }
+    let mut child = command
         .args([
             "--exact",
             "child_process",
@@ -190,7 +215,7 @@ fn check(root: &FsPath, what: &str) {
         .unwrap();
     rt.block_on(async {
         // The next attempt, with a newer epoch, runs to the end.
-        attempt(root, 2, 1000, Arc::new(NoObserver)).await;
+        attempt(root, 2, 1000, Arc::new(NoObserver), false).await;
         let lake = lake(root, Arc::new(NoObserver));
         assert_eq!(
             visible(&lake, "a").await,
@@ -211,6 +236,63 @@ fn check(root: &FsPath, what: &str) {
         assert_eq!(lake.table_head("a").await.next_seq, 3, "{what}");
         assert_eq!(lake.table_head("b").await.next_seq, 4, "{what}");
     });
+}
+
+/// A load killed at every step of the publish path: the attempts after it
+/// end the load, and the table holds every loaded row and every change
+/// once, with no sequence number missing or repeated.
+#[test]
+fn a_load_killed_at_any_step_then_run_again_loads_every_row_once() {
+    let steps = [
+        "data_started",
+        "marker_written",
+        "commit_started",
+        "manifest_written",
+        "snapshot_written",
+        "published",
+        "cleaned_up",
+        "stream_head_stored",
+        "source_acknowledged",
+    ];
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut kills = 0;
+    for flush_rows in [1_u64, 1000] {
+        for step in steps {
+            for nth in 1..=4 {
+                let at = format!("{step}#{nth}");
+                let dir = tempfile::tempdir().unwrap();
+                if !killed(dir.path(), &at, flush_rows, true) {
+                    break;
+                }
+                kills += 1;
+                rt.block_on(async {
+                    let lake = lake(dir.path(), Arc::new(NoObserver));
+                    let mut epoch = 1;
+                    loop {
+                        epoch += 1;
+                        attempt(dir.path(), epoch, 1000, Arc::new(NoObserver), true).await;
+                        if lake.table_head("a").await.snapshot == Snapshot::Done {
+                            break;
+                        }
+                        assert!(epoch < 20, "the load does not end after {at}");
+                    }
+                    let (ids, seqs) = visible(&lake, "a").await;
+                    assert_eq!(ids, [1, 2, 3, 101, 102, 103, 104, 105, 106], "{at}");
+                    assert_eq!(seqs, (0..9).collect::<Vec<_>>(), "{at}");
+                    assert_eq!(
+                        visible(&lake, "b").await,
+                        (vec![1, 2, 3, 4], vec![0, 1, 2, 3]),
+                        "{at}"
+                    );
+                    assert_eq!(lake.table_head("a").await.next_seq, 9, "{at}");
+                });
+            }
+        }
+    }
+    assert!(kills >= 40, "only {kills} kills ran");
 }
 
 /// Killed at every step of the publish path, with one publish for the

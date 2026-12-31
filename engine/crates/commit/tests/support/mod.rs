@@ -16,6 +16,7 @@
 )]
 
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,14 +24,15 @@ use arrow_array::{Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use dexaflow_engine_commit::{AssumeLive, CaptureTask, TableSinks, run_capture};
 use dexaflow_engine_core::{
-    Attempt, Error, LogEvent, LogReader, LogSource, LogTable, NoObserver, OP, PositionOrder, Sink,
-    StepObserver, StreamHeadStore, StreamRef, TableHead, UNCHANGED,
+    Attempt, Error, LogChunk, LogEvent, LogReader, LogSource, LogTable, NoObserver, OP,
+    PositionOrder, Sink, StepObserver, StreamHeadStore, StreamRef, TableHead, UNCHANGED,
 };
 use dexaflow_sink_parquet::{ObjectStreamHead, ParquetSink, WriterOptions};
 use futures::channel::oneshot;
-use object_store::ObjectStore;
 use object_store::memory::InMemory;
 use object_store::path::Path;
+use object_store::{ObjectStore, ObjectStoreExt};
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
 /// A scripted source: transactions at decimal positions.
 #[derive(Clone)]
@@ -43,6 +45,14 @@ pub struct Script {
     pub done: Arc<Mutex<Option<oneshot::Sender<()>>>>,
     /// When set, the events of every open, as they are.
     pub raw: Option<Vec<LogEvent>>,
+    /// The ids each table holds, for its initial load.
+    pub stored: Arc<Mutex<BTreeMap<String, Vec<i64>>>>,
+    /// Tables without a key.
+    pub keyless: Vec<&'static str>,
+    /// Every chunk asked for: (table, after).
+    pub chunks: Arc<Mutex<Vec<(String, Option<String>)>>>,
+    /// The position every chunk says it was read before.
+    pub as_of: u64,
 }
 
 pub fn n(s: &str) -> Result<u64, Error> {
@@ -64,6 +74,10 @@ pub fn source_schema() -> SchemaRef {
 }
 
 pub fn rows(ids: &[i64]) -> RecordBatch {
+    rows_of(ids, "insert")
+}
+
+pub fn rows_of(ids: &[i64], op: &str) -> RecordBatch {
     let schema = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, false),
         Field::new("v", DataType::Utf8, true),
@@ -76,7 +90,7 @@ pub fn rows(ids: &[i64]) -> RecordBatch {
         vec![
             Arc::new(Int64Array::from(ids.to_vec())),
             Arc::new(StringArray::from(vec![Some("x"); len])),
-            Arc::new(StringArray::from(vec!["insert"; len])),
+            Arc::new(StringArray::from(vec![op; len])),
             Arc::new(StringArray::from(vec![None::<&str>; len])),
         ],
     )
@@ -126,8 +140,53 @@ impl LogReader for Reader {
     }
 }
 
+impl Script {
+    fn shape(&self, table: &str) -> LogTable {
+        LogTable {
+            table: table.to_owned(),
+            schema: source_schema(),
+            key: if self.keyless.contains(&table) {
+                Vec::new()
+            } else {
+                vec!["id".to_owned()]
+            },
+        }
+    }
+}
+
 impl LogSource for Script {
     type Reader = Reader;
+
+    async fn table(&self, table: &str) -> Result<LogTable, Error> {
+        Ok(self.shape(table))
+    }
+
+    async fn chunk(
+        &self,
+        table: &LogTable,
+        after: Option<&str>,
+        rows: u64,
+    ) -> Result<LogChunk, Error> {
+        self.chunks
+            .lock()
+            .unwrap()
+            .push((table.table.clone(), after.map(str::to_owned)));
+        let after = after.map(|a| a.parse::<i64>().unwrap());
+        let stored = self.stored.lock().unwrap();
+        let mut left = stored
+            .get(&table.table)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|id| after.is_none_or(|a| *id > a));
+        let ids: Vec<i64> = left.by_ref().take(usize::try_from(rows).unwrap()).collect();
+        let more = left.next().is_some();
+        Ok(LogChunk {
+            batch: rows_of(&ids, "read"),
+            next: ids.last().filter(|_| more).map(ToString::to_string),
+            as_of: self.as_of.to_string(),
+        })
+    }
 
     async fn start_position(&self) -> Result<String, Error> {
         Ok("0".to_owned())
@@ -145,11 +204,7 @@ impl LogSource for Script {
         }
         let mut events = Vec::new();
         for t in tables {
-            events.push(LogEvent::Table(LogTable {
-                table: t.clone(),
-                schema: source_schema(),
-                key: vec!["id".to_owned()],
-            }));
+            events.push(LogEvent::Table(self.shape(t)));
         }
         let mut end = from;
         for (position, changes) in &self.transactions {
@@ -209,6 +264,42 @@ impl Lake {
         files.iter().map(|f| f.rows).sum()
     }
 
+    /// The change rows a reader of the table sees, in `_seq` order:
+    /// (`_seq`, id, `_op`, `_position`, `_xid`).
+    pub async fn changes(&self, table: &str) -> Vec<(i64, i64, String, String, Option<String>)> {
+        let sink = self.sink(table);
+        let mut out = Vec::new();
+        for f in sink.visible_files().await.unwrap() {
+            let location = sink.location(&f.path).unwrap();
+            let bytes = self.0.get(&location).await.unwrap().bytes().await.unwrap();
+            let reader = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
+            for b in reader.build().unwrap() {
+                let b = b.unwrap();
+                let long = |name: &str| {
+                    let col = b.column_by_name(name).unwrap();
+                    col.as_any().downcast_ref::<Int64Array>().unwrap().clone()
+                };
+                let text = |name: &str| {
+                    let col = b.column_by_name(name).unwrap();
+                    col.as_any().downcast_ref::<StringArray>().unwrap().clone()
+                };
+                let (seq, id) = (long("_seq"), long("id"));
+                let (op, position, xid) = (text("_op"), text("_position"), text("_xid"));
+                for i in 0..b.num_rows() {
+                    out.push((
+                        seq.value(i),
+                        id.value(i),
+                        op.value(i).to_owned(),
+                        position.value(i).to_owned(),
+                        xid.iter().nth(i).unwrap().map(str::to_owned),
+                    ));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
     pub async fn table_head(&self, table: &str) -> TableHead {
         let head = self.sink(table).read_cursor().await.unwrap().unwrap();
         TableHead::decode(&head.cursor.unwrap()).unwrap()
@@ -237,6 +328,10 @@ pub fn script(transactions: Vec<(u64, Vec<(&'static str, Vec<i64>)>)>) -> Script
         acknowledged: Arc::new(Mutex::new(Vec::new())),
         done: Arc::new(Mutex::new(None)),
         raw: None,
+        stored: Arc::new(Mutex::new(BTreeMap::new())),
+        keyless: Vec::new(),
+        chunks: Arc::new(Mutex::new(Vec::new())),
+        as_of: 0,
     }
 }
 
@@ -247,6 +342,7 @@ pub fn task(epoch: u64, flush_rows: u64) -> CaptureTask {
         tables: vec!["a".to_owned(), "b".to_owned()],
         flush_rows,
         flush_every: Duration::from_secs(3600),
+        snapshot_rows: 0,
     }
 }
 
