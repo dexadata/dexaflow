@@ -101,6 +101,7 @@ fn plan(g: &Generation, mode: LoadMode, expected: Expected, to: Option<&str>) ->
         expected,
         cursor_to: to.map(|c| Cursor(c.into())),
         cursor_column: None,
+        capture: dexaflow_engine_core::Capture::Cursor,
     }
 }
 
