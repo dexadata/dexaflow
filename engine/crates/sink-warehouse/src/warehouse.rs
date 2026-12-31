@@ -324,4 +324,66 @@ mod tests {
         );
         assert!(Tables::of(Name("d".into(), "x".repeat(190))).is_err());
     }
+
+    /// A warehouse that keeps every default.
+    struct Defaults;
+
+    fn no() -> Error {
+        Error::Invalid("not in this test".into())
+    }
+
+    #[allow(
+        clippy::unused_async_trait_impl,
+        reason = "a stub that answers at once"
+    )]
+    impl Warehouse for Defaults {
+        type Table = Name;
+        type LayoutSpec = ();
+        type Layout = ();
+
+        fn statement_id(
+            &self,
+            _: &str,
+            _: &CommitId,
+            _: (u32, u64),
+            _: u32,
+        ) -> Result<String, Error> {
+            Err(no())
+        }
+        fn check_column(&self, _: &str) -> Result<(), Error> {
+            Err(no())
+        }
+        fn resolve_layout(&self, (): &(), _: &str) -> Result<(), Error> {
+            Err(no())
+        }
+        async fn head(&self, _: &Tables<Name>) -> Result<Option<SinkHead>, Error> {
+            Err(no())
+        }
+        async fn committed(&self, _: &Tables<Name>, _: &CommitId) -> Result<bool, Error> {
+            Err(no())
+        }
+        async fn load(&self, _: &str, _: &[String], _: &Name) -> Result<u64, Error> {
+            Err(no())
+        }
+        async fn prepare(&self, _: &Tables<Name>, _: Option<&Name>, (): &()) -> Result<(), Error> {
+            Err(no())
+        }
+        async fn publish(&self, _: &str, _: &Publish<Name>) -> Result<PublishOutcome, Error> {
+            Err(no())
+        }
+        async fn columns(&self, _: &Name) -> Result<Option<Vec<Column>>, Error> {
+            Err(no())
+        }
+        async fn drop_table(&self, _: &Name) -> Result<(), Error> {
+            Err(no())
+        }
+    }
+
+    #[test]
+    fn the_defaults_keep_names_and_report_nothing() {
+        let w = Defaults;
+        assert_eq!(w.stored_name("order_id"), "order_id");
+        assert_eq!(w.load_types(&DataType::Int64), &[] as &[&str]);
+        assert_eq!(w.statement_cost("id"), vec![]);
+    }
 }
