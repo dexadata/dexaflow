@@ -30,4 +30,9 @@ exclude_re = [
   # The shared warehouse trait's default answers an empty list; a mutant
   # that returns another empty list is the same value.
   'sink-warehouse/src/warehouse.rs:.*replace Warehouse::statement_cost -> .* with vec!\[\]',
+  # A log row's value is refused when its length does not fit the 32 bit
+  # length of the binary row format. A replication message is under 1 GiB,
+  # so no test can hold such a value; the guard keeps the cast below it
+  # checked.
+  'replace match guard i32::try_from\(v.len\(\)\).is_err\(\) with false in Buffer::push',
 ]
