@@ -4,6 +4,7 @@
 //! <root>/data/<generation key>/<task id>/<try>.<epoch>/part-00000.parquet
 //! <root>/data/<generation key>/<task id>/<try>.<epoch>/_done.json
 //! <root>/_dexaflow/manifests/<commit id>.json
+//! <root>/_dexaflow/probe/<generation key>.<tag>   gone once a plan checked
 //! <root>/metadata/v<N>.metadata.json
 //! <root>/metadata/<commit id>-m0.avro           added files of a commit
 //! <root>/metadata/<commit id>-v<N>-d0.avro      files a replace removed
@@ -124,6 +125,18 @@ impl Layout {
 
     pub(crate) fn manifest_dir() -> String {
         format!("{META}/manifests")
+    }
+
+    /// The object a plan writes twice to check the store refuses the
+    /// second create, named after its generation and a tag of its own.
+    pub(crate) fn probe(generation: &Generation, tag: u128) -> String {
+        format!("{}/{}.{tag:x}", Self::probe_dir(), generation.key())
+    }
+
+    /// Where the probes live, swept like staging: a plan that dies between
+    /// the two creates and the delete leaves its probe there.
+    pub(crate) fn probe_dir() -> String {
+        format!("{META}/probe")
     }
 
     pub(crate) fn metadata_file(version: u64) -> String {

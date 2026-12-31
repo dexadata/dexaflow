@@ -52,6 +52,10 @@ func TestStreamIsAccepted(t *testing.T) {
 		"add columns":        func(s *StreamSpec) { s.OnSchemaChange = StreamSchemaAddColumns },
 		"ignore new":         func(s *StreamSpec) { s.OnSchemaChange = StreamSchemaIgnoreNew },
 		"fail on change":     func(s *StreamSpec) { s.OnSchemaChange = StreamSchemaFail },
+		"unknown as text":    func(s *StreamSpec) { s.UnknownTypes = StreamUnknownTypesText },
+		"unknown fails":      func(s *StreamSpec) { s.UnknownTypes = StreamUnknownTypesFail },
+		"rescue bad values":  func(s *StreamSpec) { s.OnBadValue = StreamOnBadValueRescue },
+		"fail on bad values": func(s *StreamSpec) { s.OnBadValue = StreamOnBadValueFail },
 		"zero safety lag": func(s *StreamSpec) {
 			zero := 0
 			s.Mode, s.CursorColumn, s.SafetyLagSeconds = StreamModeAppend, "id", &zero
@@ -307,6 +311,8 @@ func TestStreamRefusals(t *testing.T) {
 			s.Mode, s.CursorColumn, s.SafetyLagSeconds = StreamModeAppend, "id", &tooLong
 		}, "safety_lag_seconds"},
 		"unknown schema change": {func(s *StreamSpec) { s.OnSchemaChange = "drop_columns" }, "on_schema_change"},
+		"unknown type policy":   {func(s *StreamSpec) { s.UnknownTypes = "skip" }, "unknown_types"},
+		"bad value policy":      {func(s *StreamSpec) { s.OnBadValue = "drop" }, "on_bad_value"},
 		"empty transform":       {func(s *StreamSpec) { s.Transform = &StreamTransform{} }, "transform.sql"},
 	}
 	for name, tc := range cases {

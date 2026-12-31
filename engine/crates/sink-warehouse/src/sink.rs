@@ -292,6 +292,16 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
         self.staging.check_writable(schema)
     }
 
+    /// A publish is a warehouse transaction, which needs nothing of the
+    /// staging bucket's conditional writes: the staged files are written
+    /// once each under their attempt's own names.
+    fn check_publish(
+        &self,
+        _generation: &Generation,
+    ) -> impl std::future::Future<Output = Result<(), Error>> + Send {
+        std::future::ready(Ok(()))
+    }
+
     async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
         Ok(self
             .warehouse

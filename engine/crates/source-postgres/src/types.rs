@@ -1,9 +1,11 @@
 //! The type mapping table of the Postgres source (ADR 0128 item 6).
 //!
 //! Every Postgres type the source reads has exactly one Arrow type, chosen so
-//! the value round trips without loss. A type with no such mapping is refused
-//! at plan time with the reason and a cast that would work; the stream may
-//! then name that cast. The table, as documentation:
+//! the value round trips without loss. A type with no such mapping is read
+//! as the server's own text (`::text` in the `COPY`), with its name in the
+//! field metadata, unless the stream is strict (`unknown_types: fail`):
+//! then the plan refuses it with the reason and a cast that would work
+//! (ADR 0128 item 6, amendment of 2026-12-30). The table, as documentation:
 //!
 //! | Postgres | Arrow | Notes |
 //! |---|---|---|
@@ -13,7 +15,7 @@
 //! | `real`, `double precision` | `Float32`, `Float64` | NaN and infinities kept |
 //! | `numeric(p,s)`, p up to 38 | `Decimal128(p,s)` | NaN and infinities fail the read |
 //! | `numeric(p,s)`, p 39 to 76 | `Decimal256(p,s)` | same |
-//! | `numeric` without precision, p above 76, negative scale or scale above p | refused | cast to `numeric(p,s)`, `float8` or `text` |
+//! | `numeric` without precision, p above 76, negative scale or scale above p | `Utf8`, read as text | strict: refused, cast to `numeric(p,s)`, `float8` or `text` |
 //! | `text`, `varchar`, `char(n)`, `name`, enums | `Utf8` | `char(n)` keeps its padding; invalid UTF-8 fails the read |
 //! | `json`, `jsonb` | `Utf8` with extension `arrow.json` | text as the server prints it |
 //! | `bytea` | `Binary` | |
@@ -25,7 +27,7 @@
 //! | `interval` | `Interval(MonthDayNano)` | months, days and time kept apart, as Postgres does |
 //! | one dimensional arrays of the types above | `List` | lower bound other than 1 or more dimensions fail the read |
 //! | domains | the table row of the base type | |
-//! | `timetz`, `money`, `inet`, `cidr`, `xml`, ranges, composites, geometric and other types | refused | cast to `text` or another listed type |
+//! | `timetz`, `money`, `inet`, `cidr`, `xml`, ranges, composites, geometric and other types | `Utf8`, read as text | strict: refused, cast to `text` or another listed type |
 
 use std::collections::HashMap;
 use std::sync::Arc;

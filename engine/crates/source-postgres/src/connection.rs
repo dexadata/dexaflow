@@ -7,9 +7,13 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream;
-use rustls::pki_types::CertificateDer;
+use rustls::client::WebPkiServerVerifier;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::pem::PemObject;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
+};
 use serde::{Deserialize, Serialize};
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
@@ -29,16 +33,16 @@ const KNOWN_EXTRAS: &[&str] = &["sslmode", "sslrootcert", "connect_timeout"];
 /// hands them to the engine (ADR 0129 item 5). The engine owns the
 /// connection type; this function only reads its fields.
 ///
-/// `sslmode` is `verify-full` unless the connection says `disable`: TLS is
-/// required, and the server's certificate must chain to a trusted root and
-/// name the host. The protection itself comes from [`tls`], which reads the
+/// `sslmode` is `verify-full` unless the connection says `verify-ca` or
+/// `disable`: TLS is required, and the server's certificate must chain to
+/// a trusted root and, except with `verify-ca`, name the host. The protection itself comes from [`tls`], which reads the
 /// same extras; a config without it still gets `verify-full` against the
 /// public roots from [`crate::PostgresSource::new`].
 ///
 /// # Errors
 ///
 /// Fails without a host, on an unknown extra, a `sslmode` other than
-/// `verify-full` or `disable`, or a malformed timeout.
+/// `verify-full`, `verify-ca` or `disable`, or a malformed timeout.
 pub fn config(
     host: Option<&str>,
     port: Option<u16>,
@@ -87,48 +91,77 @@ pub fn config(
     Ok(config)
 }
 
-/// Whether a `sslmode` asks for TLS: `verify-full` (also when unset) or
-/// `disable`. The modes that encrypt without checking the server, or fall
-/// back to plain text, are refused: they would send the password to whoever
-/// answers.
+/// Whether a `sslmode` asks for TLS: `verify-full` (also when unset) and
+/// `verify-ca`, or `disable`. The modes that encrypt without checking the
+/// server, or fall back to plain text, are refused: they would send the
+/// password to whoever answers.
 fn encrypted(sslmode: Option<&str>) -> Result<bool> {
     match sslmode {
-        None | Some("verify-full") => Ok(true),
+        None | Some("verify-full" | "verify-ca") => Ok(true),
         Some("disable") => Ok(false),
         Some(other) => Err(Error::InvalidRequest(format!(
-            "sslmode {other:?} is not supported: use verify-full, the default, or disable \
-             on a network you trust"
+            "sslmode {other:?} is not supported: it encrypts without checking the server. Use \
+             verify-full, the default; for a managed server whose certificate comes from the \
+             provider's own CA, put that CA's PEM text in the sslrootcert extra, and use \
+             verify-ca when the certificate names no host you connect by. disable is for a \
+             network you trust"
         ))),
     }
 }
 
+/// The roots of the `sslrootcert` extra: PEM text, as a connection carries
+/// a key, or the path of a PEM file inside the task's pod.
+fn root_pem(value: &str) -> Result<Vec<u8>> {
+    if value.trim_start().starts_with("-----BEGIN") {
+        return Ok(value.trim().as_bytes().to_vec());
+    }
+    std::fs::read(value)
+        .map_err(|e| Error::InvalidRequest(format!("sslrootcert {value:?} cannot be read: {e}")))
+}
+
 /// The protection of a connection's extras: `sslmode` as [`config`] reads
-/// it, and `sslrootcert`, the path of a PEM file of the roots to trust in
-/// place of the public ones.
+/// it, and `sslrootcert`, the roots to trust in place of the public ones:
+/// their PEM text, or the path of a PEM file.
+///
+/// `verify-ca` checks that the server's certificate chains to those roots
+/// but not the host it names, for a server whose certificate names no host
+/// the task connects by (a private address). It needs `sslrootcert`: the
+/// roots are the provider's own CA, so a certificate from them is that
+/// provider's server; with the public roots any site's certificate would
+/// pass.
 ///
 /// # Errors
 ///
 /// Fails on a `sslmode` [`config`] refuses, a `sslrootcert` with
-/// `sslmode=disable`, or a root file that cannot be read or holds no
-/// certificate.
+/// `sslmode=disable`, `verify-ca` without `sslrootcert`, or roots that
+/// cannot be read or hold no certificate.
 pub fn tls(extras: &serde_json::Map<String, serde_json::Value>) -> Result<Tls> {
     let text = |k: &str| extras.get(k).and_then(serde_json::Value::as_str);
     let roots = text("sslrootcert");
-    if !encrypted(text("sslmode"))? {
+    let mode = text("sslmode");
+    if !encrypted(mode)? {
         return match roots {
             Some(_) => Err(Error::InvalidRequest(
-                "sslrootcert needs sslmode=verify-full".into(),
+                "sslrootcert needs sslmode=verify-full or verify-ca".into(),
             )),
             None => Ok(Tls::disabled()),
         };
     }
+    let check_name = mode != Some("verify-ca");
     match roots {
-        None => Ok(Tls::verify_full()),
-        Some(path) => {
-            let pem = std::fs::read(path).map_err(|e| {
-                Error::InvalidRequest(format!("sslrootcert {path:?} cannot be read: {e}"))
-            })?;
-            Tls::verify_full_with_roots(&pem)
+        None if check_name => Ok(Tls::verify_full()),
+        None => Err(Error::InvalidRequest(
+            "sslmode verify-ca needs sslrootcert, the PEM of the CA that signed the server's \
+             certificate: without the host check, the public roots would accept any site"
+                .into(),
+        )),
+        Some(value) => {
+            let tls = Tls::verify_full_with_roots(&root_pem(value)?)?;
+            Ok(if check_name {
+                tls
+            } else {
+                tls.without_name_check()
+            })
         }
     }
 }
@@ -139,13 +172,19 @@ pub struct Tls {
     /// `None` for a plain connection; the roots to check the server with
     /// otherwise.
     roots: Option<Arc<RootCertStore>>,
+    /// Whether the server's certificate must name the host (`verify-full`)
+    /// or only chain to the roots (`verify-ca`).
+    check_name: bool,
 }
 
 impl Tls {
     /// Plain text, for a server on a network you trust.
     #[must_use]
     pub fn disabled() -> Self {
-        Self { roots: None }
+        Self {
+            roots: None,
+            check_name: true,
+        }
     }
 
     /// TLS required; the server's certificate must chain to a public root
@@ -156,6 +195,7 @@ impl Tls {
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         Self {
             roots: Some(Arc::new(roots)),
+            check_name: true,
         }
     }
 
@@ -182,7 +222,19 @@ impl Tls {
         }
         Ok(Self {
             roots: Some(Arc::new(roots)),
+            check_name: true,
         })
+    }
+
+    /// The same roots, without the host check (`verify-ca`): the chain, the
+    /// validity dates and the signatures are still checked. Use it only
+    /// with private roots.
+    #[must_use]
+    pub fn without_name_check(self) -> Self {
+        Self {
+            check_name: false,
+            ..self
+        }
     }
 
     /// Whether connections use TLS.
@@ -196,21 +248,83 @@ impl Tls {
             return Ok(None);
         };
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let config = ClientConfig::builder_with_provider(provider)
+        let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
             .with_safe_default_protocol_versions()
-            .map_err(|e| Error::InvalidRequest(format!("TLS: {e}")))?
-            .with_root_certificates(Arc::clone(roots))
-            .with_no_client_auth();
+            .map_err(|e| Error::InvalidRequest(format!("TLS: {e}")))?;
+        let config = if self.check_name {
+            builder
+                .with_root_certificates(Arc::clone(roots))
+                .with_no_client_auth()
+        } else {
+            let chain = WebPkiServerVerifier::builder_with_provider(Arc::clone(roots), provider)
+                .build()
+                .map_err(|e| Error::InvalidRequest(format!("TLS: {e}")))?;
+            builder
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(ChainOnly(chain)))
+                .with_no_client_auth()
+        };
         Ok(Some(MakeRustlsConnect::new(config)))
     }
 }
 
 impl std::fmt::Debug for Tls {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match &self.roots {
-            None => f.write_str("Tls::Disabled"),
-            Some(r) => write!(f, "Tls::VerifyFull({} roots)", r.len()),
+        match (&self.roots, self.check_name) {
+            (None, _) => f.write_str("Tls::Disabled"),
+            (Some(r), true) => write!(f, "Tls::VerifyFull({} roots)", r.len()),
+            (Some(r), false) => write!(f, "Tls::VerifyCa({} roots)", r.len()),
         }
+    }
+}
+
+/// The checks of `verify-ca`: the server's chain to the roots, its dates
+/// and signatures, as the standard verifier makes them, without the host
+/// name. The standard verifier checks the chain first and the name last,
+/// so an error about the name alone means the chain passed.
+#[derive(Debug)]
+struct ChainOnly(Arc<WebPkiServerVerifier>);
+
+impl ServerCertVerifier for ChainOnly {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, rustls::Error> {
+        match self
+            .0
+            .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
+        {
+            Err(rustls::Error::InvalidCertificate(
+                CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
+            )) => Ok(ServerCertVerified::assertion()),
+            other => other,
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        self.0.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        self.0.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.supported_verify_schemes()
     }
 }
 
@@ -242,7 +356,8 @@ pub enum CostMode {
 /// every server. `TimeZone` is set here and not at connect time so the
 /// database's own setting stays readable as the reset value.
 const SESSION_SETUP: &str = "SET client_encoding = 'UTF8'; SET DateStyle = 'ISO, YMD'; \
-     SET IntervalStyle = 'postgres'; SET extra_float_digits = 3; SET TimeZone = 'UTC'";
+     SET IntervalStyle = 'postgres'; SET extra_float_digits = 3; SET TimeZone = 'UTC'; \
+     SET lc_monetary = 'C'";
 
 /// Most time a connection may sit silent before TCP probes it. The snapshot
 /// holder idles for the whole read; a proxy or a NAT that drops silent
@@ -424,14 +539,22 @@ mod tests {
         let c = config(Some("h"), None, "d", "u", None, &e).unwrap();
         assert_eq!(c.get_ssl_mode(), SslMode::Require);
         // Modes that skip the server check or fall back to plain text.
-        for mode in ["prefer", "require", "verify-ca", "allow"] {
+        for mode in ["prefer", "require", "allow"] {
             let e = extras(&[("sslmode", mode.into())]);
             let err = config(Some("h"), None, "d", "u", None, &e)
                 .unwrap_err()
                 .to_string();
-            assert!(err.contains("use verify-full"), "{mode}: {err}");
+            // The refusal points to the way that works for a managed server.
+            assert!(err.contains("Use verify-full"), "{mode}: {err}");
+            assert!(
+                err.contains("PEM text in the sslrootcert extra"),
+                "{mode}: {err}"
+            );
             assert!(tls(&e).is_err(), "{mode}");
         }
+        let e = extras(&[("sslmode", "verify-ca".into())]);
+        let c = config(Some("h"), None, "d", "u", None, &e).unwrap();
+        assert_eq!(c.get_ssl_mode(), SslMode::Require);
     }
 
     const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/testdata/root.pem");
@@ -450,7 +573,35 @@ mod tests {
         assert!(Tls::disabled().connector().unwrap().is_none());
         let e = extras(&[("sslmode", "disable".into()), ("sslrootcert", ROOT.into())]);
         let err = tls(&e).unwrap_err().to_string();
-        assert!(err.contains("needs sslmode=verify-full"), "{err}");
+        assert!(
+            err.contains("needs sslmode=verify-full or verify-ca"),
+            "{err}"
+        );
+        // The roots as PEM text, as a connection carries them.
+        let pem = std::fs::read_to_string(ROOT).unwrap();
+        let t = tls(&extras(&[("sslrootcert", pem.clone().into())])).unwrap();
+        assert_eq!(format!("{t:?}"), "Tls::VerifyFull(1 roots)");
+        let t = tls(&extras(&[("sslrootcert", format!("\n  {pem}").into())])).unwrap();
+        assert!(t.is_enabled());
+        // verify-ca: private roots, the chain checked without the host.
+        let ca = extras(&[("sslmode", "verify-ca".into()), ("sslrootcert", pem.into())]);
+        let t = tls(&ca).unwrap();
+        assert_eq!(format!("{t:?}"), "Tls::VerifyCa(1 roots)");
+        assert!(t.connector().unwrap().is_some());
+        let err = tls(&extras(&[("sslmode", "verify-ca".into())]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("verify-ca needs sslrootcert"), "{err}");
+        let bad = extras(&[(
+            "sslrootcert",
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n".into(),
+        )]);
+        assert!(
+            tls(&bad)
+                .unwrap_err()
+                .to_string()
+                .contains("root certificates")
+        );
         let e = extras(&[("sslrootcert", "/nonexistent/root.pem".into())]);
         let err = tls(&e).unwrap_err().to_string();
         assert!(err.contains("cannot be read"), "{err}");

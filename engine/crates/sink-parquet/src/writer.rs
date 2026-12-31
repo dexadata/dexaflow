@@ -340,7 +340,8 @@ fn checked_cast() -> arrow_cast::CastOptions<'static> {
 /// `batch` as the sink writes it: each column cast to its field's type in
 /// `stamped` where the sink widens it. The cast is checked: a value the
 /// wider type cannot hold fails the write instead of wrapping or turning
-/// into a null (none can, for the widenings of the type table).
+/// into a null: a timestamp of seconds or milliseconds beyond the range of
+/// microseconds is the one the type table can meet.
 fn widen(stamped: &SchemaRef, batch: &RecordBatch) -> Result<RecordBatch, Error> {
     let options = checked_cast();
     let columns = batch
@@ -368,9 +369,8 @@ fn widen(stamped: &SchemaRef, batch: &RecordBatch) -> Result<RecordBatch, Error>
 
 #[cfg(test)]
 mod cast_tests {
-    /// The widenings of the type table hold every value, so no test of a
-    /// real batch can tell a checked cast from a lax one; the options say
-    /// it, for a future widening that could overflow.
+    /// The options say the cast is checked; the sink tests show a second
+    /// timestamp beyond microseconds failing the write.
     #[test]
     fn the_widening_cast_is_checked() {
         assert!(!super::checked_cast().safe);

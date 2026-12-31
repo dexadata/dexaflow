@@ -41,13 +41,14 @@ use tokio_postgres::{Client, Config, CopyOutStream};
 
 use crate::connection::{CostMode, Session, Tls};
 use crate::contract::{
-    ConnectionLimits, CursorValue, DiscoveredColumn, Estimate, Mode, Plan, PlanRequest,
-    PlannedColumn, PlannedSchema, Relation, SourceCost, Split, ViewKind, Window,
+    ConnectionLimits, CursorValue, DiscoveredColumn, Estimate, Mode, OnBadValue, Plan, PlanRequest,
+    PlannedColumn, PlannedSchema, Relation, SourceCost, Split, UnknownTypes, ViewKind, Window,
 };
-use crate::decode::{BatchLimits, CopyDecoder, DecodeColumn};
+use crate::decode::{BatchLimits, CopyDecoder, DecodeColumn, RESCUED_DATA};
 use crate::error::{Error, Result, SchemaChange};
 use crate::plan::{self, KeyStats, RelationStats};
 use crate::sql::{self, Cast, SelectColumn, TableRef, quote_ident};
+use crate::types::Decoder;
 use crate::types::decoder_for;
 
 /// A Postgres server as a stream source.
@@ -431,7 +432,15 @@ impl PostgresSession {
             })
             .collect();
         Ok(SplitReader {
-            decoder: CopyDecoder::new(&columns, self.batch)?,
+            decoder: {
+                let d = CopyDecoder::new(&columns, self.batch)?;
+                let d = if self.plan.schema.rescue {
+                    d.with_rescue()
+                } else {
+                    d
+                };
+                d.with_schema(self.plan.schema.arrow_schema())?
+            },
             stream: Box::pin(stream),
             conn: Some(conn),
             costs: Arc::clone(&self.costs),
@@ -646,12 +655,7 @@ async fn plan_schema(
             .enumerate()
             .find(|(_, d)| d.name == w.name)
             .ok_or_else(|| Error::InvalidRequest(format!("unknown column {:?}", w.name)))?;
-        let decoder = decoder_for(&out.ty, out.typmod).map_err(|reason| Error::Refused {
-            column: w.name.clone(),
-            source_type: source_types[i].clone(),
-            reason,
-        })?;
-        columns.push(PlannedColumn {
+        let mut column = PlannedColumn {
             name: w.name.clone(),
             source_type: source_types[i].clone(),
             source_oid: src.ty.oid(),
@@ -659,8 +663,38 @@ async fn plan_schema(
             type_oid: out.ty.oid(),
             typmod: out.typmod,
             cast: req.casts.get(&w.name).cloned(),
-            decoder,
-        });
+            decoder: Decoder::Text,
+            as_text: false,
+        };
+        let mapped = if req.text_columns.contains(&w.name) {
+            Err(String::new())
+        } else {
+            decoder_for(&out.ty, out.typmod)
+        };
+        match mapped {
+            Ok(decoder) => column.decoder = decoder,
+            // A type the table has no mapping for is read as the server's
+            // own text (ADR 0128 item 6, amendment of 2026-12-30), unless
+            // the stream named a cast of its own, which must map.
+            Err(_)
+                if column.cast.is_none()
+                    && (req.unknown_types == UnknownTypes::Text
+                        || req.text_columns.contains(&w.name)) =>
+            {
+                column.cast = Some("text".to_owned());
+                column.type_oid = Type::TEXT.oid();
+                column.typmod = -1;
+                column.as_text = true;
+            }
+            Err(reason) => {
+                return Err(Error::Refused {
+                    column: w.name.clone(),
+                    source_type: source_types[i].clone(),
+                    reason,
+                });
+            }
+        }
+        columns.push(column);
     }
     let reconciled = match (&req.previous_schema, &req.previous_columns) {
         (Some(prev), _) => Some(plan::reconcile_schema(prev, &columns, req.on_schema_change)),
@@ -673,7 +707,14 @@ async fn plan_schema(
             change,
         })?;
     }
-    Ok(PlannedSchema { columns })
+    let rescue = req.on_bad_value == OnBadValue::Rescue;
+    if rescue && columns.iter().any(|c| c.name == RESCUED_DATA) {
+        return Err(Error::InvalidRequest(format!(
+            "the stream reads a column named {RESCUED_DATA}, the name of the column that \
+             rescues bad values; rename it in a view, or set on_bad_value: fail"
+        )));
+    }
+    Ok(PlannedSchema { columns, rescue })
 }
 
 /// The view of a plan: a bounded window for a spread incremental read,
@@ -837,6 +878,15 @@ fn wanted_columns(req: &PlanRequest, all: &[Described]) -> Result<Vec<SelectColu
     if let Some(c) = req.casts.keys().find(|c| !names.contains(c)) {
         return Err(Error::InvalidRequest(format!(
             "cast for column {c:?}, which the stream does not read"
+        )));
+    }
+    if let Some(c) = req
+        .text_columns
+        .iter()
+        .find(|c| !names.contains(c) || req.casts.contains_key(*c))
+    {
+        return Err(Error::InvalidRequest(format!(
+            "column {c:?} is read as text, but the stream does not read it or casts it"
         )));
     }
     names

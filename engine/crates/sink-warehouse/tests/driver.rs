@@ -304,6 +304,7 @@ async fn a_commit_loads_publishes_records_its_cost_and_cleans_up() {
     assert_eq!(sink.read_cursor().await.unwrap(), None);
 
     let g = generation("r1");
+    sink.check_publish(&g).await.unwrap();
     let marker = stage(&sink, &g, &[1, 2, 3]).await;
     let m = manifest(&sink, &g, &[marker]).await;
     f.mem.st().load_rows = 3;

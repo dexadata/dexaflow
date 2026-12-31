@@ -29,7 +29,8 @@ use common::{Db, full, read_all, rows};
 use dexaflow_source_postgres::contract::{ConnectionLimits, CursorValue, Mode, Plan, Window};
 use dexaflow_source_postgres::error::SchemaChange;
 use dexaflow_source_postgres::{
-    CostMode, Error, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls, ViewKind,
+    CostMode, Error, OnBadValue, OnSchemaChange, PostgresSource, Source, SourceCost, Split, Tls,
+    UnknownTypes, ViewKind,
 };
 
 fn one_conn() -> ConnectionLimits {
@@ -237,7 +238,7 @@ async fn the_type_table_round_trips() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn types_without_a_lossless_mapping_are_refused_until_cast() {
+async fn types_without_a_lossless_mapping_are_refused_until_cast_when_strict() {
     let Some(db) = Db::new().await else { return };
     db.exec(
         "CREATE TABLE odd (id int, tt timetz, m money, ip inet, n numeric);
@@ -247,6 +248,7 @@ async fn types_without_a_lossless_mapping_are_refused_until_cast() {
     let source = db.source(one_conn());
     for column in ["tt", "m", "ip", "n"] {
         let mut req = full(db.table("odd"));
+        req.unknown_types = UnknownTypes::Fail;
         req.columns = Some(vec!["id".into(), column.into()]);
         match source.plan(&req).await {
             Err(Error::Refused {
@@ -289,6 +291,93 @@ async fn types_without_a_lossless_mapping_are_refused_until_cast() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn types_without_a_mapping_are_read_as_the_servers_text_by_default() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE odd (id int, tt timetz, m money, ip inet[], n numeric);
+         INSERT INTO odd VALUES (1, '04:05:06+02', 12.34, '{10.0.0.1/8}', 1.5)",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let mut req = full(db.table("odd"));
+    // A cast the stream names still wins over the default.
+    req.casts = BTreeMap::from([("n".into(), "numeric(10,4)".into())]);
+    let plan = source.plan(&req).await.unwrap();
+    let col = |name: &str| plan.schema.columns.iter().find(|c| c.name == name).unwrap();
+    for (name, ty) in [
+        ("tt", "time with time zone"),
+        ("m", "money"),
+        ("ip", "inet[]"),
+    ] {
+        let c = col(name);
+        assert!(c.as_text, "{name}");
+        assert_eq!(c.cast.as_deref(), Some("text"), "{name}");
+        assert_eq!(c.source_type, ty);
+        // The read receives text, with no modifier.
+        assert_eq!((c.type_oid, c.typmod), (25, -1), "{name}");
+    }
+    assert!(!col("id").as_text && !col("n").as_text);
+    let schema = plan.schema.arrow_schema();
+    let field = schema.field_with_name("ip").unwrap();
+    assert_eq!(field.data_type(), &arrow_schema::DataType::Utf8);
+    assert_eq!(
+        field
+            .metadata()
+            .get(dexaflow_engine_core::SOURCE_TYPE_KEY)
+            .map(String::as_str),
+        Some("inet[]")
+    );
+    assert!(schema.field_with_name("id").unwrap().metadata().is_empty());
+    let b = concat(&read_all(&source, &plan).await);
+    assert_eq!(b.column(1).as_string::<i32>().value(0), "04:05:06+02");
+    assert_eq!(b.column(2).as_string::<i32>().value(0), "$12.34");
+    assert_eq!(b.column(3).as_string::<i32>().value(0), "{10.0.0.1/8}");
+    assert_eq!(
+        b.column(4).as_primitive::<Decimal128Type>().value(0),
+        15_000
+    );
+    // A mapped type the caller names is read as text the same way, for a
+    // sink that cannot hold it; a name it does not read, or casts, is
+    // refused.
+    let mut req = full(db.table("odd"));
+    req.unknown_types = UnknownTypes::Fail;
+    req.columns = Some(vec!["id".into(), "tt".into()]);
+    req.text_columns = ["id".to_owned(), "tt".to_owned()].into();
+    let text = source.plan(&req).await.unwrap();
+    assert!(
+        text.schema
+            .columns
+            .iter()
+            .all(|c| c.as_text && c.cast.as_deref() == Some("text"))
+    );
+    assert_eq!(
+        text.schema.arrow_schema().field(0).metadata()[dexaflow_engine_core::SOURCE_TYPE_KEY],
+        "integer"
+    );
+    let b = concat(&read_all(&source, &text).await);
+    assert_eq!(b.column(0).as_string::<i32>().value(0), "1");
+    for (names, casts) in [
+        (vec!["id".to_owned(), "nope".to_owned()], BTreeMap::new()),
+        (
+            vec!["id".to_owned()],
+            BTreeMap::from([("id".into(), "bigint".into())]),
+        ),
+    ] {
+        let mut req = full(db.table("odd"));
+        req.text_columns = names.into_iter().collect();
+        req.casts = casts;
+        assert!(
+            matches!(source.plan(&req).await, Err(Error::InvalidRequest(m)) if m.contains("read as text")),
+        );
+    }
+    // The schema round trips through the plan's JSON, as the data tasks
+    // read it (the estimates are floats, so the whole plan may not).
+    let again: Plan = serde_json::from_str(&serde_json::to_string(&plan).unwrap()).unwrap();
+    assert_eq!(again.schema, plan.schema);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn values_a_column_cannot_hold_fail_the_read_with_their_row() {
     let Some(db) = Db::new().await else { return };
     db.exec(
@@ -311,6 +400,47 @@ async fn values_a_column_cannot_hold_fail_the_read_with_their_row() {
             other => panic!("{column}: {other:?}"),
         }
     }
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_that_asks_keeps_the_row_and_rescues_the_value() {
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE inf (id int NOT NULL, d date, n numeric(10,2), t timestamptz);
+         INSERT INTO inf VALUES (1, '2020-01-01', 1, '2020-01-01'),
+           (2, 'infinity', 'NaN', '-infinity'), (3, '2021-01-01', 2.5, NULL)",
+    )
+    .await;
+    let source = db.source(one_conn());
+    let mut req = full(db.table("inf"));
+    req.on_bad_value = OnBadValue::Rescue;
+    let plan = source.plan(&req).await.unwrap();
+    assert!(plan.schema.rescue);
+    let schema = plan.schema.arrow_schema();
+    let last = schema.fields().last().unwrap();
+    assert_eq!(last.name(), "_rescued_data");
+    assert!(last.is_nullable());
+    let b = concat(&read_all(&source, &plan).await);
+    assert_eq!(b.num_rows(), 3);
+    assert!(b.column(1).is_null(1) && b.column(2).is_null(1) && b.column(3).is_null(1));
+    let rescued = b.column(4).as_string::<i32>();
+    assert!(rescued.is_null(0) && rescued.is_null(2));
+    let row: serde_json::Value = serde_json::from_str(rescued.value(1)).unwrap();
+    assert_eq!(
+        row,
+        serde_json::json!({"d": "infinity", "n": "NaN", "t": "-infinity"})
+    );
+    // A source column with the rescue column's name is refused while the
+    // stream rescues, and read as any column when it does not.
+    db.exec("ALTER TABLE inf RENAME COLUMN n TO _rescued_data")
+        .await;
+    match source.plan(&req).await {
+        Err(Error::InvalidRequest(m)) => assert!(m.contains("on_bad_value: fail"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    req.on_bad_value = OnBadValue::Fail;
+    assert!(!source.plan(&req).await.unwrap().schema.rescue);
     db.drop().await;
 }
 
@@ -1245,7 +1375,25 @@ async fn connections_use_tls_and_check_the_server() {
     let err = read_ssl(&source, &db).await.unwrap_err().to_string();
     assert!(err.contains("certificate"), "{err}");
     // The right root, a name the certificate does not hold.
-    let source = PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn()).with_tls(trusted);
+    let source =
+        PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn()).with_tls(trusted.clone());
+    let err = read_ssl(&source, &db).await.unwrap_err().to_string();
+    assert!(err.contains("certificate"), "{err}");
+    // verify-ca, with the root as PEM text in the connection's extras: the
+    // chain is checked, the name is not, so the address reads over TLS.
+    let mut extras = serde_json::Map::new();
+    extras.insert("sslmode".into(), "verify-ca".into());
+    extras.insert(
+        "sslrootcert".into(),
+        String::from_utf8(pem.clone()).unwrap().into(),
+    );
+    let verify_ca = dexaflow_source_postgres::tls(&extras).unwrap();
+    let source = PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn()).with_tls(verify_ca);
+    assert!(read_ssl(&source, &db).await.unwrap(), "verify-ca over TLS");
+    // Without the name check the chain still has to reach the roots: the
+    // public ones do not vouch for the test root.
+    let source = PostgresSource::new(tls_config(&db, "127.0.0.1"), one_conn())
+        .with_tls(Tls::verify_full().without_name_check());
     let err = read_ssl(&source, &db).await.unwrap_err().to_string();
     assert!(err.contains("certificate"), "{err}");
     // Plain text only when asked for: the kit's own config says disable.

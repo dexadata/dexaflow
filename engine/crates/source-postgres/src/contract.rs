@@ -5,12 +5,12 @@
 //! serializable, because the plan task writes it to the stream's manifest
 //! and the data task reads it back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
-use arrow_schema::{Schema, SchemaRef};
-use dexaflow_engine_core::{Cursor, SourcePlan};
+use arrow_schema::{Field, Schema, SchemaRef};
+use dexaflow_engine_core::{Cursor, SOURCE_TYPE_KEY, SourcePlan};
 pub use dexaflow_engine_core::{Estimate, SourceCost, ViewKind};
 use serde::{Deserialize, Serialize};
 
@@ -56,10 +56,15 @@ pub struct PlannedColumn {
     pub type_oid: u32,
     /// Type modifier of the value the read receives.
     pub typmod: i32,
-    /// The cast the stream named, as written.
+    /// The cast the stream named, as written, or `text` for a column read
+    /// as text.
     pub cast: Option<String>,
     /// How the values are decoded.
     pub decoder: Decoder,
+    /// The type table has no mapping for the source type, so the read casts
+    /// the column to text and the field names the source type.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub as_text: bool,
 }
 
 /// The schema a plan fixed (ADR 0128 item 7).
@@ -67,6 +72,10 @@ pub struct PlannedColumn {
 pub struct PlannedSchema {
     /// Columns in read order.
     pub columns: Vec<PlannedColumn>,
+    /// Every read ends with the `_rescued_data` column, so a row with a
+    /// value its column cannot hold is kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rescue: bool,
 }
 
 impl PlannedSchema {
@@ -78,7 +87,24 @@ impl PlannedSchema {
         Arc::new(Schema::new(
             self.columns
                 .iter()
-                .map(|c| c.decoder.field(&c.name))
+                .map(|c| {
+                    let field = c.decoder.field(&c.name);
+                    if c.as_text {
+                        field.with_metadata(HashMap::from([(
+                            SOURCE_TYPE_KEY.to_owned(),
+                            c.source_type.clone(),
+                        )]))
+                    } else {
+                        field
+                    }
+                })
+                .chain(self.rescue.then(|| {
+                    Field::new(
+                        crate::decode::RESCUED_DATA,
+                        arrow_schema::DataType::Utf8,
+                        true,
+                    )
+                }))
                 .collect::<Vec<_>>(),
         ))
     }
@@ -153,6 +179,31 @@ pub enum Mode {
     },
 }
 
+/// What a plan does with a column whose type has no mapping in the type
+/// table (ADR 0128 item 6, amendment of 2026-12-30).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnknownTypes {
+    /// The read casts the column to `text`, the server's own rendering.
+    #[default]
+    Text,
+    /// The plan fails, naming the column and a cast that works.
+    Fail,
+}
+
+/// What a read does with a value its column cannot hold (ADR 0128 item 6,
+/// amendment of 2026-12-30).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnBadValue {
+    /// The row is kept, the column is null and the value's text goes to
+    /// the `_rescued_data` column.
+    #[default]
+    Rescue,
+    /// The read fails, naming the column and the row.
+    Fail,
+}
+
 /// A stream's request to plan a read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanRequest {
@@ -192,6 +243,16 @@ pub struct PlanRequest {
     /// fit, since a snapshot cannot cross pods.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spread: bool,
+    /// What the plan does with a column the type table has no mapping for.
+    #[serde(default)]
+    pub unknown_types: UnknownTypes,
+    /// Columns read as text whatever their type, as a column the type
+    /// table has no mapping for is: for a type the sink cannot hold.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub text_columns: std::collections::BTreeSet<String>,
+    /// What a read does with a value its column cannot hold.
+    #[serde(default)]
+    pub on_bad_value: OnBadValue,
 }
 
 /// Limits of one connection (ADR 0128 items 2 and 4).
@@ -333,7 +394,9 @@ mod tests {
                     typmod: -1,
                     cast: None,
                     decoder: Decoder::Int64,
+                    as_text: false,
                 }],
+                rescue: true,
             },
             view: ViewKind::BoundedWindow,
             window: Some(Window {
@@ -446,6 +509,7 @@ mod tests {
                 typmod: -1,
                 cast: None,
                 decoder: Decoder::Int64,
+                as_text: false,
             },
             PlannedColumn {
                 name: "note".into(),
@@ -456,9 +520,13 @@ mod tests {
                 typmod: -1,
                 cast: None,
                 decoder: Decoder::Text,
+                as_text: false,
             },
         ];
-        let schema = PlannedSchema { columns };
+        let schema = PlannedSchema {
+            columns,
+            rescue: false,
+        };
         let decoded = crate::decode::CopyDecoder::new(
             &schema
                 .columns

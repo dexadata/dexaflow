@@ -83,6 +83,20 @@ pub trait Sink: Send + Sync {
     /// for, with its type and a cast that works.
     fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error>;
 
+    /// Checks, before the plan of `generation` reads a row, that the
+    /// backend gives the atomic publish this sink relies on, such as an
+    /// object store that refuses to create an object that exists. Leaves
+    /// nothing behind.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the backend does not, naming it;
+    /// [`Error::Store`] when the backend fails.
+    fn check_publish(
+        &self,
+        generation: &Generation,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
+
     /// Prepares staging for one data task attempt. Every batch must have
     /// `schema`.
     ///
@@ -233,6 +247,9 @@ mod tests {
         }
         fn check_writable(&self, _: &Schema) -> Result<(), Error> {
             Ok(())
+        }
+        fn check_publish(&self, _: &Generation) -> impl Future<Output = Result<(), Error>> + Send {
+            std::future::ready(Ok(()))
         }
         async fn open(
             &self,

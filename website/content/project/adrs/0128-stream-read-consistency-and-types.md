@@ -119,6 +119,77 @@ the widened ones, so a source column that goes from `UInt32` to `Int64` is
 still a retype. The engine README's sink type table is the single written
 mapping, one column per sink.
 
+## Amendment (2026-12-30): an unknown type is read as text, a bad value is rescued
+
+Item 6 refused a type with no lossless mapping. A stream from a real
+database meets types nobody listed (extensions, spatial types, ranges,
+vendor types), and refusing the whole stream for one column makes the
+first load the hardest. The rule below replaces that refusal by default
+and keeps it as the strict mode. Scheduled streams and continuous ones
+(CDC) share it.
+
+1. **A source type with no mapping is read as text.** The source casts
+   the column to text where it reads it (Postgres: `::text` in the `COPY`
+   select; MySQL: `CAST(x AS CHAR)`, spatial types with `ST_AsText`), so
+   the value is the source's own text form and nothing is lost that the
+   source can print. The field carries the source type's name in its
+   metadata (`dexaflow.source_type`), and the type tables in the engine
+   README name every such type. The stream setting `unknown_types: fail`
+   is the strict mode: the plan refuses the column, naming it and a cast.
+   Files have no unmapped source type: every Parquet type has an Arrow
+   type, and CSV is text.
+   For a continuous stream the snapshot path and the log path of the
+   same type must produce byte identical text (a log reader that gets the
+   binary encoding, such as geometry as WKB in the MySQL binlog, renders
+   it as the snapshot's cast does), or a merge sees a change that never
+   happened; the type table names the rendering, and the conformance kit
+   compares both paths for every type read as text.
+2. **The same default for a type the sink cannot hold.** A sink widens
+   first, losslessly (the amendment above). What has no lossless widening
+   (an interval, a decimal over 38 digits, a time in nanoseconds, a list
+   or struct a sink has no type for) is written as text by default, with
+   the Arrow type in the field metadata. Under `unknown_types: fail` the
+   plan refuses it, naming each column and a cast that works.
+3. **Binary stays binary.** It is never encoded as text. Each value is
+   bounded by the data task's memory budget (`max_value_bytes`); a larger
+   value fails the scheduled stream with its column and row, since a rerun
+   with a larger budget fixes it.
+4. **A value its column cannot hold is rescued, where the source says so.**
+   When a value fails to convert to the type the plan fixed (a CSV cell
+   that does not parse as the inferred type, a MySQL zero date under a lax
+   `sql_mode`, an out of range number), the stream either fails, naming
+   the column and the row (`on_bad_value: fail`, an exit code that says a
+   retry fails the same way), or keeps the row (`on_bad_value: rescue`):
+   the column is null and the value's text goes to one rescue column,
+   `_rescued_data`, a JSON object of column name to the text. Each source
+   declares its default. A source whose reads meet such values in ordinary
+   use (CSV, JSON, MySQL) defaults to `rescue`; Postgres, whose binary
+   `COPY` yields one only for infinities, `NaN` and dates or times out of
+   the Arrow range, defaults to `fail`, so its streams keep their schema
+   and their `NOT NULL` columns. Under `rescue` the plan puts
+   `_rescued_data` (nullable text) in the schema it fixes, so a rescue
+   never changes the schema mid load and item 7 holds, every column is
+   nullable since a rescued value leaves it null, a transform sees the
+   rescue column as any column, and a source column of that name is
+   refused. Turning `rescue` on for a stream whose table is already
+   published changes that table's schema, so the plan refuses it and
+   names the way out, a new sink path. The data task counts rescued
+   values in a metric, reports the count in its outcome metrics so a run
+   with rescued values shows without opening the log, and logs the count
+   per column.
+
+Room for continuous streams, defined in the CDC ADR, not here: a value
+over the memory budget may be stored as its own object with a reference
+(path, sha256, size) in the column instead of failing; "unchanged" is a
+third state beside null and a value (a Postgres TOAST value an update did
+not touch, an Oracle LOB read again from the source), carried by the
+change row and never rescued; and each field's metadata may carry a
+schema version so the sink head can hold one per table.
+
+The alternative "best effort type coercion" stays rejected: text is the
+source's own rendering and the rescue column keeps every value it could
+not place, so totals reconcile; nothing is coerced silently.
+
 ## Alternatives considered
 
 - **Independent reads per split.** It is what the prototype did, and it

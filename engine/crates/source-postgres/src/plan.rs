@@ -1007,6 +1007,7 @@ mod tests {
             typmod: -1,
             cast: None,
             decoder: Decoder::Int64,
+            as_text: false,
         }
     }
 
@@ -1056,6 +1057,7 @@ mod tests {
     fn schema_policies() {
         let prev = PlannedSchema {
             columns: vec![column("a", 20, "bigint"), column("b", 25, "text")],
+            rescue: false,
         };
         let same = vec![column("a", 20, "bigint"), column("b", 25, "text")];
         let added = vec![
