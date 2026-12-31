@@ -63,17 +63,28 @@ pub(crate) fn pg(e: &tokio_postgres::Error) -> Error {
     };
     let code = db.code().code();
     let text = format!("postgres: {} (SQLSTATE {code})", db.message());
-    // Connection, resources, operator intervention, lock and serialization
-    // failures pass; everything else is the request's.
-    let transient = ["08", "40", "53", "57", "58"]
-        .iter()
-        .any(|class| code.starts_with(class))
-        || code == "55P03";
-    if transient {
+    if transient(code) {
         Error::store(text)
     } else {
         Error::Invalid(text)
     }
+}
+
+/// Whether a SQLSTATE names a failure that may pass: connection,
+/// resources, operator intervention, system errors, serialization and lock
+/// timeouts. Everything else is the request's.
+fn transient(code: &str) -> bool {
+    ["08", "40", "53", "57", "58"]
+        .iter()
+        .any(|class| code.starts_with(class))
+        || code == "55P03"
+}
+
+/// Whether a SQLSTATE is what the loser of a race on the catalog gets from
+/// `CREATE ... IF NOT EXISTS`: a unique violation on a catalog index, or the
+/// object it was about to create.
+fn catalog_race(code: &str) -> bool {
+    ["23505", "42710", "42P07"].contains(&code)
 }
 
 impl PostgresSink {
@@ -374,10 +385,7 @@ async fn create(c: &Client, text: &str) -> Result<(), Error> {
     for _ in 0..3 {
         match c.batch_execute(text).await {
             Ok(()) => return Ok(()),
-            Err(e)
-                if e.code()
-                    .is_some_and(|code| ["23505", "42710", "42P07"].contains(&code.code())) =>
-            {
+            Err(e) if e.code().is_some_and(|code| catalog_race(code.code())) => {
                 last = Some(e);
             }
             Err(e) => return Err(pg(&e)),
@@ -778,5 +786,32 @@ impl Sink for PostgresSink {
         // The target holds a copy of every row: no stage is needed.
         self.drop_stages(&c, "generation = $1", &generation.key())
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_failures_that_may_pass_are_transient() {
+        for code in [
+            "08006", "40001", "40P01", "53300", "57P01", "58030", "55P03",
+        ] {
+            assert!(transient(code), "{code}");
+        }
+        for code in ["23505", "42P01", "22003", "55000", "42501", "0A000"] {
+            assert!(!transient(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn only_a_lost_create_race_runs_again() {
+        for code in ["23505", "42710", "42P07"] {
+            assert!(catalog_race(code), "{code}");
+        }
+        for code in ["42501", "3F000", "40001", "23502"] {
+            assert!(!catalog_race(code), "{code}");
+        }
     }
 }

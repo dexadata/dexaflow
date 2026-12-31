@@ -151,18 +151,12 @@ fn numeric(value: i128, scale: i8) -> Vec<u8> {
     let scale = usize::from(scale.unsigned_abs());
     let negative = value < 0;
     let text = value.unsigned_abs().to_string();
-    let (int, frac) = if text.len() > scale {
-        text.split_at(text.len() - scale)
-    } else {
-        ("", text.as_str())
-    };
+    let (int, frac) = text.split_at(text.len().saturating_sub(scale));
+    // Whole groups of four: the integer part padded with zeros on the left,
+    // the fraction on the right, to the scale first.
     let frac = format!("{frac:0>scale$}");
-    // Whole groups of four: the integer part padded on the left, the
-    // fraction on the right.
-    let int_pad = (4 - int.len() % 4) % 4;
-    let int = format!("{}{int}", "0".repeat(int_pad));
-    let frac_pad = (4 - frac.len() % 4) % 4;
-    let frac = format!("{frac}{}", "0".repeat(frac_pad));
+    let int = format!("{int:0>w$}", w = int.len().next_multiple_of(4));
+    let frac = format!("{frac:0<w$}", w = frac.len().next_multiple_of(4));
     let group = |s: &str| -> Vec<i16> {
         s.as_bytes()
             .chunks(4)
@@ -198,11 +192,7 @@ fn numeric(value: i128, scale: i8) -> Vec<u8> {
     )]
     out.extend_from_slice(&(digits.len() as i16).to_be_bytes());
     out.extend_from_slice(&weight.to_be_bytes());
-    let sign: u16 = if negative && !digits.is_empty() {
-        0x4000
-    } else {
-        0
-    };
+    let sign: u16 = if negative { 0x4000 } else { 0 };
     out.extend_from_slice(&sign.to_be_bytes());
     #[allow(
         clippy::cast_possible_truncation,
