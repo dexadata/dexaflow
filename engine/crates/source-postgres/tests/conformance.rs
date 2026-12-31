@@ -1893,17 +1893,21 @@ async fn a_stop_cancels_the_running_read_on_the_server() {
     assert!(!work.is_empty(), "the session's connections are registered");
     let started = std::time::Instant::now();
     let (read, report) = tokio::join!(
-        async {
+        // Bounded well below the server's wait, so a read the stop does not
+        // cancel fails the test at once instead of after the minute.
+        tokio::time::timeout(Duration::from_secs(10), async {
             let mut r = session.read(&plan.splits[0]).await?;
             r.next_batch().await.map(|_| ())
-        },
+        }),
         async {
             tokio::time::sleep(Duration::from_millis(500)).await;
             work.cancel_all(StopReason::Unknown).await
         }
     );
     assert!(report.cancelled >= 1, "{report:?}");
-    let err = read.expect_err("the cancelled read fails");
+    let err = read
+        .expect("the stop cancels the read before the bound")
+        .expect_err("the cancelled read fails");
     assert!(err.to_string().contains("SQLSTATE 57014"), "{err}");
     assert!(
         started.elapsed() < Duration::from_secs(20),
