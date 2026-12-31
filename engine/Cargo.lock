@@ -1100,6 +1100,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "dexaflow-engine-credentials"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "dexaflow-engine-core",
+ "form_urlencoded",
+ "http",
+ "object_store",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "dexaflow-sink-bigquery"
 version = "0.0.0"
 dependencies = [
