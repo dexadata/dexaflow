@@ -321,7 +321,8 @@ settings:
       cascade over. Without `DEXAFLOW_DATABASE_SCHEDULER_MAX_CONNS` or
       `DEXAFLOW_SCHEDULER_LEASE_FENCING` (whose fenced pool is the scheduler's own) the
       scheduler shares the main pool, and with it this timeout: boot warns, so set
-      one of them too. The
+      one of them too. The Helm chart's cluster profile sets `30000` where the
+      scheduler has a pool of its own, since 0.7.0. The
       server applies it with `SET` as each connection opens, not as a startup parameter,
       so it also works through PgBouncer in session mode (no `ignore_startup_parameters`
       entry needed); in transaction mode a session `SET` does not stay on one server

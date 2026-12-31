@@ -222,14 +222,15 @@ tests:
           value: leoflow-tasks
         template: task-networkpolicy.yaml
 
-  # ─── Install NOTES: the deliberately-off task-pod policy (#804) ──────────
-  # taskNetworkPolicy.enabled is false by default, deliberately: the policy
-  # always blocks 169.254.0.0/16, which is where both GKE Workload Identity and
-  # EKS Pod Identity serve keyless credentials, and enforcement is CNI-dependent
-  # (kindnet enforces nothing; the AWS VPC CNI needs its network-policy agent
-  # enabled). An off-by-default security control is only honest if it is visible,
-  # and the install is the moment the operator can act on it: NOTES.txt already
-  # carries warnings of exactly this shape for other silent defaults.
+  # ─── Install NOTES: the task-pod policy turned off (#804) ────────────────
+  # taskNetworkPolicy.enabled is true by default since 0.6.0 (#539), and an
+  # install may still turn it off: the policy always blocks 169.254.0.0/16,
+  # which is where both GKE Workload Identity and EKS Pod Identity serve keyless
+  # credentials, and enforcement is CNI-dependent (kindnet enforces nothing; the
+  # AWS VPC CNI needs its network-policy agent enabled). A security control that
+  # is off is only honest if it is visible, and the install is the moment the
+  # operator can act on it: NOTES.txt carries warnings of exactly this shape for
+  # other silent choices.
   - it: NOTES warn that task pods are uncontained while taskNetworkPolicy is off
     template: NOTES.txt
     capabilities:

@@ -2428,6 +2428,85 @@ or a trace query sees:
   rendering nothing unless set, and `observability.logFormat: console` now
   gives readable logs instead of JSON. See [Tracing](/operate/tracing/).
 
+## Upgrading to 0.7.0: every release gets the cluster profile
+
+From 0.5.10 to 0.6.x, `helm upgrade` kept the profile of the live release,
+read from the `dexaflow.dexadata.ai/profile` annotation on its Deployment, so
+a release installed before 0.5.10 stayed `legacy` on every upgrade. Since
+0.7.0 the chart no longer reads that annotation
+([#3069](https://github.com/dexadata/dexaflow/issues/3069)): with `profile`
+empty, a fresh install, an upgrade and `helm template` all render `cluster`.
+Only `profile: legacy` in your values keeps the older defaults, and any value
+below that you set still wins over the profile, `0` and `false` included.
+
+Check which profile a release runs before upgrading:
+
+```shell
+kubectl -n <namespace> get deploy -l app.kubernetes.io/instance=<release> \
+  -o jsonpath='{.items[*].metadata.annotations.dexaflow\.dexadata\.ai/profile}'
+```
+
+`cluster` means nothing changes. `legacy` or nothing means the upgrade moves
+the release to `cluster`, and these values change on the control plane:
+
+| Value | Under `legacy` (before) | Under `cluster` (0.7.0) | To keep the old value |
+|---|---|---|---|
+| `config.scheduler.leaseFencing` | off | on: leader writes fenced by the lease term ([ADR 0106](/project/adrs/0106-leader-writes-fenced-by-a-lease-term/)), on a scheduler pool of its own of `database.schedulerMaxConns` connections, or 8 when unset | `false` |
+| `config.scheduler.dispatch.bufferSize` / `workers` | synchronous dispatch in the tick | `512` / `16` (buffered dispatch, [ADR 0031](/project/adrs/0031-scheduler-architecture/)) | `bufferSize: 0` |
+| `executor.kubeClient.qps` / `burst` | client-go's 5 / 10 | `50` / `100` | `5` / `10` |
+| `executor.pendingTimeoutSeconds` | no bound | `900`: a task pod no node can take fails after 15 minutes | `0` |
+| `goMemLimit.enabled` | off | on, at `goMemLimit.percent` of `resources.limits.memory` when a limit is set | `false` |
+| `logs.tail.publish` | `always` (Redis datastore) | `on_demand` | `always` |
+| `config.alerts.blockPrivateDestinations` | off | on: alert requests to private and metadata addresses are refused | `false` |
+| `config.maxPageLimit` / `config.maxRequestBodyBytes` | no cap | `1000` rows / 32 MiB | `0` |
+
+Before you upgrade a `legacy` release:
+
+1. **Count the scheduler pool.** Lease fencing opens a scheduler pool on each
+   pod that runs the scheduler (8 connections when `database.schedulerMaxConns`
+   is unset). Check the Postgres connection budget, or keep fencing off.
+2. **Set a memory limit you trust.** `GOMEMLIMIT` follows
+   `resources.limits.memory`; with no limit it is not rendered.
+3. **Check alert destinations.** An on-failure alert to a host on a private
+   network is refused under `cluster`: list its range in
+   `config.alerts.allowedCidrs` first.
+4. **Check list clients.** A client that asks for more than 1000 rows per page
+   gets 1000 and pages through the rest with the links of the response.
+
+Task pods keep running through the upgrade; the control plane restarts with
+buffered dispatch. To roll back to the old defaults without rolling back the
+release, run `helm upgrade ... --set profile=legacy`. A server that runs with
+any of the old values logs one warning per value at boot, as since 0.6.5.
+
+## Upgrading to 0.7.0: API queries are bounded at 30 seconds
+
+Under the `cluster` profile the chart now sets `statement_timeout` to 30
+seconds on the main database pool, the one that serves the API and the UI
+(`database.statementTimeoutMs`, `database.statement_timeout_ms`,
+[#3071](https://github.com/dexadata/dexaflow/issues/3071)). Before, one slow
+query, such as a list filter over a large table or a query behind a lock,
+could run as long as Postgres let it and hold a pool connection the whole
+time, until the pool filled and every request waited. Now Postgres cancels it
+at 30 seconds and the request answers `500` with a request id; the server log
+has the cause.
+
+The chart sets it only where the scheduler has a pool of its own, so the
+timeout never reaches a scheduler tick: lease fencing, which the profile turns
+on, opens one, and so does `database.schedulerMaxConns`. With
+`config.scheduler.leaseFencing: false` and no `schedulerMaxConns` nothing is
+rendered. Deleting a DAG, clearing its history and the XCom janitor lift the
+timeout for their own transaction. The `legacy` profile renders none.
+
+Without `database.agentMaxConns` the agent handlers share the main pool, so a
+heartbeat or an XCom push that waits on Postgres for more than 30 seconds now
+fails instead of waiting. Set `database.agentMaxConns` to keep them off it.
+
+| You want | Set |
+|---|---|
+| Another bound | `database.statementTimeoutMs: <milliseconds>` |
+| No bound, as before | `database.statementTimeoutMs: 0` |
+| PgBouncer in transaction mode | `0` here, and `statement_timeout` on the database role (a session `SET` does not stay on one server connection) |
+
 ## Upgrading to 0.7.0: secret scoping is enforced
 
 With `auth.secret_scoping` unset, a cluster server now runs `enforce`
