@@ -203,7 +203,9 @@ isolation where the database allows it and `READ COMMITTED` otherwise,
 which waits behind open writers unless the database also has
 `READ_COMMITTED_SNAPSHOT` on. The queries of a plan stop after the
 connection's `plan_timeout` (300 seconds unless an extra says otherwise), and
-the error names the session that blocks them:
+the error names the session that blocks them. CI starts the server only when
+the source, the contract crates, `Cargo.lock` or the test environment
+changed, and sets the variable to `skip` otherwise:
 
 ```sh
 export DEXAFLOW_ENGINE_TEST_SQLSERVER="host=127.0.0.1;port=1433;user=sa;password=Dexa_test_1;server_ca=/tmp/mssqltls/ca.pem;host_name_in_certificate=localhost"

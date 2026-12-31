@@ -243,7 +243,8 @@ impl SourceColumn {
             format!("{} as ", self.type_name)
         };
         let length = |unit: i16| {
-            if self.max_length < 0 {
+            // The catalog says -1 for (max).
+            if self.max_length == -1 {
                 "max".to_owned()
             } else {
                 (self.max_length / unit).to_string()
@@ -537,6 +538,83 @@ mod tests {
         let mut alias = col("nvarchar", 40, 0, 0);
         alias.type_name = "Name".into();
         assert_eq!(alias.display_type(), "Name as nvarchar(20)");
+    }
+
+    #[test]
+    fn json_is_read_as_text_and_named_json() {
+        let m = map_column(&col("json", -1, 0, 0));
+        assert_eq!(
+            m.read,
+            ReadAs::Convert {
+                target: "nvarchar(max)".into()
+            }
+        );
+        assert_eq!(m.decoder, Decoder::Json);
+        assert!(!m.strict_refuses());
+        let planned = PlannedColumn {
+            name: "doc".into(),
+            source_type: "json".into(),
+            nullable: true,
+            read: m.read,
+            cast: None,
+            decoder: m.decoder,
+            truncated: false,
+        };
+        let f = planned.field();
+        assert_eq!(f.data_type(), &DataType::Utf8);
+        assert_eq!(
+            f.metadata().get(EXTENSION_NAME_KEY).map(String::as_str),
+            Some("arrow.json")
+        );
+    }
+
+    #[test]
+    fn a_column_reads_the_same_only_when_type_decoder_and_read_agree() {
+        let base = PlannedColumn {
+            name: "c".into(),
+            source_type: "int".into(),
+            nullable: false,
+            read: ReadAs::Column,
+            cast: None,
+            decoder: Decoder::Int32,
+            truncated: false,
+        };
+        assert!(base.same_type(&base.clone()));
+        let other_type = PlannedColumn {
+            source_type: "bigint".into(),
+            ..base.clone()
+        };
+        assert!(!base.same_type(&other_type));
+        let other_decoder = PlannedColumn {
+            decoder: Decoder::Int64,
+            ..base.clone()
+        };
+        assert!(!base.same_type(&other_decoder));
+        let other_read = PlannedColumn {
+            read: ReadAs::Convert {
+                target: "bigint".into(),
+            },
+            ..base.clone()
+        };
+        assert!(!base.same_type(&other_read));
+    }
+
+    #[test]
+    fn refusals_name_a_cast_that_fits_the_type() {
+        assert!(
+            suggested_casts(&col("datetimeoffset", 10, 34, 7)).starts_with("datetimeoffset(6)")
+        );
+        assert!(suggested_casts(&col("datetime2", 8, 27, 7)).starts_with("datetime2(6)"));
+        assert!(suggested_casts(&col("time", 5, 16, 7)).starts_with("time(6)"));
+        assert_eq!(suggested_casts(&col("xml", -1, 0, 0)), "nvarchar(max)");
+    }
+
+    #[test]
+    fn every_cast_target_of_the_table_parses() {
+        assert_eq!(parse_cast("float"), Ok(Decoder::Float64));
+        assert_eq!(parse_cast("date"), Ok(Decoder::Date));
+        assert_eq!(parse_cast("BIGINT"), Ok(Decoder::Int64));
+        assert!(parse_cast("real").is_err());
     }
 
     #[test]

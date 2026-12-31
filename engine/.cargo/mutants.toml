@@ -12,4 +12,9 @@ exclude_re = [
   # writes each record out in poll_write, and a connection ends by drop.
   'replace <impl AsyncWrite for Transport>::poll_flush',
   'replace <impl AsyncWrite for Transport>::poll_shutdown',
+  # The SQL Server client follows one routing redirect, which only the
+  # gateway of an Azure SQL database or a read only listener sends; no
+  # server a test can start sends one, and the guard only stops a loop.
+  'crates/source-sqlserver/src/conn.rs:.*match guard !redirected',
+  'crates/source-sqlserver/src/conn.rs:.*delete ! in connect',
 ]

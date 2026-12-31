@@ -71,7 +71,32 @@ runs:
         docker logs engine-mysql
         exit 1
 
+    - name: Did the SQL Server source or its contract change
+      id: mssql
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+      run: |
+        # A connector's server starts only when the connector, the contract
+        # it implements, its dependencies or this environment changed. Its
+        # kit reads `skip` and skips; outside a pull request and the merge
+        # queue (push, schedule, manual) there is no base, so it runs.
+        if [ "$EVENT" != "pull_request" ] && [ "$EVENT" != "merge_group" ]; then
+          echo "run=true" >> "$GITHUB_OUTPUT"
+        elif git diff --quiet "$BASE...$HEAD" -- engine/crates/source-sqlserver \
+          engine/crates/source-contract engine/crates/core engine/Cargo.lock \
+          .github/actions/engine-test-env; then
+          echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "DEXAFLOW_ENGINE_TEST_SQLSERVER=skip" >> "$GITHUB_ENV"
+          echo "Neither the SQL Server source nor its contract changed: no SQL Server starts."
+        else
+          echo "run=true" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Start a SQL Server with TLS for the conformance kit
+      if: steps.mssql.outputs.run == 'true'
       shell: bash
       working-directory: ${{ runner.temp }}
       run: |

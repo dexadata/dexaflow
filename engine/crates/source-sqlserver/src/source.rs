@@ -373,10 +373,8 @@ impl SqlServerSource {
         let planning_cost = meter.finish(c).await;
         Ok(Plan {
             table: table.clone(),
-            max_data_tasks: match view {
-                ViewKind::SessionSnapshot => 1,
-                _ => splits.len().max(1),
-            },
+            // A snapshot plans one split, on its one connection.
+            max_data_tasks: splits.len().max(1),
             connections: task_connections(view, max_connections, splits.len()),
             columns,
             view,
@@ -438,6 +436,20 @@ impl SqlServerSource {
             check_schema(&mut first.client, plan)
                 .await
                 .map_err(|e| map_read_error(&plan.table, e))?;
+            if snapshot {
+                // A snapshot transaction takes its snapshot at its first
+                // read of data, so the session reads the table as it is
+                // now, not as it is when the first split starts.
+                query_text(
+                    &mut first.client,
+                    &format!(
+                        "SELECT COUNT_BIG(*) FROM (SELECT TOP (1) 1 AS x FROM {}) s",
+                        plan.table.quoted()
+                    ),
+                )
+                .await
+                .map_err(|e| map_read_error(&plan.table, e))?;
+            }
         }
         let readers = conns.len();
         Ok(SqlServerSession {
@@ -573,13 +585,20 @@ async fn describe(c: &mut SqlClient, table: &TableRef) -> Result<Vec<SourceColum
                 name: text(r, 0)?,
                 type_name: text(r, 1)?,
                 base_type: text(r, 2)?,
-                max_length: text(r, 3)?.parse().unwrap_or(-1),
-                precision: text(r, 4)?.parse().unwrap_or(0),
-                scale: text(r, 5)?.parse().unwrap_or(0),
+                max_length: number_at(r, 3)?,
+                precision: number_at(r, 4)?,
+                scale: number_at(r, 5)?,
                 nullable: text(r, 6)? == "1",
             })
         })
         .collect()
+}
+
+/// A catalog number, which the catalog never leaves empty.
+fn number_at<T: std::str::FromStr>(r: &[Option<String>], i: usize) -> Result<T> {
+    let t = text(r, i)?;
+    t.parse()
+        .map_err(|_| Error::Protocol(format!("the catalog sent {t:?} for a number")))
 }
 
 /// The columns a request reads, by the type table and its casts.
@@ -735,10 +754,8 @@ async fn request_window(
     check_previous(*previous_bound, upper).map_err(Error::InvalidRequest)?;
     // The committed cursor never moves back.
     let upper = previous_bound.map_or(upper, |p| upper.max(p));
-    let lower = match kind {
-        CursorKind::Rowversion => *previous_bound,
-        _ => lower_bound(*previous_bound, *safety_lag),
-    };
+    // An integer or rowversion bound has no clock, so nothing is reread.
+    let lower = lower_bound(*previous_bound, *safety_lag);
     let window = Window {
         column: cursor.clone(),
         lower_exclusive: lower,

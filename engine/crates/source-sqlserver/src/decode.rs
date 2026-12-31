@@ -45,7 +45,8 @@ pub fn time_micros(t: Time) -> i64 {
     if scale <= 6 {
         ticks.saturating_mul(10_i64.pow(6 - scale))
     } else {
-        ticks.div_euclid(10_i64.pow(scale - 6))
+        // Scale 7, the only one past 6: 100 ns ticks.
+        ticks.div_euclid(10)
     }
 }
 
