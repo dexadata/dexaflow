@@ -788,6 +788,10 @@ fn a_merge_stream_to_bigquery_is_refused_before_it_reads() {
         stderr.contains("mode merge has no BigQuery sink"),
         "{stderr}"
     );
+    // Any other mode goes on to the BigQuery sink (and fails here only
+    // because the test has no Google credentials).
+    let (_, stderr) = failed(&attempt(&fx, "run2", "plan", "replace"));
+    assert!(!stderr.contains("has no BigQuery sink"), "{stderr}");
 }
 
 #[test]

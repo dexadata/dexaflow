@@ -43,7 +43,8 @@ pub fn sink(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSink, RunErr
     extras.remove(RETENTION_EXTRA);
     let stage_schema = match extras.remove(STAGE_SCHEMA_EXTRA) {
         None | Some(serde_json::Value::Null) => None,
-        Some(serde_json::Value::String(s)) if !s.is_empty() => Some(s),
+        // An empty name is refused below with the sink's own rule.
+        Some(serde_json::Value::String(s)) => Some(s),
         Some(_) => {
             return Err(contract(&format!(
                 "{STAGE_SCHEMA_EXTRA} must be the name of a schema"

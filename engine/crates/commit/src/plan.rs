@@ -125,18 +125,16 @@ impl<P> PlannedGeneration<P> {
 /// Refuses a merge without a key, a key without a merge, and a merge on a
 /// sink that cannot change the target and its head in one step (ADR 0127
 /// amendment of 2026-12-31, item 1).
-fn check_merge<S: Sink>(sink: &S, mode: LoadMode, unique_key: &[String]) -> Result<(), Error> {
+fn check_merge(class: SinkClass, mode: LoadMode, unique_key: &[String]) -> Result<(), Error> {
     match (mode, unique_key.is_empty()) {
         (LoadMode::Merge, true) => Err(Error::Invalid(
             "mode merge needs unique_key: the columns it matches rows by".into(),
         )),
-        (LoadMode::Merge, false) if sink.class(mode) != SinkClass::Transactional => {
-            Err(Error::Invalid(
-                "this sink cannot merge: mode merge needs a sink that changes the table and \
+        (LoadMode::Merge, false) if class != SinkClass::Transactional => Err(Error::Invalid(
+            "this sink cannot merge: mode merge needs a sink that changes the table and \
                  its head in one transaction; use append or replace"
-                    .into(),
-            ))
-        }
+                .into(),
+        )),
         (LoadMode::Replace | LoadMode::Append, false) => Err(Error::Invalid(format!(
             "unique_key is for mode merge; this stream's mode is {}",
             mode.name()
@@ -183,7 +181,7 @@ where
             "an incremental stream needs a sink that publishes exactly once for its mode".into(),
         ));
     }
-    check_merge(sink, task.mode, &task.unique_key)?;
+    check_merge(sink.class(task.mode), task.mode, &task.unique_key)?;
     let head = sink.read_cursor().await?;
     // A cursor means something only to the stream, mode and column that
     // stored it: never plan from another's.
@@ -223,4 +221,29 @@ where
         repaired_copy,
         plan,
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use dexaflow_engine_core::{LoadMode, SinkClass};
+
+    use super::check_merge;
+
+    #[test]
+    fn a_merge_needs_a_key_and_a_transactional_sink() {
+        let key = ["id".to_owned()];
+        assert!(check_merge(SinkClass::Transactional, LoadMode::Merge, &key).is_ok());
+        for class in [SinkClass::Idempotent, SinkClass::AtLeastOnce] {
+            let e = check_merge(class, LoadMode::Merge, &key).unwrap_err();
+            assert!(e.to_string().contains("cannot merge"), "{class:?}: {e}");
+        }
+        let e = check_merge(SinkClass::Transactional, LoadMode::Merge, &[]).unwrap_err();
+        assert!(e.to_string().contains("needs unique_key"), "{e}");
+        for mode in [LoadMode::Append, LoadMode::Replace] {
+            assert!(check_merge(SinkClass::Transactional, mode, &[]).is_ok());
+            let e = check_merge(SinkClass::Transactional, mode, &key).unwrap_err();
+            assert!(e.to_string().contains("for mode merge"), "{mode:?}: {e}");
+        }
+    }
 }
