@@ -317,3 +317,31 @@ async fn a_merged_target_accepts_the_change_stream_it_lacks_columns_of() {
     assert!(err.contains("extra") && !err.contains("_op"), "{err}");
     pg.drop().await;
 }
+
+/// A key change is a delete then an insert; a row created and removed in
+/// one commit is an insert then a delete. Both end by the last change, on
+/// a target that holds the key at a lower `_seq` and on one that does not.
+#[tokio::test]
+async fn a_delete_and_insert_of_one_key_ends_by_the_last_change() {
+    let Some(pg) = Pg::new().await else { return };
+    let held = [
+        (1, Some("old"), "insert", 1, &[][..]),
+        (2, Some("old"), "insert", 2, &[]),
+    ];
+    run(&pg, "r1", None, "2", &held).await.unwrap();
+    let commit = [
+        // Held at a lower `_seq`: delete then insert, insert then delete.
+        (1, Some("x"), "delete", 5, &[][..]),
+        (1, Some("new"), "insert", 6, &[]),
+        (2, Some("new"), "insert", 7, &[]),
+        (2, Some("x"), "delete", 8, &[]),
+        // Not held: the same two orders.
+        (3, Some("x"), "delete", 9, &[]),
+        (3, Some("new"), "insert", 10, &[]),
+        (4, Some("new"), "insert", 11, &[]),
+        (4, Some("x"), "delete", 12, &[]),
+    ];
+    run(&pg, "r2", Some("2"), "12", &commit).await.unwrap();
+    assert_eq!(target(&pg).await, vec![row(1, "new", 6), row(3, "new", 10)]);
+    pg.drop().await;
+}
