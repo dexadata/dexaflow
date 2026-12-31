@@ -809,7 +809,6 @@ func TestSourceModeScan(t *testing.T) {
 		{name: "a non-empty __init__.py", files: map[string]string{"__init__.py": "import os\n"}, refuse: "__init__.py"},
 		{name: "excluded", yaml: "exclude_paths: [scratch]\n", files: map[string]string{"scratch/x.py": "x\n"}},
 		{name: "other files", files: map[string]string{"README.md": "x\n", "data/seed.csv": "a,b\n"}, warn: "data/seed.csv"},
-		{name: "build context", yaml: "build:\n  context: sub\n", refuse: "build.context"},
 		{name: "include of the dag source", yaml: "dag_source: src/dag.py\ninclude_paths: [src/dag.py]\n", files: map[string]string{"src/dag.py": "x = 1\n"}, noTopDag: true},
 		{name: "include of another dag.py", yaml: "include_paths: [lib/dag.py]\n", files: map[string]string{"lib/dag.py": "x = 1\n"}, refuse: "include_paths"},
 	}

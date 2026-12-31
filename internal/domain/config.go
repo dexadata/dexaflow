@@ -338,6 +338,9 @@ func (c *DexaflowConfig) Validate() error {
 		if err := c.Build.RemoteBuilder.Validate("build.remote_builder"); err != nil {
 			return err
 		}
+		if err := c.Build.validateUnsupported(); err != nil {
+			return err
+		}
 		if err := c.Build.validateInputs(); err != nil {
 			return err
 		}
