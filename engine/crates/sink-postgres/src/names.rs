@@ -1,0 +1,190 @@
+//! The tables the sink writes beside its target. Postgres cuts an
+//! identifier at 63 bytes, so every derived name is bounded: it keeps the
+//! start of the target's name for people and a hash of the full name for
+//! uniqueness.
+
+use std::fmt::Write as _;
+
+use dexaflow_engine_core::{Attempt, Error, Generation};
+use dexaflow_source_postgres::TableRef;
+use sha2::{Digest, Sha256};
+
+/// The longest identifier Postgres keeps whole.
+pub(crate) const MAX_IDENT: usize = 63;
+
+/// How many characters of the target's name the head, log and marker
+/// table names keep.
+const KEPT: usize = 30;
+
+/// The tables of one target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tables {
+    /// The table readers see.
+    pub target: TableRef,
+    /// The one row head: last commit id, cursor and stream identity.
+    pub head: TableRef,
+    /// Every published commit.
+    pub log: TableRef,
+    /// The done marker of every data task attempt, and the stage it wrote.
+    pub marker: TableRef,
+    /// The hash of the target's full name every derived name carries.
+    hash: String,
+}
+
+impl Tables {
+    /// The tables of `target`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for an empty name, a name longer than Postgres
+    /// keeps, or one holding a NUL byte.
+    pub fn of(target: TableRef) -> Result<Self, Error> {
+        for part in [&target.schema, &target.name] {
+            check_ident(part)?;
+        }
+        let hash = short_hash(&format!("{}\0{}", target.schema, target.name), 8);
+        let kept: String = target
+            .name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .take(KEPT)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let named = |suffix: &str| {
+            TableRef::new(
+                target.schema.clone(),
+                format!("_dexaflow_{kept}_{hash}_{suffix}"),
+            )
+        };
+        Ok(Self {
+            head: named("head"),
+            log: named("log"),
+            marker: named("marker"),
+            hash,
+            target,
+        })
+    }
+
+    /// The stage table of one data task attempt.
+    #[must_use]
+    pub fn stage(&self, generation: &Generation, attempt: &Attempt) -> TableRef {
+        let key = short_hash(
+            &format!(
+                "{}\0{}\0{}\0{}",
+                generation.key(),
+                attempt.task_id(),
+                attempt.try_number(),
+                attempt.epoch()
+            ),
+            16,
+        );
+        TableRef::new(
+            self.target.schema.clone(),
+            format!("_dexaflow_{}_s_{key}", self.hash),
+        )
+    }
+
+    /// The name of the unique index a merge target gets on its key.
+    #[must_use]
+    pub fn key_index(&self) -> String {
+        format!("_dexaflow_{}_key", self.hash)
+    }
+
+    /// A marker location: the sink's prefix, the marker table and the
+    /// attempt's stage.
+    #[must_use]
+    pub fn location(&self, stage: &TableRef) -> String {
+        format!(
+            "postgres:{}.{}/{}",
+            self.marker.schema, self.marker.name, stage.name
+        )
+    }
+}
+
+/// Refuses what Postgres would not keep as written.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for an empty name, one longer than 63 bytes, or one
+/// with a NUL byte.
+pub(crate) fn check_ident(name: &str) -> Result<(), Error> {
+    if name.is_empty() || name.len() > MAX_IDENT || name.contains('\0') {
+        return Err(Error::Invalid(format!(
+            "{name:?} is not a Postgres identifier the sink can use: 1 to {MAX_IDENT} bytes, no NUL"
+        )));
+    }
+    Ok(())
+}
+
+/// The first `n` hex digits of the SHA-256 of `text`.
+fn short_hash(text: &str, n: usize) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    let mut s = digest.iter().fold(String::with_capacity(64), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    });
+    s.truncate(n);
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "tests")]
+
+    use super::*;
+
+    fn generation(run: &str) -> Generation {
+        Generation {
+            run_id: run.into(),
+            plan_try: 1,
+            plan_epoch: 1,
+        }
+    }
+
+    #[test]
+    fn every_derived_name_fits_an_identifier() {
+        let long = "x".repeat(MAX_IDENT);
+        let t = Tables::of(TableRef::new("s", long.clone())).unwrap();
+        let attempt = Attempt::new("orders.data", 3, 9).unwrap();
+        for name in [
+            &t.head.name,
+            &t.log.name,
+            &t.marker.name,
+            &t.stage(&generation("r"), &attempt).name,
+            &t.key_index(),
+        ] {
+            assert!(name.len() <= MAX_IDENT, "{name}");
+        }
+        assert!(
+            t.head
+                .name
+                .starts_with("_dexaflow_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_")
+        );
+    }
+
+    #[test]
+    fn names_differ_by_target_and_by_attempt() {
+        let a = Tables::of(TableRef::new("s", "Orders")).unwrap();
+        let b = Tables::of(TableRef::new("s", "orders")).unwrap();
+        let c = Tables::of(TableRef::new("t", "Orders")).unwrap();
+        assert_ne!(a.head, b.head);
+        assert_ne!(a.head.name, c.head.name);
+        let one = Attempt::new("orders.data", 1, 1).unwrap();
+        let two = Attempt::new("orders.data", 2, 1).unwrap();
+        let g = generation("r");
+        assert_ne!(a.stage(&g, &one), a.stage(&g, &two));
+        assert_ne!(a.stage(&g, &one), a.stage(&generation("q"), &one));
+        assert_eq!(a.stage(&g, &one), a.stage(&g, &one));
+        assert!(
+            a.location(&a.stage(&g, &one))
+                .starts_with("postgres:s._dexaflow_orders_")
+        );
+    }
+
+    #[test]
+    fn names_postgres_would_cut_or_refuse_are_refused() {
+        assert!(Tables::of(TableRef::new("s", "")).is_err());
+        assert!(Tables::of(TableRef::new("s", "x".repeat(64))).is_err());
+        assert!(Tables::of(TableRef::new("a\0b", "t")).is_err());
+    }
+}

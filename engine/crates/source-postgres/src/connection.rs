@@ -258,6 +258,19 @@ fn with_keepalives(config: &Config) -> Config {
     config
 }
 
+/// A connected client with the settings every session of the engine gets:
+/// TLS as `tls` says, TCP keepalives, UTF-8, UTC and the text formats the
+/// source reads with. For a sink, which measures no cost; the connection
+/// runs on a task of its own until the client is dropped.
+///
+/// # Errors
+///
+/// [`Error::Postgres`] when the server refuses or cannot be reached;
+/// [`Error::InvalidRequest`] when TLS cannot be set up.
+pub async fn connect(config: &Config, tls: &Tls) -> Result<Client> {
+    Ok(Session::connect(config, tls, CostMode::Off).await?.client)
+}
+
 /// Whether turning the statistics on failed because the role may not set
 /// them: the only failure that leaves the connection usable but unmeasured.
 fn may_not_measure(code: Option<&SqlState>) -> bool {

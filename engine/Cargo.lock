@@ -1144,6 +1144,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "dexaflow-sink-postgres"
+version = "0.0.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "bytes",
+ "crc32c",
+ "dexaflow-engine-commit",
+ "dexaflow-engine-core",
+ "dexaflow-source-postgres",
+ "futures",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
 name = "dexaflow-source-postgres"
 version = "0.0.0"
 dependencies = [

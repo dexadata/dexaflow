@@ -54,7 +54,7 @@ pub mod source;
 pub mod sql;
 pub mod types;
 
-pub use connection::{CostMode, Tls, config, tls};
+pub use connection::{CostMode, Tls, config, connect, tls};
 pub use contract::{
     ConnectionLimits, CursorValue, Mode, OnSchemaChange, Plan, PlanRequest, SourceCost, Split,
     ViewKind,
