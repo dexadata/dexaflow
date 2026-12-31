@@ -57,7 +57,11 @@ const (
 	StreamSchemaFail StreamSchemaChange = "fail"
 	// StreamSchemaAddColumns adds the new columns to the sink.
 	StreamSchemaAddColumns StreamSchemaChange = "add_columns"
-	// StreamSchemaIgnoreNew reads the planned columns and leaves new ones out.
+	// StreamSchemaIgnore reads the planned columns and leaves new ones out,
+	// dbt's ignore (ADR 0134).
+	StreamSchemaIgnore StreamSchemaChange = "ignore"
+	// StreamSchemaIgnoreNew is the earlier name of StreamSchemaIgnore, still
+	// accepted; the compiler writes StreamSchemaIgnore.
 	StreamSchemaIgnoreNew StreamSchemaChange = "ignore_new"
 )
 
@@ -512,9 +516,9 @@ func (s *StreamSpec) validate() error {
 		return err
 	}
 	switch s.OnSchemaChange {
-	case "", StreamSchemaFail, StreamSchemaAddColumns, StreamSchemaIgnoreNew:
+	case "", StreamSchemaFail, StreamSchemaAddColumns, StreamSchemaIgnore, StreamSchemaIgnoreNew:
 	default:
-		return fmt.Errorf("on_schema_change %q is not fail, add_columns or ignore_new", s.OnSchemaChange)
+		return fmt.Errorf("on_schema_change %q is not fail, add_columns or ignore", s.OnSchemaChange)
 	}
 	switch s.UnknownTypes {
 	case "", StreamUnknownTypesText, StreamUnknownTypesFail:

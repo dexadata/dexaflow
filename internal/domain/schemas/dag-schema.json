@@ -291,7 +291,7 @@
         "key": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 250 }, "description": "The merge key; required with mode merge and only with it." },
         "cursor_column": { "type": "string", "maxLength": 250, "description": "Makes the stream incremental (ADR 0128 item 3); needs mode append or merge." },
         "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "The longest time a source transaction may stay open (ADR 0128 item 3); only with cursor_column." },
-        "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "description": "Default fail (ADR 0128 item 7)." },
+        "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore", "ignore_new"], "description": "Default fail (ADR 0128 item 7); ignore_new is the earlier name of ignore (ADR 0134)." },
         "unknown_types": { "type": "string", "enum": ["text", "fail"], "description": "Default text: a column type with no mapping is read as text; fail refuses it (ADR 0128 item 6)." },
         "on_bad_value": { "type": "string", "enum": ["rescue", "fail"], "description": "Default is the source's: fail for Postgres. rescue keeps a row whose value its column cannot hold and puts the value's text in _rescued_data (ADR 0128 item 6)." },
         "data_tasks": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Number of data tasks, fixed at compile time (static fan out, ADR 0126 item 11). Default 1." }

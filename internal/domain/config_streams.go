@@ -30,8 +30,11 @@ type StreamConfig struct {
 	// Mode is the load mode (ADR 0127 item 11): replace (the default),
 	// append or merge.
 	Mode StreamMode `json:"mode,omitempty" yaml:"mode,omitempty"`
-	// Key lists the columns a merge matches rows on. Required by merge and
-	// refused by the other modes.
+	// UniqueKey lists the columns a merge matches rows on, as dbt names it
+	// (ADR 0134). Required by merge and refused by the other modes.
+	UniqueKey []string `json:"unique_key,omitempty" yaml:"unique_key,omitempty"`
+	// Key is the earlier name of UniqueKey, still accepted; a stream sets
+	// one of the two.
 	Key []string `json:"key,omitempty" yaml:"key,omitempty"`
 	// CursorColumn makes the stream incremental (ADR 0128 item 3): each run
 	// reads the rows past the cursor the previous run committed.
@@ -40,7 +43,8 @@ type StreamConfig struct {
 	// open (ADR 0128 item 3). Only with CursorColumn.
 	SafetyLagSeconds *int `json:"safety_lag_seconds,omitempty" yaml:"safety_lag_seconds,omitempty"`
 	// OnSchemaChange is what a new plan does with a changed source schema
-	// (ADR 0128 item 7): fail (the default), add_columns or ignore_new.
+	// (ADR 0128 item 7): fail (the default), add_columns or ignore (dbt's
+	// name, ADR 0134; ignore_new is still accepted).
 	OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty" yaml:"on_schema_change,omitempty"`
 	// UnknownTypes is what a plan does with a column type that has no
 	// mapping in the source's or the sink's type table (ADR 0128 item 6):
@@ -97,6 +101,15 @@ type StreamCatalogConfig struct {
 	Connection string `json:"connection" yaml:"connection"`
 	Namespace  string `json:"namespace" yaml:"namespace"`
 	Table      string `json:"table" yaml:"table"`
+}
+
+// MergeKey is the stream's merge key, from unique_key or its earlier name
+// key.
+func (s *StreamConfig) MergeKey() []string {
+	if len(s.UniqueKey) > 0 {
+		return s.UniqueKey
+	}
+	return s.Key
 }
 
 // StreamNames returns the names of the declared streams in sorted order, so
@@ -200,12 +213,19 @@ func (s *StreamConfig) validateSink(field string) error {
 // validateMode refuses a key, cursor column or safety lag the stream's mode
 // does not use.
 func (s *StreamConfig) validateMode(field string) error {
-	merge := s.Mode == StreamModeMerge
-	if merge && len(s.Key) == 0 {
-		return fmt.Errorf("%w: %s.key is required when mode is merge", ErrInvalidStream, field)
+	if len(s.Key) > 0 && len(s.UniqueKey) > 0 {
+		return fmt.Errorf("%w: %s sets both key and unique_key; keep unique_key", ErrInvalidStream, field)
 	}
-	if !merge && len(s.Key) > 0 {
-		return fmt.Errorf("%w: %s.key applies only to mode merge", ErrInvalidStream, field)
+	keyName := "unique_key"
+	if len(s.Key) > 0 {
+		keyName = "key"
+	}
+	merge := s.Mode == StreamModeMerge
+	if merge && len(s.MergeKey()) == 0 {
+		return fmt.Errorf("%w: %s.unique_key is required when mode is merge", ErrInvalidStream, field)
+	}
+	if !merge && len(s.MergeKey()) > 0 {
+		return fmt.Errorf("%w: %s.%s applies only to mode merge", ErrInvalidStream, field, keyName)
 	}
 	if s.CursorColumn != "" && (s.Mode == "" || s.Mode == StreamModeReplace) {
 		return fmt.Errorf("%w: %s.cursor_column needs mode append or merge; a replace reads the whole source each run", ErrInvalidStream, field)

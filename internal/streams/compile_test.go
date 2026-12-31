@@ -558,3 +558,27 @@ func TestPostgresSinkClassTable(t *testing.T) {
 		t.Fatalf("postgres merges by key in one transaction: %v", err)
 	}
 }
+
+// The engine gets dbt's names (ADR 0134): ignore for ignore_new, and the
+// merge key from unique_key or key.
+func TestSpecWritesDbtNames(t *testing.T) {
+	s := stream()
+	s.OnSchemaChange = domain.StreamSchemaIgnoreNew
+	s.Mode, s.UniqueKey = domain.StreamModeMerge, []string{"id"}
+	got := spec(s, "")
+	if got.OnSchemaChange != domain.StreamSchemaIgnore {
+		t.Fatalf("on_schema_change = %q", got.OnSchemaChange)
+	}
+	if !slices.Equal(got.Key, []string{"id"}) {
+		t.Fatalf("key = %v", got.Key)
+	}
+	for in, want := range map[domain.StreamSchemaChange]domain.StreamSchemaChange{
+		"":                            domain.StreamSchemaFail,
+		domain.StreamSchemaIgnore:     domain.StreamSchemaIgnore,
+		domain.StreamSchemaAddColumns: domain.StreamSchemaAddColumns,
+	} {
+		if got := schemaChange(in); got != want {
+			t.Errorf("schemaChange(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

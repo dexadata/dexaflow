@@ -157,6 +157,7 @@ fn every_mode_and_schema_setting_reads() {
         for (setting, want_change) in [
             ("fail", SchemaChange::Fail),
             ("add_columns", SchemaChange::AddColumns),
+            ("ignore", SchemaChange::IgnoreNew),
             ("ignore_new", SchemaChange::IgnoreNew),
         ] {
             let scratch = Scratch::new();
