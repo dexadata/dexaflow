@@ -305,17 +305,22 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
             return Ok(());
         };
         let found: Vec<String> = table.iter().map(|c| c.name.clone()).collect();
-        let want: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+        // Each stream column by the name the target stores it under.
+        let want: Vec<(&str, String)> = schema
+            .fields()
+            .iter()
+            .map(|f| (f.name().as_str(), self.warehouse.stored_name(f.name())))
+            .collect();
         // The publish names its columns, so their order does not matter.
         let missing: Vec<&str> = want
             .iter()
-            .copied()
-            .filter(|w| !found.iter().any(|f| f == w))
+            .filter(|(_, stored)| !found.contains(stored))
+            .map(|(name, _)| *name)
             .collect();
         let extra: Vec<&str> = found
             .iter()
             .map(String::as_str)
-            .filter(|f| !want.contains(f))
+            .filter(|f| !want.iter().any(|(_, stored)| stored == f))
             .collect();
         // A column both sides have must load as the type the table holds:
         // the load would refuse it after the data tasks ran. A widening the
@@ -324,7 +329,8 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
             .fields()
             .iter()
             .filter_map(|f| {
-                let column = table.iter().find(|c| &c.name == f.name())?;
+                let stored = self.warehouse.stored_name(f.name());
+                let column = table.iter().find(|c| c.name == stored)?;
                 let loads = self.warehouse.load_types(f.data_type());
                 (!loads.is_empty() && !loads.contains(&column.kind.as_str())).then(|| {
                     format!(

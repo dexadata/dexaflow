@@ -12,4 +12,7 @@ exclude_re = [
   # these lists only feed the planner's "Did you mean" hint, and the empty
   # list they return is what the mutants return or close to it.
   '<impl ContextProvider for Provider>::(udaf_names|udwf_names|higher_order_function_names)',
+  # The Snowflake statement id sets the UUID version and variant bits after
+  # masking them to zero, so OR and XOR give the same byte.
+  'sink-snowflake/src/names.rs:.*replace \| with \^ in statement_id',
 ]

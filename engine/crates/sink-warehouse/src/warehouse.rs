@@ -259,6 +259,13 @@ pub trait Warehouse: Send + Sync {
         table: &Self::Table,
     ) -> impl Future<Output = Result<Option<Vec<Column>>, Error>> + Send;
 
+    /// The name the target stores a stream's column `column` under: the
+    /// same name, unless the warehouse folds names (Snowflake stores
+    /// `order_id` as `ORDER_ID`, Spec 0002). The default keeps the name.
+    fn stored_name(&self, column: &str) -> String {
+        column.to_owned()
+    }
+
     /// The type names a staged column of type `arrow` loads as, in the
     /// warehouse's own names; empty when the warehouse does not say, and
     /// then the plan compares column names only. The default says nothing.
