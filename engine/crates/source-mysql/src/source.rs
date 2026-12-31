@@ -24,6 +24,17 @@
 //!   snapshot age reads rows at or below the plan's upper bound, each split
 //!   in its own statement.
 //!
+//! An integer cursor has no clock for the safety lag to hold back: a value
+//! is taken at insert and seen at commit, so a writer still open when the
+//! plan reads the highest value may commit a lower one below the bound.
+//! The plan waits, for at most the safety lag, for every transaction that
+//! held a write lock on the table when it read the highest value, and
+//! fails with [`Error::OpenTransactions`] past it (a zero lag does not
+//! wait). It reads the writers from `performance_schema.data_locks`, so an
+//! integer cursor needs the Performance Schema on, `SELECT` on that table,
+//! and a base table; without them the plan refuses it. Values an application takes
+//! before its insert (its own counter) are not covered.
+//!
 //! A snapshot covers `InnoDB` tables only; the plan refuses a full refresh of
 //! a table in another engine.
 //!
@@ -357,7 +368,7 @@ impl MySqlSource {
             )));
         }
 
-        let window = request_window(&mut c, request, &columns).await?;
+        let window = request_window(&mut c, request, is_view, &columns).await?;
         let nothing = incremental && window.is_none();
 
         let readers = reader_connections(view, self.max_connections(view));
@@ -650,6 +661,7 @@ fn schema_changed(table: &TableRef, change: SchemaChange) -> Error {
 async fn request_window(
     c: &mut Conn,
     request: &PlanRequest,
+    is_view: bool,
     columns: &[PlannedColumn],
 ) -> Result<Option<Window>> {
     match &request.mode {
@@ -661,7 +673,7 @@ async fn request_window(
         } => {
             cursor_window(
                 c,
-                &request.table,
+                (&request.table, is_view),
                 columns,
                 cursor,
                 *safety_lag,
@@ -674,7 +686,7 @@ async fn request_window(
 
 async fn cursor_window(
     c: &mut Conn,
-    table: &TableRef,
+    (table, is_view): (&TableRef, bool),
     columns: &[PlannedColumn],
     cursor: &str,
     lag: Duration,
@@ -700,6 +712,7 @@ async fn cursor_window(
         | Decoder::Int32
         | Decoder::UInt32
         | Decoder::Int64 => {
+            check_writers_visible(c, table, is_view).await?;
             let r = c.query(&format!("SELECT MAX({q}) FROM {t}")).await?;
             let max = first(&r)
                 .map(|v| {
@@ -708,6 +721,9 @@ async fn cursor_window(
                 })
                 .transpose()?
                 .map(CursorValue::Integer);
+            if max.is_some() {
+                wait_for_writers(c, table, lag).await?;
+            }
             (max, None)
         }
         Decoder::Timestamp => {
@@ -759,6 +775,112 @@ async fn cursor_window(
         lower_exclusive: lower_bound(previous),
         upper_inclusive: upper,
     }))
+}
+
+/// How often a plan asks whether the table's open writers have ended.
+const WRITER_POLL: Duration = Duration::from_millis(50);
+
+/// The transactions other than this session's that hold a write intention
+/// lock on the table: every `InnoDB` writer of a row takes one (`IX`) before
+/// its first row lock and keeps it until it ends. Read from
+/// `performance_schema.data_locks` alone, which is live:
+/// `information_schema.innodb_trx` is served from a cache refreshed at most
+/// every 100 ms, so a writer newer than the cache would be missed.
+fn open_writers_sql(table: &TableRef) -> String {
+    format!(
+        "SELECT DISTINCT ENGINE_TRANSACTION_ID FROM performance_schema.data_locks \
+         WHERE LOCK_TYPE = 'TABLE' AND LOCK_MODE IN ('IX', 'X') \
+         AND OBJECT_SCHEMA = {} AND OBJECT_NAME = {} \
+         AND THREAD_ID <> PS_CURRENT_THREAD_ID()",
+        literal(&table.database),
+        literal(&table.name)
+    )
+}
+
+/// Refuses an integer cursor where the plan cannot see the table's
+/// writers: on a view, whose writers lock its base tables, and where the
+/// Performance Schema is off or the user may not read
+/// `performance_schema.data_locks`.
+async fn check_writers_visible(c: &mut Conn, table: &TableRef, is_view: bool) -> Result<()> {
+    let refuse = |why: &str| {
+        Error::InvalidRequest(format!(
+            "{why}, so the plan cannot see the writers of {}; an integer cursor needs them \
+             (or use a time cursor)",
+            table.quoted()
+        ))
+    };
+    if is_view {
+        return Err(refuse("the relation is a view"));
+    }
+    let on = c.query("SELECT @@performance_schema").await?;
+    if first(&on) != Some("1") {
+        return Err(refuse("the Performance Schema is off"));
+    }
+    match c
+        .query(&format!("{} LIMIT 0", open_writers_sql(table)))
+        .await
+    {
+        Ok(_) => Ok(()),
+        // Access denied to a table (1142) or for lacking a privilege (1227).
+        Err(Error::Server {
+            code: 1142 | 1227, ..
+        }) => Err(refuse(
+            "the user may not read performance_schema.data_locks (grant SELECT on it)",
+        )),
+        Err(e) => Err(e),
+    }
+}
+
+/// Waits, for at most `lag` (not at all for a zero lag), until every
+/// transaction that was writing to the table when the highest cursor value
+/// was read has ended.
+///
+/// An integer cursor has no clock to hold back by the safety lag. A value is
+/// taken when a writer inserts and becomes visible when that writer commits,
+/// so a writer still open when the plan reads the highest value may hold a
+/// lower one that would land below the committed bound and never be read
+/// (ADR 0128 item 3); `AUTO_INCREMENT` hands out values that way under every
+/// `innodb_autoinc_lock_mode`. Such a writer took its value, and its table
+/// lock, before the highest one was read, and keeps the lock until it ends,
+/// so it is among the holders read right after. Once every one of them has
+/// ended, every value at or below the highest one is committed or never
+/// will be. Values taken before the insert (an application's own counter)
+/// are not covered; the crate documentation says so.
+async fn wait_for_writers(c: &mut Conn, table: &TableRef, lag: Duration) -> Result<()> {
+    let sql = open_writers_sql(table);
+    let writers: Vec<String> = c
+        .query(&sql)
+        .await?
+        .into_iter()
+        .filter_map(|r| r.into_iter().next().flatten())
+        .collect();
+    if writers.is_empty() {
+        return Ok(());
+    }
+    let ids = writers
+        .iter()
+        .map(|w| literal(w))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let still_open =
+        format!("SELECT COUNT(*) FROM ({sql}) w WHERE w.ENGINE_TRANSACTION_ID IN ({ids})");
+    let started = std::time::Instant::now();
+    loop {
+        let open: u64 = first(&c.query(&still_open).await?)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if open == 0 {
+            return Ok(());
+        }
+        let waited = started.elapsed();
+        if waited >= lag {
+            return Err(Error::OpenTransactions {
+                count: open,
+                waited_seconds: waited.as_secs(),
+            });
+        }
+        tokio::time::sleep(WRITER_POLL.min(lag.saturating_sub(waited))).await;
+    }
 }
 
 fn first(rows: &[Vec<Option<String>>]) -> Option<&str> {

@@ -93,6 +93,21 @@ pub enum Error {
         table: String,
     },
 
+    /// Transactions writing to the table stayed open past the safety lag
+    /// while an integer cursor's window was planned (ADR 0128 item 3): they
+    /// may still commit values below the bound. A later plan may pass.
+    #[error(
+        "{count} transaction(s) writing to the table stayed open for more than the safety lag \
+         ({waited_seconds} s) and may still commit cursor values below the bound; \
+         retry later, or raise safety_lag_seconds"
+    )]
+    OpenTransactions {
+        /// Transactions still open.
+        count: u64,
+        /// How long the plan waited.
+        waited_seconds: u64,
+    },
+
     /// A full refresh cannot finish inside the snapshot age the connection
     /// allows (ADR 0128 item 2). Raised at plan time with the estimate.
     #[error(

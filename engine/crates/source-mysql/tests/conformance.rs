@@ -997,6 +997,10 @@ async fn a_user_without_lock_or_measure_privileges_still_reads() {
     assert_eq!(session.readers(), 1);
     assert!(session.note().is_none(), "{:?}", session.note());
     session.close().await.unwrap();
+    // An integer cursor needs to see the table's writers: the lock tables,
+    // and nothing else beyond SELECT.
+    db.exec("GRANT SELECT ON performance_schema.data_locks TO 'conf_reader'@'%'")
+        .await;
     let mut r = full(db.table("q"));
     r.mode = Mode::Incremental {
         cursor: "id".into(),
@@ -1089,5 +1093,122 @@ async fn splits_of_another_plan_are_refused() {
     drop(r);
     session.close().await.unwrap();
     let _ = BTreeMap::<String, String>::new();
+    db.drop().await;
+}
+
+/// An incremental request on `id` past `previous`, with `lag`.
+fn on_id(
+    table: dexaflow_source_mysql::TableRef,
+    lag: Duration,
+    previous: Option<CursorValue>,
+) -> dexaflow_source_mysql::PlanRequest {
+    let mut r = full(table);
+    r.mode = Mode::Incremental {
+        cursor: "id".into(),
+        safety_lag: lag,
+        previous_bound: previous,
+    };
+    r
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_integer_cursor_waits_for_open_writers_and_never_skips_their_rows() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec("CREATE TABLE o (id bigint AUTO_INCREMENT PRIMARY KEY, v int)")
+        .await;
+    db.exec("CREATE TABLE other (id int PRIMARY KEY)").await;
+    db.exec("INSERT INTO o (v) VALUES (1), (2)").await;
+    let source = db.source(one_conn());
+    let lag = Duration::from_secs(2);
+    let p1 = source.plan(&on_id(db.table("o"), lag, None)).await.unwrap();
+    let b1 = p1.window.clone().unwrap().upper_inclusive;
+    assert_eq!(b1, CursorValue::Integer(2));
+    // T1 takes id 3 and stays open; T2 takes id 4 and commits; a writer
+    // of another table is not waited for.
+    // A reader of information_schema.innodb_trx (a monitoring agent) fills
+    // its cache just before T1 begins: the plan must still see T1.
+    let mut monitor = db.other().await;
+    monitor
+        .query("SELECT COUNT(*) FROM information_schema.innodb_trx")
+        .await
+        .unwrap();
+    let mut t1 = db.other().await;
+    t1.exec("START TRANSACTION").await.unwrap();
+    t1.exec("INSERT INTO o (v) VALUES (3)").await.unwrap();
+    let mut t2 = db.other().await;
+    t2.exec("INSERT INTO o (v) VALUES (4)").await.unwrap();
+    let mut t3 = db.other().await;
+    t3.exec("START TRANSACTION").await.unwrap();
+    t3.exec("INSERT INTO other VALUES (1)").await.unwrap();
+    // T1 outlives the lag: the plan fails, and a later plan may pass.
+    let started = std::time::Instant::now();
+    match source.plan(&on_id(db.table("o"), lag, Some(b1))).await {
+        Err(e @ Error::OpenTransactions { count: 1, .. }) => {
+            assert!(e.to_string().contains("safety_lag_seconds"), "{e}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(started.elapsed() >= lag);
+    // T1 ends inside the lag: the plan waits for it, and the window holds
+    // both its row and T2's.
+    let commit = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        t1.exec("COMMIT").await.unwrap();
+        t1
+    });
+    let p2 = source
+        .plan(&on_id(db.table("o"), lag, Some(b1)))
+        .await
+        .unwrap();
+    commit.await.unwrap();
+    assert_eq!(
+        p2.window.clone().unwrap().upper_inclusive,
+        CursorValue::Integer(4)
+    );
+    assert_eq!(rows(&read_all(&source, &p2).await), 2);
+    t3.exec("ROLLBACK").await.unwrap();
+    // No open writer: no wait.
+    let started = std::time::Instant::now();
+    let p3 = source
+        .plan(&on_id(db.table("o"), lag, Some(CursorValue::Integer(4))))
+        .await
+        .unwrap();
+    assert!(started.elapsed() < lag);
+    assert!(p3.splits.is_empty() || rows(&read_all(&source, &p3).await) == 0);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_integer_cursor_is_refused_where_its_writers_cannot_be_seen() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec("CREATE TABLE w (id int PRIMARY KEY, v int)").await;
+    db.exec("INSERT INTO w VALUES (1, 1)").await;
+    db.exec("CREATE VIEW wv AS SELECT id, v FROM w").await;
+    let source = db.source(one_conn());
+    match source
+        .plan(&on_id(db.table("wv"), Duration::from_secs(1), None))
+        .await
+    {
+        Err(e @ Error::InvalidRequest(_)) => {
+            assert!(e.to_string().contains("is a view"), "{e}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // A user who may not read the lock tables is told what to grant.
+    let config = db.reader_user("conf_nolocks", "SELECT").await;
+    let reader = MySqlSource::new(config, one_conn());
+    match reader
+        .plan(&on_id(db.table("w"), Duration::from_secs(1), None))
+        .await
+    {
+        Err(e @ Error::InvalidRequest(_)) => {
+            assert!(e.to_string().contains("grant SELECT on it"), "{e}");
+        }
+        other => panic!("{other:?}"),
+    }
     db.drop().await;
 }

@@ -117,8 +117,9 @@ impl Config {
 
     /// The configuration of a Dexaflow connection: its host, port (3306 when
     /// unset), database, user and password, and the extras `ssl-mode`
-    /// (`VERIFY_IDENTITY`, the default, or `DISABLED`), `ssl-ca` (the path
-    /// of a PEM file of roots) and `connect_timeout` (seconds).
+    /// (`VERIFY_IDENTITY`, the default, or `DISABLED`), `ssl-ca` (the PEM
+    /// text of the roots, or the path of a PEM file of them) and
+    /// `connect_timeout` (seconds).
     ///
     /// # Errors
     ///
@@ -229,7 +230,9 @@ fn tls_options(options: &str) -> Result<Tls> {
     tls_of(mode.as_deref(), ca)
 }
 
-/// The TLS of an `ssl-mode` and an `ssl-ca` path.
+/// The TLS of an `ssl-mode` and an `ssl-ca`: the PEM text of the roots,
+/// as a connection extra can carry it into a pod that has no file of it,
+/// or the path of a PEM file.
 fn tls_of(mode: Option<&str>, ca: Option<String>) -> Result<Tls> {
     match (mode.unwrap_or("VERIFY_IDENTITY"), ca) {
         ("DISABLED", None) => Ok(Tls::disabled()),
@@ -237,6 +240,9 @@ fn tls_of(mode: Option<&str>, ca: Option<String>) -> Result<Tls> {
             "ssl-ca needs ssl-mode=VERIFY_IDENTITY".into(),
         )),
         ("VERIFY_IDENTITY", None) => Ok(Tls::verify_identity()),
+        ("VERIFY_IDENTITY", Some(ca)) if ca.contains("-----BEGIN ") => {
+            Tls::verify_identity_with_roots(ca.as_bytes())
+        }
         ("VERIFY_IDENTITY", Some(path)) => {
             let pem = std::fs::read(&path).map_err(|e| {
                 Error::InvalidRequest(format!("ssl-ca {path:?} cannot be read: {e}"))
@@ -1544,6 +1550,36 @@ mod tests {
         }
         assert!(format!("{:?}", Config::new("h", 1, "u")).contains("Tls::VerifyIdentity"));
         assert_eq!(format!("{:?}", Tls::disabled()), "Tls::Disabled");
+    }
+
+    #[test]
+    fn ssl_ca_takes_the_roots_as_pem_text_or_as_a_path() {
+        let pem = include_str!("../../source-postgres/tests/testdata/root.pem");
+        let extras = |ca: &str| {
+            let mut m = serde_json::Map::new();
+            m.insert("ssl-ca".into(), serde_json::Value::String(ca.into()));
+            m
+        };
+        let c = Config::from_connection(Some("h"), None, None, "u", None, &extras(pem)).unwrap();
+        assert!(format!("{c:?}").contains("Tls::VerifyIdentity"), "{c:?}");
+        // Text that looks like PEM is never read as a path.
+        let bad = "-----BEGIN CERTIFICATE-----\nnot base64!\n-----END CERTIFICATE-----\n";
+        let e = Config::from_connection(Some("h"), None, None, "u", None, &extras(bad))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("ssl-ca") && !e.contains("cannot be read"), "{e}");
+        let path = std::env::temp_dir().join(format!("ssl-ca-{}.pem", std::process::id()));
+        std::fs::write(&path, pem).unwrap();
+        let c = Config::from_connection(
+            Some("h"),
+            None,
+            None,
+            "u",
+            None,
+            &extras(path.to_str().unwrap()),
+        );
+        std::fs::remove_file(&path).unwrap();
+        assert!(c.is_ok(), "{c:?}");
     }
 
     #[tokio::test]
