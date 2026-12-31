@@ -208,8 +208,14 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
         "INSERT INTO {log} (commit_id, stream, generation, cursor, row_count, published_at) \
          VALUES (@commit_id, @stream, @generation, {cursor}, @rows, CURRENT_TIMESTAMP());\n\
          COMMIT TRANSACTION;\n\
-         SELECT 'applied' AS outcome;",
+         SELECT 'applied' AS outcome{whole};",
         log = t.log.sql(),
+        // A pruning merge says whether it had to read the whole target.
+        whole = if declare(p).is_empty() {
+            ""
+        } else {
+            ", _dexaflow_whole AS merged_unpruned"
+        },
     );
     Ok(s)
 }
@@ -508,6 +514,7 @@ fn pruned(
          IF _dexaflow_lo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM {from} WHERE {v} IS NULL) THEN\n\
          {pruned}\
          ELSE\n\
+         \x20 SET _dexaflow_whole = TRUE;\n\
          {whole}\
          END IF;\n",
         pruned = body(&format!(
@@ -526,7 +533,10 @@ fn declare(p: &Publish) -> String {
                 TimeType::Timestamp => "TIMESTAMP",
                 TimeType::Datetime => "DATETIME",
             };
-            format!("DECLARE _dexaflow_lo, _dexaflow_hi {kind};\n")
+            format!(
+                "DECLARE _dexaflow_lo, _dexaflow_hi {kind};\n\
+                 DECLARE _dexaflow_whole BOOL DEFAULT FALSE;\n"
+            )
         }
         _ => String::new(),
     }
@@ -1079,7 +1089,10 @@ SELECT 'applied' AS outcome;"
     fn a_merge_prunes_by_its_partition_only_when_every_row_has_one() {
         let sql = publish(&merge_of(false, &["id", "at"], Some(at_hour()))).unwrap();
         assert!(
-            sql.starts_with("DECLARE _dexaflow_lo, _dexaflow_hi TIMESTAMP;\nBEGIN TRANSACTION;"),
+            sql.starts_with(
+                "DECLARE _dexaflow_lo, _dexaflow_hi TIMESTAMP;\n\
+                 DECLARE _dexaflow_whole BOOL DEFAULT FALSE;\nBEGIN TRANSACTION;"
+            ),
             "{sql}"
         );
         assert!(sql.contains("SET (_dexaflow_lo, _dexaflow_hi) = (SELECT AS STRUCT MIN(`at`), MAX(`at`) FROM `p.d._dexaflow_t_stage_"), "{sql}");
@@ -1094,6 +1107,16 @@ SELECT 'applied' AS outcome;"
             "{sql}"
         );
         assert_eq!(sql.matches("MERGE `p.d.t`").count(), 2, "{sql}");
+        // The whole table branch says so in the script's answer.
+        assert!(
+            position(&sql, "\nELSE\n  SET _dexaflow_whole = TRUE;\n")
+                < position(&sql, "S ON T.`id` = S.`id`\n"),
+            "{sql}"
+        );
+        assert!(
+            sql.ends_with("SELECT 'applied' AS outcome, _dexaflow_whole AS merged_unpruned;"),
+            "{sql}"
+        );
         assert!(
             position(&sql, "\nELSE\n") < position(&sql, "S ON T.`id` = S.`id`\n"),
             "{sql}"
@@ -1110,12 +1133,36 @@ SELECT 'applied' AS outcome;"
             "{changes}"
         );
         assert!(changes.contains("WHERE `at`.v IS NULL"), "{changes}");
+        // With the partition column in the key, every change carries it,
+        // deletes included, so the merge prunes on the plain column.
+        let mut keyed = merge_of(
+            true,
+            &["id", "at", "_op", "_seq", "_commit_ts", "_unchanged"],
+            Some(at_hour()),
+        );
+        keyed.merge.as_mut().unwrap().key = vec!["id".into(), "at".into()];
+        let keyed = publish(&keyed).unwrap();
+        assert!(
+            keyed.contains("MIN(`at`), MAX(`at`) FROM _dexaflow_changes"),
+            "{keyed}"
+        );
+        assert!(keyed.contains("WHERE `at` IS NULL)"), "{keyed}");
+        assert!(
+            keyed.contains("S ON T.`id` = S.`id` AND T.`at` = S.`at` AND T.`at` BETWEEN"),
+            "{keyed}"
+        );
         let mut date = at_hour();
         date.kind = TimeType::Date;
         assert!(
             publish(&merge_of(false, &["id", "at"], Some(date)))
                 .unwrap()
                 .starts_with("DECLARE _dexaflow_lo, _dexaflow_hi DATE;")
+        );
+        // A merge that cannot prune answers with the outcome alone.
+        assert!(
+            publish(&merge_of(false, &["id", "at"], None))
+                .unwrap()
+                .ends_with("SELECT 'applied' AS outcome;")
         );
     }
 

@@ -65,7 +65,12 @@ commit already in the log merges nothing again (ADR 0127 amendment of
   in when no row can move: the partition column is in `key`, or
   `partition_by.immutable: true`. The bounds are script variables, so
   BigQuery prunes before it reads. A run with a row lacking the partition
-  value (a delete that carries only its key) merges over the whole table.
+  value merges over the whole table, and the commit task logs a WARN with
+  the table and the bytes billed (`dexaflow.sink.merge_unpruned` on the
+  commit span). Under Postgres's default replica identity a delete carries
+  only its key, so with `immutable: true` alone every commit holding a
+  delete scans the whole table. The fix is the partition column in `key`
+  (every change then carries it), or `REPLICA IDENTITY FULL` on the source.
 
 ## Credentials and scopes
 
@@ -105,9 +110,11 @@ on the staging prefix.
   is older than the retention (a week).
 - A merge reads the target as well as the stage, so it bills the bytes
   of the key and changed columns over the whole target, or over the
-  partitions its rows fall in when it prunes (see Merge by key). For a
-  log capture stream that merges, a round every 15 minutes is the
-  recommended floor.
+  partitions its rows fall in when it prunes (see Merge by key). A log
+  capture stream that merges should publish at most every 15 minutes. Not
+  enforced yet: the capture driver enforces a floor through
+  `TableSinks::min_publish_interval`, and this crate does not implement
+  that trait yet (#3190, which stays open until it does).
 - A log capture stream pays this per table and per publish round, and its
   head write once per round, so the round interval sets the cost. Each
   publish references four tables (stage, target, head, log), so it bills at

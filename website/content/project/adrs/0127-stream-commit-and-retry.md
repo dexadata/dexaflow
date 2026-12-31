@@ -278,7 +278,12 @@ mode.
      computed first in the same script, only when no row can change
      partition: every partition column is in `unique_key`, or the stream
      declares it immutable (`partition_by.immutable: true`). Otherwise the
-     merge reads the whole target and the plan logs why. A test moves a
+     merge reads the whole target and the plan logs why.
+     A log capture delete carries only its key under Postgres's default
+     replica identity, so a commit holding one merges over the whole
+     target unless the partition column is in `unique_key` (or the source
+     logs whole old rows, `REPLICA IDENTITY FULL`); the sink warns with
+     the table and the bytes billed when that happens. A test moves a
      row to another partition and checks that its key stays single; the
      live suite checks the bytes billed of a pruned merge;
    - the minimum interval between merges of ADR 0135 item 6 applies to the

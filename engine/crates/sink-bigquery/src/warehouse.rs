@@ -177,6 +177,10 @@ pub struct JobCost {
     pub bytes_billed: u64,
     /// The slot time in milliseconds (`statistics.totalSlotMs`).
     pub slot_ms: u64,
+    /// Whether a merge that could prune by partition read the whole target,
+    /// because a row of its commit had no partition value (a delete that
+    /// carries only its key).
+    pub merged_unpruned: bool,
 }
 
 /// One conditional write of a stream head row (the [`StreamHeadStore`] of

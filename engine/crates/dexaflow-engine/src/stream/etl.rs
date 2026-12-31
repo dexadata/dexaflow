@@ -821,8 +821,28 @@ async fn commit<S: Sink>(
     };
     cx.span()
         .set_attribute(KeyValue::new("dexaflow.commit.outcome", outcome));
-    for (name, value) in sink.commit_attributes() {
-        cx.span().set_attribute(KeyValue::new(name, count(value)));
+    let attributes = sink.commit_attributes();
+    for (name, value) in &attributes {
+        cx.span().set_attribute(KeyValue::new(*name, count(*value)));
+    }
+    if attributes
+        .iter()
+        .any(|(name, _)| *name == dexaflow_sink_bigquery::MERGED_UNPRUNED)
+    {
+        let billed = attributes
+            .iter()
+            .find(|(name, _)| *name == "dexaflow.sink.bytes_billed")
+            .map_or(0, |(_, v)| *v);
+        let _ = log.line(
+            "WARN",
+            "the merge read the whole table: a row of the commit had no partition value \
+             (a delete that carries only its key); put the partition column in key, \
+             or have the source log whole old rows",
+            &[
+                ("table", json!(inv.stream.sink.table)),
+                ("bytes_billed", json!(billed)),
+            ],
+        );
     }
     sweep(sink, log, cx).await;
     let _ = log.info(

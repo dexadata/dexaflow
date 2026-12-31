@@ -52,6 +52,12 @@ pub struct PartitionBy {
     pub immutable: bool,
 }
 
+/// The commit attribute a merge sets when it could prune by partition but
+/// read the whole target, because a row of its commit had no partition
+/// value (a delete that carries only its key): the fix is the partition
+/// column in `key`, or a source that logs whole old rows.
+pub const MERGED_UNPRUNED: &str = "dexaflow.sink.merge_unpruned";
+
 /// The change columns a log capture stage holds that a merge target
 /// leaves out.
 const STAGE_ONLY: [&str; 4] = ["_op", "_position", "_xid", "_unchanged"];
@@ -404,10 +410,14 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         cost.map_or_else(Vec::new, |c| {
-            vec![
+            let mut v = vec![
                 ("dexaflow.sink.bytes_billed", c.bytes_billed),
                 ("dexaflow.sink.slot_ms", c.slot_ms),
-            ]
+            ];
+            if c.merged_unpruned {
+                v.push((MERGED_UNPRUNED, 1));
+            }
+            v
         })
     }
 

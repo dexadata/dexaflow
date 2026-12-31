@@ -113,6 +113,7 @@ pub(crate) fn job_cost(job: &Value) -> JobCost {
     JobCost {
         bytes_billed: stat("/statistics/query/totalBytesBilled"),
         slot_ms: stat("/statistics/totalSlotMs"),
+        merged_unpruned: false,
     }
 }
 
@@ -370,6 +371,18 @@ impl RestWarehouse {
             Done::Failed(e) => return Err(e.classify()),
         }
         let rows = self.results(job_id).await?;
+        if rows
+            .first()
+            .and_then(|r| r.get(1))
+            .is_some_and(|v| v.as_deref() == Some("true"))
+            && let Some(c) = self
+                .costs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_mut(job_id)
+        {
+            c.merged_unpruned = true;
+        }
         match rows
             .first()
             .and_then(|r| r.first())
@@ -464,6 +477,20 @@ fn http_error(status: u16, body: &Value) -> Error {
 }
 
 impl RestWarehouse {
+    /// The rows of the query `sql`, each value as BigQuery's text, for
+    /// checks of what a publish left: the live suite reads a merged target
+    /// with it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the dataset or a table is missing or the
+    /// query is refused; [`Error::Store`] when the service fails.
+    pub async fn rows(&self, sql: &str) -> Result<Vec<Vec<Option<String>>>, Error> {
+        self.query(sql, &[])
+            .await?
+            .ok_or_else(|| Error::Invalid(format!("the query found no table: {sql}")))
+    }
+
     /// The columns of `table` and their types, as `INFORMATION_SCHEMA`
     /// reports them, in order: what a stream's first load made of its
     /// staged types.
