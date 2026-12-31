@@ -749,5 +749,39 @@ async fn merges_by_key_against_bigquery() {
         matches!(&err, Err(Error::Invalid(m)) if m.contains("dexaflow-merge-unchanged-value-unknown")),
         "{err:?}"
     );
+    // A delete then an insert of one key ends with the row, an insert then
+    // a delete without it, whether the target holds the key at a lower
+    // `_seq` (1, 2) or not (5, 6).
+    let pairs = [
+        (1, Op::Delete, None, None),
+        (1, Op::Insert, Some("n"), None),
+        (2, Op::Insert, Some("n"), None),
+        (2, Op::Delete, None, None),
+        (5, Op::Delete, None, None),
+        (5, Op::Insert, Some("n"), None),
+        (6, Op::Insert, Some("n"), None),
+        (6, Op::Delete, None, None),
+    ];
+    let h4 = h2.advance("50", 8, &Numbers).unwrap();
+    let g4 = generation("c4");
+    let m = stage(&sink, &g4, rows(h2.next_seq, &pairs)).await;
+    run_commit_task(
+        &sink,
+        capture(&g4, Some(&h2), &h4),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    let t = |k: i64| (h2.next_seq + k).to_string();
+    assert_eq!(
+        text(read(&changes, "id, name, _seq").await),
+        [
+            vec!["1".to_owned(), "n".to_owned(), t(1)],
+            vec!["4".to_owned(), "d".to_owned(), s(5)],
+            vec!["5".to_owned(), "n".to_owned(), t(5)],
+        ]
+    );
     live.drop(&changes).await;
 }
