@@ -33,6 +33,7 @@ use dexaflow_engine_core::{
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_mysql::MySqlSource;
+use dexaflow_source_object_store::ObjectStoreSource;
 use dexaflow_source_postgres::PostgresSource;
 use dexaflow_source_postgres::decode::RESCUED_DATA;
 use futures::{StreamExt, TryFutureExt};
@@ -45,7 +46,7 @@ use crate::telemetry;
 
 use super::bigquery;
 use super::budget::{self, Budget};
-use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned};
+use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned, is_file_source};
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
@@ -121,12 +122,17 @@ pub async fn run(
         run_with::<PostgresSource>(inv, log, stop, cx).await
     } else if MYSQL_TYPES.contains(&conn_type) {
         run_with::<MySqlSource>(inv, log, stop, cx).await
+    } else if is_file_source(conn_type) {
+        run_with::<ObjectStoreSource>(inv, log, stop, cx).await
     } else {
         Err(RunError::Unsupported(format!(
             "no source connector for conn_type {conn_type} in this build (supported: {})",
             POSTGRES_TYPES
                 .iter()
                 .chain(MYSQL_TYPES)
+                .chain(super::store::FILE_TYPES)
+                .chain(super::store::GCS_TYPES)
+                .chain(super::store::S3_TYPES)
                 .copied()
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -199,30 +205,6 @@ async fn dispatch<C: Connector, S: PlanSink>(
         Role::Data => data(inv, source, sink, stream, budget, log, stop, cx).await,
         Role::Commit => commit(inv, sink, stream, log, cx).await,
     }
-}
-
-/// The client attributes of a span to the source database of `C`, by the
-/// stable database and server semantic conventions. No credential.
-fn db_attributes<C: Connector>(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
-    let mut attrs = vec![
-        KeyValue::new("db.system.name", C::SYSTEM),
-        KeyValue::new("db.operation.name", operation),
-    ];
-    let database = conn
-        .database
-        .clone()
-        .unwrap_or_else(|| C::DEFAULT_DATABASE.to_owned());
-    if !database.is_empty() {
-        attrs.push(KeyValue::new("db.namespace", database));
-    }
-    if let Some(host) = &conn.host {
-        attrs.push(KeyValue::new("server.address", host.clone()));
-    }
-    attrs.push(KeyValue::new(
-        "server.port",
-        i64::from(conn.port.unwrap_or(C::DEFAULT_PORT)),
-    ));
-    attrs
 }
 
 /// A count as a span attribute value.
@@ -513,7 +495,7 @@ async fn plan_source<C: Connector, S: Sink>(
         cx,
         "source.plan",
         SpanKind::Client,
-        db_attributes::<C>(conn, "plan"),
+        C::client_attributes(conn, "plan"),
         source.plan(&request),
     )
     .await
@@ -529,7 +511,7 @@ async fn plan_source<C: Connector, S: Sink>(
         cx,
         "source.plan",
         SpanKind::Client,
-        db_attributes::<C>(conn, "plan"),
+        C::client_attributes(conn, "plan"),
         source.plan(&request),
     )
     .await
@@ -819,7 +801,7 @@ async fn data<C: Connector, S: Sink>(
         cx,
         "source.open",
         SpanKind::Client,
-        db_attributes::<C>(conn, "open"),
+        C::client_attributes(conn, "open"),
         source.open(&planned),
     )
     .await
@@ -1079,7 +1061,7 @@ async fn read_split<'a, C: Connector>(
     stage: &Context,
     shaping: &Arc<Shaping>,
 ) -> Result<futures::stream::BoxStream<'a, Result<RecordBatch, Error>>, Error> {
-    let mut attrs = db_attributes::<C>(conn, C::READ_OPERATION);
+    let mut attrs = C::client_attributes(conn, C::READ_OPERATION);
     attrs.push(KeyValue::new("dexaflow.split", count(i as u64)));
     let span = telemetry::start(stage, "source.read", SpanKind::Client, attrs);
     match session.read(split).await {

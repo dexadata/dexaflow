@@ -186,20 +186,62 @@ fn connections_build_their_sources_or_say_why_not() {
     }
 }
 
+fn attrs(v: &[KeyValue]) -> Vec<(String, String)> {
+    v.iter()
+        .map(|kv| (kv.key.to_string(), kv.value.to_string()))
+        .collect()
+}
+
+fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
+    v.iter()
+        .map(|(k, x)| ((*k).to_owned(), (*x).to_owned()))
+        .collect()
+}
+
 #[test]
 fn the_connectors_name_their_systems_for_the_spans() {
+    let pg = conn(json!({"conn_type": "postgres", "host": "h"}));
     assert_eq!(
-        (PostgresSource::SYSTEM, PostgresSource::DEFAULT_PORT),
-        ("postgresql", 5432)
+        attrs(&PostgresSource::client_attributes(&pg, "copy")),
+        pairs(&[
+            ("db.system.name", "postgresql"),
+            ("db.operation.name", "copy"),
+            ("db.namespace", "postgres"),
+            ("server.address", "h"),
+            ("server.port", "5432"),
+        ])
     );
+    // A MySQL connection without a database names none.
+    let my = conn(json!({"conn_type": "mysql", "port": 3307}));
     assert_eq!(
-        (MySqlSource::SYSTEM, MySqlSource::DEFAULT_PORT),
-        ("mysql", 3306)
+        attrs(&MySqlSource::client_attributes(&my, "execute")),
+        pairs(&[
+            ("db.system.name", "mysql"),
+            ("db.operation.name", "execute"),
+            ("server.port", "3307"),
+        ])
+    );
+    let my = conn(json!({"conn_type": "mysql", "database": "shop"}));
+    assert!(
+        attrs(&MySqlSource::client_attributes(&my, "plan"))
+            .contains(&("db.namespace".to_owned(), "shop".to_owned()))
     );
     assert_eq!(PostgresSource::READ_OPERATION, "copy");
     assert_eq!(MySqlSource::READ_OPERATION, "execute");
-    assert_eq!(PostgresSource::DEFAULT_DATABASE, "postgres");
-    assert_eq!(MySqlSource::DEFAULT_DATABASE, "");
+    assert_eq!(ObjectStoreSource::READ_OPERATION, "read");
+    // A store has no database: the operation, and a bucket's provider.
+    for (t, provider) in [("fs", None), ("gcs", Some("gcp")), ("aws", Some("aws"))] {
+        let mut want = vec![("dexaflow.source.operation", "read")];
+        want.extend(provider.map(|p| ("cloud.provider", p)));
+        assert_eq!(
+            attrs(&ObjectStoreSource::client_attributes(
+                &conn(json!({"conn_type": t})),
+                "read"
+            )),
+            pairs(&want),
+            "{t}"
+        );
+    }
 }
 
 #[test]
@@ -306,4 +348,240 @@ fn only_postgres_reads_a_column_the_sink_cannot_hold_as_its_text() {
     let before = my.clone();
     assert!(!MySqlSource::read_as_text(&mut my, vec!["geo".into()]));
     assert_eq!(my, before);
+}
+
+fn file_spec(extra: &Value) -> StreamSpec {
+    let mut s = json!({"source": {"conn_id": "files", "table": "in/orders"}});
+    for (k, x) in extra.as_object().unwrap() {
+        s[k] = x.clone();
+    }
+    spec(&s)
+}
+
+fn file_request(
+    spec: &StreamSpec,
+    conn: &Connection,
+    from: Option<&Cursor>,
+) -> Result<dexaflow_source_object_store::PlanRequest, RunError> {
+    ObjectStoreSource::request(spec, conn, from, None, NameFold::Exact)
+}
+
+#[test]
+fn a_file_request_reads_the_prefix_under_the_connection_by_its_extension() {
+    use dexaflow_source_object_store::{FileCursor, LAST_MODIFIED};
+    let dir = conn(json!({"conn_type": "fs", "extras": {"path": "/data/lake"}}));
+    let r = file_request(&file_spec(&json!({})), &dir, None).unwrap();
+    assert_eq!(r.dataset, "data/lake/in/orders");
+    assert_eq!(r.format, Format::Detect);
+    assert_eq!(r.mode, Mode::FullRefresh);
+    assert_eq!(r.previous_read, vec![]);
+    let bucket = conn(
+        json!({"conn_type": "aws", "user": "", "extras": {"path": "s3://b/raw", "region_name": "us-east-1"}}),
+    );
+    let r = file_request(&file_spec(&json!({})), &bucket, None).unwrap();
+    assert_eq!(r.dataset, "raw/in/orders");
+    // Incremental by the files' own time, past the stored cursor.
+    let inc = file_spec(
+        &json!({"mode": "append", "cursor_column": LAST_MODIFIED, "safety_lag_seconds": 7, "on_schema_change": "add_columns"}),
+    );
+    let stored = FileCursor {
+        bound: CursorValue::TimestampTz(9),
+        read_in_lag: vec![dexaflow_source_object_store::ReadObject {
+            path: "data/lake/in/orders/a.parquet".into(),
+            version: "e1".into(),
+        }],
+    };
+    let r = file_request(&inc, &dir, Some(&stored.to_cursor())).unwrap();
+    assert_eq!(
+        r.mode,
+        Mode::Incremental {
+            cursor: LAST_MODIFIED.into(),
+            safety_lag: Duration::from_secs(7),
+            previous_bound: Some(CursorValue::TimestampTz(9)),
+        }
+    );
+    assert_eq!(r.previous_read, stored.read_in_lag);
+    assert_eq!(r.on_schema_change, OnSchemaChange::AddColumns);
+    let r = file_request(&inc, &dir, None).unwrap();
+    assert!(matches!(
+        r.mode,
+        Mode::Incremental { previous_bound: None, safety_lag, .. } if safety_lag == Duration::from_secs(7)
+    ));
+    // Unset, the lag is the stream default.
+    let r = file_request(
+        &file_spec(&json!({"mode": "append", "cursor_column": LAST_MODIFIED})),
+        &dir,
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        r.mode,
+        Mode::Incremental { safety_lag, .. } if safety_lag == DEFAULT_SAFETY_LAG
+    ));
+}
+
+#[test]
+fn a_file_request_refuses_what_files_cannot_be_read_by() {
+    let dir = conn(json!({"conn_type": "fs", "extras": {"path": "/data/lake"}}));
+    let inc = file_spec(&json!({"mode": "append", "cursor_column": "_last_modified"}));
+    // A cursor of another source, another cursor column, a query, a path
+    // that leaves the connection, the rescue column.
+    let e = file_request(&inc, &dir, Some(&CursorValue::Integer(1).to_cursor())).unwrap_err();
+    assert!(matches!(e, RunError::Failed(Error::Invalid(_))), "{e:?}");
+    let e = file_request(
+        &file_spec(&json!({"mode": "append", "cursor_column": "updated_at"})),
+        &dir,
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&e, RunError::Unsupported(w) if w.contains("_last_modified") && w.contains("updated_at")),
+        "{e:?}"
+    );
+    let e = file_request(
+        &spec(&json!({"source": {"conn_id": "files", "query": "select 1"}})),
+        &dir,
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&e, RunError::Unsupported(w) if w.contains("source.table")),
+        "{e:?}"
+    );
+    let e = file_request(
+        &file_spec(&json!({"source": {"conn_id": "files", "table": "../x"}})),
+        &dir,
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&e, RunError::Contract(w) if w.contains("source.table")),
+        "{e:?}"
+    );
+    let e = file_request(&file_spec(&json!({"on_bad_value": "rescue"})), &dir, None).unwrap_err();
+    assert!(
+        matches!(&e, RunError::Unsupported(w) if w.contains("on_bad_value")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn a_file_source_opens_its_store_as_the_sink_does() {
+    let dir = conn(json!({"conn_type": "fs", "extras": {"path": "/data/lake"}}));
+    assert!(ObjectStoreSource::build(&file_spec(&json!({})), &dir, BatchLimits::default()).is_ok());
+    let e = ObjectStoreSource::build(
+        &file_spec(&json!({})),
+        &conn(json!({"conn_type": "ftp"})),
+        BatchLimits::default(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&e, RunError::Unsupported(w) if w.starts_with("no source connector")),
+        "{e:?}"
+    );
+    // The endpoint rule of the sink: the pod's AWS session credentials
+    // take no custom endpoint, a GCS account only a loopback one.
+    for c in [
+        json!({"conn_type": "aws", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "endpoint_url": "http://127.0.0.1:9000"}}),
+        json!({"conn_type": "gcs", "extras": {"path": "gs://b/p", "endpoint_url": "https://storage.example.com"}}),
+    ] {
+        for e in [
+            ObjectStoreSource::build(
+                &file_spec(&json!({})),
+                &conn(c.clone()),
+                BatchLimits::default(),
+            )
+            .unwrap_err(),
+            file_request(&file_spec(&json!({})), &conn(c), None).unwrap_err(),
+        ] {
+            assert!(
+                matches!(&e, RunError::Contract(w) if w.contains("connection files: the endpoint_url extra")),
+                "{e:?}"
+            );
+        }
+    }
+    assert!(is_file_source("gcs") && is_file_source("fs") && !is_file_source("mysql"));
+}
+
+#[test]
+fn a_file_request_carries_the_published_names_in_the_sinks_fold() {
+    let dir = conn(json!({"conn_type": "fs", "extras": {"path": "/data/lake"}}));
+    let r = ObjectStoreSource::request(
+        &file_spec(&json!({})),
+        &dir,
+        None,
+        Some(vec!["ID".to_owned()]),
+        NameFold::Upper,
+    )
+    .unwrap();
+    assert_eq!(r.previous_columns, Some(vec!["ID".to_owned()]));
+    assert_eq!(r.name_fold, NameFold::Upper);
+    assert_eq!(r.previous_schema, None);
+    let mut before = r.clone();
+    assert!(!ObjectStoreSource::read_as_text(
+        &mut before,
+        vec!["geo".into()]
+    ));
+    assert_eq!(before, r);
+}
+
+#[test]
+fn a_file_error_that_every_retry_repeats_is_invalid_and_a_store_error_is_not() {
+    use dexaflow_source_object_store::Error as F;
+    let changed = || F::ObjectChanged { path: "a".into() };
+    let format = || F::Format {
+        path: "a".into(),
+        reason: "r".into(),
+    };
+    let refused = || F::Refused {
+        column: "c".into(),
+        reason: "r".into(),
+    };
+    let value = || F::Value {
+        path: "a".into(),
+        column: "c".into(),
+        row: 1,
+        reason: "r".into(),
+    };
+    let schema = || F::SchemaChanged {
+        dataset: "d".into(),
+        change: dexaflow_source_contract::SchemaChange::Added("n".into()),
+    };
+    let invalid = || F::InvalidRequest("r".into());
+    let store = || {
+        F::Store(object_store::Error::NotImplemented {
+            operation: "get".into(),
+            implementer: "test".into(),
+        })
+    };
+    for e in [format(), refused(), invalid()] {
+        assert!(matches!(
+            ObjectStoreSource::plan_error(e),
+            Error::Invalid(_)
+        ));
+    }
+    assert!(matches!(
+        ObjectStoreSource::plan_error(schema()),
+        Error::SchemaMismatch(m) if m.contains("on_schema_change decides")
+    ));
+    for e in [changed(), value()] {
+        assert!(!matches!(
+            ObjectStoreSource::plan_error(e),
+            Error::Invalid(_)
+        ));
+    }
+    assert!(!matches!(
+        ObjectStoreSource::plan_error(store()),
+        Error::Invalid(_)
+    ));
+    for e in [changed(), format(), refused(), value(), schema(), invalid()] {
+        assert!(matches!(
+            ObjectStoreSource::read_error(e),
+            Error::Invalid(_)
+        ));
+    }
+    assert!(!matches!(
+        ObjectStoreSource::read_error(store()),
+        Error::Invalid(_)
+    ));
 }

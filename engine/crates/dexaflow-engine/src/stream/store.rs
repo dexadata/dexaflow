@@ -1,5 +1,8 @@
-//! The object store a sink connection names: a local directory, a Google
-//! Cloud Storage bucket or an S3 bucket, with the table's root inside it.
+//! The object store a connection names: a local directory, a Google Cloud
+//! Storage bucket or an S3 bucket, with a path inside it: the sink's table,
+//! or the files a source reads. The sink and the file source open stores
+//! through the same functions, so the same credential and endpoint rules
+//! hold for both.
 //!
 //! Credentials come from the connection's typed fields first, then from the
 //! pod's workload identity, never from a key file the agent did not hand
@@ -24,7 +27,8 @@
 //!
 //! The bucket and prefix are the `path` extra, `gs://bucket/prefix` or
 //! `s3://bucket/prefix` (a bare bucket name too), or the `bucket` extra;
-//! the stream's `sink.path` goes under it and may not leave it. The sink's
+//! the stream's `sink.path` (or a file source's `source.table`) goes under
+//! it and may not leave it. The sink's
 //! atomic step is a create only write (`PutMode::Create`), which GCS and S3
 //! both provide; S3 uses `If-None-Match`, so an S3 compatible store must
 //! support it.
@@ -59,24 +63,64 @@ pub struct Opened {
     pub location: String,
 }
 
+/// A path under a connection, and the setting that named it.
+pub struct Place<'a> {
+    /// The connection's id.
+    pub conn_id: &'a str,
+    /// The stream setting that holds the path, for errors.
+    pub field: &'static str,
+    /// The path under the connection's prefix.
+    pub path: &'a str,
+}
+
+impl<'a> Place<'a> {
+    /// The sink's table: `sink.path` under the sink connection.
+    #[must_use]
+    pub fn sink(spec: &'a StreamSpec) -> Self {
+        Self {
+            conn_id: &spec.sink.conn_id,
+            field: "sink.path",
+            path: &spec.sink.path,
+        }
+    }
+}
+
+/// The connection types that name a store.
+#[must_use]
+pub fn is_store(conn_type: &str) -> bool {
+    [FILE_TYPES, GCS_TYPES, S3_TYPES]
+        .iter()
+        .any(|types| types.contains(&conn_type))
+}
+
 /// Opens the store of `conn` for the table at `spec.sink.path`.
+///
+/// # Errors
+///
+/// As [`open_at`].
+pub fn open(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
+    open_at(&Place::sink(spec), conn, "sink")
+}
+
+/// Opens the store of `conn` at `place`; `role` (sink or source) names
+/// the connector in the error for an unknown type.
 ///
 /// # Errors
 ///
 /// [`RunError::Unsupported`] for a connection type with no store here,
 /// [`RunError::Contract`] for a connection or path that names no usable
 /// place.
-pub fn open(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
+pub fn open_at(place: &Place<'_>, conn: &Connection, role: &str) -> Result<Opened, RunError> {
     let t = conn.conn_type.as_str();
     if FILE_TYPES.contains(&t) {
-        local(spec, conn)
+        local(place, conn)
     } else if GCS_TYPES.contains(&t) {
-        gcs(spec, conn)
+        gcs(place, conn)
     } else if S3_TYPES.contains(&t) {
-        s3(spec, conn)
+        s3(place, conn)
     } else {
         Err(RunError::Unsupported(format!(
-            "no sink connector for conn_type {t} in this build (supported: {}, {}, {})",
+            "no {role} connector for conn_type {t} in this build (supported: {}, {}, {})",
             FILE_TYPES.join(", "),
             GCS_TYPES.join(", "),
             S3_TYPES.join(", ")
@@ -103,14 +147,14 @@ fn flag(conn: &Connection, name: &str) -> bool {
     }
 }
 
-/// The relative path of the table under the connection's prefix: the
-/// stream's `sink.path`, refused when a component leaves it.
-fn table_path(spec: &StreamSpec) -> Result<String, RunError> {
-    let rel = spec.sink.path.trim_matches('/');
+/// The relative path under the connection's prefix, refused when a
+/// component leaves it.
+fn table_path(place: &Place<'_>) -> Result<String, RunError> {
+    let rel = place.path.trim_matches('/');
     if rel.split('/').any(|c| c == "..") {
         return Err(RunError::Contract(format!(
-            "sink.path {:?} leaves the connection's directory",
-            spec.sink.path
+            "{} {:?} leaves the connection's directory",
+            place.field, place.path
         )));
     }
     Ok(rel.to_owned())
@@ -124,28 +168,28 @@ fn join(prefix: &str, rel: &str) -> String {
     }
 }
 
-fn root(path: &str, spec: &StreamSpec) -> Result<StorePath, RunError> {
+fn root(path: &str, place: &Place<'_>) -> Result<StorePath, RunError> {
     StorePath::parse(path)
-        .map_err(|e| RunError::Contract(format!("sink.path {:?}: {e}", spec.sink.path)))
+        .map_err(|e| RunError::Contract(format!("{} {:?}: {e}", place.field, place.path)))
 }
 
-fn local(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
+fn local(place: &Place<'_>, conn: &Connection) -> Result<Opened, RunError> {
     let base = extra(conn, "fs", "path")
         .map(str::to_owned)
         .or_else(|| conn.host.clone())
         .filter(|p| p.starts_with('/'))
         .ok_or_else(|| {
             RunError::Contract(format!(
-                "connection {}: a file sink needs an absolute directory in its path extra",
-                spec.sink.conn_id
+                "connection {}: a file connection needs an absolute directory in its path extra",
+                place.conn_id
             ))
         })?;
-    let location = join(&base, &table_path(spec)?);
+    let location = join(&base, &table_path(place)?);
     let location = format!("/{}", location.trim_start_matches('/'));
     // The store is rooted at `/`, so the sink's root is the directory
     // without its leading slash. No canonicalization: the directory need not
     // exist before the first write creates it.
-    let root = root(location.trim_start_matches('/'), spec)?;
+    let root = root(location.trim_start_matches('/'), place)?;
     Ok(Opened {
         store: Arc::new(object_store::local::LocalFileSystem::new()),
         root,
@@ -156,7 +200,7 @@ fn local(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
 /// The bucket and prefix of a bucket connection: the `path` extra as
 /// `<scheme>://bucket/prefix` or `bucket/prefix`, else the `bucket` extra.
 fn bucket_of(
-    spec: &StreamSpec,
+    place: &Place<'_>,
     conn: &Connection,
     scheme: &str,
     prefix_key: &str,
@@ -165,8 +209,8 @@ fn bucket_of(
         .or_else(|| extra(conn, prefix_key, "bucket"))
         .ok_or_else(|| {
             RunError::Contract(format!(
-                "connection {}: a bucket sink needs the bucket in its path extra ({scheme}://bucket/prefix)",
-                spec.sink.conn_id
+                "connection {}: a bucket connection needs the bucket in its path extra ({scheme}://bucket/prefix)",
+                place.conn_id
             ))
         })?;
     let rest = match raw.split_once("://") {
@@ -174,7 +218,7 @@ fn bucket_of(
         Some((s, _)) => {
             return Err(RunError::Contract(format!(
                 "connection {}: path {raw:?} is a {s}:// URL, the connection is for {scheme}://",
-                spec.sink.conn_id
+                place.conn_id
             )));
         }
         None => raw,
@@ -183,20 +227,20 @@ fn bucket_of(
     if bucket.is_empty() {
         return Err(RunError::Contract(format!(
             "connection {}: path {raw:?} names no bucket",
-            spec.sink.conn_id
+            place.conn_id
         )));
     }
     if prefix.split('/').any(|c| c == "..") {
         return Err(RunError::Contract(format!(
             "connection {}: path {raw:?} has a .. component",
-            spec.sink.conn_id
+            place.conn_id
         )));
     }
-    Ok((bucket.to_owned(), join(prefix, &table_path(spec)?)))
+    Ok((bucket.to_owned(), join(prefix, &table_path(place)?)))
 }
 
-fn gcs(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
-    let (store, root, location) = gcs_store(spec, conn)?;
+fn gcs(place: &Place<'_>, conn: &Connection) -> Result<Opened, RunError> {
+    let (store, root, location) = gcs_store(place, conn)?;
     Ok(Opened {
         store: Arc::new(store),
         root,
@@ -212,11 +256,11 @@ fn gcs(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
 ///
 /// As [`open`].
 pub fn gcs_store(
-    spec: &StreamSpec,
+    place: &Place<'_>,
     conn: &Connection,
 ) -> Result<(GoogleCloudStorage, StorePath, String), RunError> {
     const P: &str = "google_cloud_platform";
-    let (bucket, path) = bucket_of(spec, conn, "gs", P)?;
+    let (bucket, path) = bucket_of(place, conn, "gs", P)?;
     let mut b = GoogleCloudStorageBuilder::new().with_bucket_name(&bucket);
     if let Some(key) = conn
         .extras
@@ -240,7 +284,7 @@ pub fn gcs_store(
         } else {
             Credentials::Bearer
         };
-        endpoint::check(&spec.sink.conn_id, "endpoint_url", url, sends)?;
+        endpoint::check(place.conn_id, "endpoint_url", url, sends)?;
         b = b.with_base_url(url);
     }
     if anonymous {
@@ -248,17 +292,17 @@ pub fn gcs_store(
     }
     let store = b
         .build()
-        .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.sink.conn_id)))?;
-    Ok((store, root(&path, spec)?, format!("gs://{bucket}/{path}")))
+        .map_err(|e| RunError::Contract(format!("connection {}: {e}", place.conn_id)))?;
+    Ok((store, root(&path, place)?, format!("gs://{bucket}/{path}")))
 }
 
-fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
+fn s3(place: &Place<'_>, conn: &Connection) -> Result<Opened, RunError> {
     const P: &str = "aws";
-    let (bucket, path) = bucket_of(spec, conn, "s3", P)?;
+    let (bucket, path) = bucket_of(place, conn, "s3", P)?;
     if extra(conn, P, "role_arn").is_some() {
         return Err(RunError::Unsupported(format!(
             "connection {}: role_arn (assume role) is not supported yet; use the pod's web identity (AWS_ROLE_ARN with AWS_WEB_IDENTITY_TOKEN_FILE) or an access key",
-            spec.sink.conn_id
+            place.conn_id
         )));
     }
     // from_env reads only what the agent's allow list passed: the region,
@@ -287,7 +331,7 @@ fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
         (Some(_), None) => {
             return Err(RunError::Contract(format!(
                 "connection {}: an access key id without its secret",
-                spec.sink.conn_id
+                place.conn_id
             )));
         }
         _ => {}
@@ -299,17 +343,17 @@ fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
         b = b.with_skip_signature(true);
     }
     if let Some(url) = extra(conn, P, "endpoint_url") {
-        endpoint::check(&spec.sink.conn_id, "endpoint_url", url, sends)?;
+        endpoint::check(place.conn_id, "endpoint_url", url, sends)?;
         b = b
             .with_endpoint(url)
             .with_allow_http(url.starts_with("http://"));
     }
     let store = b
         .build()
-        .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.sink.conn_id)))?;
+        .map_err(|e| RunError::Contract(format!("connection {}: {e}", place.conn_id)))?;
     Ok(Opened {
         store: Arc::new(store),
-        root: root(&path, spec)?,
+        root: root(&path, place)?,
         location: format!("s3://{bucket}/{path}"),
     })
 }

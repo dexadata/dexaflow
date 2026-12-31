@@ -123,7 +123,7 @@ pub fn sink(
     options: WriterOptions,
 ) -> Result<BigQuerySink<RestWarehouse>, RunError> {
     let target = target(spec, conn)?;
-    let (gcs, root, location) = store::gcs_store(spec, conn)?;
+    let (gcs, root, location) = store::gcs_store(&store::Place::sink(spec), conn)?;
     let tokens: Arc<dyn TokenSource> = Arc::new(Arc::clone(gcs.credentials()));
     let mut warehouse = RestWarehouse::new(&target.job_project, target.location.as_deref(), tokens);
     if let Some(endpoint) = &target.endpoint {
