@@ -24,6 +24,7 @@ dexaflow-sink-bigquery = { path = "../sink-bigquery", version = "0.0.0" }
 dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
 dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
 dexaflow-source-mysql = { path = "../source-mysql", version = "0.0.0" }
+dexaflow-source-object-store = { path = "../source-object-store", version = "0.0.0" }
 dexaflow-source-postgres = { path = "../source-postgres", version = "0.0.0" }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
 object_store = { version = "0.14.3", default-features = false, features = ["aws", "fs", "gcp", "tokio"] }
@@ -36,7 +37,7 @@ tokio = { version = "1.55.0", features = ["rt-multi-thread", "signal", "macros",
 url = "2.5.9"
 
 [dev-dependencies]
-parquet = { version = "60.3.0", default-features = false, features = ["lz4", "snap", "zstd"] }
+parquet = { version = "60.3.0", default-features = false, features = ["arrow", "lz4", "snap", "zstd"] }
 reqwest = { version = "0.13.6", default-features = false, features = ["rustls"] }
 tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime"] }
 

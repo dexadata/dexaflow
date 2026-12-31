@@ -132,7 +132,7 @@ fn a_sink_retention_below_the_floor_is_a_contract_error_naming_the_connection() 
 fn a_span_names_the_database_only_when_the_connection_has_one() {
     let names = |conn: serde_json::Value| -> Vec<String> {
         let conn: Connection = serde_json::from_value(conn).unwrap();
-        db_attributes::<MySqlSource>(&conn, "plan")
+        MySqlSource::client_attributes(&conn, "plan")
             .iter()
             .map(|kv| kv.key.to_string())
             .collect()
@@ -143,7 +143,7 @@ fn a_span_names_the_database_only_when_the_connection_has_one() {
             .contains(&"db.namespace".to_owned())
     );
     let conn: Connection = serde_json::from_value(json!({"conn_type": "postgres"})).unwrap();
-    let attrs = db_attributes::<PostgresSource>(&conn, "copy");
+    let attrs = PostgresSource::client_attributes(&conn, "copy");
     assert!(
         attrs
             .iter()
