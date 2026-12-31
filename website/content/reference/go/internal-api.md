@@ -721,7 +721,7 @@ type DagLatestRunsReader interface {
 ```
 
 <a name="DagListCountsReader"></a>
-## type [DagListCountsReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dag_list_counts.go#L27-L32>)
+## type [DagListCountsReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dag_list_counts.go#L28-L33>)
 
 DagListCountsReader serves the counters of the Airflow 3.4 Dags list: runs per state of each DAG, and the task states of each DAG's recent runs.
 
