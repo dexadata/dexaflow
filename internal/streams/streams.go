@@ -229,7 +229,7 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
 	}
 	if p := s.Sink.PartitionBy; p != nil {
-		out.Sink.PartitionBy = &domain.StreamPartitionBy{Field: p.Field, Granularity: orDefault(p.Granularity, "day")}
+		out.Sink.PartitionBy = &domain.StreamPartitionBy{Field: p.Field, Granularity: orDefault(p.Granularity, "day"), Immutable: p.Immutable}
 	}
 	out.Sink.ClusterBy = slices.Clone(s.Sink.ClusterBy)
 	if s.DataTasks > 1 {

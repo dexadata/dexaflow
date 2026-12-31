@@ -32,10 +32,12 @@ var sinkClasses = map[domain.StreamFormat]map[domain.StreamMode]sinkClass{
 		domain.StreamModeAppend:  idempotent,
 	},
 	// BigQuery publishes the rows, the commit id and the cursor in one
-	// multi statement transaction; it has no merge by key yet.
+	// multi statement transaction, a merge by key included (ADR 0127
+	// amendment of 2026-12-31).
 	domain.StreamFormatBigQuery: {
 		domain.StreamModeReplace: transactional,
 		domain.StreamModeAppend:  transactional,
+		domain.StreamModeMerge:   transactional,
 	},
 	// Postgres publishes the staged rows, the commit id and the cursor in
 	// one transaction on the sink database, a merge by key included.

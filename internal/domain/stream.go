@@ -195,6 +195,9 @@ type StreamSink struct {
 type StreamPartitionBy struct {
 	Field       string `json:"field" yaml:"field"`
 	Granularity string `json:"granularity,omitempty" yaml:"granularity,omitempty"`
+	// Immutable says a row never changes the column, so a merge reads only
+	// the partitions its rows fall in.
+	Immutable bool `json:"immutable,omitempty" yaml:"immutable,omitempty"`
 }
 
 // MaxStreamClusterColumns is how many columns BigQuery clusters a table by.

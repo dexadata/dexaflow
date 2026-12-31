@@ -103,6 +103,10 @@ pub struct Layout {
     pub partition: Option<Partition>,
     /// The clustering columns, at most four, in order.
     pub cluster: Vec<String>,
+    /// Stage columns the target leaves out: the change columns a log
+    /// capture merge keeps in the stage only (ADR 0127 amendment of
+    /// 2026-12-31, item 6).
+    pub omit: Vec<String>,
 }
 
 impl Layout {
@@ -139,6 +143,22 @@ pub struct Publish {
     pub generation: String,
     /// Rows the generation publishes.
     pub rows: u64,
+    /// How a merge matches its rows, for [`LoadMode::Merge`] only.
+    pub merge: Option<MergeBy>,
+}
+
+/// How a merge publish matches the staged rows to the target's (ADR 0127
+/// amendment of 2026-12-31).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeBy {
+    /// The key columns, in order.
+    pub key: Vec<String>,
+    /// Whether the stage holds log changes (`_op`, `_seq`, `_unchanged`
+    /// and the rest) rather than rows of a batch.
+    pub changes: bool,
+    /// The partition column to bound the merge by, when no row can change
+    /// partition: it is a key column, or the stream declares it immutable.
+    pub prune: Option<Partition>,
 }
 
 /// What a publish did.

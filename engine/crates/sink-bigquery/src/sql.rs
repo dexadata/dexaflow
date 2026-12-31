@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use dexaflow_engine_core::{Error, Expected, LoadMode};
 
-use crate::warehouse::{Granularity, HeadWrite, Layout, Publish, Tables, TimeType};
+use crate::warehouse::{Granularity, HeadWrite, Layout, MergeBy, Publish, Tables, TimeType};
 use crate::{TableId, quote_column};
 
 /// The message the publish raises when the precondition does not hold.
@@ -54,7 +54,23 @@ pub(crate) fn prepare(
     );
     if let Some(stage) = stage {
         // The stage gets its expiration after the target was made from it.
-        let create = if layout.is_empty() {
+        let create = if !layout.omit.is_empty() {
+            // A merge target leaves out the change columns only the stage
+            // keeps.
+            let omit = layout
+                .omit
+                .iter()
+                .map(|c| quote_column(c))
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", ");
+            format!(
+                "CREATE TABLE IF NOT EXISTS {}{} OPTIONS (expiration_timestamp = NULL) \
+                 AS SELECT * EXCEPT ({omit}) FROM {} WHERE FALSE",
+                t.target.sql(),
+                layout_clauses(layout)?,
+                stage.sql()
+            )
+        } else if layout.is_empty() {
             format!(
                 "CREATE TABLE IF NOT EXISTS {} LIKE {} OPTIONS (expiration_timestamp = NULL)",
                 t.target.sql(),
@@ -146,7 +162,7 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
     // head's table lock at the start of the transaction, so a concurrent
     // publish of the same target conflicts before it writes anything.
     let mut s = format!(
-        "BEGIN TRANSACTION;\n\
+        "{declare}BEGIN TRANSACTION;\n\
          IF EXISTS (SELECT 1 FROM {log} WHERE commit_id = @commit_id) THEN\n\
          \x20 COMMIT TRANSACTION;\n\
          \x20 SELECT 'already_applied' AS outcome;\n\
@@ -156,7 +172,7 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
          \x20 ROLLBACK TRANSACTION;\n\
          \x20 RAISE USING MESSAGE = '{BAD_HEAD}';\n\
          END IF;\n\
-         UPDATE {head} SET commit_id = @commit_id, cursor = {cursor}, identity = @identity, \
+         {first}UPDATE {head} SET commit_id = @commit_id, cursor = {cursor}, identity = @identity, \
          published_at = CURRENT_TIMESTAMP() WHERE {check};\n\
          IF @@row_count != 1 THEN\n\
          \x20 ROLLBACK TRANSACTION;\n\
@@ -165,11 +181,15 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
         log = t.log.sql(),
         head = t.head.sql(),
         check = check(&p.expected),
+        first = first_merge(p)?,
+        declare = declare(p),
     );
     if p.mode == LoadMode::Replace {
         let _ = writeln!(s, "DELETE FROM {} WHERE TRUE;", t.target.sql());
     }
-    if let Some(stage) = &p.stage {
+    if let (Some(stage), Some(m)) = (&p.stage, &p.merge) {
+        s.push_str(&merge(&p.tables.target, stage, &p.columns, m)?);
+    } else if let Some(stage) = &p.stage {
         let cols = p
             .columns
             .iter()
@@ -192,6 +212,324 @@ pub(crate) fn publish(p: &Publish) -> Result<String, dexaflow_engine_core::Error
         log = t.log.sql(),
     );
     Ok(s)
+}
+
+/// The message a merge raises for a stage row whose key has a null.
+pub(crate) const NULL_KEY: &str = "dexaflow-merge-null-key";
+
+/// The message a batch merge raises for a key the stage holds twice, and
+/// the first merge for a key the target already holds twice.
+pub(crate) const DUPLICATE_KEY: &str = "dexaflow-merge-duplicate-key";
+
+/// The message a log capture merge raises for a change that keeps a
+/// column's value (`_unchanged`) for a key the target does not hold.
+pub(crate) const UNKNOWN_VALUE: &str = "dexaflow-merge-unchanged-value-unknown";
+
+/// The change columns a log capture stage holds besides the source's.
+const CHANGE_COLUMNS: [&str; 6] = [
+    "_op",
+    "_seq",
+    "_position",
+    "_xid",
+    "_commit_ts",
+    "_unchanged",
+];
+
+/// The temporary table a log capture merge keeps its winning changes in.
+const CHANGES: &str = "_dexaflow_changes";
+
+/// A GoogleSQL string literal of a column name ([`quote_column`] refused
+/// backslashes and control characters already).
+fn literal(name: &str) -> String {
+    format!("'{}'", name.replace('\'', "\\'"))
+}
+
+/// `ROLLBACK` and `RAISE` with `message`, which may be an expression.
+fn fail(message: &str) -> String {
+    format!("\x20 ROLLBACK TRANSACTION;\n\x20 RAISE USING MESSAGE = {message};\n")
+}
+
+/// `TO_JSON_STRING(STRUCT(k...))` of `rows`, the sample a key error names.
+fn sample(key: &[String], from: &str, rest: &str) -> String {
+    format!(
+        "CONCAT(' ', (SELECT TO_JSON_STRING(STRUCT({k})) FROM {from} {rest} LIMIT 1))",
+        k = key.join(", ")
+    )
+}
+
+/// The check, before the head moves, that a merge into a target the
+/// stream did not create (the head has no commit yet) finds one row per
+/// key there: BigQuery keeps no unique constraint, and a merge keeps one
+/// row per key only if the target starts with one (item 7). Empty for
+/// every other publish.
+fn first_merge(p: &Publish) -> Result<String, Error> {
+    let (Some(m), Some(_)) = (&p.merge, &p.stage) else {
+        return Ok(String::new());
+    };
+    let key = quoted(&m.key)?;
+    let target = p.tables.target.sql();
+    let dup = format!("GROUP BY {k} HAVING COUNT(*) > 1", k = key.join(", "));
+    Ok(format!(
+        "IF (SELECT commit_id FROM {head}) IS NULL THEN\n\
+         \x20 IF EXISTS (SELECT 1 FROM {target} {dup}) THEN\n\
+         {fail}\
+         \x20 END IF;\n\
+         END IF;\n",
+        head = p.tables.head.sql(),
+        fail = fail(&format!(
+            "CONCAT('{DUPLICATE_KEY}: {target} already holds a key twice:', {})",
+            sample(&key, &target, &dup)
+        )),
+    ))
+}
+
+fn quoted(names: &[String]) -> Result<Vec<String>, Error> {
+    names.iter().map(|c| quote_column(c)).collect()
+}
+
+/// The statements of a merge publish (ADR 0127 amendment of 2026-12-31),
+/// after the head moved, inside the transaction.
+///
+/// A batch stage must hold one row per key and its rows update or insert;
+/// a batch merge never deletes. A log capture stage keeps, per key, the
+/// change with the highest `_seq`, with every column named in its
+/// `_unchanged` taken from the latest earlier change of the commit that
+/// carried it, else from the target; the change applies only over a row
+/// with a lower `_seq`, and a winning delete removes the row.
+fn merge(
+    target: &TableId,
+    stage: &TableId,
+    columns: &[String],
+    m: &MergeBy,
+) -> Result<String, Error> {
+    if m.key.is_empty() {
+        return Err(Error::Invalid("a merge needs a unique_key".into()));
+    }
+    for k in &m.key {
+        if !columns.contains(k) {
+            return Err(Error::Invalid(format!("the stream has no key column {k}")));
+        }
+    }
+    let key = quoted(&m.key)?;
+    let stage = stage.sql();
+    let target = target.sql();
+    let mut s = String::new();
+    let nulls = key
+        .iter()
+        .map(|k| format!("{k} IS NULL"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let _ = write!(
+        s,
+        "IF EXISTS (SELECT 1 FROM {stage} WHERE {nulls}) THEN\n{}END IF;\n",
+        fail(&format!(
+            "CONCAT('{NULL_KEY}: a row of the stage has a null in its key {}')",
+            m.key.join(", ").replace('\'', "\\'")
+        ))
+    );
+    let on = key
+        .iter()
+        .map(|k| format!("T.{k} = S.{k}"))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    if m.changes {
+        change_merge(&mut s, &target, &stage, columns, m, &key, &on)?;
+    } else {
+        batch_merge(&mut s, &target, &stage, columns, m, &key, &on)?;
+    }
+    Ok(s)
+}
+
+/// The log capture part of [`merge`].
+fn change_merge(
+    s: &mut String,
+    target: &str,
+    stage: &str,
+    columns: &[String],
+    m: &MergeBy,
+    key: &[String],
+    on: &str,
+) -> Result<(), Error> {
+    let data: Vec<&String> = columns
+        .iter()
+        .filter(|c| !CHANGE_COLUMNS.contains(&c.as_str()))
+        .collect();
+    let rest: Vec<&String> = data
+        .iter()
+        .copied()
+        .filter(|c| !m.key.contains(c))
+        .collect();
+    let partition = key.join(", ");
+    let mut select = key.to_vec();
+    for c in &rest {
+        let q = quote_column(c)?;
+        select.push(format!(
+            "LAST_VALUE(IF(_unchanged IS NOT NULL AND {lit} IN UNNEST(JSON_VALUE_ARRAY(_unchanged)), \
+             NULL, STRUCT({q} AS v)) IGNORE NULLS) OVER w AS {q}",
+            lit = literal(c)
+        ));
+    }
+    let _ = writeln!(
+        s,
+        "CREATE TEMP TABLE {CHANGES} AS SELECT {cols}, _op, _seq, _commit_ts FROM {stage} WHERE TRUE \
+         QUALIFY ROW_NUMBER() OVER (PARTITION BY {partition} ORDER BY _seq DESC) = 1 \
+         WINDOW w AS (PARTITION BY {partition} ORDER BY _seq ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);",
+        cols = select.join(", ")
+    );
+    if !rest.is_empty() {
+        let unknown = rest
+            .iter()
+            .map(|c| quote_column(c).map(|q| format!("S.{q} IS NULL")))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(" OR ");
+        let found = format!(
+            "S WHERE S._op != 'delete' AND ({unknown}) AND NOT EXISTS (SELECT 1 FROM {target} T WHERE {on})"
+        );
+        let _ = write!(
+            s,
+            "IF EXISTS (SELECT 1 FROM {CHANGES} {found}) THEN\n{}END IF;\n",
+            fail(&format!(
+                "CONCAT('{UNKNOWN_VALUE}: a change keeps a value the target does not hold, for key', {})",
+                sample(
+                    &key.iter().map(|k| format!("S.{k}")).collect::<Vec<_>>(),
+                    CHANGES,
+                    &found
+                )
+            ))
+        );
+    }
+    let mut sets = Vec::new();
+    let mut values = key.iter().map(|k| format!("S.{k}")).collect::<Vec<_>>();
+    let mut names = key.to_vec();
+    for c in &rest {
+        let q = quote_column(c)?;
+        sets.push(format!("{q} = IF(S.{q} IS NULL, T.{q}, S.{q}.v)"));
+        values.push(format!("S.{q}.v"));
+        names.push(q);
+    }
+    sets.push("_seq = S._seq".into());
+    sets.push("_commit_ts = S._commit_ts".into());
+    names.extend(["_seq".to_owned(), "_commit_ts".to_owned()]);
+    values.extend(["S._seq".to_owned(), "S._commit_ts".to_owned()]);
+    let newer = "(T._seq IS NULL OR S._seq > T._seq)";
+    let body = |on: &str| {
+        format!(
+            "MERGE {target} T USING {CHANGES} S ON {on}\n\
+             WHEN MATCHED AND {newer} AND S._op = 'delete' THEN DELETE\n\
+             WHEN MATCHED AND {newer} THEN UPDATE SET {sets}\n\
+             WHEN NOT MATCHED AND S._op != 'delete' THEN INSERT ({names}) VALUES ({values});\n",
+            sets = sets.join(", "),
+            names = names.join(", "),
+            values = values.join(", "),
+        )
+    };
+    let value = |c: &str| {
+        if m.key.iter().any(|k| k == c) {
+            quote_column(c)
+        } else {
+            quote_column(c).map(|q| format!("{q}.v"))
+        }
+    };
+    s.push_str(&pruned(m.prune.as_ref(), CHANGES, on, value, body)?);
+    let _ = writeln!(s, "DROP TABLE {CHANGES};");
+    Ok(())
+}
+
+/// The batch part of [`merge`].
+fn batch_merge(
+    s: &mut String,
+    target: &str,
+    stage: &str,
+    columns: &[String],
+    m: &MergeBy,
+    key: &[String],
+    on: &str,
+) -> Result<(), Error> {
+    let _ = write!(
+        s,
+        "IF EXISTS (SELECT 1 FROM {stage} GROUP BY {k} HAVING COUNT(*) > 1) THEN\n{}END IF;\n",
+        fail(&format!(
+            "CONCAT('{DUPLICATE_KEY}: the stream holds a key twice in one run; give each key one row in the source or the transform:', {})",
+            sample(
+                key,
+                stage,
+                &format!("GROUP BY {} HAVING COUNT(*) > 1", key.join(", "))
+            )
+        )),
+        k = key.join(", ")
+    );
+    let all = quoted(columns)?;
+    let sets: Vec<String> = columns
+        .iter()
+        .filter(|c| !m.key.contains(c))
+        .map(|c| quote_column(c).map(|q| format!("{q} = S.{q}")))
+        .collect::<Result<_, _>>()?;
+    let matched = if sets.is_empty() {
+        String::new()
+    } else {
+        format!("WHEN MATCHED THEN UPDATE SET {}\n", sets.join(", "))
+    };
+    let body = |on: &str| {
+        format!(
+            "MERGE {target} T USING {stage} S ON {on}\n\
+             {matched}\
+             WHEN NOT MATCHED THEN INSERT ({names}) VALUES ({values});\n",
+            names = all.join(", "),
+            values = all
+                .iter()
+                .map(|c| format!("S.{c}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
+    };
+    s.push_str(&pruned(m.prune.as_ref(), stage, on, quote_column, body)?);
+    Ok(())
+}
+
+/// The merge `body` makes for a join condition, bounded to the partitions
+/// the rows of `from` fall in when the merge may prune: only when every
+/// row there has a value in the partition column (a delete may carry its
+/// key alone), else over the whole target. The bounds are script
+/// variables, so BigQuery prunes before it reads.
+fn pruned(
+    prune: Option<&crate::warehouse::Partition>,
+    from: &str,
+    on: &str,
+    value: impl Fn(&str) -> Result<String, Error>,
+    body: impl Fn(&str) -> String,
+) -> Result<String, Error> {
+    let Some(p) = prune else {
+        return Ok(body(on));
+    };
+    let col = quote_column(&p.field)?;
+    let v = value(&p.field)?;
+    Ok(format!(
+        "SET (_dexaflow_lo, _dexaflow_hi) = (SELECT AS STRUCT MIN({v}), MAX({v}) FROM {from});\n\
+         IF _dexaflow_lo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM {from} WHERE {v} IS NULL) THEN\n\
+         {pruned}\
+         ELSE\n\
+         {whole}\
+         END IF;\n",
+        pruned = body(&format!(
+            "{on} AND T.{col} BETWEEN _dexaflow_lo AND _dexaflow_hi"
+        )),
+        whole = body(on),
+    ))
+}
+
+/// The `DECLARE` a pruned merge needs at the start of its script.
+fn declare(p: &Publish) -> String {
+    match p.merge.as_ref().and_then(|m| m.prune.as_ref()) {
+        Some(part) if p.stage.is_some() => {
+            let kind = match part.kind {
+                TimeType::Date => "DATE",
+                TimeType::Timestamp => "TIMESTAMP",
+                TimeType::Datetime => "DATETIME",
+            };
+            format!("DECLARE _dexaflow_lo, _dexaflow_hi {kind};\n")
+        }
+        _ => String::new(),
+    }
 }
 
 /// The named parameters of [`publish`]: `(name, type, value)`.
@@ -330,6 +668,7 @@ mod tests {
             stream: "a/b/c".into(),
             generation: "g".into(),
             rows: 3,
+            merge: None,
         }
     }
 
@@ -473,6 +812,7 @@ SELECT 'applied' AS outcome;"
                 granularity,
             }),
             cluster: cluster.iter().map(|c| (*c).to_owned()).collect(),
+            omit: Vec::new(),
         }
     }
 
@@ -504,6 +844,7 @@ SELECT 'applied' AS outcome;"
         let only_cluster = Layout {
             partition: None,
             cluster: vec!["id".into()],
+            omit: Vec::new(),
         };
         let sql = prepare(&t, Some(&stage), &only_cluster).unwrap();
         assert!(sql.contains("`p.d.t` CLUSTER BY `id` OPTIONS"), "{sql}");
@@ -570,6 +911,248 @@ SELECT 'applied' AS outcome;"
             epoch: 7,
             head: r#"{"stream_head":1}"#.into(),
         }
+    }
+
+    fn merge_of(changes: bool, columns: &[&str], prune: Option<crate::Partition>) -> Publish {
+        let mut p = publish_of(LoadMode::Merge, Expected::Replaces(None), true);
+        p.columns = columns.iter().map(|c| (*c).to_owned()).collect();
+        p.merge = Some(MergeBy {
+            key: vec!["id".into()],
+            changes,
+            prune,
+        });
+        p
+    }
+
+    fn at_hour() -> crate::Partition {
+        crate::Partition {
+            field: "at".into(),
+            kind: TimeType::Timestamp,
+            granularity: Granularity::Hour,
+        }
+    }
+
+    fn position(sql: &str, part: &str) -> usize {
+        sql.find(part)
+            .unwrap_or_else(|| panic!("no {part:?} in {sql}"))
+    }
+
+    #[test]
+    fn a_batch_merge_upserts_by_key_and_refuses_a_key_twice_or_null() {
+        let sql = publish(&merge_of(false, &["id", "name"], None)).unwrap();
+        let first = position(
+            &sql,
+            "IF (SELECT commit_id FROM `p.d._dexaflow_t_head`) IS NULL",
+        );
+        let head = position(&sql, "UPDATE `p.d._dexaflow_t_head`");
+        let nulls = position(&sql, "WHERE `id` IS NULL) THEN");
+        let dup = position(&sql, "the stream holds a key twice");
+        let merge = position(&sql, "MERGE `p.d.t` T USING");
+        let log = position(&sql, "INSERT INTO `p.d._dexaflow_t_log`");
+        assert!(
+            first < head && head < nulls && nulls < dup && dup < merge && merge < log,
+            "{sql}"
+        );
+        assert!(sql.contains(" S ON T.`id` = S.`id`\n"), "{sql}");
+        assert!(
+            sql.contains("WHEN MATCHED THEN UPDATE SET `name` = S.`name`\n"),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("WHEN NOT MATCHED THEN INSERT (`id`, `name`) VALUES (S.`id`, S.`name`);"),
+            "{sql}"
+        );
+        // A batch never deletes, and inserts nothing outside the merge.
+        assert!(!sql.contains("DELETE"), "{sql}");
+        assert!(!sql.contains("INSERT INTO `p.d.t`"), "{sql}");
+        assert!(
+            sql.contains(DUPLICATE_KEY) && sql.contains(NULL_KEY),
+            "{sql}"
+        );
+        // The target is checked for a key held twice on the first merge
+        // only.
+        assert!(
+            sql.contains("IF EXISTS (SELECT 1 FROM `p.d.t` GROUP BY `id` HAVING COUNT(*) > 1)"),
+            "{sql}"
+        );
+        assert!(!sql.starts_with("DECLARE"), "{sql}");
+    }
+
+    #[test]
+    fn a_batch_merge_of_key_columns_only_inserts_what_is_missing() {
+        let sql = publish(&merge_of(false, &["id"], None)).unwrap();
+        assert!(!sql.contains("WHEN MATCHED"), "{sql}");
+        assert!(
+            sql.contains("WHEN NOT MATCHED THEN INSERT (`id`) VALUES (S.`id`);"),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn a_change_merge_applies_the_newest_change_per_key_over_an_older_row() {
+        let cols = [
+            "id",
+            "name",
+            "_op",
+            "_seq",
+            "_position",
+            "_xid",
+            "_commit_ts",
+            "_unchanged",
+        ];
+        let sql = publish(&merge_of(true, &cols, None)).unwrap();
+        assert!(
+            sql.contains(
+                "CREATE TEMP TABLE _dexaflow_changes AS SELECT `id`, LAST_VALUE(IF(_unchanged IS NOT NULL \
+                 AND 'name' IN UNNEST(JSON_VALUE_ARRAY(_unchanged)), NULL, STRUCT(`name` AS v)) IGNORE NULLS) \
+                 OVER w AS `name`, _op, _seq, _commit_ts FROM `p.d._dexaflow_t_stage_"
+            ),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(
+                "WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY `id` ORDER BY _seq DESC) = 1 \
+                 WINDOW w AS (PARTITION BY `id` ORDER BY _seq ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);"
+            ),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("MERGE `p.d.t` T USING _dexaflow_changes S ON T.`id` = S.`id`\n"),
+            "{sql}"
+        );
+        let newer = "(T._seq IS NULL OR S._seq > T._seq)";
+        assert!(
+            sql.contains(&format!(
+                "WHEN MATCHED AND {newer} AND S._op = 'delete' THEN DELETE\n"
+            )),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(&format!(
+                "WHEN MATCHED AND {newer} THEN UPDATE SET `name` = IF(S.`name` IS NULL, T.`name`, S.`name`.v), \
+                 _seq = S._seq, _commit_ts = S._commit_ts\n"
+            )),
+            "{sql}"
+        );
+        // The target holds the source columns with `_seq` and `_commit_ts`.
+        assert!(
+            sql.contains(
+                "WHEN NOT MATCHED AND S._op != 'delete' THEN INSERT (`id`, `name`, _seq, _commit_ts) \
+                 VALUES (S.`id`, S.`name`.v, S._seq, S._commit_ts);"
+            ),
+            "{sql}"
+        );
+        // A kept value the target does not hold fails before the merge.
+        let unknown = position(&sql, UNKNOWN_VALUE);
+        assert!(unknown < position(&sql, "MERGE `p.d.t`"), "{sql}");
+        assert!(
+            sql.contains("NOT EXISTS (SELECT 1 FROM `p.d.t` T WHERE T.`id` = S.`id`)"),
+            "{sql}"
+        );
+        assert!(
+            position(&sql, "DROP TABLE _dexaflow_changes;")
+                < position(&sql, "COMMIT TRANSACTION;\nSELECT 'applied'")
+        );
+        // No duplicate check of the stage: the newest change wins.
+        assert!(!sql.contains("the stream holds a key twice"), "{sql}");
+    }
+
+    #[test]
+    fn a_column_name_with_a_quote_is_a_safe_literal() {
+        let sql = publish(&merge_of(
+            true,
+            &["id", "it's", "_op", "_seq", "_commit_ts", "_unchanged"],
+            None,
+        ))
+        .unwrap();
+        assert!(sql.contains(r"AND 'it\'s' IN UNNEST"), "{sql}");
+    }
+
+    #[test]
+    fn a_merge_prunes_by_its_partition_only_when_every_row_has_one() {
+        let sql = publish(&merge_of(false, &["id", "at"], Some(at_hour()))).unwrap();
+        assert!(
+            sql.starts_with("DECLARE _dexaflow_lo, _dexaflow_hi TIMESTAMP;\nBEGIN TRANSACTION;"),
+            "{sql}"
+        );
+        assert!(sql.contains("SET (_dexaflow_lo, _dexaflow_hi) = (SELECT AS STRUCT MIN(`at`), MAX(`at`) FROM `p.d._dexaflow_t_stage_"), "{sql}");
+        assert!(
+            sql.contains(
+                "IF _dexaflow_lo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `p.d._dexaflow_t_stage_"
+            ),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("S ON T.`id` = S.`id` AND T.`at` BETWEEN _dexaflow_lo AND _dexaflow_hi\n"),
+            "{sql}"
+        );
+        assert_eq!(sql.matches("MERGE `p.d.t`").count(), 2, "{sql}");
+        assert!(
+            position(&sql, "\nELSE\n") < position(&sql, "S ON T.`id` = S.`id`\n"),
+            "{sql}"
+        );
+        // A change's partition value sits in its struct unless it is a key.
+        let changes = publish(&merge_of(
+            true,
+            &["id", "at", "_op", "_seq", "_commit_ts", "_unchanged"],
+            Some(at_hour()),
+        ))
+        .unwrap();
+        assert!(
+            changes.contains("MIN(`at`.v), MAX(`at`.v) FROM _dexaflow_changes"),
+            "{changes}"
+        );
+        assert!(changes.contains("WHERE `at`.v IS NULL"), "{changes}");
+        let mut date = at_hour();
+        date.kind = TimeType::Date;
+        assert!(
+            publish(&merge_of(false, &["id", "at"], Some(date)))
+                .unwrap()
+                .starts_with("DECLARE _dexaflow_lo, _dexaflow_hi DATE;")
+        );
+    }
+
+    #[test]
+    fn a_merge_without_rows_moves_only_the_head() {
+        let mut p = merge_of(false, &["id"], Some(at_hour()));
+        p.stage = None;
+        let sql = publish(&p).unwrap();
+        assert!(
+            !sql.contains("MERGE") && !sql.contains("DECLARE") && !sql.contains("GROUP BY"),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn a_merge_needs_its_key_among_the_columns() {
+        let mut p = merge_of(false, &["name"], None);
+        assert!(matches!(publish(&p), Err(Error::Invalid(m)) if m.contains("no key column id")));
+        p.merge.as_mut().unwrap().key.clear();
+        assert!(matches!(publish(&p), Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn a_change_merge_target_leaves_out_the_stage_only_columns() {
+        let t = tables();
+        let stage = t.stage(&CommitId::parse(&"c".repeat(64)).unwrap()).unwrap();
+        let layout = Layout {
+            omit: vec![
+                "_op".into(),
+                "_position".into(),
+                "_xid".into(),
+                "_unchanged".into(),
+            ],
+            ..Layout::default()
+        };
+        let sql = prepare(&t, Some(&stage), &layout).unwrap();
+        assert!(
+            sql.contains(&format!(
+                "CREATE TABLE IF NOT EXISTS `p.d.t` OPTIONS (expiration_timestamp = NULL) AS SELECT * EXCEPT \
+                 (`_op`, `_position`, `_xid`, `_unchanged`) FROM {} WHERE FALSE;",
+                stage.sql()
+            )),
+            "{sql}"
+        );
     }
 
     #[test]

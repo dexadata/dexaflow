@@ -137,10 +137,6 @@ pub async fn run(
             let sink = parquet_sink(spec, conn, budget.writer.clone())?;
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
-        Format::Bigquery if mode == LoadMode::Merge => Err(RunError::Unsupported(
-            "mode merge has no BigQuery sink in this build; use format postgres, or mode append or replace"
-                .into(),
-        )),
         Format::Bigquery => {
             let attempt = (inv.task.try_number, inv.task.attempt_epoch);
             let sink = bigquery::sink(spec, conn, attempt, budget.writer.clone())?;

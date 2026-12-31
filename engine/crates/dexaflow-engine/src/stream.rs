@@ -288,6 +288,10 @@ pub struct PartitionBy {
     /// The unit; absent is a day.
     #[serde(default)]
     pub granularity: Option<Granularity>,
+    /// Whether a row never changes this column, so a merge reads only the
+    /// partitions its rows fall in.
+    #[serde(default)]
+    pub immutable: bool,
 }
 
 /// The unit of a time partition.

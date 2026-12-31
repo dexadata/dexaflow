@@ -123,6 +123,7 @@ pub fn sink(
             Granularity::Month => Unit::Month,
             Granularity::Year => Unit::Year,
         },
+        immutable: p.immutable,
     });
     BigQuerySink::new(warehouse, staging, target.table)
         .and_then(|s| s.with_layout(partition, spec.sink.cluster_by.clone()))

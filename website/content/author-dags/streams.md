@@ -50,9 +50,9 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.path` | with `parquet` and `bigquery` | Location inside the sink, such as a prefix of a bucket. With `format: bigquery`, the prefix where the load files stage. Refused by `postgres`. |
 | `sink.format` | no | `parquet` (the default), `bigquery` or `postgres`. See [loading into BigQuery](#loading-into-bigquery) and [loading into Postgres](#loading-into-postgres). |
 | `sink.table` | with `bigquery` and `postgres` | The BigQuery table, `dataset.table` or `project.dataset.table`, or the Postgres table, `schema.table`. Refused by `parquet`. |
-| `sink.partition_by` | no | `{field, granularity}`: partitions the BigQuery table by a date or timestamp column, by `hour`, `day` (default), `month` or `year`. Only with `bigquery`. |
+| `sink.partition_by` | no | `{field, granularity, immutable}`: partitions the BigQuery table by a date or timestamp column, by `hour`, `day` (default), `month` or `year`. `immutable: true` says a row never changes that column, so a `merge` reads only the partitions its rows fall in (it does so without it when the column is in `key`). Only with `bigquery`. |
 | `sink.cluster_by` | no | Up to four columns that cluster the BigQuery table. Only with `bigquery`. |
-| `mode` | no | `replace` (default), `append` or `merge` (Postgres only). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
+| `mode` | no | `replace` (default), `append` or `merge` (BigQuery and Postgres). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
 | `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). A time cursor's window ends this long before the source's clock; an integer cursor waits up to this long for the transactions writing to the table to end, and the plan fails past it. Default `60`. Only with `cursor_column`. |
@@ -66,8 +66,8 @@ mode can promise: a sink that can only deliver at least once refuses
 each load in one conditional write, so `replace` and `append` are exactly
 once for a reader that follows its log. It has no merge by key yet, so a
 `merge` stream to Parquet is refused at compile with
-`there is no sink for format "parquet" in mode "merge"`. Postgres merges
-by key in the publish transaction: a run whose rows hold one key twice, or
+`there is no sink for format "parquet" in mode "merge"`. BigQuery and
+Postgres merge by key in the publish transaction: a run whose rows hold one key twice, or
 a null key, fails its commit with the target untouched, and a batch merge
 never deletes a row.
 

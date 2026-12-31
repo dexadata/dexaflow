@@ -5,14 +5,15 @@ use std::sync::Arc;
 
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{
-    Attempt, CommitId, CommitOutcome, CommitStatus, DoneMarker, Error, FORMAT, Generation,
+    Attempt, Capture, CommitId, CommitOutcome, CommitStatus, DoneMarker, Error, FORMAT, Generation,
     LoadMode, Manifest, NoObserver, Sink, SinkClass, SinkHead, Step, StepObserver, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetStaging, ParquetWriter};
 use serde::Deserialize;
 
 use crate::warehouse::{
-    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
+    Granularity, JobCost, Layout, MergeBy, Partition, Publish, PublishOutcome, Tables, TimeType,
+    Warehouse,
 };
 use crate::{TableId, names};
 
@@ -45,7 +46,15 @@ pub struct PartitionBy {
     pub field: String,
     /// The partition unit.
     pub granularity: Granularity,
+    /// Whether a row never changes this column, so a merge may read only
+    /// the partitions its rows fall in (dbt-style `partition_by` has no
+    /// such field; ADR 0127 amendment of 2026-12-31, item 8).
+    pub immutable: bool,
 }
+
+/// The change columns a log capture stage holds that a merge target
+/// leaves out.
+const STAGE_ONLY: [&str; 4] = ["_op", "_position", "_xid", "_unchanged"];
 
 /// The most clustering columns BigQuery takes.
 pub const MAX_CLUSTER_COLUMNS: usize = 4;
@@ -164,7 +173,24 @@ impl<W: Warehouse> BigQuerySink<W> {
         Ok(Layout {
             partition,
             cluster: self.cluster.clone(),
+            omit: Vec::new(),
         })
+    }
+
+    /// How a merge of `manifest` matches its rows. The merge reads only
+    /// the partitions its rows fall in when no row can move: the partition
+    /// column is a key column, or the stream declares it immutable.
+    fn merge_by(&self, manifest: &Manifest, layout: &Layout) -> MergeBy {
+        let immutable = self.partition.as_ref().is_some_and(|p| p.immutable);
+        let prune = layout
+            .partition
+            .clone()
+            .filter(|p| immutable || manifest.unique_key.contains(&p.field));
+        MergeBy {
+            key: manifest.unique_key.clone(),
+            changes: manifest.capture == Capture::Log,
+            prune,
+        }
     }
 
     /// The try number and attempt epoch of the commit task that uses this
@@ -275,7 +301,10 @@ impl<W: Warehouse> BigQuerySink<W> {
             (None, Vec::new(), Layout::default())
         } else {
             // A layout that cannot be built fails before any load job runs.
-            let layout = self.layout(&manifest.table_schema)?;
+            let mut layout = self.layout(&manifest.table_schema)?;
+            if manifest.mode == LoadMode::Merge && manifest.capture == Capture::Log {
+                layout.omit = STAGE_ONLY.iter().map(|c| (*c).to_owned()).collect();
+            }
             let stage = self.tables.stage(&manifest.commit_id)?;
             let uris: Vec<String> = manifest
                 .files
@@ -313,6 +342,7 @@ impl<W: Warehouse> BigQuerySink<W> {
                 ),
                 generation: manifest.generation.key(),
                 rows: manifest.rows,
+                merge: (manifest.mode == LoadMode::Merge).then(|| self.merge_by(manifest, &layout)),
             })
             .await?;
         Ok(match outcome {
@@ -395,7 +425,14 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
         let Some(found) = self.published_columns().await? else {
             return Ok(());
         };
-        let want: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+        let mut want: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+        // A log capture merge target holds the change's `_seq` and
+        // `_commit_ts` but not the columns only its stage keeps.
+        if STAGE_ONLY.iter().all(|c| want.contains(c))
+            && STAGE_ONLY.iter().all(|c| !found.iter().any(|f| f == c))
+        {
+            want.retain(|w| !STAGE_ONLY.contains(w));
+        }
         // The publish names its columns, so their order does not matter.
         let missing: Vec<&str> = want
             .iter()

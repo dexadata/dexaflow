@@ -64,6 +64,6 @@ pub use rest::{DEFAULT_ENDPOINT, DEFAULT_JOB_TIMEOUT, RestWarehouse, TokenSource
 pub use sink::{BigQuerySink, MAX_CLUSTER_COLUMNS, MAX_PUBLISH_RUNS, PartitionBy};
 pub use stream_head::BigQueryStreamHeads;
 pub use warehouse::{
-    Granularity, HeadWrite, JobCost, Layout, Partition, Publish, PublishOutcome, StoredHead,
-    Tables, TimeType, Warehouse,
+    Granularity, HeadWrite, JobCost, Layout, MergeBy, Partition, Publish, PublishOutcome,
+    StoredHead, Tables, TimeType, Warehouse,
 };

@@ -4,8 +4,8 @@ The BigQuery sink of Dexa Engine. A stream's data tasks stage Parquet files
 in Cloud Storage. Its commit task loads them into a stage table with a load
 job, then publishes them into the target in one BigQuery transaction. The
 same transaction moves the target's head row (commit id, cursor and the
-identity of the stream) and appends to its log, so `replace` and `append`
-are exactly once (ADR 0127). Partitioning and clustering use dbt's names
+identity of the stream) and appends to its log, so `replace`, `append`
+and `merge` are exactly once (ADR 0127). Partitioning and clustering use dbt's names
 (ADR 0134).
 
 ## Log capture streams
@@ -37,6 +37,35 @@ stays until `BigQueryStreamHeads::remove` drops it; nothing calls that yet,
 so drop the table by hand until the stream sweep does. Each table is exactly once; tables are not
 consistent with each other at an instant, and the stream head's time is
 the one up to which all of them are.
+
+## Merge by key
+
+`mode: merge` with `key` (dbt's `unique_key`) runs a `MERGE` into the
+target inside the same publish transaction, after the head moved, so a
+commit already in the log merges nothing again (ADR 0127 amendment of
+2026-12-31).
+
+- A batch stream updates the rows whose key it holds and inserts the
+  others; it never deletes. A run whose rows hold one key twice fails the
+  commit as a contract error, naming a sample key, with the target
+  untouched.
+- A log capture stream keeps, per key, the change with the highest `_seq`,
+  applies it only over a row holding a lower `_seq` (a row never moves
+  backward), and a winning `delete` removes the row. A column named in
+  `_unchanged` keeps the value of the latest earlier change of the same
+  commit, else the target's; a change keeping a value for a key the
+  target does not hold fails as a contract error and never writes a null.
+  The target holds the source columns with `_seq` and `_commit_ts`;
+  `_op`, `_position`, `_xid` and `_unchanged` stay in the stage.
+- A null in a key column fails the commit as a contract error.
+- BigQuery has no unique constraint. A target the sink created starts
+  with one row per key; a target found with rows is checked once, on the
+  first merge, and refused if it holds a key twice.
+- A partitioned target is merged only over the partitions the rows fall
+  in when no row can move: the partition column is in `key`, or
+  `partition_by.immutable: true`. The bounds are script variables, so
+  BigQuery prunes before it reads. A run with a row lacking the partition
+  value (a delete that carries only its key) merges over the whole table.
 
 ## Credentials and scopes
 
@@ -74,6 +103,11 @@ on the staging prefix.
   published. Staged Parquet that no publish took, from a run that never
   reached its commit, is deleted by the commit task's maintenance once it
   is older than the retention (a week).
+- A merge reads the target as well as the stage, so it bills the bytes
+  of the key and changed columns over the whole target, or over the
+  partitions its rows fall in when it prunes (see Merge by key). For a
+  log capture stream that merges, a round every 15 minutes is the
+  recommended floor.
 - A log capture stream pays this per table and per publish round, and its
   head write once per round, so the round interval sets the cost. Each
   publish references four tables (stage, target, head, log), so it bills at
