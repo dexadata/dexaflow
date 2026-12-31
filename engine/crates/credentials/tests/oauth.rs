@@ -413,3 +413,32 @@ fn the_token_clients_have_their_own_timeouts() {
         Duration::from_secs(30)
     );
 }
+
+#[tokio::test]
+async fn the_token_client_timeout_alone_ends_a_hung_request() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((sock, _)) = listener.accept().await {
+            held.push(sock);
+        }
+    });
+    let f = ClientCredentials::databricks("h", "sp", inline(SECRET))
+        .unwrap()
+        .with_token_url(&format!("http://{addr}/token"))
+        .with_timeouts(Duration::from_millis(100), Duration::from_millis(100));
+    let started = std::time::Instant::now();
+    let err = tokio::time::timeout(Duration::from_secs(5), f.fetch())
+        .await
+        .expect("the client's own timeout ends the request, not this guard")
+        .unwrap_err();
+    assert_eq!(
+        err,
+        Error::Unavailable {
+            provider: "databricks_oauth_m2m",
+            reason: "timeout".to_owned()
+        }
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
