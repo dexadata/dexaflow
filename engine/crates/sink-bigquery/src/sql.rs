@@ -244,6 +244,7 @@ mod tests {
                 mode,
                 cursor_column: Some("id".into()),
                 capture: dexaflow_engine_core::Capture::Cursor,
+                unique_key: Vec::new(),
             },
             stream: "a/b/c".into(),
             generation: "g".into(),

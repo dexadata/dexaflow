@@ -122,6 +122,7 @@ fn plan(g: &Generation, mode: LoadMode, expected: Expected, to: Option<&str>) ->
         cursor_to: to.map(|c| Cursor(c.into())),
         cursor_column: to.map(|_| "at".to_owned()),
         capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: Vec::new(),
     }
 }
 
@@ -815,6 +816,7 @@ async fn the_head_row_records_the_stream_and_refuses_another() {
         generation: generation("r2"),
         mode: LoadMode::Append,
         cursor_column: Some("at".into()),
+        unique_key: Vec::new(),
     };
     let head = sink.read_cursor().await.unwrap().unwrap();
     assert_eq!(head.identity, Some(task.identity()));
