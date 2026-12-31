@@ -138,14 +138,13 @@ func TestTimeWaitStoreGuardsIntegration(t *testing.T) {
 	if ok, err := store.FailTimeWait(ctx, run, "a", domain.TaskStateFailed, "beyond the timeout"); err != nil || !ok {
 		t.Fatalf("FailTimeWait: %v %v", ok, err)
 	}
-	var state, msg string
-	var try, maxTries int
-	if err := pg.Pool.QueryRow(ctx, `SELECT ti.state::text, COALESCE(ti.error_message, ''), ti.try_number, ti.max_tries
-		FROM task_instances ti WHERE ti.dag_run_id = $1::uuid AND ti.task_id = 'a'`, run).Scan(&state, &msg, &try, &maxTries); err != nil {
+	var state, msg, kind string
+	if err := pg.Pool.QueryRow(ctx, `SELECT ti.state::text, COALESCE(ti.error_message, ''), COALESCE(ti.last_failure_kind, '')
+		FROM task_instances ti WHERE ti.dag_run_id = $1::uuid AND ti.task_id = 'a'`, run).Scan(&state, &msg, &kind); err != nil {
 		t.Fatal(err)
 	}
-	if state != "failed" || !strings.Contains(msg, "timeout") || maxTries != try {
-		t.Errorf("a = %s %q try %d max %d; want failed with the reason and no retry left", state, msg, try, maxTries)
+	if state != "failed" || !strings.Contains(msg, "timeout") || kind != "final" {
+		t.Errorf("a = %s %q kind %q; want failed with the reason, marked final so no retry is left", state, msg, kind)
 	}
 	if moved, err := store.SucceedTimeWaits(ctx, run, []string{"a", "b", "c"}); err != nil || len(moved) != 0 {
 		t.Errorf("SucceedTimeWaits before the target: %v %v, want nothing", moved, err)
