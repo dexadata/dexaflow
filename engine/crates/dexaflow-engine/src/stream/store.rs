@@ -18,9 +18,9 @@
 //!   unsigned requests.
 //!
 //! An `endpoint_url` follows the rule of [`super::endpoint`]: with an
-//! access key pair, or `anonymous`, it may name any host; with the pod's
-//! credentials or a Google account, which every request carries as a
-//! token, it must be a loopback address (an emulator).
+//! access key pair, or `anonymous`, it may name any host. A Google account,
+//! which every request carries as a token, needs a loopback address (an
+//! emulator). The pod's AWS session credentials take no custom endpoint.
 //!
 //! The bucket and prefix are the `path` extra, `gs://bucket/prefix` or
 //! `s3://bucket/prefix` (a bare bucket name too), or the `bucket` extra;
@@ -273,7 +273,7 @@ fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
     let sends = match (key_id, anonymous) {
         (_, true) => Credentials::None,
         (Some(_), false) => Credentials::Static,
-        (None, false) => Credentials::Bearer,
+        (None, false) => Credentials::Session,
     };
     match (key_id, conn.secret.as_ref()) {
         (Some(id), Some(secret)) => {

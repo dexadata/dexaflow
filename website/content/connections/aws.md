@@ -114,9 +114,8 @@ connectors:
   accepts `endpoint_url` (an S3 compatible store such as MinIO) on any host
   when the connection has its own access key pair, or `"anonymous": true` for
   unsigned requests. With the pod's credentials (EKS web identity, container
-  credentials, instance metadata) the endpoint must be a loopback address
-  (`127.0.0.0/8`, `::1` or `localhost`), because those session credentials
-  travel in every request.
+  credentials, instance metadata) a stream takes no custom endpoint, because
+  those session credentials travel in every request.
 
 ## Related
 

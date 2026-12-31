@@ -12,9 +12,20 @@
 //!   itself and are never sent as such, like an S3 access key pair (each
 //!   request carries a signature, not the secret). Any endpoint is allowed:
 //!   S3 compatible stores are the use.
-//! - [`Credentials::Bearer`]: a token the client sends as is (a Google
-//!   service account key or the metadata server, an AWS web identity or
-//!   container session). The endpoint must be a loopback address.
+//! - [`Credentials::Bearer`]: a token the client sends as is, in the
+//!   `Authorization` header (a Google service account key or the metadata
+//!   server). The endpoint must be a loopback address. The HTTP client
+//!   drops that header when an endpoint redirects to another host
+//!   (`tests/endpoint_redirects.rs`), so a loopback emulator cannot pass
+//!   the token on.
+//! - [`Credentials::Session`]: a session token in a header of its own (the
+//!   pod's AWS web identity, container or instance credentials send
+//!   `x-amz-security-token`), which the S3 client keeps across a redirect to
+//!   another host. No custom endpoint is allowed, loopback included: an S3
+//!   compatible store takes an access key pair or `anonymous`.
+//!
+//! Every client the engine builds from a connection that takes an endpoint
+//! from it calls [`check`] with the kind of credentials it sends.
 //!
 //! Loopback is decided from the endpoint text alone, never by a name
 //! lookup: an IPv4 address in 127.0.0.0/8 or `::1`, as the URL parser the
@@ -35,8 +46,10 @@ pub enum Credentials {
     None,
     /// The connection's own key, which requests carry only as a signature.
     Static,
-    /// A token that every request carries as is.
+    /// A token that every request carries as is, in `Authorization`.
     Bearer,
+    /// A session token in a header the client keeps across redirects.
+    Session,
 }
 
 /// Checks the endpoint `url` that the `name` extra of connection
@@ -45,8 +58,8 @@ pub enum Credentials {
 /// # Errors
 ///
 /// [`RunError::Contract`] when `url` is not an `http` or `https` URL with a
-/// host, or when the client sends a bearer token and the host is not
-/// loopback. The message names the connection, the extra and the rule,
+/// host, when the client sends a bearer token and the host is not
+/// loopback, or when it sends a session token header at all. The message names the connection, the extra and the rule,
 /// never a credential.
 pub fn check(
     conn_id: &str,
@@ -69,8 +82,17 @@ pub fn check(
             "connection {conn_id}: the {name} extra names no host"
         )));
     };
-    if credentials != Credentials::Bearer || is_loopback(&host) {
-        return Ok(());
+    match credentials {
+        Credentials::None | Credentials::Static => return Ok(()),
+        Credentials::Bearer if is_loopback(&host) => return Ok(()),
+        Credentials::Bearer => {}
+        Credentials::Session => {
+            return Err(RunError::Contract(format!(
+                "connection {conn_id}: the {name} extra needs the connection's own \
+                 access key pair or \"anonymous\": true; the pod's session credentials \
+                 are not sent to a custom endpoint"
+            )));
+        }
     }
     Err(RunError::Contract(format!(
         "connection {conn_id}: the {name} extra may name another host only for an \
@@ -153,6 +175,19 @@ mod tests {
             assert!(refused("storage.example.com", c).contains("not a URL"));
             assert!(refused("file:///tmp/x", c).contains("http or https"));
             assert!(refused("ftp://127.0.0.1", c).contains("http or https"));
+        }
+    }
+
+    #[test]
+    fn a_session_header_takes_no_custom_endpoint_even_on_loopback() {
+        for url in [
+            "http://127.0.0.1:9000",
+            "http://localhost:9000",
+            "https://s3.example.com",
+        ] {
+            let e = refused(url, Credentials::Session);
+            assert!(e.contains("connection lake: the endpoint_url extra"), "{e}");
+            assert!(e.contains("access key"), "{e}");
         }
     }
 
