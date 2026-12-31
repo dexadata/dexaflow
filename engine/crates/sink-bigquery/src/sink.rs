@@ -349,6 +349,49 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
         SinkClass::Transactional
     }
 
+    fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
+        // The load job reads every type the staging writes (decimals load
+        // as NUMERIC or BIGNUMERIC), so the staging's table is the sink's.
+        self.staging.check_writable(schema)
+    }
+
+    async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
+        self.warehouse.columns(&self.tables.target).await
+    }
+
+    async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
+        let Some(found) = self.published_columns().await? else {
+            return Ok(());
+        };
+        let want: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
+        // The publish names its columns, so their order does not matter.
+        let missing: Vec<&str> = want
+            .iter()
+            .copied()
+            .filter(|w| !found.iter().any(|f| f == w))
+            .collect();
+        let extra: Vec<&str> = found
+            .iter()
+            .map(String::as_str)
+            .filter(|f| !want.contains(f))
+            .collect();
+        if missing.is_empty() && extra.is_empty() {
+            return Ok(());
+        }
+        let mut parts = Vec::new();
+        if !missing.is_empty() {
+            parts.push(format!("the stream adds {}", missing.join(", ")));
+        }
+        if !extra.is_empty() {
+            parts.push(format!("the table also has {}", extra.join(", ")));
+        }
+        Err(Error::SchemaMismatch(format!(
+            "{} has other columns ({}); the sink does not evolve a table schema yet",
+            self.tables.target.key(),
+            parts.join("; ")
+        )))
+    }
+
     async fn open(
         &self,
         stream: &StreamRef,

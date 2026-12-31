@@ -222,6 +222,17 @@ pub trait Warehouse: Send + Sync {
         publish: &Publish,
     ) -> impl Future<Output = Result<PublishOutcome, Error>> + Send;
 
+    /// The column names of `table`, in order, or `None` when it does not
+    /// exist.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the service fails or the table has no schema.
+    fn columns(
+        &self,
+        table: &TableId,
+    ) -> impl Future<Output = Result<Option<Vec<String>>, Error>> + Send;
+
     /// Drops `table` if it exists.
     ///
     /// # Errors

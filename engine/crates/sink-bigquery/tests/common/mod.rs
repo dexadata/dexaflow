@@ -54,6 +54,10 @@ pub struct Db {
     /// unit, clustering)`; a target missing here has none.
     #[serde(default)]
     pub layouts: BTreeMap<String, LayoutRecord>,
+    /// The column names of each target, from the stage it was created
+    /// from.
+    #[serde(default)]
+    pub target_columns: BTreeMap<String, Vec<String>>,
 }
 
 /// A target's partition (field, unit) and clustering columns.
@@ -275,6 +279,9 @@ impl Warehouse for FileWarehouse {
                     return Err(Error::Invalid("no stage to create the target from".into()));
                 }
                 db.tables.insert(target.clone(), Vec::new());
+                if let Some(cols) = stage.and_then(|st| db.stage_columns.get(&st.key())).cloned() {
+                    db.target_columns.insert(target.clone(), cols);
+                }
                 if !layout.is_empty() {
                     db.layouts.insert(target, record(layout));
                 }
@@ -376,6 +383,14 @@ impl Warehouse for FileWarehouse {
             }
             Ok(PublishOutcome::Applied)
         })
+    }
+
+    async fn columns(&self, table: &TableId) -> Result<Option<Vec<String>>, Error> {
+        let db = self.read();
+        Ok(db
+            .tables
+            .contains_key(&table.key())
+            .then(|| db.target_columns.get(&table.key()).cloned().unwrap_or_default()))
     }
 
     async fn drop_table(&self, table: &TableId) -> Result<(), Error> {

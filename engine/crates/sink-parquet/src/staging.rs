@@ -43,6 +43,16 @@ impl ParquetStaging {
         self
     }
 
+    /// Checks that the staging writes every column of `schema`, with the
+    /// Parquet sink's type table (ADR 0128 item 6).
+    ///
+    /// # Errors
+    ///
+    /// As [`Sink::check_writable`].
+    pub fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
+        self.sink.check_writable(schema)
+    }
+
     /// The writer of one data task attempt.
     ///
     /// # Errors
