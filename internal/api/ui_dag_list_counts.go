@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -59,12 +60,21 @@ type dagsRecentTICountsDTO struct {
 // requireQueryList answers 422 like Airflow's required list parameter when
 // the request carries none, and reports whether it did.
 func requireQueryList(c *gin.Context, param string, values []string) bool {
-	if len(values) > 0 {
-		return true
+	switch {
+	case len(values) == 0:
+		AbortProblem(c, http.StatusUnprocessableEntity, "unprocessable entity", param+" is required")
+		return false
+	case len(values) > maxListItems:
+		AbortProblem(c, http.StatusUnprocessableEntity, "unprocessable entity", fmt.Sprintf("%s takes at most %d values", param, maxListItems))
+		return false
 	}
-	AbortProblem(c, http.StatusUnprocessableEntity, "unprocessable entity", param+" is required")
-	return false
+	return true
 }
+
+// maxListItems bounds the id lists of the Dags list counters and the
+// entities of a bulk request, whatever server.max_page_limit says: each item
+// costs a query or a write.
+const maxListItems = 1000
 
 // dagRunStateCountsHandler implements GET /ui/dags/run_state_counts: each
 // requested DAG's runs per state, zero filled, each count capped at

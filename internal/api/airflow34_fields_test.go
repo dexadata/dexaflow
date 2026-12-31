@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -214,5 +215,33 @@ func TestEventLogsPageByBodyCursor(t *testing.T) {
 	last := get(*second.NextCursor)
 	if got := ids(last); !slices.Equal(got, []int64{6}) || last.NextCursor != nil {
 		t.Errorf("last page = %v next=%v, want [6] and no next cursor", got, last.NextCursor)
+	}
+}
+
+// TestDagListCountersAndBulkBoundTheirLists pins a fixed bound on the lists
+// the Dags list sends, which the page cap does not cover when it is unset:
+// each DAG id costs a capped count per state, and each bulk entity a write.
+func TestDagListCountersAndBulkBoundTheirLists(t *testing.T) {
+	ids := make([]string, maxListItems+1)
+	runIDs := make([]string, maxListItems+1)
+	entities := make([]string, maxListItems+1)
+	for i := range ids {
+		ids[i] = "dag_ids=d" + strconv.Itoa(i)
+		runIDs[i] = "dag_run_ids=" + strconv.Itoa(i)
+		entities[i] = `{"dag_id":"d` + strconv.Itoa(i) + `","is_paused":true}`
+	}
+	srv := dagListCountsServer(nil, &fakeDagListCounts{})
+	for _, path := range []string{
+		"/ui/dags/run_state_counts?" + strings.Join(ids, "&"),
+		"/ui/dags/recent_task_instance_state_counts?" + strings.Join(runIDs, "&"),
+	} {
+		if rec := authGet(srv, http.MethodGet, path, ""); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s...: status %d, want 422 above %d items", path[:40], rec.Code, maxListItems)
+		}
+	}
+	bulk, _ := pauseServer("d0")
+	body := `{"actions":[{"action":"update","entities":[` + strings.Join(entities, ",") + `]}]}`
+	if rec := authGet(bulk, http.MethodPatch, "/api/v2/dags/bulk", body); rec.Code != http.StatusBadRequest {
+		t.Errorf("bulk with %d entities: status %d, want 400", len(entities), rec.Code)
 	}
 }

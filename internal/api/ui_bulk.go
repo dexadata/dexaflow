@@ -69,6 +69,14 @@ func bulkHandler(res bulkResource) gin.HandlerFunc {
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
+		entities := 0
+		for _, a := range body.Actions {
+			entities += len(a.Entities)
+		}
+		if entities > maxListItems {
+			AbortProblem(c, http.StatusBadRequest, "bad request", fmt.Sprintf("a bulk request takes at most %d entities", maxListItems))
+			return
+		}
 		for _, a := range body.Actions {
 			if a.Action != "create" && a.Action != "update" && a.Action != "delete" {
 				AbortProblem(c, http.StatusBadRequest, "bad request",
