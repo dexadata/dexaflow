@@ -553,6 +553,64 @@ mod tests {
         }
     }
 
+    fn log_identity() -> StreamIdentity {
+        StreamIdentity {
+            capture: Capture::Log,
+            ..identity(LoadMode::Append, None)
+        }
+    }
+
+    /// A head written by a log capture stream is read only by that stream,
+    /// and a log capture stream starts only from a head it wrote.
+    #[test]
+    fn a_log_capture_head_and_a_scheduled_stream_never_mix() {
+        let log_head = head_of(Some(r#"{"log_head":1}"#), Some(log_identity()));
+        assert!(log_head.check_identity(&log_identity()).is_ok());
+        let scheduled = identity(LoadMode::Append, Some("id"));
+        let err = log_head
+            .check_identity(&scheduled)
+            .map_or_else(|e| e.to_string(), |()| String::new());
+        assert!(err.contains("log capture"), "{err}");
+
+        for head in [
+            head_of(Some("5"), Some(scheduled)),
+            // Heads written before sinks recorded an identity belong to
+            // scheduled streams, whatever they hold.
+            head_of(Some("5"), None),
+            head_of(None, None),
+        ] {
+            let err = head
+                .check_identity(&log_identity())
+                .map_or_else(|e| e.to_string(), |()| String::new());
+            assert!(err.contains("log capture"), "{head:?}: {err}");
+        }
+    }
+
+    /// A full refresh may follow any mode of a scheduled stream, but it
+    /// does not take over the sink of a log capture stream.
+    #[test]
+    fn a_full_refresh_does_not_replace_a_log_capture_head() {
+        let log_head = head_of(Some(r#"{"log_head":1}"#), Some(log_identity()));
+        assert!(
+            log_head
+                .check_identity(&identity(LoadMode::Replace, None))
+                .is_err()
+        );
+    }
+
+    /// An identity stored before the field existed is a scheduled stream,
+    /// and a scheduled identity is stored as before.
+    #[test]
+    fn an_identity_without_capture_reads_as_a_scheduled_stream() {
+        let scheduled = identity(LoadMode::Append, Some("id"));
+        let text = serde_json::to_string(&scheduled).unwrap_or_default();
+        assert!(!text.contains("capture"), "{text}");
+        let back: Option<StreamIdentity> = serde_json::from_str(&text).ok();
+        assert_eq!(back, Some(scheduled));
+        let text = serde_json::to_string(&log_identity()).unwrap_or_default();
+        assert!(text.contains(r#""capture":"log""#), "{text}");
+    }
+
     fn head_of(cursor: Option<&str>, identity: Option<StreamIdentity>) -> SinkHead {
         SinkHead {
             commit_id: CommitId::of(&stream(), &generation()),
