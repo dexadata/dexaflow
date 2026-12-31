@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_auth_tokens_list/
 title: "dexaflow auth tokens list"
 linkTitle: "auth tokens list"
-weight: 18
+weight: 19
 ---
 
 List your API tokens (every token of the tenant for an admin).

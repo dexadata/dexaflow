@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+  **The production profile runs on Postgres alone.** `values-ha.yaml` and `poc.yaml` no longer set `redis.url`, the PoC recipe runs no Redis pod, and the chart README, the production profile and the Redis page describe Redis as optional. A values file that sets `redis.*` keeps Redis on upgrade ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-production-profile-runs-on-postgres-alone)).
+time: 2026-12-30T05:40:00.000000+00:00

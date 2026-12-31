@@ -49,7 +49,8 @@ topologySpreadConstraints:
 # No PVC at all: every replica writes to and reads from the same bucket, and the
 # Deployment can roll (RollingUpdate) because no single-writer volume is in the
 # way. Know what is durable and when: the live tail the UI shows while a task runs
-# goes through Redis Streams and works from ANY replica; the durable object is REWRITTEN as
+# goes through Postgres LISTEN/NOTIFY (Redis Streams on the Redis datastore) and
+# works from ANY replica; the durable object is REWRITTEN as
 # the attempt runs: whenever 1 MiB is unflushed, or every 5s while anything is
 # (damped for very large logs), with a final write when the attempt ends. An
 # orderly shutdown flushes every open stream at SIGTERM; a hard kill loses only
@@ -166,15 +167,16 @@ deployment:
 # podAnnotations:
 #   karpenter.sh/do-not-disrupt: "true"
 
-# ─── The usual Pro prerequisites (external datastores, secrets) ─────────────
-# External datastores are mandatory for Pro (the embedded ones are Local-only). For
-# HA these should themselves be highly available (managed Postgres with failover,
-# managed Redis with replicas): the control plane is only as available as the
-# stores it leader-elects on.
+# ─── The usual Pro prerequisites (external Postgres, secrets) ───────────────
+# An external Postgres is mandatory for Pro (the embedded one is Local-only). For
+# HA it should itself be highly available (managed Postgres with failover): the
+# control plane is only as available as the store it leader-elects on. With no
+# redis.* set, the install runs on the Postgres datastore, which is the
+# production profile since 0.7.0 (/operate/production-profile/). Redis is
+# optional: add redis.url (and datastore: redis) only when the datastore page's
+# reasons apply (/operate/datastore/#which-one-to-choose).
 database:
   url: "postgres://dexaflow:CHANGEME@postgres:5432/dexaflow?sslmode=require"
-redis:
-  url: "redis://redis:6379/0"
 
 auth:
   # At least 32 bytes or the server refuses to start: `openssl rand -hex 32`.

@@ -648,7 +648,7 @@ type CalendarReader interface {
 ```
 
 <a name="ConnectionStore"></a>
-## type [ConnectionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_connections.go#L76-L82>)
+## type [ConnectionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_connections.go#L79-L85>)
 
 ConnectionStore reads and writes Airflow\-style Connections for the Admin UI. Password is encrypted at rest by the store \(ADR 0019\) and never returned.
 

@@ -1,12 +1,13 @@
 apiVersion: v2
 name: dexaflow
-description: Dexaflow control plane, a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
+description: Dexaflow control plane, a GitOps-first, container-native workflow orchestrator compatible with the Apache Airflow 3.2 UI and REST API.
 type: application
-# version is the chart version; appVersion tracks the leoflow-server image.
+# version is the chart version; appVersion tracks the server image.
 # Both move in lockstep with the release tag (ADR 0028); decouple only if the
 # chart ever needs a cadence of its own for a template-only fix.
-version: 0.6.5-rc.2
-appVersion: "0.6.5-rc.2"
+version: 0.6.5
+appVersion: "0.6.5"
+kubeVersion: ">=1.33.0-0"
 home: https://github.com/dexadata/dexaflow
 sources:
   - https://github.com/dexadata/dexaflow
@@ -17,3 +18,19 @@ keywords:
   - dag
 maintainers:
   - name: Dexaflow
+# Read by Artifact Hub (https://artifacthub.io/docs/topics/annotations/helm/),
+# which lists the chart from oci://ghcr.io/dexadata/charts/dexaflow. The
+# repository metadata it also reads is helm/artifacthub-repo.yml, pushed by
+# .github/workflows/artifacthub-metadata.yaml.
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/category: integration-delivery
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://dexaflow.dexadata.ai/
+    - name: Helm chart guide
+      url: https://dexaflow.dexadata.ai/operate/helm-chart/
+    - name: Release notes
+      url: https://github.com/dexadata/dexaflow/releases
+    - name: support
+      url: https://github.com/dexadata/dexaflow/issues

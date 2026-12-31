@@ -118,6 +118,14 @@ first, and refuse:
   `networkPolicy.enabled` written as `netpol.enabled`;
 - a value of the wrong shape, such as a map where the chart expects a number or
   a list.
+- from 0.7.0, a word a value does not take, such as `auth.secretScoping:
+  Enforce` or `service.type: ExternalName`. The values that take a fixed list
+  of words are `profile`, `tenancy.mode`, `datastore`, `deployment.strategy`,
+  `logs.persistence.accessMode`, `logs.sink.provider`,
+  `auth.agentTokenTransport`, `auth.secretLivenessMode`, `auth.secretScoping`,
+  `auth.oidc.logout`, `deploy.requireDigest`, `executor.unit.enforce` and
+  `service.type`. The words are compared as written, so case and stray spaces
+  count. Each also takes `null`.
 
 Before this, both were ignored, so an install could run without the setting
 its operator believed was on. Helm names the offending path:
@@ -126,6 +134,10 @@ its operator believed was on. Helm names the offending path:
 Error: values don't meet the specifications of the schema(s) in the following chart(s):
 dexaflow:
 - at '': additional properties 'replicasCount' not allowed
+```
+
+```text
+- at '/auth/secretScoping': value must be one of '', 'permissive', 'enforce', 'off', false, <nil>
 ```
 
 Maps you fill in yourself (`podAnnotations`, `nodeSelector`, labels and
