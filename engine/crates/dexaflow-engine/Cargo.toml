@@ -21,6 +21,7 @@ datafusion-sql = { version = "56.1.0", default-features = false, features = ["un
 dexaflow-engine-commit = { path = "../commit", version = "0.0.0" }
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 dexaflow-sink-bigquery = { path = "../sink-bigquery", version = "0.0.0" }
+dexaflow-sink-postgres = { path = "../sink-postgres", version = "0.0.0" }
 dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
 dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
 dexaflow-source-mysql = { path = "../source-mysql", version = "0.0.0" }

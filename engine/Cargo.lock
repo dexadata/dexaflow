@@ -1115,6 +1115,7 @@ dependencies = [
  "dexaflow-engine-core",
  "dexaflow-sink-bigquery",
  "dexaflow-sink-parquet",
+ "dexaflow-sink-postgres",
  "dexaflow-source-contract",
  "dexaflow-source-mysql",
  "dexaflow-source-object-store",
@@ -1209,6 +1210,26 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "dexaflow-sink-postgres"
+version = "0.0.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "bytes",
+ "crc32c",
+ "dexaflow-engine-commit",
+ "dexaflow-engine-core",
+ "dexaflow-source-postgres",
+ "futures",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-postgres",
 ]
 
 [[package]]

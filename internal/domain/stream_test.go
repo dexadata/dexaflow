@@ -78,6 +78,9 @@ func TestStreamIsAccepted(t *testing.T) {
 			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
 			s.Sink.PartitionBy = &StreamPartitionBy{Field: "at"}
 		},
+		"postgres table": func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "analytics.orders"
+		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -301,6 +304,22 @@ func TestStreamRefusals(t *testing.T) {
 		"table with an empty part": {func(s *StreamSpec) {
 			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake..orders"
 		}, "sink.table"},
+		"postgres without table": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Path = StreamFormatPostgres, ""
+		}, "sink.table"},
+		"postgres table without schema": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "orders"
+		}, "schema.table"},
+		"postgres table with three parts": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "db.public.orders"
+		}, "schema.table"},
+		"postgres with a path": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Table = StreamFormatPostgres, "public.orders"
+		}, "sink.path"},
+		"partition on postgres": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "public.orders"
+			s.Sink.PartitionBy = &StreamPartitionBy{Field: "at"}
+		}, "only for format bigquery"},
 		"unknown mode":        {func(s *StreamSpec) { s.Mode = "upsert" }, "mode"},
 		"merge without key":   {func(s *StreamSpec) { s.Mode = StreamModeMerge }, "key"},
 		"key without merge":   {func(s *StreamSpec) { s.Key = []string{"id"} }, "key"},
@@ -329,6 +348,10 @@ func TestStreamRefusals(t *testing.T) {
 		"catalog without table": {func(s *StreamSpec) {
 			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Namespace: []string{"sales"}}
 		}, "table"},
+		"catalog on a postgres sink": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "public.orders"
+			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Namespace: []string{"sales"}, Table: "orders"}
+		}, "only for format parquet"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

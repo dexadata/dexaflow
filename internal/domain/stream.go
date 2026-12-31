@@ -105,7 +105,19 @@ const (
 	// Cloud Storage bucket and published in one transaction (ADR 0127 item
 	// 7, transactional).
 	StreamFormatBigQuery StreamFormat = "bigquery"
+	// StreamFormatPostgres is a Postgres table (StreamSink.Table, as
+	// schema.table) on the sink connection's database, copied into stage
+	// tables beside it and published in one transaction (ADR 0127 item 7,
+	// transactional). It has no StreamSink.Path.
+	StreamFormatPostgres StreamFormat = "postgres"
 )
+
+// ValidPostgresTable reports whether t names a Postgres table as
+// schema.table, each part non-empty.
+func ValidPostgresTable(t string) bool {
+	schema, table, ok := strings.Cut(t, ".")
+	return ok && schema != "" && table != "" && !strings.Contains(table, ".")
+}
 
 // ValidStreamTable reports whether t names a warehouse table as
 // dataset.table or project.dataset.table, each part non-empty.
@@ -208,7 +220,7 @@ type StreamTransform struct {
 // files stage.
 type StreamSink struct {
 	ConnID      string             `json:"conn_id"`
-	Path        string             `json:"path"`
+	Path        string             `json:"path,omitempty"`
 	Format      StreamFormat       `json:"format,omitempty"`
 	Table       string             `json:"table,omitempty"`
 	PartitionBy *StreamPartitionBy `json:"partition_by,omitempty"`
@@ -537,36 +549,63 @@ func (s *StreamSpec) validateEnds() error {
 	if s.Sink.ConnID == "" {
 		return fmt.Errorf("sink.conn_id is empty")
 	}
-	if s.Sink.Path == "" {
-		return fmt.Errorf("sink.path is empty")
+	if err := s.Sink.validateTarget(); err != nil {
+		return err
 	}
-	switch s.Sink.Format {
-	case "", StreamFormatParquet:
-		if s.Sink.Table != "" {
-			return fmt.Errorf("sink.table is only for format bigquery; a parquet sink is its path")
-		}
-	case StreamFormatBigQuery:
-		if !ValidStreamTable(s.Sink.Table) {
-			return fmt.Errorf("sink.table %q is not dataset.table or project.dataset.table", s.Sink.Table)
-		}
-	default:
-		return fmt.Errorf("sink.format %q is not parquet or bigquery", s.Sink.Format)
-	}
-	if c := s.Sink.Catalog; c != nil {
-		if s.Sink.Format == StreamFormatBigQuery {
-			return fmt.Errorf("sink.catalog is only for format parquet")
-		}
-		if c.ConnID == "" {
-			return fmt.Errorf("sink.catalog.conn_id is empty")
-		}
-		if len(c.Namespace) == 0 || slices.Contains(c.Namespace, "") {
-			return fmt.Errorf("sink.catalog.namespace needs one or more non empty levels")
-		}
-		if c.Table == "" {
-			return fmt.Errorf("sink.catalog.table is empty")
-		}
+	if err := s.Sink.validateCatalog(); err != nil {
+		return err
 	}
 	return validateLayout(s.Sink.Format, s.Sink.PartitionBy, s.Sink.ClusterBy)
+}
+
+// validateTarget checks the path or table each format writes to.
+func (k *StreamSink) validateTarget() error {
+	if k.Format == StreamFormatPostgres {
+		if k.Path != "" {
+			return fmt.Errorf("sink.path is not for format postgres; a postgres sink is its table")
+		}
+	} else if k.Path == "" {
+		return fmt.Errorf("sink.path is empty")
+	}
+	switch k.Format {
+	case "", StreamFormatParquet:
+		if k.Table != "" {
+			return fmt.Errorf("sink.table is only for format bigquery or postgres; a parquet sink is its path")
+		}
+	case StreamFormatBigQuery:
+		if !ValidStreamTable(k.Table) {
+			return fmt.Errorf("sink.table %q is not dataset.table or project.dataset.table", k.Table)
+		}
+	case StreamFormatPostgres:
+		if !ValidPostgresTable(k.Table) {
+			return fmt.Errorf("sink.table %q is not schema.table", k.Table)
+		}
+	default:
+		return fmt.Errorf("sink.format %q is not parquet, bigquery or postgres", k.Format)
+	}
+	return nil
+}
+
+// validateCatalog checks the Iceberg REST catalog a Parquet sink
+// publishes through, when it names one.
+func (k *StreamSink) validateCatalog() error {
+	c := k.Catalog
+	if c == nil {
+		return nil
+	}
+	if k.Format != "" && k.Format != StreamFormatParquet {
+		return fmt.Errorf("sink.catalog is only for format parquet")
+	}
+	if c.ConnID == "" {
+		return fmt.Errorf("sink.catalog.conn_id is empty")
+	}
+	if len(c.Namespace) == 0 || slices.Contains(c.Namespace, "") {
+		return fmt.Errorf("sink.catalog.namespace needs one or more non empty levels")
+	}
+	if c.Table == "" {
+		return fmt.Errorf("sink.catalog.table is empty")
+	}
+	return nil
 }
 
 func (s *StreamSpec) validateMode() error {
