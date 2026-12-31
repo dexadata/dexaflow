@@ -5,6 +5,7 @@
 //! crate implements [`Source`], and the drivers of the data and commit tasks
 //! are written against the two traits only.
 
+mod change;
 mod error;
 mod ids;
 mod log_head;
