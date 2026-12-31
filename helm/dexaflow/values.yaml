@@ -1090,7 +1090,7 @@ networkPolicy:
 # PrometheusRule (ADR 0090). Both require the monitoring.coreos.com CRDs
 # (kube-prometheus-stack).
 metrics:
-  # -- Publish each metric family once, under its `dexaflow_*` name only, and stop the `leoflow_*` twin of every family (`observability.metrics.drop_legacy_names`). Halves the scrape. True (the chart default since 0.7.0) renders `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES=true`. False renders nothing and the server keeps both names, for dashboards and alerts still written against `leoflow_*`.
+  # -- Publish each metric family once, under its `dexaflow_*` name only, and stop the `leoflow_*` twin of every family (`observability.metrics.drop_legacy_names`). Halves the scrape. The chart renders `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES` with the value set here; true is the default of both the chart and the server since 0.7.0. False keeps both names, for dashboards and alerts still written against `leoflow_*`.
   dropLegacyNames: true
   serviceMonitor:
     # -- Enable ServiceMonitor for Prometheus scraping. Requires kube-prometheus-stack CRDs.

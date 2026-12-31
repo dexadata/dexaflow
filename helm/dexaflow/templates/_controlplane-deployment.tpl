@@ -687,9 +687,10 @@ spec:
               value: "true"
             {{- end }}
             {{- end }}
-            {{- if (.ctx.Values.metrics).dropLegacyNames }}
+            {{- $dropLegacy := (.ctx.Values.metrics).dropLegacyNames }}
+            {{- if kindIs "bool" $dropLegacy }}
             - name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES
-              value: "true"
+              value: {{ $dropLegacy | quote }}
             {{- end }}
             {{- if .ctx.Values.agentTLS.enabled }}
             # TLS on the agent gRPC channel (issue #58). The server cert is

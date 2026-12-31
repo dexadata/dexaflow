@@ -385,7 +385,7 @@ var serverDefaults = map[string]any{
 	"observability.otel.sample_ratio":     1.0,
 	"observability.otel.skip_probe_spans": false,
 	// Gate (ADR 0062): false keeps the leoflow_ twin of every metric family.
-	"observability.metrics.drop_legacy_names": false,
+	"observability.metrics.drop_legacy_names": true,
 	// Per-tenant usage counters from the usage events (ADR 0096); one series
 	// per tenant, so off by default.
 	"observability.usage_metrics": false,
