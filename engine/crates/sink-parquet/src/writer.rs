@@ -328,15 +328,21 @@ impl StagedWriter for ParquetWriter {
     }
 }
 
+/// The options of the widening cast: checked, so a value the wider type
+/// cannot hold is an error, never a null.
+fn checked_cast() -> arrow_cast::CastOptions<'static> {
+    arrow_cast::CastOptions {
+        safe: false,
+        ..arrow_cast::CastOptions::default()
+    }
+}
+
 /// `batch` as the sink writes it: each column cast to its field's type in
 /// `stamped` where the sink widens it. The cast is checked: a value the
 /// wider type cannot hold fails the write instead of wrapping or turning
 /// into a null (none can, for the widenings of the type table).
 fn widen(stamped: &SchemaRef, batch: &RecordBatch) -> Result<RecordBatch, Error> {
-    let options = arrow_cast::CastOptions {
-        safe: false,
-        ..arrow_cast::CastOptions::default()
-    };
+    let options = checked_cast();
     let columns = batch
         .columns()
         .iter()
@@ -358,4 +364,15 @@ fn widen(stamped: &SchemaRef, batch: &RecordBatch) -> Result<RecordBatch, Error>
         .collect::<Result<Vec<_>, _>>()?;
     RecordBatch::try_new(Arc::clone(stamped), columns)
         .map_err(|e| Error::SchemaMismatch(e.to_string()))
+}
+
+#[cfg(test)]
+mod cast_tests {
+    /// The widenings of the type table hold every value, so no test of a
+    /// real batch can tell a checked cast from a lax one; the options say
+    /// it, for a future widening that could overflow.
+    #[test]
+    fn the_widening_cast_is_checked() {
+        assert!(!super::checked_cast().safe);
+    }
 }
