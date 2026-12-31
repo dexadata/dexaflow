@@ -25,11 +25,12 @@ use arrow_array::types::{
 };
 use arrow_array::{Array, RecordBatch};
 use arrow_schema::DataType;
-use common::{Db, full, numbers, one_conn, read_all, rows};
+use common::{Db, full, numbers, one_conn, read_all, rows, sweep_dead_databases};
 use dexaflow_source_sqlserver::conn::{connect, exec, query_text};
 use dexaflow_source_sqlserver::types::{SOURCE_TYPE_KEY, UnknownTypes};
 use dexaflow_source_sqlserver::{
-    ConnectionLimits, CursorValue, Error, Mode, OnSchemaChange, Source, SourcePlan, Split, ViewKind,
+    BatchLimits, ConnectionLimits, CursorValue, Error, Mode, OnSchemaChange, Source, SourcePlan,
+    Split, ViewKind,
 };
 use futures_util::TryStreamExt;
 
@@ -880,5 +881,260 @@ async fn splits_of_another_plan_are_refused_and_bounds_never_go_back() {
         Some(CursorValue::Integer(99).to_cursor())
     );
     assert_eq!(rows(&read_all(&source, &plan).await), 0);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_core_contract_sees_plans_sessions_and_readers() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec(&format!(
+        "CREATE TABLE t (id bigint PRIMARY KEY, pad char(100) NOT NULL, rv rowversion);
+         INSERT INTO t (id, pad) SELECT i, 'x' FROM ({}) n",
+        numbers(20_000)
+    ))
+    .await;
+    let limits = ConnectionLimits {
+        max_connections: 3,
+        target_split_bytes: 1,
+        ..ConnectionLimits::default()
+    };
+    let source = db.source(limits).with_batch_limits(BatchLimits {
+        rows: 1000,
+        bytes: 1 << 20,
+    });
+    let mut r = full(db.table("t"));
+    r.mode = incremental("rv", Duration::ZERO, None);
+    let plan = source.plan(&r).await.unwrap();
+    assert_eq!(plan.view, ViewKind::BoundedWindow);
+    assert!(plan.max_data_tasks > 1 && plan.connections > 1, "{plan:?}");
+    // The runtime sees the plan through the core contract.
+    assert_eq!(SourcePlan::splits(&plan), plan.splits.as_slice());
+    assert_eq!(SourcePlan::max_data_tasks(&plan), plan.max_data_tasks);
+    assert_eq!(SourcePlan::connections(&plan), plan.connections);
+    assert_eq!(SourcePlan::estimate(&plan), plan.estimate);
+    assert_eq!(SourcePlan::planning_cost(&plan), plan.planning_cost);
+    assert!(
+        plan.planning_cost.user_seconds < 30.0,
+        "milliseconds of CPU are seconds: {:?}",
+        plan.planning_cost
+    );
+    // Per reader: four batches of 1 MiB and the 1 MiB the client holds.
+    assert_eq!(
+        source.declared_memory_bytes(&plan),
+        u64::try_from(plan.connections).unwrap() * (4 * (1 << 20) + (1 << 20))
+    );
+    // A window over every row estimates what a full refresh does, from the
+    // bytes per row.
+    let everything = source.plan(&full(db.table("t"))).await.unwrap();
+    assert_eq!(everything.max_data_tasks, 1, "a snapshot is one task");
+    assert_eq!(
+        plan.estimate, everything.estimate,
+        "rowversion reads it all"
+    );
+    // An integer window counts its rows, and its bytes from the bytes per
+    // row of the table.
+    let mut by_id = full(db.table("t"));
+    by_id.mode = incremental("id", Duration::ZERO, None);
+    let (w, f) = (
+        source.plan(&by_id).await.unwrap().estimate,
+        everything.estimate,
+    );
+    assert_eq!(w.rows, f.rows);
+    assert!(
+        w.bytes <= f.bytes && f.bytes - w.bytes < w.rows,
+        "{w:?} against {f:?}"
+    );
+
+    let session = source.open(&plan).await.unwrap();
+    assert_eq!(session.readers(), plan.connections);
+    assert!(
+        format!("{session:?}").contains(&format!("readers: {}", plan.connections)),
+        "{session:?}"
+    );
+    let mut total = 0;
+    for split in &plan.splits[1..] {
+        let mut reader = session.read(split).await.unwrap();
+        let mut here = 0;
+        while let Some(b) = reader.try_next().await.unwrap() {
+            here += b.num_rows();
+        }
+        assert_eq!(reader.rows(), u64::try_from(here).unwrap());
+        assert!(
+            format!("{reader:?}").contains(&format!("rows: {here}")),
+            "{reader:?}"
+        );
+        total += here;
+    }
+    assert!(total > 0);
+    // A reader dropped before its end takes its connection with it.
+    let mut reader = session.read(&plan.splits[0]).await.unwrap();
+    assert!(reader.try_next().await.unwrap().is_some());
+    drop(reader);
+    let cost = session.close().await.unwrap();
+    assert_eq!(cost.unmeasured_connections, 1, "{cost:?}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_session_reads_the_table_as_it_was_at_open() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec("CREATE TABLE t (id int PRIMARY KEY); INSERT INTO t VALUES (1), (2)")
+        .await;
+    let source = db.source(one_conn());
+    let plan = source.plan(&full(db.table("t"))).await.unwrap();
+    assert_eq!(plan.view, ViewKind::SessionSnapshot);
+    let session = source.open(&plan).await.unwrap();
+    db.exec("INSERT INTO t VALUES (3); DELETE FROM t WHERE id = 1")
+        .await;
+    let mut reader = session.read(&plan.splits[0]).await.unwrap();
+    let mut ids = Vec::new();
+    while let Some(b) = reader.try_next().await.unwrap() {
+        ids.extend_from_slice(b.column(0).as_primitive::<Int32Type>().values());
+    }
+    ids.sort_unstable();
+    assert_eq!(ids, vec![1, 2], "the state at open, not at the read");
+    session.close().await.unwrap();
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_fails_when_the_table_or_the_database_changes_under_it() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec("CREATE TABLE t (id int PRIMARY KEY); INSERT INTO t VALUES (1)")
+        .await;
+    let source = db.source(one_conn());
+    let plan = source.plan(&full(db.table("t"))).await.unwrap();
+    // A schema change after the snapshot was taken.
+    let session = source.open(&plan).await.unwrap();
+    db.exec("ALTER TABLE t ADD extra int NULL").await;
+    let mut reader = session.read(&plan.splits[0]).await.unwrap();
+    let e = reader.try_next().await.unwrap_err();
+    assert!(matches!(e, Error::DefinitionChanged { .. }), "{e}");
+    drop(reader);
+    // The failed read lost its connection, and the snapshot with it.
+    let cost = session.close().await.unwrap();
+    assert_eq!(cost.unmeasured_connections, 1, "{cost:?}");
+    // Snapshot isolation turned off between the plan and the open.
+    let plan = source.plan(&full(db.table("t"))).await.unwrap();
+    db.exec(&format!(
+        "ALTER DATABASE [{}] SET ALLOW_SNAPSHOT_ISOLATION OFF",
+        db.name
+    ))
+    .await;
+    let e = source.open(&plan).await.unwrap_err();
+    assert!(matches!(e, Error::SnapshotNotAllowed { .. }), "{e}");
+    assert!(e.is_deterministic(), "{e}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_time_cursor_holds_back_the_safety_lag() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec(
+        "CREATE TABLE t (id int PRIMARY KEY, at datetime2(7) NOT NULL);
+         INSERT INTO t VALUES (1, DATEADD(hour, -2, SYSDATETIME())), (2, SYSDATETIME())",
+    )
+    .await;
+    let source = db.source(ConnectionLimits::default());
+    let mut r = full(db.table("t"));
+    r.mode = incremental("at", Duration::from_hours(1), None);
+    let plan = source.plan(&r).await.unwrap();
+    let b = concat(&read_all(&source, &plan).await);
+    assert_eq!(
+        b.column(0).as_primitive::<Int32Type>().values().to_vec(),
+        vec![1],
+        "the row inside the lag waits for a later run"
+    );
+    let CursorValue::TimestampTicks(bound) = plan.window.unwrap().upper_inclusive else {
+        panic!("a datetime2 bound is in ticks");
+    };
+    // The bound is the clock minus the hour, a little before now.
+    let now = db
+        .query(
+            "SELECT DATEDIFF_BIG(microsecond, CONVERT(datetime2(7), '1970-01-01', 121), SYSDATETIME())",
+        )
+        .await;
+    let now: i64 = now[0][0].as_deref().unwrap().parse().unwrap();
+    let held = now * 10 - bound;
+    assert!(
+        (36_000_000_000..36_600_000_000).contains(&held),
+        "held back {held} ticks"
+    );
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn split_keys_are_unique_not_null_integers() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec(&format!(
+        "CREATE TABLE t (id int NOT NULL CONSTRAINT t_pk PRIMARY KEY NONCLUSTERED,
+                         c int NOT NULL, u varchar(10) NOT NULL, n int NULL, k bigint NOT NULL,
+                         rv rowversion);
+         CREATE UNIQUE CLUSTERED INDEX t_c ON t (c);
+         CREATE UNIQUE INDEX t_u ON t (u);
+         CREATE UNIQUE INDEX t_n ON t (n);
+         CREATE UNIQUE INDEX t_k ON t (k);
+         INSERT INTO t (id, c, u, n, k) SELECT i, i, CONVERT(varchar(10), i), i, i FROM ({}) x",
+        numbers(5000)
+    ))
+    .await;
+    let source = db.source(ConnectionLimits {
+        max_connections: 4,
+        target_split_bytes: 1,
+        ..ConnectionLimits::default()
+    });
+    let request = |key: Option<&str>| {
+        let mut r = full(db.table("t"));
+        r.mode = incremental("rv", Duration::ZERO, None);
+        r.split_key = key.map(str::to_owned);
+        r
+    };
+    // Without a clustered primary key of one integer, no key is guessed.
+    let plan = source.plan(&request(None)).await.unwrap();
+    assert_eq!(plan.splits, vec![Split::Whole], "{}", plan.split_reason);
+    // A named key must be a not null integer with a unique index.
+    for bad in ["u", "n"] {
+        let e = source.plan(&request(Some(bad))).await.unwrap_err();
+        assert!(matches!(e, Error::InvalidRequest(_)), "{bad}: {e}");
+    }
+    let plan = source.plan(&request(Some("k"))).await.unwrap();
+    assert_eq!(plan.splits.len(), 4, "{}", plan.split_reason);
+    assert!(plan.split_reason.contains("\"k\""), "{}", plan.split_reason);
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn databases_of_dead_test_processes_are_dropped() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    if !std::path::Path::new("/proc/self").exists() {
+        db.drop().await;
+        return;
+    }
+    // No process has a pid past the kernel's limit of 2^22.
+    let dead = "conf_9999999_0";
+    let q = format!(
+        "SELECT COUNT(*) FROM sys.databases WHERE name IN ('{dead}', '{}')",
+        db.name
+    );
+    db.exec(&format!("CREATE DATABASE [{dead}]")).await;
+    assert_eq!(db.query(&q).await[0][0].as_deref(), Some("2"));
+    sweep_dead_databases(&mut db.conn).await;
+    assert_eq!(
+        db.query(&q).await[0][0].as_deref(),
+        Some("1"),
+        "only the dead one is gone"
+    );
     db.drop().await;
 }

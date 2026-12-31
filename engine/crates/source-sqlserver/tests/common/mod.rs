@@ -6,7 +6,9 @@
 //! able to create databases and logins (`sa` of a throwaway instance).
 //! Each test works in a database of its own and drops it at the end.
 //! Without the variable the tests skip, except under CI, where a missing
-//! server fails them instead of hiding them.
+//! server fails them instead of hiding them. CI sets it to `skip` when
+//! neither this source nor the contract it implements changed, and starts
+//! no server then.
 
 #![allow(
     dead_code,
@@ -20,7 +22,7 @@
 
 use std::time::Duration;
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use arrow_array::RecordBatch;
 use dexaflow_source_sqlserver::conn::{SqlClient, connect, exec, query_text};
@@ -56,6 +58,10 @@ impl Server {
             eprintln!("{ENV} is not set: skipping");
             return None;
         };
+        if spec == "skip" {
+            eprintln!("{ENV} is skip: neither this source nor its contract changed");
+            return None;
+        }
         let mut s = Self {
             host: "127.0.0.1".into(),
             port: 1433,
@@ -92,6 +98,43 @@ impl Server {
     }
 }
 
+/// Whether this process dropped the databases dead test processes left.
+static SWEPT: AtomicBool = AtomicBool::new(false);
+
+/// Drops the databases of test processes that are gone: a test that fails
+/// never reaches its own drop, and a mutation run fails many, which would
+/// fill the server's disk. A process tells another's database by the pid
+/// in its name; where `/proc` is missing nothing is dropped.
+pub async fn sweep_dead_databases(c: &mut SqlClient) {
+    if !std::path::Path::new("/proc/self").exists() {
+        return;
+    }
+    let Ok(rows) = query_text(
+        c,
+        "SELECT name FROM sys.databases WHERE name LIKE 'conf[_]%'",
+    )
+    .await
+    else {
+        return;
+    };
+    for name in rows
+        .into_iter()
+        .filter_map(|r| r.into_iter().next().flatten())
+    {
+        let pid = name.split('_').nth(1).unwrap_or_default();
+        if pid.is_empty() || std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            continue;
+        }
+        let _ = exec(
+            c,
+            &format!(
+                "ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]"
+            ),
+        )
+        .await;
+    }
+}
+
 /// A database of its own on the test server.
 pub struct Db {
     pub server: Server,
@@ -112,6 +155,9 @@ impl Db {
         let server = Server::from_env()?;
         let admin = server.config(None, &server.user, &server.password);
         let mut c = connect(&admin).await.expect("connect to the test server");
+        if !SWEPT.swap(true, Ordering::Relaxed) {
+            sweep_dead_databases(&mut c).await;
+        }
         let name = format!(
             "conf_{}_{}",
             std::process::id(),
@@ -135,7 +181,9 @@ impl Db {
             .unwrap();
         }
         c.close().await.unwrap();
-        let config = server.config(Some(&name), &server.user, &server.password);
+        let mut config = server.config(Some(&name), &server.user, &server.password);
+        // A plan a broken build blocks fails the test instead of hanging it.
+        config.plan_timeout = Duration::from_secs(20);
         let conn = connect(&config).await.unwrap();
         Some(Self {
             server,
