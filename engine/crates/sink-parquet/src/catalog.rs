@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 use crate::iceberg::metadata::{COMMIT_ID, CURSOR, CURSOR_SHA256, TableMetadata};
 use crate::iceberg::schema::TableSchema;
 use crate::pointer::{Head, TablePointer};
+use crate::profile::CatalogKind;
 
 /// Who expires snapshots and removes the files they no longer name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,6 +112,12 @@ pub struct CatalogConfig {
     pub root_pem: Option<String>,
     /// The time one request may take, connection included.
     pub timeout: Duration,
+    /// The catalog's profile: what it accepts (#3194).
+    pub profile: CatalogKind,
+    /// Headers every request carries besides the credential, such as
+    /// `BigLake`'s `x-goog-user-project`. Never a secret: they may appear
+    /// in errors.
+    pub headers: Vec<(String, String)>,
 }
 
 impl CatalogConfig {
@@ -127,6 +134,8 @@ impl CatalogConfig {
             maintenance: Maintenance::Engine,
             root_pem: None,
             timeout: Duration::from_secs(30),
+            profile: CatalogKind::detect(uri),
+            headers: Vec::new(),
         }
     }
 }
@@ -249,6 +258,7 @@ impl RestPointer {
                 "a catalog table needs a namespace and a name".into(),
             ));
         }
+        config.profile.profile().check_config(&config)?;
         Ok(Self {
             client,
             config,
@@ -342,6 +352,9 @@ impl RestPointer {
                 Err(e) => return Answer::Unavailable(e.to_string()),
             };
             let mut req = self.client.request(method.clone(), url);
+            for (k, v) in &self.config.headers {
+                req = req.header(k.as_str(), v.as_str());
+            }
             if let Some(t) = token {
                 req = req.bearer_auth(t);
             }
@@ -513,6 +526,7 @@ impl RestPointer {
     /// a catalog may refuse to create a table at a location that already
     /// holds files.
     pub(crate) async fn ensure(&self, schema: &TableSchema) -> Result<Head, Error> {
+        self.config.profile.profile().check_schema(schema)?;
         for _ in 0..UNKNOWN_MAX {
             if let Some(head) = self.load().await? {
                 return self.check_created(head, schema);
@@ -793,6 +807,53 @@ mod tests {
                 .filter_map(|u| u["action"].as_str().map(str::to_owned))
                 .collect()
         })
+    }
+
+    #[test]
+    fn a_catalog_whose_profile_the_stream_breaks_is_refused_when_the_pointer_is_built() {
+        let mut c = CatalogConfig::new(
+            "https://dbc-1.cloud.databricks.com/api/2.1/unity-catalog/iceberg-rest",
+            vec!["Sales".into()],
+            "orders",
+        );
+        c.auth = super::CatalogAuth::Token("t".into());
+        let e = RestPointer::new(c, "s3://b/t")
+            .err()
+            .map_or_else(String::new, |e| e.to_string());
+        assert!(e.contains("catalog unity") && e.contains("\"Sales\""), "{e}");
+    }
+
+    #[tokio::test]
+    async fn every_request_carries_the_profile_headers() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let addr = listener.local_addr().unwrap_or_else(|e| unreachable!("{e}"));
+        let seen = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap_or_else(|e| unreachable!("{e}"));
+            let mut buf = vec![0u8; 8192];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let body = "{}";
+            let _ = sock
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+        });
+        let mut c = CatalogConfig::new(&format!("http://{addr}"), vec!["s".into()], "t");
+        c.headers
+            .push(("x-goog-user-project".into(), "bill-1".into()));
+        let p = RestPointer::new(c, "s3://b/t").unwrap_or_else(|e| unreachable!("{e}"));
+        let _ = p.settings().await;
+        let request = seen.await.unwrap_or_default();
+        assert!(request.starts_with("get /v1/config"), "{request}");
+        assert!(request.contains("x-goog-user-project: bill-1"), "{request}");
     }
 
     #[test]

@@ -182,8 +182,9 @@ The catalog's connection has `conn_type` `iceberg_rest`. Its host is the
 catalog's base URI (the part before `/v1`), its login and password are an
 OAuth2 client id and secret, or its `token` extra is a bearer token. Other
 extras: `warehouse`, `scope`, `oauth2_server_uri`, `sslrootcert` (the PEM
-text of a private CA) and `maintenance` (`engine`, the default, or
-`catalog`).
+text of a private CA), `maintenance` (`engine` or `catalog`), `catalog`
+(the catalog's profile, see below) and `billing_project` (BigLake only, sent
+as `x-goog-user-project`).
 
 With a catalog, the catalog is the only pointer to the table. The plan task
 creates the table in the catalog when it does not exist, at the location the
@@ -202,7 +203,41 @@ and the engine's cleanup removes unreferenced files; do not turn on the
 catalog's own snapshot expiry or orphan file removal for the table. With
 `catalog` (for a catalog that does not let outside writers remove files, or
 whose operator runs maintenance), the engine expires nothing and deletes no
-file under the table.
+file under the table. When `maintenance` is absent, the catalog's profile
+decides: `catalog` where the catalog runs maintenance itself, `engine`
+elsewhere.
+
+### Catalog profiles
+
+Each catalog refuses different things, so the plan task checks the stream
+against the catalog's profile and fails before any data is written. The
+profile comes from the catalog's URI, or from the `catalog` extra when the
+URI is not the vendor's own (a private endpoint, a proxy):
+
+| `catalog` | Found from | Maintenance | Names | Namespace levels | Refused types | Row level deletes | Sign in |
+|---|---|---|---|---|---|---|---|
+| `generic` (Polaris, Lakekeeper, Nessie) | any other URI | `engine` by default | as given | any | none | all | none, token, client id and secret |
+| `horizon` (Snowflake Horizon Catalog) | `*.snowflakecomputing.com/polaris/api/catalog` | `catalog` only | upper case | one | none | position, deletion vectors | token, client id and secret with scope `session:role:<ROLE>` |
+| `unity` (Databricks Unity Catalog) | `/api/2.1/unity-catalog/iceberg-rest` | `catalog` only | lower case | one | `uuid`, `fixed`, `time` | deletion vectors | token, client id and secret |
+| `glue` (AWS Glue) | `glue.*.amazonaws.com` | `engine` by default | lower case | one | none | all | AWS SigV4 |
+| `s3tables` (Amazon S3 Tables) | `s3tables.*.amazonaws.com` | `catalog` only | lower case | one | none | all | AWS SigV4 |
+| `biglake` (Google BigLake) | `biglake.*.googleapis.com` | `engine` by default | as given | one | none | all | token |
+
+Limits of this build, which the plan names when a stream meets them:
+
+- `horizon`, `unity`, `s3tables` and `biglake` choose the location of a new
+  table themselves (Horizon refuses one in the create, BigLake adds a random
+  suffix), and the sink does not follow a location it did not choose yet,
+  so streams into them fail at plan.
+- `glue` and `s3tables` sign requests with AWS SigV4, which the sink does
+  not do yet.
+- Storage credentials vended by the catalog are not used yet: the data files
+  are written with the sink connection's credentials.
+
+A catalog that removes unreferenced files on its own schedule (S3 Tables
+after 3 days by default, Unity Catalog's predictive optimization, Snowflake)
+must keep them longer than the longest run of the stream, from the first
+data task to its commit.
 
 ## Source connections
 

@@ -9,15 +9,19 @@
 //!   (the `OAuth2` scope, `catalog` when absent), `oauth2_server_uri` (a token
 //!   endpoint that is not the catalog's), `sslrootcert` (roots to trust, as
 //!   PEM text, the same name and form as the Postgres source) and
-//!   `maintenance` (`engine`, the default, or `catalog`: who expires
-//!   snapshots and removes files). Any other extra is refused, so a typo
-//!   never changes what a load does quietly.
+//!   `maintenance` (`engine`, or `catalog`: who expires snapshots and
+//!   removes files; the catalog's profile decides when absent), `catalog`
+//!   (the profile, one of `generic`, `horizon`, `unity`, `glue`,
+//!   `s3tables`, `biglake`; found from the URI when absent) and
+//!   `billing_project` (sent as `x-goog-user-project`, catalog `biglake` only). Any
+//!   other extra is refused, so a typo never changes what a load does
+//!   quietly.
 //!
 //! No credential reaches a log line, a span attribute or an error.
 
 use std::time::Duration;
 
-use dexaflow_sink_parquet::{CatalogAuth, CatalogConfig, Maintenance};
+use dexaflow_sink_parquet::{CatalogAuth, CatalogConfig, CatalogKind, Maintenance};
 use serde_json::Value;
 
 use super::etl::RunError;
@@ -34,6 +38,8 @@ const KNOWN_EXTRAS: &[&str] = &[
     "oauth2_server_uri",
     "sslrootcert",
     "maintenance",
+    "catalog",
+    "billing_project",
 ];
 
 fn text<'a>(conn: &'a Connection, name: &str) -> Option<&'a str> {
@@ -96,15 +102,40 @@ pub fn config(catalog: &SinkCatalog, conn: &Connection) -> Result<CatalogConfig,
             "connection {id}: sslrootcert must be the PEM text of the roots, not a path"
         )));
     }
-    c.maintenance = match text(conn, "maintenance") {
-        None | Some("engine") => Maintenance::Engine,
-        Some("catalog") => Maintenance::Catalog,
+    c.profile = match text(conn, "catalog") {
+        None => CatalogKind::detect(&uri),
+        Some(name) => CatalogKind::parse(name).ok_or_else(|| {
+            let known: Vec<&str> = CatalogKind::ALL.iter().map(|k| k.name()).collect();
+            RunError::Contract(format!(
+                "connection {id}: catalog {name:?} has no profile (known: {})",
+                known.join(", ")
+            ))
+        })?,
+    };
+    let asked = match text(conn, "maintenance") {
+        None => None,
+        Some("engine") => Some(Maintenance::Engine),
+        Some("catalog") => Some(Maintenance::Catalog),
         Some(other) => {
             return Err(RunError::Contract(format!(
                 "connection {id}: maintenance {other:?} is not engine or catalog"
             )));
         }
     };
+    c.maintenance = c
+        .profile
+        .profile()
+        .maintenance(asked)
+        .map_err(|e| RunError::Contract(format!("connection {id}: {e}")))?;
+    if let Some(project) = text(conn, "billing_project") {
+        if c.profile != CatalogKind::BigLake {
+            return Err(RunError::Contract(format!(
+                "connection {id}: billing_project is read for catalog biglake only"
+            )));
+        }
+        c.headers
+            .push(("x-goog-user-project".to_owned(), project.to_owned()));
+    }
     c.auth = match (text(conn, "token"), conn.user.as_deref(), &conn.secret) {
         (Some(_), Some(_), _) => {
             return Err(RunError::Contract(format!(
@@ -171,6 +202,40 @@ mod tests {
     }
 
     #[test]
+    fn the_profile_comes_from_the_uri_or_the_catalog_extra() {
+        use dexaflow_sink_parquet::{CatalogKind, Maintenance};
+        let unity = config(
+            &catalog(),
+            &conn(json!({"conn_type": "iceberg_rest",
+                "host": "https://dbc-1.cloud.databricks.com/api/2.1/unity-catalog/iceberg-rest"})),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(unity.profile, CatalogKind::Unity);
+        // Unity Catalog runs maintenance itself, so the default follows it.
+        assert_eq!(unity.maintenance, Maintenance::Catalog);
+        let named = config(
+            &catalog(),
+            &conn(
+                json!({"conn_type": "iceberg_rest", "host": "https://lake.internal/iceberg",
+                "extras": {"catalog": "biglake", "billing_project": "bill-1"}}),
+            ),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(named.profile, CatalogKind::BigLake);
+        assert_eq!(
+            named.headers,
+            vec![("x-goog-user-project".to_owned(), "bill-1".to_owned())]
+        );
+        let plain = config(
+            &catalog(),
+            &conn(json!({"conn_type": "iceberg_rest", "host": "http://127.0.0.1:8181/catalog"})),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(plain.profile, CatalogKind::Generic);
+        assert_eq!(plain.maintenance, Maintenance::Engine);
+    }
+
+    #[test]
     fn the_login_and_password_are_an_oauth2_client_and_never_printed() {
         let c = config(
             &catalog(),
@@ -203,6 +268,11 @@ mod tests {
             json!({"conn_type": "iceberg_rest", "host": "h", "user": "id"}),
             json!({"conn_type": "iceberg_rest", "host": "h", "user": "id", "secret": "s",
                 "extras": {"token": "t"}}),
+            json!({"conn_type": "iceberg_rest", "host": "h", "extras": {"catalog": "nessie"}}),
+            json!({"conn_type": "iceberg_rest", "host": "h", "extras": {"billing_project": "p"}}),
+            json!({"conn_type": "iceberg_rest",
+                "host": "https://dbc-1.cloud.databricks.com/api/2.1/unity-catalog/iceberg-rest",
+                "extras": {"maintenance": "engine"}}),
         ] {
             assert!(
                 matches!(refused(v.clone()), Some(RunError::Contract(_))),

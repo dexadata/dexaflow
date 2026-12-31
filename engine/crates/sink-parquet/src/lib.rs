@@ -33,11 +33,13 @@ mod catalog;
 mod iceberg;
 mod layout;
 mod pointer;
+mod profile;
 mod sink;
 mod staging;
 mod writer;
 
 pub use catalog::{CatalogAuth, CatalogConfig, Maintenance};
+pub use profile::{AuthKind, CatalogKind, DeleteKind, IdentifierCase, LocationRule, Profile};
 pub use sink::{Clock, DEFAULT_RETENTION, MIN_RETENTION, ParquetSink, TableFile};
 pub use staging::ParquetStaging;
 pub use writer::{Codec, ParquetWriter, WriterOptions};
