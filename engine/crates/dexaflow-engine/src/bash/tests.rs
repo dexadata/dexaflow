@@ -73,7 +73,8 @@ fn renders_the_run_names() {
     assert_eq!(rendered("echo {{ ds }}"), "echo 2026-03-04");
     assert_eq!(rendered("echo {{ds}}"), "echo 2026-03-04");
     assert_eq!(rendered("echo {{\tds\n}}"), "echo 2026-03-04");
-    assert_eq!(rendered("echo {{ ts }}"), "echo 2026-03-04T05:06:07Z");
+    // ts reads as datetime.isoformat() writes it, as on Airflow (#3111).
+    assert_eq!(rendered("echo {{ ts }}"), "echo 2026-03-04T05:06:07+00:00");
     assert_eq!(
         rendered("echo {{ run_id }}"),
         "echo scheduled__2026-03-04T05:06:07+00:00"
@@ -117,6 +118,24 @@ fn an_empty_run_value_is_quoted_empty() {
     let c = ctx(&[]);
     assert_eq!(render("echo {{ ds }}", &c), Ok("echo ''".to_owned()));
     assert_eq!(render("echo {{ run_id }}", &c), Ok("echo ''".to_owned()));
+    assert_eq!(render("echo {{ ts }}", &c), Ok("echo ''".to_owned()));
+}
+
+#[test]
+fn ts_keeps_the_offset_isoformat_writes() {
+    let c = ctx(&[("LEOFLOW_TS", "2026-03-04T23:30:00-03:00")]);
+    assert_eq!(
+        render("{{ ts }}", &c),
+        Ok("2026-03-04T23:30:00-03:00".to_owned())
+    );
+    let c = ctx(&[("LEOFLOW_TS", "2026-03-04T23:30:00-00:00")]);
+    assert_eq!(
+        render("{{ ts }}", &c),
+        Ok("2026-03-04T23:30:00+00:00".to_owned())
+    );
+    // A shape the parse refuses (a fraction) is left to the runtime.
+    let c = ctx(&[("LEOFLOW_TS", "2026-03-04T05:06:07.250000+00:00")]);
+    assert!(render("{{ ts }}", &c).is_err());
 }
 
 #[test]
