@@ -669,6 +669,37 @@ async fn a_layout_creates_the_target_partitioned_and_clustered() {
     assert_eq!(f.warehouse.ids(&target()), vec![1, 2, 3]);
 }
 
+/// A merge into a partitioned target is bounded by the partition column
+/// only when no row can move: the column is a key, or the stream declares
+/// it immutable.
+#[tokio::test]
+async fn a_merge_prunes_only_by_a_partition_no_row_can_leave() {
+    let cases = [
+        (false, vec!["id"], None),
+        (true, vec!["id"], Some("at".to_owned())),
+        (false, vec!["id", "at"], Some("at".to_owned())),
+    ];
+    for (immutable, key, want) in cases {
+        let f = Fixture::new();
+        let mut by = by_hour();
+        by.immutable = immutable;
+        let sink = f.sink(1).with_layout(Some(by), vec![]).unwrap();
+        let g1 = generation("r1");
+        let m = stage_timed(&sink, &g1, &[1, 2]).await;
+        let mut p = plan(&g1, LoadMode::Merge, Expected::Cursor(None), Some("2"));
+        p.unique_key = key.iter().map(|k| (*k).to_owned()).collect();
+        run_commit_task(&sink, p, &[m], &AssumeLive, &NoObserver)
+            .await
+            .unwrap();
+        assert_eq!(
+            f.warehouse.read().prunes,
+            [want],
+            "immutable {immutable}, key {key:?}"
+        );
+        assert_eq!(f.warehouse.ids(&target()), vec![1, 2]);
+    }
+}
+
 /// A target that exists laid out otherwise is refused, and nothing is
 /// published; a stream that asks for no layout takes the target as it is.
 #[tokio::test]

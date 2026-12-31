@@ -89,6 +89,9 @@ pub struct Db {
     /// The `_seq` each merged target row holds, by target key and id.
     #[serde(default)]
     pub merged: BTreeMap<String, BTreeMap<i64, Option<i64>>>,
+    /// The partition column each merge publish was bounded by, in order.
+    #[serde(default)]
+    pub prunes: Vec<Option<String>>,
 }
 
 /// The bytes and slot time every publish job of the fake reports.
@@ -314,6 +317,7 @@ fn merge_publish(
     staged: &[i64],
     head_commit: Option<&str>,
 ) -> Result<(), String> {
+    db.prunes.push(m.prune.as_ref().map(|p| p.field.clone()));
     let key = p.tables.target.key();
     if !db.merged.contains_key(&key) && head_commit.is_none() {
         // The first merge finds one row per key in the target.

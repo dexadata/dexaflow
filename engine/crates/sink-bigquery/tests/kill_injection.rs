@@ -519,6 +519,24 @@ fn a_changelog_commit_killed_at_any_step_then_retried_moves_the_log_head_once() 
             .get(&sink(root, 0, Arc::new(NoObserver)).tables().head.key())
             .unwrap();
         assert!(identity.contains(r#""capture":"log""#), "{identity}");
+        // A changelog target keeps every change column, and the change
+        // schema plans against it.
+        assert_eq!(
+            stored.target_columns[&target().key()],
+            [
+                "id",
+                "_op",
+                "_seq",
+                "_position",
+                "_xid",
+                "_commit_ts",
+                "_unchanged"
+            ]
+        );
+        {
+            use dexaflow_engine_core::Sink as _;
+            block_on(sink(root, 0, Arc::new(NoObserver)).accepts(&changelog_schema())).unwrap();
+        }
     }
 }
 

@@ -969,6 +969,13 @@ SELECT 'applied' AS outcome;"
             sql.contains(DUPLICATE_KEY) && sql.contains(NULL_KEY),
             "{sql}"
         );
+        // The error names a sample key.
+        assert!(
+            sql.contains(
+                "CONCAT(' ', (SELECT TO_JSON_STRING(STRUCT(`id`)) FROM `p.d._dexaflow_t_stage_"
+            ),
+            "{sql}"
+        );
         // The target is checked for a key held twice on the first merge
         // only.
         assert!(
