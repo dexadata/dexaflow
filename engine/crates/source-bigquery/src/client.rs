@@ -70,6 +70,8 @@ impl GrpcReadApi {
     /// plain HTTP/2 for `http://`, as an emulator serves). It connects on
     /// first use.
     ///
+    /// It connects on first use, so it is made inside a Tokio runtime.
+    ///
     /// # Errors
     ///
     /// [`Error::InvalidRequest`] for an endpoint that is not a URL.
@@ -88,9 +90,18 @@ impl GrpcReadApi {
                 .map_err(bad)?;
         }
         // A response holds up to 128 MiB of rows.
-        let client =
-            BigQueryReadClient::new(ep.connect_lazy()).max_decoding_message_size(129 * 1024 * 1024);
+        let client = BigQueryReadClient::new(ep.connect_lazy())
+            .max_decoding_message_size(crate::MAX_MESSAGE_BYTES);
         Ok(Self { client, tokens })
+    }
+
+    /// Refuses a response larger than `bytes` as sent, before it is held
+    /// whole: the wire share of [`crate::ReadMemory`]. The call fails with
+    /// `OUT_OF_RANGE`, which no retry passes.
+    #[must_use]
+    pub fn with_max_message_bytes(mut self, bytes: usize) -> Self {
+        self.client = self.client.max_decoding_message_size(bytes);
+        self
     }
 
     async fn request<T>(&self, message: T, params: String) -> Result<tonic::Request<T>> {

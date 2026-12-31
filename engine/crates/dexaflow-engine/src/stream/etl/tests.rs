@@ -178,3 +178,10 @@ fn the_rescue_column_is_found_and_left_out_in_the_sinks_spelling() {
         None
     );
 }
+
+#[test]
+fn only_a_task_with_every_split_reads_the_whole_plan() {
+    assert!(reads_whole(&[0, 1, 2], 3));
+    assert!(!reads_whole(&[1], 3));
+    assert!(reads_whole(&[], 0));
+}

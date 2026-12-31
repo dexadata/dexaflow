@@ -7,10 +7,16 @@ pub enum Error {
     /// cursor is not one of this source's. Retrying does not help.
     #[error("invalid request: {0}")]
     InvalidRequest(String),
-    /// The table's schema differs from the previous plan's in a way the
-    /// stream's `on_schema_change` refuses.
-    #[error("schema changed: {0}")]
-    SchemaChanged(String),
+    /// The table's schema differs from the published one in a way the
+    /// stream's `on_schema_change` refuses, or two of its columns are one
+    /// name in the sink.
+    #[error("table {table}: {change}")]
+    SchemaChanged {
+        /// The table.
+        table: String,
+        /// The first difference.
+        change: dexaflow_source_contract::SchemaChange,
+    },
     /// A column has a type the stream asked to refuse (`unknown_types:
     /// fail`).
     #[error("unsupported type: {0}")]
@@ -39,6 +45,20 @@ pub enum Error {
         estimate_seconds: u64,
         /// The session's life from its snapshot.
         life_seconds: u64,
+    },
+    /// A response of a stream is larger than a read of this task may hold
+    /// (see [`crate::ReadMemory`]). Every retry gets the same response.
+    #[error(
+        "a response of stream {stream} decodes to {bytes} bytes and a read of this task holds \
+         {limit}; raise the task's memory"
+    )]
+    TooLarge {
+        /// The stream.
+        stream: String,
+        /// The response's decoded size.
+        bytes: u64,
+        /// The largest the read accepts.
+        limit: u64,
     },
     /// A split that is not one of the plan's.
     #[error("split {0:?} is not one of the plan's streams")]

@@ -16,6 +16,7 @@ arrow-ipc = { version = "60.3.0", default-features = false, features = ["zstd"] 
 arrow-json = { version = "60.3.0", default-features = false }
 arrow-schema = { version = "60.3.0", default-features = false }
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
+dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 object_store = { version = "0.14.3", default-features = false, features = ["gcp"] }
 prost = "0.14.1"
@@ -29,10 +30,12 @@ tonic-prost = "0.14.1"
 
 [dev-dependencies]
 bytes = "1.12.2"
+cap = { version = "0.1.2", features = ["stats"] }
 http = "1.6.0"
 http-body = "1.1.0"
 http-body-util = "0.1.5"
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
+dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
 futures = { version = "0.3.34", default-features = false, features = ["std", "executor"] }
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "test-util"] }
 

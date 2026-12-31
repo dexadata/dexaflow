@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
-use dexaflow_engine_core::{Cursor, Estimate, SourceCost, SourcePlan, ViewKind};
+use std::collections::BTreeSet;
+
+use dexaflow_engine_core::{Cursor, Estimate, NameFold, SourceCost, SourcePlan, ViewKind};
+pub use dexaflow_source_contract::OnSchemaChange;
 use serde::{Deserialize, Serialize};
 
 use crate::table::{TableRef, quote_column};
@@ -15,7 +18,9 @@ const MICROS_PER_DAY: i64 = 86_400_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "type", content = "value")]
 pub enum CursorValue {
-    /// A `TIMESTAMP` column, in microseconds since 1970-01-01 UTC.
+    /// A `TIMESTAMP` column, in microseconds since 1970-01-01 UTC. Stored
+    /// under the tag the other sources give an instant, `timestamp_tz`.
+    #[serde(rename = "timestamp_tz")]
     Timestamp(i64),
     /// A `DATE` column, in days since 1970-01-01.
     Date(i32),
@@ -118,22 +123,8 @@ pub enum Mode {
     },
 }
 
-/// What a new plan does when the table's schema differs from the previous
-/// plan's (ADR 0128 item 7).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OnSchemaChange {
-    /// Any difference fails the plan.
-    #[default]
-    Fail,
-    /// New columns are read too; any other difference fails.
-    AddColumns,
-    /// New columns are left out; any other difference fails.
-    IgnoreNew,
-}
-
 /// A stream's request to plan a read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanRequest {
     /// The table.
     pub table: TableRef,
@@ -143,10 +134,16 @@ pub struct PlanRequest {
     pub mode: Mode,
     /// What a schema change does.
     pub on_schema_change: OnSchemaChange,
-    /// The columns the previous plan read, if any.
-    pub previous_columns: Option<Vec<PlannedColumn>>,
+    /// The column names of the table the sink has published, in the
+    /// sink's spelling (`name_fold`), when it has published one.
+    pub previous_columns: Option<Vec<String>>,
+    /// How the sink spells the names it stores.
+    pub name_fold: NameFold,
     /// What a column of a type no sink writes does.
     pub unknown_types: UnknownTypes,
+    /// Columns read as text whatever their type, for types the stream's
+    /// sink cannot hold (ADR 0128 item 6, amendment of 2026-12-30).
+    pub text_columns: BTreeSet<String>,
 }
 
 /// The rows an incremental plan reads.
@@ -247,6 +244,29 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The schema of every batch a read of the plan yields: the session's
+    /// Arrow schema with the planned columns' types and their BigQuery
+    /// type in the `dexaflow.source_type` metadata.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Decode`] when the plan's schema bytes are not an Arrow
+    /// schema.
+    pub fn output_schema(&self) -> Result<arrow_schema::SchemaRef> {
+        if self.arrow_schema.is_empty() {
+            return Ok(std::sync::Arc::new(arrow_schema::Schema::empty()));
+        }
+        let mut decoder = arrow_ipc::reader::StreamDecoder::new();
+        let mut buf = arrow_buffer::Buffer::from(self.arrow_schema.clone());
+        decoder
+            .decode(&mut buf)
+            .map_err(|e| Error::Decode(e.to_string()))?;
+        let session = decoder
+            .schema()
+            .ok_or_else(|| Error::Decode("the plan's schema bytes hold no schema".to_owned()))?;
+        Ok(crate::types::output_schema(&session, &self.columns))
+    }
+
     /// A warning when the rows read over every stream differ from the
     /// service's estimate by more than a tenth and a thousand rows. The
     /// estimate is approximate, so a gap is worth a log line, not a
@@ -320,13 +340,89 @@ pub struct Limits {
     pub min_session_left: Duration,
 }
 
-/// The largest `ReadRows` response the client accepts. The service sends
-/// at most 128 MiB of rows per response; with the response's own fields a
-/// little more. A data task holds at most one response and its decoded
-/// batch per connection, so its read memory is bounded by `connections`
-/// times this and the batch's decoded size (the memory budget of the data
-/// task applies to the decoded batch).
+/// The largest `ReadRows` response the client accepts by default. The
+/// service sends at most 128 MiB of rows per response; with the response's
+/// own fields a little more.
 pub const MAX_MESSAGE_BYTES: usize = 129 * 1024 * 1024;
+
+/// The largest decoded response a read accepts by default, when the task
+/// has no memory limit: four times the largest response, room for the
+/// compression ratio of ZSTD on Arrow buffers.
+pub const MAX_DECODED_BYTES: u64 = 4 * MAX_MESSAGE_BYTES as u64;
+
+/// The smallest response accepted, as sent or decoded, however little
+/// memory the task has: a smaller limit would refuse every response.
+const MIN_RESPONSE_BYTES: u64 = 1024 * 1024;
+
+/// Decoded responses a read holds at its peak: the one being decoded, its
+/// columns turned into the planned schema, the batch the reader yields and
+/// the one waiting for the writer (ADR 0126).
+pub const DECODED_COPIES: u64 = 4;
+
+/// The memory one data task's reads may hold, and how it is shared. The
+/// service decides how many rows a response carries, and no field of the
+/// API asks for smaller ones, so the bound is held here: a response larger
+/// than `max_message_bytes` on the wire, or than `max_decoded_bytes` once
+/// decoded, fails its read with a message, and at most `reads` streams are
+/// read at once. A read then holds at most `max_message_bytes +
+/// DECODED_COPIES * max_decoded_bytes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadMemory {
+    /// Most streams read at once.
+    pub reads: usize,
+    /// The largest response accepted, as sent.
+    pub max_message_bytes: usize,
+    /// The largest response accepted, decoded.
+    pub max_decoded_bytes: u64,
+}
+
+impl ReadMemory {
+    /// The shares of `read_memory` bytes over at most `max_reads` reads, or
+    /// the defaults with no limit. A read takes a full share while it fits:
+    /// below that, one read takes all of it, a quarter for the response as
+    /// sent and the rest for its decoded copies.
+    #[must_use]
+    pub fn fit(read_memory: Option<u64>, max_reads: usize) -> Self {
+        let max_reads = max_reads.max(1);
+        let Some(memory) = read_memory else {
+            return Self {
+                reads: max_reads,
+                max_message_bytes: MAX_MESSAGE_BYTES,
+                max_decoded_bytes: MAX_DECODED_BYTES,
+            };
+        };
+        let full = MAX_MESSAGE_BYTES as u64 + DECODED_COPIES * MAX_DECODED_BYTES;
+        if memory >= full {
+            return Self {
+                reads: usize::try_from(memory / full)
+                    .unwrap_or(usize::MAX)
+                    .min(max_reads),
+                max_message_bytes: MAX_MESSAGE_BYTES,
+                max_decoded_bytes: MAX_DECODED_BYTES,
+            };
+        }
+        let message = (memory / 4).max(MIN_RESPONSE_BYTES);
+        let decoded = (memory.saturating_sub(message) / DECODED_COPIES).max(MIN_RESPONSE_BYTES);
+        Self {
+            reads: 1,
+            max_message_bytes: usize::try_from(message).unwrap_or(MAX_MESSAGE_BYTES),
+            max_decoded_bytes: decoded,
+        }
+    }
+
+    /// The most the reads hold at once, in bytes.
+    #[must_use]
+    pub fn peak_bytes(&self) -> u64 {
+        self.reads as u64
+            * (self.max_message_bytes as u64 + DECODED_COPIES * self.max_decoded_bytes)
+    }
+}
+
+impl Default for ReadMemory {
+    fn default() -> Self {
+        Self::fit(None, Limits::default().max_connections)
+    }
+}
 
 impl Default for Limits {
     fn default() -> Self {
@@ -516,5 +612,54 @@ mod tests {
         plan.estimate.rows = 10;
         assert_eq!(plan.row_estimate_gap(1010), None);
         assert!(plan.row_estimate_gap(1011).is_some());
+    }
+
+    #[test]
+    fn read_memory_without_a_limit_takes_the_defaults() {
+        let m = ReadMemory::fit(None, 4);
+        assert_eq!(
+            (m.reads, m.max_message_bytes, m.max_decoded_bytes),
+            (4, MAX_MESSAGE_BYTES, MAX_DECODED_BYTES)
+        );
+        assert_eq!(ReadMemory::default(), m);
+        assert_eq!(ReadMemory::fit(None, 0).reads, 1);
+        assert_eq!(MAX_DECODED_BYTES, 516 * 1024 * 1024);
+        assert_eq!(m.peak_bytes(), 4 * (129 + 4 * 516) * 1024 * 1024);
+    }
+
+    #[test]
+    fn read_memory_shares_a_limit_and_never_holds_more() {
+        const MIB: u64 = 1024 * 1024;
+        // A 512 MiB pod's read memory: one stream, a quarter on the wire.
+        let m = ReadMemory::fit(Some(217 * MIB), 4);
+        assert_eq!(m.reads, 1);
+        assert_eq!(m.max_message_bytes as u64, 217 * MIB / 4);
+        assert_eq!(
+            m.max_decoded_bytes,
+            (217 * MIB - 217 * MIB / 4) / DECODED_COPIES
+        );
+        // Enough for every stream at full size.
+        let full = MAX_MESSAGE_BYTES as u64 + DECODED_COPIES * MAX_DECODED_BYTES;
+        let m = ReadMemory::fit(Some(4 * full), 4);
+        assert_eq!(
+            m,
+            ReadMemory {
+                reads: 4,
+                ..ReadMemory::fit(None, 4)
+            }
+        );
+        assert_eq!(ReadMemory::fit(Some(4 * full - 1), 4).reads, 3);
+        assert_eq!(ReadMemory::fit(Some(64 * full), 4).reads, 4);
+        for memory in [6 * MIB, 64 * MIB, 217 * MIB, full, 3 * full + 7, 1 << 40] {
+            let m = ReadMemory::fit(Some(memory), 4);
+            assert!((1..=4).contains(&m.reads), "{memory}: {m:?}");
+            assert!(m.peak_bytes() <= memory, "{memory}: {m:?}");
+        }
+        // Under the floor a read still accepts a small response.
+        let m = ReadMemory::fit(Some(MIB), 4);
+        assert_eq!(
+            (m.max_message_bytes as u64, m.max_decoded_bytes),
+            (MIB, MIB)
+        );
     }
 }

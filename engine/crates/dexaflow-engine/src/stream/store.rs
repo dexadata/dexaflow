@@ -204,20 +204,10 @@ fn gcs(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
     })
 }
 
-/// The Cloud Storage client of a Google Cloud connection, with the
-/// table's root in its bucket and that root's `gs://` URL. Its credentials
-/// carry the `cloud-platform` scope, so BigQuery takes them too.
-///
-/// # Errors
-///
-/// As [`open`].
-pub fn gcs_store(
-    spec: &StreamSpec,
-    conn: &Connection,
-) -> Result<(GoogleCloudStorage, StorePath, String), RunError> {
+/// The Google identity of a Cloud Storage client: the connection's
+/// `keyfile_dict` or `key_path`, else the pod's workload identity.
+fn gcp_keys(mut b: GoogleCloudStorageBuilder, conn: &Connection) -> GoogleCloudStorageBuilder {
     const P: &str = "google_cloud_platform";
-    let (bucket, path) = bucket_of(spec, conn, "gs", P)?;
-    let mut b = GoogleCloudStorageBuilder::new().with_bucket_name(&bucket);
     if let Some(key) = conn
         .extras
         .get("keyfile_dict")
@@ -232,6 +222,47 @@ pub fn gcs_store(
     } else if let Some(file) = extra(conn, P, "key_path") {
         b = b.with_service_account_path(file);
     }
+    b
+}
+
+/// The token provider of a Google Cloud connection with no bucket, as the
+/// BigQuery source needs: the one a Cloud Storage client of the same
+/// connection would use, so one identity reads, writes and bills.
+///
+/// # Errors
+///
+/// [`RunError::Contract`] when the key cannot be read.
+pub fn gcp_credentials(
+    conn_id: &str,
+    conn: &Connection,
+) -> Result<object_store::gcp::GcpCredentialProvider, RunError> {
+    // The bucket is never called: the client is built for its credentials.
+    let store = gcp_keys(
+        GoogleCloudStorageBuilder::new().with_bucket_name("unused"),
+        conn,
+    )
+    .build()
+    .map_err(|e| RunError::Contract(format!("connection {conn_id}: {e}")))?;
+    Ok(Arc::clone(store.credentials()))
+}
+
+/// The Cloud Storage client of a Google Cloud connection, with the
+/// table's root in its bucket and that root's `gs://` URL. Its credentials
+/// carry the `cloud-platform` scope, so BigQuery takes them too.
+///
+/// # Errors
+///
+/// As [`open`].
+pub fn gcs_store(
+    spec: &StreamSpec,
+    conn: &Connection,
+) -> Result<(GoogleCloudStorage, StorePath, String), RunError> {
+    const P: &str = "google_cloud_platform";
+    let (bucket, path) = bucket_of(spec, conn, "gs", P)?;
+    let mut b = gcp_keys(
+        GoogleCloudStorageBuilder::new().with_bucket_name(&bucket),
+        conn,
+    );
     let anonymous = flag(conn, "anonymous");
     if let Some(url) = extra(conn, P, "endpoint_url") {
         // Without `anonymous`, every request carries the account's token.

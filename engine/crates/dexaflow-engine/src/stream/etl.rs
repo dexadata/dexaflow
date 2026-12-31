@@ -32,6 +32,7 @@ use dexaflow_engine_core::{
     Session, Sink, SourceCost, SourcePlan, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
+use dexaflow_source_bigquery::BigQuerySource;
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_postgres::PostgresSource;
 use dexaflow_source_postgres::decode::RESCUED_DATA;
@@ -45,7 +46,7 @@ use crate::telemetry;
 
 use super::bigquery;
 use super::budget::{self, Budget};
-use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned};
+use super::connector::{BIGQUERY_TYPES, Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned};
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
@@ -121,12 +122,15 @@ pub async fn run(
         run_with::<PostgresSource>(inv, log, stop, cx).await
     } else if MYSQL_TYPES.contains(&conn_type) {
         run_with::<MySqlSource>(inv, log, stop, cx).await
+    } else if BIGQUERY_TYPES.contains(&conn_type) {
+        run_with::<BigQuerySource>(inv, log, stop, cx).await
     } else {
         Err(RunError::Unsupported(format!(
             "no source connector for conn_type {conn_type} in this build (supported: {})",
             POSTGRES_TYPES
                 .iter()
                 .chain(MYSQL_TYPES)
+                .chain(BIGQUERY_TYPES)
                 .copied()
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -151,7 +155,7 @@ async fn run_with<C: Connector>(
             .map_err(|e| RunError::Contract(format!("stream {}: {e}", spec.name)))?,
         Role::Plan | Role::Commit => Budget::unlimited(),
     };
-    let source = C::build(spec, inv.source_connection(), budget.batch)?;
+    let source = C::build(spec, inv.source_connection(), &budget)?;
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     let conn = inv.sink_connection();
@@ -844,6 +848,11 @@ async fn data<C: Connector, S: Sink>(
         telemetry::end(stage, &r, Vec::new());
         r
     };
+    let (read_fields, read_warning) = C::read_report(
+        &planned,
+        &session,
+        reads_whole(&share, planned.splits().len()),
+    );
     // The session is closed whatever the read did, so a snapshot it holds
     // is released before the task exits.
     let cost = session.close().await;
@@ -854,11 +863,15 @@ async fn data<C: Connector, S: Sink>(
     let values_rescued = say_rescued(&rescued, log, cx);
     let files = done.files.len() as u64;
     let written: u64 = done.files.iter().map(|f| f.bytes).sum();
-    let fields = staged_fields(
+    let mut fields = staged_fields(
         [rows, read, files, written, share.len() as u64],
         &marker,
         &cost,
     );
+    fields.extend(read_fields);
+    if let Some(warning) = read_warning {
+        let _ = log.warn(&warning, &[("stream", json!(inv.stream.name))]);
+    }
     cx.span()
         .set_attribute(KeyValue::new("dexaflow.rows_read", count(read)));
     cx.span()
@@ -982,6 +995,12 @@ fn nothing_past(up: &Upstream) -> String {
         "stream {}: nothing past the stored cursor; the next run reads from it",
         up.plan.stream
     )
+}
+
+/// Whether a data task whose share is `share` reads every one of a plan's
+/// `splits`, so its counts may be compared with the plan's estimate.
+fn reads_whole(share: &[usize], splits: usize) -> bool {
+    share.len() == splits
 }
 
 /// The fields of the "stream data staged" line: rows written and read,

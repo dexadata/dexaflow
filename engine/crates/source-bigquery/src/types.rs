@@ -169,6 +169,19 @@ fn column_text(field: &FieldRef, array: &ArrayRef) -> Result<ArrayRef> {
         field.data_type(),
         DataType::Struct(_) | DataType::List(_) | DataType::LargeList(_)
     );
+    if let (DataType::Timestamp(TimeUnit::Microsecond, Some(_)), Some(ts)) = (
+        field.data_type(),
+        array
+            .as_any()
+            .downcast_ref::<arrow_array::TimestampMicrosecondArray>(),
+    ) {
+        // The service names the zone `UTC`, which the cast cannot parse
+        // without a zone database; the values are UTC instants, so they
+        // are written with the offset that says so.
+        let utc: ArrayRef = Arc::new(ts.clone().with_timezone("+00:00"));
+        return arrow_cast::cast(&utc, &DataType::Utf8)
+            .map_err(|e| Error::Decode(format!("column {} as text: {e}", field.name())));
+    }
     if !nested {
         return arrow_cast::cast(array, &DataType::Utf8)
             .map_err(|e| Error::Decode(format!("column {} as text: {e}", field.name())));

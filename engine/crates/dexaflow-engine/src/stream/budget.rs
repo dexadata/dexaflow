@@ -137,6 +137,23 @@ impl Budget {
         width.min(self.connections).max(1)
     }
 
+    /// The bytes the reads of a data task may hold under its memory limit:
+    /// what the model leaves once the base, the writer's row groups and its
+    /// uploads are counted, whatever share of it the connections of the
+    /// defaults would take. `None` with no limit. A source whose responses
+    /// the service sizes (BigQuery) shares it out itself.
+    #[must_use]
+    pub fn read_memory(&self) -> Option<u64> {
+        let limit = self.limit?;
+        let writer = 2 * self.writer.max_row_group_bytes as u64
+            + self.writer.upload_part_bytes as u64 * (self.writer.upload_concurrency as u64 + 1);
+        Some(
+            (limit / 100 * USABLE_PERCENT)
+                .saturating_sub(BASE)
+                .saturating_sub(writer),
+        )
+    }
+
     /// The fields of the "memory budget" log line, in MiB, with the
     /// connections the task reads with.
     #[must_use]

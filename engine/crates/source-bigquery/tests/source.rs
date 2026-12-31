@@ -4,7 +4,7 @@
 //! source sent kept for the assertions. No call leaves the process.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -22,8 +22,9 @@ use dexaflow_source_bigquery::messages::{
     ReadStream,
 };
 use dexaflow_source_bigquery::{
-    ApiFuture, BigQuerySource, CursorValue, Error, Limits, Mode, OnSchemaChange, PlanRequest,
-    ReadApi, RowsStream, Session, Source, SourcePlan, Split, TableRef, UnknownTypes,
+    ApiFuture, BigQuerySource, CursorValue, Error, Limits, Mode, NameFold, OnSchemaChange,
+    PlanRequest, ReadApi, ReadMemory, RowsStream, Session, Source, SourcePlan, Split, TableRef,
+    UnknownTypes,
 };
 use futures::StreamExt;
 
@@ -217,7 +218,9 @@ fn request(mode: Mode) -> PlanRequest {
         mode,
         on_schema_change: OnSchemaChange::Fail,
         previous_columns: None,
+        name_fold: NameFold::Exact,
         unknown_types: UnknownTypes::Text,
+        text_columns: BTreeSet::new(),
     }
 }
 
@@ -368,15 +371,33 @@ async fn a_later_run_reads_above_the_stored_bound_without_a_probe() {
 }
 
 #[tokio::test]
-async fn nothing_past_the_bound_plans_nothing_and_calls_nothing() {
+async fn nothing_past_the_bound_plans_no_split_and_still_has_the_schema() {
     let rec = Arc::new(Recorded::default());
+    rec.next_session(events_schema(), 0);
     let prev = CursorValue::Timestamp(NOW);
     let src = source(&rec);
     let plan = src.plan(&request(incremental(Some(prev)))).await.unwrap();
     assert_eq!(plan.splits(), &[] as &[Split]);
     assert_eq!(plan.bound(), None);
-    assert!(rec.created.lock().unwrap().is_empty());
+    // The sink is checked against the schema even when nothing is read.
+    assert_eq!(
+        plan.columns
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["id", "ts", "name"]
+    );
+    let created = rec.created.lock().unwrap().clone();
+    assert_eq!(created.len(), 1);
+    let options = created[0]
+        .read_session
+        .clone()
+        .unwrap()
+        .read_options
+        .unwrap();
+    assert_eq!(options.row_restriction, "FALSE");
     let session = src.open(&plan).await.unwrap();
+    assert_eq!(session.schema().fields().len(), 3);
     session.close().await.unwrap();
 }
 
@@ -536,79 +557,132 @@ async fn unknown_types_fail_refuses_them_at_plan_time() {
     );
 }
 
-async fn columns_of(schema: SchemaRef) -> Vec<dexaflow_source_bigquery::PlannedColumn> {
-    let rec = Arc::new(Recorded::default());
-    rec.next_session(schema, 1);
-    source(&rec)
-        .plan(&request(Mode::FullRefresh))
-        .await
-        .unwrap()
-        .columns
+fn names(fold: NameFold, names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| fold.apply(n).into_owned()).collect()
+}
+
+fn changed(got: &dexaflow_source_bigquery::Result<dexaflow_source_bigquery::Plan>) -> String {
+    match got {
+        Err(Error::SchemaChanged { table, change }) => {
+            assert_eq!(table, "data.shop.events");
+            change.to_string()
+        }
+        other => panic!("not a schema change: {other:?}"),
+    }
 }
 
 #[tokio::test]
 async fn schema_changes_follow_on_schema_change() {
-    let before = columns_of(events_schema()).await;
+    let before = names(NameFold::Exact, &["id", "ts", "name"]);
     let mut wider = events_schema().fields().to_vec();
     wider.push(Arc::new(Field::new("extra", DataType::Utf8, true)));
     let wider = Arc::new(Schema::new(wider));
 
-    for (policy, ok) in [
-        (OnSchemaChange::Fail, false),
-        (OnSchemaChange::AddColumns, true),
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(Arc::clone(&wider), 1);
+    let mut req = request(Mode::FullRefresh);
+    req.previous_columns = Some(before.clone());
+    let got = source(&rec).plan(&req).await;
+    assert!(changed(&got).contains("\"extra\" was added"), "{got:?}");
+
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(Arc::clone(&wider), 1);
+    req.on_schema_change = OnSchemaChange::AddColumns;
+    let plan = source(&rec).plan(&req).await.unwrap();
+    assert_eq!(plan.columns.len(), 4);
+    assert_eq!(rec.created.lock().unwrap().len(), 1);
+
+    // ignore: a second session selects the published columns only, so the
+    // new one is neither read nor billed.
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(Arc::clone(&wider), 1);
+    rec.next_session(Arc::clone(&wider), 1);
+    req.on_schema_change = OnSchemaChange::IgnoreNew;
+    let plan = source(&rec).plan(&req).await.unwrap();
+    assert_eq!(
+        plan.columns
+            .iter()
+            .map(|c| c.name.clone())
+            .collect::<Vec<_>>(),
+        before
+    );
+    let created = rec.created.lock().unwrap().clone();
+    assert_eq!(created.len(), 2);
+    let selected = |i: usize| {
+        created[i]
+            .read_session
+            .clone()
+            .unwrap()
+            .read_options
+            .unwrap()
+            .selected_fields
+    };
+    assert_eq!(selected(0), Vec::<String>::new());
+    assert_eq!(selected(1), ["id", "ts", "name"]);
+    let session = source(&rec).open(&plan).await.unwrap();
+    assert_eq!(session.schema().fields().len(), 3);
+
+    // A column that is gone fails under every policy.
+    let narrower = Arc::new(events_schema().project(&[0, 1]).unwrap());
+    for policy in [
+        OnSchemaChange::Fail,
+        OnSchemaChange::AddColumns,
+        OnSchemaChange::IgnoreNew,
     ] {
         let rec = Arc::new(Recorded::default());
-        rec.next_session(Arc::clone(&wider), 1);
+        rec.next_session(Arc::clone(&narrower), 1);
         let mut req = request(Mode::FullRefresh);
         req.on_schema_change = policy;
         req.previous_columns = Some(before.clone());
         let got = source(&rec).plan(&req).await;
-        assert_eq!(got.is_ok(), ok, "{policy:?}: {got:?}");
-        if let Err(e) = got {
-            assert!(matches!(e, Error::SchemaChanged(_)));
-        }
+        assert!(changed(&got).contains("\"name\" was dropped"), "{got:?}");
     }
+}
 
-    // ignore: the session selects the previous columns only.
-    let rec = Arc::new(Recorded::default());
-    rec.next_session(Arc::clone(&wider), 1);
-    let mut req = request(Mode::FullRefresh);
-    req.on_schema_change = OnSchemaChange::IgnoreNew;
-    req.previous_columns = Some(before.clone());
-    let plan = source(&rec).plan(&req).await.unwrap();
-    assert_eq!(plan.columns, before);
-    let sent = rec.created.lock().unwrap()[0].clone();
-    assert_eq!(
-        sent.read_session
-            .unwrap()
-            .read_options
-            .unwrap()
-            .selected_fields,
-        vec!["id", "ts", "name"]
-    );
-
-    // A column that is gone or changed type fails under every policy.
-    let narrower = Arc::new(events_schema().project(&[0, 1]).unwrap());
-    let retyped = Arc::new(Schema::new(vec![
-        Field::new("id", DataType::Int64, false),
-        Field::new(
-            "ts",
-            DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into())),
-            true,
-        ),
-        Field::new("name", DataType::Binary, true),
-    ]));
-    for schema in [narrower, retyped] {
+#[tokio::test]
+async fn published_names_compare_in_the_spelling_of_the_sink() {
+    for fold in [NameFold::Upper, NameFold::Lower] {
         let rec = Arc::new(Recorded::default());
-        rec.next_session(schema, 1);
+        rec.next_session(events_schema(), 1);
         let mut req = request(Mode::FullRefresh);
-        req.on_schema_change = OnSchemaChange::AddColumns;
-        req.previous_columns = Some(before.clone());
-        assert!(matches!(
-            source(&rec).plan(&req).await,
-            Err(Error::SchemaChanged(_))
-        ));
+        req.name_fold = fold;
+        req.previous_columns = Some(names(fold, &["id", "ts", "name"]));
+        source(&rec).plan(&req).await.unwrap();
     }
+    // Two columns one name in the sink fail on the first load too.
+    let twins = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("ID", DataType::Int64, false),
+    ]));
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(Arc::clone(&twins), 1);
+    let mut req = request(Mode::FullRefresh);
+    req.name_fold = NameFold::Upper;
+    let got = source(&rec).plan(&req).await;
+    assert!(changed(&got).contains("both stored as \"ID\""), "{got:?}");
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(twins, 1);
+    req.name_fold = NameFold::Exact;
+    source(&rec).plan(&req).await.unwrap();
+}
+
+#[tokio::test]
+async fn columns_the_sink_cannot_hold_are_read_as_text_on_request() {
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(events_schema(), 1);
+    rec.answer(Answer::Rows(vec![events(&[7])]));
+    let mut req = request(Mode::FullRefresh);
+    req.text_columns = BTreeSet::from(["ts".to_owned()]);
+    let src = source(&rec);
+    let plan = src.plan(&req).await.unwrap();
+    assert!(plan.columns[1].as_text);
+    assert!(!plan.columns[0].as_text);
+    let session = src.open(&plan).await.unwrap();
+    let mut r = session.read(&plan.splits[0]).await.unwrap();
+    let b = r.next().await.unwrap().unwrap();
+    assert_eq!(b.schema().field(1).data_type(), &DataType::Utf8);
+    let ts = b.column(1).as_any().downcast_ref::<StringArray>().unwrap();
+    assert_eq!(ts.value(0), "2026-12-31T01:30:00.000007Z");
 }
 
 #[tokio::test]
@@ -787,7 +861,7 @@ async fn the_session_asks_for_arrow_with_zstd_buffers_at_the_exact_snapshot() {
 
 #[tokio::test]
 async fn an_unchanged_schema_plans_under_every_policy() {
-    let before = columns_of(events_schema()).await;
+    let before = names(NameFold::Exact, &["id", "ts", "name"]);
     for policy in [
         OnSchemaChange::Fail,
         OnSchemaChange::AddColumns,
@@ -798,7 +872,9 @@ async fn an_unchanged_schema_plans_under_every_policy() {
         let mut req = request(Mode::FullRefresh);
         req.on_schema_change = policy;
         req.previous_columns = Some(before.clone());
-        source(&rec).plan(&req).await.unwrap();
+        let plan = source(&rec).plan(&req).await.unwrap();
+        assert_eq!(plan.columns.len(), 3);
+        assert_eq!(rec.created.lock().unwrap().len(), 1, "{policy:?}");
     }
 }
 
@@ -872,4 +948,38 @@ async fn reopening_backs_off_more_each_time() {
     let start = tokio::time::Instant::now();
     assert_eq!(read_all(&session, plan.splits()).await, vec![1]);
     assert_eq!(start.elapsed(), Duration::from_millis(400 + 800));
+}
+
+#[tokio::test]
+async fn a_response_as_large_as_a_read_holds_is_read_and_a_larger_one_fails() {
+    // One row of events decodes to 26 bytes: two values of 8, the name's
+    // two offsets of 4 and its 2 bytes.
+    for (limit, ok) in [(26, true), (25, false)] {
+        let rec = Arc::new(Recorded::default());
+        rec.next_session(events_schema(), 1);
+        rec.answer(Answer::Rows(vec![events(&[7])]));
+        let src = source(&rec).with_read_memory(ReadMemory {
+            reads: 1,
+            max_message_bytes: 1 << 20,
+            max_decoded_bytes: limit,
+        });
+        let plan = src.plan(&request(Mode::FullRefresh)).await.unwrap();
+        let session = src.open(&plan).await.unwrap();
+        let mut r = session.read(&plan.splits[0]).await.unwrap();
+        let got = r.next().await.unwrap();
+        assert_eq!(got.is_ok(), ok, "{limit}: {got:?}");
+        if let Err(e) = got {
+            assert!(
+                matches!(
+                    e,
+                    Error::TooLarge {
+                        bytes: 26,
+                        limit: 25,
+                        ..
+                    }
+                ),
+                "{e}"
+            );
+        }
+    }
 }

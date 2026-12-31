@@ -21,6 +21,13 @@
 //! the table out when the first publish creates it, as dbt's BigQuery
 //! configs of the same names do; a table found laid out otherwise fails
 //! the commit.
+//!
+//! The BigQuery source a stream on the same kind of connection names reads
+//! `source.table` (`dataset.table` or `project.dataset.table`) through the
+//! Storage Read API ([`dexaflow_source_bigquery`]): its sessions bill the
+//! connection's `project`, with the same identity, and
+//! `bigquery_storage_endpoint` (optional) is another API root, for an
+//! emulator on a loopback address.
 
 use std::sync::Arc;
 
@@ -28,7 +35,11 @@ use dexaflow_sink_bigquery::{
     BigQuerySink, Granularity as Unit, PartitionBy, RestWarehouse, TableId, TokenSource,
 };
 use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
+use dexaflow_source_bigquery::{
+    BigQuerySource, DEFAULT_ENDPOINT, GrpcReadApi, Limits, ReadMemory, TableRef,
+};
 
+use super::budget::Budget;
 use super::endpoint::{self, Credentials};
 use super::etl::RunError;
 use super::store::{self, GCS_TYPES};
@@ -143,6 +154,74 @@ pub fn sink(
         .and_then(|s| s.with_layout(partition, spec.sink.cluster_by.clone()))
         .map(|s| s.with_commit_attempt(try_number, epoch))
         .map_err(|e| RunError::Contract(format!("sink: {e}")))
+}
+
+/// The source of `spec` on `conn`, reading within the data task's
+/// `budget`: at most as many streams at once, and responses no larger, as
+/// its read memory holds.
+///
+/// # Errors
+///
+/// [`RunError::Unsupported`] for a connection that is not a Google Cloud
+/// one, [`RunError::Contract`] for one with no project or an endpoint or
+/// key that cannot be used.
+pub fn source(
+    spec: &StreamSpec,
+    conn: &Connection,
+    budget: &Budget,
+) -> Result<BigQuerySource, RunError> {
+    let id = &spec.source.conn_id;
+    let project = source_project(spec, conn)?;
+    let endpoint = match store::extra(conn, P, "bigquery_storage_endpoint") {
+        Some(url) => {
+            endpoint::check(id, "bigquery_storage_endpoint", url, Credentials::Bearer)?;
+            url
+        }
+        None => DEFAULT_ENDPOINT,
+    };
+    let limits = Limits::default();
+    let memory = ReadMemory::fit(budget.read_memory(), limits.max_connections);
+    let api = GrpcReadApi::new(endpoint, store::gcp_credentials(id, conn)?)
+        .map_err(|e| RunError::Contract(format!("connection {id}: {e}")))?
+        .with_max_message_bytes(memory.max_message_bytes);
+    Ok(BigQuerySource::new(Arc::new(api), project)
+        .with_limits(limits)
+        .with_read_memory(memory))
+}
+
+/// The project a source's sessions bill: the connection's.
+fn source_project<'a>(spec: &StreamSpec, conn: &'a Connection) -> Result<&'a str, RunError> {
+    if !GCS_TYPES.contains(&conn.conn_type.as_str()) {
+        return Err(RunError::Unsupported(format!(
+            "a BigQuery source needs a Google Cloud connection (conn_type {}), not {}",
+            GCS_TYPES.join(", "),
+            conn.conn_type
+        )));
+    }
+    store::extra(conn, P, "project").ok_or_else(|| {
+        RunError::Contract(format!(
+            "connection {}: a BigQuery source needs the project extra, the project its reads bill",
+            spec.source.conn_id
+        ))
+    })
+}
+
+/// The table a BigQuery source reads: `source.table`, in the connection's
+/// project when it names none.
+///
+/// # Errors
+///
+/// [`RunError::Unsupported`] for a source query, [`RunError::Contract`]
+/// for a name BigQuery would refuse.
+pub fn source_table(spec: &StreamSpec, conn: &Connection) -> Result<TableRef, RunError> {
+    let name = spec.source.table.as_deref().ok_or_else(|| {
+        RunError::Unsupported(
+            "source.query is not read by the BigQuery source; read a view that holds the query"
+                .into(),
+        )
+    })?;
+    TableRef::parse(name, Some(source_project(spec, conn)?))
+        .map_err(|e| RunError::Contract(format!("source.table {name:?}: {e}")))
 }
 
 #[cfg(test)]

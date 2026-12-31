@@ -13,7 +13,9 @@ use futures_util::stream::{self, BoxStream, StreamExt};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::client::{ReadApi, RowsStream};
-use crate::contract::{CursorKind, Limits, Mode, OnSchemaChange, Plan, PlanRequest, Split, window};
+use crate::contract::{
+    CursorKind, DECODED_COPIES, Limits, Mode, Plan, PlanRequest, ReadMemory, Split, window,
+};
 use crate::proto::storage::arrow_serialization_options::CompressionCodec;
 use crate::proto::storage::read_rows_response::Rows;
 use crate::proto::storage::read_session::table_read_options::OutputFormatSerializationOptions;
@@ -24,8 +26,9 @@ use crate::proto::storage::{
     ArrowSerializationOptions, CreateReadSessionRequest, DataFormat, ReadSession,
 };
 use crate::table::quote_column;
-use crate::types::{PlannedColumn, output_schema, plan_columns, to_output};
+use crate::types::{PlannedColumn, plan_columns, to_output};
 use crate::{Error, Result};
+use dexaflow_source_contract::{PlanColumn, SchemaChange, check_fold, reconcile_names};
 
 /// How often a stream is reopened at its offset after a transient failure
 /// before the split fails.
@@ -48,6 +51,7 @@ pub struct BigQuerySource {
     api: Arc<dyn ReadApi>,
     billing_project: String,
     limits: Limits,
+    memory: ReadMemory,
     clock: Clock,
 }
 
@@ -56,6 +60,7 @@ impl std::fmt::Debug for BigQuerySource {
         f.debug_struct("BigQuerySource")
             .field("billing_project", &self.billing_project)
             .field("limits", &self.limits)
+            .field("memory", &self.memory)
             .finish_non_exhaustive()
     }
 }
@@ -68,8 +73,30 @@ impl BigQuerySource {
             api,
             billing_project: billing_project.to_owned(),
             limits: Limits::default(),
+            memory: ReadMemory::default(),
             clock: system_clock(),
         }
+    }
+
+    /// Reads within `memory`: at most its `reads` streams at once, each
+    /// refusing a response larger than its shares. The client must refuse
+    /// a larger response on the wire too
+    /// ([`crate::GrpcReadApi::with_max_message_bytes`]).
+    #[must_use]
+    pub fn with_read_memory(mut self, memory: ReadMemory) -> Self {
+        self.memory = memory;
+        self
+    }
+
+    /// The most bytes the reads of one data task hold at once for `plan`:
+    /// for each stream read at once, a response as sent and its decoded
+    /// copies.
+    #[must_use]
+    pub fn declared_memory_bytes(&self, plan: &Plan) -> u64 {
+        let reads = plan.connections.min(self.memory.reads).max(1) as u64;
+        reads
+            * (self.memory.max_message_bytes as u64
+                + DECODED_COPIES * self.memory.max_decoded_bytes)
     }
 
     /// Other limits.
@@ -127,6 +154,53 @@ impl BigQuerySource {
                 preferred_min_stream_count: 0,
             })
             .await
+    }
+
+    /// The columns a plan reads under the stream's schema policy, against
+    /// the names the sink published, and the session that reads them: the
+    /// first one, or one of the kept columns when new ones are ignored, so
+    /// they are neither read nor billed (a session bills nothing until a
+    /// stream of it is read).
+    async fn reconcile(
+        &self,
+        request: &PlanRequest,
+        session: ReadSession,
+        schema: &Schema,
+        restriction: String,
+        snapshot: i64,
+    ) -> Result<(ReadSession, Vec<PlannedColumn>)> {
+        let all = columns_of(schema, request)?;
+        let changed = |change| Error::SchemaChanged {
+            table: request.table.to_string(),
+            change,
+        };
+        let columns = if let Some(prev) = &request.previous_columns {
+            reconcile_names(prev, &all, request.on_schema_change, request.name_fold)
+                .map_err(changed)?
+        } else {
+            check_fold(&all, request.name_fold).map_err(changed)?;
+            all.clone()
+        };
+        if columns.len() == all.len() {
+            return Ok((session, columns));
+        }
+        let kept = columns.iter().map(|c| c.name.clone()).collect();
+        let session = self
+            .session(
+                request,
+                kept,
+                restriction,
+                snapshot,
+                self.limits.max_streams,
+            )
+            .await?;
+        if columns_of(&session_schema(&session)?, request)? != columns {
+            return Err(Error::Decode(format!(
+                "the session of the kept columns of {} has another schema",
+                request.table
+            )));
+        }
+        Ok((session, columns))
     }
 
     /// The kind of the cursor column: from the stored bound or the previous
@@ -206,40 +280,30 @@ fn session_schema(session: &ReadSession) -> Result<Schema> {
         .ok_or_else(|| Error::Decode("the session's schema bytes hold no schema".to_owned()))
 }
 
-/// Checks planned columns against the previous plan's.
-fn check_schema(
-    previous: &[PlannedColumn],
-    now: &[PlannedColumn],
-    policy: OnSchemaChange,
-) -> Result<()> {
-    let same = |p: &PlannedColumn, n: &PlannedColumn| {
-        p.source_type == n.source_type && p.as_text == n.as_text
-    };
-    for p in previous {
-        match now.iter().find(|n| n.name == p.name) {
-            None => {
-                return Err(Error::SchemaChanged(format!("column {} is gone", p.name)));
-            }
-            Some(n) if !same(p, n) => {
-                return Err(Error::SchemaChanged(format!(
-                    "column {} was {} and is {} now",
-                    p.name, p.source_type, n.source_type
-                )));
-            }
-            Some(_) => {}
+impl PlanColumn for PlannedColumn {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn source_type(&self) -> &str {
+        &self.source_type
+    }
+
+    fn same_type(&self, other: &Self) -> bool {
+        self.source_type == other.source_type && self.as_text == other.as_text
+    }
+}
+
+/// The planned columns of `schema`, with the request's text columns read
+/// as text whatever their type.
+fn columns_of(schema: &Schema, request: &PlanRequest) -> Result<Vec<PlannedColumn>> {
+    let mut columns = plan_columns(schema, request.unknown_types)?;
+    for c in &mut columns {
+        if request.text_columns.contains(&c.name) {
+            c.as_text = true;
         }
     }
-    let added: Vec<&str> = now
-        .iter()
-        .filter(|n| !previous.iter().any(|p| p.name == n.name))
-        .map(|n| n.name.as_str())
-        .collect();
-    if !added.is_empty() && policy == OnSchemaChange::Fail {
-        return Err(Error::SchemaChanged(format!(
-            "new columns {added:?}; set on_schema_change to add their data or ignore them"
-        )));
-    }
-    Ok(())
+    Ok(columns)
 }
 
 #[allow(
@@ -265,12 +329,7 @@ impl Source for BigQuerySource {
         // A snapshot a little in the past, so a pod clock ahead of the
         // service's does not ask for a future one.
         let snapshot = (self.clock)() - 2_000_000;
-        let fields = match (&request.previous_columns, request.on_schema_change) {
-            (Some(prev), OnSchemaChange::IgnoreNew) => {
-                prev.iter().map(|c| c.name.clone()).collect()
-            }
-            _ => request.columns.clone().unwrap_or_default(),
-        };
+        let fields = request.columns.clone().unwrap_or_default();
         let (window, kind) = match &request.mode {
             Mode::FullRefresh => (None, None),
             Mode::Incremental {
@@ -282,20 +341,22 @@ impl Source for BigQuerySource {
                 let kind = self.cursor_kind(request, cursor, snapshot).await?;
                 match window(cursor, kind, *safety_lag, *previous_bound, snapshot)? {
                     Some(w) => (Some(w), Some(kind)),
-                    None => return Ok(empty_plan(request, snapshot)),
+                    // Nothing is past the bound yet: a session of no row
+                    // still gives the schema the sink is checked against.
+                    None => (None, Some(kind)),
                 }
             }
         };
-        let restriction = window
-            .as_ref()
-            .map(crate::Window::restriction)
-            .transpose()?
-            .unwrap_or_default();
+        let restriction = match (&window, kind) {
+            (Some(w), _) => w.restriction()?,
+            (None, Some(_)) => "FALSE".to_owned(),
+            (None, None) => String::new(),
+        };
         let session = self
             .session(
                 request,
                 fields,
-                restriction,
+                restriction.clone(),
                 snapshot,
                 self.limits.max_streams,
             )
@@ -304,17 +365,22 @@ impl Source for BigQuerySource {
         if let (Some(w), Some(kind)) = (&window, kind) {
             // A stored bound fixed the kind; a column that changed type
             // since is refused rather than compared across kinds.
-            if schema.field_with_name(&w.column).is_ok() && kind_of(&schema, &w.column)? != kind {
-                return Err(Error::SchemaChanged(format!(
-                    "cursor column {} is no longer a {kind:?}",
-                    w.column
-                )));
+            if let Ok(f) = schema.field_with_name(&w.column)
+                && kind_of(&schema, &w.column)? != kind
+            {
+                return Err(Error::SchemaChanged {
+                    table: request.table.to_string(),
+                    change: SchemaChange::Retyped {
+                        column: w.column.clone(),
+                        from: format!("{kind:?}").to_ascii_uppercase(),
+                        to: f.data_type().to_string(),
+                    },
+                });
             }
         }
-        let columns = plan_columns(&schema, request.unknown_types)?;
-        if let Some(prev) = &request.previous_columns {
-            check_schema(prev, &columns, request.on_schema_change)?;
-        }
+        let (session, columns) = self
+            .reconcile(request, session, &schema, restriction, snapshot)
+            .await?;
         let Some(SessionSchema::ArrowSchema(arrow)) = session.schema else {
             return Err(Error::Decode(
                 "the session carries no Arrow schema".to_owned(),
@@ -374,41 +440,16 @@ impl Source for BigQuerySource {
                 });
             }
         }
-        let schema = if plan.arrow_schema.is_empty() {
-            Arc::new(Schema::empty())
-        } else {
-            let mut decoder = StreamDecoder::new();
-            let mut buf = Buffer::from(plan.arrow_schema.clone());
-            decoder
-                .decode(&mut buf)
-                .map_err(|e| Error::Decode(e.to_string()))?;
-            decoder
-                .schema()
-                .ok_or_else(|| Error::Decode("the plan's schema bytes hold no schema".to_owned()))?
-        };
         Ok(BigQuerySession {
             api: Arc::clone(&self.api),
-            out: output_schema(&schema, &plan.columns),
+            out: plan.output_schema()?,
             plan: Arc::new(plan.clone()),
-            permits: Arc::new(Semaphore::new(plan.connections.max(1))),
+            permits: Arc::new(Semaphore::new(
+                plan.connections.min(self.memory.reads).max(1),
+            )),
+            max_decoded_bytes: self.memory.max_decoded_bytes,
             stats: Arc::new(ReadStats::default()),
         })
-    }
-}
-
-/// A plan with nothing to read: no session, no split, no bound.
-fn empty_plan(request: &PlanRequest, snapshot: i64) -> Plan {
-    Plan {
-        table: request.table.clone(),
-        session: String::new(),
-        expires_micros: 0,
-        snapshot_micros: snapshot,
-        arrow_schema: Vec::new(),
-        columns: request.previous_columns.clone().unwrap_or_default(),
-        window: None,
-        splits: Vec::new(),
-        connections: 1,
-        estimate: Estimate::default(),
     }
 }
 
@@ -431,6 +472,7 @@ pub struct BigQuerySession {
     plan: Arc<Plan>,
     out: SchemaRef,
     permits: Arc<Semaphore>,
+    max_decoded_bytes: u64,
     stats: Arc<ReadStats>,
 }
 
@@ -466,6 +508,7 @@ struct Reading {
     offset: i64,
     rows: Option<RowsStream>,
     decoder: StreamDecoder,
+    max_decoded_bytes: u64,
     retries: u32,
     done: bool,
     _permit: OwnedSemaphorePermit,
@@ -473,6 +516,16 @@ struct Reading {
 
 impl Reading {
     fn decode(&mut self, bytes: Vec<u8>) -> Result<Option<RecordBatch>> {
+        // Checked before anything is decompressed, so a response too large
+        // for the task's memory fails with its size rather than the task.
+        let decoded = crate::ipc::decoded_bytes(&bytes)?;
+        if decoded > self.max_decoded_bytes {
+            return Err(Error::TooLarge {
+                stream: self.stream.clone(),
+                bytes: decoded,
+                limit: self.max_decoded_bytes,
+            });
+        }
         let mut buf = Buffer::from(bytes);
         let mut last = None;
         while !buf.is_empty() {
@@ -597,6 +650,7 @@ impl Session for BigQuerySession {
             offset: 0,
             rows: None,
             decoder,
+            max_decoded_bytes: self.max_decoded_bytes,
             retries: 0,
             done: false,
             _permit: permit,
@@ -610,5 +664,30 @@ impl Session for BigQuerySession {
             unmeasured_connections: 1,
             ..SourceCost::default()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn column(source_type: &str, as_text: bool) -> PlannedColumn {
+        PlannedColumn {
+            name: "c".into(),
+            source_type: source_type.into(),
+            as_text,
+            nullable: true,
+        }
+    }
+
+    #[test]
+    fn planned_columns_are_the_same_type_only_with_the_same_type_and_reading() {
+        let c = column("INT64", false);
+        assert_eq!(PlanColumn::source_type(&c), "INT64");
+        assert_eq!(PlanColumn::name(&c), "c");
+        assert!(c.same_type(&column("INT64", false)));
+        assert!(!c.same_type(&column("STRING", false)));
+        assert!(!c.same_type(&column("INT64", true)));
+        assert!(!c.same_type(&column("STRING", true)));
     }
 }

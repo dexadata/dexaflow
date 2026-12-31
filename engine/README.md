@@ -16,6 +16,7 @@ environment variables and exit codes, so the engine needs no gRPC client.
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
 | `crates/source-contract` | What every source decides the same way: views, the cursor window with its safety lag, the snapshot budget, the schema policy across plans. |
 | `crates/source-mysql` | The MySQL source: its own client of the protocol, binary rows decoded straight into Arrow, TLS verified by default, snapshot or windowed plans. |
+| `crates/source-bigquery` | The BigQuery source: the Storage Read API in Arrow over gRPC, one read session per plan at a fixed snapshot, its streams as splits, reads sized to the task's memory. |
 
 ## Working here
 
@@ -126,7 +127,11 @@ on an integer cursor, which data tasks in separate pods can share, where a
 full refresh stays on one task. It reads Postgres (`postgres`, `postgresql`)
 or MySQL (`mysql`: `source.table` is `database.table` or a table of the
 connection's database; extras `ssl-mode`, `ssl-ca` and `connect_timeout`,
-TLS verified unless `ssl-mode` is `DISABLED`) into Parquet on a local directory
+TLS verified unless `ssl-mode` is `DISABLED`) or BigQuery (a Google Cloud
+connection with the `project` extra its reads bill: `source.table` is
+`dataset.table` in that project or `project.dataset.table`; the cursor is a
+`TIMESTAMP` or a `DATE` column; reads bill the bytes they scan, which the
+"stream planned" line gives as `bytes_estimate`) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
 bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
@@ -135,7 +140,7 @@ password, `aws_session_token`, `region_name` and `endpoint_url` for S3), else
 from the pod's workload identity: the metadata server on GKE, the web identity
 token of EKS, the container credentials endpoint or the instance metadata.
 `src/stream/store.rs` has the details. A connection that names its own
-endpoint (`endpoint_url`, `bigquery_endpoint`) follows one rule
+endpoint (`endpoint_url`, `bigquery_endpoint`, `bigquery_storage_endpoint`) follows one rule
 (`src/stream/endpoint.rs`): a client that sends a Google account's token
 may only point at a loopback address, an emulator; the pod's AWS session
 credentials take no custom endpoint; an S3 access key pair or

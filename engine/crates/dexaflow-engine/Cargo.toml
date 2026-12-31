@@ -22,6 +22,7 @@ dexaflow-engine-commit = { path = "../commit", version = "0.0.0" }
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 dexaflow-sink-bigquery = { path = "../sink-bigquery", version = "0.0.0" }
 dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
+dexaflow-source-bigquery = { path = "../source-bigquery", version = "0.0.0" }
 dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
 dexaflow-source-mysql = { path = "../source-mysql", version = "0.0.0" }
 dexaflow-source-postgres = { path = "../source-postgres", version = "0.0.0" }

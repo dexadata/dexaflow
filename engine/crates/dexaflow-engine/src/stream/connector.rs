@@ -8,10 +8,12 @@ use std::time::Duration;
 
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{Cursor, Error, NameFold, Source};
-use dexaflow_source_contract::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange};
+use dexaflow_source_bigquery::BigQuerySource;
+use dexaflow_source_contract::{ConnectionLimits, CursorValue, Mode, OnSchemaChange};
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_postgres::PostgresSource;
 
+use super::budget::Budget;
 use super::etl::{DEFAULT_SAFETY_LAG, RunError};
 use super::{Connection, OnBadValue, SchemaChange, StreamSpec, UnknownTypes};
 
@@ -39,12 +41,14 @@ pub trait Connector: Source<Plan: Planned> + Sized + 'static {
     /// The `db.operation.name` of a split's read.
     const READ_OPERATION: &'static str;
 
-    /// The source of a stream's connection, reading in batches of `limits`.
+    /// The source of a stream's connection, reading within the task's
+    /// memory `budget` (its batches, and for a source that sizes its own
+    /// reads, its read memory).
     ///
     /// # Errors
     ///
     /// [`RunError::Contract`] when the connection is not usable.
-    fn build(spec: &StreamSpec, conn: &Connection, limits: BatchLimits) -> Result<Self, RunError>;
+    fn build(spec: &StreamSpec, conn: &Connection, budget: &Budget) -> Result<Self, RunError>;
 
     /// The plan request of a stream, past the sink's cursor `from`, with
     /// the column names of the table the sink has published (`None` with a
@@ -71,6 +75,17 @@ pub trait Connector: Source<Plan: Planned> + Sized + 'static {
         false
     }
 
+    /// What `session` read beyond the counts every source has, as fields of
+    /// the "stream data staged" line, and a warning worth a line of its
+    /// own. `whole` says whether this task read every split of `plan`.
+    fn read_report(
+        _plan: &Self::Plan,
+        _session: &Self::Session,
+        _whole: bool,
+    ) -> (Vec<(&'static str, serde_json::Value)>, Option<String>) {
+        (Vec::new(), None)
+    }
+
     /// A plan error as the core's: one a retry repeats (a refused schema
     /// change, an invalid request) is a mismatch or invalid, so the task
     /// exits 3.
@@ -87,6 +102,9 @@ pub const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
 
 /// The connection types of the MySQL source.
 pub const MYSQL_TYPES: &[&str] = &["mysql"];
+
+/// The connection types of the BigQuery source: Google Cloud ones.
+pub const BIGQUERY_TYPES: &[&str] = super::store::GCS_TYPES;
 
 /// The source's read mode: past the sink's cursor `from` for an
 /// incremental stream, everything otherwise.
@@ -176,7 +194,7 @@ impl Connector for PostgresSource {
     const DEFAULT_DATABASE: &'static str = "postgres";
     const READ_OPERATION: &'static str = "copy";
 
-    fn build(spec: &StreamSpec, conn: &Connection, limits: BatchLimits) -> Result<Self, RunError> {
+    fn build(spec: &StreamSpec, conn: &Connection, budget: &Budget) -> Result<Self, RunError> {
         let config = dexaflow_source_postgres::config(
             conn.host.as_deref(),
             conn.port,
@@ -189,7 +207,7 @@ impl Connector for PostgresSource {
         let tls = dexaflow_source_postgres::tls(&conn.extras).map_err(|e| contract(spec, e))?;
         Ok(Self::new(config, ConnectionLimits::default())
             .with_tls(tls)
-            .with_batch_limits(limits))
+            .with_batch_limits(budget.batch))
     }
 
     fn request(
@@ -277,7 +295,7 @@ impl Connector for MySqlSource {
     const DEFAULT_DATABASE: &'static str = "";
     const READ_OPERATION: &'static str = "execute";
 
-    fn build(spec: &StreamSpec, conn: &Connection, limits: BatchLimits) -> Result<Self, RunError> {
+    fn build(spec: &StreamSpec, conn: &Connection, budget: &Budget) -> Result<Self, RunError> {
         let config = dexaflow_source_mysql::Config::from_connection(
             conn.host.as_deref(),
             conn.port,
@@ -287,7 +305,7 @@ impl Connector for MySqlSource {
             &conn.extras,
         )
         .map_err(|e| contract(spec, e))?;
-        Ok(Self::new(config, ConnectionLimits::default()).with_batch_limits(limits))
+        Ok(Self::new(config, ConnectionLimits::default()).with_batch_limits(budget.batch))
     }
 
     /// A table is `database.table`, or a table of the connection's
@@ -358,6 +376,141 @@ impl Connector for MySqlSource {
             | MyError::InvalidRequest(_) => Error::Invalid(e.to_string()),
             e => Error::store(e),
         }
+    }
+}
+
+impl Planned for dexaflow_source_bigquery::Plan {
+    fn arrow_schema(&self) -> SchemaRef {
+        // The plan task decoded these bytes from the service before it
+        // wrote the plan, so they decode here too.
+        dexaflow_source_bigquery::Plan::output_schema(self)
+            .unwrap_or_else(|_| std::sync::Arc::new(arrow_schema::Schema::empty()))
+    }
+
+    fn split_reason(&self) -> &'static str {
+        "one split per stream of the read session the service made"
+    }
+
+    fn text_columns(&self) -> Vec<String> {
+        self.columns
+            .iter()
+            .filter(|c| c.as_text)
+            .map(|c| format!("{} ({})", c.name, c.source_type))
+            .collect()
+    }
+}
+
+impl Connector for BigQuerySource {
+    const SYSTEM: &'static str = "gcp.bigquery";
+    const DEFAULT_PORT: u16 = 443;
+    const DEFAULT_DATABASE: &'static str = "";
+    const READ_OPERATION: &'static str = "ReadRows";
+
+    fn build(spec: &StreamSpec, conn: &Connection, budget: &Budget) -> Result<Self, RunError> {
+        super::bigquery::source(spec, conn, budget)
+    }
+
+    /// The cursor is a `TIMESTAMP` or `DATE` column; a stored cursor of
+    /// another kind fails the plan.
+    fn request(
+        spec: &StreamSpec,
+        conn: &Connection,
+        from: Option<&Cursor>,
+        published: Option<Vec<String>>,
+        fold: NameFold,
+    ) -> Result<Self::Request, RunError> {
+        use dexaflow_source_bigquery::{
+            CursorValue as BqCursor, Mode as BqMode, UnknownTypes as BqUnknownTypes,
+        };
+        if spec.on_bad_value == Some(OnBadValue::Rescue) {
+            return Err(RunError::Unsupported(
+                "on_bad_value: rescue is not read by the BigQuery source; \
+                 every value the service sends fits its column"
+                    .into(),
+            ));
+        }
+        let mode = match &spec.cursor_column {
+            None => BqMode::FullRefresh,
+            Some(cursor) => BqMode::Incremental {
+                cursor: cursor.clone(),
+                safety_lag: spec
+                    .safety_lag_seconds
+                    .map_or(DEFAULT_SAFETY_LAG, Duration::from_secs),
+                previous_bound: from
+                    .map(BqCursor::from_cursor)
+                    .transpose()
+                    .map_err(|e| RunError::from(Error::Invalid(e.to_string())))?,
+            },
+        };
+        Ok(dexaflow_source_bigquery::PlanRequest {
+            table: super::bigquery::source_table(spec, conn)?,
+            columns: None,
+            mode,
+            on_schema_change: schema_policy(spec),
+            previous_columns: published,
+            name_fold: fold,
+            unknown_types: match spec.unknown_types() {
+                UnknownTypes::Text => BqUnknownTypes::Text,
+                UnknownTypes::Fail => BqUnknownTypes::Fail,
+            },
+            text_columns: std::collections::BTreeSet::new(),
+        })
+    }
+
+    fn read_as_text(request: &mut Self::Request, columns: Vec<String>) -> bool {
+        request.text_columns.extend(columns);
+        true
+    }
+
+    /// The bytes as sent and as the service counts them uncompressed, and
+    /// the streams reopened; a task that read the whole plan warns when its
+    /// rows are far from the service's estimate.
+    fn read_report(
+        plan: &Self::Plan,
+        session: &Self::Session,
+        whole: bool,
+    ) -> (Vec<(&'static str, serde_json::Value)>, Option<String>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let stats = session.stats();
+        let fields = vec![
+            (
+                "wire_bytes",
+                serde_json::json!(stats.wire_bytes.load(Relaxed)),
+            ),
+            (
+                "uncompressed_bytes",
+                serde_json::json!(stats.uncompressed_bytes.load(Relaxed)),
+            ),
+            (
+                "reconnects",
+                serde_json::json!(stats.reconnects.load(Relaxed)),
+            ),
+        ];
+        let gap = whole
+            .then(|| plan.row_estimate_gap(stats.rows.load(Relaxed)))
+            .flatten();
+        (fields, gap)
+    }
+
+    fn plan_error(e: Self::Error) -> Error {
+        bigquery_error(e)
+    }
+
+    fn read_error(e: Self::Error) -> Error {
+        bigquery_error(e)
+    }
+}
+
+/// A BigQuery error as the core's: one the service or the plan says a retry
+/// repeats is a mismatch or invalid (exit 3); a lost stream, a service
+/// error that may pass and a token that could not be had are store errors,
+/// which a retry may pass.
+fn bigquery_error(e: dexaflow_source_bigquery::Error) -> Error {
+    use dexaflow_source_bigquery::Error as BqError;
+    match e {
+        BqError::SchemaChanged { ref change, .. } => schema_mismatch(&e, change),
+        e if e.is_transient() => Error::store(e),
+        e => Error::Invalid(e.to_string()),
     }
 }
 

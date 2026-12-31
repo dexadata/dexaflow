@@ -271,3 +271,25 @@ fn a_line_that_is_not_the_cgroup_v2_one_is_not_a_path_and_the_kernels_no_limit_i
     );
     assert_eq!(memory_limit(&t.sys(), &own), Some(NO_LIMIT - 1));
 }
+
+#[test]
+fn read_memory_is_what_the_writer_and_the_base_leave() {
+    assert_eq!(Budget::of(None).unwrap().read_memory(), None);
+    for mib in [112, 512, 768, 4096] {
+        let limit = mib * MIB;
+        let b = Budget::of(Some(limit)).unwrap();
+        let read = b.read_memory().unwrap();
+        let writer = 2 * b.writer.max_row_group_bytes as u64
+            + b.writer.upload_part_bytes as u64 * (b.writer.upload_concurrency as u64 + 1);
+        assert_eq!(
+            read + writer + BASE,
+            limit / 100 * USABLE_PERCENT,
+            "{mib} MiB"
+        );
+        // At least what the model gives the connections of the defaults.
+        assert!(
+            read >= b.connections as u64 * COPIES_PER_CONNECTION * b.batch.bytes as u64,
+            "{mib} MiB: {read}"
+        );
+    }
+}

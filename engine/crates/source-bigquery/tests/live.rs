@@ -22,11 +22,12 @@
 )]
 #![allow(clippy::print_stderr, reason = "a skipped live test says why")]
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use dexaflow_source_bigquery::{
-    BigQuerySource, DEFAULT_ENDPOINT, GrpcReadApi, Mode, OnSchemaChange, PlanRequest, Session,
-    Source, SourcePlan, TableRef, UnknownTypes,
+    BigQuerySource, DEFAULT_ENDPOINT, GrpcReadApi, Mode, NameFold, OnSchemaChange, PlanRequest,
+    Session, Source, SourcePlan, TableRef, UnknownTypes,
 };
 use futures::StreamExt;
 use object_store::gcp::GoogleCloudStorageBuilder;
@@ -60,7 +61,9 @@ async fn reads_a_public_table_whole() {
         mode: Mode::FullRefresh,
         on_schema_change: OnSchemaChange::Fail,
         previous_columns: None,
+        name_fold: NameFold::Exact,
         unknown_types: UnknownTypes::Text,
+        text_columns: BTreeSet::new(),
     };
     let plan = source.plan(&request).await.unwrap();
     eprintln!(

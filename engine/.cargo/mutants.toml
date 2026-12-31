@@ -1,6 +1,12 @@
 # Mutants that cannot change behavior, so no test can catch them. Each entry
 # says why; keep the list short and specific.
 exclude_re = [
+  # The default of `Connector::read_report` adds nothing to the staged line
+  # of Postgres and MySQL. Their data tasks run only against real servers
+  # (the ETL suites need DEXAFLOW_ENGINE_TEST_PG or _MYSQL), so a mutant of
+  # the default only adds log fields no test without them reads; the
+  # BigQuery override is tested in stream/connector/tests.rs.
+  'replace Connector::read_report -> .* with ',
   # The default of `Sink::commit_attributes` is the empty list, which is
   # what this mutant returns.
   'replace Sink::commit_attributes -> Vec<.*> with vec!\[\]',

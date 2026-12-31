@@ -34,13 +34,20 @@
 //!   with ZSTD. [`ReadStats`] counts what each session read.
 //! - **Credentials.** The connection's Google credentials, the same
 //!   provider the Cloud Storage client and the BigQuery sink use.
+//! - **Memory.** The service decides how many rows a response carries, up
+//!   to 128 MiB, and no field of the API asks for smaller ones, so a data
+//!   task's read memory is shared out by [`ReadMemory`]: at most its
+//!   `reads` streams at once, and a response larger than a read holds, as
+//!   sent or once decoded, fails with its size before it is decompressed.
 //!
-//! Experimental: nothing in Dexaflow calls it yet.
+//! The stream dispatch of the engine reads it for a Google Cloud
+//! connection. Experimental, like the engine.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod client;
 mod contract;
 mod error;
+mod ipc;
 mod proto;
 mod source;
 mod table;
@@ -48,11 +55,11 @@ pub mod types;
 
 pub use client::{ApiFuture, DEFAULT_ENDPOINT, GrpcReadApi, ReadApi, RowsStream};
 pub use contract::{
-    CursorKind, CursorValue, Limits, MAX_MESSAGE_BYTES, Mode, OnSchemaChange, Plan, PlanRequest,
-    Split, Window,
+    CursorKind, CursorValue, DECODED_COPIES, Limits, MAX_DECODED_BYTES, MAX_MESSAGE_BYTES, Mode,
+    OnSchemaChange, Plan, PlanRequest, ReadMemory, Split, Window,
 };
 /// The connector contract of the engine core, which this crate implements.
-pub use dexaflow_engine_core::{Session, Source, SourcePlan};
+pub use dexaflow_engine_core::{NameFold, Session, Source, SourcePlan};
 pub use error::{Error, Result};
 pub use proto::storage as messages;
 pub use source::{BigQuerySession, BigQuerySource, Clock, MAX_STREAM_RETRIES, ReadStats};
