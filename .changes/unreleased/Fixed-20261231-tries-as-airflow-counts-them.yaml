@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **Tries are counted as Airflow counts them.** A clear no longer spends a try on a task that never ran: an `upstream_failed` or skipped task keeps try 1 and gets no extra retry, and its try history shows the try it never ran as try 0, as on Airflow. A task that fails without a retry (`AirflowFailException`, a sensor timeout) now reports its retries in `max_tries` instead of 0; it is still not retried, and its usage event reads `last_failure_kind: final` (#3109).
+time: 2026-12-31T13:00:00.000000+00:00

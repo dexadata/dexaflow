@@ -1188,7 +1188,7 @@ func (q *Queries) FailStoppedTenantTaskInstances(ctx context.Context, tenantID p
 const failTaskInstanceFinalIfActive = `-- name: FailTaskInstanceFinalIfActive :exec
 UPDATE task_instances
 SET state = 'failed', ended_at = now(), error_message = $1,
-    max_tries = LEAST(max_tries, try_number)
+    last_failure_kind = 'final'
 WHERE id = $2 AND try_number = $3
   AND attempt_epoch = $4
   AND state IN ('scheduled', 'queued', 'running')
@@ -1203,8 +1203,10 @@ type FailTaskInstanceFinalIfActiveParams struct {
 
 // FailTaskInstanceIfActive for a recovered final failure: the task's code
 // raised AirflowFailException or a sensor's AirflowSensorTimeout, so the retry
-// budget is spent in the same write, as on Airflow, and the planner does not
-// move the task to up_for_retry. A clear restores it. Guarded the same way.
+// failure is marked final in the same write, as on Airflow, and the planner
+// does not move the task to up_for_retry. max_tries keeps the task's retries,
+// as Airflow reports them (#3109). A clear resets the mark. Guarded the same
+// way.
 func (q *Queries) FailTaskInstanceFinalIfActive(ctx context.Context, arg FailTaskInstanceFinalIfActiveParams) error {
 	_, err := q.db.Exec(ctx, failTaskInstanceFinalIfActive,
 		arg.ErrorMessage,
@@ -1345,9 +1347,10 @@ const failTaskInstanceOverInfraMark = `-- name: FailTaskInstanceOverInfraMark :o
 UPDATE task_instances ti
 SET ended_at = now(), exit_code = $1,
     error_message = $2,
-    last_failure_kind = NULL, infra_confirmed_at = NULL,
-    -- A held final failure spends the retry budget, as its report would have.
-    max_tries = CASE WHEN $3::boolean THEN LEAST(ti.max_tries, ti.try_number) ELSE ti.max_tries END
+    -- A held final failure is marked final, as its report would have been, so
+    -- the planner does not retry it (#3109).
+    last_failure_kind = CASE WHEN $3::boolean THEN 'final' END,
+    infra_confirmed_at = NULL
 FROM dag_runs dr,
      (SELECT p.id, p.error_message FROM task_instances p WHERE p.id = $4) prev
 WHERE ti.id = $4 AND prev.id = ti.id
@@ -1407,7 +1410,8 @@ SET state = $1::task_state,
     duration_seconds = 0,
     reschedule_at = NULL,
     error_message = $2,
-    max_tries = LEAST(max_tries, try_number)
+    -- Final when it fails, as AirflowSensorTimeout is (#3109).
+    last_failure_kind = CASE WHEN $1::task_state = 'failed' THEN 'final' ELSE last_failure_kind END
 WHERE dag_run_id = $3 AND task_id = $4
   AND state IN ('none', 'scheduled')
 `
@@ -1421,7 +1425,7 @@ type FailTimeWaitParams struct {
 
 // A time wait whose target lies beyond the sensor's timeout ends at once,
 // in one write and without waiting: failed, or skipped under soft_fail,
-// spending the retry budget as AirflowSensorTimeout does. Guarded like
+// with no retry, as AirflowSensorTimeout does. Guarded like
 // DeferTimeWait.
 func (q *Queries) FailTimeWait(ctx context.Context, arg FailTimeWaitParams) (int64, error) {
 	result, err := q.db.Exec(ctx, failTimeWait,
@@ -4686,10 +4690,11 @@ SET state = $3::task_state,
     -- column NULL, which it already is on an active row.
     branch_decision = CASE WHEN $3::task_state = 'success' THEN $6::jsonb END,
     -- A final failure (AirflowFailException, a sensor's AirflowSensorTimeout)
-    -- spends the retry budget in the same write, as on Airflow, so the planner
-    -- does not move the task to up_for_retry. A clear restores it.
-    max_tries = CASE WHEN $3::task_state = 'failed' AND $7::boolean
-        THEN LEAST(ti.max_tries, ti.try_number) ELSE ti.max_tries END,
+    -- is marked final in the same write, as on Airflow, so the planner does
+    -- not move the task to up_for_retry. max_tries keeps the task's retries,
+    -- as Airflow reports them (#3109). A clear resets the mark.
+    last_failure_kind = CASE WHEN $3::task_state = 'failed' AND $7::boolean
+        THEN 'final' ELSE ti.last_failure_kind END,
     started_at = CASE WHEN $3::task_state = 'running' AND ti.started_at IS NULL THEN now() ELSE ti.started_at END,
     ended_at = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped', 'upstream_failed') THEN now() ELSE ti.ended_at END,
     duration_seconds = CASE WHEN $3::task_state IN ('success', 'failed', 'skipped') AND ti.started_at IS NOT NULL
@@ -5007,13 +5012,18 @@ WITH archived AS (
         branch_decision
     )
     SELECT
-        src.id, src.try_number, src.state,
+        -- A try the task never ran (#3109) is archived as try 0, the number
+        -- the API shows for it, since the live row keeps its number; only a
+        -- first try can be one, as a later never-ran try would share the key
+        -- of the try before it.
+        src.id, CASE WHEN (src.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND src.started_at IS NULL AND src.queued_at IS NULL AND src.scheduled_at IS NULL) THEN src.try_number - 1 ELSE src.try_number END, src.state,
         src.queued_at, src.scheduled_at, src.started_at, src.ended_at, src.duration_seconds,
         src.exit_code, src.error_message, src.hostname, src.pod_name, src.node_name, src.note, src.attempt_epoch,
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = $5 AND src.dag_run_id = $6
       AND src.type = 'task' AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
+      AND NOT (src.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND src.started_at IS NULL AND src.queued_at IS NULL AND src.scheduled_at IS NULL AND src.try_number > 1)
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -5057,9 +5067,13 @@ SET state = 'none',
     -- being made.
     -- spec_task_ids and spec_retries are parallel arrays; a task absent from
     -- spec_task_ids indexes to NULL and falls through to the GREATEST.
+    -- A task that never ran (none, upstream_failed, skipped or removed with no
+    -- scheduled, queued or start stamp: settled
+    -- without running, or never planned) spent no try, so it keeps
+    -- its number, as on Airflow, where a clear never counts a try (#3109).
     max_tries = COALESCE(
-        ti.try_number + 1 + ($1::int[])[array_position($2::text[], ti.task_id)],
-        GREATEST(ti.max_tries, ti.try_number + 1)),
+        ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END) + ($1::int[])[array_position($2::text[], ti.task_id)],
+        GREATEST(ti.max_tries, ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END))),
     -- The size the admission gate charges the re-run is the executing version's
     -- (#1499, ADR 0066), so PoolSlotUsage sums the same weight; spec_pool_slots
     -- is parallel to spec_task_ids, and a task the version no longer declares
@@ -5076,7 +5090,7 @@ SET state = 'none',
         WHEN array_position($2::text[], ti.task_id) IS NULL THEN ti.pool
         ELSE NULLIF(($4::text[])[array_position($2::text[], ti.task_id)], '')
     END,
-    try_number = ti.try_number + 1
+    try_number = ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END)
 WHERE ti.tenant_id = $5 AND ti.dag_run_id = $6
   AND ti.type = 'task' AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry')
 RETURNING ti.task_id
@@ -5160,13 +5174,18 @@ WITH archived AS (
         branch_decision
     )
     SELECT
-        src.id, src.try_number, src.state,
+        -- A try the task never ran (#3109) is archived as try 0, the number
+        -- the API shows for it, since the live row keeps its number; only a
+        -- first try can be one, as a later never-ran try would share the key
+        -- of the try before it.
+        src.id, CASE WHEN (src.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND src.started_at IS NULL AND src.queued_at IS NULL AND src.scheduled_at IS NULL) THEN src.try_number - 1 ELSE src.try_number END, src.state,
         src.queued_at, src.scheduled_at, src.started_at, src.ended_at, src.duration_seconds,
         src.exit_code, src.error_message, src.hostname, src.pod_name, src.node_name, src.note, src.attempt_epoch,
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = $5 AND src.dag_run_id = $6 AND src.task_id = $7
       AND src.type = 'task' AND src.state IN ('failed', 'upstream_failed', 'up_for_retry')
+      AND NOT (src.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND src.started_at IS NULL AND src.queued_at IS NULL AND src.scheduled_at IS NULL AND src.try_number > 1)
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -5210,9 +5229,13 @@ SET state = 'none',
     -- being made.
     -- spec_task_ids and spec_retries are parallel arrays; a task absent from
     -- spec_task_ids indexes to NULL and falls through to the GREATEST.
+    -- A task that never ran (none, upstream_failed, skipped or removed with no
+    -- scheduled, queued or start stamp: settled
+    -- without running, or never planned) spent no try, so it keeps
+    -- its number, as on Airflow, where a clear never counts a try (#3109).
     max_tries = COALESCE(
-        ti.try_number + 1 + ($1::int[])[array_position($2::text[], ti.task_id)],
-        GREATEST(ti.max_tries, ti.try_number + 1)),
+        ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END) + ($1::int[])[array_position($2::text[], ti.task_id)],
+        GREATEST(ti.max_tries, ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END))),
     -- The size the admission gate charges the re-run is the executing version's
     -- (#1499, ADR 0066), so PoolSlotUsage sums the same weight; spec_pool_slots
     -- is parallel to spec_task_ids, and a task the version no longer declares
@@ -5229,7 +5252,7 @@ SET state = 'none',
         WHEN array_position($2::text[], ti.task_id) IS NULL THEN ti.pool
         ELSE NULLIF(($4::text[])[array_position($2::text[], ti.task_id)], '')
     END,
-    try_number = ti.try_number + 1
+    try_number = ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END)
 WHERE ti.tenant_id = $5 AND ti.dag_run_id = $6 AND ti.task_id = $7
   AND ti.type = 'task' AND ti.state IN ('failed', 'upstream_failed', 'up_for_retry')
 `
@@ -5438,13 +5461,18 @@ WITH archived AS (
         branch_decision
     )
     SELECT
-        src.id, src.try_number, src.state,
+        -- A try the task never ran (#3109) is archived as try 0, the number
+        -- the API shows for it, since the live row keeps its number; only a
+        -- first try can be one, as a later never-ran try would share the key
+        -- of the try before it.
+        src.id, CASE WHEN (src.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND src.started_at IS NULL AND src.queued_at IS NULL AND src.scheduled_at IS NULL) THEN src.try_number - 1 ELSE src.try_number END, src.state,
         src.queued_at, src.scheduled_at, src.started_at, src.ended_at, src.duration_seconds,
         src.exit_code, src.error_message, src.hostname, src.pod_name, src.node_name, src.note, src.attempt_epoch,
         src.branch_decision
     FROM task_instances src
     WHERE src.tenant_id = $5 AND src.dag_run_id = $6 AND src.task_id = $7
       AND src.type = 'task'
+      AND NOT (src.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND src.started_at IS NULL AND src.queued_at IS NULL AND src.scheduled_at IS NULL AND src.try_number > 1)
     ON CONFLICT (task_instance_id, try_number) DO UPDATE
     SET state = EXCLUDED.state,
         queued_at = EXCLUDED.queued_at,
@@ -5490,9 +5518,13 @@ SET state = 'none',
     -- being made.
     -- spec_task_ids and spec_retries are parallel arrays; a task absent from
     -- spec_task_ids indexes to NULL and falls through to the GREATEST.
+    -- A task that never ran (none, upstream_failed, skipped or removed with no
+    -- scheduled, queued or start stamp: settled
+    -- without running, or never planned) spent no try, so it keeps
+    -- its number, as on Airflow, where a clear never counts a try (#3109).
     max_tries = COALESCE(
-        ti.try_number + 1 + ($1::int[])[array_position($2::text[], ti.task_id)],
-        GREATEST(ti.max_tries, ti.try_number + 1)),
+        ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END) + ($1::int[])[array_position($2::text[], ti.task_id)],
+        GREATEST(ti.max_tries, ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END))),
     -- The size the admission gate charges the re-run is the executing version's
     -- (#1499, ADR 0066), so PoolSlotUsage sums the same weight; spec_pool_slots
     -- is parallel to spec_task_ids, and a task the version no longer declares
@@ -5509,7 +5541,7 @@ SET state = 'none',
         WHEN array_position($2::text[], ti.task_id) IS NULL THEN ti.pool
         ELSE NULLIF(($4::text[])[array_position($2::text[], ti.task_id)], '')
     END,
-    try_number = ti.try_number + 1
+    try_number = ti.try_number + (CASE WHEN (ti.state IN ('none', 'upstream_failed', 'skipped', 'removed') AND ti.started_at IS NULL AND ti.queued_at IS NULL AND ti.scheduled_at IS NULL) THEN 0 ELSE 1 END)
 WHERE ti.tenant_id = $5 AND ti.dag_run_id = $6 AND ti.task_id = $7
   AND ti.type = 'task'
 `
@@ -5735,9 +5767,11 @@ SET state = $1::task_state,
     duration_seconds = EXTRACT(EPOCH FROM now() - COALESCE(started_at, now())),
     reschedule_at = NULL,
     error_message = $2,
-    -- A timeout spends the retry budget, as AirflowSensorTimeout does; a
-    -- clear restores it.
-    max_tries = CASE WHEN $3::boolean THEN LEAST(max_tries, try_number) ELSE max_tries END
+    -- A timeout that fails the task is final, as AirflowSensorTimeout is: no
+    -- retry, and max_tries keeps the task's retries (#3109). A clear resets
+    -- the mark.
+    last_failure_kind = CASE WHEN $3::boolean AND $1::task_state = 'failed'
+        THEN 'final' ELSE last_failure_kind END
 WHERE dag_run_id = $4 AND task_id = $5
   AND attempt_epoch = $6 AND state = 'deferred'
 `

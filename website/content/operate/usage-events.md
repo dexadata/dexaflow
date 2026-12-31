@@ -43,7 +43,9 @@ event has `revision` 0. A user who marks the task `success` or `failed` after
 it ended writes revision 1, and so on; the highest revision is the attempt's
 state. A task the platform re-places after an infrastructure fault keeps its
 `try_number` and gets a new `attempt_epoch`, so each execution is its own
-attempt, with `last_failure_kind: infra` on the one the platform failed. Each
+attempt, with `last_failure_kind: infra` on the one the platform failed. A
+failure the task asked not to retry (`AirflowFailException`, a sensor that
+timed out) carries `last_failure_kind: final`. Each
 poke of a sensor in reschedule mode is its own attempt too: it held a slot
 and ran a pod. To bill per try, group on `task_instance_id` and `try_number`.
 

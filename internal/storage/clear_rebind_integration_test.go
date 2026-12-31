@@ -52,9 +52,13 @@ func seedDriftedRun(t *testing.T, prefix string, v1Tasks []string, v2Tasks []dom
 	if err := sched.MaterializeTasks(ctx, runUUID, pythonTasks(v1Tasks)); err != nil {
 		t.Fatalf("materialize: %v", err)
 	}
+	// Each task runs, then fails: a clear counts a try only for a task that
+	// ran (#3109).
 	for _, id := range v1Tasks {
-		if err := sched.ApplyTransition(ctx, runUUID, id, domain.TaskStateFailed); err != nil {
-			t.Fatalf("fail %s: %v", id, err)
+		for _, state := range []domain.TaskState{domain.TaskStateRunning, domain.TaskStateFailed} {
+			if err := sched.ApplyTransition(ctx, runUUID, id, state); err != nil {
+				t.Fatalf("move %s to %s: %v", id, state, err)
+			}
 		}
 	}
 	if _, err := pg.Pool.Exec(ctx, `UPDATE dag_runs SET state='failed', ended_at=now() WHERE id=$1::uuid`, runUUID); err != nil {
