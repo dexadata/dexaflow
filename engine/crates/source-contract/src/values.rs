@@ -173,6 +173,14 @@ mod tests {
         );
         assert!(CursorValue::TimestampTicks(1).same_kind(CursorValue::TimestampTicks(9)));
         assert!(!CursorValue::TimestampTicks(1).same_kind(CursorValue::Timestamp(1)));
+        // A kind a newer engine stored, read by this one, is an error that
+        // says so, never a value of another kind.
+        let e = CursorValue::from_cursor(&Cursor(r#"{"type":"timestamp_picos","value":7}"#.into()))
+            .unwrap_err();
+        assert!(
+            e.contains("not a cursor of this source") && e.contains("unknown variant"),
+            "{e}"
+        );
         let e = CursorValue::from_cursor(&Cursor("7".into())).unwrap_err();
         assert!(e.contains("not a cursor of this source"), "{e}");
     }
