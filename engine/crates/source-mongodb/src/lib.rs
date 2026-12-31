@@ -34,4 +34,4 @@ pub use source::{
     ClusterTime, CollectionRef, DeclaredField, MongoSession, MongoSource, Plan, PlanRequest,
     Relation, SplitReader, UnknownTypes,
 };
-pub use types::{Kind, PlannedColumn};
+pub use types::{Kind, PlannedColumn, published};

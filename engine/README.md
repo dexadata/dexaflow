@@ -131,8 +131,10 @@ TLS verified unless `ssl-mode` is `DISABLED`) or MongoDB (`mongo`,
 `mongodb`: `source.table` is `database.collection` or a collection of the
 connection's database; the host may be a `mongodb://` or `mongodb+srv://`
 URL without credentials; a replica set or sharded cluster, since every read
-is at the plan's cluster time; TLS verified unless the extra `ssl` is
-false; the type table and the rescue column are at the top of
+is at the plan's cluster time, and a full refresh estimated past the
+server's `minSnapshotHistoryWindowInSeconds` less a minute fails at plan
+time while an incremental stream reads past it with majority reads; TLS
+verified unless the extra `ssl` is false; the type table and the rescue column are at the top of
 `crates/source-mongodb/src/types.rs` and `decode.rs`) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3

@@ -322,6 +322,15 @@ async fn documents_outside_the_schema_are_rescued_or_refuse_the_read() {
         column(&b, "_rescued_data").as_string::<i32>().value(row),
         r#"{"extra":{"x":1},"n":"two"}"#
     );
+    // The reader counts what it handed out and what it rescued.
+    let session = source.open(&plan).await.unwrap();
+    let mut reader = session.read(&plan.splits()[0]).await.unwrap();
+    let debug = format!("{reader:?}");
+    assert!(debug.starts_with("SplitReader {"), "{debug}");
+    while reader.try_next().await.unwrap().is_some() {}
+    assert_eq!((reader.rows(), reader.rescued_values()), (2, 2));
+    drop(reader);
+    session.close().await.unwrap();
 
     req.on_bad_value = OnBadValue::Fail;
     let plan = source.plan(&req).await.unwrap();
@@ -609,6 +618,85 @@ async fn a_new_field_follows_the_schema_policy_and_a_sample_never_drops_a_column
 }
 
 #[tokio::test]
+async fn after_the_first_publish_kinds_come_from_the_table_not_the_sample() {
+    let Some(db) = Db::new().await else { return };
+    db.insert(
+        "p",
+        vec![doc! { "_id": 1, "a": 1, "at": bson::DateTime::from_millis(5) }],
+    )
+    .await;
+    let source = db.source(limits());
+    let first = source.plan(&db.request("p")).await.unwrap();
+    assert_eq!(first.columns[1].kind, Kind::Int32);
+    let table = first.arrow_schema();
+    // A later sample sees other types for every field.
+    db.coll("p")
+        .replace_one(doc! { "_id": 1 }, doc! { "_id": 1, "a": "x", "at": 7_i64 })
+        .await
+        .unwrap();
+    db.insert("p", vec![doc! { "_id": 2, "a": 2.5, "at": "later" }])
+        .await;
+    let mut req = db.request("p");
+    let guessed = source.plan(&req).await.unwrap();
+    assert_ne!(guessed.columns, first.columns, "the two samples disagree");
+    req.published = Some(table.clone());
+    req.unknown_types = UnknownTypes::Fail;
+    let plan = source.plan(&req).await.unwrap();
+    let kinds = |p: &Plan| p.columns.iter().map(|c| c.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(&plan), kinds(&first), "the table's kinds win");
+    assert_eq!(plan.arrow_schema().fields(), table.fields());
+    let b = read_all(&source, &plan).await;
+    let rescued: BTreeSet<String> = b
+        .iter()
+        .flat_map(|b| {
+            let c = column(b, "_rescued_data").as_string::<i32>();
+            (0..c.len())
+                .map(|i| c.value(i).to_owned())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        rescued,
+        BTreeSet::from([
+            r#"{"a":"x","at":7}"#.to_owned(),
+            r#"{"a":2.5,"at":"later"}"#.to_owned()
+        ])
+    );
+    // A sink that keeps only the Arrow types gives the same kinds back.
+    let bare = arrow_schema::Schema::new(
+        table
+            .fields()
+            .iter()
+            .map(|f| {
+                f.as_ref()
+                    .clone()
+                    .with_metadata(std::collections::HashMap::new())
+            })
+            .collect::<Vec<_>>(),
+    );
+    req.published = Some(std::sync::Arc::new(bare));
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(kinds(&plan), kinds(&first));
+    // A new field the table lacks still follows the policy, and strict
+    // mode judges it.
+    db.insert("p", vec![doc! { "_id": 3, "c": 1 }]).await;
+    req.published = Some(table.clone());
+    req.unknown_types = UnknownTypes::Text;
+    let e = source.plan(&req).await.unwrap_err();
+    assert!(e.to_string().contains(r#"column "c" was added"#), "{e}");
+    db.insert(
+        "p",
+        vec![doc! { "_id": 4, "d": 1 }, doc! { "_id": 5, "d": "y" }],
+    )
+    .await;
+    req.on_schema_change = OnSchemaChange::AddColumns;
+    req.unknown_types = UnknownTypes::Fail;
+    let e = source.plan(&req).await.unwrap_err();
+    assert!(e.to_string().contains(r#""d" (string, int)"#), "{e}");
+    db.drop().await;
+}
+
+#[tokio::test]
 async fn a_read_after_the_history_window_fails_and_says_why() {
     let Some(db) = Db::alone().await else { return };
     let admin = db.client.database("admin");
@@ -617,15 +705,23 @@ async fn a_read_after_the_history_window_fails_and_says_why() {
     };
     db.insert("old", (0..10).map(|i| doc! { "_id": i }).collect())
         .await;
-    set(1).await.unwrap();
+    // The plan reads the server's window: eight seconds keep six.
+    set(8).await.unwrap();
+    let slow = db.source(ConnectionLimits {
+        read_bytes_per_second: 1,
+        ..limits()
+    });
+    let early = slow.plan(&db.request("old")).await;
+    // Four seconds keep three for the reads, more than the estimate.
+    set(4).await.unwrap();
     let source = db.source(limits());
     let plan = source.plan(&db.request("old")).await;
     // Writes move the oldest kept timestamp forward.
-    for i in 10..40 {
+    for i in 10..60 {
         db.coll("old").insert_one(doc! { "_id": i }).await.unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
     let result = async {
         let plan = plan?;
         let session = source.open(&plan).await?;
@@ -634,6 +730,11 @@ async fn a_read_after_the_history_window_fails_and_says_why() {
     }
     .await;
     set(300).await.unwrap();
+    let e = early.unwrap_err();
+    assert!(
+        matches!(e, Error::SnapshotBudget { limit, .. } if limit == Duration::from_secs(6)),
+        "{e}"
+    );
     let err = result.unwrap_err();
     assert!(matches!(err, Error::SnapshotTooOld(_)), "{err}");
     assert!(
@@ -641,6 +742,175 @@ async fn a_read_after_the_history_window_fails_and_says_why() {
         "{err}"
     );
     db.drop().await;
+}
+
+#[tokio::test]
+async fn a_read_too_long_for_the_history_fails_at_plan_or_reads_majority_once() {
+    let Some(db) = Db::new().await else { return };
+    db.insert(
+        "slow",
+        (0..3000)
+            .map(|i| doc! { "_id": i, "seq": i64::from(i), "pad": "x".repeat(200) })
+            .collect(),
+    )
+    .await;
+    // A rate this low makes the estimate hours, far past the window.
+    let slow = ConnectionLimits {
+        read_bytes_per_second: 1,
+        target_split_bytes: 100_000,
+        ..limits()
+    };
+    let source = db.source(slow);
+    let e = source.plan(&db.request("slow")).await.unwrap_err();
+    assert!(matches!(e, Error::SnapshotBudget { .. }), "{e}");
+    let text = e.to_string();
+    for part in [
+        "raise minSnapshotHistoryWindowInSeconds",
+        "make the stream incremental",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+
+    let mut req = db.request("slow");
+    req.mode = Mode::Incremental {
+        cursor: "seq".into(),
+        safety_lag: Duration::ZERO,
+        previous_bound: None,
+    };
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.read_at, ReadAt::Majority);
+    assert_eq!(plan.cluster_time, None);
+    assert!(plan.splits().len() >= 3, "{}", plan.split_reason);
+    assert_eq!(plan.bound(), Some(CursorValue::Integer(2999).to_cursor()));
+
+    // Read the splits one after the other; between the first and the
+    // others, writes land in every split.
+    let session = source.open(&plan).await.unwrap();
+    let mut batches = Vec::new();
+    for (n, split) in plan.splits().iter().enumerate() {
+        let r = session.read(split).await.unwrap();
+        batches.extend(r.try_collect::<Vec<_>>().await.unwrap());
+        if n == 0 {
+            let read: BTreeSet<i64> = int_ids(&batches).into_iter().collect();
+            let (lo, hi) = (*read.first().unwrap(), *read.last().unwrap());
+            let c = db.coll("slow");
+            // Moves inside the window, in a split read and in one not yet.
+            c.update_one(doc! { "_id": lo }, doc! { "$set": { "seq": 1_i64 } })
+                .await
+                .unwrap();
+            c.update_one(doc! { "_id": 2990 }, doc! { "$set": { "seq": 5_i64 } })
+                .await
+                .unwrap();
+            // Past the bound: left to the next run, in both kinds of split.
+            for id in [hi, 2991] {
+                c.update_one(doc! { "_id": id }, doc! { "$set": { "seq": 5000_i64 } })
+                    .await
+                    .unwrap();
+            }
+            // New documents: one past the bound, one inside the window.
+            c.insert_many(vec![
+                doc! { "_id": 5000, "seq": 5001_i64 },
+                doc! { "_id": 5001, "seq": 7_i64 },
+            ])
+            .await
+            .unwrap();
+        }
+    }
+    session.close().await.unwrap();
+    let ids = int_ids(&batches);
+    let unique: BTreeSet<i64> = ids.iter().copied().collect();
+    assert_eq!(unique.len(), ids.len(), "no document read twice");
+    assert!(
+        !unique.contains(&2991) && !unique.contains(&5000),
+        "past the bound"
+    );
+    assert!(unique.contains(&2990), "moved inside the window, read once");
+    assert!(unique.contains(&5001), "new inside the window, read once");
+
+    // The next run starts at this plan's bound and reads what moved past.
+    req.mode = Mode::Incremental {
+        cursor: "seq".into(),
+        safety_lag: Duration::ZERO,
+        previous_bound: Some(CursorValue::Integer(2999)),
+    };
+    let next = source.plan(&req).await.unwrap();
+    let ids: BTreeSet<i64> = int_ids(&read_all(&source, &next).await)
+        .into_iter()
+        .collect();
+    assert!(ids.contains(&2991) && ids.contains(&5000), "{ids:?}");
+    assert!(!ids.contains(&2990) && !ids.contains(&5001));
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn a_plan_counts_its_statements_declares_its_memory_and_respects_collations() {
+    let Some(db) = Db::new().await else { return };
+    let pad = "x".repeat(500);
+    let docs = |prefix: &str| -> Vec<Document> {
+        (0..2000)
+            .map(|i| doc! { "_id": format!("{prefix}{i:05}"), "seq": i64::from(i), "pad": &pad })
+            .collect()
+    };
+    db.insert("plain", docs("k")).await;
+    db.client
+        .database(&db.name)
+        .create_collection("french")
+        .collation(mongodb::options::Collation::builder().locale("fr").build())
+        .await
+        .unwrap();
+    db.insert("french", docs("k")).await;
+    let small = ConnectionLimits {
+        target_split_bytes: 100_000,
+        ..limits()
+    };
+    let source = db.source(small).with_batch_limits(BatchLimits {
+        rows: 1000,
+        bytes: 1 << 20,
+    });
+
+    // hello, collation, sample, first and last _id, collStats, the history
+    // window.
+    let plan = source.plan(&db.request("plain")).await.unwrap();
+    assert!(plan.splits().len() > 1, "{}", plan.split_reason);
+    let cost = plan.planning_cost();
+    assert_eq!((cost.statements, cost.unmeasured_connections), (7, 1));
+    let readers = u64::try_from(plan.connections).unwrap();
+    assert!(readers >= 1);
+    assert_eq!(
+        source.declared_memory_bytes(&plan),
+        readers * (4 * (1 << 20) + (32 << 20))
+    );
+    // An incremental plan also reads the top of its cursor.
+    let mut req = db.request("plain");
+    req.mode = Mode::Incremental {
+        cursor: "seq".into(),
+        safety_lag: Duration::ZERO,
+        previous_bound: None,
+    };
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(plan.planning_cost().statements, 8);
+
+    // String _id under a collation: the plan does not compute its order.
+    let plan = source.plan(&db.request("french")).await.unwrap();
+    assert_eq!(plan.splits(), &[Split::Whole]);
+    assert!(
+        plan.split_reason.contains(r#"the collation "fr""#),
+        "{}",
+        plan.split_reason
+    );
+    assert_eq!(int_ids_or_len(&read_all(&source, &plan).await), 2000);
+    let session = source.open(&plan).await.unwrap();
+    let debug = format!("{session:?}");
+    assert!(
+        debug.starts_with("MongoSession {") && debug.contains("french"),
+        "{debug}"
+    );
+    session.close().await.unwrap();
+    db.drop().await;
+}
+
+fn int_ids_or_len(batches: &[RecordBatch]) -> usize {
+    batches.iter().map(RecordBatch::num_rows).sum()
 }
 
 #[tokio::test]

@@ -314,6 +314,12 @@ mod tests {
         assert_eq!(c.url, "mongodb://h/?w=1&directConnection=true");
         let c = cfg("mongodb://h", None, &json!({})).unwrap();
         assert_eq!(c.url, "mongodb://h");
+        let c = cfg("h", None, &json!({"ssl": "FALSE"})).unwrap();
+        assert!(!c.tls, "the text false turns TLS off");
+        let c = cfg("h", None, &json!({"ssl": "True", "tls": true})).unwrap();
+        assert!(c.tls, "ssl and tls may both be given when they agree");
+        let c = cfg("h", None, &json!({"ssl": false, "tls": "false"})).unwrap();
+        assert!(!c.tls);
     }
 
     #[test]
@@ -344,11 +350,19 @@ mod tests {
         assert_eq!(c.connect_timeout, Duration::from_secs(5));
         let debug = format!("{c:?}");
         assert!(!debug.contains("password"), "{debug}");
+        assert!(debug.starts_with("Config {"), "{debug}");
+        assert!(debug.contains("url: \"mongodb://h/\""), "{debug}");
     }
 
     #[tokio::test]
     async fn options_carry_the_credentials_the_pool_and_the_ca() {
-        let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        // A fresh PEM per run, so the file does not exist yet.
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let pem = format!("-----BEGIN CERTIFICATE-----\nMIIB{nonce}\n-----END CERTIFICATE-----\n");
+        let pem = pem.as_str();
         let c = cfg(
             "h",
             Some(1),

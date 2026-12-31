@@ -142,6 +142,12 @@ pub struct PlanRequest {
     pub on_schema_change: OnSchemaChange,
     /// The columns the previous plan of this stream recorded.
     pub previous_schema: Option<Vec<PlannedColumn>>,
+    /// The schema of the table the sink already published, with its field
+    /// metadata. When set it is the previous schema (it wins over
+    /// `previous_schema`): the kinds come from the table and the sample only
+    /// finds fields the table lacks.
+    #[serde(skip)]
+    pub published: Option<SchemaRef>,
     /// What an inferred field no kind holds becomes.
     pub unknown_types: UnknownTypes,
     /// What a value its column does not hold does.
@@ -160,6 +166,7 @@ impl PlanRequest {
             mode: Mode::FullRefresh,
             on_schema_change: OnSchemaChange::Fail,
             previous_schema: None,
+            published: None,
             unknown_types: UnknownTypes::Text,
             on_bad_value: OnBadValue::Rescue,
             sample_size: DEFAULT_SAMPLE,
@@ -338,6 +345,38 @@ pub fn reconcile(
     Ok(out)
 }
 
+/// Whether a `hello` reply is of a replica set member or a `mongos`: a
+/// standalone server keeps no history to read at a cluster time.
+fn replicated(hello: &Document) -> bool {
+    hello.get_str("setName").is_ok() || hello.get_str("msg").is_ok_and(|m| m == "isdbgrid")
+}
+
+/// The window of a `getParameter` reply.
+fn window_of(reply: &Document) -> Option<Duration> {
+    match reply.get("minSnapshotHistoryWindowInSeconds") {
+        Some(Bson::Int32(v)) => u64::try_from(*v).ok().map(Duration::from_secs),
+        Some(Bson::Int64(v)) => u64::try_from(*v).ok().map(Duration::from_secs),
+        _ => None,
+    }
+}
+
+/// A size or count of `$collStats`: the server writes an int, a long or,
+/// past a long, a double. Sizes past 2^53 bytes lose precision in a double
+/// and are an estimate anyway.
+fn size_number(v: Option<&Bson>) -> Option<u64> {
+    match v {
+        Some(Bson::Int32(v)) => u64::try_from(*v).ok(),
+        Some(Bson::Int64(v)) => u64::try_from(*v).ok(),
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a non negative size, rounded"
+        )]
+        Some(Bson::Double(v)) if *v >= 0.0 => Some(v.round() as u64),
+        _ => None,
+    }
+}
+
 /// What the reads at the plan's cluster time found.
 struct Bounds {
     cluster_time: Option<ClusterTime>,
@@ -441,9 +480,7 @@ impl MongoSource {
 
         let hello = db.run_command(doc! { "hello": 1 }).await?;
         count();
-        let topology_ok =
-            hello.get_str("setName").is_ok() || hello.get_str("msg").is_ok_and(|m| m == "isdbgrid");
-        if !topology_ok {
+        if !replicated(&hello) {
             return Err(Error::Standalone(self.config.url.clone()));
         }
         let server_clock = hello.get_datetime("localTime").ok().copied();
@@ -651,38 +688,86 @@ impl MongoSource {
         strict: bool,
     ) -> Result<Vec<PlannedColumn>> {
         let name = request.collection.to_string();
-        let current = match &request.declared {
-            Some(fields) => {
-                let types: BTreeMap<String, String> = fields
-                    .iter()
-                    .map(|f| (f.name.clone(), f.kind.clone()))
-                    .collect();
-                let order: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
-                let id = observed
-                    .types("_id")
-                    .and_then(|s| crate::types::kind_of(s).ok());
-                declared(&types, &order, id).map_err(Error::Invalid)?
+        let sampled = |strict: bool| -> Result<Vec<PlannedColumn>> {
+            match &request.declared {
+                Some(fields) => {
+                    let types: BTreeMap<String, String> = fields
+                        .iter()
+                        .map(|f| (f.name.clone(), f.kind.clone()))
+                        .collect();
+                    let order: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
+                    let id = observed
+                        .types("_id")
+                        .and_then(|s| crate::types::kind_of(s).ok());
+                    declared(&types, &order, id).map_err(Error::Invalid)
+                }
+                None => infer(observed, strict).map_err(|unmapped| {
+                    let list = unmapped
+                        .iter()
+                        .map(|u| format!("{:?} ({})", u.field, u.seen.join(", ")))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    Error::Unmapped(format!("{name}: no single type holds the fields {list}"))
+                }),
             }
-            None => infer(observed, strict).map_err(|unmapped| {
-                let list = unmapped
-                    .iter()
-                    .map(|u| format!("{:?} ({})", u.field, u.seen.join(", ")))
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                Error::Unmapped(format!("{name}: no single type holds the fields {list}"))
-            })?,
         };
-        match &request.previous_schema {
-            None => Ok(current),
-            Some(previous) => {
-                reconcile(previous, &current, request.on_schema_change).map_err(|change| {
-                    Error::SchemaChanged {
-                        collection: name,
-                        change: change.to_string(),
-                    }
-                })
+        // The first publish takes the sample's kinds; after it the kinds
+        // come from the table and a sample only finds new fields, so
+        // `unknown_types: fail` judges only those.
+        let current = sampled(false)?;
+        let previous = match (&request.published, &request.previous_schema) {
+            (Some(schema), _) => Some(
+                crate::types::published(schema, &current)
+                    .map_err(|e| Error::Invalid(format!("{name}: {e}")))?,
+            ),
+            (None, Some(previous)) => Some(previous.clone()),
+            (None, None) => None,
+        };
+        let Some(previous) = previous else {
+            return if strict { sampled(true) } else { Ok(current) };
+        };
+        if strict
+            && request.declared.is_none()
+            && let Err(unmapped) = infer(observed, true)
+        {
+            let new: Vec<_> = unmapped
+                .iter()
+                .filter(|u| !previous.iter().any(|p| p.name == u.field))
+                .map(|u| format!("{:?} ({})", u.field, u.seen.join(", ")))
+                .collect();
+            if !new.is_empty() {
+                return Err(Error::Unmapped(format!(
+                    "{name}: no single type holds the fields {}",
+                    new.join("; ")
+                )));
             }
         }
+        if request.declared.is_some() {
+            // A declaration is not a guess: a declared kind the table does
+            // not hold is a change of type, which no policy applies.
+            if let Some((c, p)) = current.iter().find_map(|c| {
+                previous
+                    .iter()
+                    .find(|p| p.name == c.name && p.kind != c.kind && c.origin == "declared")
+                    .map(|p| (c, p))
+            }) {
+                return Err(Error::SchemaChanged {
+                    collection: name,
+                    change: format!(
+                        "field {:?} is declared {} but the table holds {}",
+                        c.name,
+                        c.kind.name(),
+                        p.kind.name()
+                    ),
+                });
+            }
+        }
+        reconcile(&previous, &current, request.on_schema_change).map_err(|change| {
+            Error::SchemaChanged {
+                collection: name,
+                change: change.to_string(),
+            }
+        })
     }
 
     async fn max_cursor(
@@ -760,21 +845,7 @@ impl MongoSource {
         let (mut bytes, mut rows) = (0_u64, 0_u64);
         while let Some(s) = stats.try_next().await? {
             let storage = s.get_document("storageStats").ok();
-            let num = |k: &str| {
-                storage.and_then(|d| match d.get(k) {
-                    Some(Bson::Int32(v)) => u64::try_from(*v).ok(),
-                    Some(Bson::Int64(v)) => u64::try_from(*v).ok(),
-                    // Sizes past 2^53 bytes lose precision in a double and
-                    // are an estimate anyway.
-                    #[allow(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        reason = "a non negative size, rounded"
-                    )]
-                    Some(Bson::Double(v)) if *v >= 0.0 => Some(v.round() as u64),
-                    _ => None,
-                })
-            };
+            let num = |k: &str| storage.and_then(|d| size_number(d.get(k)));
             bytes = bytes.saturating_add(num("size").unwrap_or(0));
             rows = rows.saturating_add(num("count").unwrap_or(0));
         }
@@ -788,11 +859,7 @@ impl MongoSource {
             .run_command(doc! { "getParameter": 1, "minSnapshotHistoryWindowInSeconds": 1 })
             .await
             .ok()?;
-        match reply.get("minSnapshotHistoryWindowInSeconds") {
-            Some(Bson::Int32(v)) => u64::try_from(*v).ok().map(Duration::from_secs),
-            Some(Bson::Int64(v)) => u64::try_from(*v).ok().map(Duration::from_secs),
-            _ => None,
-        }
+        window_of(&reply)
     }
 
     async fn open_impl(&self, plan: &Plan) -> Result<MongoSession> {
@@ -1054,6 +1121,44 @@ mod tests {
 
     fn col(name: &str, kind: Kind) -> PlannedColumn {
         PlannedColumn::new(name, kind, "t")
+    }
+
+    #[test]
+    fn a_replica_set_member_or_a_router_reads_at_a_cluster_time() {
+        assert!(replicated(
+            &doc! { "setName": "rs0", "isWritablePrimary": true }
+        ));
+        assert!(replicated(&doc! { "msg": "isdbgrid" }));
+        assert!(!replicated(&doc! { "msg": "other" }));
+        assert!(!replicated(&doc! { "isWritablePrimary": true }));
+    }
+
+    #[test]
+    fn the_history_window_is_an_int_or_a_long() {
+        let key = "minSnapshotHistoryWindowInSeconds";
+        assert_eq!(
+            window_of(&doc! { key: 300 }),
+            Some(Duration::from_secs(300))
+        );
+        assert_eq!(
+            window_of(&doc! { key: 9_i64 }),
+            Some(Duration::from_secs(9))
+        );
+        assert_eq!(window_of(&doc! { key: -1 }), None);
+        assert_eq!(window_of(&doc! { key: "300" }), None);
+        assert_eq!(window_of(&doc! {}), None);
+    }
+
+    #[test]
+    fn collection_sizes_take_every_number_the_server_writes() {
+        assert_eq!(size_number(Some(&Bson::Int32(7))), Some(7));
+        assert_eq!(size_number(Some(&Bson::Int64(1 << 40))), Some(1 << 40));
+        assert_eq!(size_number(Some(&Bson::Double(2.6))), Some(3));
+        assert_eq!(size_number(Some(&Bson::Double(0.0))), Some(0));
+        assert_eq!(size_number(Some(&Bson::Double(-1.0))), None);
+        assert_eq!(size_number(Some(&Bson::Int32(-1))), None);
+        assert_eq!(size_number(Some(&Bson::String("1".into()))), None);
+        assert_eq!(size_number(None), None);
     }
 
     #[test]

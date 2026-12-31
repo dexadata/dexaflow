@@ -46,9 +46,11 @@ pub enum Error {
     /// A full refresh would outlast the history the server keeps for a
     /// read at one cluster time.
     #[error(
-        "a read at one cluster time of {collection} is estimated at {estimate:?}, longer than the \
-         {limit:?} of history the server keeps (minSnapshotHistoryWindowInSeconds, capped by the \
-         snapshot budget); make the stream incremental, raise the window, or add data tasks"
+        "a full refresh of {collection} at one cluster time is estimated at {estimate:?}, longer \
+         than the {limit:?} the reads may use (the server keeps the history of a cluster time for \
+         minSnapshotHistoryWindowInSeconds, less a headroom for data tasks to start, capped by \
+         the snapshot budget); raise minSnapshotHistoryWindowInSeconds on the server (or add data \
+         tasks), or make the stream incremental, which reads past that window"
     )]
     SnapshotBudget {
         /// The collection.

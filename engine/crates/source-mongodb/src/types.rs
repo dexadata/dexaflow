@@ -446,6 +446,67 @@ pub fn infer(observed: &Observed, strict: bool) -> Result<Vec<PlannedColumn>, Ve
     }
 }
 
+/// The columns of the table a sink already published, in its order, with
+/// the rescue column left out (ADR 0128 item 7: after the first publish the
+/// kinds come from the table, never from a new sample). A field names its
+/// kind in its metadata (`dexaflow.source_type`, as [`arrow_schema`]
+/// writes it). A sink that keeps only the Arrow type gives the kind back
+/// from it; a text column without metadata keeps the kind of `sampled` when
+/// that kind is text too, and is `json` otherwise.
+///
+/// # Errors
+///
+/// A field whose Arrow type no kind has: the stream cannot write that table.
+pub fn published(schema: &Schema, sampled: &[PlannedColumn]) -> Result<Vec<PlannedColumn>, String> {
+    let mut columns = Vec::new();
+    for field in schema.fields() {
+        let name = field.name();
+        if name == RESCUED_COLUMN {
+            continue;
+        }
+        let ty = field.data_type();
+        let named = field
+            .metadata()
+            .get(SOURCE_TYPE_KEY)
+            .and_then(|t| t.strip_prefix("mongodb "))
+            .and_then(|t| Kind::parse(t).ok())
+            .filter(|k| same_arrow_type(&k.data_type(), ty));
+        let kind = match named {
+            Some(kind) => kind,
+            None => match ty {
+                DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => sampled
+                    .iter()
+                    .find(|c| c.name == *name)
+                    .map(|c| c.kind)
+                    .filter(|k| k.data_type() == DataType::Utf8)
+                    .unwrap_or(Kind::Json),
+                DataType::Int32 => Kind::Int32,
+                DataType::Int64 => Kind::Int64,
+                DataType::Float64 => Kind::Double,
+                DataType::Boolean => Kind::Boolean,
+                DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => Kind::Date,
+                DataType::Binary | DataType::LargeBinary | DataType::BinaryView => Kind::Binary,
+                other => {
+                    return Err(format!(
+                        "the published column {name:?} is {other}, which no MongoDB kind writes"
+                    ));
+                }
+            },
+        };
+        columns.push(PlannedColumn::new(name.as_str(), kind, "published"));
+    }
+    Ok(columns)
+}
+
+/// Whether a published column of `published` takes a kind of `ours`: the
+/// same type, a time zone written either way.
+fn same_arrow_type(ours: &DataType, published: &DataType) -> bool {
+    match (ours, published) {
+        (DataType::Timestamp(a, Some(_)), DataType::Timestamp(b, Some(_))) => a == b,
+        _ => ours == published,
+    }
+}
+
 /// The columns of a declared schema, in its order, `_id` first: from the
 /// declaration when it names `_id`, otherwise of the kind `id` the sample
 /// gives it.
@@ -511,6 +572,115 @@ mod tests {
         ] {
             assert_eq!(kind_of(&set(&[seen])), Ok(kind), "{seen:?}");
             assert_eq!(kind_of(&set(&[seen, Seen::Null])), Ok(kind), "{seen:?}");
+        }
+    }
+
+    #[test]
+    fn a_published_table_gives_its_kinds_back_with_or_without_metadata() {
+        let ours: Vec<PlannedColumn> = Kind::ALL
+            .iter()
+            .map(|k| PlannedColumn::new(format!("f_{}", k.name()), *k, "seen"))
+            .collect();
+        let table = arrow_schema(&ours, true);
+        let back = published(&table, &[]).unwrap();
+        assert_eq!(
+            back.iter()
+                .map(|c| (c.name.clone(), c.kind))
+                .collect::<Vec<_>>(),
+            ours.iter()
+                .map(|c| (c.name.clone(), c.kind))
+                .collect::<Vec<_>>(),
+            "the rescue column is left out"
+        );
+        assert!(back.iter().all(|c| c.origin == "published"));
+        // Without metadata: text keeps a sampled text kind, else json.
+        let bare = Schema::new(vec![
+            Field::new("_id", DataType::Utf8, true),
+            Field::new("s", DataType::Utf8, true),
+            Field::new("n", DataType::Utf8, true),
+            Field::new("i", DataType::Int32, true),
+            Field::new("l", DataType::Int64, true),
+            Field::new("d", DataType::Float64, true),
+            Field::new("b", DataType::Boolean, true),
+            Field::new(
+                "t",
+                DataType::Timestamp(TimeUnit::Microsecond, Some("+00:00".into())),
+                true,
+            ),
+            Field::new("x", DataType::Binary, true),
+        ]);
+        let sampled = [
+            PlannedColumn::new("_id", Kind::ObjectId, "seen"),
+            PlannedColumn::new("n", Kind::Int64, "seen"),
+        ];
+        let kinds: Vec<Kind> = published(&bare, &sampled)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                Kind::ObjectId,
+                Kind::Json,
+                Kind::Json,
+                Kind::Int32,
+                Kind::Int64,
+                Kind::Double,
+                Kind::Boolean,
+                Kind::Date,
+                Kind::Binary
+            ]
+        );
+        // Metadata that does not match the type is not trusted.
+        let lying = Schema::new(vec![
+            Field::new("a", DataType::Int64, true).with_metadata(std::collections::HashMap::from(
+                [(SOURCE_TYPE_KEY.to_owned(), "mongodb int".to_owned())],
+            )),
+            Field::new("b", DataType::Utf8, true).with_metadata(std::collections::HashMap::from([
+                (SOURCE_TYPE_KEY.to_owned(), "postgres text".to_owned()),
+            ])),
+        ]);
+        let kinds: Vec<Kind> = published(&lying, &[])
+            .unwrap()
+            .into_iter()
+            .map(|c| c.kind)
+            .collect();
+        assert_eq!(kinds, [Kind::Int64, Kind::Json]);
+        let odd = Schema::new(vec![Field::new("a", DataType::Int16, true)]);
+        let e = published(&odd, &[]).unwrap_err();
+        assert!(e.contains(r#""a" is Int16"#), "{e}");
+        let ms = Schema::new(vec![Field::new(
+            "a",
+            DataType::Timestamp(TimeUnit::Millisecond, Some("UTC".into())),
+            true,
+        )]);
+        assert!(published(&ms, &[]).is_err());
+    }
+
+    #[test]
+    fn a_column_names_its_kind_to_the_shared_schema_policy() {
+        let a = PlannedColumn::new("a", Kind::Int32, "seen");
+        assert_eq!(PlanColumn::name(&a), "a");
+        assert_eq!(a.source_type(), "int");
+        assert!(a.same_type(&PlannedColumn::new("b", Kind::Int32, "declared")));
+        assert!(!a.same_type(&PlannedColumn::new("a", Kind::Int64, "seen")));
+    }
+
+    #[test]
+    fn types_without_a_kind_are_named_as_mongodb_names_them() {
+        for (t, name) in [
+            (ElementType::RegularExpression, "regex"),
+            (ElementType::JavaScriptCode, "javascript"),
+            (ElementType::JavaScriptCodeWithScope, "javascriptWithScope"),
+            (ElementType::Timestamp, "timestamp"),
+            (ElementType::Symbol, "symbol"),
+            (ElementType::DbPointer, "dbPointer"),
+            (ElementType::MinKey, "minKey"),
+            (ElementType::MaxKey, "maxKey"),
+            (ElementType::Undefined, "unknown"),
+        ] {
+            assert_eq!(other_name(t), name, "{t:?}");
         }
     }
 

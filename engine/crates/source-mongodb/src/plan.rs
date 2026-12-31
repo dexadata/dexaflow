@@ -12,12 +12,24 @@
 //! cluster time. The server keeps the history of a cluster time for
 //! `minSnapshotHistoryWindowInSeconds` (300 by default) after it, so the
 //! whole read must fit in that window: the plan compares its estimate with
-//! the smaller of the window and the snapshot budget. A full refresh that
-//! does not fit fails at plan time. An incremental stream that does not fit
-//! reads its cursor window with `readConcern: majority` instead, without a
-//! cluster time: `_id` never changes, so the `_id` ranges still read each
-//! document once, and a document whose cursor moves past the window during
-//! the read is read on the next run.
+//! the window less a headroom for pods to start (a minute, or a quarter of
+//! a short window), capped by the snapshot budget. A full refresh that does
+//! not fit fails at plan time, naming the setting, before a data task
+//! starts. An incremental stream that does not fit reads its cursor window
+//! with `readConcern: majority` instead, without a cluster time. Each
+//! document is still delivered once per window:
+//!
+//! - `_id` never changes and the `_id` ranges do not overlap, so a read
+//!   meets a document in one split only, whenever a write lands;
+//! - the filter bounds the cursor above by the plan's bound, so a document
+//!   written after the plan with a cursor past the bound is left to the
+//!   next run, whose lower bound is this plan's bound; a document whose
+//!   cursor moves inside the window while the read runs is read once,
+//!   with the values its split sees;
+//! - a document deleted during the read may be read or not, as with any
+//!   read without one point in time, and a retry of a split reads the
+//!   majority data of its own time, still one copy per `_id` because the
+//!   sink replaces the attempt.
 //!
 //! # Splits
 //!
@@ -271,12 +283,25 @@ pub fn choose_read(
     }
 }
 
-/// The seconds of history the read may use: the server's window, capped by
-/// the snapshot budget.
+/// The time the reads may take: the server's window less the headroom (see
+/// [`history_headroom`]), capped by the snapshot budget.
 #[must_use]
 pub fn history_limit(server_window: Option<Duration>, budget: Duration) -> Duration {
-    server_window.unwrap_or(DEFAULT_HISTORY_WINDOW).min(budget)
+    let window = server_window.unwrap_or(DEFAULT_HISTORY_WINDOW);
+    window.saturating_sub(history_headroom(window)).min(budget)
 }
+
+/// The part of the server's window the reads leave unused: the plan's
+/// estimate counts reading only, while a data task also waits for its pod
+/// to start and a retry starts over. A minute, or a quarter of a short
+/// window.
+#[must_use]
+pub fn history_headroom(window: Duration) -> Duration {
+    HISTORY_HEADROOM.min(window / 4)
+}
+
+/// The most headroom a plan leaves in the history window.
+pub const HISTORY_HEADROOM: Duration = Duration::from_mins(1);
 
 /// `minSnapshotHistoryWindowInSeconds` by default, used when the user may
 /// not read the parameter.
@@ -450,6 +475,36 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_cut_names_the_types_of_the_ids() {
+        for (v, name) in [
+            (oid(1), "objectId"),
+            (Bson::Int32(1), "int"),
+            (Bson::Int64(1), "long"),
+            (Bson::Double(1.0), "double"),
+            (Bson::String("a".into()), "string"),
+            (Bson::Document(Document::new()), "object"),
+            (Bson::Array(Vec::new()), "array"),
+            (
+                Bson::Binary(bson::Binary {
+                    subtype: bson::spec::BinarySubtype::Generic,
+                    bytes: Vec::new(),
+                }),
+                "binData",
+            ),
+            (Bson::DateTime(bson::DateTime::from_millis(0)), "date"),
+            (
+                Bson::Decimal128(bson::Decimal128::from_bytes([0; 16])),
+                "decimal",
+            ),
+            (Bson::Boolean(true), "bool"),
+            (Bson::Null, "null"),
+            (Bson::MaxKey, "value of another type"),
+        ] {
+            assert_eq!(type_name(&v), name, "{v:?}");
+        }
+    }
+
+    #[test]
     fn the_read_fits_the_history_or_falls_back_for_incremental_streams() {
         let limit = Duration::from_secs(300);
         assert_eq!(
@@ -463,7 +518,18 @@ mod tests {
         assert_eq!(choose_read(false, 301, limit), Err((301, 300)));
         assert_eq!(
             history_limit(None, Duration::from_mins(30)),
-            DEFAULT_HISTORY_WINDOW
+            Duration::from_mins(4),
+            "the default window less a minute"
+        );
+        assert_eq!(
+            history_limit(Some(Duration::from_secs(8)), Duration::from_mins(30)),
+            Duration::from_secs(6),
+            "a short window keeps three quarters"
+        );
+        assert_eq!(
+            history_limit(Some(Duration::from_mins(10)), Duration::from_mins(2)),
+            Duration::from_mins(2),
+            "the budget caps it"
         );
         assert_eq!(
             history_limit(Some(Duration::from_hours(1)), Duration::from_mins(30)),
