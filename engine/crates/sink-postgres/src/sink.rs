@@ -82,12 +82,13 @@ pub(crate) fn pg(e: &tokio_postgres::Error) -> Error {
 
 /// Whether a SQLSTATE names a failure that may pass: connection,
 /// resources, operator intervention, system errors, serialization and lock
-/// timeouts. Everything else is the request's.
+/// timeouts, and a read only server (a standby right after a failover).
+/// Everything else is the request's.
 fn transient(code: &str) -> bool {
     ["08", "40", "53", "57", "58"]
         .iter()
         .any(|class| code.starts_with(class))
-        || code == "55P03"
+        || ["55P03", "25006"].contains(&code)
 }
 
 /// Whether a SQLSTATE is what the loser of a race on the catalog gets from
@@ -199,14 +200,16 @@ impl PostgresSink {
         self.committed_on(&c, id).await
     }
 
-    /// The stages the manifest lists, each checked to exist and hold the
-    /// rows its marker counted.
+    /// The stages the manifest lists, each checked to be a stage of this
+    /// sink, to exist and not to be empty when its marker counted rows.
+    /// Their rows are counted once, inside the publish transaction
+    /// ([`recount`]).
     async fn verify(&self, c: &Client, manifest: &Manifest) -> Result<Vec<TableRef>, Error> {
         let mut stages = Vec::with_capacity(manifest.files.len());
         for f in &manifest.files {
             let stage = self.tables.stage_named(&f.path);
             crate::names::check_ident(&stage.name)?;
-            if !stage.name.starts_with("_dexaflow_") {
+            if !self.tables.is_stage(&stage.name) {
                 return Err(Error::Invalid(format!(
                     "{} is not a stage of this sink",
                     stage.name
@@ -215,12 +218,20 @@ impl PostgresSink {
             if !self.exists(c, &stage).await? {
                 return Err(Error::Stale(format!("stage {} is gone", stage.sql())));
             }
-            let n: i64 = c
-                .query_one(&format!("SELECT count(*) FROM {}", stage.sql()), &[])
+            // A crash or a failover empties an unlogged table whole, so one
+            // row tells it before the target is created; the exact count
+            // runs once, inside the publish transaction.
+            let any: bool = c
+                .query_one(
+                    &format!("SELECT EXISTS (SELECT 1 FROM {})", stage.sql()),
+                    &[],
+                )
                 .await
                 .map_err(|e| pg(&e))?
                 .get(0);
-            short(&stage, n, f.rows)?;
+            if !any {
+                short(&stage, 0, f.rows)?;
+            }
             stages.push(stage);
         }
         Ok(stages)
@@ -228,13 +239,15 @@ impl PostgresSink {
 
     /// Creates the target like the first stage when it is missing, and for
     /// a merge its unique index on the key; refuses a merge target found
-    /// without one, since `ON CONFLICT` needs it.
+    /// without one, since `ON CONFLICT` needs it. Answers whether the target
+    /// exists after it: a replace with nothing staged leaves a missing one
+    /// missing.
     async fn prepare_target(
         &self,
         c: &Client,
         stages: &[TableRef],
         manifest: &Manifest,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let t = &self.tables;
         let created = if self.exists(c, &t.target).await? {
             false
@@ -247,7 +260,7 @@ impl PostgresSink {
             }
             true
         } else {
-            return Ok(());
+            return Ok(false);
         };
         if manifest.mode == LoadMode::Merge {
             if created {
@@ -269,7 +282,7 @@ impl PostgresSink {
                 )));
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// One run of the publish transaction.
@@ -279,6 +292,7 @@ impl PostgresSink {
         manifest: &Manifest,
         stages: &[TableRef],
         columns: &[String],
+        present: bool,
     ) -> Result<CommitOutcome, Error> {
         let t = &self.tables;
         let tx = c.transaction().await.map_err(|e| pg(&e))?;
@@ -330,9 +344,13 @@ impl PostgresSink {
                 }
             }
             None => {
-                for statement in
-                    sql::publish_rows(t, stages, columns, manifest.mode == LoadMode::Replace, key)
-                {
+                for statement in sql::publish_rows(
+                    t,
+                    stages,
+                    columns,
+                    manifest.mode == LoadMode::Replace && present,
+                    key,
+                ) {
                     tx.batch_execute(&statement).await.map_err(|e| pg(&e))?;
                 }
             }
@@ -410,9 +428,13 @@ impl PostgresSink {
         for r in rows {
             let location: String = r.get(0);
             let stage = self.tables.stage_named(&r.get::<_, String>(1));
-            c.batch_execute(&format!("DROP TABLE IF EXISTS {}", stage.sql()))
-                .await
-                .map_err(|e| pg(&e))?;
+            // A row naming anything but a stage of this sink is dropped
+            // alone, never the table it names.
+            if self.tables.is_stage(&stage.name) {
+                c.batch_execute(&format!("DROP TABLE IF EXISTS {}", stage.sql()))
+                    .await
+                    .map_err(|e| pg(&e))?;
+            }
             c.execute(
                 &format!(
                     "DELETE FROM {} WHERE location = $1",
@@ -855,11 +877,14 @@ impl Sink for PostgresSink {
                 .map_err(|e| Error::Invalid(format!("stage schema: {e}")))?
                 .columns
         };
-        self.prepare_target(&c, &stages, manifest).await?;
+        let present = self.prepare_target(&c, &stages, manifest).await?;
         self.observer.reached(Step::SnapshotWritten);
         let mut last = None;
         for _ in 0..MAX_PUBLISH_RUNS {
-            match self.publish(&mut c, manifest, &stages, &columns).await {
+            match self
+                .publish(&mut c, manifest, &stages, &columns, present)
+                .await
+            {
                 Err(Error::Store(e)) => {
                     // The log is the truth: a run whose reply was lost after
                     // its commit shows up there.

@@ -85,6 +85,14 @@ impl Tables {
         TableRef::new(self.stage_schema.clone(), name)
     }
 
+    /// Whether `name` is a stage table of this target, as [`Self::stage`]
+    /// names them: anything else in the stage schema is never dropped or
+    /// published.
+    #[must_use]
+    pub fn is_stage(&self, name: &str) -> bool {
+        name.starts_with(&format!("_dexaflow_{}_s_", self.hash))
+    }
+
     /// The advisory lock key of `generation` of this target: a commit holds
     /// it shared while it runs, and maintenance drops a generation's stages
     /// only when it can take it alone.

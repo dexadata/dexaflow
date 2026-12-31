@@ -59,8 +59,11 @@ rows): 2.0 GB of WAL, about 3.4 times the heap, and 11.8 s for the
 transaction. At that rate 10 GB of rows writes about 34 GB of WAL and takes
 about 3.5 minutes; more indexes, slower disks and a checkpoint during the
 run (full page writes) cost more. Replicas and WAL archiving receive all of
-it. The deleted rows stay on disk until autovacuum reclaims them, so the
-table takes up to twice its size between two loads. A `TRUNCATE` based
+it. The deleted rows stay on disk as dead rows until vacuum reclaims them,
+so the table takes up to twice its size between two loads, and on a large
+table whose autovacuum cannot keep up between runs the table and its
+indexes keep growing: schedule a `VACUUM` after the load or tune the
+table's autovacuum thresholds. A `TRUNCATE` based
 replace, which writes little WAL but locks readers out for the swap, is
 later work.
 
@@ -122,6 +125,10 @@ needs a unique index on exactly the key columns.
 
 A column of any other type (UInt64, nanosecond times, a negative scale)
 fails the commit with a message that names it and the cast to use.
+
+Postgres `text` cannot hold a NUL byte, so a string value with one fails
+the data task's `COPY` (SQLSTATE 22021) and the run fails; strip or replace
+the byte in a transform, or load the column as `Binary` into `bytea`.
 
 A table that already exists takes the stream's columns when the names
 match and each type is the same or a lossless widening: a wider integer,
