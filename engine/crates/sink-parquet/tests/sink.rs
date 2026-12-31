@@ -1370,6 +1370,19 @@ async fn sweep_deletes_old_unreferenced_staging_only() {
 }
 
 #[tokio::test]
+async fn sweep_deletes_a_probe_object_a_plan_left_once_it_is_older_than_the_retention() {
+    // A plan that dies between the probe's create and its delete leaves it.
+    let (f, clock) = clocked(WriterOptions::default());
+    let probe = Path::from("lake/orders/_dexaflow/probe/r1.1.7");
+    f.store.put(&probe, "1".into()).await.unwrap();
+    assert_eq!(f.sink.sweep().await.unwrap(), 0, "a young probe stays");
+    assert!(f.store.head(&probe).await.is_ok());
+    clock.later(DEFAULT_RETENTION + Duration::from_secs(60));
+    assert_eq!(f.sink.sweep().await.unwrap(), 1);
+    assert!(f.store.head(&probe).await.is_err());
+}
+
+#[tokio::test]
 async fn sweep_keeps_an_object_modified_exactly_at_the_cutoff() {
     let (f, clock) = clocked(WriterOptions::default());
     let loc = stage(&f.sink, &generation("r1"), &attempt("a", 1), &[]).await;

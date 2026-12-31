@@ -438,7 +438,7 @@ impl ParquetSink {
     }
 
     /// The retention job of ADR 0127 item 9. Deletes every object under
-    /// `data/`, `metadata/` and the engine manifests last modified before
+    /// `data/`, `metadata/`, the engine manifests and the probes last modified before
     /// now less the retention, except what a kept snapshot names (its
     /// manifest list, manifests, live files and engine manifest), the files
     /// of every engine manifest written within the retention, and the
@@ -516,6 +516,7 @@ impl ParquetSink {
             crate::layout::DATA.to_owned(),
             crate::layout::METADATA.to_owned(),
             Layout::manifest_dir(),
+            Layout::probe_dir(),
         ] {
             let dir = self.layout.abs(&dir)?;
             let old: Vec<Path> = self
