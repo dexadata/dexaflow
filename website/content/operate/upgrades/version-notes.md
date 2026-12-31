@@ -2764,6 +2764,31 @@ to `""`; the chart then drops the default request of each dimension too.
 the chart's defaults. Outside Helm nothing changes: the server's own defaults
 stay empty.
 
+## Upgrading to 0.7.0: the runtime moves to the Airflow 3.4 Task SDK
+
+The task runtime image, its data variant and the Local venv install the
+Airflow Task SDK 1.4.1, which pairs with Airflow 3.4.1 (0.6.x shipped 1.3.1,
+for Airflow 3.3.1). The embedded UI bundle stays on 3.3.2: the two are pinned
+on their own ([ADR 0121](/project/adrs/0121-runtime-from-airflow-constraints/)).
+
+- **Rebuild your DAG images.** A DAG image is built `FROM` the runtime base,
+  so a DAG keeps the Task SDK it was built with until `dexaflow compile`
+  builds it again on 0.7.0. Both run on a 0.7.0 control plane.
+- **Python 3.11 or later.** The Task SDK 1.4 drops Python 3.10; every
+  runtime image already runs 3.11 or later.
+- **The data variant moves with it.** `py3.11-data-*` locks
+  `apache-airflow` and `apache-airflow-core` 3.4.1, `cadwyn` 9.2.2,
+  `fastapi` 0.170.4 and `pyyaml` 6.0.5. Every provider and dbt package
+  keeps the version of 0.6.x.
+- **Task code that catches `AirflowException` from
+  `airflow.utils.helpers.validate_key`** gets a `ValueError` in Airflow
+  3.4; catch both if the same code runs on either line.
+- **Task loops and the other names new in Airflow 3.4** are refused at
+  compile with a message, not compiled; see
+  [Not supported](/author-dags/dag-authoring/#not-supported-dexaflow-compile-rejects-these).
+- **The real-Airflow parser backend** (`LEOFLOW_PARSER_BACKEND=airflow`)
+  accepts `apache-airflow` up to 3.4.x.
+
 ## Upgrading to 0.7.0: build.context and build.labels are refused
 
 Two `dexaflow.yaml` fields were accepted and did nothing

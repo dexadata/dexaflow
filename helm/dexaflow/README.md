@@ -2,7 +2,7 @@
 
 ![Version: 0.6.5](https://img.shields.io/badge/Version-0.6.5-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.6.5](https://img.shields.io/badge/AppVersion-0.6.5-informational?style=flat-square)
 
-Dexaflow control plane, a GitOps-first, container-native workflow orchestrator (Airflow 3.2.x UI/API compatible).
+Dexaflow control plane, a GitOps-first, container-native workflow orchestrator compatible with the Apache Airflow 3.2 UI and REST API.
 
 Deploys the Dexaflow **control plane** (`dexaflow-server`) into Kubernetes for a
 production-like install: distinct from the host-run `test/e2e/e2e.sh` smoke.
@@ -254,7 +254,7 @@ What the chart needs from each:
 | **PostgreSQL** | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. |
 | **Redis** (optional) | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. The live log tail uses Streams. |
 
-The PoC recipe ([`examples/poc.yaml`](examples/poc.yaml)) runs the official
+The PoC recipe ([`examples/poc.yaml`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/poc.yaml)) runs the official
 Postgres image at a tested version, with no Redis. When pointing at managed
 cloud datastores (RDS, Cloud SQL, ElastiCache, Memorystore), check that the
 engine version is a supported one.
@@ -903,3 +903,10 @@ differ from what's committed.
 | ui.rerunWithLatestVersion | string | `null` | Default of the "run on the latest version" switch in the clear and backfill dialogs: `true` or `false`. Null (the default) keeps each dialog's own default. |
 | ui.stylesheetUrls | list | `[]` | Extra stylesheets every UI page loads, typically the web fonts a `theme` names (for example a Google Fonts CSS URL). Each must be http(s) or root-relative and contain no comma, because the list travels comma-joined in `DEXAFLOW_UI_STYLESHEET_URLS`. |
 | ui.theme | object | `{}` | Theme for the bundled UI, in the shape of Airflow's `[api] theme` (#1289): `tokens` (Chakra design tokens, for example `colors.brand` with shades 50 to 950 and `fonts.heading`/`fonts.body`/`fonts.mono`), `globalCss`, `icon` and `icon_dark_mode`. Rendered as compact JSON in `DEXAFLOW_UI_THEME`. Empty (the default) keeps the stock look. The server refuses to boot on an unknown top-level key, or an icon that is not an http(s) URL or a root-relative path. |
+
+## Trademarks
+
+Apache Airflow®, Apache and Airflow are either registered trademarks or
+trademarks of the [Apache Software Foundation](https://www.apache.org/) in the
+United States and/or other countries. Dexaflow is an independent project, not
+affiliated with or endorsed by the ASF.

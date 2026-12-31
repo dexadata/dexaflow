@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+  **The task runtime runs the Airflow Task SDK 1.4.1 (Airflow 3.4.1).** The runtime base image, its data variant and the Local venv move from the Task SDK 1.3.1 (Airflow 3.3.1) to 1.4.1, so DAGs written against Airflow 3.4 load in the task pod with the SDK they were written for. The data variant locks Airflow 3.4.1 and keeps every provider and dbt version of 0.6.x. The parser's real-Airflow backend accepts `apache-airflow` up to 3.4.x. Task loops (`.loop()` on a `@task_group`) and the other names new in the 3.4 Task SDK are refused at compile with a message instead of failing with an `AttributeError`. The embedded UI bundle stays on 3.3.2. Rebuild DAG images to pick up the new SDK; see [Upgrading to 0.7.0](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-runtime-moves-to-the-airflow-34-task-sdk).
+time: 2026-12-30T01:30:00.000000+00:00

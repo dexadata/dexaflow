@@ -151,20 +151,21 @@ COPY runtime/python /opt/leoflow-runtime
 # tests/test_runtime_image_trust_store.py in runtime/python fails below it.
 #
 # pip 26 also ships a CycloneDX SBOM of the packages it vendors
-# (pip/_vendor/bom.cdx.json), which Trivy reads. That makes pip's vendored
-# urllib3 2.7.0, msgpack 1.1.2 and setuptools 70.3.0 (pkg_resources only) show
-# up as findings; older pips vendor the same or older copies without saying so.
-# No pip release vendors fixed versions yet, so those are accepted, by purl, in
-# .trivyignore.yaml with the reasoning; bump this pin when one does.
-ARG PIP_VERSION=26.2.2
+# (pip/_vendor/bom.cdx.json), which Trivy reads. 26.3.1 is the first release
+# whose vendored urllib3 (2.8.0) and msgpack (1.2.4) carry no fixable finding;
+# 26.2.2 vendored urllib3 2.7.0 and msgpack 1.1.2. Its vendored setuptools
+# 70.3.0 (pkg_resources only) still shows up, and no pip release vendors a fixed
+# one yet, so it is accepted, by purl, in .trivyignore.yaml with the reasoning;
+# bump this pin when one does.
+ARG PIP_VERSION=26.3.1
 RUN pip install --no-cache-dir "pip==${PIP_VERSION}"
 RUN pip install --no-cache-dir /opt/leoflow-runtime
 
 # Dexaflow DAGs are authored with the Apache Airflow Task SDK (`from airflow.sdk
 # import DAG, task`), so the task container must be able to import it to load the
 # user's dag.py. This is the lightweight Task SDK, not airflow-core, pinned to
-# the 3.3.x line Dexaflow targets (ADR 0003 / parser SDK version).
-ARG AIRFLOW_TASK_SDK_VERSION=1.3.1
+# the 3.4.x line Dexaflow targets (ADR 0003 / parser SDK version).
+ARG AIRFLOW_TASK_SDK_VERSION=1.4.1
 RUN pip install --no-cache-dir "apache-airflow-task-sdk==${AIRFLOW_TASK_SDK_VERSION}"
 
 # certifi is the CA bundle `requests` and `httpx` verify a task's HTTPS calls
