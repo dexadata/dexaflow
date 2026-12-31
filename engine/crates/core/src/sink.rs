@@ -160,6 +160,13 @@ pub trait Sink: Send + Sync {
         async { Ok(None) }
     }
 
+    /// What the last publish of this sink cost, as metric attributes the
+    /// commit task sets on its span: name and value, such as the bytes a
+    /// warehouse billed. The default is a sink that reports none.
+    fn commit_attributes(&self) -> Vec<(&'static str, u64)> {
+        Vec::new()
+    }
+
     /// The column names of the table the sink has published, in order, or
     /// `None` when it has published nothing. A plan reads them to apply the
     /// stream's schema policy before any row is read (ADR 0128 item 7).
@@ -194,4 +201,76 @@ pub trait Sink: Send + Sync {
         generation: &Generation,
         commit_id: &CommitId,
     ) -> impl Future<Output = Result<u64, Error>> + Send;
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unused_async_trait_impl,
+    reason = "a stand-in sink whose methods answer at once"
+)]
+mod tests {
+    use super::*;
+
+    /// A sink with nothing behind it, to read the trait's defaults.
+    struct Bare;
+
+    struct NoWriter;
+
+    impl StagedWriter for NoWriter {
+        async fn write(&mut self, _: &RecordBatch) -> Result<(), Error> {
+            Ok(())
+        }
+        async fn prepare(self) -> Result<String, Error> {
+            Ok(String::new())
+        }
+        async fn abort(self) {}
+    }
+
+    impl Sink for Bare {
+        type Writer = NoWriter;
+        fn class(&self, _: LoadMode) -> SinkClass {
+            SinkClass::Transactional
+        }
+        fn check_writable(&self, _: &Schema) -> Result<(), Error> {
+            Ok(())
+        }
+        async fn open(
+            &self,
+            _: &StreamRef,
+            _: &Generation,
+            _: &Attempt,
+            _: SchemaRef,
+        ) -> Result<NoWriter, Error> {
+            Ok(NoWriter)
+        }
+        async fn read_marker(&self, l: &str) -> Result<DoneMarker, Error> {
+            Err(Error::Invalid(l.to_owned()))
+        }
+        async fn read_cursor(&self) -> Result<Option<SinkHead>, Error> {
+            Ok(None)
+        }
+        async fn commit(&self, _: &Manifest) -> Result<CommitOutcome, Error> {
+            Ok(CommitOutcome::Applied)
+        }
+        async fn status(&self, _: &CommitId) -> Result<CommitStatus, Error> {
+            Ok(CommitStatus::Absent)
+        }
+        async fn abort(&self, _: &Generation, _: &Attempt) -> Result<(), Error> {
+            Ok(())
+        }
+        async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
+            Ok(None)
+        }
+        async fn accepts(&self, _: &Schema) -> Result<(), Error> {
+            Ok(())
+        }
+        async fn cleanup(&self, _: &Generation, _: &CommitId) -> Result<u64, Error> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn a_sink_that_reports_nothing_has_no_commit_attributes() {
+        assert_eq!(Bare.commit_attributes(), Vec::new());
+    }
 }

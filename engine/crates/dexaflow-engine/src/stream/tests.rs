@@ -272,6 +272,75 @@ fn refuses_a_stream_the_go_side_also_refuses() {
     }
 }
 
+/// The edges of what a BigQuery sink accepts: both table forms, and as many
+/// cluster columns as BigQuery takes.
+#[test]
+fn accepts_a_bigquery_sink_at_its_limits() {
+    for table in ["lake.orders", "acme.lake.orders"] {
+        let sink: super::Sink = serde_json::from_value(serde_json::json!({
+            "conn_id": "b",
+            "path": "p",
+            "format": "bigquery",
+            "table": table,
+            "partition_by": {"field": "at", "granularity": "hour"},
+            "cluster_by": ["a", "b", "c", "d"],
+        }))
+        .unwrap_or_else(|e| panic!("{table}: {e}"));
+        assert_eq!(sink.validate(), Ok(()), "{table}");
+    }
+}
+
+#[test]
+fn refuses_a_sink_table_that_does_not_match_its_format() {
+    let bad = [
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","format":"bigquery"}}"#,
+            "sink.table",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","table":"ds.t"}}"#,
+            "sink.table",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","format":"parquet","table":"ds.t"}}"#,
+            "sink.table",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","format":"bigquery","table":"orders"}}"#,
+            "sink.table",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","format":"bigquery","table":"a.b.c.d"}}"#,
+            "sink.table",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","format":"bigquery","table":"ds..t"}}"#,
+            "sink.table",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","cluster_by":["id"]}}"#,
+            "only for format bigquery",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","partition_by":{"field":"at"}}}"#,
+            "only for format bigquery",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","format":"bigquery","table":"d.t","cluster_by":["a","b","c","d","e"]}}"#,
+            "at most 4",
+        ),
+        (
+            r#"{"name":"o","role":"data","source":{"conn_id":"a","table":"t"},"sink":{"conn_id":"b","path":"p","format":"bigquery","table":"d.t","partition_by":{"field":""}}}"#,
+            "no empty column",
+        ),
+    ];
+    let conns = r#"{"connections":{"a":{"conn_type":"postgres"},"b":{"conn_type":"gcp"}}}"#;
+    for (stream, want) in bad {
+        let text = refusal(&task_json(stream), conns);
+        assert!(text.contains(want), "{stream}: {text} does not name {want}");
+    }
+}
+
 #[test]
 fn refuses_unknown_stream_fields_and_values() {
     let conns = r#"{"connections":{"a":{"conn_type":"postgres"},"b":{"conn_type":"aws"}}}"#;

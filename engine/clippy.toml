@@ -1,0 +1,2 @@
+# Product and type names that doc comments use as words.
+doc-valid-idents = ["BigQuery", "GoogleSQL", "LargeUtf8", "LargeBinary", "FixedSizeBinary", "..", ]

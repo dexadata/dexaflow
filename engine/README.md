@@ -11,6 +11,7 @@ environment variables and exit codes, so the engine needs no gRPC client.
 | Crate | What it is |
 |---|---|
 | `crates/dexaflow-engine` | The binary the agent starts. |
+| `crates/sink-bigquery` | The BigQuery sink: staged Parquet loaded into a stage table, published with the stream's head and commit log in one multi statement transaction (ADR 0127, ADR 0128). |
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
 
 ## Working here
@@ -222,6 +223,17 @@ same server as `localhost` and needs `DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT`, the
 path of the PEM root that signed the server's certificate for `localhost`;
 CI makes both, as the first step of the check job shows.
 
+The BigQuery sink runs its protocol and kill suites against a file backed
+fake of the warehouse and its REST client against a fake of the jobs API,
+so they need nothing. Its live suite needs a project, a dataset and a
+bucket in the same location, and application default credentials that may
+run jobs and write the bucket; without the variable it skips, locally and
+under CI:
+
+```sh
+export DEXAFLOW_ENGINE_TEST_BIGQUERY="project=my-project dataset=dexaflow_test bucket=my-bucket location=US"
+```
+
 ## Sink type table
 
 Every source maps its types to Arrow (each source documents its own table,
@@ -257,6 +269,10 @@ A widened column is written in the wider type, cast with a checked cast
 (a value that would not fit fails the data task; none can for these
 types), its statistics and bounds come from the cast values, and the table
 schema names the source type it was widened from in the field's `doc`.
+
+The BigQuery sink stages this same Parquet and loads it with a load job,
+which picks the BigQuery type of each column; decimals load as `NUMERIC`
+when they fit `NUMERIC(38, 9)` and as `BIGNUMERIC` otherwise.
 
 ## Rules
 

@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use object_store::ObjectStore;
 use object_store::aws::AmazonS3Builder;
-use object_store::gcp::GoogleCloudStorageBuilder;
+use object_store::gcp::{GoogleCloudStorage, GoogleCloudStorageBuilder};
 use object_store::path::Path as StorePath;
 use serde_json::Value;
 
@@ -78,7 +78,7 @@ pub fn open(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
 }
 
 /// A string extra, under its name or Airflow's prefixed form.
-fn extra<'a>(conn: &'a Connection, prefix: &str, name: &str) -> Option<&'a str> {
+pub(super) fn extra<'a>(conn: &'a Connection, prefix: &str, name: &str) -> Option<&'a str> {
     conn.extras
         .get(name)
         .or_else(|| conn.extras.get(&format!("extra__{prefix}__{name}")))
@@ -189,6 +189,25 @@ fn bucket_of(
 }
 
 fn gcs(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
+    let (store, root, location) = gcs_store(spec, conn)?;
+    Ok(Opened {
+        store: Arc::new(store),
+        root,
+        location,
+    })
+}
+
+/// The Cloud Storage client of a Google Cloud connection, with the
+/// table's root in its bucket and that root's `gs://` URL. Its credentials
+/// carry the `cloud-platform` scope, so BigQuery takes them too.
+///
+/// # Errors
+///
+/// As [`open`].
+pub fn gcs_store(
+    spec: &StreamSpec,
+    conn: &Connection,
+) -> Result<(GoogleCloudStorage, StorePath, String), RunError> {
     const P: &str = "google_cloud_platform";
     let (bucket, path) = bucket_of(spec, conn, "gs", P)?;
     let mut b = GoogleCloudStorageBuilder::new().with_bucket_name(&bucket);
@@ -215,11 +234,7 @@ fn gcs(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
     let store = b
         .build()
         .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.sink.conn_id)))?;
-    Ok(Opened {
-        store: Arc::new(store),
-        root: root(&path, spec)?,
-        location: format!("gs://{bucket}/{path}"),
-    })
+    Ok((store, root(&path, spec)?, format!("gs://{bucket}/{path}")))
 }
 
 fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {

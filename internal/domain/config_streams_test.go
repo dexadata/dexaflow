@@ -23,6 +23,26 @@ func TestStreamConfigValidates(t *testing.T) {
 	}
 }
 
+func TestStreamConfigAcceptsABigQuerySink(t *testing.T) {
+	for _, table := range []string{"lake.orders", "acme-data.lake.orders"} {
+		s := validStream()
+		s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, table
+		if err := streamsConfig(s).Validate(); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+	}
+}
+
+func TestStreamConfigAcceptsABigQueryLayout(t *testing.T) {
+	s := validStream()
+	s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+	s.Sink.PartitionBy = &StreamPartitionBy{Field: "created_at", Granularity: "hour"}
+	s.Sink.ClusterBy = []string{"customer_id", "status", "region", "id"}
+	if err := streamsConfig(s).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStreamConfigAcceptsAppendWithCursor(t *testing.T) {
 	lag := MaxStreamSafetyLagSeconds
 	s := validStream()
@@ -95,6 +115,23 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 		{"cursor with default mode", func(s *StreamConfig) { s.CursorColumn = "u" }, "streams.orders.cursor_column needs mode append or merge"},
 		{"cursor with replace", func(s *StreamConfig) { s.Mode = StreamModeReplace; s.CursorColumn = "u" }, "streams.orders.cursor_column needs mode append or merge"},
 		{"lag without cursor", func(s *StreamConfig) { s.SafetyLagSeconds = &lag }, "streams.orders.safety_lag_seconds needs cursor_column"},
+		{"bigquery without table", func(s *StreamConfig) { s.Sink.Format = StreamFormatBigQuery }, "streams.orders.sink.table is required"},
+		{"table on parquet", func(s *StreamConfig) { s.Sink.Table = "lake.orders" }, "streams.orders.sink.table applies only"},
+		{"bad bigquery table", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders;drop"
+		}, "/streams/orders/sink/table"},
+		{"cluster on parquet", func(s *StreamConfig) { s.Sink.ClusterBy = []string{"id"} }, "streams.orders.sink.partition_by and sink.cluster_by are only for format bigquery"},
+		{"partition on parquet", func(s *StreamConfig) {
+			s.Sink.PartitionBy = &StreamPartitionBy{Field: "at"}
+		}, "streams.orders.sink.partition_by and sink.cluster_by are only for format bigquery"},
+		{"unknown granularity", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.PartitionBy = &StreamPartitionBy{Field: "at", Granularity: "week"}
+		}, "/streams/orders/sink/partition_by/granularity"},
+		{"five cluster columns", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
+			s.Sink.ClusterBy = []string{"a", "b", "c", "d", "e"}
+		}, "/streams/orders/sink/cluster_by"},
 		{"negative data tasks", func(s *StreamConfig) { s.DataTasks = -1 }, "/streams/orders/data_tasks"},
 		{"too many data tasks", func(s *StreamConfig) { s.DataTasks = MaxStreamDataTasks + 1 }, "/streams/orders/data_tasks"},
 	}

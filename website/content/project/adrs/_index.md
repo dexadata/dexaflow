@@ -140,6 +140,7 @@ this page.
 - [ADR 0128: a stream reads one consistent view of its source and maps types by a written table, so splits and retries agree on the data](/project/adrs/0128-stream-read-consistency-and-types/) (Accepted)
 - [ADR 0129: one connector contract in Arrow batches with a conformance kit, so sources and sinks are added without changing the engine](/project/adrs/0129-connector-contract-and-conformance/) (Accepted)
 - [ADR 0132: the Lite edition is called Local, and every Lite name keeps working](/project/adrs/0132-the-lite-edition-is-called-local/) (Accepted)
+- [ADR 0134: stream and model settings use dbt's names where the concept is the same](/project/adrs/0134-stream-configs-use-dbt-names/) (Accepted)
 - [ADR 0135: connectors ship in three tiers behind one contract, earn a support level by evidence, and run against paid systems only under cost guardrails](/project/adrs/0135-connector-tiers-support-levels-and-cost/) (Accepted)
 
 ## Template

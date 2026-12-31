@@ -1052,6 +1052,7 @@ dependencies = [
  "datafusion-sql",
  "dexaflow-engine-commit",
  "dexaflow-engine-core",
+ "dexaflow-sink-bigquery",
  "dexaflow-sink-parquet",
  "dexaflow-source-postgres",
  "futures",
@@ -1096,6 +1097,27 @@ dependencies = [
  "sha2",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "dexaflow-sink-bigquery"
+version = "0.0.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "bytes",
+ "dexaflow-engine-commit",
+ "dexaflow-engine-core",
+ "dexaflow-sink-parquet",
+ "futures",
+ "object_store",
+ "parquet",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -2738,6 +2760,8 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "rustls-platform-verifier",
+ "serde",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",

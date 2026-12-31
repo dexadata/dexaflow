@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // TaskTypeStream is a task the engine runtime runs (ADR 0126 item 2): it
@@ -60,13 +61,30 @@ const (
 	StreamSchemaIgnoreNew StreamSchemaChange = "ignore_new"
 )
 
-// StreamFormat is the file format of a file sink. Empty means
-// StreamFormatParquet.
+// StreamFormat is what a sink writes: files of a format, or a warehouse
+// table loaded from them. Empty means StreamFormatParquet.
 type StreamFormat string
 
-// StreamFormatParquet is Apache Parquet, the first sink format (ADR 0129
-// item 8).
-const StreamFormatParquet StreamFormat = "parquet"
+const (
+	// StreamFormatParquet is Apache Parquet, the first sink format (ADR 0129
+	// item 8).
+	StreamFormatParquet StreamFormat = "parquet"
+	// StreamFormatBigQuery is a BigQuery table (StreamSink.Table), loaded
+	// from Parquet files staged under StreamSink.Path in the connection's
+	// Cloud Storage bucket and published in one transaction (ADR 0127 item
+	// 7, transactional).
+	StreamFormatBigQuery StreamFormat = "bigquery"
+)
+
+// ValidStreamTable reports whether t names a warehouse table as
+// dataset.table or project.dataset.table, each part non-empty.
+func ValidStreamTable(t string) bool {
+	parts := strings.Split(t, ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return false
+	}
+	return !slices.Contains(parts, "")
+}
 
 // MaxStreamDataTasks bounds StreamSpec.DataTasks. Each data task is a pod
 // per run that reads at the same time as the others, from a source the
@@ -149,11 +167,57 @@ type StreamTransform struct {
 }
 
 // StreamSink is where a stream writes: a path under a managed connection, in
-// Format.
+// Format. A warehouse format also names its Table; Path is then where the
+// files stage.
 type StreamSink struct {
-	ConnID string       `json:"conn_id"`
-	Path   string       `json:"path"`
-	Format StreamFormat `json:"format,omitempty"`
+	ConnID      string             `json:"conn_id"`
+	Path        string             `json:"path"`
+	Format      StreamFormat       `json:"format,omitempty"`
+	Table       string             `json:"table,omitempty"`
+	PartitionBy *StreamPartitionBy `json:"partition_by,omitempty"`
+	ClusterBy   []string           `json:"cluster_by,omitempty"`
+}
+
+// StreamPartitionBy partitions a warehouse table by a date or timestamp
+// column, named as dbt names it; the column's type comes from the rows.
+type StreamPartitionBy struct {
+	Field       string `json:"field" yaml:"field"`
+	Granularity string `json:"granularity,omitempty" yaml:"granularity,omitempty"`
+}
+
+// MaxStreamClusterColumns is how many columns BigQuery clusters a table by.
+const MaxStreamClusterColumns = 4
+
+// validateLayout checks a warehouse sink's partition_by and cluster_by.
+func validateLayout(format StreamFormat, p *StreamPartitionBy, cluster []string) error {
+	if p == nil && len(cluster) == 0 {
+		return nil
+	}
+	if format != StreamFormatBigQuery {
+		return fmt.Errorf("sink.partition_by and sink.cluster_by are only for format bigquery")
+	}
+	if p != nil {
+		if p.Field == "" {
+			return fmt.Errorf("sink.partition_by.field is empty")
+		}
+		switch p.Granularity {
+		case "", "hour", "day", "month", "year":
+		default:
+			return fmt.Errorf("sink.partition_by.granularity %q is not hour, day, month or year", p.Granularity)
+		}
+	}
+	if len(cluster) > MaxStreamClusterColumns {
+		return fmt.Errorf("sink.cluster_by names %d columns; BigQuery clusters by at most %d", len(cluster), MaxStreamClusterColumns)
+	}
+	for i, c := range cluster {
+		if c == "" {
+			return fmt.Errorf("sink.cluster_by has an empty column")
+		}
+		if slices.Contains(cluster[:i], c) {
+			return fmt.Errorf("sink.cluster_by names %q twice", c)
+		}
+	}
+	return nil
 }
 
 // IsEngineTask reports whether the engine runtime runs t (ADR 0126 item 1).
@@ -408,10 +472,19 @@ func (s *StreamSpec) validateEnds() error {
 	if s.Sink.Path == "" {
 		return fmt.Errorf("sink.path is empty")
 	}
-	if s.Sink.Format != "" && s.Sink.Format != StreamFormatParquet {
-		return fmt.Errorf("sink.format %q is not parquet", s.Sink.Format)
+	switch s.Sink.Format {
+	case "", StreamFormatParquet:
+		if s.Sink.Table != "" {
+			return fmt.Errorf("sink.table is only for format bigquery; a parquet sink is its path")
+		}
+	case StreamFormatBigQuery:
+		if !ValidStreamTable(s.Sink.Table) {
+			return fmt.Errorf("sink.table %q is not dataset.table or project.dataset.table", s.Sink.Table)
+		}
+	default:
+		return fmt.Errorf("sink.format %q is not parquet or bigquery", s.Sink.Format)
 	}
-	return nil
+	return validateLayout(s.Sink.Format, s.Sink.PartitionBy, s.Sink.ClusterBy)
 }
 
 func (s *StreamSpec) validateMode() error {

@@ -66,11 +66,17 @@ type StreamTransformConfig struct {
 }
 
 // StreamSinkConfig names the managed connection a stream loads into, the
-// location inside it and the file format.
+// location inside it and the format; a warehouse format also names the
+// table, and the location is then where the files stage.
 type StreamSinkConfig struct {
 	Connection string       `json:"connection" yaml:"connection"`
 	Path       string       `json:"path,omitempty" yaml:"path,omitempty"`
 	Format     StreamFormat `json:"format,omitempty" yaml:"format,omitempty"`
+	Table      string       `json:"table,omitempty" yaml:"table,omitempty"`
+	// PartitionBy and ClusterBy lay out a warehouse table when the first
+	// load creates it, with dbt's names for the same settings.
+	PartitionBy *StreamPartitionBy `json:"partition_by,omitempty" yaml:"partition_by,omitempty"`
+	ClusterBy   []string           `json:"cluster_by,omitempty" yaml:"cluster_by,omitempty"`
 }
 
 // StreamNames returns the names of the declared streams in sorted order, so
@@ -98,17 +104,51 @@ func (c *DexaflowConfig) validateStreams() error {
 }
 
 func (s *StreamConfig) validate(field string) error {
-	if s.Transform != nil {
-		if s.Transform.SQL != "" && s.Transform.SQLFile != "" {
-			return fmt.Errorf("%w: %s.transform sets both sql and sql_file; keep one", ErrInvalidStream, field)
-		}
-		if s.Transform.SQLFile != "" {
-			if _, problem := pathOutsideProject(s.Transform.SQLFile); problem != pathContained {
-				return fmt.Errorf("%w: %s.transform.sql_file %q must be a path inside the directory holding dexaflow.yaml",
-					ErrInvalidStream, field, s.Transform.SQLFile)
-			}
+	if err := s.validateTransform(field); err != nil {
+		return err
+	}
+	if err := s.validateSink(field); err != nil {
+		return err
+	}
+	return s.validateMode(field)
+}
+
+// validateTransform refuses a transform with both forms of SQL, or a SQL
+// file outside the project.
+func (s *StreamConfig) validateTransform(field string) error {
+	if s.Transform == nil {
+		return nil
+	}
+	if s.Transform.SQL != "" && s.Transform.SQLFile != "" {
+		return fmt.Errorf("%w: %s.transform sets both sql and sql_file; keep one", ErrInvalidStream, field)
+	}
+	if s.Transform.SQLFile != "" {
+		if _, problem := pathOutsideProject(s.Transform.SQLFile); problem != pathContained {
+			return fmt.Errorf("%w: %s.transform.sql_file %q must be a path inside the directory holding dexaflow.yaml",
+				ErrInvalidStream, field, s.Transform.SQLFile)
 		}
 	}
+	return nil
+}
+
+// validateSink refuses a table without format bigquery, a BigQuery sink
+// without a table, and a layout the format cannot take.
+func (s *StreamConfig) validateSink(field string) error {
+	if s.Sink.Format == StreamFormatBigQuery && s.Sink.Table == "" {
+		return fmt.Errorf("%w: %s.sink.table is required with format bigquery (dataset.table or project.dataset.table)", ErrInvalidStream, field)
+	}
+	if s.Sink.Format != StreamFormatBigQuery && s.Sink.Table != "" {
+		return fmt.Errorf("%w: %s.sink.table applies only to format bigquery", ErrInvalidStream, field)
+	}
+	if err := validateLayout(s.Sink.Format, s.Sink.PartitionBy, s.Sink.ClusterBy); err != nil {
+		return fmt.Errorf("%w: %s.%w", ErrInvalidStream, field, err)
+	}
+	return nil
+}
+
+// validateMode refuses a key, cursor column or safety lag the stream's mode
+// does not use.
+func (s *StreamConfig) validateMode(field string) error {
 	merge := s.Mode == StreamModeMerge
 	if merge && len(s.Key) == 0 {
 		return fmt.Errorf("%w: %s.key is required when mode is merge", ErrInvalidStream, field)
