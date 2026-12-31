@@ -14,6 +14,8 @@ environment variables and exit codes, so the engine needs no gRPC client.
 | `crates/sink-warehouse` | The commit protocol every warehouse sink shares: Parquet staged per generation, a stage table per commit, the head precondition and the commit log in one transaction, statement ids asked about again after a lost answer (ADR 0127). BigQuery is its first user. |
 | `crates/sink-bigquery` | The BigQuery sink: staged Parquet loaded into a stage table, published with the stream's head and commit log in one multi statement transaction (ADR 0127, ADR 0128). |
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
+| `crates/source-contract` | What every source decides the same way: views, the cursor window with its safety lag, the snapshot budget, the schema policy across plans. |
+| `crates/source-mysql` | The MySQL source: its own client of the protocol, binary rows decoded straight into Arrow, TLS verified by default, snapshot or windowed plans. |
 
 ## Working here
 
@@ -98,7 +100,7 @@ values only:
   returns its done marker with the rows, files and bytes. With
   `data_tasks` above one, a data task the plan gave nothing writes the
   reason to `DEXAFLOW_STREAM_SKIP_FILE` and exits 99, which the agent
-  reports as skipped. Under a session snapshot (a Postgres full refresh)
+  reports as skipped. Under a session snapshot (a full refresh)
   every split goes to the first data task, since the snapshot cannot cross
   pods; otherwise they spread over at most the plan's connection count of
   tasks, each opening its share of those connections.
@@ -121,7 +123,10 @@ data and commit tasks skip with the skip file. The commit's precondition is
 the cursor the plan started from, so two runs past the same cursor never
 both publish. With `data_tasks` above 1 the window is a bounded window cut
 on an integer cursor, which data tasks in separate pods can share, where a
-full refresh stays on one task. It reads Postgres (`postgres`) into Parquet on a local directory
+full refresh stays on one task. It reads Postgres (`postgres`, `postgresql`)
+or MySQL (`mysql`: `source.table` is `database.table` or a table of the
+connection's database; extras `ssl-mode`, `ssl-ca` and `connect_timeout`,
+TLS verified unless `ssl-mode` is `DISABLED`) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
 bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
@@ -200,6 +205,13 @@ retyped fails the plan under every policy, and a new one fails it under
 table, with a message that names the column, so the choice today is between
 `ignore_new` and a new sink path. With a transform the SELECT list decides
 the columns, and the plan fails when they are not the table's.
+A sink that stores names in one case (a warehouse that upper cases
+unquoted identifiers) says so, and the plan compares the source's names
+with the table's in that case, naming a new column as the source spells
+it; two source columns the sink would store as one name fail the plan
+under every policy, naming both. The MySQL source applies the same policy
+to the published table, and it refuses `on_bad_value: rescue` and reads
+no column type it has no mapping for, naming the column and a cast.
 Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
 lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
 broken record, a schema mismatch, another generation published first), 4 a
@@ -233,7 +245,8 @@ engine but not `OTEL_EXPORTER_OTLP_*HEADERS`, which usually hold a token.
 bucket at `DEXAFLOW_ENGINE_TEST_S3` (`http://key:secret@host:port/bucket`, CI
 runs LocalStack) and a real GCS bucket at `DEXAFLOW_ENGINE_TEST_GCS`
 (`gs://bucket/prefix`, optional, as the emulators lack the XML multipart
-upload the writer uses), and
+upload the writer uses), `tests/etl_mysql.rs` runs it against
+`DEXAFLOW_ENGINE_TEST_MYSQL`, and
 `test/e2e/lite-stream.sh` runs a stream on Local with a killed data task,
 and one fanned out to three data tasks.
 
@@ -261,6 +274,18 @@ under CI:
 
 ```sh
 export DEXAFLOW_ENGINE_TEST_BIGQUERY="project=my-project dataset=dexaflow_test bucket=my-bucket location=US"
+```
+
+The MySQL kit needs `DEXAFLOW_ENGINE_TEST_MYSQL`, the URL of a server where
+the user may create databases and users (root of a throwaway instance, 8.4
+or newer). The kit connects in plain text (`ssl-mode=DISABLED`); its TLS
+test also needs `DEXAFLOW_ENGINE_TEST_MYSQL_TLS_ROOT`, the PEM root that
+signed the server's certificate for `localhost`, which the MySQL step of
+the engine test environment makes:
+
+```sh
+docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.4
+export DEXAFLOW_ENGINE_TEST_MYSQL="mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED"
 ```
 
 ## Sink type table

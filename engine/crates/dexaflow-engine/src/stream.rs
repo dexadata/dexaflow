@@ -220,7 +220,9 @@ pub enum SchemaChange {
     Fail,
     /// Add the new columns to the sink.
     AddColumns,
-    /// Read the planned columns only.
+    /// Read the planned columns only: dbt's `ignore` (ADR 0134), still read
+    /// under its earlier name `ignore_new`.
+    #[serde(rename = "ignore", alias = "ignore_new")]
     IgnoreNew,
 }
 
@@ -933,6 +935,7 @@ fn failed(
 pub mod bigquery;
 pub mod budget;
 pub mod catalog;
+pub mod connector;
 pub mod endpoint;
 pub mod etl;
 pub mod offload;

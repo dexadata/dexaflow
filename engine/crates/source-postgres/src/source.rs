@@ -713,9 +713,22 @@ async fn plan_schema(
         }
         columns.push(column);
     }
+    // Two columns the sink would store as one name fail every load, the
+    // first included, whatever the policy.
+    dexaflow_source_contract::check_fold(&columns, req.name_fold).map_err(|change| {
+        Error::SchemaChanged {
+            table: req.table.sql(),
+            change,
+        }
+    })?;
     let reconciled = match (&req.previous_schema, &req.previous_columns) {
         (Some(prev), _) => Some(plan::reconcile_schema(prev, &columns, req.on_schema_change)),
-        (None, Some(names)) => Some(plan::reconcile_names(names, &columns, req.on_schema_change)),
+        (None, Some(names)) => Some(dexaflow_source_contract::reconcile_names(
+            names,
+            &columns,
+            req.on_schema_change,
+            req.name_fold,
+        )),
         (None, None) => None,
     };
     if let Some(reconciled) = reconciled {
@@ -725,7 +738,12 @@ async fn plan_schema(
         })?;
     }
     let rescue = req.on_bad_value == OnBadValue::Rescue;
-    if rescue && columns.iter().any(|c| c.name == RESCUED_DATA) {
+    let rescue_name = req.name_fold.apply(RESCUED_DATA);
+    if rescue
+        && columns
+            .iter()
+            .any(|c| req.name_fold.apply(&c.name) == rescue_name)
+    {
         return Err(Error::InvalidRequest(format!(
             "the stream reads a column named {RESCUED_DATA}, the name of the column that \
              rescues bad values; rename it in a view, or set on_bad_value: fail"

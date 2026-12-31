@@ -30,4 +30,17 @@ exclude_re = [
   # The shared warehouse trait's default answers an empty list; a mutant
   # that returns another empty list is the same value.
   'sink-warehouse/src/warehouse.rs:.*replace Warehouse::statement_cost -> .* with vec!\[\]',
+  # The MySQL client never flushes or shuts its transport down: tokio-rustls
+  # writes each record out in poll_write, and a connection ends by drop.
+  'replace <impl AsyncWrite for Transport>::poll_flush',
+  'replace <impl AsyncWrite for Transport>::poll_shutdown',
+  # A plan reads no column as text unless its source says so: the default
+  # is the empty list, which is what this mutant returns.
+  'replace Planned::text_columns -> Vec<String> with vec!\[\]',
+  # The default fold of `Sink::name_fold` is `NameFold::Exact`, the
+  # default value of the enum.
+  'replace Sink::name_fold -> crate::NameFold with Default::default\(\)',
+  # Looking a split key up for a single split or a view gives the same
+  # plan at the cost of one query (see the function's comment).
+  'wants_split_key',
 ]

@@ -147,12 +147,50 @@ impl ErrorClass for dexaflow_source_postgres::Error {
     }
 }
 
+impl ErrorClass for dexaflow_source_mysql::Error {
+    fn error_type(&self) -> String {
+        use dexaflow_source_mysql::Error as E;
+        match self {
+            E::Server { state, .. } => state.clone(),
+            E::Io(_) => "connection".to_owned(),
+            E::Protocol(_) => "protocol".to_owned(),
+            E::Auth(_) => "auth".to_owned(),
+            E::Refused { .. } => "refused_type".to_owned(),
+            E::Value { .. } => "invalid_value".to_owned(),
+            E::SchemaChanged { .. } => "schema_changed".to_owned(),
+            E::DefinitionChanged { .. } => "definition_changed".to_owned(),
+            E::OpenTransactions { .. } => "open_transactions".to_owned(),
+            E::SnapshotTooLong { .. } => "snapshot_too_long".to_owned(),
+            E::InvalidRequest(_) => "invalid_request".to_owned(),
+        }
+    }
+
+    fn status_code(&self) -> Option<String> {
+        match self {
+            dexaflow_source_mysql::Error::Server { state, .. } => Some(state.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// The source error a core store error wraps, if it is one this build
+/// knows.
+fn source_class<'a>(
+    inner: &'a (dyn std::error::Error + Send + Sync + 'static),
+) -> Option<&'a dyn ErrorClass> {
+    if let Some(e) = inner.downcast_ref::<dexaflow_source_postgres::Error>() {
+        return Some(e);
+    }
+    inner
+        .downcast_ref::<dexaflow_source_mysql::Error>()
+        .map(|e| e as &dyn ErrorClass)
+}
+
 impl ErrorClass for dexaflow_engine_core::Error {
     fn error_type(&self) -> String {
         use dexaflow_engine_core::Error as E;
         match self {
-            E::Store(inner) => inner
-                .downcast_ref::<dexaflow_source_postgres::Error>()
+            E::Store(inner) => source_class(inner.as_ref())
                 .map_or_else(|| "store".to_owned(), ErrorClass::error_type),
             E::Invalid(_) => "invalid".to_owned(),
             E::SchemaMismatch(_) => "schema_mismatch".to_owned(),
@@ -166,9 +204,9 @@ impl ErrorClass for dexaflow_engine_core::Error {
 
     fn status_code(&self) -> Option<String> {
         match self {
-            dexaflow_engine_core::Error::Store(inner) => inner
-                .downcast_ref::<dexaflow_source_postgres::Error>()
-                .and_then(ErrorClass::status_code),
+            dexaflow_engine_core::Error::Store(inner) => {
+                source_class(inner.as_ref()).and_then(ErrorClass::status_code)
+            }
             _ => None,
         }
     }

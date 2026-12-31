@@ -198,3 +198,31 @@ fn an_error_the_database_did_not_send_has_no_status_code() {
     assert_eq!(failed.status_code(), None);
     assert_eq!(failed.error_type(), "conflict");
 }
+
+#[test]
+fn a_mysql_error_is_classed_by_its_sqlstate_without_its_text() {
+    use dexaflow_engine_core::Error as Core;
+    use dexaflow_source_mysql::Error as My;
+    let server = || My::Server {
+        code: 1366,
+        state: "HY000".to_owned(),
+        message: "Incorrect integer value: 'secretvalue'".to_owned(),
+    };
+    assert_eq!(server().error_type(), "HY000");
+    assert_eq!(server().status_code().as_deref(), Some("HY000"));
+    assert_eq!(Core::store(server()).error_type(), "HY000");
+    assert_eq!(
+        Core::store(server()).status_code().as_deref(),
+        Some("HY000")
+    );
+    let cases = [
+        (My::Io(std::io::Error::other("x")), "connection"),
+        (My::Protocol(String::new()), "protocol"),
+        (My::Auth(String::new()), "auth"),
+        (My::InvalidRequest(String::new()), "invalid_request"),
+    ];
+    for (e, kind) in cases {
+        assert_eq!(e.status_code(), None, "{e}");
+        assert_eq!(Core::store(e).error_type(), kind);
+    }
+}
