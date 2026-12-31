@@ -1404,3 +1404,67 @@ async fn a_value_over_the_size_budget_is_refused() {
     assert!(err.contains("note"), "{err}");
     db.drop().await;
 }
+
+/// A `next()` dropped before it finishes loses nothing: the driver races
+/// it against stop and liveness. Reads are cut off at every point,
+/// a payload over 16 MiB (several packets) included.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_read_loses_nothing() {
+    let _g = server_lock().await;
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec("CREATE TABLE cut (id int PRIMARY KEY, b longblob)")
+        .await;
+    let src = source(&db, "cut");
+    let from = src.start_position().await.unwrap();
+    let small: Vec<String> = (0..300)
+        .map(|i| {
+            format!(
+                "INSERT INTO cut VALUES ({i}, REPEAT('s', {}))",
+                100 + i * 37
+            )
+        })
+        .collect();
+    db.exec(&format!(
+        "START TRANSACTION;\n{};\nINSERT INTO cut VALUES (1000, REPEAT('x', {}));\nCOMMIT",
+        small.join(";\n"),
+        20 << 20
+    ))
+    .await;
+    db.exec(
+        &small
+            .iter()
+            .map(|s| s.replace("VALUES (", "VALUES (2000 + "))
+            .collect::<Vec<_>>()
+            .join(";\n"),
+    )
+    .await;
+    let table = format!("{}.cut", db.name);
+    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    let (mut rows, mut commits, mut longest, mut cut) = (0, 0, 0, 0u64);
+    while commits < 301 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{rows} rows, {commits} commits"
+        );
+        cut += 1;
+        let wait = Duration::from_micros(1 + (cut * 7919) % 400);
+        let Ok(e) = tokio::time::timeout(wait, reader.next()).await else {
+            continue;
+        };
+        match e.unwrap() {
+            LogEvent::Rows { batch, .. } => {
+                rows += batch.num_rows();
+                let b = batch.column_by_name("b").unwrap().as_binary::<i32>();
+                longest = longest.max((0..b.len()).map(|i| b.value(i).len()).max().unwrap_or(0));
+            }
+            LogEvent::Commit { .. } => commits += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(rows, 601);
+    assert_eq!(longest, 20 << 20);
+    db.drop().await;
+}
