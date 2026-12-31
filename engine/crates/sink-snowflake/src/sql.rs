@@ -120,7 +120,8 @@ pub(crate) fn check_path(path: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Creates the head (with its one row) and the log when missing, and the
+/// Creates the head (with its one row, in one statement) and the log when
+/// missing, and the
 /// target with the stage's columns, clustered by `cluster` when the sink
 /// creates it.
 pub(crate) fn prepare(
@@ -131,9 +132,9 @@ pub(crate) fn prepare(
     let mut s = format!(
         "EXECUTE IMMEDIATE $$\n\
          BEGIN\n\
-         \x20 CREATE TABLE IF NOT EXISTS {head} (commit_id VARCHAR(64), cursor VARCHAR, \
-         identity VARCHAR, published_at TIMESTAMP_TZ);\n\
-         \x20 INSERT INTO {head} SELECT NULL, NULL, NULL, NULL WHERE NOT EXISTS (SELECT 1 FROM {head});\n\
+         \x20 CREATE TABLE IF NOT EXISTS {head} AS SELECT CAST(NULL AS VARCHAR(64)) AS commit_id, \
+         CAST(NULL AS VARCHAR) AS cursor, CAST(NULL AS VARCHAR) AS identity, \
+         CAST(NULL AS TIMESTAMP_TZ) AS published_at;\n\
          \x20 CREATE TABLE IF NOT EXISTS {log} (commit_id VARCHAR(64) NOT NULL, stream VARCHAR NOT NULL, \
          generation VARCHAR NOT NULL, cursor VARCHAR, row_count NUMBER(20,0) NOT NULL, \
          published_at TIMESTAMP_TZ NOT NULL);\n",
@@ -356,7 +357,10 @@ mod tests {
         let t = tables();
         let stage = t.stage(&CommitId::parse(&"e".repeat(64)).unwrap()).unwrap();
         let s = prepare(&t, Some(&stage), &["region".into(), "day".into()]).unwrap();
-        assert!(s.contains(r#"INSERT INTO "LAKE"."RAW"."_dexaflow_ORDERS_head" SELECT NULL, NULL, NULL, NULL WHERE NOT EXISTS"#));
+        // One statement creates the head with its row, so two prepares
+        // racing cannot leave two rows.
+        assert!(s.contains(r#"CREATE TABLE IF NOT EXISTS "LAKE"."RAW"."_dexaflow_ORDERS_head" AS SELECT CAST(NULL AS VARCHAR(64)) AS commit_id, CAST(NULL AS VARCHAR) AS cursor, CAST(NULL AS VARCHAR) AS identity, CAST(NULL AS TIMESTAMP_TZ) AS published_at;"#), "{s}");
+        assert!(!s.contains("INSERT INTO"), "{s}");
         assert!(s.contains(r#"CREATE TABLE IF NOT EXISTS "LAKE"."RAW"."ORDERS" CLUSTER BY ("REGION", "DAY") AS SELECT * FROM"#));
         let bare = prepare(&t, None, &[]).unwrap();
         assert!(!bare.contains(r#"EXISTS "LAKE"."RAW"."ORDERS""#));
