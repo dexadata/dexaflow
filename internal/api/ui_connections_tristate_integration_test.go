@@ -197,18 +197,31 @@ func TestConnectionEditFormKeepsPasswordFullStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, pw := range []string{"", secretMask} {
-		host := fmt.Sprintf("edit%d.example", i)
-		body := fmt.Sprintf(`{"connection_id":%q,"conn_type":"http","host":%q,"login":"","password":%q,"description":""}`, connID, host, pw)
-		if rec := authGet(srv, http.MethodPatch, "/api/v2/connections/"+connID+"?update_mask=host", body); rec.Code != http.StatusOK {
+		schema := fmt.Sprintf("edit%d", i)
+		body := fmt.Sprintf(`{"connection_id":%q,"conn_type":"http","host":"old.example","schema":%q,"login":"","password":%q,"description":""}`, connID, schema, pw)
+		if rec := authGet(srv, http.MethodPatch, "/api/v2/connections/"+connID+"?update_mask=schema", body); rec.Code != http.StatusOK {
 			t.Fatalf("patch = %d (%s)", rec.Code, rec.Body.String())
 		}
 		uris, err := repo.SecretConnectionURIs(ctx, tenantUUID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if uri := uris[connID]; !strings.Contains(uri, "PW-REAL") || !strings.Contains(uri, host) {
-			t.Errorf("form edit with password %q: delivered URI %q lost the password or the host edit", pw, uri)
+		if uri := uris[connID]; !strings.Contains(uri, "PW-REAL") || !strings.Contains(uri, schema) {
+			t.Errorf("form edit with password %q: delivered URI %q lost the password or the schema edit", pw, uri)
 		}
+	}
+	// A host on another server needs the password again, and the stored
+	// connection is left as it was.
+	body := fmt.Sprintf(`{"connection_id":%q,"conn_type":"http","host":"other.example","login":"","password":%q,"description":""}`, connID, secretMask)
+	if rec := authGet(srv, http.MethodPatch, "/api/v2/connections/"+connID+"?update_mask=host", body); rec.Code != http.StatusBadRequest {
+		t.Fatalf("patch to another server = %d (%s), want 400", rec.Code, rec.Body.String())
+	}
+	uris, err := repo.SecretConnectionURIs(ctx, tenantUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uri := uris[connID]; strings.Contains(uri, "other.example") {
+		t.Errorf("a refused edit changed the delivered URI: %q", uri)
 	}
 }
 

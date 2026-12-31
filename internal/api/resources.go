@@ -702,23 +702,23 @@ func (p pinnedVersions) name(dto *dagRunDTO, r domain.DagRun) {
 	}
 }
 
-// applyDeclaredParams merges the DAG version's declared param defaults under the
-// supplied conf (conf wins per key), validates each declared value against its
-// JSON Schema, and returns the merged conf to persist. It returns ok=false with
-// no change when the DAG declares no params (or the spec cannot be read): the
-// trigger then proceeds with the raw conf, identical to a param-free DAG. On a
-// schema violation it aborts the request with 400 and returns ok=false. Conf
-// keys with no declared param are carried through unchanged (Airflow's
-// dag_run_conf_overrides_params default).
-func applyDeclaredParams(c *gin.Context, specs DagSpecReader, dagID string, conf map[string]json.RawMessage) (json.RawMessage, bool) {
+// validateDeclaredParams merges the DAG version's declared param defaults under
+// the supplied conf (conf wins per key) and validates each declared value
+// against its JSON Schema, aborting the request with 400 on a violation and
+// reporting false. The merge is only for the check: the run stores the conf as
+// sent, as on Airflow (#3111), and the defaults are layered under it when a
+// task runs (domain.DAGSpec.RunParams). A DAG that declares no params, or no
+// registered version, passes. Conf keys with no declared param are allowed
+// (Airflow's dag_run_conf_overrides_params default).
+func validateDeclaredParams(c *gin.Context, specs DagSpecReader, dagID string, conf map[string]json.RawMessage) bool {
 	if specs == nil {
-		return nil, false
+		return true
 	}
 	spec, err := specs.GetCurrentSpec(c.Request.Context(), tenantOf(c), dagID)
 	if errors.Is(err, ErrNotFound) {
 		// No registered version yet: nothing to validate against; the create
 		// path handles the missing DAG. Not a validation-skipping error.
-		return nil, false
+		return true
 	}
 	if err != nil {
 		// A real spec-read failure must NOT silently skip param validation on a
@@ -726,21 +726,12 @@ func applyDeclaredParams(c *gin.Context, specs DagSpecReader, dagID string, conf
 		// The read goes to storage, so the error is redacted like any other
 		// (#961) and the cause is logged.
 		AbortProblemCause(c, http.StatusInternalServerError, "internal error", detailInternal, err)
-		return nil, false
+		return false
 	}
 	if len(spec.Params) == 0 {
-		return nil, false
+		return true
 	}
-	merged := mergeParams(spec.Params, conf)
-	if !validateMergedParams(c, spec.Params, merged) {
-		return nil, false
-	}
-	out, merr := json.Marshal(merged)
-	if merr != nil {
-		AbortProblemCause(c, http.StatusInternalServerError, "internal error", detailInternal, merr)
-		return nil, false
-	}
-	return out, true
+	return validateMergedParams(c, spec.Params, mergeParams(spec.Params, conf))
 }
 
 // mergeParams overlays the supplied conf onto the declared param defaults (conf
@@ -842,14 +833,9 @@ func createDagRunHandler(repo DagRunRepository, specs DagSpecReader, audit Audit
 				body.Conf = nil
 			}
 		}
-		// Merge the DAG version's declared param defaults under the supplied conf
-		// (conf wins per key), validate each declared value against its schema, and
-		// persist the merged result so defaults are materialized into the run. A DAG
-		// that declares no params (or no Specs reader wired) leaves conf untouched:
-		// behavior identical to the pre-params conf pipeline.
-		if merged, ok := applyDeclaredParams(c, specs, c.Param("dag_id"), conf); ok {
-			body.Conf = merged
-		} else if c.IsAborted() {
+		// Validate the conf against the DAG version's declared params, defaults
+		// layered under it; the run stores the conf as sent (#3111).
+		if !validateDeclaredParams(c, specs, c.Param("dag_id"), conf) {
 			return
 		}
 		logical := time.Now().UTC()

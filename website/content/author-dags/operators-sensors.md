@@ -261,9 +261,10 @@ because the task pod has no data for them: `prev_data_interval_start_success`,
 `prev_end_date_success` (the previous successful run),
 `task_reschedule_count`, the asset keys (`inlets`, `outlets`, `inlet_events`,
 `outlet_events`, `triggering_asset_events`, `asset_state_store`),
-`expanded_ti_count`,
-`map_index_template`, `partition_key`, `partition_date`, `reason` and
-`test_mode`. A template that names one renders it as an empty string (an
+`expanded_ti_count`, `reason` and `test_mode`. `partition_key`,
+`partition_date` and `map_index_template` are provided and hold `None`, as on
+an Airflow run without partitions and a task without a map index template.
+A template that names one renders it as an empty string (an
 empty quoted argument in a bash command). `dag_run` does not carry
 `clear_number`, `note`, `triggering_user_name`, `consumed_asset_events`,
 `partition_key`, `partition_date` or `team_name`. The

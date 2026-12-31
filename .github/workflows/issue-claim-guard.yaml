@@ -5,11 +5,15 @@
 # Runs on `pull_request` with a read-only token, so it is safe for forks
 # (#1560): it only reads the pull request and the issue it names. After a
 # maintainer assigns the issue, editing the description or pushing re-runs it.
+# It also runs in the merge queue under the same name, so it can be a required
+# check of the main ruleset without holding every queued merge.
 name: Issue claim guard
 on:
   pull_request:
     branches: [main, "release-*", engine-next, v1-next]
     types: [opened, synchronize, reopened, edited]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -17,12 +21,13 @@ permissions:
   issues: read
 
 concurrency:
-  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.merge_group.head_ref }}
   cancel-in-progress: true
 
 jobs:
   issue-claim:
     name: Linked issue claimed by the author
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -47,4 +52,31 @@ jobs:
             echo
             echo "See CONTRIBUTING.md, \"Discuss first\": comment on the issue to take it, a maintainer assigns it to you, then edit this description or push to re-run the check."
           } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+  # The same check, same name, for the merge queue. A merge_group event has no
+  # pull_request payload, so the number comes from the queue's branch name
+  # (scripts/merge-queue-pr.sh). The claim is checked again: an issue that was
+  # unassigned after the pull request passed stops the merge here.
+  issue-claim-queue:
+    name: Linked issue claimed by the author
+    if: ${{ github.event_name == 'merge_group' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the linked issue of the queued pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          set -euo pipefail
+          pr=$(bash scripts/merge-queue-pr.sh "$QUEUE_REF")
+          if out=$(bash scripts/pr-issue-claim.sh "$GITHUB_REPOSITORY" "$pr"); then
+            echo "$out"
+            exit 0
+          fi
+          echo "::error::${out#fail: }"
           exit 1

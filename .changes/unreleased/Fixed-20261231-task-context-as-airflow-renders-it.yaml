@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **A task's `ts` and `dag_run.conf` read as on Airflow.** `ts` now keeps the offset `isoformat()` writes (`2026-06-14T05:30:00+00:00`, not `Z`), in the runtime and in native bash tasks, and a triggered run stores its conf as sent, so `dag_run.conf` no longer holds the param defaults (`params` still layers them). `partition_key`, `partition_date` and `map_index_template` are now in the context and hold `None`.
+time: 2026-12-31T14:00:00.000000+00:00

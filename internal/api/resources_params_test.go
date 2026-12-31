@@ -58,9 +58,10 @@ func confOf(t *testing.T, rec interface{ Bytes() []byte }) map[string]any {
 	return got.Conf
 }
 
-// TestTriggerMaterializesDeclaredDefaults pins that when the run supplies no
-// conf, the declared param defaults are merged into the persisted conf.
-func TestTriggerMaterializesDeclaredDefaults(t *testing.T) {
+// TestTriggerKeepsConfAsSent pins that the run's conf holds only what the
+// trigger sent, as on Airflow (#3111): the declared param defaults are layered
+// under it when a task runs (domain.DAGSpec.RunParams), not stored in it.
+func TestTriggerKeepsConfAsSent(t *testing.T) {
 	srv, _ := triggerServer(specWithParams(map[string]domain.ParamSpec{
 		"limit": {Default: json.RawMessage(`5`), Schema: json.RawMessage(`{}`)},
 	}))
@@ -68,9 +69,8 @@ func TestTriggerMaterializesDeclaredDefaults(t *testing.T) {
 	if rec.Code >= http.StatusMultipleChoices {
 		t.Fatalf("trigger = %d, want 2xx; body=%q", rec.Code, rec.Body.String())
 	}
-	conf := confOf(t, rec.Body)
-	if conf["limit"] != float64(5) {
-		t.Errorf("conf = %v, want the declared default limit=5 materialized", conf)
+	if conf := confOf(t, rec.Body); len(conf) != 0 {
+		t.Errorf("conf = %v, want {}: the declared default limit=5 is not stored in the run's conf", conf)
 	}
 }
 
@@ -104,8 +104,8 @@ func TestTriggerKeepsExtraConfKeys(t *testing.T) {
 	if conf["extra"] != "kept" {
 		t.Errorf("conf = %v, want the extra (undeclared) key kept", conf)
 	}
-	if conf["limit"] != float64(5) {
-		t.Errorf("conf = %v, want the default still materialized alongside extras", conf)
+	if _, ok := conf["limit"]; ok {
+		t.Errorf("conf = %v, want only the keys sent: the default limit is not stored", conf)
 	}
 }
 
@@ -148,10 +148,10 @@ func TestTriggerAcceptsValidTypedValue(t *testing.T) {
 	}
 }
 
-// TestTriggerTypedDefaultMaterialized pins that a run supplying no conf for a
-// typed param materializes the declared default without a spurious validation
-// failure.
-func TestTriggerTypedDefaultMaterialized(t *testing.T) {
+// TestTriggerTypedDefaultValidated pins that a run supplying no conf for a
+// typed param passes validation on the declared default, without a spurious
+// failure, and stores no default in its conf.
+func TestTriggerTypedDefaultValidated(t *testing.T) {
 	srv, _ := triggerServer(specWithParams(map[string]domain.ParamSpec{
 		"n": {Default: json.RawMessage(`3`), Schema: json.RawMessage(`{"type":"integer","minimum":1}`)},
 	}))
@@ -159,8 +159,8 @@ func TestTriggerTypedDefaultMaterialized(t *testing.T) {
 	if rec.Code >= http.StatusMultipleChoices {
 		t.Fatalf("trigger = %d, want 2xx; body=%q", rec.Code, rec.Body.String())
 	}
-	if conf := confOf(t, rec.Body); conf["n"] != float64(3) {
-		t.Errorf("conf = %v, want typed default n=3 materialized", conf)
+	if conf := confOf(t, rec.Body); len(conf) != 0 {
+		t.Errorf("conf = %v, want {}: the typed default n=3 is not stored", conf)
 	}
 }
 

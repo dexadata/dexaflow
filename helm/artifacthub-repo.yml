@@ -1,0 +1,6 @@
+# Artifact Hub repository metadata for oci://ghcr.io/dexadata/charts/dexaflow
+# (https://artifacthub.io/docs/topics/repositories/). It is not part of the
+# chart: .github/workflows/artifacthub-metadata.yaml adds the repositoryID
+# Artifact Hub assigned to the listing (it grants the verified publisher
+# badge) and pushes the file to the registry under the `artifacthub.io` tag.
+# Dispatch that workflow again after changing this file.

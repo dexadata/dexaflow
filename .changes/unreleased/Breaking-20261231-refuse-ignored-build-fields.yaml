@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **`build.context` and `build.labels` are refused instead of ignored** ([#1062](https://github.com/dexadata/dexaflow/issues/1062)). Nothing applied either field: every build reads the directory holding `dexaflow.yaml`, and no builder sets a label on the image. Since 0.5.4 they earned a warning; now `validate`, `compile` and `deploy` stop and name the field. Remove the line: the image does not change. `build.context: .` and an empty `build.labels` are still accepted ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-buildcontext-and-buildlabels-are-refused)).
+time: 2026-12-31T15:30:00.000000+00:00

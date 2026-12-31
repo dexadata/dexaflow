@@ -228,10 +228,11 @@ func TestSecretScopingPermissiveEmptyDeclarationEmitsWarning(t *testing.T) {
 }
 
 // TestSecretScopingEmptyDeclarationWarnsOncePerDag guards the volume of the #800
-// warning: a DAG that declares nothing is warned about once per DAG version and
-// kind, not on every attempt, so the default permissive policy does not write an
-// audit row per delivery for every DAG that never declared secrets. A narrower,
-// non-empty declaration keeps its per-delivery warning (ADR 0055 E1b).
+// warning: a DAG that declares nothing is warned about once per kind, not on
+// every attempt, so the default permissive policy does not write an audit row
+// per delivery for every DAG that never declared secrets. A task that declares
+// receives only its declared set and is never warned (ADR 0055, amendment of
+// 2026-12-12).
 func TestSecretScopingEmptyDeclarationWarnsOncePerDag(t *testing.T) {
 	store := &fakeStore{spec: TaskSpec{}}
 	srv, a := newServer(store)
@@ -256,14 +257,78 @@ func TestSecretScopingEmptyDeclarationWarnsOncePerDag(t *testing.T) {
 		t.Fatalf("an empty declaration must be warned once per kind, got %d events: %+v", len(audit.events), audit.events)
 	}
 
+	// The next attempt reads its own declaration: the first attempt's cached
+	// view is never reused for it (#3099).
 	store.spec = TaskSpec{DeclaredVariables: []string{"FOO"}}
+	next := testIdentity()
+	next.TryNumber, next.TaskInstanceID = 2, "ti-2"
+	nextCtx := ctxFor(t, a, next)
 	for i := 0; i < 2; i++ {
-		if _, err := srv.GetVariables(ctx, &agentv1.GetVariablesRequest{}); err != nil {
+		resp, err := srv.GetVariables(nextCtx, &agentv1.GetVariablesRequest{})
+		if err != nil {
 			t.Fatalf("GetVariables: %v", err)
+		}
+		if len(resp.Variables) != 1 || resp.Variables["FOO"] != "bar" {
+			t.Fatalf("a declaring attempt must receive only its declared set, got %v", resp.Variables)
 		}
 	}
 	if len(audit.events) != 2 {
 		t.Fatalf("a declaring task receives only its declared set and is not warned, got %d events", len(audit.events))
+	}
+}
+
+// TestSecretScopingEmptyVaultDoesNotSpendTheWarning: an attempt that receives
+// an empty vault is not warned and does not use up the once per kind warning,
+// so a later attempt that does receive the whole vault is still warned.
+func TestSecretScopingEmptyVaultDoesNotSpendTheWarning(t *testing.T) {
+	srv, a := newServer(&fakeStore{spec: TaskSpec{}})
+	sec := &fakeSecrets{vars: map[string]string{}, conns: map[string]string{}}
+	srv.SetSecrets(sec, true)
+	audit := &fakeScopeAuditor{}
+	srv.SetSecretScopeAuditor(audit)
+	srv.SetSecretScoping(ScopingPermissive)
+
+	if _, err := srv.GetVariables(ctxWithToken(t, a), &agentv1.GetVariablesRequest{}); err != nil {
+		t.Fatalf("GetVariables: %v", err)
+	}
+	if len(audit.events) != 0 {
+		t.Fatalf("an empty vault must not be warned, got %+v", audit.events)
+	}
+
+	sec.vars = map[string]string{"FOO": "bar"}
+	next := testIdentity()
+	next.TryNumber, next.TaskInstanceID = 2, "ti-2"
+	if _, err := srv.GetVariables(ctxFor(t, a, next), &agentv1.GetVariablesRequest{}); err != nil {
+		t.Fatalf("GetVariables: %v", err)
+	}
+	if len(audit.events) != 1 || audit.events[0].total != 1 {
+		t.Fatalf("the first attempt that receives the vault must be warned once, got %+v", audit.events)
+	}
+}
+
+// TestSecretScopingEnforceSpecFailureIsNotCached: under enforce a spec that
+// cannot be loaded fails the delivery closed with Internal, and the failure is
+// not cached, so the next call loads the spec and delivers the declared set.
+func TestSecretScopingEnforceSpecFailureIsNotCached(t *testing.T) {
+	store := &fakeStore{
+		spec:    TaskSpec{DeclaredVariables: []string{"FOO"}},
+		specErr: errors.New("db down"),
+	}
+	srv, a := newServer(store)
+	srv.SetSecrets(&fakeSecrets{vars: map[string]string{"FOO": "bar", "BAR": "baz"}}, true)
+	srv.SetSecretScoping(ScopingEnforce)
+	ctx := ctxWithToken(t, a)
+
+	if _, err := srv.GetVariables(ctx, &agentv1.GetVariablesRequest{}); status.Code(err) != codes.Internal {
+		t.Fatalf("GetVariables with an unloadable spec under enforce = %v, want Internal", err)
+	}
+	store.specErr = nil
+	resp, err := srv.GetVariables(ctx, &agentv1.GetVariablesRequest{})
+	if err != nil {
+		t.Fatalf("GetVariables after the store recovered: %v", err)
+	}
+	if len(resp.Variables) != 1 || resp.Variables["FOO"] != "bar" {
+		t.Fatalf("after recovery want only the declared set, got %v", resp.Variables)
 	}
 }
 
@@ -348,5 +413,36 @@ func TestSecretScopingPermissiveHonorsADeclaredOnlyVersion(t *testing.T) {
 	}
 	if len(cresp.ConnectionUris) != 1 {
 		t.Errorf("connections are not declared-only: want the whole vault, got %v", cresp.ConnectionUris)
+	}
+}
+
+// TestSecretScopingPermissiveHonorsADeclaredOnlyConnectionsVersion is the
+// connections side of TestSecretScopingPermissiveHonorsADeclaredOnlyVersion:
+// a version declared-only for connections receives no connection when it
+// declared none, while its variables stay the whole vault.
+func TestSecretScopingPermissiveHonorsADeclaredOnlyConnectionsVersion(t *testing.T) {
+	store := &fakeStore{spec: TaskSpec{ConnectionsDeclaredOnly: true}}
+	srv, a := newServer(store)
+	sec := &fakeSecrets{
+		vars:  map[string]string{"FOO": "bar", "BAR": "baz"},
+		conns: map[string]string{"pg": "postgres://u:p@h/db", "redis": "redis://h:6379"},
+	}
+	srv.SetSecrets(sec, true)
+	srv.SetSecretScoping(ScopingPermissive)
+	ctx := ctxWithToken(t, a)
+
+	cresp, err := srv.GetConnections(ctx, &agentv1.GetConnectionsRequest{})
+	if err != nil {
+		t.Fatalf("GetConnections: %v", err)
+	}
+	if len(cresp.ConnectionUris) != 0 || !sec.scopedConn {
+		t.Errorf("declared-only with nothing declared: want no connection through the scoped path, got %v scoped=%v", cresp.ConnectionUris, sec.scopedConn)
+	}
+	vresp, err := srv.GetVariables(ctx, &agentv1.GetVariablesRequest{})
+	if err != nil {
+		t.Fatalf("GetVariables: %v", err)
+	}
+	if len(vresp.Variables) != 2 || sec.scopedVar {
+		t.Errorf("variables are not declared-only: want the whole vault, got %v scoped=%v", vresp.Variables, sec.scopedVar)
 	}
 }

@@ -109,7 +109,7 @@ func taskInstanceMaps(tis []planTaskInstance) taskMaps {
 	for _, ti := range tis {
 		m.states[ti.TaskID] = domain.TaskState(ti.State)
 		m.tries[ti.TaskID] = int(ti.TryNumber)
-		m.maxTries[ti.TaskID] = int(ti.MaxTries)
+		m.maxTries[ti.TaskID] = plannedMaxTries(ti)
 		if ti.EndedAt.Valid {
 			t := ti.EndedAt.Time
 			m.endedAt[ti.TaskID] = &t

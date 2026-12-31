@@ -302,6 +302,40 @@ def test_setup_and_teardown_decorators_are_refused(monkeypatch, tmp_path, decora
     assert "setup and teardown" in message
 
 
+def test_task_loop_is_refused_with_a_message(monkeypatch, tmp_path):
+    # Task loops (Airflow 3.4, task_group.loop) repeat a group at run time; the
+    # shim had no .loop and the compile failed with a bare AttributeError.
+    message = _refusal(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG, task, task_group
+        with DAG("g"):
+            @task_group
+            def body():
+                @task
+                def step():
+                    return 1
+                step()
+            body.loop(max_iterations=3)
+    """)
+    assert "task loops" in message
+    assert "not supported" in message
+
+
+@pytest.mark.parametrize("name", [
+    "ChainRetryPolicy", "AssetAndTimeSchedule", "AssetTriggeredTimetable",
+    "LoopDecision", "deadline_reference", "BaseDeadlineReference",
+])
+def test_names_new_in_the_3_4_task_sdk_are_refused(monkeypatch, tmp_path, name):
+    # The Task SDK 1.4 (Airflow 3.4) exports these; the shim does not, so a
+    # dag.py that imports one is refused instead of compiled without it.
+    message = _refusal(monkeypatch, tmp_path, f"""
+        from airflow.sdk import DAG, {name}
+        with DAG("g"):
+            pass
+    """)
+    assert name in message
+    assert "not supported" in message
+
+
 @pytest.mark.parametrize("import_line", [
     "from airflow.sdk import TaskGroup",
     "from airflow.utils.task_group import TaskGroup",

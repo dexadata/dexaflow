@@ -134,15 +134,13 @@ func buildWarmPodInformer(ctx context.Context, cs kubernetes.Interface, namespac
 func warmPodSpecFunc(cfg *config.ServerConfig, authn *auth.JWTAuthenticator, controlAddr string, policy *dispatch.ForcePolicy) executor.WarmPodSpecFunc {
 	defaults := platformDefaults(cfg.Executor.Defaults)
 	forced := policy.WarmFields()
-	warmResources := resourceUnit(cfg).WarmResources()
-	if warmResources == nil {
-		// Without a unit, the limits a task that declares nothing gets on a
-		// dedicated pod (the L0 resources, then the default limits of #537) size
-		// the warm pod, so a task placed on a warm worker runs under the same cap
-		// as on a dedicated pod (#3124). Nil (nothing configured) leaves warm pods
-		// unsized, as before.
-		warmResources = defaults.WarmDefaultLimits().WarmResources()
-	}
+	// The warm pod gets what a task that declares nothing gets on a dedicated
+	// pod, from the same rule the dispatcher uses (#3124, #3127): one unit
+	// with executor.unit, otherwise the L0 resources and the default limits.
+	// Nil (nothing configured) leaves warm pods unsized.
+	sizing := defaults.Sizing()
+	sizing.Unit = resourceUnit(cfg)
+	warmResources := sizing.WarmPod()
 	useExchange := cfg.Auth.AgentTokenTransport == config.AgentTokenTransportExchange
 	return func(t executor.WarmTarget) (executor.WarmPodSpec, error) {
 		// ActiveWarmTargets already drops a version whose image the execution
@@ -237,12 +235,12 @@ func setWarmPlacer(d *dispatch.Dispatcher, reg *agentrpc.WorkerRegistry) {
 // together. The warm registry, and so the placer, exists exactly when
 // execution.warm_pools_enabled is on.
 func warmPolicy(cfg *config.ServerConfig) domain.WarmPolicy {
-	policy := domain.WarmPolicy{Enabled: cfg.Execution.WarmPoolsEnabled, Limits: platformDefaults(cfg.Executor.Defaults).WarmDefaultLimits()}
+	policy := domain.WarmPolicy{Enabled: cfg.Execution.WarmPoolsEnabled, Sizing: platformDefaults(cfg.Executor.Defaults).Sizing()}
 	if cfg.Executor.Type == "subprocess" {
 		return policy
 	}
 	policy.ServiceAccount = cfg.Executor.TaskServiceAccount
-	policy.Unit = resourceUnit(cfg)
+	policy.Sizing.Unit = resourceUnit(cfg)
 	policy.SourceModeImage = cfg.Execution.SourceMode.RuntimeImage()
 	policy.SourceModePrevious = cfg.Execution.SourceMode.PreviousRuntimeImages()
 	policy.SourceModeWarm = cfg.Execution.SourceMode.WarmPoolsOn()

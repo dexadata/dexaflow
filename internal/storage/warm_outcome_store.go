@@ -202,7 +202,8 @@ func sameWarmOutcome(row queries.WarmOutcomeTargetRow, o agentrpc.WarmOutcome) b
 	if o.State == domain.TaskStateSuccess {
 		return true
 	}
-	return row.LastFailureKind == "" && row.ExitCode != nil && int(*row.ExitCode) == o.ExitCode
+	appFailure := row.LastFailureKind == "" || row.LastFailureKind == failureKindFinal
+	return appFailure && row.ExitCode != nil && int(*row.ExitCode) == o.ExitCode
 }
 
 // dropWarmOutcome logs a held outcome the control plane drops, and answers

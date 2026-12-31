@@ -10,31 +10,7 @@
 # match nothing. `issue` is the GitHub issue that tracks the gap, when one
 # exists.
 
-# ---------------------------------------------------------------- run state
-
-[[gap]]
-id = "mark-success-resumes-run"
-issue = 3108
-reason = "Marking a failed task success does not reopen its run: Airflow requeues the run and runs the upstream_failed downstream, Dexaflow keeps the run failed and the downstream upstream_failed."
-paths = ["act_mark/task_marked/*", "act_mark/wait_*", "act_mark/run_marked/*"]
-
 # ---------------------------------------------------------------- tries
-
-[[gap]]
-id = "clear-counts-a-try-that-never-ran"
-issue = 3109
-reason = "Clearing a failed task with its downstream gives an upstream_failed child try 2 and max_tries 1 when it then runs; on Airflow a task that never ran keeps try 1 and max_tries 0."
-paths = ["act_clear_failed/cleared/task_instances/after/*", "act_clear_failed/cleared/tries/after/*"]
-
-[[gap]]
-id = "fail-fast-zeroes-max-tries"
-issue = 3109
-reason = "A task that fails at once (AirflowFailException, a sensor timeout) reports max_tries 0; Airflow keeps the task's retries in max_tries."
-paths = [
-  "rt_fail_exception/*/max_tries",
-  "rt_sensor_timeout/*/max_tries",
-  "rt_sensor_reschedule_timeout/*/max_tries",
-]
 
 [[gap]]
 id = "try-history-while-up-for-retry"
@@ -94,7 +70,7 @@ paths = [
 [[gap]]
 id = "context-keys-and-attributes"
 issue = 3111
-reason = "The task context lacks keys Airflow provides (inlets, outlets and their events, prev_*_success, partition_*, map_index_template, task_reschedule_count, triggering_asset_events), adds try_number, and does not provide task.owner, task.retries, dag.owner and dag.tags (documented under the full run context)."
+reason = "The task context lacks keys Airflow provides (inlets, outlets and their events, prev_*_success, task_reschedule_count, triggering_asset_events), adds try_number, and does not provide task.owner, task.retries, dag.owner and dag.tags (documented under the full run context)."
 paths = [
   "ctx_python/*/return_value/keys/*",
   "ctx_python/*/return_value/dag_owner",
@@ -102,18 +78,6 @@ paths = [
   "ctx_python/*/return_value/task_owner",
   "ctx_python/*/return_value/task_retries",
 ]
-
-[[gap]]
-id = "context-ts-format"
-issue = 3111
-reason = "ts reads 2020-01-01T12:00:00Z; Airflow writes it with isoformat, 2020-01-01T12:00:00+00:00."
-paths = ["ctx_python/*/return_value/ts"]
-
-[[gap]]
-id = "run-conf-holds-params"
-issue = 3111
-reason = "The run's conf (in the API and in dag_run.conf) holds the DAG's param defaults; on Airflow it holds only what the trigger sent."
-paths = ["*/run/conf*", "ctx_python/*/return_value/dag_run_conf*"]
 
 # ---------------------------------------------------------------- task instance API
 

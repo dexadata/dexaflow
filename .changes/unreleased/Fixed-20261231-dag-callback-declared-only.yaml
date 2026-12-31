@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **A DAG callback of a declared-only version receives only the secrets it declares.** Under `auth.secret_scoping: permissive`, a version stored declared-only for a kind now holds its DAG-level `on_failure_callback` and `on_success_callback` to their declared names, as it already held its tasks.
+time: 2026-12-31T17:10:00.000000+00:00

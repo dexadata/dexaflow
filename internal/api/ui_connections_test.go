@@ -260,13 +260,13 @@ func TestConnectionUpdateTriState(t *testing.T) {
 		store := newStore()
 		srv := connServer(store)
 		rec := authGet(srv, http.MethodPatch, "/api/v2/connections/pg",
-			`{"conn_type":"postgres","host":"db2"}`)
+			`{"conn_type":"postgres","schema":"sales"}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("patch = %d (%s)", rec.Code, rec.Body.String())
 		}
 		got := store.conns["pg"]
-		if got.Host != "db2" {
-			t.Errorf("host not updated: %q", got.Host)
+		if got.Schema != "sales" {
+			t.Errorf("schema not updated: %q", got.Schema)
 		}
 		if got.Login != "analytics" || got.Password != "s3cr3t" || got.Extra != `{"sslmode":"require"}` {
 			t.Errorf("omitted fields were clobbered: %+v", got)
@@ -293,7 +293,7 @@ func TestConnectionUpdateTriState(t *testing.T) {
 		store := newStore()
 		srv := connServer(store)
 		rec := authGet(srv, http.MethodPatch, "/api/v2/connections/pg",
-			`{"conn_type":"postgres","password":"***","host":"db3"}`)
+			`{"conn_type":"postgres","password":"***","schema":"sales"}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("patch = %d (%s)", rec.Code, rec.Body.String())
 		}
@@ -301,8 +301,8 @@ func TestConnectionUpdateTriState(t *testing.T) {
 		if got.Password != "s3cr3t" {
 			t.Errorf("masked password overwrote the real secret: %q", got.Password)
 		}
-		if got.Host != "db3" {
-			t.Errorf("the co-submitted host edit did not land: %q", got.Host)
+		if got.Schema != "sales" {
+			t.Errorf("the co-submitted schema edit did not land: %q", got.Schema)
 		}
 	})
 

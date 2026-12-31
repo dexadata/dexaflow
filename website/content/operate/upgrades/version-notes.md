@@ -2716,3 +2716,95 @@ Redis is best effort, though it stays tested in CI.
 An install that copied `values-ha.yaml` and still points at a Redis keeps
 it. To move it to Postgres, follow
 [moving an install off Redis](/operate/datastore/#moving-an-install-off-redis).
+
+## Upgrading to 0.7.0: warm workers run a task only with its own limits
+
+Nothing changes with `executor.unit` set, or without warm pools
+(`execution.warmPoolsEnabled`). With warm pools on and no unit, a task now
+runs on a warm worker only when it would get there exactly the CPU, memory and
+ephemeral storage limits it gets on a dedicated pod. These tasks move from
+warm workers to dedicated pods:
+
+- a task whose declared limit is below the warm pod's (it ran under the larger
+  one);
+- a task that declares an ephemeral storage limit the warm pod does not have
+  (it ran without it);
+- a task that declares only requests, when `executor.defaults.limits` differs
+  from `executor.defaults.resources`;
+- with neither `executor.defaults.resources` nor `executor.defaults.limits`
+  set, a task that declares any limit (it ran unbounded on a warm worker).
+
+Check: the register response of `dexaflow deploy` lists each task's
+execution mode; a task that moved shows `dedicated` with the reason. To keep a
+task warm, declare the same limits the warm pod has, or none. Warm pods that
+are already running keep their old spec until their lifetime or idle TTL
+ends them.
+
+## Upgrading to 0.7.0: task pods get a default ceiling
+
+The chart now sets a default limit and a default request for every task pod
+(`executor.defaults.limits`: 2 CPU and 4Gi, `executor.defaults.requests`:
+250m and 512Mi). Before, with the chart's empty defaults, a task that declared
+nothing ran with no limit, and a task that declared only a small request
+escaped every limit.
+
+Affects you when your values leave `executor.defaults.limits` unset and
+`executor.unit` is not set. Check:
+
+- A task that needs more than 2 CPU or 4Gi of memory and declares no limit of
+  its own is now throttled or OOM killed at that ceiling. Declare its
+  `resources`, or raise the defaults.
+- Each task pod now reserves 250m and 512Mi where it declares nothing. A
+  namespace `ResourceQuota` on `requests.*` counts that.
+- With warm pools on, each idle warm worker reserves the same 250m and 512Mi.
+
+To keep the old behaviour, set `executor.defaults.limits.cpu` and `.memory`
+to `""`; the chart then drops the default request of each dimension too.
+`executor.defaults.limits: {}` is not enough, because Helm merges a map with
+the chart's defaults. Outside Helm nothing changes: the server's own defaults
+stay empty.
+
+## Upgrading to 0.7.0: the runtime moves to the Airflow 3.4 Task SDK
+
+The task runtime image, its data variant and the Local venv install the
+Airflow Task SDK 1.4.1, which pairs with Airflow 3.4.1 (0.6.x shipped 1.3.1,
+for Airflow 3.3.1). The embedded UI bundle stays on 3.3.2: the two are pinned
+on their own ([ADR 0121](/project/adrs/0121-runtime-from-airflow-constraints/)).
+
+- **Rebuild your DAG images.** A DAG image is built `FROM` the runtime base,
+  so a DAG keeps the Task SDK it was built with until `dexaflow compile`
+  builds it again on 0.7.0. Both run on a 0.7.0 control plane.
+- **Python 3.11 or later.** The Task SDK 1.4 drops Python 3.10; every
+  runtime image already runs 3.11 or later.
+- **The data variant moves with it.** `py3.11-data-*` locks
+  `apache-airflow` and `apache-airflow-core` 3.4.1, `cadwyn` 9.2.2,
+  `fastapi` 0.170.4 and `pyyaml` 6.0.5. Every provider and dbt package
+  keeps the version of 0.6.x.
+- **Task code that catches `AirflowException` from
+  `airflow.utils.helpers.validate_key`** gets a `ValueError` in Airflow
+  3.4; catch both if the same code runs on either line.
+- **Task loops and the other names new in Airflow 3.4** are refused at
+  compile with a message, not compiled; see
+  [Not supported](/author-dags/dag-authoring/#not-supported-dexaflow-compile-rejects-these).
+- **The real-Airflow parser backend** (`LEOFLOW_PARSER_BACKEND=airflow`)
+  accepts `apache-airflow` up to 3.4.x.
+
+## Upgrading to 0.7.0: build.context and build.labels are refused
+
+Two `dexaflow.yaml` fields were accepted and did nothing
+([#1062](https://github.com/dexadata/dexaflow/issues/1062)): `build.context`,
+since every build reads the directory holding `dexaflow.yaml`, and
+`build.labels`, since no builder sets a label on the image. From 0.5.4 to
+0.6.x `validate`, `compile` and `deploy` warned about them. From 0.7.0 they
+stop with an error naming the field, so a project that still sets them fails
+in CI until the line is removed.
+
+Removing them changes nothing in the image: it was built without them
+already. A project that set `build.labels` gets a new version label once,
+since the label hashes `dexaflow.yaml`. `build.context: .` and an empty
+`build.labels` are still accepted.
+
+Before upgrading, search your projects for `context:` and `labels:` under
+`build:` and remove them. If a monorepo needed a parent directory as the
+context, keep `dexaflow.yaml` in the directory the build should read and list
+the shared files in `include_paths`.

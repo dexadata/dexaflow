@@ -1013,7 +1013,10 @@ def _operator_context(task=None, ti=None) -> dict:
     logical_date = _parse_dt(os.environ.get("LEOFLOW_TS"))
     ctx = {
         "ds": ds,
-        "ts": os.environ.get("LEOFLOW_TS", ""),
+        # Airflow writes ts with isoformat(), "+00:00" rather than the "Z" the
+        # agent delivers (#3111).
+        "ts": (logical_date.isoformat() if logical_date is not None
+               else os.environ.get("LEOFLOW_TS", "")),
         "run_id": run_id,
         "params": params,
         "task_instance": ti,
@@ -1030,6 +1033,11 @@ def _operator_context(task=None, ti=None) -> dict:
         # A Python task's templates_dict replaces this in run() (#2447); every
         # other task has none, which Airflow also gives as None.
         "templates_dict": None,
+        # A Dexaflow run has no partition and a task instance here is never
+        # mapped, so these read None, as on Airflow for such a run (#3111).
+        "partition_date": None,
+        "partition_key": None,
+        "map_index_template": None,
     }
     if logical_date is not None:
         ctx.update(_logical_date_keys(logical_date))

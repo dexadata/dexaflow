@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -396,6 +399,11 @@ func createConnectionHandler(store ConnectionStore, audit ResourceAuditWriter) g
 			return
 		}
 		if err := upsertConnection(c, store, audit, body); err != nil {
+			var bad bulkEntityError
+			if errors.As(err, &bad) {
+				AbortProblem(c, http.StatusBadRequest, "bad request", bad.Error())
+				return
+			}
 			handleConnWriteError(c, err)
 			return
 		}
@@ -418,6 +426,11 @@ func upsertConnection(c *gin.Context, store ConnectionStore, audit ResourceAudit
 	stored, gerr := store.GetConnection(c.Request.Context(), tenantOf(c), body.ConnectionID)
 	if gerr != nil && !errors.Is(gerr, ErrNotFound) {
 		return gerr
+	}
+	if gerr == nil {
+		if err := secretReentry(body, stored); err != nil {
+			return err
+		}
 	}
 	patch := body.toPatch(body.ConnectionID, stored)
 	if err := store.SetConnectionPatch(c.Request.Context(), tenantOf(c), patch); err != nil {
@@ -477,6 +490,9 @@ func patchConnection(c *gin.Context, store ConnectionStore, audit ResourceAuditW
 	// secret. Setting the connection again (POST) still clears it.
 	if body.Password != nil && *body.Password == "" {
 		body.Password = nil
+	}
+	if err := secretReentry(body, stored); err != nil {
+		return err
 	}
 	// Merge the tri-state body over the stored connection so an omitted field
 	// preserves, an explicit "" clears, and a masked secret is left unchanged.
@@ -588,4 +604,113 @@ func registerUIConnections(r gin.IRouter, store ConnectionStore, tester Connecti
 	r.PATCH("/api/v2/connections/:connection_id", RequirePermission("write", "connection"), updateConnectionHandler(store, audit))
 	r.DELETE("/api/v2/connections/:connection_id", RequirePermission("write", "connection"), deleteConnectionHandler(store, audit))
 	r.PATCH("/api/v2/connections", RequirePermission("write", "connection"), bulkHandler(connectionBulkResource(store, audit)))
+}
+
+// endpointExtraKeys are the keys of extra that say where a connection sends
+// its requests, next to host and port.
+var endpointExtraKeys = []string{"endpoint_url", "bigquery_endpoint", "endpoint", "host", "uri", "url"}
+
+// secretReentry refuses a write that would keep a stored secret while
+// changing where the connection points: its host, port, conn_type or an
+// endpoint key of extra. Such a write must send the password, and every
+// masked extra secret, again, so a stored secret only ever reaches the
+// destination it was entered for. stored is the current connection. The
+// error names the fields and never a value.
+func secretReentry(body connectionBody, stored domain.Connection) error {
+	moved := movedFields(body, stored)
+	if len(moved) == 0 {
+		return nil
+	}
+	kept := keptSecrets(body, stored)
+	if len(kept) == 0 {
+		return nil
+	}
+	return bulkEntityError(fmt.Sprintf(
+		"changing %s needs %s sent again: a stored secret is kept only while the connection points where it did",
+		strings.Join(moved, ", "), strings.Join(kept, " and ")))
+}
+
+// movedFields names the fields of the write that point the connection at
+// another destination than stored.
+func movedFields(body connectionBody, stored domain.Connection) []string {
+	var moved []string
+	if body.Host != nil && destinationOf(*body.Host) != destinationOf(stored.Host) {
+		moved = append(moved, "host")
+	}
+	if body.Port != nil && (stored.Port == nil || *body.Port != *stored.Port) {
+		moved = append(moved, "port")
+	}
+	if body.ConnType != "" && body.ConnType != stored.ConnType {
+		moved = append(moved, "conn_type")
+	}
+	if body.Extra != nil {
+		moved = append(moved, movedEndpointKeys(*body.Extra, stored.Extra)...)
+	}
+	return moved
+}
+
+// keptSecrets names the stored secrets the write would keep instead of
+// sending them again: the password (omitted, blank or the mask) and the
+// masked secrets of extra.
+func keptSecrets(body connectionBody, stored domain.Connection) []string {
+	var kept []string
+	hasPassword := stored.HasPassword || stored.Password != ""
+	if hasPassword && (body.Password == nil || *body.Password == "" || *body.Password == secretMask) {
+		kept = append(kept, "password")
+	}
+	if keepsExtraSecret(body.Extra, stored.Extra) {
+		kept = append(kept, "the masked secrets of extra")
+	}
+	return kept
+}
+
+// destinationOf is the server a host field names: the lowercase host name,
+// with the port when the field gives one. A URL counts by its host and port,
+// so a new path on the same server (a webhook of another space) is the same
+// destination.
+func destinationOf(host string) string {
+	h := strings.TrimSpace(host)
+	if u, err := url.Parse(h); err == nil && u.Host != "" {
+		h = u.Host
+	}
+	return strings.ToLower(strings.TrimSuffix(h, "."))
+}
+
+// movedEndpointKeys names the endpoint keys whose value differs between the
+// incoming and the stored extra. An extra that is not a JSON object has no
+// keys to compare.
+func movedEndpointKeys(incoming, stored string) []string {
+	var in, st map[string]any
+	if json.Unmarshal([]byte(incoming), &in) != nil {
+		return nil
+	}
+	if json.Unmarshal([]byte(stored), &st) != nil {
+		st = nil
+	}
+	var moved []string
+	for _, k := range endpointExtraKeys {
+		iv, iok := in[k]
+		sv, sok := st[k]
+		if iok && (!sok || destinationOf(fmt.Sprint(iv)) != destinationOf(fmt.Sprint(sv))) {
+			moved = append(moved, "extra."+k)
+		}
+	}
+	return moved
+}
+
+// keepsExtraSecret reports whether the write keeps a secret of the stored
+// extra: the whole extra preserved (omitted or sent as the mask) while it
+// holds a sensitive key, or a masked value the write path would restore.
+func keepsExtraSecret(incoming *string, stored string) bool {
+	if stored == "" {
+		return false
+	}
+	if incoming == nil || *incoming == secretMask {
+		return redactExtra(stored) != stored
+	}
+	var in map[string]any
+	if json.Unmarshal([]byte(*incoming), &in) != nil {
+		return false
+	}
+	return containsMask(in)
 }
