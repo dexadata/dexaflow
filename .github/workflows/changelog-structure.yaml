@@ -17,7 +17,8 @@
 name: CHANGELOG structure
 on:
   pull_request:
-    branches: [main, "release-*"]
+    # v1-next: the 1.0.0 conformance fixes (RELEASING.md), guarded as for main.
+    branches: [main, "release-*", v1-next]
     paths:
       - CHANGELOG.md
       - ".changes/**"
