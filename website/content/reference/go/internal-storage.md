@@ -2825,7 +2825,7 @@ func (r *Repository) ListConnectionsFiltered(ctx context.Context, tenant, patter
 ListConnectionsFiltered returns a page of connections \(no passwords\) matching patterns and the total.
 
 <a name="Repository.ListDagCallbackTries"></a>
-### func \(\*Repository\) [ListDagCallbackTries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/dag_callbacks.go#L254>)
+### func \(\*Repository\) [ListDagCallbackTries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/dag_callbacks.go#L258>)
 
 ```go
 func (r *Repository) ListDagCallbackTries(ctx context.Context, tenant, dagID, runID string) ([]domain.DagCallbackTry, error)
