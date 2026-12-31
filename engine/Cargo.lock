@@ -1183,6 +1183,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "dexaflow-sink-redshift"
+version = "0.0.0"
+dependencies = [
+ "arrow-schema",
+ "dexaflow-engine-core",
+ "dexaflow-engine-credentials",
+ "dexaflow-sink-parquet",
+ "dexaflow-sink-warehouse",
+ "form_urlencoded",
+ "http",
+ "object_store",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "dexaflow-sink-snowflake"
 version = "0.0.0"
 dependencies = [

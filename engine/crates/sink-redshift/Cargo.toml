@@ -1,0 +1,31 @@
+[package]
+name = "dexaflow-sink-redshift"
+version = "0.0.0"
+description = "Dexa Engine sink: Amazon Redshift, loaded from staged Parquet with COPY and a transactional publish over the Redshift Data API (ADR 0127)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+dexaflow-engine-core = { path = "../core", version = "0.0.0" }
+dexaflow-engine-credentials = { path = "../credentials", version = "0.0.0" }
+dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
+dexaflow-sink-warehouse = { path = "../sink-warehouse", version = "0.0.0" }
+http = "1.6.0"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.55.0", features = ["time"] }
+
+[dev-dependencies]
+arrow-schema = "60.3.0"
+form_urlencoded = "1.2.3"
+object_store = { version = "0.14.3", default-features = false, features = ["aws", "fs"] }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true
