@@ -385,12 +385,12 @@ mode.
      rule of the log capture ADR). A delete during the snapshot is
      therefore never resurrected; the `_seq` guard covers updates, not
      deleted keys, since a hard delete keeps no tombstone.
-   - Batch: the stream may name `merge_order_by` (columns, the last row by
-     that order wins). Without it, the publish checks the stage for
-     duplicate keys before it changes the target and fails as a contract
-     error (no retry) naming the key and a sample value, since the data
-     tasks cannot know it before reading every row. The target is
-     untouched.
+   - Batch: the publish checks the stage for duplicate keys before it
+     changes the target and fails as a contract error (no retry) naming
+     the key and a sample value, since the data tasks cannot know it
+     before reading every row. The target is untouched. A setting that
+     picks the last row per key by an order (`merge_order_by`) is later
+     work; no schema or document offers it yet.
 5. **Deletes.** Only log capture deletes, and deletes are hard: when the
    winning change of a key is `_op = delete`, the target row goes. A soft
    delete column is later work. A batch merge never deletes; a row missing
