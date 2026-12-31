@@ -66,3 +66,11 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES}
           any: true
+
+  - it: refuses tracing turned on without an endpoint
+    template: deployment.yaml
+    set:
+      observability.otel.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "observability.otel.enabled=true needs observability.otel.endpoint"

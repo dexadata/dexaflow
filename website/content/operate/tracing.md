@@ -27,9 +27,10 @@ Without the chart, set `DEXAFLOW_OBSERVABILITY_OTEL_ENABLED=true` and
 `DEXAFLOW_OBSERVABILITY_OTEL_SKIP_PROBE_SPANS` (see
 [Configuration](/reference/configuration/)).
 
-Always set the endpoint. Left empty, the server keeps its default,
-`localhost:4317` (a collector in the same pod), and logs a warning at boot
-naming `observability.otel.endpoint`.
+The endpoint is required. Since 0.7.0 tracing turned on without one fails:
+the chart refuses to render and the server refuses to boot, both naming
+`observability.otel.endpoint`. For a collector in the same pod, set
+`localhost:4317`.
 
 ## Where spans go
 
