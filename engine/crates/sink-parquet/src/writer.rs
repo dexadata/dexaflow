@@ -277,8 +277,7 @@ impl StagedWriter for ParquetWriter {
             Some(c) => c,
             None => self.start_file().await?,
         };
-        let stamped = RecordBatch::try_new(Arc::clone(&self.stamped), batch.columns().to_vec())
-            .map_err(|e| Error::SchemaMismatch(e.to_string()))?;
+        let stamped = widen(&self.stamped, batch)?;
         cur.writer.write(&stamped).await.map_err(Error::store)?;
         cur.rows += batch.num_rows() as u64;
         let size = cur.writer.bytes_written() as u64 + cur.writer.in_progress_size() as u64;
@@ -326,5 +325,54 @@ impl StagedWriter for ParquetWriter {
                 let _ = self.store.delete(&p).await;
             }
         }
+    }
+}
+
+/// The options of the widening cast: checked, so a value the wider type
+/// cannot hold is an error, never a null.
+fn checked_cast() -> arrow_cast::CastOptions<'static> {
+    arrow_cast::CastOptions {
+        safe: false,
+        ..arrow_cast::CastOptions::default()
+    }
+}
+
+/// `batch` as the sink writes it: each column cast to its field's type in
+/// `stamped` where the sink widens it. The cast is checked: a value the
+/// wider type cannot hold fails the write instead of wrapping or turning
+/// into a null (none can, for the widenings of the type table).
+fn widen(stamped: &SchemaRef, batch: &RecordBatch) -> Result<RecordBatch, Error> {
+    let options = checked_cast();
+    let columns = batch
+        .columns()
+        .iter()
+        .zip(stamped.fields())
+        .map(|(c, f)| {
+            if c.data_type() == f.data_type() {
+                Ok(Arc::clone(c))
+            } else {
+                arrow_cast::cast_with_options(c, f.data_type(), &options).map_err(|e| {
+                    Error::SchemaMismatch(format!(
+                        "column {}: {} does not widen to {}: {e}",
+                        f.name(),
+                        c.data_type(),
+                        f.data_type()
+                    ))
+                })
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    RecordBatch::try_new(Arc::clone(stamped), columns)
+        .map_err(|e| Error::SchemaMismatch(e.to_string()))
+}
+
+#[cfg(test)]
+mod cast_tests {
+    /// The widenings of the type table hold every value, so no test of a
+    /// real batch can tell a checked cast from a lax one; the options say
+    /// it, for a future widening that could overflow.
+    #[test]
+    fn the_widening_cast_is_checked() {
+        assert!(!super::checked_cast().safe);
     }
 }

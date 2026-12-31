@@ -281,6 +281,20 @@ fn schema_policy(spec: &StreamSpec) -> OnSchemaChange {
     }
 }
 
+/// Fails the plan, before any data task reads a row, on a transform that
+/// cannot run or a column the sink cannot write in the stream's output
+/// (the transform's schema, or the read's without one).
+fn check_output(spec: &StreamSpec, planned: &PgPlan, sink: &impl Sink) -> Result<(), RunError> {
+    let output = match &spec.transform {
+        Some(t) => Transform::plan(&t.sql, planned.schema.arrow_schema())
+            .map_err(RunError::Contract)?
+            .schema(),
+        None => planned.schema.arrow_schema(),
+    };
+    sink.check_writable(&output)
+        .map_err(|e| RunError::Contract(e.to_string()))
+}
+
 async fn plan(
     inv: &Invocation,
     source: &PostgresSource,
@@ -330,11 +344,7 @@ async fn plan(
     })
     .await?;
     let planned = &generated.plan;
-    // A transform that cannot run fails the plan, before any data task
-    // reads a row.
-    if let Some(t) = &spec.transform {
-        Transform::plan(&t.sql, planned.schema.arrow_schema()).map_err(RunError::Contract)?;
-    }
+    check_output(spec, planned, sink)?;
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;
     cx.span().set_attribute(KeyValue::new(

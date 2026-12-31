@@ -2300,3 +2300,246 @@ async fn data_files_carry_the_field_ids_of_the_table() {
     assert_eq!(t["schemas"][0]["fields"][1]["name"], "name");
     assert_eq!(t["last-column-id"], 2);
 }
+
+/// The columns Iceberg has no exact type for, at their edges, with a null.
+fn narrow_schema(u32_type: DataType) -> SchemaRef {
+    Arc::new(Schema::new(vec![
+        Field::new("u8", DataType::UInt8, true),
+        Field::new("u16", DataType::UInt16, true),
+        Field::new("u32", u32_type, true),
+        Field::new("u64", DataType::UInt64, true),
+        Field::new("d64", DataType::Decimal64(18, 2), true),
+    ]))
+}
+
+fn narrow_batch() -> RecordBatch {
+    use arrow_array::{Decimal64Array, UInt8Array, UInt16Array, UInt32Array, UInt64Array};
+    RecordBatch::try_new(
+        narrow_schema(DataType::UInt32),
+        vec![
+            Arc::new(UInt8Array::from(vec![Some(0), Some(u8::MAX), None])),
+            Arc::new(UInt16Array::from(vec![Some(0), Some(u16::MAX), None])),
+            Arc::new(UInt32Array::from(vec![Some(0), Some(u32::MAX), Some(7)])),
+            Arc::new(UInt64Array::from(vec![Some(0), Some(u64::MAX), None])),
+            Arc::new(
+                Decimal64Array::from(vec![Some(-999_999_999_999_999_999), Some(12), None])
+                    .with_precision_and_scale(18, 2)
+                    .unwrap(),
+            ),
+        ],
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn unsigned_and_small_decimal_columns_widen_without_loss() {
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::{Decimal128Type, Int32Type, Int64Type};
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn ObjectStore> =
+        Arc::new(object_store::local::LocalFileSystem::new_with_prefix(dir.path()).unwrap());
+    let sink = ParquetSink::new(
+        Arc::clone(&store),
+        Path::from("lake/orders"),
+        &dir.path().join("lake/orders").to_string_lossy(),
+        WriterOptions::default(),
+    );
+    let g = generation("r1");
+    let mut w = sink
+        .open(
+            &stream(),
+            &g,
+            &attempt("a", 1),
+            narrow_schema(DataType::UInt32),
+        )
+        .await
+        .unwrap();
+    w.write(&narrow_batch()).await.unwrap();
+    let marker = w.prepare().await.unwrap();
+    let m = manifest(
+        &sink,
+        plan(&g, LoadMode::Replace, Expected::Replaces(None), None),
+        &[marker],
+    )
+    .await;
+    assert_eq!(sink.commit(&m).await.unwrap(), CommitOutcome::Applied);
+
+    // The files hold the wider types and every value.
+    let files = sink.visible_files().await.unwrap();
+    let bytes = store
+        .get(&sink.location(&files[0].path).unwrap())
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    let b = ParquetRecordBatchReaderBuilder::try_new(bytes)
+        .unwrap()
+        .build()
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let types: Vec<DataType> = b
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.data_type().clone())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            DataType::Int32,
+            DataType::Int32,
+            DataType::Int64,
+            DataType::Decimal128(20, 0),
+            DataType::Decimal128(18, 2),
+        ]
+    );
+    let ints = |i: usize| {
+        b.column(i)
+            .as_primitive::<Int32Type>()
+            .iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ints(0), [Some(0), Some(255), None]);
+    assert_eq!(ints(1), [Some(0), Some(65_535), None]);
+    let longs: Vec<_> = b.column(2).as_primitive::<Int64Type>().iter().collect();
+    assert_eq!(longs, [Some(0), Some(i64::from(u32::MAX)), Some(7)]);
+    let dec = |i: usize| {
+        b.column(i)
+            .as_primitive::<Decimal128Type>()
+            .iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(dec(3), [Some(0), Some(i128::from(u64::MAX)), None]);
+    assert_eq!(dec(4), [Some(-999_999_999_999_999_999), Some(12), None]);
+
+    // The table's schema names the wider Iceberg types and, as each
+    // field's doc, the source type widened.
+    let got = current_fields(&dir.path().join("lake/orders"));
+    let want = [
+        ("int", "UInt8"),
+        ("int", "UInt16"),
+        ("long", "UInt32"),
+        ("decimal(20, 0)", "UInt64"),
+        ("decimal(18, 2)", "Decimal64(18, 2)"),
+    ];
+    for ((t, doc), (wt, wsrc)) in got.iter().zip(want) {
+        assert_eq!(t, wt);
+        assert_eq!(doc, &format!("widened from the source's Arrow type {wsrc}"));
+    }
+
+    a_retype_under_the_same_widened_type_is_refused(&sink).await;
+
+    // Two independent readers read the widened table.
+    readers_see_u32(&dir.path().join("lake/orders"));
+}
+
+/// `b` with its third column as Int64, the other columns unchanged.
+fn arrow_select_cast(b: &RecordBatch, to: SchemaRef) -> RecordBatch {
+    let mut cols = b.columns().to_vec();
+    let u32s = cols[2]
+        .as_any()
+        .downcast_ref::<arrow_array::UInt32Array>()
+        .unwrap();
+    cols[2] = Arc::new(Int64Array::from_iter(u32s.iter().map(|v| v.map(i64::from))));
+    RecordBatch::try_new(to, cols).unwrap()
+}
+
+/// The Iceberg type and doc of each field of the current schema of the
+/// table at `table`.
+fn current_fields(table: &std::path::Path) -> Vec<(String, String)> {
+    let meta_dir = table.join("metadata");
+    let newest = std::fs::read_dir(&meta_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".metadata.json"))
+        .max_by_key(|n| {
+            n.trim_start_matches('v')
+                .split('.')
+                .next()
+                .unwrap()
+                .parse::<u32>()
+                .unwrap()
+        })
+        .unwrap();
+    let meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(meta_dir.join(newest)).unwrap()).unwrap();
+    let fields = meta["schemas"].as_array().unwrap().last().unwrap()["fields"].clone();
+    fields
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["type"].as_str().unwrap().to_owned(),
+                f["doc"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+async fn a_retype_under_the_same_widened_type_is_refused(sink: &ParquetSink) {
+    // A source column that changes type under the same widened type is
+    // still a retype (ADR 0128 item 7): UInt32 and Int64 are both long,
+    // and the commit refuses it as it refuses any other column change.
+    let g2 = generation("r2");
+    let mut w = sink
+        .open(
+            &stream(),
+            &g2,
+            &attempt("a", 1),
+            narrow_schema(DataType::Int64),
+        )
+        .await
+        .unwrap();
+    let b2 = arrow_select_cast(&narrow_batch(), narrow_schema(DataType::Int64));
+    w.write(&b2).await.unwrap();
+    let marker = w.prepare().await.unwrap();
+    let head = sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        sink,
+        plan(
+            &g2,
+            LoadMode::Replace,
+            Expected::Replaces(Some(head.commit_id)),
+            None,
+        ),
+        &[marker],
+    )
+    .await;
+    let e = sink.commit(&m).await.unwrap_err();
+    assert!(
+        matches!(&e, Error::SchemaMismatch(w) if w.contains("other columns")),
+        "{e}"
+    );
+}
+
+/// Two independent Iceberg readers read the widened `u32` column of the table at
+/// `table`, when `DEXAFLOW_ICEBERG_READERS` names their interpreter.
+fn readers_see_u32(table: &std::path::Path) {
+    let Ok(python) = std::env::var("DEXAFLOW_ICEBERG_READERS") else {
+        return;
+    };
+    let script =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/iceberg_readers.py");
+    let out = std::process::Command::new(python)
+        .arg("-I")
+        .arg(script)
+        .arg(table)
+        .arg("u32")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let want = serde_json::json!([0, 7, u32::MAX]);
+    assert_eq!(v["duckdb"], want, "{v}");
+    assert_eq!(v["pyiceberg"]["ids"], want, "{v}");
+    assert_eq!(v["pyiceberg"]["pruned_below"], 0, "lower bounds");
+    assert_eq!(v["pyiceberg"]["pruned_above"], 0, "upper bounds");
+}
