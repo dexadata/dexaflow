@@ -19,4 +19,8 @@ exclude_re = [
   # that returns another empty list is the same value.
   'sink-warehouse/src/warehouse.rs:.*replace Warehouse::load_types -> .* with Vec::leak\(Vec::new\(\)\)',
   'sink-warehouse/src/warehouse.rs:.*replace Warehouse::statement_cost -> .* with vec!\[\]',
+  # The trait's default fold is NameFold::Exact, which is also
+  # NameFold::default().
+  'sink-warehouse/src/warehouse.rs:.*replace Warehouse::name_fold -> NameFold with Default::default\(\)',
+  'core/src/sink.rs:.*replace Sink::name_fold -> crate::NameFold with Default::default\(\)',
 ]
