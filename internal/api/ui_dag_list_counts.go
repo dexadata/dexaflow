@@ -95,8 +95,8 @@ func dagRunStateCountsHandler(store DagListCountsReader) gin.HandlerFunc {
 
 // recentTaskInstanceStateCountsHandler implements GET
 // /ui/dags/recent_task_instance_state_counts. The SPA passes the id of each
-// listed DAG's latest run, as /ui/dags reported it (a hash of the run_id, see
-// synthRunID). Those ids are matched against each DAG's newest run, and a
+// listed DAG's latest run, as /ui/dags reported it (a hash of the DAG id and
+// run_id, see lightRunID). Those ids are matched against each DAG's newest run, and a
 // matched DAG's counts cover all of its running runs, or that latest run when
 // none is running, as Airflow 3.4 counts them.
 func recentTaskInstanceStateCountsHandler(store DagListCountsReader) gin.HandlerFunc {
@@ -122,7 +122,7 @@ func recentTaskInstanceStateCountsHandler(store DagListCountsReader) gin.Handler
 		}
 		var dagIDs, keys []string
 		for dagID, runID := range latest {
-			if wanted[synthRunID(runID)] {
+			if wanted[lightRunID(dagID, runID)] {
 				dagIDs = append(dagIDs, dagID)
 				keys = append(keys, dagID+"/"+runID)
 			}

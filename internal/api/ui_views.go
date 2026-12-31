@@ -78,7 +78,7 @@ func toDagRunLightDTO(r domain.DagRun) dagRunLightDTO {
 		dur = &d
 	}
 	return dagRunLightDTO{
-		ID:          synthRunID(r.RunID),
+		ID:          lightRunID(r.DagID, r.RunID),
 		DagID:       r.DagID,
 		RunID:       r.RunID,
 		LogicalDate: nonZeroTime(r.LogicalDate),
@@ -135,6 +135,14 @@ func synthRunID(runID string) uint32 {
 		return 0 // hash.Write never errors; satisfy the linter without ignoring it.
 	}
 	return h.Sum32()
+}
+
+// lightRunID is the integer id of a run in the Dags list's latest runs. It
+// hashes the DAG id with the run_id: DAGs on the same schedule share run ids
+// (scheduled__<time>), and the list's task counters are asked for by this id
+// alone, so a run_id hash would match every DAG whose latest run has it.
+func lightRunID(dagID, runID string) uint32 {
+	return synthRunID(dagID + "/" + runID)
 }
 
 // versionHandler implements GET /api/v2/version (Airflow VersionInfo). The

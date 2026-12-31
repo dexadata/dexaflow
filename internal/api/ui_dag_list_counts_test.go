@@ -99,14 +99,16 @@ func TestRunStateCountsRequiresDagIDs(t *testing.T) {
 
 func TestRecentTaskCountsMatchTheHashedLatestRunIDs(t *testing.T) {
 	store := &fakeDagListCounts{
-		latest: map[string]string{"etl": "manual__1", "other": "scheduled__2"},
+		// twin's latest run has the same run_id as etl's: DAGs on the same
+		// schedule share run ids, and only the requested DAG may match.
+		latest: map[string]string{"etl": "manual__1", "other": "scheduled__2", "twin": "manual__1"},
 		rows: []domain.RunTaskStateCount{
 			{DagID: "etl", RunID: "manual__1", RunState: domain.DagRunStateSuccess, TaskState: domain.TaskStateSuccess, Count: 3},
 			{DagID: "etl", RunID: "manual__1", RunState: domain.DagRunStateSuccess, TaskState: domain.TaskStateNone, Count: 1},
 		},
 	}
 	srv := dagListCountsServer(nil, store)
-	id := strconv.FormatUint(uint64(synthRunID("manual__1")), 10)
+	id := strconv.FormatUint(uint64(lightRunID("etl", "manual__1")), 10)
 	rec := authGet(srv, http.MethodGet, "/ui/dags/recent_task_instance_state_counts?dag_run_ids="+id, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
