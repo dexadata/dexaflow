@@ -57,6 +57,8 @@ the grid show the group as one node that expands to the three tasks, and
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
 | `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). A time cursor's window ends this long before the source's clock; an integer cursor waits up to this long for the transactions writing to the table to end, and the plan fails past it. Default `60`. Only with `cursor_column`. |
 | `on_schema_change` | no | What a new plan does when the source schema changed: `fail` (default), `add_columns` or `ignore_new`. |
+| `unknown_types` | no | What a plan does with a column whose type has no mapping in the source's or the sink's type table: `text` (default) reads it as the source's own text, with the source type recorded in the column's metadata, and `fail` refuses the column at plan time, naming it and a cast ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). |
+| `on_bad_value` | no | What a read does with a value its column cannot hold, such as a Postgres `'infinity'` date or a `NaN` in a `numeric(p,s)` column: `fail` stops the data task naming the column and the row, and a retry fails the same way; `rescue` keeps the row, leaves the column null and puts the value's text in the `_rescued_data` column, a JSON object of column name to text, counted in the task's `values_rescued` metric and in one warning line. The default is the source's: `fail` for Postgres. `rescue` adds `_rescued_data` to the sink's schema, so set it before a stream's first load: turning it on or off for a table already published fails the plan, and a new sink path is the way out; a transform that wants the rescued values selects that column ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). |
 | `data_tasks` | no | How many data tasks read the stream in parallel pods, `1` (default) to `64`. See [parallel data tasks](#parallel-data-tasks). |
 
 Both connections are declared for the stream's tasks by the compiler, so
@@ -67,6 +69,17 @@ each load in one conditional write, so `replace` and `append` are exactly
 once for a reader that follows its log. It has no merge by key yet, so a
 `merge` stream to Parquet is refused at compile with
 `there is no sink for format "parquet" in mode "merge"`.
+
+That conditional write is a create only put (`If-None-Match: *` on S3),
+so the sink's store must refuse to create an object that already exists.
+Every plan checks it before reading a row: it creates a small probe
+object under the sink path's `_dexaflow/probe/` twice, deletes it, and
+fails when the store accepted the second create, since such a store would
+let two commits both publish and one would be lost. A probe a failed plan
+leaves behind goes with the retention sweep. Stores known to pass
+the check: Amazon S3, Google Cloud Storage, a local folder, RustFS and
+LocalStack. Any other S3 compatible store passes or fails it on its first
+plan.
 
 Clearing a stream's plan task starts a new load. What that load does is the
 mode's rule: `replace` swaps the previous load's data, `merge` is
@@ -88,6 +101,19 @@ full refresh (`mode: replace` with no cursor) of the same stream may follow
 any mode, because it replaces everything and reads no cursor. `dexaflow compile` and
 `dexaflow validate` refuse a stream that breaks a rule above and name the
 field, for example `streams.orders.key is required when mode is merge`.
+
+**An integer cursor is safe only when the insert itself takes the value.**
+Before it reads, the plan waits for the transactions that are writing to
+the table, so a row whose `INSERT` is still open is read by the next run.
+That covers an identity column and a column whose default calls
+`nextval()`: the value is taken inside the `INSERT`, after it locked the
+table. A value taken before the `INSERT` is not covered: `nextval()`
+called on its own first (the way several ORMs allocate ids), ids handed
+out in blocks by a pool, or ids made by the application. Such a row can
+commit below the cursor a run already stored, and no later run loads it.
+For a table whose ids are allocated that way, use a time cursor, a
+`timestamptz` column the insert or update sets, with a
+`safety_lag_seconds` longer than the longest transaction.
 
 ## Loading into BigQuery
 
@@ -127,6 +153,42 @@ The connection gives the billing project (`project` extra, or the project of
 table out when the first publish creates it; the column type comes from the
 rows, so there is no `data_type`. A table that already exists with another
 layout fails the commit and is left as it is: use a new table to change it.
+
+## Source connections
+
+A Postgres source requires TLS and checks the server: the connection's
+`sslmode` extra is `verify-full` (the default, the certificate must chain to
+a trusted root and name the host), `verify-ca`, or `disable` for a network
+you trust. `require`, `prefer` and `allow` encrypt without checking who
+answers, so they are refused. The trusted roots are the public ones unless
+the `sslrootcert` extra names others, as the PEM text itself (the way a
+Google key travels in `keyfile_dict`) or as the path of a file inside the
+task's pod.
+
+A managed Postgres usually presents a certificate from its provider's own
+CA, which the public roots do not know. Put that CA in the connection:
+
+```json
+{
+  "sslmode": "verify-full",
+  "sslrootcert": "-----BEGIN CERTIFICATE-----\nMIIE...\n-----END CERTIFICATE-----\n"
+}
+```
+
+- **Amazon RDS and Aurora**: the certificate names the instance endpoint,
+  so connect by the endpoint's host name with `verify-full` and the RDS CA
+  bundle for the region, from the AWS guide to SSL/TLS with RDS.
+- **Google Cloud SQL**: download the instance's server CA certificate
+  (`server-ca.pem`). Connect with `verify-full` by a host name the
+  certificate holds; when it names no host you can connect by, as with a
+  private IP address, use `verify-ca`.
+- **Azure Database for PostgreSQL**: connect by the server's host name with
+  `verify-full` and the root certificates Microsoft lists for the service.
+
+`verify-ca` checks that the certificate chains to the CA you gave, its
+dates and signatures, but not the host name, so it needs `sslrootcert`:
+with the provider's own CA only that provider's servers pass, where with
+the public roots any site's certificate would.
 
 ## Parallel data tasks
 

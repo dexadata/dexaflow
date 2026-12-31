@@ -16,12 +16,17 @@
 //!   buffered (reading only the 4 byte lengths), then once to append the
 //!   values. The first pass makes a partial tuple impossible to append, so
 //!   the builders never need a rollback. Both passes are O(fields).
+//! - A value its column cannot hold leaves a null in its column. Without a
+//!   rescue column the read then fails naming the column and row; with one
+//!   (ADR 0128 item 6, amendment of 2026-12-30) the row is kept and the
+//!   value's text goes to `_rescued_data`, one JSON object per row.
 //! - Total time is O(bytes), memory is O(batch) plus the carry.
 //!
 //! The decoder is pull based: the caller feeds a chunk, then asks for batches
 //! until none is ready. Nothing is decoded ahead of the consumer, which is
 //! how backpressure reaches the socket.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use arrow_array::builder::{
@@ -33,7 +38,7 @@ use arrow_array::builder::{
 use arrow_array::types::IntervalMonthDayNano;
 use arrow_array::{ArrayRef, ListArray, RecordBatch, RecordBatchOptions};
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer, i256};
-use arrow_schema::{FieldRef, Schema, SchemaRef};
+use arrow_schema::{DataType, Field, FieldRef, Schema, SchemaRef};
 use bytes::Bytes;
 
 use crate::error::{Error, Result};
@@ -113,6 +118,10 @@ pub struct CopyDecoder {
     batch_rows: usize,
     batch_bytes: usize,
     rows_total: u64,
+    /// The rescue column, when the stream keeps rows with a bad value.
+    rescue: Option<StringBuilder>,
+    /// Values rescued so far, per column.
+    rescued: Vec<u64>,
 }
 
 impl std::fmt::Debug for CopyDecoder {
@@ -126,6 +135,33 @@ impl std::fmt::Debug for CopyDecoder {
 }
 
 impl CopyDecoder {
+    /// Gives the batches `schema`, the plan's, so they carry its field
+    /// metadata. It must have the decoder's fields, types and nullability.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `schema` has other fields.
+    pub fn with_schema(mut self, schema: SchemaRef) -> Result<Self> {
+        let same = schema.fields().len() == self.schema.fields().len()
+            && schema
+                .fields()
+                .iter()
+                .zip(self.schema.fields())
+                .all(|(a, b)| {
+                    a.name() == b.name()
+                        && a.data_type() == b.data_type()
+                        && a.is_nullable() == b.is_nullable()
+                });
+        if !same {
+            return Err(Error::InvalidRequest(format!(
+                "schema {schema:?} is not the decoder's {:?}",
+                self.schema
+            )));
+        }
+        self.schema = schema;
+        Ok(self)
+    }
+
     /// A decoder for a stream with these columns, in this order.
     ///
     /// # Errors
@@ -157,7 +193,32 @@ impl CopyDecoder {
             batch_rows: 0,
             batch_bytes: 0,
             rows_total: 0,
+            rescue: None,
+            rescued: vec![0; columns.len()],
         })
+    }
+
+    /// Keeps a row whose value its column cannot hold: the column is null
+    /// and the batch's last column, `_rescued_data`, holds a JSON object of
+    /// column name to the value's text.
+    #[must_use]
+    pub fn with_rescue(mut self) -> Self {
+        let mut fields: Vec<FieldRef> = self.schema.fields().iter().cloned().collect();
+        fields.push(Arc::new(Field::new(RESCUED_DATA, DataType::Utf8, true)));
+        self.schema = Arc::new(Schema::new(fields));
+        self.rescue = Some(StringBuilder::with_capacity(self.limits.rows, 0));
+        self
+    }
+
+    /// Values rescued so far, by column, for the columns that had any.
+    #[must_use]
+    pub fn rescued(&self) -> Vec<(String, u64)> {
+        self.names
+            .iter()
+            .zip(&self.rescued)
+            .filter(|(_, n)| **n > 0)
+            .map(|(name, n)| (name.clone(), *n))
+            .collect()
     }
 
     /// The Arrow schema of every batch.
@@ -350,6 +411,7 @@ impl CopyDecoder {
         }
         // Second pass: append the values.
         let mut p = 2usize;
+        let mut rescued = serde_json::Map::new();
         for (i, builder) in self.builders.iter_mut().enumerate() {
             let len = i32::from_be_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]]);
             p += 4;
@@ -359,14 +421,29 @@ impl CopyDecoder {
                 continue;
             };
             let end = p + n;
-            builder
-                .append(&buf[p..end])
-                .map_err(|reason| Error::Value {
-                    column: self.names[i].clone(),
-                    row: self.rows_total,
-                    reason,
-                })?;
+            let raw = &buf[p..end];
+            if let Err(reason) = builder.append(raw) {
+                if self.rescue.is_none() {
+                    return Err(Error::Value {
+                        column: self.names[i].clone(),
+                        row: self.rows_total,
+                        reason,
+                    });
+                }
+                self.rescued[i] += 1;
+                rescued.insert(
+                    self.names[i].clone(),
+                    rescue_text(&self.decoders[i], raw).into(),
+                );
+            }
             p = end;
+        }
+        if let Some(r) = &mut self.rescue {
+            if rescued.is_empty() {
+                r.append_null();
+            } else {
+                r.append_value(serde_json::Value::Object(rescued).to_string());
+            }
         }
         self.batch_rows += 1;
         self.batch_bytes += p;
@@ -388,6 +465,10 @@ impl CopyDecoder {
                     .map_err(|e| Error::Protocol(format!("building a batch: {e}")))?,
             );
             *builder = ColumnBuilder::new(decoder, rows, bytes).map_err(Error::InvalidRequest)?;
+        }
+        if let Some(r) = &mut self.rescue {
+            use arrow_array::builder::ArrayBuilder;
+            arrays.push(ArrayBuilder::finish(r));
         }
         let options = RecordBatchOptions::new().with_row_count(Some(self.batch_rows));
         let batch = RecordBatch::try_new_with_options(self.schema(), arrays, &options)
@@ -529,7 +610,19 @@ impl ColumnBuilder {
         }
     }
 
+    /// Appends the value `raw`, or a null when it fails: a failed value
+    /// still takes its row, so the columns stay aligned.
     fn append(&mut self, raw: &[u8]) -> std::result::Result<(), String> {
+        let appended = self.append_value(raw);
+        if appended.is_err() && !matches!(self, Self::List(_)) {
+            // A scalar that fails appends nothing; a list closes its own
+            // slot as null.
+            self.append_null();
+        }
+        appended
+    }
+
+    fn append_value(&mut self, raw: &[u8]) -> std::result::Result<(), String> {
         match self {
             Self::Bool(b) => b.append_value(fixed::<1>(raw)?[0] != 0),
             Self::Int16(b) => b.append_value(i16::from_be_bytes(fixed(raw)?)),
@@ -593,7 +686,26 @@ impl ColumnBuilder {
 }
 
 impl ListColumn {
+    /// Appends the array `raw`, or a null slot when it fails. Elements
+    /// appended before the failure stay in the element column, inside the
+    /// null slot, where no reader looks.
     fn append(&mut self, raw: &[u8]) -> std::result::Result<(), String> {
+        let mut added = 0usize;
+        let appended = self.append_elements(raw, &mut added);
+        if appended.is_err() {
+            let added = i32::try_from(added).unwrap_or(i32::MAX);
+            self.element_count = self.element_count.saturating_add(added);
+            self.offsets.push(self.element_count);
+            self.validity.append_null();
+        }
+        appended
+    }
+
+    fn append_elements(
+        &mut self,
+        raw: &[u8],
+        added: &mut usize,
+    ) -> std::result::Result<(), String> {
         if raw.len() < 12 {
             return Err(format!("array header of {} bytes is truncated", raw.len()));
         }
@@ -640,6 +752,7 @@ impl ListColumn {
                 Ok(n) => n,
                 Err(_) if len == -1 => {
                     self.elements.append_null();
+                    *added += 1;
                     continue;
                 }
                 Err(_) => return Err(format!("array element length {len}")),
@@ -648,9 +761,10 @@ impl ListColumn {
             let value = raw
                 .get(p..end)
                 .ok_or_else(|| "array element is truncated".to_string())?;
-            self.elements
-                .append(value)
-                .map_err(|e| format!("array element: {e}"))?;
+            let element = self.elements.append(value);
+            // A failed element still took its place, as a null.
+            *added += 1;
+            element.map_err(|e| format!("array element: {e}"))?;
             p = end;
         }
         if p != raw.len() {
@@ -682,6 +796,45 @@ impl ListColumn {
         )?;
         Ok(Arc::new(list))
     }
+}
+
+/// The name of the rescue column.
+pub const RESCUED_DATA: &str = "_rescued_data";
+
+/// The text of a value its column cannot hold, as Postgres prints it where
+/// the source knows how (infinities, `NaN`, numbers too wide for their
+/// column, text in another encoding), else its bytes as `\x` and hex, the
+/// way Postgres prints a `bytea`.
+fn rescue_text(decoder: &Decoder, raw: &[u8]) -> String {
+    let infinity = |positive: bool| if positive { "infinity" } else { "-infinity" }.to_owned();
+    let known = match decoder {
+        Decoder::Date => fixed::<4>(raw)
+            .ok()
+            .map(i32::from_be_bytes)
+            .and_then(|d| (d == i32::MAX || d == i32::MIN).then(|| infinity(d == i32::MAX))),
+        Decoder::Timestamp | Decoder::TimestampTz => fixed::<8>(raw)
+            .ok()
+            .map(i64::from_be_bytes)
+            .and_then(|t| (t == i64::MAX || t == i64::MIN).then(|| infinity(t == i64::MAX))),
+        Decoder::Interval => fixed::<16>(raw).ok().and_then(|b| {
+            let months = i32::from_be_bytes([b[12], b[13], b[14], b[15]]);
+            (months == i32::MAX || months == i32::MIN).then(|| infinity(months == i32::MAX))
+        }),
+        Decoder::Decimal128 { .. } | Decoder::Decimal256 { .. } => numeric::to_text(raw),
+        Decoder::Text | Decoder::Json => Some(String::from_utf8_lossy(raw).into_owned()),
+        Decoder::Jsonb => raw
+            .split_first()
+            .map(|(_, text)| String::from_utf8_lossy(text).into_owned()),
+        _ => None,
+    };
+    known.unwrap_or_else(|| {
+        let mut hex = String::with_capacity(2 + 2 * raw.len());
+        hex.push_str("\\x");
+        for b in raw {
+            let _ = write!(hex, "{b:02x}");
+        }
+        hex
+    })
 }
 
 fn date(raw: &[u8]) -> std::result::Result<i32, String> {
@@ -1445,6 +1598,160 @@ pub(crate) mod tests {
         );
     }
 
+    /// Decodes `stream` with a rescue column, in chunks of 7 bytes.
+    fn decode_rescued(
+        columns: &[DecodeColumn],
+        stream: &[u8],
+    ) -> (RecordBatch, Vec<(String, u64)>) {
+        let mut d = CopyDecoder::new(columns, BatchLimits::default())
+            .unwrap()
+            .with_rescue();
+        let mut out = Vec::new();
+        for c in stream.chunks(7) {
+            d.feed(Bytes::copy_from_slice(c));
+            while let Some(b) = d.next_batch().unwrap() {
+                out.push(b);
+            }
+        }
+        while let Some(b) = d.finish().unwrap() {
+            out.push(b);
+        }
+        // Few rows: one batch.
+        assert_eq!(out.len(), 1);
+        (out.remove(0), d.rescued())
+    }
+
+    #[test]
+    fn a_rescued_value_leaves_a_null_and_its_text() {
+        let cases: Vec<(Decoder, Vec<u8>, &str)> = vec![
+            (Decoder::Date, i32::MAX.to_be_bytes().to_vec(), "infinity"),
+            (Decoder::Date, i32::MIN.to_be_bytes().to_vec(), "-infinity"),
+            (
+                Decoder::Date,
+                (i32::MAX - 1).to_be_bytes().to_vec(),
+                r"\x7ffffffe",
+            ),
+            (
+                Decoder::Timestamp,
+                i64::MAX.to_be_bytes().to_vec(),
+                "infinity",
+            ),
+            (
+                Decoder::TimestampTz,
+                i64::MIN.to_be_bytes().to_vec(),
+                "-infinity",
+            ),
+            (
+                Decoder::Timestamp,
+                (i64::MAX - 1).to_be_bytes().to_vec(),
+                r"\x7ffffffffffffffe",
+            ),
+            (
+                Decoder::Interval,
+                [
+                    i64::MAX.to_be_bytes().as_slice(),
+                    &i32::MAX.to_be_bytes(),
+                    &i32::MAX.to_be_bytes(),
+                ]
+                .concat(),
+                "infinity",
+            ),
+            (
+                Decoder::Interval,
+                [
+                    i64::MIN.to_be_bytes().as_slice(),
+                    &i32::MIN.to_be_bytes(),
+                    &i32::MIN.to_be_bytes(),
+                ]
+                .concat(),
+                "-infinity",
+            ),
+            (Decoder::Interval, vec![1, 2], r"\x0102"),
+            (
+                Decoder::Decimal128 {
+                    precision: 4,
+                    scale: 0,
+                },
+                crate::numeric::tests::encode("12345"),
+                "12345",
+            ),
+            (
+                Decoder::Decimal256 {
+                    precision: 40,
+                    scale: 0,
+                },
+                crate::numeric::tests::encode("1.5"),
+                "1.5",
+            ),
+            (Decoder::Text, vec![b'a', 0xff], "a\u{fffd}"),
+            (Decoder::Json, vec![0xc3], "\u{fffd}"),
+            (Decoder::Jsonb, vec![2, b'{', b'}'], "{}"),
+            (Decoder::Jsonb, vec![], r"\x"),
+            (Decoder::Uuid, vec![0xab; 3], r"\xababab"),
+            (Decoder::Int32, vec![0, 1], r"\x0001"),
+        ];
+        for (decoder, raw, want) in cases {
+            let mut s = Stream::new();
+            s.row(&[Some(&0i32.to_be_bytes()), Some(&raw)]);
+            s.row(&[Some(&1i32.to_be_bytes()), None]);
+            let columns = [col("k", Decoder::Int32), col("v", decoder.clone())];
+            let (b, counts) = decode_rescued(&columns, &s.end());
+            assert_eq!(b.num_rows(), 2, "{decoder:?}");
+            assert_eq!(b.schema().field(2).name(), RESCUED_DATA);
+            assert!(
+                b.column(1).is_null(0) && b.column(1).is_null(1),
+                "{decoder:?}"
+            );
+            let rescued = b.column(2).as_string::<i32>();
+            let json: serde_json::Value = serde_json::from_str(rescued.value(0)).unwrap();
+            assert_eq!(json, serde_json::json!({"v": want}), "{decoder:?}");
+            assert!(
+                rescued.is_null(1),
+                "a row with no bad value rescues nothing"
+            );
+            assert_eq!(counts, vec![("v".to_owned(), 1)]);
+        }
+    }
+
+    #[test]
+    fn a_rescued_array_is_a_null_slot_and_the_next_rows_stay_aligned() {
+        let one = 1i32.to_be_bytes();
+        let two = 2i32.to_be_bytes();
+        let mut s = Stream::new();
+        s.row(&[Some(&array_value(23, 1, &[Some(&one)]))]);
+        // The second element fails after the first was appended.
+        s.row(&[Some(&array_value(
+            23,
+            1,
+            &[Some(&one), Some(&[0, 1]), Some(&two)],
+        ))]);
+        s.row(&[Some(&array_value(23, 1, &[Some(&two), None]))]);
+        // A header the list refuses before any element.
+        s.row(&[Some(&array_value(23, 0, &[Some(&one)]))]);
+        // A null element, then one that fails, then a good row.
+        s.row(&[Some(&array_value(23, 1, &[None, Some(&[0, 1])]))]);
+        s.row(&[Some(&array_value(23, 1, &[Some(&one), Some(&two)]))]);
+        let (b, counts) = decode_rescued(&list_column(), &s.end());
+        let list = b.column(0).as_list::<i32>();
+        assert_eq!(list.len(), 6);
+        let values = |i: usize| -> Vec<Option<i32>> {
+            list.value(i).as_primitive::<Int32Type>().iter().collect()
+        };
+        assert_eq!(values(0), vec![Some(1)]);
+        assert!(list.is_null(1) && list.is_null(3));
+        assert_eq!(values(2), vec![Some(2), None]);
+        assert!(list.is_null(4));
+        assert_eq!(values(5), vec![Some(1), Some(2)]);
+        let rescued = b.column(1).as_string::<i32>();
+        assert!(rescued.is_null(0) && rescued.is_null(2));
+        assert!(
+            rescued.value(1).starts_with(r#"{"a":"\\x"#),
+            "{}",
+            rescued.value(1)
+        );
+        assert_eq!(counts, vec![("a".to_owned(), 3)]);
+    }
+
     fn list_column() -> Vec<DecodeColumn> {
         vec![col(
             "a",
@@ -1595,6 +1902,26 @@ pub(crate) mod tests {
         for (raw, want) in cases {
             let reason = one_value_error(list_column()[0].decoder.clone(), &raw);
             assert!(reason.contains(want), "{want}: {reason}");
+        }
+    }
+
+    #[test]
+    fn a_schema_with_the_same_fields_replaces_the_decoders() {
+        use arrow_schema::{DataType, Field};
+        let d = || CopyDecoder::new(&[col("a", Decoder::Int32)], BatchLimits::default()).unwrap();
+        let tagged = Field::new("a", DataType::Int32, true)
+            .with_metadata(std::collections::HashMap::from([("k".into(), "v".into())]));
+        let ok = d()
+            .with_schema(Arc::new(Schema::new(vec![tagged])))
+            .unwrap();
+        assert_eq!(ok.schema.field(0).metadata()["k"], "v");
+        for other in [
+            vec![Field::new("b", DataType::Int32, true)],
+            vec![Field::new("a", DataType::Int64, true)],
+            vec![Field::new("a", DataType::Int32, false)],
+            vec![],
+        ] {
+            assert!(d().with_schema(Arc::new(Schema::new(other))).is_err());
         }
     }
 

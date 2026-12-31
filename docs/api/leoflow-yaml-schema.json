@@ -359,6 +359,8 @@
           "cursor_column": { "type": "string", "minLength": 1, "description": "Makes the stream incremental (ADR 0128 item 3). Only with mode append or merge." },
           "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Longest time a source transaction may stay open (ADR 0128 item 3). Only with cursor_column." },
           "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "default": "fail", "description": "What a new plan does with a changed source schema (ADR 0128 item 7)." },
+          "unknown_types": { "type": "string", "enum": ["text", "fail"], "default": "text", "description": "What a plan does with a column type that has no mapping in the source's or the sink's type table (ADR 0128 item 6): text reads it as the source's own text, with the source type in the field metadata; fail refuses the column and names a cast." },
+          "on_bad_value": { "type": "string", "enum": ["rescue", "fail"], "description": "What a read does with a value its column cannot hold (ADR 0128 item 6): rescue keeps the row, leaves the column null and puts the value's text in the _rescued_data column; fail stops the read naming the column and the row. Absent is the source's default, fail for Postgres." },
           "data_tasks": { "type": "integer", "minimum": 1, "maximum": 64, "default": 1, "description": "Number of data tasks that read the stream in parallel pods, fixed at compile time (ADR 0126 item 11). The plan spreads its splits over them; one with no split is skipped. A source view that cannot cross pods (a Postgres full refresh) reads on the first one only (ADR 0128)." }
         }
       }

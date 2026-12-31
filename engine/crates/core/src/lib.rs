@@ -13,6 +13,11 @@ mod sink;
 mod source;
 
 pub use error::{BoxError, Error};
+
+/// Field metadata key naming the source's own type of a column the source
+/// read as text because its type table has no mapping for it (ADR 0128
+/// item 6, amendment of 2026-12-30). A sink records it with the column.
+pub const SOURCE_TYPE_KEY: &str = "dexaflow.source_type";
 pub use ids::{Attempt, CommitId, Generation, StreamRef, check_name};
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{

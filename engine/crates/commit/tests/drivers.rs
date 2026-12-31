@@ -319,6 +319,9 @@ impl Sink for RacedSink {
     fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
         self.inner.check_writable(schema)
     }
+    async fn check_publish(&self, g: &Generation) -> Result<(), Error> {
+        self.inner.check_publish(g).await
+    }
     async fn open(
         &self,
         s: &StreamRef,

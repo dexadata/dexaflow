@@ -142,6 +142,41 @@ impl ParquetSink {
         }
     }
 
+    /// Checks that the store refuses a create only write of an object that
+    /// exists, the one property every publish rests on: metadata version
+    /// N + 1 is created only if absent, so a store that ignores
+    /// `If-None-Match` lets two commits both publish and one of them is
+    /// lost. Writes a probe object under `_dexaflow/probe/`, creates it a
+    /// second time, and deletes it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the second create succeeds, naming the
+    /// store; [`Error::Store`] when the backend fails.
+    pub async fn check_create_only(&self, generation: &Generation) -> Result<(), Error> {
+        let tag = self
+            .now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let rel = Layout::probe(generation, tag);
+        // The first create stands whatever it answers: a probe object
+        // already there makes the second one the test all the same.
+        self.create(&rel, b"1".to_vec()).await?;
+        let honoured = !self.create(&rel, b"2".to_vec()).await?;
+        self.delete_all(vec![self.layout.abs(&rel)?]).await?;
+        if honoured {
+            Ok(())
+        } else {
+            Err(Error::Invalid(format!(
+                "the store at {} accepted a second create only write of the same \
+                 object: it ignores If-None-Match, so two commits could both \
+                 publish and one would be lost; use a store with conditional \
+                 writes (see the sink's list of stores known to work)",
+                self.layout.location()
+            )))
+        }
+    }
+
     /// Reports every step of the protocol to `observer`.
     #[must_use]
     pub fn with_observer(mut self, observer: Arc<dyn StepObserver>) -> Self {
@@ -403,7 +438,7 @@ impl ParquetSink {
     }
 
     /// The retention job of ADR 0127 item 9. Deletes every object under
-    /// `data/`, `metadata/` and the engine manifests last modified before
+    /// `data/`, `metadata/`, the engine manifests and the probes last modified before
     /// now less the retention, except what a kept snapshot names (its
     /// manifest list, manifests, live files and engine manifest), the files
     /// of every engine manifest written within the retention, and the
@@ -481,6 +516,7 @@ impl ParquetSink {
             crate::layout::DATA.to_owned(),
             crate::layout::METADATA.to_owned(),
             Layout::manifest_dir(),
+            Layout::probe_dir(),
         ] {
             let dir = self.layout.abs(&dir)?;
             let old: Vec<Path> = self
@@ -825,6 +861,11 @@ impl Sink for ParquetSink {
                 bad.join("; ")
             )))
         }
+    }
+
+    /// See [`ParquetSink::check_create_only`].
+    async fn check_publish(&self, generation: &Generation) -> Result<(), Error> {
+        self.check_create_only(generation).await
     }
 
     fn open(
