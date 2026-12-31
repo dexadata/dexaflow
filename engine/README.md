@@ -128,7 +128,14 @@ from the connection first (`keyfile_dict` or `key_path` for GCS; the login and
 password, `aws_session_token`, `region_name` and `endpoint_url` for S3), else
 from the pod's workload identity: the metadata server on GKE, the web identity
 token of EKS, the container credentials endpoint or the instance metadata.
-`src/stream/store.rs` has the details.
+`src/stream/store.rs` has the details. A connection that names its own
+endpoint (`endpoint_url`, `bigquery_endpoint`) follows one rule
+(`src/stream/endpoint.rs`): a client that sends a Google account's token
+may only point at a loopback address, an emulator; the pod's AWS session
+credentials take no custom endpoint; an S3 access key pair or
+`"anonymous": true` may point anywhere. The rule holds for every connector
+that takes an endpoint from a connection: each one calls that check with
+the kind of credentials its client sends.
 
 The commit task also runs the sink's retention sweep (ADR 0127 item 9) after
 a publish, at most once per interval per table: a 28th of the retention, 6

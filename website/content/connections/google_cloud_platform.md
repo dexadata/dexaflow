@@ -121,6 +121,19 @@ In order of preference:
    but **not** the desired posture. Use only for dev / low-criticality; many orgs
    forbid creating such keys anyway.
 
+## Custom endpoints in engine streams
+
+A stream that the Dexa Engine runs reads the `endpoint_url` extra (another
+Cloud Storage root) and the `bigquery_endpoint` extra (another BigQuery API
+root) for an emulator. The client sends the account's token with every
+request, so with credentials (keyless, `key_path` or `keyfile_dict`) both must
+name a loopback address: `127.0.0.0/8`, `::1` or `localhost`, read from the URL
+with no name lookup. A connection with `"anonymous": true` sends unsigned
+requests and may point `endpoint_url` at any host. `bigquery_endpoint` is
+always loopback only, since BigQuery calls carry a token either way. A
+connection that breaks the rule fails the task with a configuration error that
+names the extra.
+
 ## Example DAG + test
 
 - Example: [examples/gcp_gcs_load](https://github.com/dexadata/dexaflow/tree/main/examples/gcp_gcs_load)

@@ -165,3 +165,29 @@ fn the_sink_carries_the_layout_the_stream_asks_for() {
     ));
     assert!(matches!(e, RunError::Contract(_)), "{e}");
 }
+
+#[test]
+fn an_endpoint_extra_off_loopback_is_refused_since_every_request_carries_a_token() {
+    for extras in [
+        json!({"project": "acme", "path": "gs://b", "bigquery_endpoint": "https://bq.example.com/bigquery/v2"}),
+        json!({"project": "acme", "path": "gs://b", "anonymous": true, "bigquery_endpoint": "http://bq-emulator:9050"}),
+    ] {
+        let e = err(target(&spec("lake.orders"), &gcp(&extras)));
+        assert!(matches!(e, RunError::Contract(_)), "{e}");
+        assert!(e.to_string().contains("bigquery_endpoint"), "{e}");
+    }
+}
+
+#[test]
+fn the_staging_bucket_endpoint_follows_the_same_rule() {
+    let e = err(sink(
+        &spec("lake.orders"),
+        &gcp(
+            &json!({"project": "acme", "path": "gs://b", "endpoint_url": "https://gcs.example.com"}),
+        ),
+        (1, 1),
+        WriterOptions::default(),
+    ));
+    assert!(matches!(e, RunError::Contract(_)), "{e}");
+    assert!(e.to_string().contains("endpoint_url"), "{e}");
+}
