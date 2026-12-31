@@ -973,3 +973,158 @@ async fn the_log_connection_uses_tls_and_checks_the_server() {
     }
     c.drop().await;
 }
+
+/// A server that decodes a large transaction of a table outside the
+/// publication sends nothing, not even an answer to a status, for as long
+/// as the decoding takes. The reader waits past its silence limit while
+/// the server's sender runs, and the changes after it arrive.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_silent_over_a_large_uncaptured_transaction_is_waited_for() {
+    let Some(c) = Capture::with(ORDERS, &["orders"], |o| {
+        o.silence = Duration::from_millis(150);
+        o.status_every = Duration::from_millis(50);
+    })
+    .await
+    else {
+        return;
+    };
+    let (_, mut reader) = c.open(&["orders"]).await;
+    let began = std::time::Instant::now();
+    c.db.exec(
+        "CREATE TABLE elsewhere AS \
+         SELECT g AS id, repeat('x', 50) AS pad FROM generate_series(1, 3000000) g",
+    )
+    .await;
+    c.db.exec("INSERT INTO orders VALUES (1, 'a', 1)").await;
+    let wrote = began.elapsed();
+    let tx = loop {
+        let event = tokio::time::timeout(Duration::from_secs(120), reader.next())
+            .await
+            .expect("the log sent nothing for 120 s");
+        match event.unwrap() {
+            LogEvent::Rows { batch, .. } => break batch,
+            LogEvent::Table(_)
+            | LogEvent::Idle { .. }
+            | LogEvent::Begin { .. }
+            | LogEvent::Commit { .. } => {}
+        }
+    };
+    assert_eq!(longs(&tx, "id"), vec![Some(1)]);
+    // The server had more to decode than the silence limit allows for.
+    assert!(wrote > Duration::from_millis(600), "{wrote:?}");
+    drop(reader);
+    c.drop().await;
+}
+
+/// Carries every connection to the server and, once told, the third one
+/// (the log stream, after the two the test's source asks its questions
+/// over) no further: what the server sends is dropped and its
+/// end of the connection is not passed on, as a network that lost the
+/// route does.
+async fn relay(to: (String, u16), cut: Arc<std::sync::atomic::AtomicBool>) -> u16 {
+    use std::sync::atomic::Ordering::SeqCst;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut nth = 0;
+        while let Ok((client, _)) = listener.accept().await {
+            nth += 1;
+            let cut = (nth == 3).then(|| Arc::clone(&cut));
+            let server = tokio::net::TcpStream::connect((to.0.as_str(), to.1))
+                .await
+                .unwrap();
+            let (mut from_client, mut to_client) = client.into_split();
+            let (mut from_server, mut to_server) = server.into_split();
+            let up = cut.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 16 * 1024];
+                while let Ok(n) = from_client.read(&mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let lost = up.as_ref().is_some_and(|c| c.load(SeqCst));
+                    if !lost && to_server.write_all(&buf[..n]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 16 * 1024];
+                loop {
+                    let n = from_server.read(&mut buf).await.unwrap_or(0);
+                    let lost = cut.as_ref().is_some_and(|c| c.load(SeqCst));
+                    if lost {
+                        if n == 0 {
+                            // The client never learns the server left.
+                            std::future::pending::<()>().await;
+                        }
+                        continue;
+                    }
+                    if n == 0 || to_client.write_all(&buf[..n]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+/// A connection that went silent because its route is gone: the server
+/// ended its sender long ago and the reader never heard. Past the silence
+/// limit the reader asks the server, finds no sender, and gives up the
+/// connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_connection_whose_sender_is_gone_is_lost() {
+    let Some(c) = Capture::new(ORDERS, &["orders"]).await else {
+        return;
+    };
+    let host = match c.db.config.get_hosts().first() {
+        Some(tokio_postgres::config::Host::Tcp(host)) => host.clone(),
+        _ => panic!("the test server is reached over TCP"),
+    };
+    let port = c.db.config.get_ports().first().copied().unwrap_or(5432);
+    let cut = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let relayed = relay((host, port), Arc::clone(&cut)).await;
+    let mut config = tokio_postgres::Config::new();
+    config.host("127.0.0.1").port(relayed);
+    config.user(c.db.config.get_user().unwrap());
+    config.dbname(c.db.config.get_dbname().unwrap());
+    if let Some(password) = c.db.config.get_password() {
+        config.password(password);
+    }
+    let mut options = LogOptions::new(&c.db.schema, &c.db.schema);
+    options.idle_every = Duration::from_millis(20);
+    options.status_every = Duration::from_millis(50);
+    options.silence = Duration::from_millis(200);
+    let source = PostgresLogSource::new(
+        Arc::new(move || Ok((config.clone(), Tls::disabled()))),
+        options,
+    );
+    let from = source.start_position().await.unwrap();
+    let mut reader = source.open(&from, &[c.table("orders")]).await.unwrap();
+    c.db.exec("INSERT INTO orders VALUES (1, 'a', 1)").await;
+    assert_eq!(longs(tx(&mut reader).await.only(), "id"), vec![Some(1)]);
+
+    cut.store(true, std::sync::atomic::Ordering::SeqCst);
+    c.db.exec(&format!(
+        "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots \
+         WHERE slot_name = '{}' AND active",
+        c.db.schema
+    ))
+    .await;
+    let lost = loop {
+        match next(&mut reader).await {
+            Ok(LogEvent::Idle { .. }) => {}
+            Ok(other) => panic!("{other:?}"),
+            Err(e) => break e,
+        }
+    };
+    assert!(
+        matches!(&lost, Error::Store(e) if e.to_string().contains("its sender is gone")),
+        "{lost:?}"
+    );
+    drop(reader);
+    c.drop().await;
+}
