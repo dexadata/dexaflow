@@ -130,6 +130,25 @@ fn bucket_of(location: &str) -> Result<(String, String), Error> {
 ///
 /// [`Error::Invalid`] for a location outside S3 or vended properties that
 /// name no usable store.
+/// The storage endpoint the catalog vended with the keys, if any.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for one that is not an http or https URL.
+fn storage_endpoint(props: &BTreeMap<String, String>) -> Result<Option<&str>, Error> {
+    match props
+        .get("s3.endpoint")
+        .map(String::as_str)
+        .filter(|e| !e.is_empty())
+    {
+        Some(e) if e.starts_with("https://") || e.starts_with("http://") => Ok(Some(e)),
+        Some(_) => Err(Error::Invalid(
+            "the catalog vended a storage endpoint that is not an http or https URL".into(),
+        )),
+        None => Ok(None),
+    }
+}
+
 pub(crate) async fn s3_store(
     pointer: Arc<RestPointer>,
     location: &str,
@@ -155,7 +174,10 @@ pub(crate) async fn s3_store(
         .with_bucket_name(&bucket)
         .with_region(region)
         .with_credentials(Arc::new(provider));
-    if let Some(endpoint) = props.get("s3.endpoint").filter(|e| !e.is_empty()) {
+    // Only the vended keys go to the endpoint the catalog names: the
+    // builder starts empty, so no key of the connection or the pod reaches
+    // a host the catalog chose.
+    if let Some(endpoint) = storage_endpoint(&props)? {
         b = b
             .with_endpoint(endpoint.trim_end_matches('/'))
             .with_allow_http(endpoint.starts_with("http://"))
@@ -175,7 +197,52 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::{Duration, SystemTime};
 
-    use super::{UNSTATED_LIFE, bucket_of, credential, renew_at};
+    use super::{UNSTATED_LIFE, VendedS3, bucket_of, credential, renew_at, storage_endpoint};
+
+    #[test]
+    fn the_debug_form_names_the_location_and_no_key() {
+        let pointer = crate::catalog::RestPointer::new(
+            crate::CatalogConfig::new("http://catalog", vec!["ns".into()], "t"),
+            "s3://b/t",
+            None,
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let v = VendedS3 {
+            pointer: std::sync::Arc::new(pointer),
+            location: "s3://b/t".into(),
+            cache: tokio::sync::Mutex::new(Some((
+                std::sync::Arc::new(object_store::aws::AwsCredential {
+                    key_id: "AKID".into(),
+                    secret_key: "vended-secret".into(),
+                    token: None,
+                }),
+                SystemTime::now(),
+            ))),
+        };
+        let shown = format!("{v:?}");
+        assert!(shown.starts_with("VendedS3 {"), "{shown}");
+        assert!(shown.contains("s3://b/t"), "{shown}");
+        assert!(!shown.contains("vended-secret"), "{shown}");
+    }
+
+    #[test]
+    fn a_vended_storage_endpoint_must_be_an_http_url() {
+        let at =
+            |e: &str| storage_endpoint(&props(&[("s3.endpoint", e)])).map(|o| o.map(str::to_owned));
+        assert_eq!(
+            at("https://s3.example").ok().flatten().as_deref(),
+            Some("https://s3.example")
+        );
+        assert_eq!(
+            at("http://127.0.0.1:9000").ok().flatten().as_deref(),
+            Some("http://127.0.0.1:9000")
+        );
+        assert!(matches!(at(""), Ok(None)));
+        assert!(matches!(storage_endpoint(&props(&[])), Ok(None)));
+        for bad in ["file:///tmp", "s3.example", "ftp://h"] {
+            assert!(at(bad).is_err(), "{bad}");
+        }
+    }
 
     fn props(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs

@@ -216,6 +216,20 @@ credentials endpoint or the instance metadata, as for an S3 sink). The
 region comes from the host (`glue.<region>.amazonaws.com`), or from the
 `region_name` extra.
 
+Each credential goes only to a host the connection names:
+
+| Credential | Sent to |
+| --- | --- |
+| `token`, or the token from the client id and secret | the catalog host, and only the catalog host |
+| client id and secret | the token endpoint: `oauth2_server_uri`, else the catalog host |
+| AWS keys, the connection's or the pod's | the catalog host, as SigV4 signatures |
+| keys the catalog vends | the storage endpoint the catalog names for those keys |
+| the sink connection's keys | the sink connection's own store |
+
+The engine takes no host from a catalog answer for its own credentials: the
+configuration answer sets only the path prefix and the endpoint list, and a
+store the catalog names gets only the keys the catalog vended for it.
+
 `maintenance` says who expires old snapshots and removes the files they no
 longer name. With `engine`, the commits expire snapshots past the retention
 and the engine's cleanup removes unreferenced files; do not turn on the

@@ -194,7 +194,16 @@ mod tests {
 
     use object_store::aws::AwsCredential;
 
-    use super::{Request, amz_date, encode, sign};
+    use super::{Request, amz_date, encode, percent_decode, sign};
+
+    #[test]
+    fn a_short_or_bad_escape_is_kept_as_it_is() {
+        assert_eq!(percent_decode("a%20b+c"), "a b c");
+        assert_eq!(percent_decode("%41"), "A");
+        for kept in ["a%4", "%", "%zz", "a%"] {
+            assert_eq!(percent_decode(kept), kept, "{kept}");
+        }
+    }
 
     fn example_key() -> AwsCredential {
         AwsCredential {
@@ -215,6 +224,22 @@ mod tests {
         assert_eq!(amz_date(SystemTime::UNIX_EPOCH), "19700101T000000Z");
         let leap = SystemTime::UNIX_EPOCH + Duration::from_hours(264_384);
         assert_eq!(amz_date(leap), "20000229T000000Z");
+        // Century and era ends, where the leap rules differ.
+        for (secs, want) in [
+            (4_107_456_000, "21000228T000000Z"),
+            (4_107_542_400, "21000301T000000Z"),
+            (7_263_216_000, "22000301T000000Z"),
+            (13_569_379_200, "23991231T000000Z"),
+            (13_574_563_200, "24000229T000000Z"),
+            (13_574_649_600, "24000301T000000Z"),
+            (1_798_761_599, "20261231T235959Z"),
+        ] {
+            assert_eq!(
+                amz_date(SystemTime::UNIX_EPOCH + Duration::from_secs(secs)),
+                want,
+                "{secs}"
+            );
+        }
     }
 
     #[test]

@@ -520,7 +520,8 @@ impl RestPointer {
             404 => Answer::NotFound,
             409 => Answer::Conflict,
             429 | 503 => Answer::Unavailable(describe()),
-            500 | 502 | 504 => Answer::Unknown(describe()),
+            // 500, 502, 504 and any other server error: the catalog may
+            // have applied the request.
             s if s >= 500 => Answer::Unknown(describe()),
             _ => Answer::Refused(describe()),
         }
@@ -919,7 +920,521 @@ mod tests {
     use dexaflow_engine_core::{CommitId, Generation, LoadMode, StreamRef};
     use serde_json::Value;
 
-    use super::{CatalogConfig, Maintenance, RestPointer, encode_segment, version_of};
+    use super::{
+        Answer, CatalogAuth, CatalogConfig, Maintenance, RestPointer, UNKNOWN_MAX, encode_segment,
+        version_of,
+    };
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A catalog that answers each request with the first route whose
+    /// `METHOD /path` prefix matches, and records every request line.
+    struct Fake {
+        uri: String,
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    async fn fake(routes: Vec<(&'static str, u16, &'static str)>) -> Fake {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                // The head, then as much body as it announces.
+                let (head, body_start) = loop {
+                    let n = sock.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        break (String::new(), 0);
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break (String::from_utf8_lossy(&buf[..i]).into_owned(), i + 4);
+                    }
+                };
+                let length = head
+                    .lines()
+                    .find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                    })
+                    .unwrap_or(0);
+                while buf.len() < body_start + length {
+                    let n = sock.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                let line = head.lines().next().unwrap_or("").to_owned();
+                let target = line
+                    .rsplit_once(' ')
+                    .map_or(line.as_str(), |(t, _)| t)
+                    .to_owned();
+                if let Ok(mut l) = log.lock() {
+                    l.push(target.clone());
+                }
+                let (status, body) = routes
+                    .iter()
+                    .find(|(p, _, _)| target.starts_with(p))
+                    .map_or((404, "{}"), |(_, s, b)| (*s, *b));
+                let resp = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        Fake {
+            uri: format!("http://{addr}/catalog"),
+            seen,
+        }
+    }
+
+    fn at(uri: &str, auth: CatalogAuth) -> RestPointer {
+        let mut c = CatalogConfig::new(uri, vec!["ns".into()], "t");
+        c.auth = auth;
+        c.timeout = std::time::Duration::from_secs(5);
+        RestPointer::new(c, "s3://b/t", None).unwrap_or_else(|e| unreachable!("{e}"))
+    }
+
+    fn seen(f: &Fake) -> Vec<String> {
+        f.seen.lock().map_or_else(|_| Vec::new(), |l| l.clone())
+    }
+
+    #[test]
+    fn each_status_is_classified_by_what_the_catalog_may_have_done() {
+        let class = |s: u16, body: &[u8]| match RestPointer::classify(
+            reqwest::StatusCode::from_u16(s).unwrap_or_else(|e| unreachable!("{e}")),
+            body,
+        ) {
+            Answer::Ok(v) => format!("ok {v}"),
+            Answer::NotFound => "not found".into(),
+            Answer::Conflict => "conflict".into(),
+            Answer::Unavailable(_) => "unavailable".into(),
+            Answer::Unknown(_) => "unknown".into(),
+            Answer::Refused(_) => "refused".into(),
+        };
+        assert_eq!(class(200, b""), "ok null");
+        assert_eq!(class(200, br#"{"a":1}"#), r#"ok {"a":1}"#);
+        assert_eq!(class(200, b"not json"), "unknown");
+        assert_eq!(class(204, b""), "ok null");
+        assert_eq!(class(404, b""), "not found");
+        assert_eq!(class(409, b""), "conflict");
+        for s in [429, 503] {
+            assert_eq!(class(s, b""), "unavailable", "{s}");
+        }
+        for s in [500, 501, 502, 504, 599] {
+            assert_eq!(class(s, b""), "unknown", "{s}");
+        }
+        for s in [400, 401, 403, 422] {
+            assert_eq!(class(s, b""), "refused", "{s}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_prefix_of_the_configuration_goes_in_every_table_path() {
+        let f = fake(vec![(
+            "GET /catalog/v1/config",
+            200,
+            r#"{"overrides":{"prefix":"wh 1"}}"#,
+        )])
+        .await;
+        let url = at(&f.uri, CatalogAuth::None)
+            .table_url()
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(url, format!("{}/v1/wh%201/namespaces/ns/tables/t", f.uri));
+        // An empty prefix is no prefix.
+        let f = fake(vec![(
+            "GET /catalog/v1/config",
+            200,
+            r#"{"defaults":{"prefix":""}}"#,
+        )])
+        .await;
+        let url = at(&f.uri, CatalogAuth::None)
+            .table_url()
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(url, format!("{}/v1/namespaces/ns/tables/t", f.uri));
+    }
+
+    #[tokio::test]
+    async fn a_client_token_is_fetched_once_and_again_only_after_a_401() {
+        // Bounded: a retry that never ends must fail the test, not hang it.
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            token_cache_and_renewal(),
+        )
+        .await
+        .unwrap_or_else(|_| unreachable!("the token calls never ended"));
+    }
+
+    async fn token_cache_and_renewal() {
+        let f = fake(vec![
+            (
+                "POST /catalog/v1/oauth/tokens",
+                200,
+                r#"{"access_token":"t1","token_type":"bearer","expires_in":3600}"#,
+            ),
+            ("GET /catalog/v1/config", 200, "{}"),
+            ("GET /catalog/v1/namespaces/ns/tables/t", 401, "{}"),
+        ])
+        .await;
+        let p = at(
+            &f.uri,
+            CatalogAuth::ClientCredentials {
+                client_id: "id".into(),
+                client_secret: "secret".into(),
+                scope: None,
+                server_uri: None,
+            },
+        );
+        let config = format!("{}/v1/config", f.uri);
+        for _ in 0..3 {
+            assert!(matches!(
+                p.call(reqwest::Method::GET, &config, None).await,
+                Answer::Ok(_)
+            ));
+        }
+        let tokens = |f: &Fake| seen(f).iter().filter(|l| l.contains("oauth")).count();
+        assert_eq!(tokens(&f), 1, "{:?}", seen(&f));
+        // A 401 renews the token once, then the answer stands.
+        let table = format!("{}/v1/namespaces/ns/tables/t", f.uri);
+        let answer = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            p.call(reqwest::Method::GET, &table, None),
+        )
+        .await
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(matches!(answer, Answer::Refused(_)));
+        assert_eq!(tokens(&f), 2, "{:?}", seen(&f));
+        // A token endpoint the connection names takes the client secret
+        // instead of the catalog's own.
+        let named = at(
+            &f.uri,
+            CatalogAuth::ClientCredentials {
+                client_id: "id".into(),
+                client_secret: "secret".into(),
+                scope: None,
+                server_uri: Some(format!("{}/v1/oauth/tokens?idp=1", f.uri)),
+            },
+        );
+        assert!(matches!(
+            named.call(reqwest::Method::GET, &config, None).await,
+            Answer::Ok(_)
+        ));
+        assert!(
+            seen(&f)
+                .iter()
+                .any(|l| l.ends_with("/v1/oauth/tokens?idp=1")),
+            "{:?}",
+            seen(&f)
+        );
+        // Without client credentials a 401 is final at once.
+        let none = at(&f.uri, CatalogAuth::None);
+        let before = seen(&f).len();
+        let answer = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            none.call(reqwest::Method::GET, &table, None),
+        )
+        .await
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(matches!(answer, Answer::Refused(_)));
+        assert_eq!(seen(&f).len(), before + 1);
+    }
+
+    #[tokio::test]
+    async fn a_catalog_that_never_answered_did_nothing() {
+        let listener =
+            std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        drop(listener);
+        let p = at(&format!("http://{addr}/catalog"), CatalogAuth::None);
+        let answer = p
+            .call(
+                reqwest::Method::GET,
+                &format!("http://{addr}/catalog/v1/config"),
+                None,
+            )
+            .await;
+        assert!(matches!(answer, Answer::Unavailable(_)));
+    }
+
+    #[tokio::test]
+    async fn the_commit_turns_unsure_after_eight_unknown_answers_in_a_row() {
+        let p = pointer(Maintenance::Engine);
+        for i in 1..UNKNOWN_MAX {
+            assert!(
+                matches!(p.unsure(format!("try {i}"), false).await, Ok(None)),
+                "{i}"
+            );
+        }
+        let e = p.unsure("last".into(), false).await;
+        assert!(
+            matches!(&e, Err(e) if e.to_string().contains("8 catalog answers in a row")),
+            "{e:?}"
+        );
+        // The count starts again after the failure.
+        assert!(matches!(p.unsure("again".into(), false).await, Ok(None)));
+    }
+
+    #[tokio::test]
+    async fn the_commit_check_needs_the_commit_endpoint_and_a_commit_that_answers() {
+        let f = fake(vec![(
+            "GET /catalog/v1/config",
+            200,
+            r#"{"endpoints":["GET /v1/{prefix}/namespaces/{namespace}/tables/{table}"]}"#,
+        )])
+        .await;
+        let e = at(&f.uri, CatalogAuth::None).check().await;
+        assert!(
+            matches!(&e, Err(e) if e.to_string().contains("commit endpoint")),
+            "{e:?}"
+        );
+        // No table yet: the configuration answering is the proof.
+        let f = fake(vec![("GET /catalog/v1/config", 200, "{}")]).await;
+        assert!(at(&f.uri, CatalogAuth::None).check().await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_unsure_answer_pauses_before_the_reload() {
+        let p = pointer(Maintenance::Engine);
+        let start = std::time::Instant::now();
+        assert!(matches!(p.unsure("first".into(), true).await, Ok(None)));
+        // 250 ms doubled once for the first answer in a row.
+        let waited = start.elapsed();
+        assert!(
+            waited >= std::time::Duration::from_millis(450)
+                && waited < std::time::Duration::from_secs(3),
+            "{waited:?}"
+        );
+    }
+
+    /// A load answer for a table at `location`.
+    fn loaded(location: &str) -> &'static str {
+        let schema = TableSchema::of(&Schema::new(vec![Field::new("a", DataType::Int64, false)]))
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .0;
+        let mut md = TableMetadata::new(location, schema, 1);
+        md.table_uuid = "00000000-0000-4000-8000-000000000001".into();
+        let v = serde_json::json!({
+            "metadata-location": format!("{location}/metadata/00000-x.metadata.json"),
+            "metadata": serde_json::to_value(&md).unwrap_or_else(|e| unreachable!("{e}")),
+            "config": {"s3.access-key-id": "from-load", "s3.secret-access-key": "k"},
+            "storage-credentials": [],
+        });
+        Box::leak(v.to_string().into_boxed_str())
+    }
+
+    #[tokio::test]
+    async fn vended_keys_come_from_the_credentials_endpoint_when_it_is_listed() {
+        let f = fake(vec![
+            (
+                "GET /catalog/v1/config",
+                200,
+                r#"{"endpoints":["GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials"]}"#,
+            ),
+            (
+                "GET /catalog/v1/namespaces/ns/tables/t/credentials",
+                200,
+                r#"{"storage-credentials":[{"prefix":"s3://b/t","config":{"s3.access-key-id":"from-credentials","s3.secret-access-key":"k"}}]}"#,
+            ),
+            ("GET /catalog/v1/namespaces/ns/tables/t", 200, loaded("s3://b/t")),
+        ])
+        .await;
+        let props = at(&f.uri, CatalogAuth::None)
+            .vended("s3://b/t")
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(
+            props.get("s3.access-key-id").map(String::as_str),
+            Some("from-credentials")
+        );
+        // Unlisted, the load's own keys are the vended ones.
+        let f = fake(vec![
+            ("GET /catalog/v1/config", 200, r#"{"endpoints":[]}"#),
+            (
+                "GET /catalog/v1/namespaces/ns/tables/t",
+                200,
+                loaded("s3://b/t"),
+            ),
+        ])
+        .await;
+        let props = at(&f.uri, CatalogAuth::None)
+            .vended("s3://b/t")
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(
+            props.get("s3.access-key-id").map(String::as_str),
+            Some("from-load")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_table_the_catalog_places_must_be_in_the_sink_store_without_vended_keys() {
+        let schema = TableSchema::of(&Schema::new(vec![Field::new("a", DataType::Int64, false)]))
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .0;
+        for (location, ok) in [("s3://lake/wh/t-1", true), ("s3://other/wh/t-1", false)] {
+            let f = fake(vec![
+                ("GET /catalog/v1/config", 200, "{}"),
+                (
+                    "GET /catalog/v1/namespaces/ns/tables/t",
+                    200,
+                    loaded(location),
+                ),
+            ])
+            .await;
+            let mut c = CatalogConfig::new(&f.uri, vec!["ns".into()], "t");
+            c.location = super::TableLocation::Catalog;
+            let p = RestPointer::new(c, "s3://lake/wh/t", Some("s3://lake/".into()))
+                .unwrap_or_else(|e| unreachable!("{e}"));
+            let got = p.ensure(&schema).await;
+            assert_eq!(got.is_ok(), ok, "{location}: {:?}", got.err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_that_reached_the_catalog_and_timed_out_is_unknown() {
+        // Accepts and never answers.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((sock, _)) = listener.accept().await {
+                held.push(sock);
+            }
+        });
+        let mut c = CatalogConfig::new(&format!("http://{addr}/catalog"), vec!["ns".into()], "t");
+        c.timeout = std::time::Duration::from_millis(300);
+        let p = RestPointer::new(c, "s3://b/t", None).unwrap_or_else(|e| unreachable!("{e}"));
+        let answer = p
+            .call(
+                reqwest::Method::GET,
+                &format!("http://{addr}/catalog/v1/config"),
+                None,
+            )
+            .await;
+        assert!(matches!(answer, Answer::Unknown(_)));
+    }
+
+    #[tokio::test]
+    async fn a_table_at_another_location_than_the_sink_writes_is_refused() {
+        let schema = TableSchema::of(&Schema::new(vec![Field::new("a", DataType::Int64, false)]))
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .0;
+        for (location, ok) in [("s3://b/t", true), ("s3://b/elsewhere", false)] {
+            let f = fake(vec![
+                ("GET /catalog/v1/config", 200, "{}"),
+                (
+                    "GET /catalog/v1/namespaces/ns/tables/t",
+                    200,
+                    loaded(location),
+                ),
+            ])
+            .await;
+            let got = at(&f.uri, CatalogAuth::None).ensure(&schema).await;
+            assert_eq!(got.is_ok(), ok, "{location}: {:?}", got.err());
+        }
+    }
+
+    #[tokio::test]
+    async fn the_sink_moves_to_the_table_only_where_the_catalog_places_it() {
+        let f = fake(vec![
+            ("GET /catalog/v1/config", 200, "{}"),
+            (
+                "GET /catalog/v1/namespaces/ns/tables/t",
+                200,
+                loaded("s3://lake/wh/t-9"),
+            ),
+        ])
+        .await;
+        let store: std::sync::Arc<dyn object_store::ObjectStore> =
+            std::sync::Arc::new(object_store::memory::InMemory::new());
+        let sink = |location: super::TableLocation| {
+            let mut c = CatalogConfig::new(&f.uri, vec!["ns".into()], "t");
+            c.location = location;
+            crate::ParquetSink::new(
+                std::sync::Arc::clone(&store),
+                object_store::path::Path::from("wh/t"),
+                "s3://lake/wh/t",
+                crate::WriterOptions::default(),
+            )
+            .with_catalog(c)
+            .unwrap_or_else(|e| unreachable!("{e}"))
+        };
+        // At the sink's own location nothing is loaded.
+        let before = seen(&f).len();
+        let s = sink(super::TableLocation::Sink)
+            .at_catalog_table()
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(seen(&f).len(), before);
+        assert_eq!(
+            s.location("data/x").ok().map(|p| p.to_string()),
+            Some("wh/t/data/x".into())
+        );
+        // Where the catalog places it, the layout follows the catalog.
+        let s = sink(super::TableLocation::Catalog)
+            .at_catalog_table()
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(
+            s.location("data/x").ok().map(|p| p.to_string()),
+            Some("wh/t-9/data/x".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn the_commit_check_runs_through_the_sink() {
+        let f = fake(vec![("GET /catalog/v1/config", 200, r#"{"endpoints":[]}"#)]).await;
+        let s = crate::ParquetSink::new(
+            std::sync::Arc::new(object_store::memory::InMemory::new()),
+            object_store::path::Path::from("t"),
+            "s3://b/t",
+            crate::WriterOptions::default(),
+        )
+        .with_catalog(CatalogConfig::new(&f.uri, vec!["ns".into()], "t"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(s.check_catalog().await.is_err());
+    }
+
+    #[test]
+    fn the_debug_form_names_the_auth_and_hides_its_secrets() {
+        let shown = [
+            CatalogAuth::None,
+            CatalogAuth::Token("tok-secret".into()),
+            CatalogAuth::ClientCredentials {
+                client_id: "id".into(),
+                client_secret: "cc-secret".into(),
+                scope: Some("s".into()),
+                server_uri: None,
+            },
+        ]
+        .map(|a| format!("{a:?}"));
+        assert_eq!(shown[0], "None");
+        assert_eq!(shown[1], "Token(<redacted>)");
+        assert!(shown[2].starts_with("ClientCredentials {"), "{}", shown[2]);
+        assert!(shown[2].contains(r#"client_id: "id""#), "{}", shown[2]);
+        for s in &shown {
+            assert!(!s.contains("secret\""), "{s}");
+            assert!(!s.contains("tok-secret") && !s.contains("cc-secret"), "{s}");
+        }
+    }
     use crate::iceberg::metadata::{Publish, TableMetadata};
     use crate::iceberg::schema::TableSchema;
 
@@ -1031,7 +1546,11 @@ mod tests {
         assert!(!format!("{c:?}").contains("s3cret"));
         let p = RestPointer::new(c, "s3://b/t", None).unwrap_or_else(|e| unreachable!("{e}"));
         let _ = p.settings().await;
-        let request = seen.await.unwrap_or_default();
+        // Bounded: a request that never left must fail the test, not hang it.
+        let request = tokio::time::timeout(std::time::Duration::from_secs(10), seen)
+            .await
+            .unwrap_or_else(|_| unreachable!("the catalog never got the request"))
+            .unwrap_or_default();
         assert!(
             request.contains("authorization: aws4-hmac-sha256 credential=akidexample/")
                 && request.contains("/us-east-1/glue/aws4_request"),
@@ -1078,7 +1597,10 @@ mod tests {
             .push(("x-goog-user-project".into(), "bill-1".into()));
         let p = RestPointer::new(c, "s3://b/t", None).unwrap_or_else(|e| unreachable!("{e}"));
         let _ = p.settings().await;
-        let request = seen.await.unwrap_or_default();
+        let request = tokio::time::timeout(std::time::Duration::from_secs(10), seen)
+            .await
+            .unwrap_or_else(|_| unreachable!("the catalog never got the request"))
+            .unwrap_or_default();
         assert!(request.starts_with("get /v1/config"), "{request}");
         assert!(request.contains("x-goog-user-project: bill-1"), "{request}");
     }

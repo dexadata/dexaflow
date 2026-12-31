@@ -443,6 +443,66 @@ mod tests {
     }
 
     #[test]
+    fn a_token_alone_is_a_bearer_and_an_empty_login_is_no_client() {
+        let token = config(
+            &catalog(),
+            &conn(json!({"conn_type": "iceberg_rest", "host": "h", "extras": {"token": "t0k"}})),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(matches!(&token.auth, dexaflow_sink_parquet::CatalogAuth::Token(t) if t == "t0k"));
+        for v in [
+            json!({"conn_type": "iceberg_rest", "host": "h", "user": "", "secret": "s"}),
+            json!({"conn_type": "iceberg_rest", "host": "h", "user": ""}),
+        ] {
+            let c =
+                config(&catalog(), &conn(v.clone())).unwrap_or_else(|e| unreachable!("{v}: {e}"));
+            assert!(
+                matches!(c.auth, dexaflow_sink_parquet::CatalogAuth::None),
+                "{v}"
+            );
+        }
+    }
+
+    #[test]
+    fn sigv4_takes_the_connection_keys_before_the_pods() {
+        let glue = config(
+            &catalog(),
+            &conn(json!({"conn_type": "iceberg_rest",
+                "host": "https://glue.eu-west-1.amazonaws.com/iceberg",
+                "user": "AKIDCONN", "secret": "s3cret",
+                "extras": {"warehouse": "123456789012", "aws_session_token": "tok"}})),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let dexaflow_sink_parquet::CatalogAuth::SigV4 { credentials, .. } = &glue.auth else {
+            unreachable!("{glue:?}")
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        // Bounded: keys looked up anywhere else could wait on a metadata
+        // server that is not there.
+        let key = rt
+            .block_on(async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    credentials.get_credential(),
+                )
+                .await
+            })
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(
+            (
+                key.key_id.as_str(),
+                key.secret_key.as_str(),
+                key.token.as_deref()
+            ),
+            ("AKIDCONN", "s3cret", Some("tok"))
+        );
+    }
+
+    #[test]
     fn a_connection_that_names_no_usable_catalog_is_refused() {
         let refused = |v| config(&catalog(), &conn(v)).err();
         assert!(matches!(

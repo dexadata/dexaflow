@@ -354,6 +354,14 @@ struct Proxy {
     n: Arc<Counters>,
 }
 
+/// Waits for the held commit to reach the proxy, failing the test rather
+/// than hanging when it never comes.
+async fn arrived(p: &Proxy) {
+    tokio::time::timeout(Duration::from_secs(30), p.n.arrived.notified())
+        .await
+        .expect("the commit never reached the proxy");
+}
+
 /// A proxy in front of `upstream` that applies one fault to the next
 /// table commit and counts the commits that reached the catalog.
 async fn proxy(upstream: &str) -> Proxy {
@@ -671,13 +679,16 @@ async fn a_concurrent_commit_is_refused_by_the_requirement_and_retried() {
         let out = raced.commit(&ours).await;
         (raced, out)
     });
-    p.n.arrived.notified().await;
+    arrived(&p).await;
     assert_eq!(
         direct.commit(&theirs).await.unwrap(),
         CommitOutcome::Applied
     );
     p.n.release.notify_one();
-    let (raced, out) = held.await.unwrap();
+    let (raced, out) = tokio::time::timeout(Duration::from_secs(60), held)
+        .await
+        .expect("the held commit never ended")
+        .unwrap();
     assert_eq!(out.unwrap(), CommitOutcome::Applied);
     assert_eq!(
         p.n.conflicts.load(Ordering::SeqCst),
@@ -887,6 +898,24 @@ async fn a_table_the_catalog_places_is_written_with_the_keys_it_vends_and_renews
         "the keys were never renewed ({} fetches)",
         p.n.vends.load(Ordering::SeqCst)
     );
+    // Keys that live long are fetched once and reused by every request.
+    p.n.short_credentials.store(false, Ordering::SeqCst);
+    let reused = sink().at_catalog_table().await.unwrap();
+    p.n.vends.store(0, Ordering::SeqCst);
+    let m3 = manifest(
+        &reused,
+        "r3",
+        LoadMode::Append,
+        Expected::Cursor(None),
+        150..160,
+    )
+    .await;
+    assert_eq!(reused.commit(&m3).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(
+        p.n.vends.load(Ordering::SeqCst),
+        0,
+        "the cached keys were fetched again"
+    );
     // The files are in the catalog's store under its location, and nothing
     // went to the sink connection's.
     let prefix = location
@@ -908,7 +937,7 @@ async fn a_table_the_catalog_places_is_written_with_the_keys_it_vends_and_renews
         }
     }
     ids.sort_unstable();
-    assert_eq!(ids, (0..150).collect::<Vec<_>>());
+    assert_eq!(ids, (0..160).collect::<Vec<_>>());
     let stray: Vec<_> = l
         .store
         .list(Some(&Path::from(t.root.as_str())))

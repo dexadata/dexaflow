@@ -564,10 +564,32 @@ mod tests {
                 "https://org-acct.snowflakecomputing.com/other",
                 CatalogKind::Generic,
             ),
+            // Both halves of a vendor host must match.
+            ("https://glue.example.com/iceberg", CatalogKind::Generic),
+            ("https://s3tables.example.com/iceberg", CatalogKind::Generic),
+            ("https://biglake.example.com/iceberg", CatalogKind::Generic),
+            (
+                "https://iceberg.us-east-1.amazonaws.com/x",
+                CatalogKind::Generic,
+            ),
+            ("https://other.googleapis.com/x", CatalogKind::Generic),
         ];
         for (uri, kind) in cases {
             assert_eq!(CatalogKind::detect(uri), kind, "{uri}");
         }
+        let names: Vec<Option<&str>> = CatalogKind::ALL
+            .iter()
+            .map(|k| k.profile().signing_name())
+            .collect();
+        let want: Vec<Option<&str>> = CatalogKind::ALL
+            .iter()
+            .map(|k| match k {
+                CatalogKind::Glue => Some("glue"),
+                CatalogKind::S3Tables => Some("s3tables"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, want);
         for k in CatalogKind::ALL {
             assert_eq!(CatalogKind::parse(k.name()), Some(k));
             assert_eq!(k.profile().kind, k);
