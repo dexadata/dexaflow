@@ -435,7 +435,6 @@ mode.
    (log capture) or the last row per key (batch), with no lost or doubled
    key, and a replayed commit changes nothing.
 
-
 ## Amendment (2026-12-31): BigQuery job ids belong to one sink instance
 
 Item 7 named a load job "whose id is derived from the commit id and the
