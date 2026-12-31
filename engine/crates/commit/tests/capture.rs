@@ -14,9 +14,13 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use dexaflow_engine_core::{Error, HeadVersion, StreamHead, StreamHeadStore};
+use arrow_array::{Int64Array, RecordBatch, StringArray};
+use arrow_schema::{DataType, Field, Schema};
+use dexaflow_engine_core::{
+    Error, HeadVersion, LogEvent, LogTable, OP, StreamHead, StreamHeadStore, UNCHANGED,
+};
 use dexaflow_sink_parquet::ObjectStreamHead;
-use support::{lake, run, script, task, three};
+use support::{lake, rows, run, script, source_schema, task, three};
 
 /// A stream head store that fails its next write once, as a run that
 /// stops between the table publishes and the stream head.
@@ -135,4 +139,101 @@ async fn an_idle_source_moves_the_stream_head_with_no_rows() {
     assert_eq!(lake.head().read().await.unwrap().unwrap().0.position, "50");
     assert_eq!(lake.rows("a").await, 0);
     assert_eq!(s.acknowledged.lock().unwrap().last().unwrap(), "50");
+}
+
+fn begin(position: u64) -> LogEvent {
+    LogEvent::Begin {
+        position: position.to_string(),
+        commit_micros: None,
+        xid: None,
+    }
+}
+
+fn commit(position: u64) -> LogEvent {
+    LogEvent::Commit {
+        position: position.to_string(),
+    }
+}
+
+fn shape(table: &str, schema: Arc<Schema>) -> LogEvent {
+    LogEvent::Table(LogTable {
+        table: table.to_owned(),
+        schema,
+        key: vec!["id".to_owned()],
+    })
+}
+
+fn change(table: &str, ids: &[i64]) -> LogEvent {
+    LogEvent::Rows {
+        table: table.to_owned(),
+        batch: rows(ids),
+    }
+}
+
+/// The source schema with one more column, and rows of it.
+fn wider() -> (Arc<Schema>, RecordBatch) {
+    let source = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("v", DataType::Utf8, true),
+        Field::new("w", DataType::Int64, true),
+    ]));
+    let mut fields: Vec<Field> = source.fields().iter().map(|f| f.as_ref().clone()).collect();
+    fields.push(Field::new(OP, DataType::Utf8, false));
+    fields.push(Field::new(UNCHANGED, DataType::Utf8, true));
+    let batch = RecordBatch::try_new(
+        Arc::new(Schema::new(fields)),
+        vec![
+            Arc::new(Int64Array::from(vec![7])),
+            Arc::new(StringArray::from(vec![Some("x")])),
+            Arc::new(Int64Array::from(vec![Some(1)])),
+            Arc::new(StringArray::from(vec!["insert"])),
+            Arc::new(StringArray::from(vec![None::<&str>])),
+        ],
+    )
+    .unwrap();
+    (source, batch)
+}
+
+/// A source that learns a table's new shape inside a transaction (MySQL,
+/// at the table map): rows of earlier transactions are published in the
+/// old shape first, as long as the open transaction has none of them.
+#[tokio::test]
+async fn a_shape_learned_inside_a_transaction_publishes_the_earlier_rows_first() {
+    let lake = lake();
+    let (wide, wide_rows) = wider();
+    let mut s = script(vec![]);
+    s.raw = Some(vec![
+        shape("a", source_schema()),
+        shape("b", source_schema()),
+        begin(10),
+        change("b", &[1]),
+        commit(10),
+        begin(20),
+        change("a", &[1]),
+        shape("b", wide.clone()),
+    ]);
+    // The run ends inside transaction 20: b's row of transaction 10 is
+    // published in the old shape, and nothing of transaction 20 is.
+    run(&s, &lake, &lake.head(), &task(1, 1000)).await.unwrap();
+    assert_eq!((lake.rows("a").await, lake.rows("b").await), (0, 1));
+    assert_eq!(lake.table_head("b").await.position, "10");
+    assert_eq!(lake.head().read().await.unwrap().unwrap().0.position, "0");
+
+    // A transaction that already changed the table cannot change its shape.
+    let mut s = script(vec![]);
+    s.raw = Some(vec![
+        shape("b", source_schema()),
+        begin(30),
+        change("b", &[2]),
+        shape("b", wide),
+        LogEvent::Rows {
+            table: "b".to_owned(),
+            batch: wide_rows,
+        },
+    ]);
+    let got = run(&s, &lake, &lake.head(), &task(2, 1000)).await;
+    assert!(
+        matches!(&got, Err(Error::Invalid(m)) if m.contains("changed shape inside")),
+        "{got:?}"
+    );
 }

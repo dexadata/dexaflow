@@ -41,6 +41,8 @@ pub struct Script {
     pub fail_after: Arc<Mutex<Option<usize>>>,
     pub acknowledged: Arc<Mutex<Vec<String>>>,
     pub done: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    /// When set, the events of every open, as they are.
+    pub raw: Option<Vec<LogEvent>>,
 }
 
 pub fn n(s: &str) -> Result<u64, Error> {
@@ -128,6 +130,14 @@ impl LogSource for Script {
 
     async fn open(&self, from: &str, tables: &[String]) -> Result<Reader, Error> {
         let from = n(from)?;
+        if let Some(raw) = &self.raw {
+            return Ok(Reader {
+                events: raw.clone().into_iter(),
+                sent: 0,
+                script: self.clone(),
+                end: from.to_string(),
+            });
+        }
         let mut events = Vec::new();
         for t in tables {
             events.push(LogEvent::Table(LogTable {
@@ -212,6 +222,7 @@ pub fn script(transactions: Vec<(u64, Vec<(&'static str, Vec<i64>)>)>) -> Script
         fail_after: Arc::new(Mutex::new(None)),
         acknowledged: Arc::new(Mutex::new(Vec::new())),
         done: Arc::new(Mutex::new(None)),
+        raw: None,
     }
 }
 
