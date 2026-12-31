@@ -14,7 +14,7 @@ use dexaflow_engine_core::{
     CommitId, Cursor, Error, Expected, LoadMode, StreamIdentity, StreamRef,
 };
 use dexaflow_engine_credentials::StaticToken;
-use dexaflow_sink_snowflake::{LayoutSpec, Snowflake, SnowflakeTable};
+use dexaflow_sink_snowflake::{Layout, LayoutSpec, Snowflake, SnowflakeTable};
 use dexaflow_sink_warehouse::{Publish, PublishOutcome, Tables, Warehouse};
 use serde_json::json;
 
@@ -129,7 +129,10 @@ async fn load_names_the_files_within_the_stage_and_returns_the_count() {
     s.reply(200, &common::result(&json!([["12"]])));
     let stage = tables().stage(&id('c')).unwrap();
     let uris = vec![format!("{URL}/t/d/orders/g1/part-0.parquet")];
-    let n = wh(&s).load("the-load-id", &uris, &stage).await.unwrap();
+    let n = wh(&s)
+        .load("the-load-id", &uris, &stage, &Layout::default())
+        .await
+        .unwrap();
     assert_eq!(n, 12);
     let r = &s.seen()[0];
     assert_eq!(r.query("requestId").as_deref(), Some("the-load-id"));
@@ -146,7 +149,7 @@ async fn files_outside_the_stage_or_with_odd_names_are_refused_before_any_reques
     let stage = tables().stage(&id('c')).unwrap();
     for uri in ["gs://other/x.parquet", "s3://bucket/staging/a'b.parquet"] {
         let e = wh(&s)
-            .load("id", &[uri.to_owned()], &stage)
+            .load("id", &[uri.to_owned()], &stage, &Layout::default())
             .await
             .unwrap_err();
         assert!(matches!(e, Error::Invalid(_)), "{uri}: {e}");

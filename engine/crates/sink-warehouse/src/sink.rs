@@ -170,13 +170,14 @@ impl<W: Warehouse> WarehouseSink<W> {
         commit_id: &CommitId,
         uris: &[String],
         stage: &W::Table,
+        layout: &W::Layout,
     ) -> Result<u64, Error> {
         let mut last = None;
         for run in 0..MAX_PUBLISH_RUNS {
             let id = self.statement_id("load", commit_id, run)?;
-            let mut result = self.warehouse.load(&id, uris, stage).await;
+            let mut result = self.warehouse.load(&id, uris, stage, layout).await;
             if matches!(result, Err(Error::Store(_))) {
-                result = self.warehouse.load(&id, uris, stage).await;
+                result = self.warehouse.load(&id, uris, stage, layout).await;
             }
             match result {
                 Err(Error::Store(e)) => last = Some(e),
@@ -203,7 +204,9 @@ impl<W: Warehouse> WarehouseSink<W> {
                 .iter()
                 .map(|f| self.staging.uri(&f.path))
                 .collect();
-            let loaded = self.load(&manifest.commit_id, &uris, &stage).await?;
+            let loaded = self
+                .load(&manifest.commit_id, &uris, &stage, &layout)
+                .await?;
             if loaded != manifest.rows {
                 return Err(Error::Invalid(format!(
                     "the load job read {loaded} rows; the markers list {}",

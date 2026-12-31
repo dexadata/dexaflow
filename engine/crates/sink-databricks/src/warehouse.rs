@@ -183,6 +183,7 @@ impl<F: Fetch<Output = Bearer>> Warehouse for Databricks<F> {
         statement_id: &str,
         uris: &[String],
         stage: &DatabricksTable,
+        _layout: &Layout,
     ) -> Result<u64, Error> {
         let statement = sql::tagged(statement_id, &sql::load(stage, uris)?);
         self.api.run(&statement).await?;

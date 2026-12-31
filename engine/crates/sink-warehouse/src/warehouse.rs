@@ -189,7 +189,9 @@ pub trait Warehouse: Send + Sync {
     ) -> impl Future<Output = Result<bool, Error>> + Send;
 
     /// Loads the Parquet files at `uris` into `stage`, replacing what it
-    /// held, under `statement_id`, and returns the rows it loaded.
+    /// held, under `statement_id`, and returns the rows it loaded. `layout`
+    /// is the one [`Warehouse::resolve_layout`] built from the staged
+    /// schema, for a warehouse that must create the stage's columns itself.
     ///
     /// # Errors
     ///
@@ -201,6 +203,7 @@ pub trait Warehouse: Send + Sync {
         statement_id: &str,
         uris: &[String],
         stage: &Self::Table,
+        layout: &Self::Layout,
     ) -> impl Future<Output = Result<u64, Error>> + Send;
 
     /// Creates the head and log tables when missing, and the target with
@@ -382,7 +385,7 @@ mod tests {
         async fn committed(&self, _: &Tables<Name>, _: &CommitId) -> Result<bool, Error> {
             Err(no())
         }
-        async fn load(&self, _: &str, _: &[String], _: &Name) -> Result<u64, Error> {
+        async fn load(&self, _: &str, _: &[String], _: &Name, (): &()) -> Result<u64, Error> {
             Err(no())
         }
         async fn prepare(&self, _: &Tables<Name>, _: Option<&Name>, (): &()) -> Result<(), Error> {

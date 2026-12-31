@@ -214,6 +214,7 @@ impl<F: Fetch<Output = Bearer>> Warehouse for Snowflake<F> {
         statement_id: &str,
         uris: &[String],
         stage: &SnowflakeTable,
+        _layout: &Layout,
     ) -> Result<u64, Error> {
         let files = self.relative(uris)?;
         let rows = self

@@ -14,7 +14,7 @@ use dexaflow_engine_core::{
     CommitId, Cursor, Error, Expected, LoadMode, Sink as _, StreamIdentity, StreamRef,
 };
 use dexaflow_engine_credentials::StaticToken;
-use dexaflow_sink_databricks::{Databricks, DatabricksSink, DatabricksTable, LayoutSpec};
+use dexaflow_sink_databricks::{Databricks, DatabricksSink, DatabricksTable, Layout, LayoutSpec};
 use dexaflow_sink_warehouse::{Publish, PublishOutcome, Tables, Warehouse};
 use serde_json::json;
 
@@ -112,7 +112,10 @@ async fn load_replaces_the_stage_then_counts_it() {
     let stage = tables().stage(&id('c')).unwrap();
     let uris = vec!["s3://b/staging/t/d/orders/g1/part-0.parquet".to_owned()];
     assert_eq!(
-        wh(&s).load("dexaflow_load_x", &uris, &stage).await.unwrap(),
+        wh(&s)
+            .load("dexaflow_load_x", &uris, &stage, &Layout::default())
+            .await
+            .unwrap(),
         12
     );
     let first = statement(&s, 0);
@@ -131,7 +134,12 @@ async fn load_replaces_the_stage_then_counts_it() {
 
     let s = common::start().await;
     let e = wh(&s)
-        .load("id", &["s3://b/a'b.parquet".into()], &stage)
+        .load(
+            "id",
+            &["s3://b/a'b.parquet".into()],
+            &stage,
+            &Layout::default(),
+        )
         .await
         .unwrap_err();
     assert!(matches!(e, Error::Invalid(_)), "{e}");

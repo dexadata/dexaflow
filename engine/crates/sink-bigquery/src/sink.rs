@@ -177,7 +177,13 @@ impl<W: Warehouse> dexaflow_sink_warehouse::Warehouse for Bq<W> {
         self.0.committed(tables, commit_id).await
     }
 
-    async fn load(&self, job_id: &str, uris: &[String], stage: &TableId) -> Result<u64, Error> {
+    async fn load(
+        &self,
+        job_id: &str,
+        uris: &[String],
+        stage: &TableId,
+        _layout: &Layout,
+    ) -> Result<u64, Error> {
         self.0.load(job_id, uris, stage).await
     }
 
