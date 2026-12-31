@@ -258,21 +258,19 @@ fn tls_of(mode: Option<&str>, ca: Option<String>) -> Result<Tls> {
 }
 
 fn percent_decode(s: &str) -> Result<String> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = bytes
-                .get(i + 1..i + 3)
-                .and_then(|h| std::str::from_utf8(h).ok())
+    let bad = || Error::InvalidRequest(format!("bad percent escape in {s:?}"));
+    let mut out = Vec::with_capacity(s.len());
+    let mut bytes = s.bytes();
+    while let Some(b) = bytes.next() {
+        if b == b'%' {
+            let hex = [bytes.next().ok_or_else(bad)?, bytes.next().ok_or_else(bad)?];
+            let hex = std::str::from_utf8(&hex)
+                .ok()
                 .and_then(|h| u8::from_str_radix(h, 16).ok())
-                .ok_or_else(|| Error::InvalidRequest(format!("bad percent escape in {s:?}")))?;
+                .ok_or_else(bad)?;
             out.push(hex);
-            i += 3;
         } else {
-            out.push(bytes[i]);
-            i += 1;
+            out.push(b);
         }
     }
     String::from_utf8(out).map_err(|_| Error::InvalidRequest(format!("{s:?} is not UTF-8")))
@@ -1761,8 +1759,13 @@ mod tests {
                 _ => c.execute(1).await.map(|_| ()),
             };
             if r.is_ok() {
-                // Whatever the noise let through, reading on ends.
-                while let Ok(Some(_)) = c.next_row().await {}
+                // Whatever the noise let through, reading on ends: a few
+                // KiB of noise hold far fewer rows than this bound.
+                let mut rows = 0_u32;
+                while let Ok(Some(_)) = c.next_row().await {
+                    rows += 1;
+                    assert!(rows < 100_000, "case {case}: reading never ends");
+                }
             }
         }
     }
