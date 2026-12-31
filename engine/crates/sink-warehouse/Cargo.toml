@@ -1,0 +1,27 @@
+[package]
+name = "dexaflow-sink-warehouse"
+version = "0.0.0"
+description = "Dexa Engine: the commit protocol of a warehouse sink loaded from staged Parquet (ADR 0127)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+arrow-schema = "60.3.0"
+dexaflow-engine-core = { path = "../core", version = "0.0.0" }
+dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+arrow-array = "60.3.0"
+dexaflow-engine-commit = { path = "../commit", version = "0.0.0" }
+futures = { version = "0.3.34", default-features = false, features = ["std"] }
+object_store = { version = "0.14.3", default-features = false, features = ["fs"] }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

@@ -15,4 +15,7 @@ exclude_re = [
   # these lists only feed the planner's "Did you mean" hint, and the empty
   # list they return is what the mutants return or close to it.
   '<impl ContextProvider for Provider>::(udaf_names|udwf_names|higher_order_function_names)',
+  # The shared warehouse trait's default answers an empty list; a mutant
+  # that returns another empty list is the same value.
+  'sink-warehouse/src/warehouse.rs:.*replace Warehouse::statement_cost -> .* with vec!\[\]',
 ]
