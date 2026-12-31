@@ -24,6 +24,7 @@ fn the_schema_setting_maps_to_the_source_policy() {
         (None, OnSchemaChange::Fail),
         (Some("fail"), OnSchemaChange::Fail),
         (Some("add_columns"), OnSchemaChange::AddColumns),
+        (Some("ignore"), OnSchemaChange::IgnoreNew),
         (Some("ignore_new"), OnSchemaChange::IgnoreNew),
     ] {
         let mut v = json!({

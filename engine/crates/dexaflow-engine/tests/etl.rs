@@ -1584,7 +1584,7 @@ fn add_columns_fails_the_plan_while_the_sink_cannot_evolve_its_table() {
     let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
     assert_eq!(code, Some(3), "{log}");
     assert!(log.contains("new: extra"), "{log}");
-    assert!(log.contains("ignore_new"), "{log}");
+    assert!(log.contains("on_schema_change: ignore to load"), "{log}");
     assert_eq!(objects(&fx), before, "the plan wrote nothing");
 }
 
