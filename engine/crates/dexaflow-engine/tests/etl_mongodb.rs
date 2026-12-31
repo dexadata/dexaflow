@@ -5,7 +5,8 @@
 //!
 //! The tests need a MongoDB replica set in `DEXAFLOW_ENGINE_TEST_MONGODB`
 //! (as for the MongoDB source's conformance kit). Without it they skip
-//! locally and fail under CI.
+//! locally and fail under CI; set to `skip` (as CI does when nothing MongoDB
+//! changed) they skip.
 
 #![allow(clippy::panic, clippy::unwrap_used, reason = "test fixtures")]
 
@@ -24,6 +25,7 @@ const ROWS: i64 = 20_000;
 
 fn server() -> Option<String> {
     match std::env::var("DEXAFLOW_ENGINE_TEST_MONGODB") {
+        Ok(v) if v == "skip" => None,
         Ok(v) if !v.is_empty() => Some(v),
         _ => {
             assert!(

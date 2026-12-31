@@ -301,6 +301,12 @@ docker exec mongo mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_i
 export DEXAFLOW_ENGINE_TEST_MONGODB="mongodb://127.0.0.1:27017/?directConnection=true"
 ```
 
+CI starts that server only when a pull request touches what the kit covers
+(the MongoDB source, the source contract, the stream dispatch, the lock
+file or the test environment action); otherwise it sets the variable to
+`skip`, the kit and `etl_mongodb` skip, and the crate's lines leave the
+coverage floor.
+
 ## Sink type table
 
 Every source maps its types to Arrow (each source documents its own table,

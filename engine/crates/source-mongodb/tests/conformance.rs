@@ -5,7 +5,9 @@
 //! `mongodb://127.0.0.1:27017/?directConnection=true` of a throwaway replica
 //! set (a single member one is enough) without TLS. Each test works in a
 //! database of its own and drops it. Without the variable the tests skip,
-//! except under CI, where a missing server fails them instead.
+//! except under CI, where a missing server fails them instead. CI sets it to
+//! `skip` when neither the MongoDB source nor the source contract changed,
+//! so the server is not started for unrelated changes.
 
 #![allow(
     clippy::panic,
@@ -69,7 +71,12 @@ impl Db {
     }
 
     async fn with(hold: Hold) -> Option<Self> {
-        let Ok(url) = std::env::var(ENV) else {
+        let url = std::env::var(ENV).ok().filter(|u| !u.is_empty());
+        if url.as_deref() == Some("skip") {
+            eprintln!("{ENV} is skip: nothing the kit covers changed");
+            return None;
+        }
+        let Some(url) = url else {
             assert!(
                 std::env::var_os("CI").is_none(),
                 "{ENV} is not set: the conformance kit needs a MongoDB replica set in CI"
@@ -693,6 +700,35 @@ async fn after_the_first_publish_kinds_come_from_the_table_not_the_sample() {
     req.unknown_types = UnknownTypes::Fail;
     let e = source.plan(&req).await.unwrap_err();
     assert!(e.to_string().contains(r#""d" (string, int)"#), "{e}");
+    // Under text the same new field is added as json.
+    req.unknown_types = UnknownTypes::Text;
+    let plan = source.plan(&req).await.unwrap();
+    let d = plan.columns.iter().find(|c| c.name == "d").unwrap();
+    assert_eq!(d.kind, Kind::Json);
+    // A declared kind is not a guess: one the table does not hold fails,
+    // the table's own kind and a field the sample did not see are fine.
+    let declare = |kind: &str| {
+        Some(vec![
+            DeclaredField {
+                name: "a".into(),
+                kind: kind.into(),
+            },
+            DeclaredField {
+                name: "at".into(),
+                kind: "date".into(),
+            },
+        ])
+    };
+    req.declared = declare("long");
+    let e = source.plan(&req).await.unwrap_err();
+    assert!(
+        e.to_string()
+            .contains(r#"field "a" is declared long but the table holds int"#),
+        "{e}"
+    );
+    req.declared = declare("int");
+    let plan = source.plan(&req).await.unwrap();
+    assert_eq!(kinds(&plan)[..3], kinds(&first)[..]);
     db.drop().await;
 }
 

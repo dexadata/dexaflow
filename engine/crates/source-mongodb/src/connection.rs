@@ -335,6 +335,8 @@ mod tests {
         assert!(e.to_string().contains("disagree"), "{e}");
         let e = cfg("h", None, &json!({"ssl": 1})).unwrap_err();
         assert!(e.to_string().contains("not true or false"), "{e}");
+        let e = cfg("h", None, &json!({"tls": "yes"})).unwrap_err();
+        assert!(e.to_string().contains("not true or false"), "{e}");
         let e = cfg("mongodb://u:p@h", None, &json!({})).unwrap_err();
         assert!(e.to_string().contains("holds credentials"), "{e}");
         let e = cfg("h", None, &json!({"connect_timeout": "soon"})).unwrap_err();

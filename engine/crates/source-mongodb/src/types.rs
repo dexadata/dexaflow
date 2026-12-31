@@ -449,7 +449,7 @@ pub fn infer(observed: &Observed, strict: bool) -> Result<Vec<PlannedColumn>, Ve
 /// The columns of the table a sink already published, in its order, with
 /// the rescue column left out (ADR 0128 item 7: after the first publish the
 /// kinds come from the table, never from a new sample). A field names its
-/// kind in its metadata (`dexaflow.source_type`, as [`arrow_schema`]
+/// kind in its metadata (`dexaflow.source_type`, as [`arrow_schema()`]
 /// writes it). A sink that keeps only the Arrow type gives the kind back
 /// from it; a text column without metadata keeps the kind of `sampled` when
 /// that kind is text too, and is `json` otherwise.
@@ -470,7 +470,7 @@ pub fn published(schema: &Schema, sampled: &[PlannedColumn]) -> Result<Vec<Plann
             .get(SOURCE_TYPE_KEY)
             .and_then(|t| t.strip_prefix("mongodb "))
             .and_then(|t| Kind::parse(t).ok())
-            .filter(|k| same_arrow_type(&k.data_type(), ty));
+            .filter(|k| k.data_type() == *ty);
         let kind = match named {
             Some(kind) => kind,
             None => match ty {
@@ -496,15 +496,6 @@ pub fn published(schema: &Schema, sampled: &[PlannedColumn]) -> Result<Vec<Plann
         columns.push(PlannedColumn::new(name.as_str(), kind, "published"));
     }
     Ok(columns)
-}
-
-/// Whether a published column of `published` takes a kind of `ours`: the
-/// same type, a time zone written either way.
-fn same_arrow_type(ours: &DataType, published: &DataType) -> bool {
-    match (ours, published) {
-        (DataType::Timestamp(a, Some(_)), DataType::Timestamp(b, Some(_))) => a == b,
-        _ => ours == published,
-    }
 }
 
 /// The columns of a declared schema, in its order, `_id` first: from the
@@ -647,6 +638,18 @@ mod tests {
             .map(|c| c.kind)
             .collect();
         assert_eq!(kinds, [Kind::Int64, Kind::Json]);
+        let ns = Schema::new(vec![
+            Field::new(
+                "a",
+                DataType::Timestamp(TimeUnit::Nanosecond, Some("UTC".into())),
+                true,
+            )
+            .with_metadata(std::collections::HashMap::from([(
+                SOURCE_TYPE_KEY.to_owned(),
+                "mongodb date".to_owned(),
+            )])),
+        ]);
+        assert!(published(&ns, &[]).is_err(), "a date is microseconds");
         let odd = Schema::new(vec![Field::new("a", DataType::Int16, true)]);
         let e = published(&odd, &[]).unwrap_err();
         assert!(e.contains(r#""a" is Int16"#), "{e}");
