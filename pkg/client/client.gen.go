@@ -347,6 +347,9 @@ type Connection struct {
 	Password *string `json:"password,omitempty"`
 	Port     *int    `json:"port,omitempty"`
 	Schema   *string `json:"schema,omitempty"`
+
+	// TeamName Airflow's team. Dexaflow has no teams, so it is null.
+	TeamName *string `json:"team_name,omitempty"`
 }
 
 // ConnectionBody Connection create/replace payload. connection_id is required on POST (taken from the path on PATCH). password and extra are write-only. Every optional field is tri-state: omit the key to preserve the stored value (a partial write never wipes a field it does not mention, so the unreadable password survives a `--host`-only edit), send an empty string to clear the field, or send a value to set it. A password equal to the mask `***`, and any key inside `extra` whose value is exactly `***`, is treated as "unchanged", so re-submitting a connection read back from GET (whose secrets are masked) never overwrites the real secret with the mask. On PATCH an empty password also keeps the stored one (the edit form sends a blank back for an untouched field); set the connection again with POST to clear it. PATCH honors the `update_mask` query parameter as Airflow does: a field the mask leaves out keeps its stored value.

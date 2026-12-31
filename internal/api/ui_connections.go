@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,39 +36,28 @@ func redactExtra(extra string) string {
 	if extra == "" {
 		return extra
 	}
-	var m map[string]any
-	if err := json.Unmarshal([]byte(extra), &m); err != nil {
+	n, err := parseOrderedJSON(extra)
+	if err != nil || n.kind != '{' {
 		return secretMask // not a JSON object → fail closed rather than echo a possible secret
 	}
-	redactMap(m)
-	b, err := json.Marshal(m)
-	if err != nil {
-		return secretMask
-	}
-	return string(b)
+	n.redact()
+	// Written back as Airflow's ConnectionResponse does, with Python's
+	// json.dumps (#3112): keys in their stored order, ", " and ": ".
+	var b bytes.Buffer
+	n.writePython(&b)
+	return b.String()
 }
 
-// redactMap masks, to secretMask, every value whose key is sensitive, recursing
+// redact masks, to secretMask, every value whose key is sensitive, recursing
 // into nested objects and arrays so a secret nested under a non-sensitive key
 // (extra is free-form) is still caught, not just top-level ones.
-func redactMap(m map[string]any) {
-	for k, v := range m {
-		if isSensitiveKey(k) {
-			m[k] = secretMask
+func (n *jsonNode) redact() {
+	for i, v := range n.values {
+		if n.kind == '{' && isSensitiveKey(n.keys[i]) {
+			n.values[i] = &jsonNode{kind: 's', text: secretMask}
 			continue
 		}
-		redactAny(v)
-	}
-}
-
-func redactAny(v any) {
-	switch t := v.(type) {
-	case map[string]any:
-		redactMap(t)
-	case []any:
-		for _, e := range t {
-			redactAny(e)
-		}
+		v.redact()
 	}
 }
 
@@ -100,6 +90,8 @@ type connectionDTO struct {
 	// with no extra. Omitted otherwise, so a readable connection renders
 	// exactly as Airflow's ConnectionResponse.
 	ExtraUnreadable bool `json:"extra_unreadable,omitempty"`
+	// TeamName is Airflow 3.3's team; Dexaflow has no teams, so it is null.
+	TeamName *string `json:"team_name"`
 }
 
 type connectionCollectionDTO struct {
@@ -262,7 +254,7 @@ func unmaskExtra(incoming, stored string) (result string, preserve bool) {
 
 // unmaskMap replaces, in place, every masked value in in with the value at the
 // same key in stored, recursing into nested objects AND arrays (mirroring
-// redactMap/redactAny, which mask secrets nested under arrays too). topLevel
+// jsonNode.redact, which masks secrets nested under arrays too). topLevel
 // governs what happens to a masked string with no stored counterpart: at the top
 // level it is deleted (a spurious masked key is dropped, never persisted as a
 // literal mask), but deeper it is LEFT in place so containsMask forces the whole
@@ -297,7 +289,7 @@ func unmaskMap(in, stored map[string]any, topLevel bool) {
 }
 
 // unmaskSlice restores masked values inside an array by aligning with the stored
-// array by index, mirroring redactAny's array recursion. A masked string element
+// array by index, mirroring jsonNode.redact's array recursion. A masked string element
 // is restored from the stored element at the same index when present; map and
 // nested-array elements are recursed. Anything a mask cannot be resolved from
 // (a shorter/absent stored array, a type mismatch) is left as the mask, so

@@ -2302,6 +2302,10 @@ components:
             client that parses it as JSON still can. Reading the connection
             alone, or updating it, answers 500 with a message naming it, and the
             stored extra is kept.
+        team_name:
+          type: string
+          nullable: true
+          description: Airflow's team. Dexaflow has no teams, so it is null.
 
     ConnectionBody:
       type: object

@@ -173,9 +173,3 @@ id = "variable-is-encrypted"
 issue = 3112
 reason = "A variable reads is_encrypted false on Local; Airflow encrypts it with its Fernet key and reads true."
 paths = ["api_variable/variable/is_encrypted"]
-
-[[gap]]
-id = "connection-read-fields"
-issue = 3112
-reason = "A connection's extra is re-serialized (spacing differs from what was sent), and team_name is missing."
-paths = ["conn_reader/connection/extra", "*/team_name"]
