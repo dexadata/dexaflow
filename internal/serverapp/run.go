@@ -149,6 +149,10 @@ type Options struct {
 	TrustedIssuerOrigins []string
 }
 
+// serverServiceName is the service.name of the control plane's spans;
+// OTEL_SERVICE_NAME overrides it (#3057).
+const serverServiceName = "dexaflow-server"
+
 // Run builds every component and serves until ctx is done. A nil
 // opts.Config is loaded the way the binary loads it: the config file named
 // by DEXAFLOW_CONFIG (or LEOFLOW_CONFIG), then the environment. Its error
@@ -160,7 +164,7 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	tel, shutdownTel, err := observability.Setup(ctx, observability.Config{
-		ServiceName:    "leoflow-server",
+		ServiceName:    serverServiceName,
 		LogLevel:       cfg.Observability.LogLevel,
 		LogFormat:      cfg.Observability.LogFormat,
 		OTelEnabled:    cfg.Observability.OTel.Enabled,

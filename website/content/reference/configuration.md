@@ -1964,8 +1964,7 @@ would break running installations: the Postgres database names (`leoflow`,
 `leoflow_dev`), the Local cluster (`leoflow-dev`), the `leoflow.io/*` labels and
 annotations on task pods, the `LEOFLOW_*` variables the control plane passes
 to task pods (agents built before the rename only read those), and the
-OpenTelemetry service name `leoflow-server` (traces stay continuous across the
-upgrade), and the internal Python modules `leoflow_runtime` and `leoflow_parser`
+internal Python modules `leoflow_runtime` and `leoflow_parser`
 (task images built before the rename run the former, and existing `config.yaml`
 files name the latter in `parser_cmd`). Also kept, for the same reason:
 

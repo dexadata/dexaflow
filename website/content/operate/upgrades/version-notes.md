@@ -2808,3 +2808,20 @@ Before upgrading, search your projects for `context:` and `labels:` under
 `build:` and remove them. If a monorepo needed a parent directory as the
 context, keep `dexaflow.yaml` in the directory the build should read and list
 the shared files in `include_paths`.
+
+## Upgrading to 0.7.0: traces report dexaflow-server
+
+The server's spans carry `service.name=dexaflow-server` instead of
+`leoflow-server`, and the instrumentation scope `dexaflow` instead of `leoflow`
+([#3057](https://github.com/dexadata/dexaflow/issues/3057)). Only the names
+change: the spans, their attributes and the sampling stay the same.
+
+A tracing backend lists the server as a new service from the upgrade on, so a
+saved query, dashboard or alert that filters on `service.name="leoflow-server"`
+stops matching new spans. Before upgrading, change those filters to
+`dexaflow-server`, or to both names while the old traces age out.
+
+The server now honors the standard `OTEL_SERVICE_NAME` variable. To keep the
+old name for a while, set `OTEL_SERVICE_NAME=leoflow-server` on the control
+plane (with the chart, in `extraEnv`) and remove it once the
+queries are moved. The scope is `dexaflow` either way.

@@ -64,7 +64,7 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		return nil, nil, fmt.Errorf(
 			"observability.otel.sample_ratio must be between 0 and 1 (got %v)", cfg.SampleRatio)
 	case cfg.OTelEnabled:
-		tp, err := newTracerProvider(ctx, cfg.OTelEndpoint, cfg.ServiceName,
+		tp, err := newTracerProvider(ctx, cfg.OTelEndpoint, serviceName(cfg.ServiceName),
 			newSampler(cfg.SampleRatio, cfg.SkipProbeSpans))
 		if err != nil {
 			return nil, nil, err
@@ -86,7 +86,7 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		// SetTracerProvider's at init) cannot leave a real exporter live
 		// behind our back. The downstream effect we are blocking: the api
 		// handler middleware (internal/api/observe.go) calls
-		// otel.Tracer("leoflow") which resolves through this global; with
+		// otel.Tracer(TracerScope) which resolves through this global; with
 		// a real provider behind it, every request creates a recording
 		// span and the batcher tries to flush to localhost:4317 (#319).
 		otel.SetTracerProvider(noop.NewTracerProvider())
@@ -96,6 +96,6 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		Logger:   logger,
 		Metrics:  metrics,
 		Registry: reg,
-		Tracer:   otel.Tracer(cfg.ServiceName),
+		Tracer:   otel.Tracer(TracerScope),
 	}, shutdown, nil
 }
