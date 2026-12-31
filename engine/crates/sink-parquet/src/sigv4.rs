@@ -170,19 +170,21 @@ pub(crate) fn sign(
 }
 
 fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
-        {
+    let mut out = Vec::with_capacity(s.len());
+    let mut rest = s.as_bytes();
+    while let Some((&c, tail)) = rest.split_first() {
+        let escaped = (c == b'%')
+            .then(|| tail.get(..2))
+            .flatten()
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        if let Some(v) = escaped {
             out.push(v);
-            i += 3;
+            rest = tail.get(2..).unwrap_or_default();
         } else {
-            out.push(if b[i] == b'+' { b' ' } else { b[i] });
-            i += 1;
+            out.push(if c == b'+' { b' ' } else { c });
+            rest = tail;
         }
     }
     String::from_utf8_lossy(&out).into_owned()
@@ -200,6 +202,9 @@ mod tests {
     fn a_short_or_bad_escape_is_kept_as_it_is() {
         assert_eq!(percent_decode("a%20b+c"), "a b c");
         assert_eq!(percent_decode("%41"), "A");
+        assert_eq!(percent_decode("%41%42c%2"), "ABc%2");
+        // A sign is no hex digit, though the integer parser takes it.
+        assert_eq!(percent_decode("%+1"), "% 1");
         for kept in ["a%4", "%", "%zz", "a%"] {
             assert_eq!(percent_decode(kept), kept, "{kept}");
         }

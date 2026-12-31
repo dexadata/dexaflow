@@ -251,10 +251,10 @@ impl ParquetSink {
             let root = Path::parse(&rel).map_err(|e| Error::Invalid(format!("{location}: {e}")))?;
             (Arc::clone(&self.store), root)
         };
+        // The pointer is the catalog already, from with_catalog.
         Ok(Self {
             store,
             layout: Layout::new(root, &location),
-            pointer: rest as Arc<dyn TablePointer>,
             ..self
         })
     }
