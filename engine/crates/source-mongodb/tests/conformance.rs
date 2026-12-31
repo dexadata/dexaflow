@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use arrow_array::cast::AsArray;
-use arrow_array::types::{Int32Type, Int64Type, TimestampMillisecondType};
+use arrow_array::types::{Int32Type, Int64Type, TimestampMicrosecondType};
 use arrow_array::{Array, RecordBatch};
 use bson::{Bson, Document, doc, oid::ObjectId};
 use dexaflow_source_mongodb::{
@@ -228,9 +228,9 @@ async fn every_kind_reads_with_its_type_and_shapes_that_do_not_fit_become_json()
     assert!(column(&b, "maybe").is_null(row));
     assert_eq!(
         column(&b, "at")
-            .as_primitive::<TimestampMillisecondType>()
+            .as_primitive::<TimestampMicrosecondType>()
             .value(row),
-        1_700_000_000_000
+        1_700_000_000_000_000
     );
     assert!(
         column(&b, "_rescued_data").null_count() == 2,
@@ -466,7 +466,12 @@ async fn incremental_streams_read_past_the_stored_bound() {
             previous_bound: Some(first_bound),
         };
         let plan = source.plan(&req).await.unwrap();
-        assert!(plan.splits().is_empty(), "{cursor}: {}", plan.split_reason);
+        assert_eq!(
+            plan.splits(),
+            &[] as &[Split],
+            "{cursor}: {}",
+            plan.split_reason
+        );
         assert_eq!(plan.bound(), None);
 
         let base = if cursor == "seq" { 100 } else { 10_000 };
@@ -628,7 +633,7 @@ async fn discovery_lists_collections_and_a_missing_one_is_named() {
         .await
         .unwrap();
     let plan = source.plan(&db.request("empty")).await.unwrap();
-    assert!(plan.splits().is_empty());
+    assert_eq!(plan.splits(), &[] as &[Split]);
 
     // A split of another plan is refused.
     let plan = source.plan(&db.request("a")).await.unwrap();

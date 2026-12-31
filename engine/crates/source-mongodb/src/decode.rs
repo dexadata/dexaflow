@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use arrow_array::builder::{
     BinaryBuilder, BooleanBuilder, Float64Builder, Int32Builder, Int64Builder, StringBuilder,
-    TimestampMillisecondBuilder,
+    TimestampMicrosecondBuilder,
 };
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::SchemaRef;
@@ -54,7 +54,7 @@ enum Column {
     Int64(Int64Builder),
     Double(Float64Builder),
     Boolean(BooleanBuilder),
-    Date(TimestampMillisecondBuilder),
+    Date(TimestampMicrosecondBuilder),
     Binary(BinaryBuilder),
 }
 
@@ -68,7 +68,7 @@ impl Column {
             Kind::Int64 => Self::Int64(Int64Builder::with_capacity(rows)),
             Kind::Double => Self::Double(Float64Builder::with_capacity(rows)),
             Kind::Boolean => Self::Boolean(BooleanBuilder::with_capacity(rows)),
-            Kind::Date => Self::Date(TimestampMillisecondBuilder::with_capacity(rows)),
+            Kind::Date => Self::Date(TimestampMicrosecondBuilder::with_capacity(rows)),
             Kind::Binary => Self::Binary(BinaryBuilder::with_capacity(rows, rows * 16)),
         }
     }
@@ -117,7 +117,12 @@ fn append(col: &mut Column, kind: Kind, value: &RawBsonRef<'_>) -> bool {
         (Column::Double(b), _, RawBsonRef::Double(v)) => b.append_value(*v),
         (Column::Double(b), _, RawBsonRef::Int32(v)) => b.append_value(f64::from(*v)),
         (Column::Boolean(b), _, RawBsonRef::Boolean(v)) => b.append_value(*v),
-        (Column::Date(b), _, RawBsonRef::DateTime(d)) => b.append_value(d.timestamp_millis()),
+        (Column::Date(b), _, RawBsonRef::DateTime(d)) => {
+            match d.timestamp_millis().checked_mul(1000) {
+                Some(us) => b.append_value(us),
+                None => return false,
+            }
+        }
         (Column::Binary(b), _, RawBsonRef::Binary(bin)) if Seen::of(value) == Seen::Binary => {
             b.append_value(bin.bytes);
         }
@@ -334,7 +339,7 @@ fn id_text(doc: &RawDocument) -> String {
 #[cfg(test)]
 mod tests {
     use arrow_array::cast::AsArray;
-    use arrow_array::types::{Float64Type, Int32Type, Int64Type, TimestampMillisecondType};
+    use arrow_array::types::{Float64Type, Int32Type, Int64Type, TimestampMicrosecondType};
     use arrow_array::{Array, BinaryArray, BooleanArray};
     use bson::spec::BinarySubtype;
     use bson::{Binary, Decimal128, oid::ObjectId, rawdoc};
@@ -399,8 +404,8 @@ mod tests {
             .downcast_ref::<BooleanArray>()
             .unwrap();
         assert!(b.value(0) && b.is_null(1));
-        let t = batch.column(6).as_primitive::<TimestampMillisecondType>();
-        assert_eq!(t.value(0), 1_700_000_000_123);
+        let t = batch.column(6).as_primitive::<TimestampMicrosecondType>();
+        assert_eq!(t.value(0), 1_700_000_000_123_000);
         assert_eq!(t.timezone(), Some("UTC"));
         assert_eq!(text(7, 0), "12345678901234567890.123456789");
         let bin = batch
@@ -444,6 +449,21 @@ mod tests {
         assert_eq!(r.value(1), r#"{"extra":{"x":1},"gone":null,"n":"two"}"#);
         assert_eq!(r.value(2), r#"{"n":9000000000}"#);
         assert_eq!(dec.rescued_values(), 4);
+    }
+
+    #[test]
+    fn a_date_past_the_microsecond_range_is_a_bad_value() {
+        let cols = vec![col("t", Kind::Date)];
+        let mut dec = Decoder::new(&cols, OnBadValue::Rescue, BatchLimits::default());
+        dec.push(&rawdoc! { "t": bson::DateTime::MAX }).unwrap();
+        dec.push(&rawdoc! { "t": bson::DateTime::from_millis(-1) })
+            .unwrap();
+        let batch = dec.finish().unwrap().unwrap();
+        let t = batch.column(0).as_primitive::<TimestampMicrosecondType>();
+        assert!(t.is_null(0));
+        assert_eq!(t.value(1), -1000);
+        let r = batch.column(1).as_string::<i32>().value(0).to_owned();
+        assert!(r.starts_with(r#"{"t":{"$date":"#), "{r}");
     }
 
     #[test]

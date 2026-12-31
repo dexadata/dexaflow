@@ -14,7 +14,7 @@
 //! | `long` | int, long | `Int64` |
 //! | `double` | int, double | `Float64` |
 //! | `bool` | bool | `Boolean` |
-//! | `date` | date | `Timestamp(ms, UTC)` |
+//! | `date` | date | `Timestamp(us, UTC)`: the milliseconds times 1000, as the lake formats take time (a date past year 294,000 does not fit and is a bad value) |
 //! | `decimal` | decimal | `Utf8`, the decimal's own digits (34 digits and an exponent do not fit a fixed scale) |
 //! | `binData` | binData of any subtype but 4 | `Binary` |
 //! | `uuid` | binData subtype 4 of 16 bytes | `Utf8`, hyphenated |
@@ -155,7 +155,7 @@ impl Kind {
             Self::Int64 => DataType::Int64,
             Self::Double => DataType::Float64,
             Self::Boolean => DataType::Boolean,
-            Self::Date => DataType::Timestamp(TimeUnit::Millisecond, Some("UTC".into())),
+            Self::Date => DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
             Self::Binary => DataType::Binary,
         }
     }
@@ -671,7 +671,7 @@ mod tests {
         );
         assert_eq!(
             s.field(1).data_type(),
-            &DataType::Timestamp(TimeUnit::Millisecond, Some("UTC".into()))
+            &DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
         );
         assert_eq!(s.field(2).name(), RESCUED_COLUMN);
         assert_eq!(arrow_schema(&cols, false).fields().len(), 2);
