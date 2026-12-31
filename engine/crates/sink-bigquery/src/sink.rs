@@ -255,8 +255,8 @@ fn layout(spec: &LayoutSpec, table_schema: &str) -> Result<Layout, Error> {
                 .as_str()
             {
                 "date" => TimeType::Date,
-                "timestamptz" => TimeType::Timestamp,
-                "timestamp" => TimeType::Datetime,
+                // The load gives a zoneless timestamp the type TIMESTAMP.
+                "timestamptz" | "timestamp" => TimeType::Timestamp,
                 other => {
                     return Err(Error::Invalid(format!(
                         "partition_by {}: a {other} column; partition by a date or timestamp column",
@@ -306,8 +306,7 @@ fn fields(table_schema: &str) -> Result<Vec<Field>, Error> {
 /// The BigQuery types the load job gives a staged column of type `arrow`:
 /// the Parquet sink's type table, then the load's own mapping, with
 /// decimals as NUMERIC when they fit (38, 9) and BIGNUMERIC otherwise.
-/// Empty for a type the staging does not write. A zoneless timestamp may
-/// load as either, so both are taken until a live run pins it.
+/// Empty for a type the staging does not write.
 fn load_types(arrow: &DataType) -> &'static [&'static str] {
     const fn decimal(precision: u8, scale: i8) -> &'static [&'static str] {
         if scale >= 0 && scale <= 9 && (precision as i16) - (scale as i16) <= 29 {
@@ -334,8 +333,8 @@ fn load_types(arrow: &DataType) -> &'static [&'static str] {
         }
         DataType::Date32 => &["DATE"],
         DataType::Time64(TimeUnit::Microsecond) => &["TIME"],
-        DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => &["TIMESTAMP"],
-        DataType::Timestamp(TimeUnit::Microsecond, None) => &["DATETIME", "TIMESTAMP"],
+        // A zoneless timestamp loads as TIMESTAMP too (live run of 2026-12-31).
+        DataType::Timestamp(TimeUnit::Microsecond, _) => &["TIMESTAMP"],
         DataType::Utf8 | DataType::LargeUtf8 => &["STRING"],
         DataType::Binary | DataType::LargeBinary | DataType::FixedSizeBinary(_) => &["BYTES"],
         _ => &[],

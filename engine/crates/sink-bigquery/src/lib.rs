@@ -37,7 +37,7 @@
 //! | Date32 | DATE |
 //! | Time64(us) | TIME |
 //! | Timestamp(us, UTC) | TIMESTAMP |
-//! | Timestamp(us, no zone) | DATETIME; the plan check also takes TIMESTAMP until the live test pins it |
+//! | Timestamp(us, no zone) | TIMESTAMP (the load reads it as UTC) |
 //!
 //! Nested types, timestamps in other units and decimals wider than 38
 //! digits are refused at plan time, by the staging's type table. JSON arrives as

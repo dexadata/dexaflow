@@ -72,8 +72,9 @@ staging writes loads.
 
 The plan compares the stream's columns with the target's before any row is
 read: the same names, and for each column the type the load gives it. A
-zoneless timestamp is taken as `DATETIME` or `TIMESTAMP` until a live run
-pins which one the load picks. A widening the load would accept, such as
+zoneless timestamp loads as `TIMESTAMP`, its value read as UTC, as does a
+timestamp with a zone; a target column of type `DATETIME` is refused. A
+widening the load would accept, such as
 `INT64` into a `NUMERIC` column, is refused for now.
 
 ## Live suite
