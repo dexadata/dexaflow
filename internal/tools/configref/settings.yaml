@@ -2477,7 +2477,8 @@ environment:
       Experimental. The Dexa Engine program the agent starts for a `stream`
       task ([ADR 0126](/project/adrs/0126-native-engine-runtime/)) and, when
       `DEXAFLOW_ENGINE_BASH` is on, for a bash task: a path, or a name looked
-      up on `PATH`. Only `DEXAFLOW_ENGINE_BINARY` is read.
+      up on `PATH`. `dexaflow local` sets it to the binary it found. Only
+      `DEXAFLOW_ENGINE_BINARY` is read.
   - name: TASK_STATE_SOCKET
     group: task
     description: >-
@@ -2566,6 +2567,15 @@ environment:
       `termination_grace_period_seconds`, to that value less 20 s;
       `0` kills at once; capped at 40
       ([ADR 0123](/project/adrs/0123-a-stopped-task-gets-sigterm-and-a-grace/)).
+  - name: ENGINE_MAX_CONNECTIONS
+    group: task
+    description: >-
+      Read by the agent from its own environment, never a task's: the most
+      connections one experimental `stream` task opens to its source, written
+      into the engine's task file as `limits.max_connections`; a whole number
+      from 1 to 1024. Unset, the source connector keeps its default.
+      `dexaflow local` sets it from `--engine-max-connections` (default 2),
+      since the Local edition bounds connections inside the task.
   - name: STREAM_TASK_FILE
     group: task
     description: >-
