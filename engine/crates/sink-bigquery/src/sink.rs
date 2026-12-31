@@ -1,40 +1,39 @@
-//! The BigQuery sink: the [`Sink`] contract on top of Parquet staging and a
-//! [`Warehouse`].
+//! The BigQuery sink: the shared warehouse protocol
+//! ([`dexaflow_sink_warehouse::WarehouseSink`]) with BigQuery's names, job
+//! ids and target layout.
 
 use std::sync::Arc;
 
 use arrow_schema::{DataType, SchemaRef, TimeUnit};
 use dexaflow_engine_core::{
-    Attempt, CommitId, CommitOutcome, CommitStatus, DoneMarker, Error, FORMAT, Generation,
-    LoadMode, Manifest, NoObserver, Sink, SinkClass, SinkHead, Step, StepObserver, StreamRef,
+    Attempt, CommitId, CommitOutcome, CommitStatus, DoneMarker, Error, Generation, LoadMode,
+    Manifest, Sink, SinkClass, SinkHead, StepObserver, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetStaging, ParquetWriter};
+use dexaflow_sink_warehouse::WarehouseSink;
 use serde::Deserialize;
 
+pub use dexaflow_sink_warehouse::MAX_PUBLISH_RUNS;
+
 use crate::warehouse::{
-    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
+    Granularity, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
 };
 use crate::{TableId, names};
-
-/// How many times one commit task attempt runs the publish transaction when
-/// a concurrent transaction on the same tables won. Each run has a job id
-/// of its own, since a failed job's id cannot be reused.
-pub const MAX_PUBLISH_RUNS: u32 = 4;
 
 /// The BigQuery sink of one stream: data tasks stage Parquet files on
 /// object storage, and the commit loads them into a stage table and
 /// publishes them into the target in one transaction that records the
 /// commit id and the cursor (ADR 0127 items 6 and 7, *transactional*).
-pub struct BigQuerySink<W> {
-    warehouse: W,
-    staging: ParquetStaging,
-    tables: Tables,
-    attempt: (u32, u64),
-    observer: Arc<dyn StepObserver>,
+pub struct BigQuerySink<W: Warehouse> {
+    inner: WarehouseSink<Bq<W>>,
+}
+
+/// What a stream asks of the target's layout, resolved against the staged
+/// schema in [`Bq::resolve_layout`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LayoutSpec {
     partition: Option<PartitionBy>,
     cluster: Vec<String>,
-    /// What the last publish job that ended used, when the warehouse knows.
-    cost: std::sync::Mutex<Option<JobCost>>,
 }
 
 /// The partitioning a stream asks for, as dbt's `partition_by` names it;
@@ -50,15 +49,16 @@ pub struct PartitionBy {
 /// The most clustering columns BigQuery takes.
 pub const MAX_CLUSTER_COLUMNS: usize = 4;
 
-impl<W: std::fmt::Debug> std::fmt::Debug for BigQuerySink<W> {
+impl<W: Warehouse + std::fmt::Debug> std::fmt::Debug for BigQuerySink<W> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let spec = self.inner.layout();
         f.debug_struct("BigQuerySink")
-            .field("target", &self.tables.target.key())
-            .field("staging", &self.staging)
-            .field("warehouse", &self.warehouse)
-            .field("attempt", &self.attempt)
-            .field("partition", &self.partition)
-            .field("cluster", &self.cluster)
+            .field("target", &self.inner.tables().target.key())
+            .field("staging", self.inner.staging())
+            .field("warehouse", &self.inner.warehouse().0)
+            .field("attempt", &self.inner.commit_attempt())
+            .field("partition", &spec.partition)
+            .field("cluster", &spec.cluster)
             .finish_non_exhaustive()
     }
 }
@@ -72,14 +72,7 @@ impl<W: Warehouse> BigQuerySink<W> {
     /// long.
     pub fn new(warehouse: W, staging: ParquetStaging, target: TableId) -> Result<Self, Error> {
         Ok(Self {
-            warehouse,
-            staging,
-            tables: Tables::of(target)?,
-            attempt: (0, 0),
-            observer: Arc::new(NoObserver),
-            partition: None,
-            cluster: Vec::new(),
-            cost: std::sync::Mutex::default(),
+            inner: WarehouseSink::new(Bq(warehouse), staging, target)?,
         })
     }
 
@@ -91,7 +84,7 @@ impl<W: Warehouse> BigQuerySink<W> {
     /// [`Error::Invalid`] for more than [`MAX_CLUSTER_COLUMNS`] clustering
     /// columns, a column named twice, or a name that cannot be quoted.
     pub fn with_layout(
-        mut self,
+        self,
         partition: Option<PartitionBy>,
         cluster: Vec<String>,
     ) -> Result<Self, Error> {
@@ -110,60 +103,8 @@ impl<W: Warehouse> BigQuerySink<W> {
         if let Some(p) = &partition {
             names::quote_column(&p.field)?;
         }
-        self.partition = partition;
-        self.cluster = cluster;
-        Ok(self)
-    }
-
-    /// The layout of the target for the staged `table_schema`.
-    fn layout(&self, table_schema: &str) -> Result<Layout, Error> {
-        if self.partition.is_none() && self.cluster.is_empty() {
-            return Ok(Layout::default());
-        }
-        let fields = fields(table_schema)?;
-        let type_of = |name: &str| {
-            fields
-                .iter()
-                .find(|f| f.name == name)
-                .map(|f| f.kind.as_str().unwrap_or_default().to_owned())
-                .ok_or_else(|| Error::Invalid(format!("the stream has no column {name}")))
-        };
-        for c in &self.cluster {
-            type_of(c).map_err(|e| Error::Invalid(format!("cluster_by: {e}")))?;
-        }
-        let partition = match &self.partition {
-            None => None,
-            Some(p) => {
-                let kind = match type_of(&p.field)
-                    .map_err(|e| Error::Invalid(format!("partition_by: {e}")))?
-                    .as_str()
-                {
-                    "date" => TimeType::Date,
-                    "timestamptz" => TimeType::Timestamp,
-                    "timestamp" => TimeType::Datetime,
-                    other => {
-                        return Err(Error::Invalid(format!(
-                            "partition_by {}: a {other} column; partition by a date or timestamp column",
-                            p.field
-                        )));
-                    }
-                };
-                if kind == TimeType::Date && p.granularity == Granularity::Hour {
-                    return Err(Error::Invalid(format!(
-                        "partition_by {}: a date column has no hour partitions",
-                        p.field
-                    )));
-                }
-                Some(Partition {
-                    field: p.field.clone(),
-                    kind,
-                    granularity: p.granularity,
-                })
-            }
-        };
-        Ok(Layout {
-            partition,
-            cluster: self.cluster.clone(),
+        Ok(Self {
+            inner: self.inner.with_layout(LayoutSpec { partition, cluster }),
         })
     }
 
@@ -172,157 +113,162 @@ impl<W: Warehouse> BigQuerySink<W> {
     /// (ADR 0127 item 7), so a retried call inside the attempt finds its
     /// job, and the next attempt starts new ones.
     #[must_use]
-    pub fn with_commit_attempt(mut self, try_number: u32, epoch: u64) -> Self {
-        self.attempt = (try_number, epoch);
-        self
+    pub fn with_commit_attempt(self, try_number: u32, epoch: u64) -> Self {
+        Self {
+            inner: self.inner.with_commit_attempt(try_number, epoch),
+        }
     }
 
     /// Reports every step of the protocol to `observer`.
     #[must_use]
-    pub fn with_observer(mut self, observer: Arc<dyn StepObserver>) -> Self {
-        self.observer = observer;
-        self
+    pub fn with_observer(self, observer: Arc<dyn StepObserver>) -> Self {
+        Self {
+            inner: self.inner.with_observer(observer),
+        }
     }
 
     /// The tables this sink writes.
     #[must_use]
     pub fn tables(&self) -> &Tables {
-        &self.tables
+        self.inner.tables()
     }
 
     /// The warehouse.
     #[must_use]
     pub fn warehouse(&self) -> &W {
-        &self.warehouse
-    }
-
-    fn job_id(&self, kind: &str, commit_id: &CommitId, run: u32) -> String {
-        let (t, e) = self.attempt;
-        format!("dexaflow_{kind}_{commit_id}_{t}_{e}_{run}")
-    }
-
-    /// Runs the publish transaction. A run that failed for a reason that may
-    /// pass is asked again under the same job id first: a job whose outcome
-    /// was lost in transit is still running or done, and asking for its id
-    /// returns that outcome instead of starting a second transaction. Only
-    /// a run known to have failed is followed by one under a new id.
-    async fn publish(&self, p: &Publish) -> Result<PublishOutcome, Error> {
-        let mut last = None;
-        for run in 0..MAX_PUBLISH_RUNS {
-            let id = self.job_id("publish", &p.commit_id, run);
-            names::check_job_id(&id)?;
-            let mut result = self.warehouse.publish(&id, p).await;
-            if matches!(result, Err(Error::Store(_))) {
-                result = self.warehouse.publish(&id, p).await;
-            }
-            match result {
-                Err(Error::Store(e)) => {
-                    // The commit log is the truth: a run that failed after
-                    // the transaction committed shows up there.
-                    if self.warehouse.committed(&self.tables, &p.commit_id).await? {
-                        return Ok(PublishOutcome::AlreadyApplied);
-                    }
-                    last = Some(e);
-                }
-                other => {
-                    if other.is_ok() {
-                        *self
-                            .cost
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                            self.warehouse.job_cost(&id);
-                    }
-                    return other;
-                }
-            }
-        }
-        Err(Error::Store(
-            last.unwrap_or_else(|| "publish never ran".into()),
-        ))
-    }
-
-    /// Loads the files into the stage, retried like
-    /// [`BigQuerySink::publish`].
-    async fn load(
-        &self,
-        commit_id: &CommitId,
-        uris: &[String],
-        stage: &TableId,
-    ) -> Result<u64, Error> {
-        let mut last = None;
-        for run in 0..MAX_PUBLISH_RUNS {
-            let id = self.job_id("load", commit_id, run);
-            names::check_job_id(&id)?;
-            let mut result = self.warehouse.load(&id, uris, stage).await;
-            if matches!(result, Err(Error::Store(_))) {
-                result = self.warehouse.load(&id, uris, stage).await;
-            }
-            match result {
-                Err(Error::Store(e)) => last = Some(e),
-                other => return other,
-            }
-        }
-        Err(Error::Store(
-            last.unwrap_or_else(|| "load never ran".into()),
-        ))
+        &self.inner.warehouse().0
     }
 }
 
-impl<W: Warehouse> BigQuerySink<W> {
-    async fn load_and_publish(&self, manifest: &Manifest) -> Result<CommitOutcome, Error> {
-        self.staging.verify(&manifest.files).await?;
-        let (stage, cols, layout) = if manifest.files.is_empty() {
-            (None, Vec::new(), Layout::default())
-        } else {
-            // A layout that cannot be built fails before any load job runs.
-            let layout = self.layout(&manifest.table_schema)?;
-            let stage = self.tables.stage(&manifest.commit_id)?;
-            let uris: Vec<String> = manifest
-                .files
-                .iter()
-                .map(|f| self.staging.uri(&f.path))
-                .collect();
-            let loaded = self.load(&manifest.commit_id, &uris, &stage).await?;
-            if loaded != manifest.rows {
-                return Err(Error::Invalid(format!(
-                    "the load job read {loaded} rows; the markers list {}",
-                    manifest.rows
-                )));
-            }
-            (Some(stage), columns(&manifest.table_schema)?, layout)
-        };
-        self.warehouse
-            .prepare(&self.tables, stage.as_ref(), &layout)
-            .await?;
-        self.observer.reached(Step::SnapshotWritten);
-        let outcome = self
-            .publish(&Publish {
-                tables: self.tables.clone(),
-                stage,
-                columns: cols,
-                mode: manifest.mode,
-                expected: manifest.expected.clone(),
-                commit_id: manifest.commit_id.clone(),
-                cursor_to: manifest.cursor_to.clone(),
-                identity: manifest.identity(),
-                stream: format!(
-                    "{}/{}/{}",
-                    manifest.stream.tenant(),
-                    manifest.stream.dag(),
-                    manifest.stream.stream()
-                ),
-                generation: manifest.generation.key(),
-                rows: manifest.rows,
-            })
-            .await?;
-        Ok(match outcome {
-            PublishOutcome::Applied => {
-                self.observer.reached(Step::Published);
-                CommitOutcome::Applied
-            }
-            PublishOutcome::AlreadyApplied => CommitOutcome::AlreadyApplied,
+/// A BigQuery [`Warehouse`] seen as the shared protocol's warehouse, with
+/// BigQuery's job ids, column rules and layout.
+pub(crate) struct Bq<W>(W);
+
+impl<W: Warehouse> dexaflow_sink_warehouse::Warehouse for Bq<W> {
+    type Table = TableId;
+    type LayoutSpec = LayoutSpec;
+    type Layout = Layout;
+
+    fn statement_id(
+        &self,
+        kind: &str,
+        commit_id: &CommitId,
+        (t, e): (u32, u64),
+        run: u32,
+    ) -> Result<String, Error> {
+        let id = format!("dexaflow_{kind}_{commit_id}_{t}_{e}_{run}");
+        names::check_job_id(&id)?;
+        Ok(id)
+    }
+
+    fn check_column(&self, name: &str) -> Result<(), Error> {
+        names::quote_column(name).map(|_| ())
+    }
+
+    fn resolve_layout(&self, spec: &LayoutSpec, table_schema: &str) -> Result<Layout, Error> {
+        layout(spec, table_schema)
+    }
+
+    async fn head(&self, tables: &Tables) -> Result<Option<SinkHead>, Error> {
+        self.0.head(tables).await
+    }
+
+    async fn committed(&self, tables: &Tables, commit_id: &CommitId) -> Result<bool, Error> {
+        self.0.committed(tables, commit_id).await
+    }
+
+    async fn load(&self, job_id: &str, uris: &[String], stage: &TableId) -> Result<u64, Error> {
+        self.0.load(job_id, uris, stage).await
+    }
+
+    async fn prepare(
+        &self,
+        tables: &Tables,
+        stage: Option<&TableId>,
+        layout: &Layout,
+    ) -> Result<(), Error> {
+        self.0.prepare(tables, stage, layout).await
+    }
+
+    async fn publish(&self, job_id: &str, publish: &Publish) -> Result<PublishOutcome, Error> {
+        self.0.publish(job_id, publish).await
+    }
+
+    async fn columns(
+        &self,
+        table: &TableId,
+    ) -> Result<Option<Vec<dexaflow_sink_warehouse::Column>>, Error> {
+        self.0.columns(table).await
+    }
+
+    fn load_types(&self, arrow: &DataType) -> &'static [&'static str] {
+        load_types(arrow)
+    }
+
+    fn statement_cost(&self, job_id: &str) -> Vec<(&'static str, u64)> {
+        self.0.job_cost(job_id).map_or_else(Vec::new, |c| {
+            vec![
+                ("dexaflow.sink.bytes_billed", c.bytes_billed),
+                ("dexaflow.sink.slot_ms", c.slot_ms),
+            ]
         })
     }
+
+    async fn drop_table(&self, table: &TableId) -> Result<(), Error> {
+        self.0.drop_table(table).await
+    }
+}
+
+/// The layout of the target for `spec` and the staged `table_schema`.
+fn layout(spec: &LayoutSpec, table_schema: &str) -> Result<Layout, Error> {
+    if spec.partition.is_none() && spec.cluster.is_empty() {
+        return Ok(Layout::default());
+    }
+    let fields = fields(table_schema)?;
+    let type_of = |name: &str| {
+        fields
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.kind.as_str().unwrap_or_default().to_owned())
+            .ok_or_else(|| Error::Invalid(format!("the stream has no column {name}")))
+    };
+    for c in &spec.cluster {
+        type_of(c).map_err(|e| Error::Invalid(format!("cluster_by: {e}")))?;
+    }
+    let partition = match &spec.partition {
+        None => None,
+        Some(p) => {
+            let kind = match type_of(&p.field)
+                .map_err(|e| Error::Invalid(format!("partition_by: {e}")))?
+                .as_str()
+            {
+                "date" => TimeType::Date,
+                "timestamptz" => TimeType::Timestamp,
+                "timestamp" => TimeType::Datetime,
+                other => {
+                    return Err(Error::Invalid(format!(
+                        "partition_by {}: a {other} column; partition by a date or timestamp column",
+                        p.field
+                    )));
+                }
+            };
+            if kind == TimeType::Date && p.granularity == Granularity::Hour {
+                return Err(Error::Invalid(format!(
+                    "partition_by {}: a date column has no hour partitions",
+                    p.field
+                )));
+            }
+            Some(Partition {
+                field: p.field.clone(),
+                kind,
+                granularity: p.granularity,
+            })
+        }
+    };
+    Ok(Layout {
+        partition,
+        cluster: spec.cluster.clone(),
+    })
 }
 
 #[derive(Deserialize)]
@@ -384,46 +330,26 @@ fn load_types(arrow: &DataType) -> &'static [&'static str] {
     }
 }
 
-/// The field names of the sink's table schema, in order.
-fn columns(table_schema: &str) -> Result<Vec<String>, Error> {
-    let names: Vec<String> = fields(table_schema)?.into_iter().map(|f| f.name).collect();
-    for n in &names {
-        names::quote_column(n)?;
-    }
-    Ok(names)
-}
-
 impl<W: Warehouse> Sink for BigQuerySink<W> {
     type Writer = ParquetWriter;
 
-    fn class(&self, _mode: LoadMode) -> SinkClass {
-        SinkClass::Transactional
+    fn class(&self, mode: LoadMode) -> SinkClass {
+        self.inner.class(mode)
     }
 
     async fn maintain(&self) -> Result<Option<u64>, Error> {
-        // Staged Parquet that no publish took (a plan whose run never
-        // committed) is swept once past the retention. Stage tables need
-        // nothing: each expires on its own.
-        self.staging.sweep_if_due().await
+        // Stage tables need nothing: each expires on its own.
+        self.inner.maintain().await
     }
 
     fn commit_attributes(&self) -> Vec<(&'static str, u64)> {
-        let cost = *self
-            .cost
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        cost.map_or_else(Vec::new, |c| {
-            vec![
-                ("dexaflow.sink.bytes_billed", c.bytes_billed),
-                ("dexaflow.sink.slot_ms", c.slot_ms),
-            ]
-        })
+        self.inner.commit_attributes()
     }
 
     fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
         // The load job reads every type the staging writes (decimals load
-        // as NUMERIC or BIGNUMERIC), so the staging's table is the sink's.
-        self.staging.check_writable(schema)
+        // as NUMERIC or BIGNUMERIC).
+        self.inner.check_writable(schema)
     }
 
     /// A publish is a BigQuery transaction, which needs nothing of the
@@ -437,65 +363,11 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
     }
 
     async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
-        Ok(self
-            .warehouse
-            .columns(&self.tables.target)
-            .await?
-            .map(|cols| cols.into_iter().map(|c| c.name).collect()))
+        self.inner.published_columns().await
     }
 
     async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
-        let Some(table) = self.warehouse.columns(&self.tables.target).await? else {
-            return Ok(());
-        };
-        let found: Vec<String> = table.iter().map(|c| c.name.clone()).collect();
-        let want: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
-        // The publish names its columns, so their order does not matter.
-        let missing: Vec<&str> = want
-            .iter()
-            .copied()
-            .filter(|w| !found.iter().any(|f| f == w))
-            .collect();
-        let extra: Vec<&str> = found
-            .iter()
-            .map(String::as_str)
-            .filter(|f| !want.contains(f))
-            .collect();
-        // A column both sides have must load as the type the table holds:
-        // the load job would refuse it after the data tasks ran. A widening
-        // BigQuery would take (INT64 into NUMERIC) is refused as well, for
-        // now.
-        let retyped: Vec<String> = schema
-            .fields()
-            .iter()
-            .filter_map(|f| {
-                let column = table.iter().find(|c| &c.name == f.name())?;
-                let loads = load_types(f.data_type());
-                (!loads.is_empty() && !loads.contains(&column.kind.as_str())).then(|| {
-                    format!(
-                        "{} is {} in the stream and {} in the table",
-                        f.name(),
-                        loads.join(" or "),
-                        column.kind
-                    )
-                })
-            })
-            .collect();
-        if missing.is_empty() && extra.is_empty() && retyped.is_empty() {
-            return Ok(());
-        }
-        let mut parts = retyped;
-        if !missing.is_empty() {
-            parts.push(format!("the stream adds {}", missing.join(", ")));
-        }
-        if !extra.is_empty() {
-            parts.push(format!("the table also has {}", extra.join(", ")));
-        }
-        Err(Error::SchemaMismatch(format!(
-            "{} has other columns ({}); the sink does not evolve a table schema yet",
-            self.tables.target.key(),
-            parts.join("; ")
-        )))
+        self.inner.accepts(schema).await
     }
 
     async fn open(
@@ -505,86 +377,31 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
         attempt: &Attempt,
         schema: SchemaRef,
     ) -> Result<ParquetWriter, Error> {
-        self.staging.open(stream, generation, attempt, schema).await
+        self.inner.open(stream, generation, attempt, schema).await
     }
 
     async fn read_marker(&self, location: &str) -> Result<DoneMarker, Error> {
-        self.staging.read_marker(location).await
+        self.inner.read_marker(location).await
     }
 
     async fn read_cursor(&self) -> Result<Option<SinkHead>, Error> {
-        self.warehouse.head(&self.tables).await
+        self.inner.read_cursor().await
     }
 
     async fn commit(&self, manifest: &Manifest) -> Result<CommitOutcome, Error> {
-        if manifest.format != FORMAT
-            || manifest.commit_id != CommitId::of(&manifest.stream, &manifest.generation)
-        {
-            return Err(Error::Invalid(
-                "manifest commit id does not match its generation".into(),
-            ));
-        }
-        if self
-            .warehouse
-            .committed(&self.tables, &manifest.commit_id)
-            .await?
-        {
-            return Ok(CommitOutcome::AlreadyApplied);
-        }
-        // The head is read before anything is loaded, so a commit that can
-        // never apply costs no load job.
-        let head = self.warehouse.head(&self.tables).await?;
-        let attempt = if manifest.expected.holds(head.as_ref()) {
-            self.load_and_publish(manifest).await
-        } else {
-            Err(Error::Conflict)
-        };
-        match attempt {
-            Ok(outcome) => Ok(outcome),
-            // A commit attempt that raced this one may have published (the
-            // head moved past this one's precondition) and cleaned up the
-            // staged files or the stage meanwhile; the log says whether that
-            // is what happened.
-            Err(e) => {
-                if self
-                    .warehouse
-                    .committed(&self.tables, &manifest.commit_id)
-                    .await?
-                {
-                    Ok(CommitOutcome::AlreadyApplied)
-                } else {
-                    Err(e)
-                }
-            }
-        }
+        self.inner.commit(manifest).await
     }
 
     async fn status(&self, commit_id: &CommitId) -> Result<CommitStatus, Error> {
-        Ok(
-            if self.warehouse.committed(&self.tables, commit_id).await? {
-                CommitStatus::Applied
-            } else {
-                CommitStatus::Absent
-            },
-        )
+        self.inner.status(commit_id).await
     }
 
     async fn abort(&self, generation: &Generation, attempt: &Attempt) -> Result<(), Error> {
-        self.staging.abort(generation, attempt).await
+        self.inner.abort(generation, attempt).await
     }
 
     async fn cleanup(&self, generation: &Generation, commit_id: &CommitId) -> Result<u64, Error> {
-        if !self.warehouse.committed(&self.tables, commit_id).await? {
-            return Err(Error::Invalid(format!(
-                "commit {commit_id} is not published"
-            )));
-        }
-        // The target holds a copy of every row: nothing staged is needed.
-        let deleted = self.staging.delete_generation(generation).await?;
-        self.warehouse
-            .drop_table(&self.tables.stage(commit_id)?)
-            .await?;
-        Ok(deleted)
+        self.inner.cleanup(generation, commit_id).await
     }
 }
 
@@ -627,5 +444,71 @@ mod tests {
         ] {
             assert_eq!(load_types(&arrow), want, "{arrow}");
         }
+    }
+
+    /// A BigQuery warehouse that is never called.
+    struct Unused;
+
+    #[allow(
+        clippy::unused_async_trait_impl,
+        reason = "a stub that answers at once"
+    )]
+    impl super::Warehouse for Unused {
+        async fn head(
+            &self,
+            _: &super::Tables,
+        ) -> Result<Option<dexaflow_engine_core::SinkHead>, super::Error> {
+            panic!("not called")
+        }
+        async fn committed(
+            &self,
+            _: &super::Tables,
+            _: &dexaflow_engine_core::CommitId,
+        ) -> Result<bool, super::Error> {
+            panic!("not called")
+        }
+        async fn load(
+            &self,
+            _: &str,
+            _: &[String],
+            _: &super::TableId,
+        ) -> Result<u64, super::Error> {
+            panic!("not called")
+        }
+        async fn prepare(
+            &self,
+            _: &super::Tables,
+            _: Option<&super::TableId>,
+            _: &super::Layout,
+        ) -> Result<(), super::Error> {
+            panic!("not called")
+        }
+        async fn publish(
+            &self,
+            _: &str,
+            _: &super::Publish,
+        ) -> Result<super::PublishOutcome, super::Error> {
+            panic!("not called")
+        }
+        async fn columns(
+            &self,
+            _: &super::TableId,
+        ) -> Result<Option<Vec<dexaflow_sink_warehouse::Column>>, super::Error> {
+            panic!("not called")
+        }
+        fn job_cost(&self, _: &str) -> Option<crate::JobCost> {
+            None
+        }
+        async fn drop_table(&self, _: &super::TableId) -> Result<(), super::Error> {
+            panic!("not called")
+        }
+    }
+
+    #[test]
+    fn the_protocol_checks_columns_with_bigquery_rules() {
+        use dexaflow_sink_warehouse::Warehouse as _;
+        let bq = super::Bq(Unused);
+        bq.check_column("order_id").unwrap();
+        assert!(bq.check_column("a`b").is_err());
     }
 }
