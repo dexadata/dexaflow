@@ -426,9 +426,9 @@ func TestParquetSinkClassTable(t *testing.T) {
 }
 
 // The BigQuery sink publishes data, commit id and cursor in one
-// transaction (ADR 0127 item 7), in replace and append; it has no merge yet.
+// transaction (ADR 0127 item 7), in every mode, merge by key included.
 func TestBigQuerySinkClassTable(t *testing.T) {
-	for _, m := range []domain.StreamMode{domain.StreamModeReplace, domain.StreamModeAppend} {
+	for _, m := range []domain.StreamMode{domain.StreamModeReplace, domain.StreamModeAppend, domain.StreamModeMerge} {
 		if got := sinkClasses[domain.StreamFormatBigQuery][m]; got != transactional {
 			t.Errorf("bigquery %s: class %v, want transactional", m, got)
 		}
@@ -436,8 +436,8 @@ func TestBigQuerySinkClassTable(t *testing.T) {
 	merge := stream()
 	merge.Sink.Format, merge.Sink.Table = domain.StreamFormatBigQuery, "lake.orders"
 	merge.Mode, merge.Key = domain.StreamModeMerge, []string{"id"}
-	if err := CheckSink("orders", merge); err == nil || !strings.Contains(err.Error(), `format "bigquery" in mode "merge"`) {
-		t.Fatalf("bigquery merge must be refused until the sink implements it: %v", err)
+	if err := CheckSink("orders", merge); err != nil {
+		t.Fatalf("bigquery merges by key in one transaction: %v", err)
 	}
 	s := incremental()
 	s.Sink.Format, s.Sink.Table = domain.StreamFormatBigQuery, "lake.orders"
@@ -467,6 +467,10 @@ func TestSpecCarriesTheBigQueryLayout(t *testing.T) {
 	s.Sink.PartitionBy.Granularity = "hour"
 	if got := spec(s, ""); got.Sink.PartitionBy.Granularity != "hour" {
 		t.Fatalf("granularity = %q", got.Sink.PartitionBy.Granularity)
+	}
+	s.Sink.PartitionBy.Immutable = true
+	if got := spec(s, ""); !got.Sink.PartitionBy.Immutable {
+		t.Fatal("immutable did not reach the spec")
 	}
 	if plain := spec(stream(), ""); plain.Sink.PartitionBy != nil || plain.Sink.ClusterBy != nil {
 		t.Fatalf("a sink with no layout got one: %+v", plain.Sink)

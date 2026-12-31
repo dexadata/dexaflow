@@ -269,6 +269,7 @@ fn publish() -> Publish {
         stream: "t/d/orders".into(),
         generation: "run.1.1".into(),
         rows: 3,
+        merge: None,
     }
 }
 
@@ -653,6 +654,7 @@ fn hourly(cluster: &[&str]) -> Layout {
             granularity: Granularity::Hour,
         }),
         cluster: cluster.iter().map(|c| (*c).to_owned()).collect(),
+        omit: Vec::new(),
     }
 }
 
@@ -686,6 +688,7 @@ async fn prepare_checks_the_layout_of_the_target_it_finds() {
             Layout {
                 partition: None,
                 cluster: vec!["id".into()],
+                omit: Vec::new(),
             },
             "partitioned by at (HOUR)",
         ),

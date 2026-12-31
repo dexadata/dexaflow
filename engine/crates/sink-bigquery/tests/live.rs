@@ -273,6 +273,7 @@ async fn appends_conflicts_and_replace_against_bigquery() {
         stream: "t/d/live".into(),
         generation: g3.key(),
         rows: 0,
+        merge: None,
     };
     let id = format!("dexaflow_live_again_{}", std::process::id());
     assert_eq!(

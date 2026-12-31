@@ -623,6 +623,7 @@ fn by_hour() -> PartitionBy {
     PartitionBy {
         field: "at".into(),
         granularity: Granularity::Hour,
+        immutable: false,
     }
 }
 
@@ -718,6 +719,7 @@ async fn a_layout_on_a_column_that_cannot_hold_it_fails_before_loading() {
             Some(PartitionBy {
                 field: "id".into(),
                 granularity: Granularity::Day,
+                immutable: false,
             }),
             vec![],
             "date or timestamp",
@@ -726,6 +728,7 @@ async fn a_layout_on_a_column_that_cannot_hold_it_fails_before_loading() {
             Some(PartitionBy {
                 field: "day".into(),
                 granularity: Granularity::Hour,
+                immutable: false,
             }),
             vec![],
             "no hour partitions",
@@ -734,6 +737,7 @@ async fn a_layout_on_a_column_that_cannot_hold_it_fails_before_loading() {
             Some(PartitionBy {
                 field: "missing".into(),
                 granularity: Granularity::Day,
+                immutable: false,
             }),
             vec![],
             "no column missing",
@@ -776,6 +780,7 @@ fn a_layout_the_service_would_refuse_is_refused_up_front() {
     let bad = Some(PartitionBy {
         field: "a`b".into(),
         granularity: Granularity::Day,
+        immutable: false,
     });
     assert!(f.sink(1).with_layout(bad, vec![]).is_err());
     assert_eq!(MAX_CLUSTER_COLUMNS, 4);

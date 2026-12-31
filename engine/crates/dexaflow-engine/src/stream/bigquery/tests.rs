@@ -127,6 +127,7 @@ fn the_sink_carries_the_layout_the_stream_asks_for() {
     spec.sink.partition_by = Some(crate::stream::PartitionBy {
         field: "at".into(),
         granularity: Some(Granularity::Month),
+        immutable: false,
     });
     spec.sink.cluster_by = vec!["id".into()];
     let s = sink(
@@ -146,6 +147,7 @@ fn the_sink_carries_the_layout_the_stream_asks_for() {
     spec.sink.partition_by = Some(crate::stream::PartitionBy {
         field: "at".into(),
         granularity: None,
+        immutable: false,
     });
     let s = sink(
         &spec,

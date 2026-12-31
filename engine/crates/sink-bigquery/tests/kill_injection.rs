@@ -59,6 +59,14 @@ struct Spec {
     markers: Vec<String>,
     #[serde(default)]
     capture: Capture,
+    #[serde(default = "append")]
+    mode: LoadMode,
+    #[serde(default)]
+    unique_key: Vec<String>,
+}
+
+fn append() -> LoadMode {
+    LoadMode::Append
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,10 +122,10 @@ async fn execute(spec: &Spec, observer: Arc<dyn StepObserver>) -> Outcome {
     let plan = CommitPlan {
         stream: stream(),
         generation: spec.generation.clone(),
-        mode: LoadMode::Append,
+        mode: spec.mode,
         expected: spec.expected.clone(),
         capture: spec.capture,
-        unique_key: Vec::new(),
+        unique_key: spec.unique_key.clone(),
         cursor_column: Some("id".into()),
         cursor_to: Some(Cursor(spec.cursor_to.clone())),
     };
@@ -225,7 +233,7 @@ fn run(spec: &Spec) -> End {
     end(spawn(spec))
 }
 
-async fn stage(root: &FsPath, g: &Generation, ids: std::ops::Range<i64>) -> String {
+async fn stage(root: &FsPath, g: &Generation, ids: impl IntoIterator<Item = i64>) -> String {
     let s = sink(root, 0, Arc::new(NoObserver));
     let batch =
         RecordBatch::try_new(schema(), vec![Arc::new(Int64Array::from_iter_values(ids))]).unwrap();
@@ -263,6 +271,8 @@ fn spec(root: &FsPath, g: &Generation, expected: Expected, to: &str, markers: Ve
         cursor_to: to.into(),
         markers,
         capture: Capture::Cursor,
+        mode: LoadMode::Append,
+        unique_key: Vec::new(),
     }
 }
 
@@ -403,15 +413,29 @@ async fn stage_changes(
     position: &str,
     first_seq: i64,
 ) -> String {
+    let rows: Vec<(i64, Op)> = ids.map(|id| (id, Op::Insert)).collect();
+    stage_ops(root, g, &rows, position, first_seq).await
+}
+
+/// Stages one change row per `(id, op)`, in order, at `position`.
+async fn stage_ops(
+    root: &FsPath,
+    g: &Generation,
+    rows: &[(i64, Op)],
+    position: &str,
+    first_seq: i64,
+) -> String {
     use arrow_array::{StringArray, TimestampMicrosecondArray};
     let s = sink(root, 0, Arc::new(NoObserver));
-    let n = usize::try_from(ids.end - ids.start).unwrap();
+    let n = rows.len();
     let schema = changelog_schema();
     let batch = RecordBatch::try_new(
         Arc::clone(&schema),
         vec![
-            Arc::new(Int64Array::from_iter_values(ids.clone())),
-            Arc::new(StringArray::from(vec![Op::Insert.as_str(); n])),
+            Arc::new(Int64Array::from_iter_values(rows.iter().map(|r| r.0))),
+            Arc::new(StringArray::from_iter_values(
+                rows.iter().map(|r| r.1.as_str()),
+            )),
             Arc::new(Int64Array::from_iter_values(
                 first_seq..first_seq + i64::try_from(n).unwrap(),
             )),
@@ -530,4 +554,199 @@ fn a_changelog_commit_planned_from_an_older_log_head_is_a_conflict() {
     assert_eq!(run(&again), End::Done(Outcome::Conflict));
     assert_eq!(ids(root), (0..100).collect::<Vec<_>>());
     assert_eq!(log_heads(root), [h1]);
+}
+
+/// A log capture merge killed at every step and retried leaves the target
+/// equal to the changes replayed by key: the newest change of each key,
+/// deletes applied, nothing doubled, and the table head moved once.
+#[test]
+fn a_change_merge_killed_at_any_step_then_retried_mirrors_the_source_by_key() {
+    let published = COMMIT_STEPS.iter().position(|s| *s == "published").unwrap();
+    let start = TableHead::first("10");
+    let h1 = start.advance("100", 100, &Numbers).unwrap();
+    // Updates of 50..100 (twice each), deletes of 0..10, inserts of
+    // 100..150, and a delete then insert of 20 (a key change back).
+    let mut second_rows: Vec<(i64, Op)> = Vec::new();
+    second_rows.extend((50..100).map(|id| (id, Op::Update)));
+    second_rows.extend((50..100).map(|id| (id, Op::Update)));
+    second_rows.extend((0..10).map(|id| (id, Op::Delete)));
+    second_rows.extend((100..150).map(|id| (id, Op::Insert)));
+    second_rows.extend([(20, Op::Delete), (20, Op::Insert)]);
+    let n2 = u64::try_from(second_rows.len()).unwrap();
+    let h2 = h1.advance("250", n2, &Numbers).unwrap();
+    let text = |h: &TableHead| h.encode().unwrap().0;
+    let merge = |s: &mut Spec| {
+        s.capture = Capture::Log;
+        s.mode = LoadMode::Merge;
+        s.unique_key = vec!["id".into()];
+    };
+    for (i, at) in COMMIT_STEPS.iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let g1 = generation("r1");
+        let m = block_on(stage_changes(root, &g1, 0..100, "100", start.next_seq));
+        let mut first = spec(root, &g1, Expected::Cursor(None), &text(&h1), vec![m]);
+        merge(&mut first);
+        assert_eq!(run(&first), End::Done(Outcome::Applied));
+
+        let g2 = generation("r2");
+        let m = block_on(stage_ops(root, &g2, &second_rows, "250", h1.next_seq));
+        let mut second = spec(
+            root,
+            &g2,
+            Expected::Cursor(Some(h1.encode().unwrap())),
+            &text(&h2),
+            vec![m],
+        );
+        merge(&mut second);
+        second.kill_at = Some((*at).into());
+        assert_eq!(run(&second), End::Killed((*at).into()), "kill at {at}");
+
+        second.kill_at = None;
+        second.try_number = 2;
+        let want = if i >= published {
+            Outcome::AlreadyApplied
+        } else {
+            Outcome::Applied
+        };
+        assert_eq!(run(&second), End::Done(want), "kill at {at}");
+        assert_eq!(ids(root), (10..150).collect::<Vec<_>>(), "kill at {at}");
+        assert_eq!(log_heads(root), [h1.clone(), h2.clone()], "kill at {at}");
+        // Each kept row holds the `_seq` of its newest change.
+        let stored = FileWarehouse::new(&root.join("bq")).read();
+        let rows = &stored.merged[&target().key()];
+        let seq_of = |k: usize| Some(h1.next_seq + i64::try_from(k).unwrap());
+        assert_eq!(rows[&60], seq_of(50 + 10), "kill at {at}");
+        assert_eq!(rows[&20], seq_of(second_rows.len() - 1), "kill at {at}");
+        assert_eq!(rows[&30], Some(start.next_seq + 30), "kill at {at}");
+        let identity = stored
+            .identities
+            .get(&sink(root, 0, Arc::new(NoObserver)).tables().head.key())
+            .unwrap();
+        assert!(
+            identity.contains(r#""mode":"merge""#) && identity.contains(r#""unique_key":["id"]"#),
+            "{identity}"
+        );
+    }
+}
+
+/// A batch merge upserts by key on every run, and a replayed commit merges
+/// nothing twice.
+#[test]
+fn a_batch_merge_killed_at_any_step_then_retried_keeps_one_row_per_key() {
+    let published = COMMIT_STEPS.iter().position(|s| *s == "published").unwrap();
+    for (i, at) in COMMIT_STEPS.iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let g1 = generation("r1");
+        let m = block_on(stage(root, &g1, 0..100));
+        let mut first = spec(root, &g1, Expected::Cursor(None), "99", vec![m]);
+        first.mode = LoadMode::Merge;
+        first.unique_key = vec!["id".into()];
+        assert_eq!(run(&first), End::Done(Outcome::Applied));
+
+        let g2 = generation("r2");
+        let m = block_on(stage(root, &g2, 50..150));
+        let mut second = spec(
+            root,
+            &g2,
+            Expected::Cursor(Some(Cursor("99".into()))),
+            "149",
+            vec![m],
+        );
+        second.mode = LoadMode::Merge;
+        second.unique_key = vec!["id".into()];
+        second.kill_at = Some((*at).into());
+        assert_eq!(run(&second), End::Killed((*at).into()), "kill at {at}");
+        second.kill_at = None;
+        second.try_number = 2;
+        let want = if i >= published {
+            Outcome::AlreadyApplied
+        } else {
+            Outcome::Applied
+        };
+        assert_eq!(run(&second), End::Done(want), "kill at {at}");
+        assert_eq!(ids(root), (0..150).collect::<Vec<_>>(), "kill at {at}");
+        assert_never_backward(root);
+    }
+}
+
+/// A batch whose rows hold one key twice fails the commit as a contract
+/// error, with the target and the head untouched.
+#[test]
+fn a_batch_merge_holding_a_key_twice_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let g1 = generation("r1");
+    let m = block_on(stage(root, &g1, (0..10).chain([5])));
+    let mut first = spec(root, &g1, Expected::Cursor(None), "9", vec![m]);
+    first.mode = LoadMode::Merge;
+    first.unique_key = vec!["id".into()];
+    match run(&first) {
+        End::Done(Outcome::Failed(m)) => assert!(m.contains("dexaflow-merge-duplicate-key"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(ids(root), [] as [i64; 0]);
+    assert_eq!(cursor_history(root), [] as [i64; 0]);
+}
+
+/// A target the stream did not create, holding a key twice, is refused on
+/// the first merge, before the head moves.
+#[test]
+fn a_first_merge_into_a_target_holding_a_key_twice_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let w = FileWarehouse::new(&root.join("bq"));
+    w.with(|db| {
+        db.tables.insert(target().key(), vec![1, 1, 2]);
+        db.target_columns.insert(target().key(), vec!["id".into()]);
+    });
+    let g1 = generation("r1");
+    let m = block_on(stage(root, &g1, 0..10));
+    let mut first = spec(root, &g1, Expected::Cursor(None), "9", vec![m]);
+    first.mode = LoadMode::Merge;
+    first.unique_key = vec!["id".into()];
+    match run(&first) {
+        End::Done(Outcome::Failed(m)) => {
+            assert!(m.contains("already holds a key twice"), "{m}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(ids(root), [1, 1, 2]);
+    assert_eq!(cursor_history(root), [] as [i64; 0]);
+}
+
+/// A log capture merge target leaves out the stage only change columns,
+/// and the stream's change schema still plans against it.
+#[test]
+fn a_change_merge_target_holds_the_source_columns_with_seq_and_commit_time() {
+    use dexaflow_engine_core::Sink as _;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let start = TableHead::first("10");
+    let h1 = start.advance("100", 3, &Numbers).unwrap();
+    let g1 = generation("r1");
+    let m = block_on(stage_changes(root, &g1, 0..3, "100", start.next_seq));
+    let mut first = spec(
+        root,
+        &g1,
+        Expected::Cursor(None),
+        &h1.encode().unwrap().0,
+        vec![m],
+    );
+    first.capture = Capture::Log;
+    first.mode = LoadMode::Merge;
+    first.unique_key = vec!["id".into()];
+    assert_eq!(run(&first), End::Done(Outcome::Applied));
+    let stored = FileWarehouse::new(&root.join("bq")).read();
+    assert_eq!(
+        stored.target_columns[&target().key()],
+        ["id", "_seq", "_commit_ts"]
+    );
+    let s = sink(root, 0, Arc::new(NoObserver));
+    block_on(s.accepts(&changelog_schema())).unwrap();
+    assert!(matches!(
+        block_on(s.accepts(&schema())),
+        Err(Error::SchemaMismatch(_))
+    ));
 }

@@ -82,6 +82,13 @@ pub struct Db {
     /// Asks for a stream head job that exists still to fail in transit.
     #[serde(default)]
     pub stream_head_lookup_failures: u32,
+    /// The `_seq` and `_op` of each staged row, by stage key, when the
+    /// files carry them (log changes).
+    #[serde(default)]
+    pub stage_changes: BTreeMap<String, Vec<(Option<i64>, Option<String>)>>,
+    /// The `_seq` each merged target row holds, by target key and id.
+    #[serde(default)]
+    pub merged: BTreeMap<String, BTreeMap<i64, Option<i64>>>,
 }
 
 /// The bytes and slot time every publish job of the fake reports.
@@ -227,6 +234,112 @@ fn read_ids(uri: &str) -> (Vec<i64>, Vec<String>) {
     (ids, columns)
 }
 
+/// The `_seq` and `_op` of each row, or `None` where the file has no such
+/// column.
+fn read_changes(uri: &str) -> Vec<(Option<i64>, Option<String>)> {
+    use arrow_array::{Array as _, StringArray};
+    let builder = ParquetRecordBatchReaderBuilder::try_new(bytes_of(uri)).unwrap();
+    let mut out = Vec::new();
+    for b in builder.build().unwrap() {
+        let b = b.unwrap();
+        let seq = b
+            .column_by_name("_seq")
+            .map(|c| c.as_any().downcast_ref::<Int64Array>().unwrap().clone());
+        let op = b
+            .column_by_name("_op")
+            .map(|c| c.as_any().downcast_ref::<StringArray>().unwrap().clone());
+        for i in 0..b.num_rows() {
+            out.push((
+                seq.as_ref().map(|s| s.value(i)),
+                op.as_ref()
+                    .filter(|o| !o.is_null(i))
+                    .map(|o| o.value(i).to_owned()),
+            ));
+        }
+    }
+    out
+}
+
+/// What a merge publish does to the target's rows, BigQuery's way: a
+/// batch upserts and refuses a key twice; log changes apply the highest
+/// `_seq` per key over a row holding a lower one, and a winning delete
+/// removes the row.
+fn merge_into(
+    merged: &mut BTreeMap<i64, Option<i64>>,
+    staged: &[i64],
+    changes: &[(Option<i64>, Option<String>)],
+    log: bool,
+) -> Result<(), String> {
+    if !log {
+        let mut seen = std::collections::BTreeSet::new();
+        if let Some(dup) = staged.iter().find(|id| !seen.insert(**id)) {
+            return Err(format!(
+                "dexaflow-merge-duplicate-key: the stream holds a key twice in one run: {{\"id\":{dup}}}"
+            ));
+        }
+        for id in staged {
+            merged.insert(*id, None);
+        }
+        return Ok(());
+    }
+    let mut newest: BTreeMap<i64, (i64, String)> = BTreeMap::new();
+    for (id, (seq, op)) in staged.iter().zip(changes) {
+        let seq = seq.expect("a change has a _seq");
+        let op = op.clone().expect("a change has an _op");
+        if newest.get(id).is_none_or(|(s, _)| seq > *s) {
+            newest.insert(*id, (seq, op));
+        }
+    }
+    for (id, (seq, op)) in newest {
+        match merged.get(&id) {
+            Some(Some(held)) if *held >= seq => {}
+            Some(_) if op == "delete" => {
+                merged.remove(&id);
+            }
+            _ if op == "delete" => {}
+            _ => {
+                merged.insert(id, Some(seq));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The merge part of the fake's publish; an error is the job's message.
+fn merge_publish(
+    db: &mut Db,
+    p: &Publish,
+    m: &dexaflow_sink_bigquery::MergeBy,
+    stage: &TableId,
+    staged: &[i64],
+    head_commit: Option<&str>,
+) -> Result<(), String> {
+    let key = p.tables.target.key();
+    if !db.merged.contains_key(&key) && head_commit.is_none() {
+        // The first merge finds one row per key in the target.
+        let found = db.tables.get(&key).cloned().unwrap_or_default();
+        let mut seen = std::collections::BTreeSet::new();
+        if let Some(dup) = found.iter().find(|id| !seen.insert(**id)) {
+            return Err(format!(
+                "dexaflow-merge-duplicate-key: {key} already holds a key twice: {dup}"
+            ));
+        }
+        db.merged
+            .insert(key.clone(), found.iter().map(|id| (*id, None)).collect());
+    }
+    let changes = db
+        .stage_changes
+        .get(&stage.key())
+        .cloned()
+        .unwrap_or_default();
+    let mut merged = db.merged.get(&key).cloned().unwrap_or_default();
+    merge_into(&mut merged, staged, &changes, m.changes)?;
+    db.tables
+        .insert(key.clone(), merged.keys().copied().collect());
+    db.merged.insert(key, merged);
+    Ok(())
+}
+
 fn bytes_of(uri: &str) -> bytes::Bytes {
     bytes::Bytes::from(std::fs::read(uri).unwrap_or_else(|e| panic!("{uri}: {e}")))
 }
@@ -302,13 +415,16 @@ impl Warehouse for FileWarehouse {
             }
             let mut ids = Vec::new();
             let mut columns = None;
+            let mut changes = Vec::new();
             for u in uris {
                 let (more, names) = read_ids(u);
                 ids.extend(more);
                 columns.get_or_insert(names);
+                changes.extend(read_changes(u));
             }
             let n = ids.len() as u64;
             db.tables.insert(stage.key(), ids);
+            db.stage_changes.insert(stage.key(), changes);
             if let Some(names) = columns {
                 db.stage_columns.insert(stage.key(), names);
             }
@@ -338,6 +454,10 @@ impl Warehouse for FileWarehouse {
                     .and_then(|st| db.stage_columns.get(&st.key()))
                     .cloned()
                 {
+                    let cols = cols
+                        .into_iter()
+                        .filter(|c| !layout.omit.contains(c))
+                        .collect();
                     db.target_columns.insert(target.clone(), cols);
                 }
                 if !layout.is_empty() {
@@ -414,11 +534,28 @@ impl Warehouse for FileWarehouse {
                 Some(s) => db.tables.get(&s.key()).cloned().expect("stage loaded"),
                 None => Vec::new(),
             };
-            let target = db.tables.entry(p.tables.target.key()).or_default();
-            if p.mode == LoadMode::Replace {
-                target.clear();
+            if let (Some(m), Some(stage)) = (&p.merge, &p.stage) {
+                let head_commit = head[0].0.clone();
+                if let Err(message) =
+                    merge_publish(db, p, m, stage, &staged, head_commit.as_deref())
+                {
+                    db.jobs.insert(
+                        job_id.into(),
+                        Job::Failed {
+                            transient: false,
+                            message: message.clone(),
+                        },
+                    );
+                    return Err(Error::Invalid(message));
+                }
             }
-            target.extend(staged);
+            let target = db.tables.entry(p.tables.target.key()).or_default();
+            if p.merge.is_none() {
+                if p.mode == LoadMode::Replace {
+                    target.clear();
+                }
+                target.extend(staged);
+            }
             db.heads.insert(
                 p.tables.head.key(),
                 vec![(
