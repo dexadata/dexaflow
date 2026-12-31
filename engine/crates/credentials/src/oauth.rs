@@ -11,6 +11,23 @@ use crate::cache::{Expiring, Fetch, FetchFuture};
 use crate::snowflake::TokenType;
 use crate::{Error, SecretSource, SecretString};
 
+/// How long a token request may take to connect.
+pub const TOKEN_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a whole token request may take.
+pub const TOKEN_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The client of the token endpoints, with [`TOKEN_CONNECT_TIMEOUT`] and
+/// [`TOKEN_REQUEST_TIMEOUT`]. The cache's fetch timeout bounds a fetch
+/// above these.
+pub(crate) fn token_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(TOKEN_CONNECT_TIMEOUT)
+        .timeout(TOKEN_REQUEST_TIMEOUT)
+        .build()
+        .unwrap_or_default()
+}
+
 /// A bearer token, with the Snowflake token type when the SQL API needs one.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Bearer {
@@ -219,7 +236,7 @@ impl ClientCredentials {
         }
         Ok(Self {
             kind,
-            http: reqwest::Client::new(),
+            http: token_client(),
             url,
             client_id: client_id.to_owned(),
             secret,

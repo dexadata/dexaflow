@@ -176,10 +176,11 @@ async fn a_failed_refresh_keeps_a_credential_that_has_not_expired() {
     now.fetch_add(3500, Ordering::SeqCst);
     fail.lock().unwrap().push(unavailable());
     assert_eq!(cache.get().await.unwrap().value, "token-1");
+    now.fetch_add(1, Ordering::SeqCst);
     assert_eq!(
         cache.get().await.unwrap().value,
         "token-3",
-        "the next call tries again"
+        "tried again after the backoff"
     );
 }
 

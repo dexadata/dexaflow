@@ -43,6 +43,17 @@
 //! span of a fetch, `credentials.fetch`, carries the fetcher's kind, why it
 //! fetched and the error class. The tests check each of these.
 //!
+//! # Known limits
+//!
+//! - A secret stays in memory until the process ends; it is not zeroed.
+//! - A secret file path comes from the connection, so it can name any file
+//!   the task's pod can read.
+//! - Encrypted PKCS#8 keys are refused; the secret must hold the key
+//!   unencrypted.
+//! - AWS role assumption is what `object_store`'s chain does (web identity,
+//!   container and instance roles); `AssumeRole` with source keys is not
+//!   done here.
+//!
 //! Experimental: no connector in this build calls it yet.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
@@ -56,9 +67,14 @@ mod trace;
 mod vended;
 
 pub use aws::AwsSigner;
-pub use cache::{Attempt, DEFAULT_SKEW, Expiring, Fetch, FetchFuture, Lease, Refreshing};
+pub use cache::{
+    Attempt, DEFAULT_FETCH_TIMEOUT, DEFAULT_SKEW, Expiring, Fetch, FetchFuture, Lease, Refreshing,
+};
 pub use error::Error;
-pub use oauth::{Bearer, ClientAuth, ClientCredentials, StaticToken};
+pub use oauth::{
+    Bearer, ClientAuth, ClientCredentials, StaticToken, TOKEN_CONNECT_TIMEOUT,
+    TOKEN_REQUEST_TIMEOUT,
+};
 pub use secret::{SecretSource, SecretString};
 pub use snowflake::{
     MAX_JWT_LIFETIME, SnowflakeKeyPair, SnowflakeOAuth, TOKEN_TYPE_HEADER, TokenType,

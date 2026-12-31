@@ -283,7 +283,7 @@ impl SnowflakeOAuth {
             return Err(Error::invalid(OAUTH, "the client id is empty"));
         }
         Ok(Self {
-            http: reqwest::Client::new(),
+            http: crate::oauth::token_client(),
             url: format!("https://{host}/oauth/token-request"),
             client_id: client_id.to_owned(),
             client_secret,

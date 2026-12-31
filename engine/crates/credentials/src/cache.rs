@@ -16,6 +16,18 @@ use crate::trace;
 /// life.
 pub const DEFAULT_SKEW: Duration = Duration::from_mins(5);
 
+/// How long one fetch may take before it fails as unavailable. Every
+/// caller waits on the one fetch in flight, so a hung identity provider
+/// must not hold them longer than this.
+pub const DEFAULT_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The first wait after a failed refresh that kept the old credential; it
+/// doubles with each failure in a row, up to [`MAX_BACKOFF`].
+const FIRST_BACKOFF: Duration = Duration::from_secs(1);
+
+/// The longest wait between refresh attempts during an outage.
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
+
 /// A credential and when it stops being accepted.
 #[derive(Debug, Clone)]
 pub struct Expiring<T> {
@@ -79,6 +91,8 @@ struct State<T> {
     current: Option<Cached<T>>,
     generation: u64,
     stale: bool,
+    failures: u32,
+    retry_at: Option<SystemTime>,
 }
 
 type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
@@ -89,6 +103,7 @@ pub struct Refreshing<F: Fetch> {
     fetcher: F,
     state: Mutex<State<F::Output>>,
     skew: Duration,
+    fetch_timeout: Duration,
     clock: Clock,
 }
 
@@ -111,8 +126,11 @@ impl<F: Fetch> Refreshing<F> {
                 current: None,
                 generation: 0,
                 stale: false,
+                failures: 0,
+                retry_at: None,
             }),
             skew: DEFAULT_SKEW,
+            fetch_timeout: DEFAULT_FETCH_TIMEOUT,
             clock: Arc::new(SystemTime::now),
         }
     }
@@ -121,6 +139,14 @@ impl<F: Fetch> Refreshing<F> {
     #[must_use]
     pub const fn with_skew(mut self, skew: Duration) -> Self {
         self.skew = skew;
+        self
+    }
+
+    /// Fails a fetch that takes longer than `timeout` instead of
+    /// [`DEFAULT_FETCH_TIMEOUT`].
+    #[must_use]
+    pub const fn with_fetch_timeout(mut self, timeout: Duration) -> Self {
+        self.fetch_timeout = timeout;
         self
     }
 
@@ -143,7 +169,10 @@ impl<F: Fetch> Refreshing<F> {
     /// skew of its expiry, or after [`Refreshing::invalidate`]. Concurrent
     /// callers wait for the one fetch. When a refresh fails for a reason a
     /// retry may fix and the current credential has not expired yet, the
-    /// current one is handed out and the next call tries again.
+    /// current one is handed out, and the next attempt waits a backoff
+    /// that starts at one second and doubles up to thirty, so an outage
+    /// costs a bounded number of requests. A fetch that does not finish
+    /// within the fetch timeout fails as unavailable.
     ///
     /// # Errors
     ///
@@ -154,7 +183,7 @@ impl<F: Fetch> Refreshing<F> {
         let reason = match &st.current {
             None => "initial",
             Some(_) if st.stale => "invalidated",
-            Some(c) if self.due(c, now) => "expiring",
+            Some(c) if self.due(c, now) && st.retry_at.is_none_or(|t| now >= t) => "expiring",
             Some(c) => {
                 return Ok(Lease {
                     value: c.value.clone(),
@@ -162,12 +191,20 @@ impl<F: Fetch> Refreshing<F> {
                 });
             }
         };
-        let fetched = self.fetcher.fetch().await;
+        let fetched = match tokio::time::timeout(self.fetch_timeout, self.fetcher.fetch()).await {
+            Ok(r) => r,
+            Err(_) => Err(Error::unavailable(
+                self.fetcher.kind(),
+                format!("no answer within {:?}", self.fetch_timeout),
+            )),
+        };
         trace::record(self.fetcher.kind(), reason, fetched.as_ref().map(|_| ()));
         match fetched {
             Ok(e) => {
                 st.generation += 1;
                 st.stale = false;
+                st.failures = 0;
+                st.retry_at = None;
                 let value = e.value.clone();
                 st.current = Some(Cached {
                     value: e.value,
@@ -185,8 +222,14 @@ impl<F: Fetch> Refreshing<F> {
                     && let Some(c) = &st.current
                     && c.expires_at.is_none_or(|x| now < x)
                 {
+                    let value = c.value.clone();
+                    st.failures = st.failures.saturating_add(1);
+                    let backoff = FIRST_BACKOFF
+                        .saturating_mul(1 << (st.failures - 1).min(5))
+                        .min(MAX_BACKOFF);
+                    st.retry_at = Some(now + backoff);
                     return Ok(Lease {
-                        value: c.value.clone(),
+                        value,
                         generation: st.generation,
                     });
                 }
