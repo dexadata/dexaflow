@@ -52,6 +52,7 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.table` | with `bigquery` | The BigQuery table, `dataset.table` or `project.dataset.table`. Refused by `parquet`. |
 | `sink.partition_by` | no | `{field, granularity}`: partitions the BigQuery table by a date or timestamp column, by `hour`, `day` (default), `month` or `year`. Only with `bigquery`. |
 | `sink.cluster_by` | no | Up to four columns that cluster the BigQuery table. Only with `bigquery`. |
+| `sink.catalog` | no | An Iceberg REST catalog that publishes the table: `connection`, `namespace` (levels separated by dots) and `table`. See [publishing through a catalog](#publishing-through-an-iceberg-rest-catalog). Only with `parquet`. |
 | `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
@@ -153,6 +154,55 @@ The connection gives the billing project (`project` extra, or the project of
 table out when the first publish creates it; the column type comes from the
 rows, so there is no `data_type`. A table that already exists with another
 layout fails the commit and is left as it is: use a new table to change it.
+
+## Publishing through an Iceberg REST catalog
+
+Without a catalog, the table is the Iceberg metadata files in the bucket,
+which engines that accept a table location or a metadata file read. Engines
+that only open tables through a catalog (Polaris, Lakekeeper, Nessie and
+the managed catalogs of the warehouses) need the table in that catalog. Name
+it under `sink.catalog`:
+
+```yaml
+streams:
+  orders:
+    source:
+      connection: warehouse_pg
+      table: public.orders
+    sink:
+      connection: lake
+      path: sales/orders
+      catalog:
+        connection: lake_catalog
+        namespace: sales
+        table: orders
+```
+
+The catalog's connection has `conn_type` `iceberg_rest`. Its host is the
+catalog's base URI (the part before `/v1`), its login and password are an
+OAuth2 client id and secret, or its `token` extra is a bearer token. Other
+extras: `warehouse`, `scope`, `oauth2_server_uri`, `sslrootcert` (the PEM
+text of a private CA) and `maintenance` (`engine`, the default, or
+`catalog`).
+
+With a catalog, the catalog is the only pointer to the table. The plan task
+creates the table in the catalog when it does not exist, at the location the
+sink connection and `sink.path` name, before any data is written there, and
+proves it can commit to it. The commit task publishes each load in one
+catalog commit that holds only if the table is still at the snapshot the
+plan saw, so `replace` and `append` stay exactly once. A commit whose answer
+is lost (a timeout, or a 500, 502 or 504) is read back from the catalog
+before it is retried, so it is never applied twice. The data files are
+written with the sink connection's credentials, which must reach the
+location the catalog records for the table.
+
+`maintenance` says who expires old snapshots and removes the files they no
+longer name. With `engine`, the commits expire snapshots past the retention
+and the engine's cleanup removes unreferenced files; do not turn on the
+catalog's own snapshot expiry or orphan file removal for the table. With
+`catalog` (for a catalog that does not let outside writers remove files, or
+whose operator runs maintenance), the engine expires nothing and deletes no
+file under the table.
 
 ## Source connections
 

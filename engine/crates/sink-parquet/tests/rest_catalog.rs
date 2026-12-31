@@ -731,3 +731,151 @@ async fn only_the_maintenance_owner_deletes_replaced_files() {
         assert_eq!(visible_ids(&l, &s).await, (10..20).collect::<Vec<_>>());
     }
 }
+
+// ------------------------------------------------------ killed commits
+
+const KILL_ENV: &str = "DEXAFLOW_REST_KILL_SPEC";
+const KILL_TAG: &str = "RESTKILL";
+
+/// What a killed commit process runs: the table, the manifest to commit
+/// and the step to halt at.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KillSpec {
+    namespace: String,
+    name: String,
+    root: String,
+    location: String,
+    manifest: Manifest,
+    kill_at: String,
+    /// The file the child creates when it halts.
+    halted: String,
+}
+
+/// Creates the halt file at its step and parks until the parent kills the
+/// process, so nothing after that step runs and nothing cleans up.
+struct Halt {
+    at: String,
+    file: String,
+}
+
+impl dexaflow_engine_core::StepObserver for Halt {
+    fn reached(&self, step: dexaflow_engine_core::Step) {
+        if step.to_string() == self.at {
+            std::fs::write(&self.file, KILL_TAG).unwrap();
+            loop {
+                std::thread::park();
+            }
+        }
+    }
+}
+
+/// The child half of the killed commit test: runs only when the parent
+/// starts this binary again with the spec.
+#[tokio::test]
+async fn child_commit_process() {
+    let Ok(raw) = std::env::var(KILL_ENV) else {
+        return;
+    };
+    let Some(l) = live() else { return };
+    let spec: KillSpec = serde_json::from_str(&raw).unwrap();
+    let t = Table {
+        namespace: spec.namespace,
+        name: spec.name,
+        root: spec.root,
+        location: spec.location,
+    };
+    let s = sink(&l, &t, &l.uri, Maintenance::Engine)
+        .await
+        .with_observer(Arc::new(Halt {
+            at: spec.kill_at,
+            file: spec.halted,
+        }));
+    let _ = s.commit(&spec.manifest).await;
+    panic!("the commit passed the step it was to halt at");
+}
+
+#[test]
+fn a_commit_killed_at_any_step_then_retried_publishes_once() {
+    let Some(l) = live() else { return };
+    if std::env::var(KILL_ENV).is_ok() {
+        return;
+    }
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for (step, after) in [
+        ("manifest_written", false),
+        ("snapshot_written", false),
+        ("published", true),
+    ] {
+        let t = table(&l);
+        let s = rt.block_on(sink(&l, &t, &l.uri, Maintenance::Engine));
+        let m = rt.block_on(manifest(
+            &s,
+            "r1",
+            LoadMode::Append,
+            Expected::Cursor(None),
+            0..40,
+        ));
+        let dir = tempfile::tempdir().unwrap();
+        let halted = dir.path().join("halted");
+        let spec = KillSpec {
+            namespace: t.namespace.clone(),
+            name: t.name.clone(),
+            root: t.root.clone(),
+            location: t.location.clone(),
+            manifest: m.clone(),
+            kill_at: step.to_owned(),
+            halted: halted.to_string_lossy().into_owned(),
+        };
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "child_commit_process",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(KILL_ENV, serde_json::to_string(&spec).unwrap())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::inherit())
+            .spawn()
+            .unwrap();
+        let mut reached = false;
+        for _ in 0..600 {
+            if halted.exists() {
+                reached = true;
+                break;
+            }
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        child.kill().unwrap();
+        let _ = child.wait();
+        assert!(reached, "the child never reached {step}");
+        // The retry, a new process for the control plane, publishes once:
+        // applied when the kill came before the catalog commit, already
+        // applied when it came after.
+        let want = if after {
+            CommitOutcome::AlreadyApplied
+        } else {
+            CommitOutcome::Applied
+        };
+        assert_eq!(rt.block_on(s.commit(&m)).unwrap(), want, "killed at {step}");
+        assert_eq!(
+            rt.block_on(s.commit(&m)).unwrap(),
+            CommitOutcome::AlreadyApplied
+        );
+        assert_eq!(
+            rt.block_on(visible_ids(&l, &s)),
+            (0..40).collect::<Vec<_>>(),
+            "{step}"
+        );
+        let loaded = rt.block_on(load(&l, &t));
+        assert_eq!(
+            loaded["metadata"]["snapshots"].as_array().unwrap().len(),
+            1,
+            "killed at {step}: one snapshot"
+        );
+        assert_readers_agree(&l, &t, &(0..40).collect::<Vec<_>>());
+    }
+}

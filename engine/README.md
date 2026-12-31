@@ -136,6 +136,19 @@ credentials take no custom endpoint; an S3 access key pair or
 `"anonymous": true` may point anywhere. The rule holds for every connector
 that takes an endpoint from a connection: each one calls that check with
 the kind of credentials its client sends.
+A sink with `catalog` publishes
+through an Iceberg REST catalog instead of its own metadata file (ADR 0127,
+amendment of 2026-12-30): `conn_type` `iceberg_rest`, the host as the
+catalog's base URI, an OAuth2 client as login and password or a `token`
+extra, and the extras `warehouse`, `scope`, `oauth2_server_uri`,
+`sslrootcert` and `maintenance` (`src/stream/catalog.rs`). The plan creates
+the catalog table before any data task writes, and the commit is the
+catalog's commit with `assert-table-uuid` and `assert-ref-snapshot-id`
+(`crates/sink-parquet/src/catalog.rs`). The tests against a live catalog
+(`crates/sink-parquet/tests/rest_catalog.rs`, and the end to end stream in
+`tests/etl.rs`) run when `DEXAFLOW_ICEBERG_REST_URI` and
+`DEXAFLOW_ENGINE_TEST_ICEBERG_REST` name one, such as Lakekeeper with an S3
+compatible store.
 
 The commit task also runs the sink's retention sweep (ADR 0127 item 9) after
 a publish, at most once per interval per table: a 28th of the retention, 6
