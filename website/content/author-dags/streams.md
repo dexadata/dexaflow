@@ -161,6 +161,12 @@ table out when the first publish creates it; the column type comes from the
 rows, so there is no `data_type`. A table that already exists with another
 layout fails the commit and is left as it is: use a new table to change it.
 
+A source `timestamp` without a time zone lands in BigQuery as a `TIMESTAMP`,
+its value read as UTC: a wall clock value such as `2026-12-31 09:00` in a
+Sao Paulo database shows as `09:00 UTC`, not as local time. Convert it in
+the source query, or store `timestamptz`, when the zone matters. A table
+that already holds such a column as `DATETIME` is refused at plan time.
+
 ## Publishing through an Iceberg REST catalog
 
 Without a catalog, the table is the Iceberg metadata files in the bucket,
