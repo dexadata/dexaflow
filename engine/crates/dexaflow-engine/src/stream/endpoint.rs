@@ -192,6 +192,20 @@ mod tests {
     }
 
     #[test]
+    fn credentials_a_catalog_vended_with_its_endpoint_go_to_that_endpoint() {
+        for url in ["https://minio.example.com:9000", "http://lakekeeper-minio:9000", "http://127.0.0.1:9000"] {
+            check("catalog", "s3.endpoint", url, Credentials::Vended)
+                .unwrap_or_else(|e| panic!("{url}: {e}"));
+        }
+        assert!(
+            check("catalog", "s3.endpoint", "ftp://minio", Credentials::Vended)
+                .unwrap_err()
+                .to_string()
+                .contains("http or https")
+        );
+    }
+
+    #[test]
     fn the_message_names_the_extra_it_checked() {
         let e = check(
             "wh",
