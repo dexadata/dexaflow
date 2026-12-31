@@ -802,15 +802,22 @@ func (r *Repository) resumeDownstreamOfMark(ctx context.Context, q *queries.Quer
 	if len(cleared) == 0 {
 		return nil
 	}
-	if err := r.deleteClearedXComAndState(ctx, q, run, cleared); err != nil {
-		return err
+	if derr := r.deleteClearedXComAndState(ctx, q, run, cleared); derr != nil {
+		return derr
 	}
 	// Airflow re-opens only a finished run; a run still going keeps its
 	// state and its start, and the scheduler plans the cleared tasks there.
-	if !domain.DagRunState(run.State).IsTerminal() {
+	// run was read before this transaction, and the scheduler may have
+	// settled it since, so the decision is taken on the run as it is now,
+	// locked, after a settle in flight commits.
+	locked, err := q.LockDagRunAfterMark(ctx, queries.LockDagRunAfterMarkParams{ID: run.ID, TenantID: run.TenantID})
+	if err != nil {
+		return fmt.Errorf("locking the marked run: %w", mapNotFound(err))
+	}
+	if !domain.DagRunState(locked.State).IsTerminal() {
 		return nil
 	}
-	return reopenClearedRun(ctx, q, dag, run, false)
+	return reopenClearedRun(ctx, q, dag, locked, false)
 }
 
 // downstreamTaskIDs lists every task that depends on taskID, directly or
