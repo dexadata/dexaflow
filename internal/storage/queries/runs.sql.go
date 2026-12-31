@@ -3819,6 +3819,56 @@ func (q *Queries) ListWarmBoundRunningTIs(ctx context.Context) ([]ListWarmBoundR
 	return items, nil
 }
 
+const lockDagRunAfterMark = `-- name: LockDagRunAfterMark :one
+SELECT id, tenant_id, dag_id, dag_version_id, run_id, logical_date, data_interval_start, data_interval_end, state, trigger, conf, triggered_by, queued_at, started_at, ended_at, note, alerted_at, alert_attempts, next_alert_attempt_at, callback_claimed_at, triggered_by_run_id, triggered_by_task_id, triggered_by_epoch FROM dag_runs
+ WHERE id = $1 AND tenant_id = $2
+   FOR NO KEY UPDATE
+`
+
+type LockDagRunAfterMarkParams struct {
+	ID       pgtype.UUID `json:"id"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+}
+
+// The run a user's task mark cleared downstream task instances of, read again
+// and locked at the end of the mark's transaction, whatever its state (#3108).
+// The mark decides whether to re-open the run on this row: the run it read
+// before the transaction may have been settled since, and a settle still in
+// flight is waited for, which a state predicate would not do (a row whose
+// visible version does not match is skipped without waiting). The mark has
+// written the task instances first, the order the orphan reaper takes (task
+// instances, then the run).
+func (q *Queries) LockDagRunAfterMark(ctx context.Context, arg LockDagRunAfterMarkParams) (DagRun, error) {
+	row := q.db.QueryRow(ctx, lockDagRunAfterMark, arg.ID, arg.TenantID)
+	var i DagRun
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.DagID,
+		&i.DagVersionID,
+		&i.RunID,
+		&i.LogicalDate,
+		&i.DataIntervalStart,
+		&i.DataIntervalEnd,
+		&i.State,
+		&i.Trigger,
+		&i.Conf,
+		&i.TriggeredBy,
+		&i.QueuedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.Note,
+		&i.AlertedAt,
+		&i.AlertAttempts,
+		&i.NextAlertAttemptAt,
+		&i.CallbackClaimedAt,
+		&i.TriggeredByRunID,
+		&i.TriggeredByTaskID,
+		&i.TriggeredByEpoch,
+	)
+	return i, err
+}
+
 const lockRunTaskInstancesForReap = `-- name: LockRunTaskInstancesForReap :exec
 SELECT id FROM task_instances
 WHERE dag_run_id = $1

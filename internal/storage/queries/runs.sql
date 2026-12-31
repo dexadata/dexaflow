@@ -304,6 +304,19 @@ SET state = 'queued', started_at = NULL, ended_at = NULL, alerted_at = NULL,
     alert_attempts = 0, next_alert_attempt_at = NULL, callback_claimed_at = NULL
 WHERE id = $1 AND tenant_id = $2;
 
+-- name: LockDagRunAfterMark :one
+-- The run a user's task mark cleared downstream task instances of, read again
+-- and locked at the end of the mark's transaction, whatever its state (#3108).
+-- The mark decides whether to re-open the run on this row: the run it read
+-- before the transaction may have been settled since, and a settle still in
+-- flight is waited for, which a state predicate would not do (a row whose
+-- visible version does not match is skipped without waiting). The mark has
+-- written the task instances first, the order the orphan reaper takes (task
+-- instances, then the run).
+SELECT * FROM dag_runs
+ WHERE id = $1 AND tenant_id = $2
+   FOR NO KEY UPDATE;
+
 -- name: GetDagRunForUpdate :one
 -- A finished run a clear may move to the DAG's current version, read and
 -- locked inside the clear's transaction before any of its task instances is

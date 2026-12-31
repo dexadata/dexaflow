@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **Marking a task's state resumes its run, as on Airflow.** Marking a task `success`, `failed` or `skipped` also clears its downstream task instances that are `failed` or `upstream_failed`, and a finished run they belong to goes back to `queued`, so the downstream runs once its trigger rule is met. Before, the run stayed `failed` and the downstream `upstream_failed` (#3108).
+time: 2026-12-31T13:10:00.000000+00:00

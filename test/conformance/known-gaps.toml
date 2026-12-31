@@ -10,14 +10,6 @@
 # match nothing. `issue` is the GitHub issue that tracks the gap, when one
 # exists.
 
-# ---------------------------------------------------------------- run state
-
-[[gap]]
-id = "mark-success-resumes-run"
-issue = 3108
-reason = "Marking a failed task success does not reopen its run: Airflow requeues the run and runs the upstream_failed downstream, Dexaflow keeps the run failed and the downstream upstream_failed."
-paths = ["act_mark/task_marked/*", "act_mark/wait_*", "act_mark/run_marked/*"]
-
 # ---------------------------------------------------------------- tries
 
 [[gap]]
