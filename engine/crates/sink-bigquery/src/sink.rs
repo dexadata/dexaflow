@@ -72,7 +72,7 @@ impl<W: Warehouse> BigQuerySink<W> {
     /// long.
     pub fn new(warehouse: W, staging: ParquetStaging, target: TableId) -> Result<Self, Error> {
         Ok(Self {
-            inner: WarehouseSink::new(Bq(warehouse), staging, target)?,
+            inner: WarehouseSink::new(Bq::new(warehouse), staging, target)?,
         })
     }
 
@@ -143,6 +143,12 @@ impl<W: Warehouse> BigQuerySink<W> {
 /// A BigQuery [`Warehouse`] seen as the shared protocol's warehouse, with
 /// BigQuery's job ids, column rules and layout.
 pub(crate) struct Bq<W>(W);
+
+impl<W> Bq<W> {
+    const fn new(warehouse: W) -> Self {
+        Self(warehouse)
+    }
+}
 
 impl<W: Warehouse> dexaflow_sink_warehouse::Warehouse for Bq<W> {
     type Table = TableId;
@@ -505,9 +511,31 @@ mod tests {
     }
 
     #[test]
+    fn job_ids_are_unique_to_the_sink() {
+        use dexaflow_sink_warehouse::Warehouse as _;
+        let stream = dexaflow_engine_core::StreamRef::new("t", "d", "s").unwrap();
+        let generation = dexaflow_engine_core::Generation {
+            run_id: "scheduled__2026-12-31".into(),
+            plan_try: 1,
+            plan_epoch: 1,
+        };
+        let commit = dexaflow_engine_core::CommitId::of(&stream, &generation);
+        let (a, b) = (super::Bq::new(Unused), super::Bq::new(Unused));
+        let id = a.statement_id("load", &commit, (1, 1), 0).unwrap();
+        // The same sink asks the same job again after a lost reply.
+        assert_eq!(id, a.statement_id("load", &commit, (1, 1), 0).unwrap());
+        // Another sink with the same commit, try and epoch (another install
+        // writing to the project, or one whose database was reset) never
+        // gets an answer from this sink's job.
+        assert_ne!(id, b.statement_id("load", &commit, (1, 1), 0).unwrap());
+        assert_ne!(id, a.statement_id("publish", &commit, (1, 1), 0).unwrap());
+        assert_ne!(id, a.statement_id("load", &commit, (1, 1), 1).unwrap());
+    }
+
+    #[test]
     fn the_protocol_checks_columns_with_bigquery_rules() {
         use dexaflow_sink_warehouse::Warehouse as _;
-        let bq = super::Bq(Unused);
+        let bq = super::Bq::new(Unused);
         bq.check_column("order_id").unwrap();
         assert!(bq.check_column("a`b").is_err());
     }
