@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_compile/
 title: "dexaflow compile"
 linkTitle: "compile"
-weight: 24
+weight: 25
 ---
 
 Compile a DAG project into dag.json via the Python parser.

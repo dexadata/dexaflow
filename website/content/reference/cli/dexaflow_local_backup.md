@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite_backup/
 title: "dexaflow local backup"
 linkTitle: "local backup"
-weight: 47
+weight: 48
 ---
 
 Snapshot the Local install (workspace + datastore + config) into a portable archive.

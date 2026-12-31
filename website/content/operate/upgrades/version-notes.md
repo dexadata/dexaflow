@@ -2506,3 +2506,37 @@ fails instead of waiting. Set `database.agentMaxConns` to keep them off it.
 | Another bound | `database.statementTimeoutMs: <milliseconds>` |
 | No bound, as before | `database.statementTimeoutMs: 0` |
 | PgBouncer in transaction mode | `0` here, and `statement_timeout` on the database role (a session `SET` does not stay on one server connection) |
+
+## Upgrading to 0.7.0: secret scoping is enforced
+
+With `auth.secret_scoping` unset, a cluster server now runs `enforce`
+([#3070](https://github.com/dexadata/dexaflow/issues/3070)). Until 0.6.x an
+install that already had DAGs when it reached 0.6.2 ran `permissive`
+instead, which migration 069 recorded, and under `permissive` a task whose
+DAG declares no Variables (or no Connections) receives every secret of that
+kind in its tenant. Under `enforce` a task receives only what its DAG or the
+task itself declares, and nothing when it declares nothing. Installs created
+on 0.6.2 or later already ran `enforce` and see no change. Dexaflow Local keeps
+`permissive`.
+
+Before you upgrade an install that had DAGs before 0.6.2:
+
+1. List the tasks that declare nothing, against the running server:
+
+   ```shell
+   dexaflow admin dags undeclared-secrets --server https://dexaflow.example.com
+   ```
+
+   It prints, per DAG and kind, the tasks that receive no secret of that kind
+   under `enforce`. A task that reads no secret of a kind loses nothing; the
+   `secret.scope_warning` events of the [audit log](/operate/audit-log/)
+   (`declared=0`) name the DAGs that did read the vault while `permissive` ran.
+2. Declare what each of those DAGs reads in its `dexaflow.yaml`
+   ([Variables and Connections](/author-dags/variables-connections/#declare-what-a-task-consumes))
+   and deploy it, then run the command again.
+3. If a DAG cannot be declared before the upgrade, set
+   `auth.secretScoping: permissive` (`DEXAFLOW_AUTH_SECRET_SCOPING`) in your
+   values to keep the old delivery, and remove it once every DAG declares.
+
+A server on such an install logs one warning at boot that names the command
+above. A value you set, `permissive`, `enforce` or `off`, is kept as before.
