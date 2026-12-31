@@ -40,9 +40,9 @@ use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray, TimestampMicro
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{
     Attempt, COMMIT_TS, Capture, CommitPlan, Cursor, Error, Expected, Generation, HeadVersion,
-    LoadMode, LogEvent, LogReader, LogSource, LogTable, OP, POSITION, SEQ, Sink, StagedWriter,
-    Step, StepObserver, StreamHead, StreamHeadStore, StreamIdentity, StreamRef, TableHead,
-    UNCHANGED, XID, changelog_schema,
+    LoadMode, LogEvent, LogReader, LogSource, LogTable, POSITION, SEQ, Sink, StagedWriter, Step,
+    StepObserver, StreamHead, StreamHeadStore, StreamIdentity, StreamRef, TableHead, XID,
+    changelog_schema,
 };
 use futures::future::{Either, select};
 
@@ -523,12 +523,7 @@ fn with_change_columns(
                     .with_timezone("UTC"),
             ),
             name => batch.column_by_name(name).cloned().ok_or_else(|| {
-                let what = if name == OP || name == UNCHANGED {
-                    "change column"
-                } else {
-                    "column"
-                };
-                Error::SchemaMismatch(format!("the reader's rows lack {what} {name}"))
+                Error::SchemaMismatch(format!("the reader's rows lack column {name}"))
             })?,
         };
         columns.push(column);

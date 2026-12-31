@@ -33,7 +33,7 @@ pub const LOG_HEAD_MAX_BYTES: usize = 1024 * 1024;
 
 /// The size past which the reader that publishes a stream head logs a
 /// warning with the table count: the head is rewritten on every publish.
-pub const LOG_HEAD_WARN_BYTES: usize = 64 * 1024;
+pub const LOG_HEAD_WARN_BYTES: usize = 65_536;
 
 /// How a source orders two of its own log positions. A position is opaque
 /// to the engine: only the source that wrote it can compare it.
@@ -449,6 +449,44 @@ mod tests {
             .advance("250", 2, &Numbers)?;
         assert_eq!((moved.position.as_str(), moved.next_seq), ("250", 42));
         assert_eq!((moved.schema_version, moved.snapshot), (3, Snapshot::Done));
+        Ok(())
+    }
+
+    /// A head of another version is refused by its version, not read as
+    /// if it were this one.
+    #[test]
+    fn a_head_of_another_version_is_refused() -> Result<(), Error> {
+        let table = TableHead::first("1").encode()?.0;
+        let newer = table.replace(r#""log_head":1"#, r#""log_head":2"#);
+        assert_ne!(table, newer);
+        let got = TableHead::decode(&Cursor(newer));
+        assert!(
+            matches!(&got, Err(Error::Invalid(m)) if m.contains("version 2")),
+            "{got:?}"
+        );
+        let stream = stream(1, "1").encode()?;
+        let newer = stream.replace(r#""stream_head":1"#, r#""stream_head":2"#);
+        assert_ne!(stream, newer);
+        let got = StreamHead::decode(&newer);
+        assert!(
+            matches!(&got, Err(Error::Invalid(m)) if m.contains("version 2")),
+            "{got:?}"
+        );
+        Ok(())
+    }
+
+    /// The bound is the largest size that is stored.
+    #[test]
+    fn a_stream_head_of_exactly_the_bound_is_stored() -> Result<(), Error> {
+        let mut h = stream(1, "100");
+        h.tables.insert("t".to_owned());
+        let base = h.encode()?.len();
+        // One more table costs its name, two quotes and a comma.
+        let name = "x".repeat(super::LOG_HEAD_MAX_BYTES - base - 3);
+        h.tables.insert(name);
+        assert_eq!(h.encode()?.len(), super::LOG_HEAD_MAX_BYTES);
+        h.tables.insert("u".to_owned());
+        assert!(h.encode().is_err());
         Ok(())
     }
 

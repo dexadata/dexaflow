@@ -220,12 +220,19 @@ mod tests {
         let (stored, version) = s.read().await?.ok_or(Error::Conflict)?;
         assert_eq!(stored.position, newest.to_string());
         assert_eq!(version, v);
+        // Exactly the newest and the KEEP before it are left.
         let left = mem.list_with_delimiter(Some(&dir)).await;
-        let count = left.map_err(Error::store)?.objects.len();
-        assert!(
-            u64::try_from(count).is_ok_and(|c| c <= KEEP + 1),
-            "{count} objects left"
-        );
+        let mut names: Vec<String> = left
+            .map_err(Error::store)?
+            .objects
+            .iter()
+            .filter_map(|o| o.location.filename().map(str::to_owned))
+            .collect();
+        names.sort();
+        let want: Vec<String> = (newest - KEEP..=newest)
+            .map(|v| format!("{v:020}.json"))
+            .collect();
+        assert_eq!(names, want);
         Ok(())
     }
 
