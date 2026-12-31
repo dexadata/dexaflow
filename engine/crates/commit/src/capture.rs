@@ -109,6 +109,8 @@ struct Table<S: Sink> {
     stored: Option<Cursor>,
     writer: Option<S::Writer>,
     pending: u64,
+    /// Whether the open transaction staged rows of this table.
+    touched: bool,
 }
 
 /// The state of one run.
@@ -266,6 +268,9 @@ where
                             "the reader committed {position}, which it did not begin"
                         )));
                     };
+                    for table in self.tables.values_mut() {
+                        table.touched = false;
+                    }
                     self.last = open.position;
                     self.last_micros = open.commit_micros.or(self.last_micros);
                     if self.pending >= self.task.flush_rows
@@ -298,15 +303,24 @@ where
             if known.shape == shape {
                 return Ok(());
             }
-            if self.open.is_some() && known.pending > 0 {
-                return Err(Error::Invalid(format!(
-                    "table {} changed shape inside a transaction that already changed its rows",
-                    shape.table
-                )));
+            if self.open.is_some() {
+                if known.touched {
+                    return Err(Error::Invalid(format!(
+                        "table {} changed shape inside a transaction that already changed its rows",
+                        shape.table
+                    )));
+                }
+                // A source may learn a shape only inside a transaction.
+                // The table's staged rows are of earlier transactions:
+                // they are published alone, in the old shape, and the
+                // table is then ahead of the stream head.
+                let to = self.last.clone();
+                self.publish_table(&shape.table, &to).await?;
+            } else {
+                // Rows of the old shape are published before the new one.
+                let to = self.last.clone();
+                self.publish(reader, &to).await?;
             }
-            // Rows of the old shape are published before the new one.
-            let to = self.last.clone();
-            self.publish(reader, &to).await?;
         }
         let key: Vec<&str> = shape.key.iter().map(String::as_str).collect();
         let schema = Arc::new(changelog_schema(&shape.schema, &key)?);
@@ -338,6 +352,7 @@ where
                 stored,
                 writer: None,
                 pending: 0,
+                touched: false,
             },
         );
         Ok(())
@@ -367,12 +382,7 @@ where
             .ok_or_else(|| Error::Invalid("the change sequence overflows".to_owned()))?;
         let out = with_change_columns(batch, &table.schema, first, open)?;
         if table.writer.is_none() {
-            // One generation per publish: no two start at one position.
-            let generation = Generation {
-                run_id: format!("{}@{}", self.task.run_id, self.stream.position),
-                plan_try: self.task.attempt.try_number(),
-                plan_epoch: self.task.attempt.epoch(),
-            };
+            let generation = generation(self.task, &table.head);
             let writer = table
                 .sink
                 .open(
@@ -389,6 +399,7 @@ where
         }
         let rows = out.num_rows() as u64;
         table.pending += rows;
+        table.touched = true;
         self.pending += rows;
         Ok(())
     }
@@ -399,33 +410,11 @@ where
         if self.pending == 0 && self.source.compare(to, &self.stream.position)?.is_le() {
             return Ok(());
         }
-        let attempt: &Attempt = &self.task.attempt;
-        for table in self.tables.values_mut() {
-            let Some(writer) = table.writer.take() else {
-                continue;
-            };
-            let marker = writer.prepare().await?;
-            let next = table.head.advance(to, table.pending, self.source)?;
-            let cursor = next.encode()?;
-            let plan = CommitPlan {
-                stream: table.stream.clone(),
-                generation: Generation {
-                    run_id: format!("{}@{}", self.task.run_id, self.stream.position),
-                    plan_try: attempt.try_number(),
-                    plan_epoch: attempt.epoch(),
-                },
-                mode: LoadMode::Append,
-                expected: Expected::Cursor(table.stored.clone()),
-                cursor_to: Some(cursor.clone()),
-                cursor_column: None,
-                capture: Capture::Log,
-            };
-            run_commit_task(&table.sink, plan, &[marker], self.liveness, self.observer).await?;
-            self.report.rows += table.pending;
-            table.head = next;
-            table.stored = Some(cursor);
-            table.pending = 0;
+        let names: Vec<String> = self.tables.keys().cloned().collect();
+        for name in &names {
+            self.publish_table(name, to).await?;
         }
+        let attempt: &Attempt = &self.task.attempt;
         let mut next = self.stream.advance(attempt.epoch(), to, self.source)?;
         next.complete_to_micros = self.last_micros.or(next.complete_to_micros);
         next.tables.extend(self.tables.keys().cloned());
@@ -445,6 +434,36 @@ where
         Ok(())
     }
 
+    /// Publishes the staged rows of one table with its head at `to`, in
+    /// one atomic step. Without staged rows it does nothing.
+    async fn publish_table(&mut self, name: &str, to: &str) -> Result<(), Error> {
+        let Some(table) = self.tables.get_mut(name) else {
+            return Ok(());
+        };
+        let Some(writer) = table.writer.take() else {
+            return Ok(());
+        };
+        let marker = writer.prepare().await?;
+        let next = table.head.advance(to, table.pending, self.source)?;
+        let cursor = next.encode()?;
+        let plan = CommitPlan {
+            stream: table.stream.clone(),
+            generation: generation(self.task, &table.head),
+            mode: LoadMode::Append,
+            expected: Expected::Cursor(table.stored.clone()),
+            cursor_to: Some(cursor.clone()),
+            cursor_column: None,
+            capture: Capture::Log,
+        };
+        run_commit_task(&table.sink, plan, &[marker], self.liveness, self.observer).await?;
+        self.report.rows += table.pending;
+        self.pending = self.pending.saturating_sub(table.pending);
+        table.head = next;
+        table.stored = Some(cursor);
+        table.pending = 0;
+        Ok(())
+    }
+
     /// Drops everything staged and not published.
     async fn abandon(&mut self) {
         for table in self.tables.values_mut() {
@@ -452,8 +471,20 @@ where
                 writer.abort().await;
             }
             table.pending = 0;
+            table.touched = false;
         }
         self.pending = 0;
+    }
+}
+
+/// The generation of a table's next publish. Every publish with rows moves
+/// the table's sequence, so no two publishes of a table share one, even
+/// when a table publishes twice before the stream head moves.
+fn generation(task: &CaptureTask, head: &TableHead) -> Generation {
+    Generation {
+        run_id: format!("{}@{}#{}", task.run_id, head.position, head.next_seq),
+        plan_try: task.attempt.try_number(),
+        plan_epoch: task.attempt.epoch(),
     }
 }
 

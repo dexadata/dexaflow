@@ -102,8 +102,13 @@ impl LogReader for Reader {
             return Ok(e);
         }
         // The log is read: the test stops the run after one idle answer.
-        if let Some(done) = self.script.done.lock().unwrap().take() {
+        let done = self.script.done.lock().unwrap().take();
+        if let Some(done) = done {
             let _ = done.send(());
+            if self.script.raw.is_some() {
+                // A raw script may end inside a transaction.
+                return std::future::pending().await;
+            }
             return Ok(LogEvent::Idle {
                 position: self.end.clone(),
             });
