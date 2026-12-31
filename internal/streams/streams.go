@@ -226,9 +226,9 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 			Table:  s.Sink.Table,
 		},
 		Mode:             orDefault(s.Mode, domain.StreamModeReplace),
-		Key:              slices.Clone(s.Key),
+		Key:              slices.Clone(s.MergeKey()),
 		CursorColumn:     s.CursorColumn,
-		OnSchemaChange:   orDefault(s.OnSchemaChange, domain.StreamSchemaFail),
+		OnSchemaChange:   schemaChange(s.OnSchemaChange),
 		UnknownTypes:     s.UnknownTypes,
 		OnBadValue:       s.OnBadValue,
 		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
@@ -251,6 +251,19 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 		out.Transform = &domain.StreamTransform{SQL: sql}
 	}
 	return out
+}
+
+// schemaChange is the setting the engine gets: fail when unset, and dbt's
+// ignore for its earlier name ignore_new.
+func schemaChange(c domain.StreamSchemaChange) domain.StreamSchemaChange {
+	switch c {
+	case "":
+		return domain.StreamSchemaFail
+	case domain.StreamSchemaIgnoreNew:
+		return domain.StreamSchemaIgnore
+	default:
+		return c
+	}
 }
 
 func orDefault[T ~string](v, def T) T {

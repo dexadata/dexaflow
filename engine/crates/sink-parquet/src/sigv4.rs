@@ -292,6 +292,8 @@ mod tests {
     #[tokio::test]
     async fn a_store_that_verifies_signatures_accepts_them() {
         let Ok(endpoint) = std::env::var("DEXAFLOW_ICEBERG_REST_VENDED_S3_ENDPOINT") else {
+            // CI starts the store only when a change reaches the catalog
+            // path, and says so, as the REST catalog tests read it.
             assert!(
                 std::env::var_os("CI").is_none()
                     || std::env::var_os("DEXAFLOW_ENGINE_TEST_ICEBERG_REST_OFF").is_some(),

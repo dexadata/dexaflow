@@ -229,6 +229,7 @@ async fn manifest(
             expected,
             cursor_to: None,
             cursor_column: None,
+            capture: dexaflow_engine_core::Capture::Cursor,
         },
         vec![m],
     )
@@ -401,6 +402,7 @@ async fn planned_manifest(
             expected: Expected::Cursor(head.and_then(|h| h.cursor)),
             cursor_to: None,
             cursor_column: None,
+            capture: dexaflow_engine_core::Capture::Cursor,
         },
         vec![done],
     )
