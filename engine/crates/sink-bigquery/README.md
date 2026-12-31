@@ -61,6 +61,40 @@ table created in that dataset does. A dataset of the BigQuery sandbox
 (no billing account) has a 60 day default, so a target there expires
 unless that default is removed.
 
+## Load job quotas
+
+Each commit with rows runs one load job, of all its files, into a stage
+table of its own, and one publish, a DML script from the stage into the
+target. A commit with no files runs no load. BigQuery's limits on load
+jobs, from its quotas page, are fixed and cannot be raised:
+
+| Limit | Value | What it means for the sink |
+|---|---|---|
+| Load jobs per project per day | 100,000, failed ones included, refilled over a rolling 24 hours | The limit that binds: every stream whose jobs run under the project shares it |
+| Load jobs per table per day | 1,500, failed ones included | Not reached: each load goes to the stage of one commit |
+| Table modifications per table per day | 1,500 | DML is excluded, so the publish does not count |
+| Source URIs per load job | 10,000 | A commit of more than 10,000 files fails its load |
+| Size per load job | 15 TB | A commit larger than that fails its load |
+
+The quota belongs to the project that runs the jobs, not to the dataset.
+A stream that commits every `m` minutes runs `1440 / m` loads a day, so one
+project holds at most:
+
+| Commit interval | Loads per table per day | Tables at the limit | Tables with half the quota spare |
+|---|---|---|---|
+| 1 hour | 24 | 4,166 | 2,083 |
+| 15 minutes | 96 | 1,041 | 520 |
+| 5 minutes | 288 | 347 | 173 |
+| 1 minute | 1,440 | 69 | 34 |
+
+Keep a margin for loads that fail and for other tools loading into the
+same project. A load that fails with `rateLimitExceeded` is asked again,
+up to four runs, and each run counts as a job. A load refused with
+`quotaExceeded` is not retried: the commit fails with that error. Streams
+that all commit on the same minute send their loads in one burst;
+spreading their schedules keeps the burst under the refill rate. Past
+these numbers, run the jobs of some streams under another project.
+
 ## Types
 
 The sink stages the Parquet the Parquet sink writes (see the sink type
