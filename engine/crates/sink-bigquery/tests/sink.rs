@@ -978,3 +978,30 @@ async fn maintenance_reclaims_the_staging_of_abandoned_attempts() {
     );
     assert!(sink.read_marker(&abandoned).await.is_err());
 }
+
+#[tokio::test]
+async fn a_column_of_another_type_is_refused_at_plan_time() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1]).await;
+    run_commit_task(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    // The column kept its name and changed its type in the table.
+    f.warehouse.with(|db| {
+        db.target_types
+            .insert(target().key(), vec!["STRING".to_owned()]);
+    });
+    let err = sink.accepts(&schema()).await;
+    assert!(
+        matches!(&err, Err(Error::SchemaMismatch(m)) if m.contains("id") && m.contains("INT64") && m.contains("STRING")),
+        "{err:?}"
+    );
+}

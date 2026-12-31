@@ -14,8 +14,8 @@ use dexaflow_engine_core::{
     CommitId, Cursor, Error, Expected, LoadMode, SinkHead, StreamIdentity, StreamRef,
 };
 use dexaflow_sink_bigquery::{
-    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, RestWarehouse, TableId,
-    Tables, TimeType, TokenSource, Warehouse,
+    Column, Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, RestWarehouse,
+    TableId, Tables, TimeType, TokenSource, Warehouse,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -736,11 +736,27 @@ async fn the_columns_of_a_table_are_its_fields_or_nothing() {
     assert_eq!(w.columns(&t.target).await.unwrap(), None);
     fake.state.lock().unwrap().tables.insert(
         "ds/tables/orders".into(),
-        json!({"schema": {"fields": [{"name": "id", "type": "INT64"}, {"name": "at", "type": "TIMESTAMP"}]}}),
+        json!({"schema": {"fields": [
+            {"name": "id", "type": "INTEGER"},
+            {"name": "at", "type": "TIMESTAMP"},
+            {"name": "ok", "type": "BOOLEAN"},
+            {"name": "x", "type": "FLOAT"},
+        ]}}),
     );
+    // The REST API answers with the legacy type names; they read as the
+    // standard ones.
+    let col = |name: &str, kind: &str| Column {
+        name: name.into(),
+        kind: kind.into(),
+    };
     assert_eq!(
         w.columns(&t.target).await.unwrap(),
-        Some(vec!["id".to_owned(), "at".to_owned()])
+        Some(vec![
+            col("id", "INT64"),
+            col("at", "TIMESTAMP"),
+            col("ok", "BOOL"),
+            col("x", "FLOAT64"),
+        ])
     );
     // A table resource without a schema is not an empty table.
     fake.state
