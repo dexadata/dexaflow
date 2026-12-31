@@ -206,7 +206,7 @@ impl<W: Warehouse> WarehouseSink<W> {
             let loaded = self.load(&manifest.commit_id, &uris, &stage).await?;
             if loaded != manifest.rows {
                 return Err(Error::Invalid(format!(
-                    "the load job read {loaded} rows; the markers list {}",
+                    "the load read {loaded} rows; the markers list {}",
                     manifest.rows
                 )));
             }

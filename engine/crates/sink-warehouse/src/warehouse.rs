@@ -260,12 +260,11 @@ pub trait Warehouse: Send + Sync {
     ) -> impl Future<Output = Result<Option<Vec<Column>>, Error>> + Send;
 
     /// The type names a staged column of type `arrow` loads as, in the
-    /// warehouse's own names; empty when the warehouse does not say, and
-    /// then the plan compares column names only. The default says nothing.
-    fn load_types(&self, arrow: &DataType) -> &'static [&'static str] {
-        let _ = arrow;
-        &[]
-    }
+    /// warehouse's own names. The plan refuses a stream whose column loads
+    /// as another type than the target holds, before any data task runs.
+    /// Empty means the plan compares that column's name only, so a
+    /// warehouse returns it only for a type it cannot name, and says why.
+    fn load_types(&self, arrow: &DataType) -> &'static [&'static str];
 
     /// What the statement `statement_id` used, as metric attributes the
     /// commit task sets on its span (`dexaflow.sink.bytes_billed`, ...).
@@ -318,7 +317,7 @@ mod tests {
         assert!(Tables::of(Name("d".into(), "x".repeat(190))).is_err());
     }
 
-    /// A warehouse that keeps every default.
+    /// A warehouse that keeps every default it may.
     struct Defaults;
 
     fn no() -> Error {
@@ -367,6 +366,9 @@ mod tests {
         async fn columns(&self, _: &Name) -> Result<Option<Vec<Column>>, Error> {
             Err(no())
         }
+        fn load_types(&self, _: &DataType) -> &'static [&'static str] {
+            &[]
+        }
         async fn drop_table(&self, _: &Name) -> Result<(), Error> {
             Err(no())
         }
@@ -375,7 +377,6 @@ mod tests {
     #[test]
     fn the_defaults_report_nothing_and_add_no_column() {
         let w = Defaults;
-        assert_eq!(w.load_types(&DataType::Int64), &[] as &[&str]);
         assert_eq!(w.statement_cost("id"), vec![]);
         let t = Tables::of(Name("d".into(), "orders".into())).unwrap();
         let added = futures_lite(w.add_columns(&t, &["a".into()]));
