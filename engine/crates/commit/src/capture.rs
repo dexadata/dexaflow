@@ -9,7 +9,23 @@
 //!    what the table already holds.
 //! 3. At a transaction edge, publish every table (rows and table head in
 //!    one atomic step each), then store the stream head, then tell the
-//!    source. A stop between any two steps loses and repeats nothing.
+//!    source.
+//!
+//! What the next attempt finds after a stop between those steps:
+//!
+//! - Between two table publishes, or after the last and before the stream
+//!   head: some tables are ahead of the stream head. The log is read again
+//!   from the stream head and those tables skip what they hold
+//!   ([`TableHead::covers`]). A table ahead of the stream head is never
+//!   written twice: its publish expects the table head the attempt read
+//!   ([`Expected::Cursor`]), so an attempt with an older view is refused.
+//! - After the stream head and before the source is told: nothing is read
+//!   again, and the next attempt tells the source when it starts.
+//! - Before any publish: the staging is orphaned and swept, and the log
+//!   is read again.
+//!
+//! An attempt stores its epoch in the stream head before it reads, so an
+//! older attempt that is still running fails at its next stream head.
 //!
 //! A failed read ends the run with its error; it is never the end of the
 //! data. The caller starts again, and the run begins from the heads.
@@ -149,16 +165,24 @@ where
 {
     let epoch = task.attempt.epoch();
     let (stream, version) = if let Some((head, version)) = heads.read().await? {
-        // Checks the epoch; the head keeps its own until this attempt
-        // stores one.
-        head.advance(epoch, &head.position, source)?;
-        (head, version)
+        // The attempt takes the stream before it reads anything: from
+        // here an older attempt can no longer move the stream head.
+        let taken = head.advance(epoch, &head.position, source)?;
+        if taken.epoch == head.epoch {
+            (head, version)
+        } else {
+            let version = heads.replace(Some(&version), &taken).await?;
+            (taken, version)
+        }
     } else {
         let head = StreamHead::first(epoch, &source.start_position().await?);
         let version = heads.replace(None, &head).await?;
         (head, version)
     };
     let mut reader = source.open(&stream.position, &task.tables).await?;
+    // An attempt that stopped between the stream head and the source left
+    // the source untold; telling it again changes nothing.
+    reader.consumed(&stream.position).await?;
     let mut run = Run {
         source,
         sinks,
