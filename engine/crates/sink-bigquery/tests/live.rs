@@ -380,7 +380,7 @@ async fn the_type_table_holds_against_bigquery() {
         ("by", "BYTES"),
         ("d", "DATE"),
         ("t", "TIME"),
-        ("ts", "DATETIME"),
+        ("ts", "TIMESTAMP"),
         ("tz", "TIMESTAMP"),
     ];
     let got: Vec<(&str, &str)> = types

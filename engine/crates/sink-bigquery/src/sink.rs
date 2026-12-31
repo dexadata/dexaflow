@@ -444,7 +444,7 @@ mod tests {
             (DataType::Date32, &["DATE"]),
             (DataType::Time64(TimeUnit::Microsecond), &["TIME"]),
             (ts(Some("UTC")), &["TIMESTAMP"]),
-            (ts(None), &["DATETIME", "TIMESTAMP"]),
+            (ts(None), &["TIMESTAMP"]),
             (DataType::Utf8, &["STRING"]),
             (DataType::LargeUtf8, &["STRING"]),
             (DataType::Binary, &["BYTES"]),
@@ -513,6 +513,31 @@ mod tests {
         }
         async fn drop_table(&self, _: &super::TableId) -> Result<(), super::Error> {
             panic!("not called")
+        }
+    }
+
+    #[test]
+    fn a_zoneless_timestamp_partitions_as_a_timestamp() {
+        // The load gives a zoneless Parquet timestamp the BigQuery type
+        // TIMESTAMP (live run of 2026-12-31), so its partitions truncate a
+        // TIMESTAMP.
+        let schema = r#"{"type":"struct","schema-id":0,"fields":[
+            {"id":1,"name":"at","required":false,"type":"timestamp"},
+            {"id":2,"name":"tz","required":false,"type":"timestamptz"}]}"#;
+        for field in ["at", "tz"] {
+            let spec = super::LayoutSpec {
+                partition: Some(super::PartitionBy {
+                    field: field.into(),
+                    granularity: crate::Granularity::Day,
+                }),
+                cluster: Vec::new(),
+            };
+            let layout = super::layout(&spec, schema).unwrap();
+            assert_eq!(
+                layout.partition.unwrap().kind,
+                crate::TimeType::Timestamp,
+                "{field}"
+            );
         }
     }
 
