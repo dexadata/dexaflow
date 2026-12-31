@@ -43,6 +43,10 @@ func TestListDagRunsHonoursOrderBy(t *testing.T) {
 		{"run_id", []string{"a_early", "b_late", "c_middle"}},
 		{"-run_id", []string{"c_middle", "b_late", "a_early"}},
 		{"id", []string{"b_late", "a_early", "c_middle"}},
+		// Ties break on the id in the direction of the order, as Airflow
+		// appends its primary key: every run here is success.
+		{"state", []string{"b_late", "a_early", "c_middle"}},
+		{"-state", []string{"c_middle", "a_early", "b_late"}},
 	} {
 		t.Run("order_by="+tc.orderBy, func(t *testing.T) {
 			runs, total, err := repo.ListDagRunsWithFilter(ctx, "default", dagID, domain.DagRunFilter{
