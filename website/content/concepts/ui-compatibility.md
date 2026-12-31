@@ -177,6 +177,15 @@ instances of every DAG of the tenant, newest run first, for the Task Instances
 page and the task counts of the home view, with the same filters plus
 `dag_id_pattern`. All three page by offset.
 
+`GET /api/v2/dags/{dag_id}/dagRuns` sorts on `order_by` as Airflow does:
+`id`, `state`, `run_id` (or `dag_run_id`), `logical_date` (or `run_after`),
+`start_date` and `end_date`, with `-` in front for descending, ties broken on
+the run's id in the same direction. Without `order_by`, or with a name it does
+not sort on, the newest run comes first (Airflow's default is the oldest
+first, and it refuses an unknown name with 400). A run reports its `duration`
+once it has ended, `null` while it runs, and a connection's `extra` reads with
+its keys in the order they were stored, written as Airflow writes it.
+
 The Jobs and Providers pages stay hidden: `/ui/auth/menus` does not advertise
 them, and `GET /api/v2/jobs` and `GET /api/v2/providers` answer empty lists.
 Dexaflow has no Airflow jobs table (the scheduler and the agents report
