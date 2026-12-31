@@ -542,3 +542,19 @@ func TestExpandFanOutCarriesThePoolToEveryDataTask(t *testing.T) {
 		t.Errorf("report depends on %v", byID["report"].DependsOn)
 	}
 }
+
+// The Postgres sink publishes data, commit id and cursor in one
+// transaction (ADR 0127 item 7), in every mode, merge by key included.
+func TestPostgresSinkClassTable(t *testing.T) {
+	for _, m := range []domain.StreamMode{domain.StreamModeReplace, domain.StreamModeAppend, domain.StreamModeMerge} {
+		if got := sinkClasses[domain.StreamFormatPostgres][m]; got != transactional {
+			t.Errorf("postgres %s: class %v, want transactional", m, got)
+		}
+	}
+	merge := stream()
+	merge.Sink.Format, merge.Sink.Path, merge.Sink.Table = domain.StreamFormatPostgres, "", "public.orders"
+	merge.Mode, merge.Key = domain.StreamModeMerge, []string{"id"}
+	if err := CheckSink("orders", merge); err != nil {
+		t.Fatalf("postgres merges by key in one transaction: %v", err)
+	}
+}

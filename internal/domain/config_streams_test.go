@@ -43,6 +43,15 @@ func TestStreamConfigAcceptsABigQueryLayout(t *testing.T) {
 	}
 }
 
+func TestStreamConfigAcceptsAPostgresTable(t *testing.T) {
+	s := validStream()
+	s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "analytics.orders"
+	s.Mode, s.Key = StreamModeMerge, []string{"id"}
+	if err := streamsConfig(s).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStreamConfigAcceptsAppendWithCursor(t *testing.T) {
 	lag := MaxStreamSafetyLagSeconds
 	s := validStream()
@@ -105,7 +114,16 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 		{"merge without key", func(s *StreamConfig) { s.Mode = StreamModeMerge }, "streams.orders.key is required"},
 		{"key without merge", func(s *StreamConfig) { s.Mode = StreamModeAppend; s.Key = []string{"id"} }, "streams.orders.key applies only"},
 		{"key with default mode", func(s *StreamConfig) { s.Key = []string{"id"} }, "streams.orders.key applies only"},
-		{"no sink path", func(s *StreamConfig) { s.Sink.Path = "" }, "/streams/orders/sink"},
+		{"no sink path", func(s *StreamConfig) { s.Sink.Path = "" }, "streams.orders.sink.path is required"},
+		{"postgres without table", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Path = StreamFormatPostgres, ""
+		}, "streams.orders.sink.table is required"},
+		{"postgres with a path", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Table = StreamFormatPostgres, "public.orders"
+		}, "streams.orders.sink.path applies only"},
+		{"postgres table without schema", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "orders"
+		}, "/streams/orders/sink/table"},
 		{"lag too large", func(s *StreamConfig) {
 			s.Mode = StreamModeAppend
 			s.CursorColumn = "u"
