@@ -150,6 +150,16 @@ pub enum PublishOutcome {
     AlreadyApplied,
 }
 
+/// A column of a table, with its standard SQL type name (`INT64`, `BOOL`,
+/// `FLOAT64`, `NUMERIC`, ...).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Column {
+    /// The column name.
+    pub name: String,
+    /// The type, as standard SQL names it.
+    pub kind: String,
+}
+
 /// What one job used, as BigQuery bills it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JobCost {
@@ -231,8 +241,7 @@ pub trait Warehouse: Send + Sync {
         publish: &Publish,
     ) -> impl Future<Output = Result<PublishOutcome, Error>> + Send;
 
-    /// The column names of `table`, in order, or `None` when it does not
-    /// exist.
+    /// The columns of `table`, in order, or `None` when it does not exist.
     ///
     /// # Errors
     ///
@@ -240,7 +249,7 @@ pub trait Warehouse: Send + Sync {
     fn columns(
         &self,
         table: &TableId,
-    ) -> impl Future<Output = Result<Option<Vec<String>>, Error>> + Send;
+    ) -> impl Future<Output = Result<Option<Vec<Column>>, Error>> + Send;
 
     /// What the job `job_id` this warehouse ran used, or `None` when it
     /// does not know. The default knows none.

@@ -12,7 +12,7 @@ use object_store::gcp::GcpCredentialProvider;
 use serde_json::{Value, json};
 
 use crate::sql;
-use crate::warehouse::{JobCost, Layout, Publish, PublishOutcome, Tables, Warehouse};
+use crate::warehouse::{Column, JobCost, Layout, Publish, PublishOutcome, Tables, Warehouse};
 use crate::{TableId, check_job_id};
 
 /// The API root of the public service.
@@ -92,6 +92,17 @@ pub(crate) enum Done {
     Ok(Value),
     Failed(JobError),
     NotFound(String),
+}
+
+/// The standard SQL name of a type the REST API names by its legacy name
+/// (`INTEGER`, `FLOAT`, `BOOLEAN`); other names are already standard.
+fn standard_type(legacy: &str) -> &str {
+    match legacy {
+        "INTEGER" => "INT64",
+        "FLOAT" => "FLOAT64",
+        "BOOLEAN" => "BOOL",
+        other => other,
+    }
 }
 
 /// What a finished job resource reports it used; a statistic it leaves
@@ -621,7 +632,7 @@ impl Warehouse for RestWarehouse {
             .copied()
     }
 
-    async fn columns(&self, table: &TableId) -> Result<Option<Vec<String>>, Error> {
+    async fn columns(&self, table: &TableId) -> Result<Option<Vec<Column>>, Error> {
         let url = format!(
             "{}/projects/{}/datasets/{}/tables/{}",
             self.endpoint,
@@ -643,12 +654,17 @@ impl Warehouse for RestWarehouse {
         fields
             .iter()
             .map(|f| {
-                f.get("name")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .ok_or_else(|| {
-                        Error::store(format!("{} has a field without a name", table.key()))
-                    })
+                let text = |key: &str| f.get(key).and_then(Value::as_str);
+                match (text("name"), text("type")) {
+                    (Some(name), Some(kind)) => Ok(Column {
+                        name: name.to_owned(),
+                        kind: standard_type(kind).to_owned(),
+                    }),
+                    _ => Err(Error::store(format!(
+                        "{} has a field without a name or a type",
+                        table.key()
+                    ))),
+                }
             })
             .collect::<Result<_, _>>()
             .map(Some)

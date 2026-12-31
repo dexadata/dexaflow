@@ -39,7 +39,8 @@ on the staging prefix.
   per table. The free tier is 1 TiB of queries a month per billing account.
 - The commit task sets `dexaflow.sink.bytes_billed` and
   `dexaflow.sink.slot_ms` on its span, from the statistics of the publish
-  job, so the cost of each commit shows in the traces.
+  job, so the cost of each commit shows in the traces. The commit's
+  `stream committed` log line carries the same two numbers.
 - The stage table expires after seven days, and the commit drops it once
   published. Staged Parquet that no publish took, from a run that never
   reached its commit, is deleted by the commit task's maintenance once it
@@ -53,6 +54,12 @@ table refuses. The load job picks the BigQuery type of each column, with
 one setting of its own: decimals load as `NUMERIC` when they fit
 `NUMERIC(38, 9)` and as `BIGNUMERIC` otherwise, so every decimal the
 staging writes loads.
+
+The plan compares the stream's columns with the target's before any row is
+read: the same names, and for each column the type the load gives it. A
+zoneless timestamp is taken as `DATETIME` or `TIMESTAMP` until a live run
+pins which one the load picks. A widening the load would accept, such as
+`INT64` into a `NUMERIC` column, is refused for now.
 
 ## Live suite
 

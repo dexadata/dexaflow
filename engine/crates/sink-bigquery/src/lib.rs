@@ -57,5 +57,6 @@ pub use names::{TableId, check_job_id, quote_column};
 pub use rest::{DEFAULT_ENDPOINT, DEFAULT_JOB_TIMEOUT, RestWarehouse, TokenSource};
 pub use sink::{BigQuerySink, MAX_CLUSTER_COLUMNS, MAX_PUBLISH_RUNS, PartitionBy};
 pub use warehouse::{
-    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
+    Column, Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, Tables, TimeType,
+    Warehouse,
 };
