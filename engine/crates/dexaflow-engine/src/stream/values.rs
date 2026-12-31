@@ -54,6 +54,10 @@ pub struct PlanOutput {
     /// The cursor column, which the commit records with the sink's head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_column: Option<String>,
+    /// The key a merge matches rows on, which the commit records in the
+    /// stream identity. Empty for every other mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unique_key: Vec<String>,
     /// Whether the generation publishes. An incremental run with nothing
     /// past the stored cursor publishes nothing, so its data and commit
     /// tasks skip. Absent in a value of an older engine: it published.
@@ -214,6 +218,7 @@ mod tests {
             },
             mode: LoadMode::Replace,
             cursor_column: None,
+            unique_key: Vec::new(),
             expected: Expected::Replaces(None),
             cursor_to: None,
             publish: true,

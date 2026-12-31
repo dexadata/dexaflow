@@ -46,7 +46,6 @@ use serde_json::json;
 use crate::fanout::{self, Assignment, View, Work};
 use crate::telemetry;
 
-use super::bigquery;
 use super::budget::{self, Budget};
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
@@ -55,6 +54,7 @@ use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALU
 use super::{
     Connection, Format, Invocation, Mode, OnBadValue, Role, SchemaChange, StreamSpec, UnknownTypes,
 };
+use super::{bigquery, postgres};
 
 /// Why a stream task failed after its contract was read.
 #[derive(Debug)]
@@ -94,7 +94,7 @@ impl From<Error> for RunError {
 }
 
 /// The connection types of the Postgres source.
-const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
+pub(super) const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
 
 /// How a task that did not fail ended.
 pub enum Ended {
@@ -149,9 +149,17 @@ pub async fn run(
             };
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
+        Format::Bigquery if mode == LoadMode::Merge => Err(RunError::Unsupported(
+            "mode merge has no BigQuery sink in this build; use format postgres, or mode append or replace"
+                .into(),
+        )),
         Format::Bigquery => {
             let attempt = (inv.task.try_number, inv.task.attempt_epoch);
             let sink = bigquery::sink(spec, conn, attempt, budget.writer.clone())?;
+            dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
+        }
+        Format::Postgres => {
+            let sink = postgres::sink(spec, conn)?;
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
     }
@@ -241,6 +249,15 @@ fn tenant(id: &str) -> String {
 /// (ADR 0128 item 3).
 pub const DEFAULT_SAFETY_LAG: Duration = Duration::from_secs(60);
 
+/// The key a merge matches rows on; empty for every other mode.
+fn merge_key(spec: &StreamSpec, mode: LoadMode) -> Vec<String> {
+    if mode == LoadMode::Merge {
+        spec.key.clone()
+    } else {
+        Vec::new()
+    }
+}
+
 fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
     match (spec.mode(), spec.cursor_column.is_some()) {
         // Only the rows past the stored cursor: every row once (ADR 0127).
@@ -255,9 +272,9 @@ fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
              set cursor_column, or use mode replace"
                 .into(),
         )),
-        (Mode::Merge, _) => Err(RunError::Unsupported(
-            "mode merge has no sink in this build".into(),
-        )),
+        // Upsert by `key`; the plan refuses a sink that cannot merge in
+        // one transaction (ADR 0127 amendment of 2026-12-31, item 1).
+        (Mode::Merge, _) => Ok(LoadMode::Merge),
     }
 }
 
@@ -325,6 +342,8 @@ impl PlanSink for ParquetSink {
 }
 
 impl<W: dexaflow_sink_bigquery::Warehouse> PlanSink for dexaflow_sink_bigquery::BigQuerySink<W> {}
+
+impl PlanSink for dexaflow_sink_postgres::PostgresSink {}
 
 /// The sink of `spec` on its connection's store. A file system connection
 /// roots the sink at its `path` extra (or its host) joined with the
@@ -654,7 +673,7 @@ async fn plan<S: PlanSink>(
         generation,
         mode,
         cursor_column: spec.cursor_column.clone(),
-        unique_key: Vec::new(),
+        unique_key: merge_key(spec, mode),
     };
     let table = table_of(spec)?;
     // A store that would let two commits both publish fails the plan
@@ -717,6 +736,7 @@ async fn plan<S: PlanSink>(
         expected: generated.expected(),
         cursor_to: generated.cursor_to.clone(),
         cursor_column: generated.cursor_column.clone(),
+        unique_key: generated.unique_key.clone(),
         publish: generated.publish,
         splits: planned.splits().len(),
         assignment: assignment.shares().to_vec(),
@@ -990,7 +1010,7 @@ async fn commit<S: Sink>(
         cursor_to: up.plan.cursor_to.clone(),
         cursor_column: up.plan.cursor_column.clone(),
         capture: dexaflow_engine_core::Capture::Cursor,
-        unique_key: Vec::new(),
+        unique_key: up.plan.unique_key.clone(),
     };
     let report = traced(
         cx,
