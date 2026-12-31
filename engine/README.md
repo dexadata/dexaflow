@@ -16,6 +16,7 @@ environment variables and exit codes, so the engine needs no gRPC client.
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
 | `crates/source-contract` | What every source decides the same way: views, the cursor window with its safety lag, the snapshot budget, the schema policy across plans. |
 | `crates/source-mysql` | The MySQL source: its own client of the protocol, binary rows decoded straight into Arrow, TLS verified by default, snapshot or windowed plans. |
+| `crates/source-mongodb` | The MongoDB source: raw BSON documents decoded straight into Arrow through the official driver, a declared or sampled schema with a written type table, bad values rescued into `_rescued_data`, `_id` range splits read at one cluster time. |
 
 ## Working here
 
@@ -126,7 +127,13 @@ on an integer cursor, which data tasks in separate pods can share, where a
 full refresh stays on one task. It reads Postgres (`postgres`, `postgresql`)
 or MySQL (`mysql`: `source.table` is `database.table` or a table of the
 connection's database; extras `ssl-mode`, `ssl-ca` and `connect_timeout`,
-TLS verified unless `ssl-mode` is `DISABLED`) into Parquet on a local directory
+TLS verified unless `ssl-mode` is `DISABLED`) or MongoDB (`mongo`,
+`mongodb`: `source.table` is `database.collection` or a collection of the
+connection's database; the host may be a `mongodb://` or `mongodb+srv://`
+URL without credentials; a replica set or sharded cluster, since every read
+is at the plan's cluster time; TLS verified unless the extra `ssl` is
+false; the type table and the rescue column are at the top of
+`crates/source-mongodb/src/types.rs` and `decode.rs`) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
 bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
@@ -238,7 +245,8 @@ bucket at `DEXAFLOW_ENGINE_TEST_S3` (`http://key:secret@host:port/bucket`, CI
 runs LocalStack) and a real GCS bucket at `DEXAFLOW_ENGINE_TEST_GCS`
 (`gs://bucket/prefix`, optional, as the emulators lack the XML multipart
 upload the writer uses), `tests/etl_mysql.rs` runs it against
-`DEXAFLOW_ENGINE_TEST_MYSQL`, and
+`DEXAFLOW_ENGINE_TEST_MYSQL`, `tests/etl_mongodb.rs` against
+`DEXAFLOW_ENGINE_TEST_MONGODB`, and
 `test/e2e/lite-stream.sh` runs a stream on Local with a killed data task,
 and one fanned out to three data tasks.
 
@@ -278,6 +286,17 @@ the engine test environment makes:
 ```sh
 docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.4
 export DEXAFLOW_ENGINE_TEST_MYSQL="mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED"
+```
+
+The MongoDB kit needs `DEXAFLOW_ENGINE_TEST_MONGODB`, the host URL of a
+throwaway replica set (one member is enough, 6.0 or newer) without TLS. One
+of its tests lowers `minSnapshotHistoryWindowInSeconds` for a few seconds,
+so the server is the kit's alone:
+
+```sh
+docker run -d --name mongo -p 27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+docker exec mongo mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})'
+export DEXAFLOW_ENGINE_TEST_MONGODB="mongodb://127.0.0.1:27017/?directConnection=true"
 ```
 
 ## Sink type table

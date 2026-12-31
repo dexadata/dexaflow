@@ -32,6 +32,7 @@ use dexaflow_engine_core::{
     Session, Sink, SourceCost, SourcePlan, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
+use dexaflow_source_mongodb::MongoSource;
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_postgres::PostgresSource;
 use dexaflow_source_postgres::decode::RESCUED_DATA;
@@ -45,7 +46,7 @@ use crate::telemetry;
 
 use super::bigquery;
 use super::budget::{self, Budget};
-use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned};
+use super::connector::{Connector, MONGODB_TYPES, MYSQL_TYPES, POSTGRES_TYPES, Planned};
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
@@ -121,12 +122,15 @@ pub async fn run(
         run_with::<PostgresSource>(inv, log, stop, cx).await
     } else if MYSQL_TYPES.contains(&conn_type) {
         run_with::<MySqlSource>(inv, log, stop, cx).await
+    } else if MONGODB_TYPES.contains(&conn_type) {
+        run_with::<MongoSource>(inv, log, stop, cx).await
     } else {
         Err(RunError::Unsupported(format!(
             "no source connector for conn_type {conn_type} in this build (supported: {})",
             POSTGRES_TYPES
                 .iter()
                 .chain(MYSQL_TYPES)
+                .chain(MONGODB_TYPES)
                 .copied()
                 .collect::<Vec<_>>()
                 .join(", ")

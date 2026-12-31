@@ -49,6 +49,53 @@ fn a_postgres_request_reads_public_unless_the_table_names_a_schema() {
 }
 
 #[test]
+fn a_mongodb_request_reads_the_connections_database_unless_the_table_names_one() {
+    let c = conn(json!({"conn_type": "mongo", "host": "h", "database": "shop"}));
+    let r = MongoSource::request(&spec(&json!({})), &c, None).unwrap();
+    assert_eq!(
+        (r.collection.database.as_str(), r.collection.name.as_str()),
+        ("shop", "orders")
+    );
+    assert_eq!(r.mode, Mode::FullRefresh);
+    assert_eq!(r.on_bad_value, dexaflow_source_mongodb::OnBadValue::Rescue);
+    let r = MongoSource::request(
+        &spec(&json!({"source": {"conn_id": "src", "table": "crm.orders.archive"}})),
+        &conn(json!({"conn_type": "mongo", "host": "h"})),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        (r.collection.database.as_str(), r.collection.name.as_str()),
+        ("crm", "orders.archive")
+    );
+    let r = MongoSource::request(
+        &spec(&json!({"source": {"conn_id": "src", "table": "crm.orders"}})),
+        &c,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        r.collection.database, "crm",
+        "a dotted table names its database"
+    );
+    let Err(RunError::Contract(why)) = MongoSource::request(
+        &spec(&json!({})),
+        &conn(json!({"conn_type": "mongo", "host": "h"})),
+        None,
+    ) else {
+        panic!("a collection without a database must be refused");
+    };
+    assert!(why.contains("database.collection"), "{why}");
+    let Err(RunError::Contract(why)) = MongoSource::build(
+        &spec(&json!({})),
+        &conn(json!({"conn_type": "mongo", "host": "h", "extras": {"allow_insecure": true}})),
+    ) else {
+        panic!("an insecure connection must be refused");
+    };
+    assert!(why.starts_with("connection src:"), "{why}");
+}
+
+#[test]
 fn a_mysql_request_reads_the_connections_database_unless_the_table_names_one() {
     let c = conn(json!({"conn_type": "mysql", "host": "h", "database": "shop"}));
     let r = MySqlSource::request(&spec(&json!({})), &c, None, None, NameFold::Exact).unwrap();

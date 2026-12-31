@@ -9,6 +9,7 @@ use std::time::Duration;
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{Cursor, Error, NameFold, Source};
 use dexaflow_source_contract::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange};
+use dexaflow_source_mongodb::MongoSource;
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_postgres::PostgresSource;
 
@@ -87,6 +88,10 @@ pub const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
 
 /// The connection types of the MySQL source.
 pub const MYSQL_TYPES: &[&str] = &["mysql"];
+
+/// The connection types of the MongoDB source: the MongoDB provider's
+/// `mongo`, and `mongodb`.
+pub const MONGODB_TYPES: &[&str] = &["mongo", "mongodb"];
 
 /// The source's read mode: past the sink's cursor `from` for an
 /// incremental stream, everything otherwise.
@@ -358,6 +363,67 @@ impl Connector for MySqlSource {
             | MyError::InvalidRequest(_) => Error::Invalid(e.to_string()),
             e => Error::store(e),
         }
+    }
+}
+
+impl Planned for dexaflow_source_mongodb::Plan {
+    fn arrow_schema(&self) -> SchemaRef {
+        dexaflow_source_mongodb::Plan::arrow_schema(self)
+    }
+
+    fn split_reason(&self) -> &str {
+        &self.split_reason
+    }
+}
+
+impl Connector for MongoSource {
+    const SYSTEM: &'static str = "mongodb";
+    const DEFAULT_PORT: u16 = 27017;
+    const DEFAULT_DATABASE: &'static str = "";
+    const READ_OPERATION: &'static str = "find";
+
+    fn build(spec: &StreamSpec, conn: &Connection) -> Result<Self, RunError> {
+        let config = dexaflow_source_mongodb::Config::from_connection(
+            conn.host.as_deref(),
+            conn.port,
+            conn.database.as_deref(),
+            conn.user.as_deref(),
+            conn.secret.as_ref().map(super::Secret::expose),
+            &conn.extras,
+        )
+        .map_err(|e| contract(spec, e))?;
+        Ok(Self::new(config, ConnectionLimits::default()))
+    }
+
+    /// A table is `database.collection`, or a collection of the
+    /// connection's database. A database name has no dot, so the first one
+    /// splits; the collection's own name may hold more.
+    fn request(
+        spec: &StreamSpec,
+        conn: &Connection,
+        from: Option<&Cursor>,
+    ) -> Result<Self::Request, RunError> {
+        use dexaflow_source_mongodb::CollectionRef;
+        let name = table_name(spec)?;
+        let collection = match conn.database.as_deref().filter(|d| !d.is_empty()) {
+            Some(database) if !name.contains('.') => CollectionRef::new(database, name),
+            _ => match name.split_once('.') {
+                Some((database, collection)) => CollectionRef::new(database, collection),
+                None => {
+                    return Err(contract(
+                        spec,
+                        format!(
+                            "source.table {name:?} names no database and the connection has none; \
+                             write it as database.collection"
+                        ),
+                    ));
+                }
+            },
+        };
+        let mut request = dexaflow_source_mongodb::PlanRequest::full(collection);
+        request.mode = read_mode(spec, from).map_err(RunError::from)?;
+        request.on_schema_change = schema_policy(spec);
+        Ok(request)
     }
 }
 

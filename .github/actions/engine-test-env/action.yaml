@@ -1,8 +1,8 @@
 name: Engine test environment
 description: >-
   The servers, toolchain, cargo tools and readers the engine tests and the
-  mutation shards need: a Postgres and a MySQL with TLS for the conformance
-  kits, the S3
+  mutation shards need: a Postgres and a MySQL with TLS and a MongoDB replica
+  set for the conformance kits, the S3
   bucket of the stream tests (the job declares the LocalStack service), the
   pinned Rust toolchain, the cached cargo tools and build, and the Iceberg
   readers of the kill injection suite. Run after checkout.
@@ -70,6 +70,25 @@ runs:
           sleep 2
         done
         docker logs engine-mysql
+        exit 1
+
+    - name: Start a MongoDB replica set for the conformance kit
+      shell: bash
+      run: |
+        # The MongoDB source reads at a cluster time, which needs a replica
+        # set: one member is enough. The kit connects in plain text.
+        docker run -d --name engine-mongodb -p 27017:27017 \
+          mirror.gcr.io/library/mongo:8.0@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c \
+          --replSet rs0 --bind_ip_all
+        for _ in $(seq 1 60); do
+          if docker exec engine-mongodb mongosh --quiet --eval \
+            'try { rs.status().ok } catch (e) { rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]}).ok }' \
+            | grep -q 1 && docker exec engine-mongodb mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
+            exit 0
+          fi
+          sleep 2
+        done
+        docker logs engine-mongodb
         exit 1
 
     - name: Create the S3 bucket of the stream tests
