@@ -28,8 +28,8 @@
 //! | Arrow (staged Parquet) | BigQuery |
 //! |---|---|
 //! | Boolean | BOOL |
-//! | Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32 | INT64 |
-//! | UInt64 (staged as decimal(20, 0)) | NUMERIC |
+//! | Int8, Int16, Int32, Int64, `UInt8`, `UInt16`, `UInt32` | INT64 |
+//! | `UInt64` (staged as decimal(20, 0)) | NUMERIC |
 //! | Float32, Float64 | FLOAT64 (NaN and infinities kept) |
 //! | Decimal32, Decimal64, Decimal128(p, s), p <= 38 | NUMERIC when p - s <= 29 and s <= 9, BIGNUMERIC otherwise |
 //! | Utf8, LargeUtf8 | STRING |
