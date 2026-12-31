@@ -20,6 +20,15 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/bqlive.XXXXXX")
 LOG=$WORK/live.log
 SUMMARY=${SUMMARY:-$HOME/bq-live-$RUN.txt}
 
+# With USE_ADC=1, gcloud and bq run on a fresh access token from the
+# application default login, taken for each call and never logged or passed
+# where `setup` records the command.
+if [ "${USE_ADC:-0}" = 1 ]; then
+  adc_token() { command gcloud auth application-default print-access-token 2>/dev/null; }
+  gcloud() { CLOUDSDK_AUTH_ACCESS_TOKEN=$(adc_token) command gcloud "$@"; }
+  bq() { command bq --oauth_access_token="$(adc_token)" "$@"; }
+fi
+
 made_dataset=0
 made_bucket=0
 worktrees=()
