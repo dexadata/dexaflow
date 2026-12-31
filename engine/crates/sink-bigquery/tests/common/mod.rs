@@ -18,13 +18,14 @@
 )]
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use arrow_array::Int64Array;
 use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead};
 use dexaflow_sink_bigquery::{
-    JobCost, Layout, Publish, PublishOutcome, TableId, Tables, Warehouse,
+    HeadWrite, JobCost, Layout, Publish, PublishOutcome, StoredHead, TableId, Tables, Warehouse,
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,21 @@ pub struct Db {
     /// from.
     #[serde(default)]
     pub target_columns: BTreeMap<String, Vec<String>>,
+    /// Stream head rows by table key: (head, version, epoch).
+    #[serde(default)]
+    pub stream_heads: BTreeMap<String, (String, u64, u64)>,
+    /// Every stream head row ever written, by table key, in order.
+    #[serde(default)]
+    pub stream_head_writes: BTreeMap<String, Vec<(String, u64)>>,
+    /// Stream head writes still to fail as if a concurrent transaction won.
+    #[serde(default)]
+    pub stream_head_aborts: u32,
+    /// Stream head writes still to commit and then lose their reply.
+    #[serde(default)]
+    pub lost_stream_head_replies: u32,
+    /// Asks for a stream head job that exists still to fail in transit.
+    #[serde(default)]
+    pub stream_head_lookup_failures: u32,
 }
 
 /// The bytes and slot time every publish job of the fake reports.
@@ -90,6 +106,10 @@ pub enum Job {
 #[derive(Debug, Clone)]
 pub struct FileWarehouse {
     root: PathBuf,
+    /// Where a stream head write freezes (`before` or `after` the row is
+    /// written, outside the lock), printing `<tag> HALT`, for the kill
+    /// cases.
+    freeze: Option<(String, String)>,
 }
 
 impl FileWarehouse {
@@ -97,6 +117,29 @@ impl FileWarehouse {
         std::fs::create_dir_all(root).unwrap();
         Self {
             root: root.to_path_buf(),
+            freeze: None,
+        }
+    }
+
+    /// The same warehouse, freezing every stream head write at `at`.
+    pub fn freezing(mut self, at: Option<String>, tag: &str) -> Self {
+        self.freeze = at.map(|a| (a, tag.to_owned()));
+        self
+    }
+
+    fn halt_at(&self, at: &str) {
+        let Some((freeze, tag)) = &self.freeze else {
+            return;
+        };
+        if freeze != at {
+            return;
+        }
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "{tag} HALT {at}");
+        let _ = out.flush();
+        drop(out);
+        loop {
+            std::thread::park();
         }
     }
 
@@ -409,6 +452,96 @@ impl Warehouse for FileWarehouse {
                 .cloned()
                 .unwrap_or_default()
         }))
+    }
+
+    async fn stream_head(&self, table: &TableId) -> Result<Option<StoredHead>, Error> {
+        Ok(self
+            .read()
+            .stream_heads
+            .get(&table.key())
+            .map(|(head, version, epoch)| StoredHead {
+                head: head.clone(),
+                version: *version,
+                epoch: *epoch,
+            }))
+    }
+
+    async fn replace_stream_head(
+        &self,
+        job_id: &str,
+        w: &HeadWrite,
+    ) -> Result<PublishOutcome, Error> {
+        self.halt_at("before");
+        let result = self.with(|db| {
+            if db.jobs.contains_key(job_id) && db.stream_head_lookup_failures > 0 {
+                db.stream_head_lookup_failures -= 1;
+                return Err(Error::store("connection reset"));
+            }
+            if let Some(job) = db.jobs.get(job_id) {
+                return match job {
+                    Job::Published(true) => Ok(PublishOutcome::Applied),
+                    Job::Published(false) => Ok(PublishOutcome::AlreadyApplied),
+                    Job::Failed {
+                        transient: true,
+                        message,
+                    } => Err(Error::store(message.clone())),
+                    Job::Failed { .. } => Err(Error::Conflict),
+                    Job::Loaded(_) => panic!("job id {job_id} reused for a stream head"),
+                };
+            }
+            if db.stream_head_aborts > 0 {
+                db.stream_head_aborts -= 1;
+                let message = "Transaction is aborted due to concurrent update".to_owned();
+                db.jobs.insert(
+                    job_id.into(),
+                    Job::Failed {
+                        transient: true,
+                        message: message.clone(),
+                    },
+                );
+                return Err(Error::store(message));
+            }
+            let key = w.table.key();
+            let row = db.stream_heads.get(&key).cloned();
+            if row
+                .as_ref()
+                .is_some_and(|(h, v, _)| *v == w.version && *h == w.head)
+            {
+                db.jobs.insert(job_id.into(), Job::Published(false));
+                return Ok(PublishOutcome::AlreadyApplied);
+            }
+            let holds = match (&row, w.found) {
+                (None, None) => true,
+                (Some((_, v, e)), Some(f)) => *v == f && *e <= w.epoch,
+                _ => false,
+            };
+            if !holds {
+                db.jobs.insert(
+                    job_id.into(),
+                    Job::Failed {
+                        transient: false,
+                        message: "dexaflow-stream-head-conflict".into(),
+                    },
+                );
+                return Err(Error::Conflict);
+            }
+            db.stream_heads
+                .insert(key.clone(), (w.head.clone(), w.version, w.epoch));
+            db.stream_head_writes
+                .entry(key)
+                .or_default()
+                .push((w.head.clone(), w.version));
+            db.jobs.insert(job_id.into(), Job::Published(true));
+            if db.lost_stream_head_replies > 0 {
+                db.lost_stream_head_replies -= 1;
+                return Err(Error::store("connection reset"));
+            }
+            Ok(PublishOutcome::Applied)
+        });
+        if result.is_ok() {
+            self.halt_at("after");
+        }
+        result
     }
 
     async fn drop_table(&self, table: &TableId) -> Result<(), Error> {

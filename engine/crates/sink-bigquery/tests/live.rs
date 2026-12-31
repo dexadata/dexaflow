@@ -393,3 +393,81 @@ async fn the_type_table_holds_against_bigquery() {
     assert_eq!(got, want);
     live.drop(&target).await;
 }
+
+/// Positions are decimal numbers in this test.
+struct Numbers;
+
+impl dexaflow_engine_core::PositionOrder for Numbers {
+    fn compare(&self, a: &str, b: &str) -> Result<std::cmp::Ordering, Error> {
+        let n = |s: &str| {
+            s.parse::<u64>()
+                .map_err(|_| Error::Invalid(format!("position {s}")))
+        };
+        Ok(n(a)?.cmp(&n(b)?))
+    }
+}
+
+#[tokio::test]
+async fn the_stream_head_row_against_bigquery() {
+    use dexaflow_engine_core::{StreamHead, StreamHeadStore};
+    use dexaflow_sink_bigquery::{BigQueryStreamHeads, HeadWrite, PublishOutcome};
+
+    let Some(live) = Live::new() else { return };
+    let beside = live.table("dexaflow_live_heads");
+    let store = BigQueryStreamHeads::new(live.warehouse(), &beside, &stream()).unwrap();
+    let table = store.table().clone();
+    live.warehouse().drop_table(&table).await.unwrap();
+
+    // Before the first write the table does not exist: no head.
+    assert_eq!(store.read().await.unwrap(), None);
+    let first = StreamHead::first(1, "100");
+    let v1 = store.replace(None, &first).await.unwrap();
+    let got = store.replace(None, &StreamHead::first(1, "5")).await;
+    assert!(matches!(got, Err(Error::Conflict)), "{got:?}");
+
+    let (read, version) = store.read().await.unwrap().unwrap();
+    assert_eq!((read.clone(), version.clone()), (first, v1));
+    let next = read.advance(2, "250", &Numbers).unwrap();
+    let v2 = store.replace(Some(&version), &next).await.unwrap();
+    // The version read before is stale now.
+    let stale = read.advance(2, "300", &Numbers).unwrap();
+    let got = store.replace(Some(&version), &stale).await;
+    assert!(matches!(got, Err(Error::Conflict)), "{got:?}");
+    // An older epoch at the current version is refused by the row itself.
+    let mut forged = next.clone();
+    forged.epoch = 1;
+    forged.position = "900".into();
+    let got = store.replace(Some(&v2), &forged).await;
+    assert!(matches!(got, Err(Error::Conflict)), "{got:?}");
+
+    // The same job id asked again answers what its job did.
+    let write = HeadWrite {
+        table: table.clone(),
+        found: Some(v2.0.parse().unwrap()),
+        version: v2.0.parse::<u64>().unwrap() + 1,
+        epoch: 3,
+        head: read.advance(3, "400", &Numbers).unwrap().encode().unwrap(),
+    };
+    let id = format!("dexaflow_live_head_{}", std::process::id());
+    let w = live.warehouse();
+    assert_eq!(
+        w.replace_stream_head(&id, &write).await.unwrap(),
+        PublishOutcome::Applied
+    );
+    assert_eq!(
+        w.replace_stream_head(&id, &write).await.unwrap(),
+        PublishOutcome::Applied
+    );
+    // A new job with the write already stored changes nothing.
+    assert_eq!(
+        w.replace_stream_head(&format!("{id}_again"), &write)
+            .await
+            .unwrap(),
+        PublishOutcome::AlreadyApplied
+    );
+    let (head, version) = store.read().await.unwrap().unwrap();
+    assert_eq!((head.position.as_str(), head.epoch), ("400", 3));
+    assert_eq!(version.0, write.version.to_string());
+
+    w.drop_table(&table).await.unwrap();
+}

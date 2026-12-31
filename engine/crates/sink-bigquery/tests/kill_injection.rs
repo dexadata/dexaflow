@@ -26,8 +26,9 @@ use dexaflow_engine_commit::{
     AssumeLive, CursorCopy, DataTask, FileCursorCopy, run_commit_task_with_copy, run_data_task,
 };
 use dexaflow_engine_core::{
-    Attempt, CommitOutcome, CommitPlan, Cursor, Error, Expected, Generation, LoadMode, NoObserver,
-    Step, StepObserver, StreamRef,
+    Attempt, Capture, CommitOutcome, CommitPlan, Cursor, Error, Expected, Generation, LoadMode,
+    NoObserver, Op, PositionOrder, Step, StepObserver, StreamRef, TableHead,
+    changelog_schema as change_schema,
 };
 use dexaflow_sink_bigquery::{BigQuerySink, TableId};
 use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
@@ -56,6 +57,8 @@ struct Spec {
     expected: Expected,
     cursor_to: String,
     markers: Vec<String>,
+    #[serde(default)]
+    capture: Capture,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,9 +116,9 @@ async fn execute(spec: &Spec, observer: Arc<dyn StepObserver>) -> Outcome {
         generation: spec.generation.clone(),
         mode: LoadMode::Append,
         expected: spec.expected.clone(),
+        capture: spec.capture,
         unique_key: Vec::new(),
         cursor_column: Some("id".into()),
-        capture: dexaflow_engine_core::Capture::Cursor,
         cursor_to: Some(Cursor(spec.cursor_to.clone())),
     };
     let copy = FileCursorCopy::new(&spec.root.join("copy"));
@@ -259,6 +262,7 @@ fn spec(root: &FsPath, g: &Generation, expected: Expected, to: &str, markers: Ve
         expected,
         cursor_to: to.into(),
         markers,
+        capture: Capture::Cursor,
     }
 }
 
@@ -369,4 +373,161 @@ fn two_runs_of_one_stream_at_once_publish_one_window_once() {
     );
     assert_eq!(ids(root), (0..100).collect::<Vec<_>>());
     assert_eq!(cursor_history(root), [100]);
+}
+
+// A log capture changelog through the same publish: the head row's
+// cursor is the table's log head, and a commit moves it exactly once.
+
+/// Positions are decimal numbers in these tests.
+struct Numbers;
+
+impl PositionOrder for Numbers {
+    fn compare(&self, a: &str, b: &str) -> Result<std::cmp::Ordering, Error> {
+        let n = |s: &str| {
+            s.parse::<u64>()
+                .map_err(|_| Error::Invalid(format!("position {s}")))
+        };
+        Ok(n(a)?.cmp(&n(b)?))
+    }
+}
+
+fn changelog_schema() -> SchemaRef {
+    Arc::new(change_schema(&schema(), &["id"]).unwrap())
+}
+
+/// Stages one change row per id, inserts at `position`.
+async fn stage_changes(
+    root: &FsPath,
+    g: &Generation,
+    ids: std::ops::Range<i64>,
+    position: &str,
+    first_seq: i64,
+) -> String {
+    use arrow_array::{StringArray, TimestampMicrosecondArray};
+    let s = sink(root, 0, Arc::new(NoObserver));
+    let n = usize::try_from(ids.end - ids.start).unwrap();
+    let schema = changelog_schema();
+    let batch = RecordBatch::try_new(
+        Arc::clone(&schema),
+        vec![
+            Arc::new(Int64Array::from_iter_values(ids.clone())),
+            Arc::new(StringArray::from(vec![Op::Insert.as_str(); n])),
+            Arc::new(Int64Array::from_iter_values(
+                first_seq..first_seq + i64::try_from(n).unwrap(),
+            )),
+            Arc::new(StringArray::from(vec![position; n])),
+            Arc::new(StringArray::from(vec![Some("7"); n])),
+            Arc::new(
+                TimestampMicrosecondArray::from(vec![Some(1_798_670_000_000_000); n])
+                    .with_timezone("UTC"),
+            ),
+            Arc::new(StringArray::from(vec![None::<&str>; n])),
+        ],
+    )
+    .unwrap();
+    run_data_task(
+        &s,
+        &DataTask {
+            stream: stream(),
+            generation: g.clone(),
+            attempt: Attempt::new("orders.data", 1, 1).unwrap(),
+            schema,
+        },
+        futures::stream::iter([Ok(batch)]),
+        futures::future::pending(),
+        &NoObserver,
+    )
+    .await
+    .unwrap()
+}
+
+fn log_heads(root: &FsPath) -> Vec<TableHead> {
+    let s = sink(root, 0, Arc::new(NoObserver));
+    FileWarehouse::new(&root.join("bq"))
+        .cursors(s.tables())
+        .into_iter()
+        .map(|c| TableHead::decode(&Cursor(c.unwrap())).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_changelog_commit_killed_at_any_step_then_retried_moves_the_log_head_once() {
+    let published = COMMIT_STEPS.iter().position(|s| *s == "published").unwrap();
+    let start = TableHead::first("10");
+    let h1 = start.advance("100", 100, &Numbers).unwrap();
+    let h2 = h1.advance("250", 150, &Numbers).unwrap();
+    let text = |h: &TableHead| h.encode().unwrap().0;
+    for (i, at) in COMMIT_STEPS.iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let g1 = generation("r1");
+        let m = block_on(stage_changes(root, &g1, 0..100, "100", start.next_seq));
+        let mut first = spec(root, &g1, Expected::Cursor(None), &text(&h1), vec![m]);
+        first.capture = Capture::Log;
+        assert_eq!(run(&first), End::Done(Outcome::Applied));
+
+        let g2 = generation("r2");
+        let m = block_on(stage_changes(root, &g2, 100..250, "250", h1.next_seq));
+        let mut second = spec(
+            root,
+            &g2,
+            Expected::Cursor(Some(h1.encode().unwrap())),
+            &text(&h2),
+            vec![m],
+        );
+        second.capture = Capture::Log;
+        second.kill_at = Some((*at).into());
+        assert_eq!(run(&second), End::Killed((*at).into()), "kill at {at}");
+
+        second.kill_at = None;
+        second.try_number = 2;
+        let want = if i >= published {
+            Outcome::AlreadyApplied
+        } else {
+            Outcome::Applied
+        };
+        assert_eq!(run(&second), End::Done(want), "kill at {at}");
+        assert_eq!(ids(root), (0..250).collect::<Vec<_>>(), "kill at {at}");
+        assert_eq!(log_heads(root), [h1.clone(), h2.clone()], "kill at {at}");
+        let stored = FileWarehouse::new(&root.join("bq")).read();
+        let identity = stored
+            .identities
+            .get(&sink(root, 0, Arc::new(NoObserver)).tables().head.key())
+            .unwrap();
+        assert!(identity.contains(r#""capture":"log""#), "{identity}");
+    }
+}
+
+#[test]
+fn a_changelog_commit_planned_from_an_older_log_head_is_a_conflict() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let start = TableHead::first("10");
+    let h1 = start.advance("100", 100, &Numbers).unwrap();
+    let g1 = generation("r1");
+    let m = block_on(stage_changes(root, &g1, 0..100, "100", start.next_seq));
+    let mut first = spec(
+        root,
+        &g1,
+        Expected::Cursor(None),
+        &h1.encode().unwrap().0,
+        vec![m],
+    );
+    first.capture = Capture::Log;
+    assert_eq!(run(&first), End::Done(Outcome::Applied));
+    // A second reader that also planned from no head cannot publish the
+    // same changes again.
+    let g2 = generation("r2");
+    let m = block_on(stage_changes(root, &g2, 0..100, "100", start.next_seq));
+    let mut again = spec(
+        root,
+        &g2,
+        Expected::Cursor(None),
+        &h1.encode().unwrap().0,
+        vec![m],
+    );
+    again.capture = Capture::Log;
+    assert_eq!(run(&again), End::Done(Outcome::Conflict));
+    assert_eq!(ids(root), (0..100).collect::<Vec<_>>());
+    assert_eq!(log_heads(root), [h1]);
 }

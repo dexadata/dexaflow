@@ -14,8 +14,8 @@ use dexaflow_engine_core::{
     CommitId, Cursor, Error, Expected, LoadMode, SinkHead, StreamIdentity, StreamRef,
 };
 use dexaflow_sink_bigquery::{
-    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, RestWarehouse, TableId,
-    Tables, TimeType, TokenSource, Warehouse,
+    Granularity, HeadWrite, JobCost, Layout, Partition, Publish, PublishOutcome, RestWarehouse,
+    StoredHead, TableId, Tables, TimeType, TokenSource, Warehouse,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -776,4 +776,127 @@ async fn a_publish_reports_the_bytes_and_slot_time_its_job_used() {
     let w = fake.warehouse(None);
     w.publish("dexaflow_publish_y", &publish()).await.unwrap();
     assert_eq!(w.job_cost("dexaflow_publish_y"), Some(JobCost::default()));
+}
+
+fn head_table() -> TableId {
+    TableId::new("proj", "lake", "_dexaflow_stream_s_0011223344556677_head").unwrap()
+}
+
+#[tokio::test]
+async fn the_stream_head_is_one_row_or_nothing() {
+    let rows: Arc<Mutex<Vec<Reply>>> = Arc::new(Mutex::new(vec![
+        Reply {
+            insert_status: 404,
+            ..Reply::default()
+        },
+        Reply::rows(vec![]),
+        Reply::rows(vec![vec![
+            Some(r#"{"stream_head":1}"#),
+            Some("4"),
+            Some("2"),
+        ]]),
+        Reply::rows(vec![vec![Some("h"), Some("x"), Some("2")]]),
+        Reply::rows(vec![vec![Some("h"), Some("1"), None]]),
+        Reply::rows(vec![vec![None, Some("1"), Some("1")]]),
+        Reply::rows(vec![vec![Some("a")], vec![Some("b")]]),
+    ]));
+    let queue = rows.clone();
+    let fake = Fake::start(move |_, config| {
+        assert_eq!(
+            config["query"]["query"],
+            "SELECT head, version, epoch FROM `proj.lake._dexaflow_stream_s_0011223344556677_head`"
+        );
+        queue.lock().unwrap().remove(0)
+    })
+    .await;
+    let w = fake.warehouse(None);
+    let t = head_table();
+    // No dataset or no table yet, then an empty table.
+    assert_eq!(w.stream_head(&t).await.unwrap(), None);
+    assert_eq!(w.stream_head(&t).await.unwrap(), None);
+    assert_eq!(
+        w.stream_head(&t).await.unwrap(),
+        Some(StoredHead {
+            head: r#"{"stream_head":1}"#.into(),
+            version: 4,
+            epoch: 2,
+        })
+    );
+    assert!(matches!(w.stream_head(&t).await, Err(Error::Invalid(m)) if m.contains("version")));
+    assert!(matches!(w.stream_head(&t).await, Err(Error::Invalid(m)) if m.contains("epoch")));
+    assert!(matches!(w.stream_head(&t).await, Err(Error::Invalid(m)) if m.contains("no head")));
+    assert!(
+        matches!(w.stream_head(&t).await, Err(Error::Invalid(m)) if m.contains("holds 2 rows"))
+    );
+    assert!(rows.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_stream_head_write_maps_its_answers_to_the_protocol() {
+    let fake = Fake::start(|id, config| {
+        let q = config["query"]["query"].as_str().unwrap();
+        assert!(q.contains("BEGIN TRANSACTION"), "{q}");
+        let params: Vec<String> = config["query"]["queryParameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                format!(
+                    "{}={}",
+                    p["name"].as_str().unwrap(),
+                    p["parameterValue"]["value"].as_str().unwrap()
+                )
+            })
+            .collect();
+        assert_eq!(params, ["head=h", "version=5", "epoch=3", "found=4"]);
+        match id {
+            "dexaflow_h_applied" => Reply::rows(vec![vec![Some("applied")]]),
+            "dexaflow_h_again" => Reply::rows(vec![vec![Some("already_applied")]]),
+            "dexaflow_h_conflict" => Reply {
+                error: Some(("invalidQuery", "dexaflow-stream-head-conflict at [9:3]")),
+                ..Reply::default()
+            },
+            "dexaflow_h_raced" => Reply {
+                error: Some((
+                    "invalidQuery",
+                    "Transaction is aborted due to concurrent update against table x",
+                )),
+                ..Reply::default()
+            },
+            _ => Reply::rows(vec![vec![Some("??")]]),
+        }
+    })
+    .await;
+    let w = fake.warehouse(None);
+    let write = HeadWrite {
+        table: head_table(),
+        found: Some(4),
+        version: 5,
+        epoch: 3,
+        head: "h".into(),
+    };
+    assert_eq!(
+        w.replace_stream_head("dexaflow_h_applied", &write)
+            .await
+            .unwrap(),
+        PublishOutcome::Applied
+    );
+    assert_eq!(
+        w.replace_stream_head("dexaflow_h_again", &write)
+            .await
+            .unwrap(),
+        PublishOutcome::AlreadyApplied
+    );
+    assert!(matches!(
+        w.replace_stream_head("dexaflow_h_conflict", &write).await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        w.replace_stream_head("dexaflow_h_raced", &write).await,
+        Err(e) if e.is_retryable()
+    ));
+    assert!(matches!(
+        w.replace_stream_head("dexaflow_h_odd", &write).await,
+        Err(e) if e.is_retryable()
+    ));
 }
