@@ -142,6 +142,26 @@ mod tests {
     }
 
     #[test]
+    fn a_name_keeps_its_underscores_and_the_key_index_is_the_targets() {
+        let t = Tables::of(TableRef::new("s", "Order_Items")).unwrap();
+        assert!(
+            t.head.name.starts_with("_dexaflow_order_items_"),
+            "{}",
+            t.head.name
+        );
+        let other = Tables::of(TableRef::new("s", "orders")).unwrap();
+        assert_ne!(t.key_index(), other.key_index());
+        assert!(t.key_index().starts_with("_dexaflow_"), "{}", t.key_index());
+        assert!(t.key_index().ends_with("_key"), "{}", t.key_index());
+        assert_eq!(
+            t.key_index(),
+            Tables::of(TableRef::new("s", "Order_Items"))
+                .unwrap()
+                .key_index()
+        );
+    }
+
+    #[test]
     fn every_derived_name_fits_an_identifier() {
         let long = "x".repeat(MAX_IDENT);
         let t = Tables::of(TableRef::new("s", long.clone())).unwrap();

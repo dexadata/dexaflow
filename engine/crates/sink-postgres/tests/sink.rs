@@ -413,3 +413,206 @@ async fn an_aborted_attempt_leaves_no_stage_and_a_lost_stage_is_stale() {
     assert!(pg.orders_missing().await);
     pg.drop().await;
 }
+
+#[tokio::test]
+async fn an_abort_drops_the_attempts_stage_and_marker_and_no_other() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let g = generation("r1");
+    stage(&sink, &g, "orders.data_0", vec![batch(&[1], "a")]).await;
+    stage(&sink, &g, "orders.data_1", vec![batch(&[2], "b")]).await;
+    assert_eq!(pg.stages().await.len(), 2);
+    let attempt = dexaflow_engine_core::Attempt::new("orders.data_0", 1, 1).unwrap();
+    sink.abort(&g, &attempt).await.unwrap();
+    let left = pg.stages().await;
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(
+        left[0],
+        sink.tables()
+            .stage(
+                &g,
+                &dexaflow_engine_core::Attempt::new("orders.data_1", 1, 1).unwrap()
+            )
+            .name
+    );
+    let markers = pg
+        .rows(&format!(
+            "SELECT count(*) FROM {}",
+            sink.tables().marker.sql()
+        ))
+        .await;
+    assert_eq!(markers[0][0].as_deref(), Some("1"));
+    pg.drop().await;
+}
+
+#[tokio::test]
+async fn maintenance_drops_only_stages_past_the_retention() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let g = generation("r1");
+    stage(&sink, &g, "orders.data_0", vec![batch(&[1], "a")]).await;
+    stage(&sink, &g, "orders.data_1", vec![batch(&[2], "b")]).await;
+    stage(&sink, &g, "orders.data_2", vec![batch(&[3], "c")]).await;
+    assert_eq!(sink.maintain().await.unwrap(), Some(0));
+    pg.client
+        .batch_execute(&format!(
+            "UPDATE {} SET written_at = now() - interval '8 days' WHERE stage <> $${}$$",
+            sink.tables().marker.sql(),
+            sink.tables()
+                .stage(
+                    &g,
+                    &dexaflow_engine_core::Attempt::new("orders.data_2", 1, 1).unwrap()
+                )
+                .name
+        ))
+        .await
+        .unwrap();
+    assert_eq!(sink.maintain().await.unwrap(), Some(2));
+    assert_eq!(pg.stages().await.len(), 1);
+    assert_eq!(sink.maintain().await.unwrap(), Some(0));
+    pg.drop().await;
+}
+
+#[tokio::test]
+async fn a_found_table_must_have_the_streams_columns() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    // No table yet: anything goes, the first publish creates it.
+    sink.accepts(&common::schema(false)).await.unwrap();
+    let g = generation("r1");
+    let m = stage(&sink, &g, "orders.data", vec![batch(&[1], "a")]).await;
+    commit(
+        &sink,
+        plan(&g, LoadMode::Replace, Expected::Cursor(None), None),
+        &[m],
+    )
+    .await
+    .unwrap();
+    sink.accepts(&common::schema(false)).await.unwrap();
+
+    let more = Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+        Field::new("note", DataType::Utf8, true),
+    ]);
+    let err = sink.accepts(&more).await.unwrap_err().to_string();
+    assert!(err.contains("the stream adds note"), "{err}");
+    assert!(!err.contains("also has"), "{err}");
+
+    let fewer = Schema::new(vec![Field::new("id", DataType::Int64, false)]);
+    let err = sink.accepts(&fewer).await.unwrap_err().to_string();
+    assert!(err.contains("the table also has name"), "{err}");
+    assert!(!err.contains("adds"), "{err}");
+
+    let other = Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("label", DataType::Utf8, true),
+    ]);
+    let err = sink.accepts(&other).await.unwrap_err().to_string();
+    assert!(
+        err.contains("the stream adds label; the table also has name"),
+        "{err}"
+    );
+    pg.drop().await;
+}
+
+#[test]
+fn the_sink_refuses_a_column_postgres_has_no_type_for() {
+    let sink = dexaflow_sink_postgres::PostgresSink::new(
+        "host=localhost".parse().unwrap(),
+        dexaflow_source_postgres::Tls::disabled(),
+        dexaflow_source_postgres::TableRef::new("s", "t"),
+    )
+    .unwrap();
+    let bad = Schema::new(vec![Field::new("n", DataType::UInt64, false)]);
+    assert!(sink.check_writable(&bad).is_err());
+    sink.check_writable(&common::schema(false)).unwrap();
+    let shown = format!("{sink:?}");
+    assert!(
+        shown.contains("PostgresSink") && shown.contains("target"),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn a_marker_counts_the_bytes_its_stage_was_sent() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let g = generation("r1");
+    let ids: Vec<i64> = (1..=1000).collect();
+    let m = stage(&sink, &g, "orders.data", vec![batch(&ids, "abcdefgh")]).await;
+    let marker = sink.read_marker(&m).await.unwrap();
+    let bytes: u64 = marker.files.iter().map(|f| f.bytes).sum();
+    // Each row is at least its two values and their lengths.
+    assert!(bytes > 1000 * (8 + 8 + 2 * 4), "{bytes}");
+    let attempt = dexaflow_engine_core::Attempt::new("orders.data", 1, 1).unwrap();
+    let w = sink
+        .open(
+            &common::stream(),
+            &generation("r2"),
+            &attempt,
+            common::schema(false),
+        )
+        .await
+        .unwrap();
+    assert!(format!("{w:?}").contains("PostgresWriter"));
+    dexaflow_engine_core::StagedWriter::abort(w).await;
+    pg.drop().await;
+}
+
+#[tokio::test]
+async fn a_commit_refuses_a_manifest_of_another_generation_or_a_log_merge() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let g = generation("r1");
+    let manifest = |g: &dexaflow_engine_core::Generation,
+                    id_of: &dexaflow_engine_core::Generation| {
+        dexaflow_engine_core::Manifest {
+            format: dexaflow_engine_core::FORMAT,
+            commit_id: dexaflow_engine_core::CommitId::of(&common::stream(), id_of),
+            stream: common::stream(),
+            generation: g.clone(),
+            mode: LoadMode::Append,
+            expected: Expected::Cursor(None),
+            cursor_to: None,
+            cursor_column: None,
+            capture: dexaflow_engine_core::Capture::Cursor,
+            unique_key: Vec::new(),
+            schema: String::new(),
+            table_schema: String::new(),
+            rows: 0,
+            attempts: Vec::new(),
+            files: Vec::new(),
+        }
+    };
+    let err = sink.commit(&manifest(&g, &generation("r2"))).await;
+    assert!(matches!(err, Err(Error::Invalid(_))), "{err:?}");
+    let mut old = manifest(&g, &g);
+    old.format = dexaflow_engine_core::FORMAT + 1;
+    let err = sink.commit(&old).await;
+    assert!(matches!(err, Err(Error::Invalid(_))), "{err:?}");
+    let mut log = manifest(&g, &g);
+    log.mode = LoadMode::Merge;
+    log.unique_key = vec!["id".into()];
+    log.capture = dexaflow_engine_core::Capture::Log;
+    let err = sink.commit(&log).await;
+    assert!(
+        matches!(&err, Err(Error::Invalid(m)) if m.contains("log changes")),
+        "{err:?}"
+    );
+    // A log append and a cursor merge are not refused for that reason.
+    for (mode, capture) in [
+        (LoadMode::Append, dexaflow_engine_core::Capture::Log),
+        (LoadMode::Merge, dexaflow_engine_core::Capture::Cursor),
+    ] {
+        let mut ok = manifest(&g, &g);
+        ok.mode = mode;
+        ok.capture = capture;
+        let err = sink.commit(&ok).await;
+        assert!(
+            !matches!(&err, Err(Error::Invalid(m)) if m.contains("log changes") || m.contains("does not match")),
+            "{err:?}"
+        );
+    }
+    pg.drop().await;
+}
