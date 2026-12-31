@@ -429,7 +429,7 @@ spec:
                  maintenance shares the dispatch client. */}}
             {{- $kc := .ctx.Values.executor.kubeClient | default dict }}
             {{- range $k := list (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_QPS" "qps" 50) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_BURST" "burst" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_QPS" "maintenanceQps" 100) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_MAINTENANCE_BURST" "maintenanceBurst" 200) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_QPS" "exchangeQps" 0) (list "DEXAFLOW_EXECUTOR_KUBE_CLIENT_EXCHANGE_BURST" "exchangeBurst" 0) }}
-            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (get $kc (index $k 1)) "cluster" (index $k 2)) }}
+            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (index $kc (index $k 1)) "cluster" (index $k 2)) }}
             {{- if and $v (or (ne $v "0") (eq (index $k 1) "maintenanceQps")) }}
             - name: {{ index $k 0 }}
               value: {{ $v | quote }}
@@ -523,7 +523,7 @@ spec:
                  16 workers. 0 renders nothing. */}}
             {{- $disp := .ctx.Values.config.scheduler.dispatch | default dict }}
             {{- range $k := list (list "DEXAFLOW_SCHEDULER_DISPATCH_BUFFER_SIZE" "bufferSize" 512) (list "DEXAFLOW_SCHEDULER_DISPATCH_WORKERS" "workers" 16) }}
-            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (get $disp (index $k 1)) "cluster" (index $k 2)) }}
+            {{- $v := include "dexaflow.profiled" (dict "ctx" $.ctx "value" (index $disp (index $k 1)) "cluster" (index $k 2)) }}
             {{- if and $v (ne $v "0") }}
             - name: {{ index $k 0 }}
               value: {{ $v | quote }}
@@ -554,9 +554,20 @@ spec:
             - name: DEXAFLOW_RETENTION_DRY_RUN
               value: "true"
             {{- end }}
-            {{- with .ctx.Values.database.statementTimeoutMs }}
+            {{- /* The main pool's statement timeout (#3045 follow-up): 30 s under the
+                 cluster profile, but only where the scheduler has a pool of its
+                 own and so never carries it, which lease fencing ($fence, on in
+                 the profile) and schedulerMaxConns each open. Nothing under
+                 legacy unless set; a set value wins, and 0 renders nothing. */}}
+            {{- $stmt := .ctx.Values.database.statementTimeoutMs }}
+            {{- if kindIs "invalid" $stmt }}
+            {{- if and (eq (include "dexaflow.profile" .ctx) "cluster") (or (eq (toString $fence) "true") (gt (int (.ctx.Values.database.schedulerMaxConns | default 0)) 0)) }}
+            {{- $stmt = 30000 }}
+            {{- end }}
+            {{- end }}
+            {{- if and (not (kindIs "invalid" $stmt)) (ne (toString $stmt) "0") }}
             - name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS
-              value: {{ . | quote }}
+              value: {{ $stmt | quote }}
             {{- end }}
             {{- with .ctx.Values.database.connMaxLifetimeJitterMs }}
             - name: DEXAFLOW_DATABASE_CONN_MAX_LIFETIME_JITTER_MS

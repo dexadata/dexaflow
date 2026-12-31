@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_connections/
 title: "dexaflow connections"
 linkTitle: "connections"
-weight: 30
+weight: 31
 ---
 
 Manage control-plane connections.

@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **The chart's `cluster` profile sets a 30 second `statement_timeout` on the API and UI database pool** where the scheduler has a pool of its own (lease fencing, on in the profile, or `database.schedulerMaxConns`). A request whose query runs longer now answers an error instead of holding a connection without limit. Set `database.statementTimeoutMs` to change it, `0` for none; `legacy` renders none ([#3071](https://github.com/dexadata/dexaflow/issues/3071)).
+time: 2026-12-30T01:10:00.000000+00:00

@@ -198,13 +198,15 @@ func DagRunTransitions() [][2]domain.DagRunState
 DagRunTransitions lists every legal dag run state transition as \(from, to\) pairs, sorted.
 
 <a name="FinalizeRun"></a>
-## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L580>)
+## func [FinalizeRun](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/plan.go#L587>)
 
 ```go
 func FinalizeRun(run RunState) (domain.DagRunState, bool)
 ```
 
 FinalizeRun reports the terminal dag\-run state once every task is terminal. A failed task that still has retry budget \(or an infra re\-place budget\) counts as non\-terminal, so the run keeps running until it resolves. The boolean is false while any task is still non\-terminal.
+
+The state follows the leaf tasks, those no other task depends on, as Airflow 3 decides it \(dagrun.py, \_tis\_for\_dagrun\_state; \#3097\): a leaf that failed or is upstream\_failed fails the run, and otherwise the run succeeded, even when a task in the middle failed and a leaf with all\_done, one\_failed or a join rule ran past it. A removed leaf is not counted. Before 0.7.0 any failed or upstream\_failed task failed the run \(ADR 0064 named the difference\).
 
 <a name="InfraReplaceMaxDelay"></a>
 ## func [InfraReplaceMaxDelay](<https://github.com/dexadata/dexaflow/blob/main/internal/scheduler/dispatch_backoff.go#L76>)

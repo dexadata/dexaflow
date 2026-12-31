@@ -1021,18 +1021,14 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 Install profile (#2323). "cluster" turns on the defaults the scheduler design
 assumes (ADR 0031): buffered dispatch, raised Kubernetes client limits with a
 separate maintenance client, GOMEMLIMIT, and the live log tail published on
-demand (#2356). "legacy" keeps the defaults of the
-charts before it. Resolution order:
+demand (#2356). "legacy" keeps the defaults of the charts before it.
 
-  1. profile, when set.
-  2. On `helm upgrade`, the profile the release's live Deployment carries in
-     its dexaflow.dexadata.ai/profile annotation; a live Deployment without
-     one was installed before profiles and is "legacy", and so is an upgrade
-     that finds no live Deployment. So an existing release keeps its
-     effective values.
-  3. "cluster": a fresh install, and `helm template` (GitOps renderers), which
-     report an install. A GitOps release installed before profiles sets
-     profile: legacy to keep its values (see the upgrade guide).
+The profile is the `profile` value when set, else "cluster", on a fresh
+install, an upgrade and `helm template` alike. From 0.5.10 to 0.6.x an upgrade
+inherited the profile annotation of the live Deployment, so a release
+installed before 0.5.10 stayed "legacy" for good; since 0.7.0 (#3069) the
+annotation is only reported, never read, and a release that wants the old
+defaults sets profile: legacy (see the 0.7.0 version notes).
 
 A value the profile governs is null in values.yaml; any value set, 0 or false
 included, wins over the profile.
@@ -1042,30 +1038,7 @@ included, wins over the profile.
 {{- if and $p (not (has $p (list "cluster" "legacy"))) -}}
 {{- fail (printf "profile must be cluster, legacy or empty (got %q)" $p) -}}
 {{- end -}}
-{{- if not $p -}}
-{{- if .Release.IsUpgrade -}}
-{{- $p = include "dexaflow.liveProfile" . | default "legacy" -}}
-{{- else -}}
-{{- $p = "cluster" -}}
-{{- end -}}
-{{- end -}}
-{{- $p -}}
-{{- end -}}
-
-{{/*
-The profile annotation of this release's live control-plane Deployment, or ""
-when there is none or it predates profiles.
-*/}}
-{{- define "dexaflow.liveProfile" -}}
-{{- $found := "" -}}
-{{- $list := lookup "apps/v1" "Deployment" .Release.Namespace "" | default dict -}}
-{{- range $d := ($list.items | default list) -}}
-{{- $labels := $d.metadata.labels | default dict -}}
-{{- if and (not $found) (eq (get $labels "app.kubernetes.io/instance") $.Release.Name) -}}
-{{- $found = get ($d.metadata.annotations | default dict) "dexaflow.dexadata.ai/profile" -}}
-{{- end -}}
-{{- end -}}
-{{- $found -}}
+{{- $p | default "cluster" -}}
 {{- end -}}
 
 {{/*

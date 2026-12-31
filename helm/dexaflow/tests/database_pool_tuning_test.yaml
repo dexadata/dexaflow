@@ -28,11 +28,8 @@ tests:
           content:
             name: DEXAFLOW_DATABASE_AGENT_MAX_CONNS
           any: true
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS
-          any: true
+      # The statement timeout follows the install profile since 0.6.5:
+      # statement_timeout_profile_test.yaml.
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
