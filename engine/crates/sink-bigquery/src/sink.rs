@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use arrow_schema::SchemaRef;
+use arrow_schema::{DataType, SchemaRef, TimeUnit};
 use dexaflow_engine_core::{
     Attempt, CommitId, CommitOutcome, CommitStatus, DoneMarker, Error, FORMAT, Generation,
     LoadMode, Manifest, NoObserver, Sink, SinkClass, SinkHead, Step, StepObserver, StreamRef,
@@ -345,6 +345,45 @@ fn fields(table_schema: &str) -> Result<Vec<Field>, Error> {
     Ok(s.fields)
 }
 
+/// The BigQuery types the load job gives a staged column of type `arrow`:
+/// the Parquet sink's type table, then the load's own mapping, with
+/// decimals as NUMERIC when they fit (38, 9) and BIGNUMERIC otherwise.
+/// Empty for a type the staging does not write. A zoneless timestamp may
+/// load as either, so both are taken until a live run pins it.
+fn load_types(arrow: &DataType) -> &'static [&'static str] {
+    const fn decimal(precision: u8, scale: i8) -> &'static [&'static str] {
+        if scale >= 0 && scale <= 9 && (precision as i16) - (scale as i16) <= 29 {
+            &["NUMERIC"]
+        } else {
+            &["BIGNUMERIC"]
+        }
+    }
+    match arrow {
+        DataType::Boolean => &["BOOL"],
+        DataType::Int8
+        | DataType::Int16
+        | DataType::Int32
+        | DataType::Int64
+        | DataType::UInt8
+        | DataType::UInt16
+        | DataType::UInt32 => &["INT64"],
+        DataType::UInt64 => decimal(20, 0),
+        DataType::Float32 | DataType::Float64 => &["FLOAT64"],
+        DataType::Decimal32(p, s) | DataType::Decimal64(p, s) | DataType::Decimal128(p, s)
+            if *p <= 38 && *s >= 0 =>
+        {
+            decimal(*p, *s)
+        }
+        DataType::Date32 => &["DATE"],
+        DataType::Time64(TimeUnit::Microsecond) => &["TIME"],
+        DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => &["TIMESTAMP"],
+        DataType::Timestamp(TimeUnit::Microsecond, None) => &["DATETIME", "TIMESTAMP"],
+        DataType::Utf8 | DataType::LargeUtf8 => &["STRING"],
+        DataType::Binary | DataType::LargeBinary | DataType::FixedSizeBinary(_) => &["BYTES"],
+        _ => &[],
+    }
+}
+
 /// The field names of the sink's table schema, in order.
 fn columns(table_schema: &str) -> Result<Vec<String>, Error> {
     let names: Vec<String> = fields(table_schema)?.into_iter().map(|f| f.name).collect();
@@ -388,13 +427,18 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
     }
 
     async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
-        self.warehouse.columns(&self.tables.target).await
+        Ok(self
+            .warehouse
+            .columns(&self.tables.target)
+            .await?
+            .map(|cols| cols.into_iter().map(|c| c.name).collect()))
     }
 
     async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
-        let Some(found) = self.published_columns().await? else {
+        let Some(table) = self.warehouse.columns(&self.tables.target).await? else {
             return Ok(());
         };
+        let found: Vec<String> = table.iter().map(|c| c.name.clone()).collect();
         let want: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
         // The publish names its columns, so their order does not matter.
         let missing: Vec<&str> = want
@@ -407,10 +451,30 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
             .map(String::as_str)
             .filter(|f| !want.contains(f))
             .collect();
-        if missing.is_empty() && extra.is_empty() {
+        // A column both sides have must load as the type the table holds:
+        // the load job would refuse it after the data tasks ran. A widening
+        // BigQuery would take (INT64 into NUMERIC) is refused as well, for
+        // now.
+        let retyped: Vec<String> = schema
+            .fields()
+            .iter()
+            .filter_map(|f| {
+                let column = table.iter().find(|c| &c.name == f.name())?;
+                let loads = load_types(f.data_type());
+                (!loads.is_empty() && !loads.contains(&column.kind.as_str())).then(|| {
+                    format!(
+                        "{} is {} in the stream and {} in the table",
+                        f.name(),
+                        loads.join(" or "),
+                        column.kind
+                    )
+                })
+            })
+            .collect();
+        if missing.is_empty() && extra.is_empty() && retyped.is_empty() {
             return Ok(());
         }
-        let mut parts = Vec::new();
+        let mut parts = retyped;
         if !missing.is_empty() {
             parts.push(format!("the stream adds {}", missing.join(", ")));
         }
@@ -511,5 +575,44 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
             .drop_table(&self.tables.stage(commit_id)?)
             .await?;
         Ok(deleted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow_schema::{DataType, TimeUnit};
+
+    use super::load_types;
+
+    #[test]
+    fn each_staged_type_loads_as_the_bigquery_type_it_names() {
+        let ts =
+            |zone: Option<&str>| DataType::Timestamp(TimeUnit::Microsecond, zone.map(Into::into));
+        for (arrow, want) in [
+            (DataType::Boolean, &["BOOL"][..]),
+            (DataType::Int16, &["INT64"]),
+            (DataType::UInt32, &["INT64"]),
+            (DataType::Int64, &["INT64"]),
+            (DataType::Float32, &["FLOAT64"]),
+            (DataType::Float64, &["FLOAT64"]),
+            // NUMERIC holds 29 digits before the point and 9 after.
+            (DataType::UInt64, &["NUMERIC"]),
+            (DataType::Decimal128(10, 2), &["NUMERIC"]),
+            (DataType::Decimal128(38, 9), &["NUMERIC"]),
+            (DataType::Decimal64(18, 9), &["NUMERIC"]),
+            (DataType::Decimal128(38, 0), &["BIGNUMERIC"]),
+            (DataType::Decimal128(20, 10), &["BIGNUMERIC"]),
+            (DataType::Date32, &["DATE"]),
+            (DataType::Time64(TimeUnit::Microsecond), &["TIME"]),
+            (ts(Some("UTC")), &["TIMESTAMP"]),
+            (ts(None), &["DATETIME", "TIMESTAMP"]),
+            (DataType::Utf8, &["STRING"]),
+            (DataType::LargeUtf8, &["STRING"]),
+            (DataType::Binary, &["BYTES"]),
+            (DataType::FixedSizeBinary(16), &["BYTES"]),
+            (DataType::Decimal256(40, 0), &[]),
+        ] {
+            assert_eq!(load_types(&arrow), want, "{arrow}");
+        }
     }
 }

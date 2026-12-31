@@ -802,20 +802,26 @@ async fn commit<S: Sink>(
     };
     cx.span()
         .set_attribute(KeyValue::new("dexaflow.commit.outcome", outcome));
-    for (name, value) in sink.commit_attributes() {
-        cx.span().set_attribute(KeyValue::new(name, count(value)));
+    // The sink's cost of the publish goes on the span, as attributes only,
+    // and on the log line, for a user without tracing.
+    let costs = sink.commit_attributes();
+    for (name, value) in &costs {
+        cx.span().set_attribute(KeyValue::new(*name, count(*value)));
     }
     sweep(sink, log, cx).await;
-    let _ = log.info(
-        "stream committed",
-        &[
-            ("outcome", json!(outcome)),
-            ("commit_id", json!(report.commit_id.to_string())),
-            ("rows", json!(rows)),
-            ("markers", json!(markers.len())),
-            ("cleaned", json!(report.cleaned)),
-        ],
+    let mut fields = vec![
+        ("outcome", json!(outcome)),
+        ("commit_id", json!(report.commit_id.to_string())),
+        ("rows", json!(rows)),
+        ("markers", json!(markers.len())),
+        ("cleaned", json!(report.cleaned)),
+    ];
+    fields.extend(
+        costs
+            .iter()
+            .map(|(name, value)| (name.rsplit('.').next().unwrap_or(name), json!(value))),
     );
+    let _ = log.info("stream committed", &fields);
     Ok(Ended::Finished(Box::new(Finished {
         output: Output::Commit(CommitOutput {
             version: VALUE_VERSION,
