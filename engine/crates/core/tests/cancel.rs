@@ -51,6 +51,8 @@ async fn work_leaves_the_registry_when_its_handle_drops() {
     let a = registry.register(Work::new(false, false));
     let b = registry.register(Work::new(false, false));
     assert_eq!(registry.len(), 2);
+    assert!(!registry.is_empty());
+    assert_eq!(format!("{registry:?}"), "WorkRegistry { len: 2 }");
     drop(a);
     assert_eq!(registry.len(), 1);
     drop(b);

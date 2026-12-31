@@ -138,3 +138,62 @@ fn a_database_failure_carries_its_status_code() {
                 && kv.value.to_string() == "22P02")
     );
 }
+
+/// A real server error with the SQLSTATE 22P02, from the test server of
+/// `DEXAFLOW_ENGINE_TEST_PG`, or `None` outside CI when it is not set.
+fn server_error() -> Option<tokio_postgres::Error> {
+    let Ok(conn) = std::env::var("DEXAFLOW_ENGINE_TEST_PG") else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "DEXAFLOW_ENGINE_TEST_PG is required under CI"
+        );
+        return None;
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    Some(rt.block_on(async {
+        let (client, connection) = tokio_postgres::connect(&conn, tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        client
+            .query("SELECT 'secretvalue'::int", &[])
+            .await
+            .unwrap_err()
+    }))
+}
+
+#[test]
+fn a_server_error_keeps_its_sqlstate_through_every_layer() {
+    use dexaflow_engine_core::Error as Core;
+    use dexaflow_source_postgres::Error as Pg;
+    let Some(raw) = server_error() else { return };
+    let code = Some("22P02".to_owned());
+    let pg = Pg::Postgres(raw);
+    assert_eq!(pg.error_type(), "22P02");
+    assert_eq!(pg.status_code(), code);
+    let stored = Core::store(pg);
+    assert_eq!(stored.error_type(), "22P02");
+    assert_eq!(stored.status_code(), code);
+    let run = crate::stream::etl::RunError::Failed(stored);
+    assert_eq!(run.error_type(), "22P02");
+    assert_eq!(run.status_code(), code);
+}
+
+#[test]
+fn an_error_the_database_did_not_send_has_no_status_code() {
+    use dexaflow_engine_core::Error as Core;
+    use dexaflow_source_postgres::Error as Pg;
+    assert_eq!(Pg::Protocol(String::new()).status_code(), None);
+    assert_eq!(Core::store(Pg::Protocol(String::new())).status_code(), None);
+    assert_eq!(Core::store("plain").status_code(), None);
+    assert_eq!(Core::Conflict.status_code(), None);
+    let run = crate::stream::etl::RunError::Contract(String::new());
+    assert_eq!(run.status_code(), None);
+    assert_eq!(run.error_type(), "contract");
+    let failed = crate::stream::etl::RunError::Failed(Core::Conflict);
+    assert_eq!(failed.status_code(), None);
+    assert_eq!(failed.error_type(), "conflict");
+}

@@ -132,9 +132,7 @@ pub trait ErrorClass {
     fn error_type(&self) -> String;
 
     /// The `db.response.status_code`, when the database sent one.
-    fn status_code(&self) -> Option<String> {
-        None
-    }
+    fn status_code(&self) -> Option<String>;
 }
 
 impl ErrorClass for dexaflow_source_postgres::Error {
