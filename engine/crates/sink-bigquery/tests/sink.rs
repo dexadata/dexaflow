@@ -942,3 +942,39 @@ async fn a_commit_reports_what_its_publish_cost() {
         ]
     );
 }
+
+#[tokio::test]
+async fn maintenance_reclaims_the_staging_of_abandoned_attempts() {
+    let f = Fixture::new();
+    let ahead = Arc::new(std::sync::Mutex::new(std::time::Duration::ZERO));
+    let by = Arc::clone(&ahead);
+    let clock: dexaflow_sink_parquet::Clock =
+        Arc::new(move || std::time::SystemTime::now() + *by.lock().unwrap());
+    let bucket = f.root.join("bucket");
+    let staging = ParquetStaging::new(
+        Arc::new(LocalFileSystem::new_with_prefix(&bucket).unwrap()),
+        Path::from("staging/orders"),
+        bucket.join("staging/orders").to_str().unwrap(),
+        WriterOptions::default(),
+    )
+    .with_clock(clock);
+    let sink = BigQuerySink::new(FileWarehouse::new(&f.root.join("bq")), staging, target())
+        .unwrap()
+        .with_commit_attempt(1, 1);
+    // A plan whose run never reached its commit leaves its files staged.
+    let abandoned = stage(&sink, &generation("r1"), &[1, 2]).await;
+    assert_eq!(
+        sink.maintain().await.unwrap(),
+        Some(0),
+        "nothing is old yet"
+    );
+    assert_eq!(sink.maintain().await.unwrap(), None, "not due again yet");
+    *ahead.lock().unwrap() =
+        dexaflow_sink_parquet::DEFAULT_RETENTION + std::time::Duration::from_secs(60);
+    assert_eq!(
+        sink.maintain().await.unwrap(),
+        Some(2),
+        "the abandoned part and its marker"
+    );
+    assert!(sink.read_marker(&abandoned).await.is_err());
+}
