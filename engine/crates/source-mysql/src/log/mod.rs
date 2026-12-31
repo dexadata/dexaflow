@@ -6,5 +6,10 @@
 
 pub mod binlog;
 pub mod gtid;
+mod json;
+pub mod preflight;
+pub mod reader;
+pub mod table;
 
 pub use gtid::{Gtid, GtidSet, MySqlPositions, Sid};
+pub use reader::{MySqlLogReader, MySqlLogSource};

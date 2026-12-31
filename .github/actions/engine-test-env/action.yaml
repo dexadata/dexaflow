@@ -51,6 +51,8 @@ runs:
         # The kit connects in plain text; its TLS test reaches the same
         # server as localhost, with a certificate a throwaway root signs.
         # MySQL 8.4 is the long term release; the kit also passed on 9.7.
+        # GTIDs and full row metadata are what log capture needs; the batch
+        # kit passes with them too.
         mkdir mysql-tls && cd mysql-tls
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
           -keyout root.key -out root.pem -days 1 -subj "/CN=engine CI root"
@@ -63,7 +65,8 @@ runs:
         docker run -d --name engine-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root \
           -v "$PWD:/certs:ro" \
           mirror.gcr.io/library/mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea \
-          --ssl-ca=/certs/root.pem --ssl-cert=/certs/server.crt --ssl-key=/certs/server.key
+          --ssl-ca=/certs/root.pem --ssl-cert=/certs/server.crt --ssl-key=/certs/server.key \
+          --gtid-mode=ON --enforce-gtid-consistency=ON --binlog-row-metadata=FULL
         echo "DEXAFLOW_ENGINE_TEST_MYSQL_TLS_ROOT=$PWD/root.pem" >> "$GITHUB_ENV"
         for _ in $(seq 1 60); do
           if docker exec engine-mysql mysqladmin ping -h 127.0.0.1 -proot --silent; then exit 0; fi
