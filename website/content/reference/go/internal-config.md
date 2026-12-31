@@ -29,6 +29,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
 - [type AgentSection](<#AgentSection>)
 - [type AlertsSection](<#AlertsSection>)
 - [type AuthSection](<#AuthSection>)
+  - [func \(a AuthSection\) SessionCookieNames\(basePath string\) \(name, legacy string\)](<#AuthSection.SessionCookieNames>)
 - [type BootstrapSection](<#BootstrapSection>)
   - [func \(b BootstrapSection\) Enabled\(\) bool](<#BootstrapSection.Enabled>)
   - [func \(b BootstrapSection\) GoString\(\) string](<#BootstrapSection.GoString>)
@@ -331,7 +332,7 @@ const (
 const DefaultOTelEndpoint = "localhost:4317"
 ```
 
-<a name="DefaultSessionCookieName"></a>DefaultSessionCookieName is the browser session cookie's name when auth.session\_cookie\_name is unset: the name every earlier release used.
+<a name="DefaultSessionCookieName"></a>DefaultSessionCookieName is the name every release before 0.7.0 gave the browser session cookie. It is still the name when auth.session\_cookie\_name is unset and the cookie cannot carry the \_\_Host\- prefix.
 
 ```go
 const DefaultSessionCookieName = "_token"
@@ -437,7 +438,7 @@ func ValidOrigins(list []string) bool
 ValidOrigins reports whether list holds at least one origin and every entry is an http or https scheme://host\[:port\] with nothing after it: the rule auth.trusted\_issuer.allowed\_origins follows, for origins that come from elsewhere than the configuration.
 
 <a name="APITokensSection"></a>
-## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L206-L221>)
+## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L207-L222>)
 
 APITokensSection configures the API tokens of ADR 0074 \(\#2056\).
 
@@ -547,7 +548,7 @@ type AlertsSection struct {
 ```
 
 <a name="AuthSection"></a>
-## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L203>)
+## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L204>)
 
 AuthSection configures authentication.
 
@@ -665,18 +666,28 @@ type AuthSection struct {
     // WARN when it is on. Bind via LEOFLOW_AUTH_SESSION_COOKIE_INSECURE.
     SessionCookieInsecure bool `mapstructure:"session_cookie_insecure"`
     // SessionCookieName is the name of the browser session cookie (#1405).
-    // The default, _token, is what every earlier release used, so an existing
-    // install keeps its sessions. A name starting with __Host- makes the
+    // Unset, SessionCookieNames picks it: __Host-_token for a Secure cookie at
+    // the root, _token otherwise, the name every release before 0.7.0 used
+    // (#2809). A name starting with __Host- makes the
     // browser refuse the cookie unless it is Secure, has Path=/ and no Domain,
     // which is how the session cookie is always set: a page on a sibling host
     // under the same parent domain can then no longer plant a session here.
     // Recommended for any deployment that serves several hosts under one
     // parent domain. A __Host- or __Secure- name with SessionCookieInsecure
     // fails boot, because the browser would drop every session cookie.
-    // Empty means _token. Bind via LEOFLOW_AUTH_SESSION_COOKIE_NAME.
+    // Bind via LEOFLOW_AUTH_SESSION_COOKIE_NAME.
     SessionCookieName string `mapstructure:"session_cookie_name"`
 }
 ```
+
+<a name="AuthSection.SessionCookieNames"></a>
+### func \(AuthSection\) [SessionCookieNames](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L610>)
+
+```go
+func (a AuthSection) SessionCookieNames(basePath string) (name, legacy string)
+```
+
+SessionCookieNames returns the browser session cookie's name and the older name still read beside it, empty when there is none. A name the operator set is used as is. Unset, the name is \_\_Host\-\_token when the cookie is Secure and basePath is empty, because \_\_Host\- needs Secure and Path=/ and an install under a base path sets the cookie on that path; \_token is then still read, so a session from before the upgrade keeps working, and the next login or sign\-out expires it. Otherwise the name stays \_token \(\#2809\).
 
 <a name="BootstrapSection"></a>
 ## type [BootstrapSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_bootstrap.go#L21-L33>)
@@ -1474,7 +1485,7 @@ type IAPSection struct {
 ```
 
 <a name="JWTSection"></a>
-## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L224-L249>)
+## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L225-L250>)
 
 JWTSection configures JWT issuance and validation.
 
@@ -1661,7 +1672,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L260-L369>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L261-L370>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 

@@ -190,15 +190,16 @@ type AuthSection struct {
 	// WARN when it is on. Bind via LEOFLOW_AUTH_SESSION_COOKIE_INSECURE.
 	SessionCookieInsecure bool `mapstructure:"session_cookie_insecure"`
 	// SessionCookieName is the name of the browser session cookie (#1405).
-	// The default, _token, is what every earlier release used, so an existing
-	// install keeps its sessions. A name starting with __Host- makes the
+	// Unset, SessionCookieNames picks it: __Host-_token for a Secure cookie at
+	// the root, _token otherwise, the name every release before 0.7.0 used
+	// (#2809). A name starting with __Host- makes the
 	// browser refuse the cookie unless it is Secure, has Path=/ and no Domain,
 	// which is how the session cookie is always set: a page on a sibling host
 	// under the same parent domain can then no longer plant a session here.
 	// Recommended for any deployment that serves several hosts under one
 	// parent domain. A __Host- or __Secure- name with SessionCookieInsecure
 	// fails boot, because the browser would drop every session cookie.
-	// Empty means _token. Bind via LEOFLOW_AUTH_SESSION_COOKIE_NAME.
+	// Bind via LEOFLOW_AUTH_SESSION_COOKIE_NAME.
 	SessionCookieName string `mapstructure:"session_cookie_name"`
 }
 
@@ -589,9 +590,32 @@ func validateExternalAuthURL(key, raw string) error {
 	return nil
 }
 
-// DefaultSessionCookieName is the browser session cookie's name when
-// auth.session_cookie_name is unset: the name every earlier release used.
+// DefaultSessionCookieName is the name every release before 0.7.0 gave the
+// browser session cookie. It is still the name when auth.session_cookie_name
+// is unset and the cookie cannot carry the __Host- prefix.
 const DefaultSessionCookieName = "_token"
+
+// hostSessionCookieName is the session cookie's name since 0.7.0 when
+// auth.session_cookie_name is unset, the cookie is Secure and the install is
+// at the root (#2809).
+const hostSessionCookieName = "__Host-" + DefaultSessionCookieName
+
+// SessionCookieNames returns the browser session cookie's name and the older
+// name still read beside it, empty when there is none. A name the operator set
+// is used as is. Unset, the name is __Host-_token when the cookie is Secure
+// and basePath is empty, because __Host- needs Secure and Path=/ and an
+// install under a base path sets the cookie on that path; _token is then still
+// read, so a session from before the upgrade keeps working, and the next login
+// or sign-out expires it. Otherwise the name stays _token (#2809).
+func (a AuthSection) SessionCookieNames(basePath string) (name, legacy string) {
+	if a.SessionCookieName != "" {
+		return a.SessionCookieName, ""
+	}
+	if a.SessionCookieInsecure || (basePath != "" && basePath != "/") {
+		return DefaultSessionCookieName, ""
+	}
+	return hostSessionCookieName, DefaultSessionCookieName
+}
 
 // oidcStateCookieName is the OIDC flow's own cookie. The session cookie may
 // not take its name, or each login would overwrite the other.

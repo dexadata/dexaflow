@@ -2808,3 +2808,24 @@ Before upgrading, search your projects for `context:` and `labels:` under
 `build:` and remove them. If a monorepo needed a parent directory as the
 context, keep `dexaflow.yaml` in the directory the build should read and list
 the shared files in `include_paths`.
+
+## Upgrading to 0.7.0: the session cookie is host-only
+
+With `auth.session_cookie_name` unset, the browser session cookie is
+`__Host-_token` instead of `_token` when the cookie is `Secure` and
+`server.base_path` is empty, which is the default setup
+([#2809](https://github.com/dexadata/dexaflow/issues/2809)). A browser accepts
+a `__Host-` cookie only when it is `Secure`, has `Path=/` and no `Domain`, so a
+page on a sibling host under the same parent domain can no longer plant or
+shadow a session here.
+
+Nobody is signed out by the upgrade. The server still reads a session from
+`_token`, writes only `__Host-_token`, and expires `_token` on the next sign-in,
+renewal or sign-out. The old name stays readable for at least one minor
+release.
+
+Installs that serve plain http with `auth.session_cookie_insecure`, installs
+under a `server.base_path`, and installs that set `auth.session_cookie_name`
+keep the name they have. Something outside the server that reads the cookie by
+name, such as a proxy rule or a test script, should match both names during
+the change; the bundled UI never reads it from a script.
