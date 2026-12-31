@@ -254,7 +254,7 @@ What the chart needs from each:
 | **PostgreSQL** | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. |
 | **Redis** (optional) | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. The live log tail uses Streams. |
 
-The PoC recipe ([`examples/poc.yaml`](examples/poc.yaml)) runs the official
+The PoC recipe ([`examples/poc.yaml`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/poc.yaml)) runs the official
 Postgres image at a tested version, with no Redis. When pointing at managed
 cloud datastores (RDS, Cloud SQL, ElastiCache, Memorystore), check that the
 engine version is a supported one.
@@ -518,3 +518,10 @@ repo root. CI fails (helm-ci.yaml lint job) if the regenerated README would
 differ from what's committed.
 
 {{ template "chart.valuesTable" . }}
+
+## Trademarks
+
+Apache Airflow®, Apache and Airflow are either registered trademarks or
+trademarks of the [Apache Software Foundation](https://www.apache.org/) in the
+United States and/or other countries. Dexaflow is an independent project, not
+affiliated with or endorsed by the ASF.

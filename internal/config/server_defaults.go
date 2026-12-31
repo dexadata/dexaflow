@@ -255,6 +255,10 @@ var serverDefaults = map[string]any{
 	// _MEMORY (#537). Empty sets no default task limit.
 	"executor.defaults.limits_cpu":    "",
 	"executor.defaults.limits_memory": "",
+	// Registered so AutomaticEnv binds LEOFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU /
+	// _MEMORY (#3121). Empty keeps request = limit.
+	"executor.defaults.requests_cpu":    "",
+	"executor.defaults.requests_memory": "",
 	// Registered so AutomaticEnv binds LEOFLOW_EXECUTOR_UNIT_CPU / _MEMORY. Empty
 	// (both) means no resource unit (ADR 0066).
 	"executor.unit.cpu":                                "",
