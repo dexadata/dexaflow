@@ -104,17 +104,36 @@ func (c *DexaflowConfig) validateStreams() error {
 }
 
 func (s *StreamConfig) validate(field string) error {
-	if s.Transform != nil {
-		if s.Transform.SQL != "" && s.Transform.SQLFile != "" {
-			return fmt.Errorf("%w: %s.transform sets both sql and sql_file; keep one", ErrInvalidStream, field)
-		}
-		if s.Transform.SQLFile != "" {
-			if _, problem := pathOutsideProject(s.Transform.SQLFile); problem != pathContained {
-				return fmt.Errorf("%w: %s.transform.sql_file %q must be a path inside the directory holding dexaflow.yaml",
-					ErrInvalidStream, field, s.Transform.SQLFile)
-			}
+	if err := s.validateTransform(field); err != nil {
+		return err
+	}
+	if err := s.validateSink(field); err != nil {
+		return err
+	}
+	return s.validateMode(field)
+}
+
+// validateTransform refuses a transform with both forms of SQL, or a SQL
+// file outside the project.
+func (s *StreamConfig) validateTransform(field string) error {
+	if s.Transform == nil {
+		return nil
+	}
+	if s.Transform.SQL != "" && s.Transform.SQLFile != "" {
+		return fmt.Errorf("%w: %s.transform sets both sql and sql_file; keep one", ErrInvalidStream, field)
+	}
+	if s.Transform.SQLFile != "" {
+		if _, problem := pathOutsideProject(s.Transform.SQLFile); problem != pathContained {
+			return fmt.Errorf("%w: %s.transform.sql_file %q must be a path inside the directory holding dexaflow.yaml",
+				ErrInvalidStream, field, s.Transform.SQLFile)
 		}
 	}
+	return nil
+}
+
+// validateSink refuses a table without format bigquery, a BigQuery sink
+// without a table, and a layout the format cannot take.
+func (s *StreamConfig) validateSink(field string) error {
 	if s.Sink.Format == StreamFormatBigQuery && s.Sink.Table == "" {
 		return fmt.Errorf("%w: %s.sink.table is required with format bigquery (dataset.table or project.dataset.table)", ErrInvalidStream, field)
 	}
@@ -122,8 +141,14 @@ func (s *StreamConfig) validate(field string) error {
 		return fmt.Errorf("%w: %s.sink.table applies only to format bigquery", ErrInvalidStream, field)
 	}
 	if err := validateLayout(s.Sink.Format, s.Sink.PartitionBy, s.Sink.ClusterBy); err != nil {
-		return fmt.Errorf("%w: %s.%s", ErrInvalidStream, field, err)
+		return fmt.Errorf("%w: %s.%w", ErrInvalidStream, field, err)
 	}
+	return nil
+}
+
+// validateMode refuses a key, cursor column or safety lag the stream's mode
+// does not use.
+func (s *StreamConfig) validateMode(field string) error {
 	merge := s.Mode == StreamModeMerge
 	if merge && len(s.Key) == 0 {
 		return fmt.Errorf("%w: %s.key is required when mode is merge", ErrInvalidStream, field)

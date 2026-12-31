@@ -891,7 +891,7 @@ func NewTenantSchemaCompiler() *jsonschema.Compiler
 NewTenantSchemaCompiler returns a JSON Schema compiler for a schema a tenant wrote, such as a DAG param schema. Add the schema under TenantSchemaURL so errors never name a local path. It resolves references into the schema itself \(its "$defs"\) and the standard draft meta\-schemas the library ships, and refuses every other "$ref": no local file and no remote URL is loaded.
 
 <a name="NormalizeStartDate"></a>
-## func [NormalizeStartDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L173>)
+## func [NormalizeStartDate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L198>)
 
 ```go
 func NormalizeStartDate(v string) (string, error)
@@ -1611,7 +1611,7 @@ type DAG struct {
 ```
 
 <a name="DAGConfig"></a>
-## type [DAGConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L145-L155>)
+## type [DAGConfig](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/config_streams.go#L170-L180>)
 
 DAGConfig is the dag: block of dexaflow.yaml: the DAG fields of a project whose DAG is its streams \(\#2948\), which has no DAG file to declare them.
 
