@@ -288,15 +288,21 @@ The only schema change the sink makes is adding a nullable column, for
 both pointers, when the stream's `on_schema_change` is `add_columns`
 (ADR 0128 item 7). Everything else still fails the plan.
 
-1. **The plan decides, the data tasks stamp.** The plan checks that the
-   published table can take the new schema: every table column is still
-   there with its type, a required column stays required, and each new
-   column comes after the existing ones. Each data task then stamps its
-   files with the table's field ids by name and gives each new column the
-   next id past `last-column-id`, all from the head the plan saw, so every
-   task of a generation writes the same ids. A new column is optional in
-   the table even when the source says it is never null, so rows written
-   before it read as null.
+1. **The plan fixes the ids, the data tasks stamp them.** The plan checks
+   that the published table can take the new schema: every table column
+   is still there with its type, and each new column comes after the
+   existing ones. Nullability goes one way only: a required or optional
+   source column fits an optional table column, but an optional source
+   column never fits a required one. The plan then puts the table schema
+   the files are written under in its return value (`table_schema`): the
+   table's field ids by name and, for each new column, the next id past
+   `last-column-id`. A data task stamps its files from that value and
+   never reads the head itself, because the head can move between the
+   plan and the retry of one data task, and two tasks of a generation
+   would then stamp different ids. A data task whose columns differ from
+   the ones its plan fixed fails before it writes a file. A new column is
+   optional in the table even when the source says it is never null, so
+   rows written before it read as null.
 2. **The commit adds the schema before the snapshot.** The next metadata
    holds the new schema as current and the snapshot names its id. Through
    a catalog the commit sends `add-schema` and `set-current-schema` (with
@@ -311,12 +317,16 @@ both pointers, when the stream's `on_schema_change` is `add_columns`
    the commit.
 3. **A transform's new column follows the same policy.** A SELECT list
    that names a column the table lacks fails the plan unless the policy
-   is `add_columns`.
+   is `add_columns`. Once added, a column is a published column: under
+   `ignore_new` the source reads it like any other, and nothing drops it.
+   A source that drops it fails the plan under every policy.
 4. **Proof.** The sink tests add a column through both pointers and check
    the metadata (two schemas, the new one current, the next field id,
    optional) and the field ids in the new files; a fault proxy holds the
    commit while another writer adds its own column, and the commit must
-   fail. DuckDB and PyIceberg read the evolved table through the catalog
+   fail; another generation takes the next id between a plan and its
+   data task, and the data task still stamps its plan's ids and the
+   commit refuses them. DuckDB and PyIceberg read the evolved table through the catalog
    and see null in the new column for the old rows. The stream tests run
    `add_columns` end to end on a file table and on a catalog table.
 

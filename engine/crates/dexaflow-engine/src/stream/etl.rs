@@ -301,24 +301,38 @@ fn postgres_source(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSourc
 }
 
 /// What a plan asks of a sink beyond the core contract before any data
-/// task writes. A Parquet sink that publishes through a catalog creates
-/// the catalog table there, before any data task writes under its
-/// location, and proves its commit path before a row is read; a warehouse
-/// sink has nothing to prepare.
-trait PlanSink: Sink {
+/// task writes, and what a data task asks before it writes. A Parquet sink
+/// that publishes through a catalog creates the catalog table there,
+/// before any data task writes under its location, and proves its commit
+/// path before a row is read; every Parquet sink fixes the field ids of
+/// the generation at plan, and its data tasks write under them. A
+/// warehouse sink has nothing to prepare or pin.
+trait PlanSink: Sink + Sized {
+    /// Prepares the table for the stream's `written` schema and answers
+    /// with the table schema the data tasks pin, when the sink fixes one.
     fn prepare(
         &self,
         _written: &arrow_schema::SchemaRef,
-    ) -> impl std::future::Future<Output = Result<(), RunError>> + Send {
-        std::future::ready(Ok(()))
+    ) -> impl std::future::Future<Output = Result<Option<String>, RunError>> + Send {
+        std::future::ready(Ok(None))
+    }
+
+    /// The sink a data task writes with under the table schema its plan
+    /// fixed, or none when the sink fixes none and writes as it is.
+    fn pinned(&self, _table_schema: Option<&str>) -> Result<Option<Self>, RunError> {
+        Ok(None)
     }
 }
 
 impl PlanSink for ParquetSink {
-    async fn prepare(&self, written: &arrow_schema::SchemaRef) -> Result<(), RunError> {
+    async fn prepare(&self, written: &arrow_schema::SchemaRef) -> Result<Option<String>, RunError> {
         self.ensure_table(written).await?;
         self.check_catalog().await?;
-        Ok(())
+        Ok(Some(self.table_schema(written).await?))
+    }
+
+    fn pinned(&self, table_schema: Option<&str>) -> Result<Option<Self>, RunError> {
+        Ok(Some(self.clone().with_table_schema(table_schema)?))
     }
 }
 
@@ -690,8 +704,9 @@ async fn plan<S: PlanSink>(
     let planned = &generated.plan;
     let written = check_output(spec, planned.schema.arrow_schema(), sink).await?;
     // A catalog table is created here, before any data task writes under
-    // its location, and its commit path is proven before a row is read.
-    sink.prepare(&written).await?;
+    // its location, and its commit path is proven before a row is read;
+    // the plan fixes the field ids every data task writes.
+    let table_schema = sink.prepare(&written).await?;
     let text_columns = say_text_columns(planned, log, cx);
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;
@@ -742,6 +757,7 @@ async fn plan<S: PlanSink>(
         rows_estimate: estimate.rows,
         bytes_estimate: estimate.bytes,
         text_columns: text_columns.clone(),
+        table_schema,
         source: serde_json::to_value(planned)
             .map_err(|e| RunError::Failed(Error::Invalid(format!("encoding the plan: {e}"))))?,
     };
@@ -871,7 +887,7 @@ fn data_transform(
     clippy::too_many_arguments,
     reason = "the parts of one task invocation and the budget it reads within"
 )]
-async fn data<S: Sink>(
+async fn data<S: PlanSink>(
     inv: &Invocation,
     source: &PostgresSource,
     sink: &S,
@@ -900,6 +916,8 @@ async fn data<S: Sink>(
     let (transform, schema) = data_transform(inv, &planned)?;
     let shaping = Arc::new(Shaping::new(transform));
     let task = data_task(inv, &up, stream, schema)?;
+    let pinned = sink.pinned(up.plan.table_schema.as_deref())?;
+    let sink = pinned.as_ref().unwrap_or(sink);
     let conn = inv.source_connection();
     let session = traced(
         cx,

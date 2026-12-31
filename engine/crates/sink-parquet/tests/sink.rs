@@ -2289,14 +2289,36 @@ async fn a_table_with_other_columns_refuses_the_publish() {
     publish(&f, "r1", LoadMode::Append, 0..3).await;
     let other: SchemaRef = Arc::new(Schema::new(vec![Field::new("id", DataType::Int32, false)]));
     let g = generation("r2");
-    // Refused when the data task opens its writer, before any file.
-    let opened = f
-        .sink
-        .open(&stream(), &g, &attempt("a", 1), Arc::clone(&other))
-        .await;
-    assert!(matches!(opened, Err(Error::SchemaMismatch(_))));
+    // Refused by the plan's check, and by the commit for files written
+    // without it.
     assert!(matches!(
         f.sink.accepts(&other).await,
+        Err(Error::SchemaMismatch(_))
+    ));
+    let mut w = f
+        .sink
+        .open(&stream(), &g, &attempt("a", 1), Arc::clone(&other))
+        .await
+        .unwrap();
+    w.write(
+        &RecordBatch::try_new(
+            other,
+            vec![Arc::new(arrow_array::Int32Array::from(vec![1]))],
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let loc = w.prepare().await.unwrap();
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(head.cursor), None),
+        &[loc],
+    )
+    .await;
+    assert!(matches!(
+        f.sink.commit(&m).await,
         Err(Error::SchemaMismatch(_))
     ));
     assert_eq!(visible_ids(&f).await, [0, 1, 2]);
@@ -2331,8 +2353,8 @@ async fn a_new_column_is_added_to_the_table_with_the_next_field_id() {
     let (schema, b) = noted(10..12);
     f.sink.accepts(&schema).await.unwrap();
     let g = generation("r2");
-    let mut w = f
-        .sink
+    let mut w = data_sink(&f, &schema)
+        .await
         .open(&stream(), &g, &attempt("a", 1), Arc::clone(&schema))
         .await
         .unwrap();
@@ -2422,17 +2444,199 @@ async fn a_new_column_is_added_to_the_table_with_the_next_field_id() {
 }
 
 async fn publish_refused_without_note(f: &Fixture) {
-    let g = generation("r3");
-    let e = f.sink.open(&stream(), &g, &attempt("a", 1), schema()).await;
+    let e = f.sink.table_schema(&schema()).await;
     assert!(
         matches!(&e, Err(Error::SchemaMismatch(m)) if m.contains("no longer there: note")),
-        "{:?}",
-        e.err()
+        "{e:?}"
     );
     assert!(matches!(
         f.sink.accepts(&schema()).await,
         Err(Error::SchemaMismatch(_))
     ));
+}
+
+/// The sink a data task gets: on the fixture's store, writing under the
+/// table schema the plan fixes for `schema` now.
+async fn data_sink(f: &Fixture, schema: &Schema) -> ParquetSink {
+    let planned = f.sink.table_schema(schema).await.unwrap();
+    ParquetSink::new(
+        Arc::clone(&f.store),
+        Path::from("lake/orders"),
+        "mem://lake/orders",
+        WriterOptions::default(),
+    )
+    .with_table_schema(Some(&planned))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_data_task_stamps_the_ids_its_plan_fixed_and_the_commit_refuses_them_once_taken() {
+    let f = fixture(WriterOptions::default());
+    publish(&f, "r1", LoadMode::Append, 0..3).await;
+    let (schema, b) = noted(10..12);
+    // The plan fixes `note` as field 3; another generation then gives
+    // field 3 to a column of its own before this one's data task runs.
+    let ours = data_sink(&f, &schema).await;
+    let other: SchemaRef = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+        Field::new("other", DataType::Int64, true),
+    ]));
+    let theirs = data_sink(&f, &other).await;
+    let g2 = generation("r2");
+    let mut w = theirs
+        .open(&stream(), &g2, &attempt("a", 1), Arc::clone(&other))
+        .await
+        .unwrap();
+    w.write(
+        &RecordBatch::try_new(
+            Arc::clone(&other),
+            vec![
+                Arc::new(Int64Array::from(vec![5])),
+                Arc::new(StringArray::from(vec!["x"])),
+                Arc::new(Int64Array::from(vec![1])),
+            ],
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let loc = w.prepare().await.unwrap();
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g2,
+            LoadMode::Append,
+            Expected::Cursor(head.cursor),
+            Some("r2"),
+        ),
+        &[loc],
+    )
+    .await;
+    assert_eq!(f.sink.commit(&m).await.unwrap(), CommitOutcome::Applied);
+    // The data task does not read the moved head: it stamps note as 3,
+    // as its plan fixed, and the commit refuses files whose id 3 now
+    // names another column.
+    let g3 = generation("r3");
+    let mut w = ours
+        .open(&stream(), &g3, &attempt("a", 1), Arc::clone(&schema))
+        .await
+        .unwrap();
+    w.write(&b).await.unwrap();
+    let loc = w.prepare().await.unwrap();
+    let marker = f.sink.read_marker(&loc).await.unwrap();
+    assert!(
+        marker.table_schema.contains("\"note\""),
+        "{}",
+        marker.table_schema
+    );
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g3,
+            LoadMode::Append,
+            Expected::Cursor(head.cursor),
+            Some("r3"),
+        ),
+        &[loc],
+    )
+    .await;
+    assert!(matches!(
+        f.sink.commit(&m).await,
+        Err(Error::SchemaMismatch(_))
+    ));
+    assert_eq!(visible_ids(&f).await, [0, 1, 2, 5]);
+    // A data task whose columns differ from its plan's is refused before
+    // it writes a file.
+    let e = ours
+        .open(&stream(), &generation("r4"), &attempt("a", 1), other)
+        .await;
+    assert!(matches!(e, Err(Error::SchemaMismatch(_))));
+}
+
+/// One row of `width` Int64 columns named c0.., each holding its index.
+fn wide(width: usize) -> (SchemaRef, RecordBatch) {
+    let schema: SchemaRef = Arc::new(Schema::new(
+        (0..width)
+            .map(|i| Field::new(format!("c{i}"), DataType::Int64, true))
+            .collect::<Vec<_>>(),
+    ));
+    let columns: Vec<arrow_array::ArrayRef> = (0..width)
+        .map(|i| {
+            Arc::new(Int64Array::from(vec![i64::try_from(i).unwrap()])) as arrow_array::ArrayRef
+        })
+        .collect();
+    let b = RecordBatch::try_new(Arc::clone(&schema), columns).unwrap();
+    (schema, b)
+}
+
+#[tokio::test]
+async fn a_two_thousand_column_table_takes_a_new_column_through_the_plan_value() {
+    let f = fixture(WriterOptions::default());
+    let mut runs = Vec::new();
+    for (run, width) in [("r1", 2_000), ("r2", 2_001)] {
+        let (schema, b) = wide(width);
+        f.sink.accepts(&schema).await.unwrap();
+        let planned = f.sink.table_schema(&schema).await.unwrap();
+        runs.push(planned.len());
+        let g = generation(run);
+        let sink = data_sink(&f, &schema).await;
+        let mut w = sink
+            .open(&stream(), &g, &attempt("a", 1), Arc::clone(&schema))
+            .await
+            .unwrap();
+        w.write(&b).await.unwrap();
+        let loc = w.prepare().await.unwrap();
+        let head = f.sink.read_cursor().await.unwrap();
+        let m = manifest(
+            &f.sink,
+            plan(
+                &g,
+                LoadMode::Append,
+                Expected::Cursor(head.and_then(|h| h.cursor)),
+                Some(run),
+            ),
+            &[loc],
+        )
+        .await;
+        assert_eq!(f.sink.commit(&m).await.unwrap(), CommitOutcome::Applied);
+    }
+    // The value the plan hands its data tasks grows with the columns, so
+    // a plan value that carries it must be able to spill (ADR 0136).
+    assert!(runs[1] > 64 * 1024, "{runs:?}");
+    let uri = f.sink.metadata_location().await.unwrap().unwrap();
+    let md: serde_json::Value = serde_json::from_slice(
+        &f.store
+            .get(&Path::from(uri.strip_prefix("mem://").unwrap()))
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(md["last-column-id"], 2_001);
+    assert_eq!(md["current-schema-id"], 1);
+    assert_eq!(md["schemas"][1]["fields"][2_000]["name"], "c2000");
+}
+
+#[tokio::test]
+async fn a_nullable_column_is_refused_where_the_table_requires_values() {
+    let f = fixture(WriterOptions::default());
+    publish(&f, "r1", LoadMode::Append, 0..3).await;
+    // `id` is required in the table; files that may hold a null are not.
+    let loose: SchemaRef = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, true),
+        Field::new("name", DataType::Utf8, true),
+    ]));
+    let e = f.sink.accepts(&loose).await;
+    assert!(
+        matches!(&e, Err(Error::SchemaMismatch(m)) if m.contains("of another type: id")),
+        "{e:?}"
+    );
+    assert!(f.sink.table_schema(&loose).await.is_err());
 }
 
 #[tokio::test]

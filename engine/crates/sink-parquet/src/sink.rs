@@ -92,6 +92,7 @@ struct Read {
 }
 
 /// The Parquet sink of one stream, rooted at a prefix of an object store.
+#[derive(Clone)]
 pub struct ParquetSink {
     store: Arc<dyn ObjectStore>,
     pub(crate) layout: Layout,
@@ -102,6 +103,9 @@ pub struct ParquetSink {
     pointer: Arc<dyn TablePointer>,
     catalog: Option<Arc<RestPointer>>,
     endpoint_check: Arc<EndpointCheck>,
+    /// The table schema the plan fixed for this generation's files: their
+    /// field ids by name and the next ids for new columns.
+    table: Option<TableSchema>,
 }
 
 /// Decides whether the storage endpoint a catalog vends keys for may take
@@ -148,6 +152,7 @@ impl ParquetSink {
             pointer,
             catalog: None,
             endpoint_check: Arc::new(|_| Ok(())),
+            table: None,
         }
     }
 
@@ -289,6 +294,37 @@ impl ParquetSink {
     /// [`Error::Invalid`] for one elsewhere or a refused create,
     /// [`Error::Store`] when the catalog cannot be reached.
     pub async fn ensure_table(&self, schema: &SchemaRef) -> Result<(), Error> {
+        self.ensure_catalog_table(schema).await
+    }
+
+    /// The table schema files of `schema` are written under, as JSON: the
+    /// published table's field ids by name and the next ids for new
+    /// columns, or ids by position for the first publish. The plan reads
+    /// it once and hands it to every data task of the generation through
+    /// [`ParquetSink::with_table_schema`], so a data task never reads the
+    /// head, which may move before one of them retries.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the table cannot take the columns,
+    /// [`Error::Store`] when the head cannot be read.
+    pub async fn table_schema(&self, schema: &arrow_schema::Schema) -> Result<String, Error> {
+        let head = self.pointer.current().await?;
+        Self::table_for(head.as_ref(), schema)?.0.to_json()
+    }
+
+    /// Writes files under `table`, the JSON [`ParquetSink::table_schema`]
+    /// gave the plan. Without one the files take field ids by position.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `table` does not decode.
+    pub fn with_table_schema(mut self, table: Option<&str>) -> Result<Self, Error> {
+        self.table = table.map(TableSchema::from_json).transpose()?;
+        Ok(self)
+    }
+
+    async fn ensure_catalog_table(&self, schema: &SchemaRef) -> Result<(), Error> {
         let Some(c) = &self.catalog else {
             return Ok(());
         };
@@ -1018,6 +1054,51 @@ impl ParquetSink {
     }
 }
 
+impl ParquetSink {
+    /// The writer of one data task attempt, under the table schema its plan
+    /// fixed, or with ids by position when it fixed none.
+    fn writer(
+        &self,
+        stream: &StreamRef,
+        generation: &Generation,
+        attempt: &Attempt,
+        schema: SchemaRef,
+    ) -> Result<ParquetWriter, Error> {
+        // The files take the ids the plan fixed, so every data task of a
+        // generation stamps the same ones; the commit refuses files whose
+        // ids the table no longer has.
+        let table = match &self.table {
+            Some(t) => {
+                let (file, _) = TableSchema::of(&schema)?;
+                let takes = t
+                    .extend(&file, t.schema_id.saturating_add(1))
+                    .is_ok_and(|e| e.same_columns(t));
+                if !takes {
+                    return Err(Error::SchemaMismatch(format!(
+                        "the data task writes other columns than its plan fixed ({})",
+                        t.difference(&file)
+                    )));
+                }
+                (t.clone(), t.stamp(&schema)?)
+            }
+            None => TableSchema::of(&schema)?,
+        };
+        ParquetWriter::new(
+            WriterParts {
+                store: Arc::clone(&self.store),
+                layout: self.layout.clone(),
+                options: self.options.clone(),
+                observer: Arc::clone(&self.observer),
+            },
+            stream,
+            generation,
+            attempt,
+            schema,
+            table,
+        )
+    }
+}
+
 impl Sink for ParquetSink {
     type Writer = ParquetWriter;
 
@@ -1050,31 +1131,14 @@ impl Sink for ParquetSink {
         self.check_create_only(generation).await
     }
 
-    async fn open(
+    fn open(
         &self,
         stream: &StreamRef,
         generation: &Generation,
         attempt: &Attempt,
         schema: SchemaRef,
-    ) -> Result<ParquetWriter, Error> {
-        // The files take the table's field ids by name, and a new column
-        // the next one, so every data task of a generation stamps the
-        // same ids from the head its plan saw.
-        let head = self.pointer.current().await?;
-        let table = Self::table_for(head.as_ref(), &schema)?;
-        ParquetWriter::new(
-            WriterParts {
-                store: Arc::clone(&self.store),
-                layout: self.layout.clone(),
-                options: self.options.clone(),
-                observer: Arc::clone(&self.observer),
-            },
-            stream,
-            generation,
-            attempt,
-            schema,
-            table,
-        )
+    ) -> impl std::future::Future<Output = Result<ParquetWriter, Error>> + Send {
+        std::future::ready(self.writer(stream, generation, attempt, schema))
     }
 
     async fn read_marker(&self, location: &str) -> Result<DoneMarker, Error> {

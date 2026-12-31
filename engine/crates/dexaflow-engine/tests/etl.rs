@@ -1612,6 +1612,28 @@ fn add_columns_adds_a_new_source_column_to_the_table() {
 }
 
 #[test]
+fn ignore_new_after_add_columns_keeps_the_added_column() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.policy = Some("add_columns");
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    assert_eq!(replace_run(&fx, "run2")["outcome"], "applied");
+    // The column is in the table now, so it is not new: ignore_new reads
+    // it like any published column, and nothing drops it.
+    fx.policy = Some("ignore_new");
+    fx.add_orders(ROWS + 1, ROWS + 10);
+    assert_eq!(replace_run(&fx, "run3")["outcome"], "applied");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let columns = rt
+        .block_on(dexaflow_engine_core::Sink::published_columns(&fx.sink()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(columns, ["id", "amount", "note", "at", "extra"]);
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
+}
+
+#[test]
 fn a_dropped_or_retyped_source_column_fails_the_plan_under_every_policy() {
     let Some(conn) = pg() else { return };
     for policy in ["fail", "ignore_new", "add_columns"] {
