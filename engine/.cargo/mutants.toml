@@ -1,6 +1,9 @@
 # Mutants that cannot change behavior, so no test can catch them. Each entry
 # says why; keep the list short and specific.
 exclude_re = [
+  # The default of `Sink::commit_attributes` is the empty list, which is
+  # what this mutant returns.
+  'replace Sink::commit_attributes -> Vec<.*> with vec!\[\]',
   # `detect` only names the two fixed paths of this machine's cgroup files
   # for `memory_limit`, which is tested with trees of its own; what it
   # returns depends on the machine the tests run on.

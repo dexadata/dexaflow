@@ -13,7 +13,7 @@ use std::sync::Arc;
 use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use dexaflow_engine_core::{Attempt, Error, Generation, StagedWriter, StreamRef};
-use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
+use dexaflow_sink_parquet::{DEFAULT_RETENTION, ParquetStaging, WriterOptions};
 use futures::TryStreamExt;
 use object_store::memory::InMemory;
 use object_store::path::Path;
@@ -140,4 +140,50 @@ async fn abort_removes_one_attempt_and_delete_removes_the_generation() {
             .collect::<Vec<_>>()
     );
     assert_eq!(staging.delete_generation(&g).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn the_staging_sweeps_what_no_publish_took_once_past_the_retention() {
+    let store: Arc<dyn ObjectStore> = Arc::new(InMemory::new());
+    let ahead = Arc::new(std::sync::Mutex::new(std::time::Duration::ZERO));
+    let by = Arc::clone(&ahead);
+    let staging = ParquetStaging::new(
+        Arc::clone(&store),
+        Path::from("staging"),
+        "gs://bucket/staging",
+        WriterOptions::default(),
+    )
+    .with_clock(Arc::new(move || {
+        std::time::SystemTime::now() + *by.lock().unwrap()
+    }));
+    let marker = stage(&staging, &generation("r1"), "a").await;
+    assert_eq!(
+        staging.sweep_if_due().await.unwrap(),
+        Some(0),
+        "nothing old"
+    );
+    assert_eq!(staging.sweep_if_due().await.unwrap(), None, "not due");
+    *ahead.lock().unwrap() = DEFAULT_RETENTION + std::time::Duration::from_secs(60);
+    assert_eq!(
+        staging.sweep_if_due().await.unwrap(),
+        Some(2),
+        "the part and its marker"
+    );
+    assert!(staging.read_marker(&marker).await.is_err());
+}
+
+#[test]
+fn the_staging_refuses_a_column_it_cannot_write() {
+    let (_, staging) = fixture();
+    staging.check_writable(&schema()).unwrap();
+    let nested = Schema::new(vec![Field::new(
+        "tags",
+        DataType::List(Arc::new(Field::new("item", DataType::Utf8, true))),
+        true,
+    )]);
+    let err = staging.check_writable(&nested);
+    assert!(
+        matches!(&err, Err(Error::SchemaMismatch(m)) if m.contains("tags")),
+        "{err:?}"
+    );
 }

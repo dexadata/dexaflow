@@ -611,6 +611,9 @@ mod tests {
             (DataType::Binary, &["BYTES"]),
             (DataType::FixedSizeBinary(16), &["BYTES"]),
             (DataType::Decimal256(40, 0), &[]),
+            // The staging writes neither: above 38 digits, a negative scale.
+            (DataType::Decimal128(39, 0), &[]),
+            (DataType::Decimal128(10, -2), &[]),
         ] {
             assert_eq!(load_types(&arrow), want, "{arrow}");
         }

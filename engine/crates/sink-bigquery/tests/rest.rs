@@ -689,8 +689,22 @@ async fn prepare_checks_the_layout_of_the_target_it_finds() {
         ),
     ] {
         let err = w.prepare(&t, Some(&stage), &want).await;
+        // The refusal names what the table has and what the stream asks.
+        let asks = match (&want.partition, want.cluster.as_slice()) {
+            (Some(_), []) => {
+                "the stream asks for partitioned by at (HOUR), not clustered".to_owned()
+            }
+            (Some(_), c) => format!(
+                "the stream asks for partitioned by at (HOUR), clustered by {}",
+                c.join(", ")
+            ),
+            (None, c) => format!(
+                "the stream asks for not partitioned, clustered by {}",
+                c.join(", ")
+            ),
+        };
         assert!(
-            matches!(&err, Err(Error::Invalid(m)) if m.contains(found) && m.contains("proj.ds.orders")),
+            matches!(&err, Err(Error::Invalid(m)) if m.contains(found) && m.contains("proj.ds.orders") && m.contains(&asks)),
             "{err:?}"
         );
     }

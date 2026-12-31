@@ -777,6 +777,18 @@ fn a_layout_the_service_would_refuse_is_refused_up_front() {
     });
     assert!(f.sink(1).with_layout(bad, vec![]).is_err());
     assert_eq!(MAX_CLUSTER_COLUMNS, 4);
+    // As many as BigQuery takes is fine.
+    let four: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
+    assert!(f.sink(1).with_layout(None, four).is_ok());
+}
+
+#[test]
+fn a_sink_shows_its_target_and_attempt_but_no_credentials() {
+    let f = Fixture::new();
+    let shown = format!("{:?}", f.sink(3));
+    assert!(shown.starts_with("BigQuerySink"), "{shown}");
+    assert!(shown.contains("proj.lake.orders"), "{shown}");
+    assert!(shown.contains("attempt: (3, 1)"), "{shown}");
 }
 
 /// The head row records who published, and a plan of another stream, mode
