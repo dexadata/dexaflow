@@ -47,8 +47,8 @@ use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{Estimate, SourceCost, SourcePlan, ViewKind};
 use dexaflow_source_contract::{
     BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, SchemaChange, Window,
-    choose_view, estimate_seconds, first_difference, lower_bound, reader_connections,
-    reconcile_schema, split_count, task_connections, upper_bound,
+    check_previous, choose_view, estimate_seconds, first_difference, lower_bound,
+    reader_connections, reconcile_schema, split_count, task_connections, upper_bound,
 };
 use futures_util::Stream;
 use futures_util::future::BoxFuture;
@@ -733,6 +733,7 @@ async fn cursor_window(
     let Some(upper) = upper_bound(max, clock) else {
         return Ok(None);
     };
+    check_previous(previous, upper).map_err(Error::InvalidRequest)?;
     // The committed cursor never moves back.
     let upper = previous.map_or(upper, |p| upper.max(p));
     Ok(Some(Window {

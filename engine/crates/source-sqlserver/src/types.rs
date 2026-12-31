@@ -58,11 +58,10 @@
 //! `datetime` counts in 1/300 s, which microseconds do not divide either;
 //! it is truncated the same way and listed the same way.
 //!
-//! A cursor on such a column compares in the server at full precision:
-//! the bound the plan stores is the highest value rounded up to the
-//! microsecond, and every window reads in the server's own type, so a row a
-//! few hundred nanoseconds past a microsecond is read by the run that sees
-//! it, never skipped and never read twice.
+//! A cursor on such a column is never truncated: the bound the plan stores
+//! is in 100 ns ticks, every digit of the column, and every window compares
+//! in the server's own type, so a row a few hundred nanoseconds past
+//! another is never skipped and never read twice.
 //!
 //! # Casts
 //!

@@ -80,7 +80,30 @@ pub fn lower_bound(previous: Option<CursorValue>, lag: Duration) -> Option<Curso
         CursorValue::Integer(_) => p,
         CursorValue::Timestamp(v) => CursorValue::Timestamp(v.saturating_sub(lag)),
         CursorValue::TimestampTz(v) => CursorValue::TimestampTz(v.saturating_sub(lag)),
+        CursorValue::TimestampTicks(v) => {
+            CursorValue::TimestampTicks(v.saturating_sub(lag.saturating_mul(10)))
+        }
+        CursorValue::TimestampTzTicks(v) => {
+            CursorValue::TimestampTzTicks(v.saturating_sub(lag.saturating_mul(10)))
+        }
     })
+}
+
+/// Checks that the bound the previous run committed is of the kind this
+/// plan reads, before the two are compared.
+///
+/// # Errors
+///
+/// Why they differ, as when the cursor column was retyped or the stream's
+/// source changed under its sink.
+pub fn check_previous(previous: Option<CursorValue>, current: CursorValue) -> Result<(), String> {
+    match previous {
+        Some(p) if !p.same_kind(current) => Err(format!(
+            "the sink's cursor {p:?} is not of the kind this cursor column reads ({current:?}): \
+             the cursor column or the stream's source changed"
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The upper bound: the smaller of the highest cursor seen and the source
@@ -146,6 +169,15 @@ mod tests {
     }
 
     #[test]
+    fn a_previous_bound_of_another_kind_is_refused() {
+        let now = CursorValue::TimestampTicks(5);
+        assert!(check_previous(None, now).is_ok());
+        assert!(check_previous(Some(CursorValue::TimestampTicks(1)), now).is_ok());
+        let e = check_previous(Some(CursorValue::Timestamp(1)), now).unwrap_err();
+        assert!(e.contains("changed"), "{e}");
+    }
+
+    #[test]
     fn windows_reread_the_lag_for_time_cursors_only() {
         let lag = Duration::from_micros(10);
         assert_eq!(lower_bound(None, lag), None);
@@ -160,6 +192,14 @@ mod tests {
         assert_eq!(
             lower_bound(Some(CursorValue::TimestampTz(100)), lag),
             Some(CursorValue::TimestampTz(90))
+        );
+        assert_eq!(
+            lower_bound(Some(CursorValue::TimestampTicks(1000)), lag),
+            Some(CursorValue::TimestampTicks(900))
+        );
+        assert_eq!(
+            lower_bound(Some(CursorValue::TimestampTzTicks(1000)), lag),
+            Some(CursorValue::TimestampTzTicks(900))
         );
         assert_eq!(
             lower_bound(Some(CursorValue::TimestampTz(i64::MIN)), lag),

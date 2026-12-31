@@ -133,11 +133,12 @@ lose the type. So they are the single exception to lossless reads:
    truncated columns, and the stream setting `unknown_types: fail` refuses
    them, naming each column and a cast that holds the column exactly (for
    example `datetime2(6)`).
-2. **A cursor compares at the source's own precision.** The plan reads the
-   upper bound of a time cursor as the column's maximum rounded up to the
-   next microsecond, and every comparison runs in SQL Server at scale 7, so
-   two values in the same microsecond fall in the same window, and a window
-   never skips nor repeats a row.
+2. **A cursor is never truncated.** The column's values may lose digits,
+   the cursor may not: a bound rounded down waits on rows it already read,
+   and a bound rounded up skips a row written later between the highest
+   value and the next microsecond. The bound is stored in 100 nanosecond
+   ticks, every digit of the column, and every comparison runs in SQL
+   Server at scale 7.
 3. **`datetimeoffset` is read as the instant.** The value becomes a UTC
    timestamp in microseconds, and the offset it was written with is not
    kept. A stream that needs the offset casts the column to text.

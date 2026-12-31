@@ -29,9 +29,26 @@ pub enum CursorValue {
     Timestamp(i64),
     /// An instant, in microseconds since 1970-01-01 UTC.
     TimestampTz(i64),
+    /// A time without a zone, in 100 nanosecond ticks since 1970-01-01 as
+    /// written, for a source whose times are finer than microseconds. An
+    /// `i64` of ticks covers the years 0001 to 9999. The column's values
+    /// may be truncated to microseconds; the cursor never is, or a row
+    /// between the highest value and the next microsecond would fall
+    /// below a bound rounded one way or above it the other.
+    TimestampTicks(i64),
+    /// An instant, in 100 nanosecond ticks since 1970-01-01 UTC.
+    TimestampTzTicks(i64),
 }
 
 impl CursorValue {
+    /// Whether both values are of the same kind, so comparing them means
+    /// something: a stored bound of another kind says the stream's source
+    /// changed under its sink.
+    #[must_use]
+    pub fn same_kind(self, other: Self) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+
     /// The value as the sink stores it: a small JSON object naming the kind,
     /// so a value read back is never compared with one of another column
     /// type.
@@ -141,6 +158,8 @@ mod tests {
             CursorValue::Integer(-3),
             CursorValue::Timestamp(i64::MAX),
             CursorValue::TimestampTz(i64::MIN),
+            CursorValue::TimestampTicks(-1),
+            CursorValue::TimestampTzTicks(17_000_000_000_000_001),
         ] {
             assert_eq!(CursorValue::from_cursor(&v.to_cursor()).unwrap(), v);
         }
@@ -148,6 +167,12 @@ mod tests {
             CursorValue::Integer(7).to_cursor(),
             Cursor(r#"{"type":"integer","value":7}"#.into())
         );
+        assert_eq!(
+            CursorValue::TimestampTicks(7).to_cursor(),
+            Cursor(r#"{"type":"timestamp_ticks","value":7}"#.into())
+        );
+        assert!(CursorValue::TimestampTicks(1).same_kind(CursorValue::TimestampTicks(9)));
+        assert!(!CursorValue::TimestampTicks(1).same_kind(CursorValue::Timestamp(1)));
         let e = CursorValue::from_cursor(&Cursor("7".into())).unwrap_err();
         assert!(e.contains("not a cursor of this source"), "{e}");
     }

@@ -50,13 +50,14 @@ use crate::error::{Error, Result};
 pub type SqlClient = Client<Compat<TcpStream>>;
 
 /// The extras a connection may carry.
-const KNOWN_EXTRAS: [&str; 6] = [
+const KNOWN_EXTRAS: [&str; 7] = [
     "encrypt",
     "server_ca",
     "host_name_in_certificate",
     "authentication",
     "application_intent",
     "connect_timeout",
+    "plan_timeout",
 ];
 
 /// The TLS versions of `encrypt: mandatory`. Its handshake travels inside
@@ -124,6 +125,11 @@ pub struct Config {
     pub connect_timeout: Duration,
     /// Longest a statement waits for a lock.
     pub lock_timeout: Duration,
+    /// Longest the queries of a plan may take together. The plan reads
+    /// its highest values without locks, so it waits only on a schema
+    /// change or a slow scan; past this it fails, naming the session that
+    /// blocks it.
+    pub plan_timeout: Duration,
 }
 
 impl Config {
@@ -144,6 +150,7 @@ impl Config {
             read_only: false,
             connect_timeout: Duration::from_secs(30),
             lock_timeout: Duration::from_secs(30),
+            plan_timeout: Duration::from_mins(5),
         }
     }
 
@@ -232,6 +239,14 @@ impl Config {
                 Error::InvalidRequest(format!("connect_timeout {t:?} is not a number of seconds"))
             })?;
             config.connect_timeout = Duration::from_secs(secs);
+        }
+        if let Some(t) = text("plan_timeout") {
+            let secs: u64 = t.parse().ok().filter(|s| *s > 0).ok_or_else(|| {
+                Error::InvalidRequest(format!(
+                    "plan_timeout {t:?} is not a positive number of seconds"
+                ))
+            })?;
+            config.plan_timeout = Duration::from_secs(secs);
         }
         Ok(config)
     }
@@ -457,13 +472,16 @@ mod tests {
     fn extras_choose_encryption_auth_and_intent() {
         let c = from(
             &json!({"encrypt": "strict", "application_intent": "read_only",
-                             "host_name_in_certificate": "sql.internal", "connect_timeout": "5"}),
+                             "host_name_in_certificate": "sql.internal", "connect_timeout": "5",
+                             "plan_timeout": "60"}),
         )
         .unwrap();
         assert_eq!(c.encrypt, Encrypt::Strict);
         assert!(c.read_only);
         assert_eq!(c.host_name_in_certificate.as_deref(), Some("sql.internal"));
         assert_eq!(c.connect_timeout, Duration::from_secs(5));
+        assert_eq!(c.plan_timeout, Duration::from_mins(1));
+        assert!(from(&json!({"plan_timeout": "0"})).is_err());
         assert!(c.tiberius().is_ok());
         assert_eq!(
             from(&json!({"encrypt": "disabled"})).unwrap().encrypt,

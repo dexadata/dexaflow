@@ -197,7 +197,13 @@ The source always verifies TLS, so the server needs a certificate for
 `localhost` and the kit needs its PEM root in `server_ca`. The SQL Server
 step of the engine test environment makes both. The strict mode test (TDS 8)
 also needs `DEXAFLOW_ENGINE_TEST_SQLSERVER_STRICT=1`, since SQL Server 2022
-on Linux does not speak it and 2025 does:
+on Linux does not speak it and 2025 does. A full refresh needs
+`ALLOW_SNAPSHOT_ISOLATION` on the database. A windowed read uses snapshot
+isolation where the database allows it and `READ COMMITTED` otherwise,
+which waits behind open writers unless the database also has
+`READ_COMMITTED_SNAPSHOT` on. The queries of a plan stop after the
+connection's `plan_timeout` (300 seconds unless an extra says otherwise), and
+the error names the session that blocks them:
 
 ```sh
 export DEXAFLOW_ENGINE_TEST_SQLSERVER="host=127.0.0.1;port=1433;user=sa;password=Dexa_test_1;server_ca=/tmp/mssqltls/ca.pem;host_name_in_certificate=localhost"

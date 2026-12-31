@@ -17,8 +17,8 @@ mod schema;
 mod values;
 
 pub use decide::{
-    choose_view, estimate_seconds, lower_bound, reader_connections, split_count, task_connections,
-    upper_bound,
+    check_previous, choose_view, estimate_seconds, lower_bound, reader_connections, split_count,
+    task_connections, upper_bound,
 };
 pub use schema::{PlanColumn, SchemaChange, first_difference, reconcile_schema};
 pub use values::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, Window};

@@ -25,8 +25,8 @@
 //!   no statistics, a sparse or skewed key) is one read, never a guess.
 
 pub(crate) use dexaflow_source_contract::{
-    choose_view, estimate_seconds, lower_bound, reader_connections, split_count, task_connections,
-    upper_bound,
+    check_previous, choose_view, estimate_seconds, lower_bound, reader_connections, split_count,
+    task_connections, upper_bound,
 };
 
 use crate::contract::{OnSchemaChange, PlannedColumn, PlannedSchema, Split, ViewKind};

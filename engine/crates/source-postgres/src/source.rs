@@ -730,7 +730,11 @@ async fn plan_window(
     let lag = i64::try_from(safety_lag.as_micros()).unwrap_or(i64::MAX);
     let (max_seen, clock) = cursor_values(client, table, cursor, ty, lag).await?;
     let lower = plan::lower_bound(previous_bound, safety_lag);
-    Ok(match (lower, plan::upper_bound(max_seen, clock)) {
+    let upper = plan::upper_bound(max_seen, clock);
+    if let Some(u) = upper {
+        plan::check_previous(previous_bound, u).map_err(Error::InvalidRequest)?;
+    }
+    Ok(match (lower, upper) {
         (_, None) => None,
         // The stored cursor never moves backward (ADR 0127 item 13): a source
         // bound at or below the previous one, after the lag was raised or the
@@ -1151,6 +1155,12 @@ fn cursor_literal(v: CursorValue) -> String {
             "('{}'::timestamp AT TIME ZONE 'UTC')",
             sql::timestamp_literal(m)
         ),
+        // Postgres times stop at microseconds, so its plans never make
+        // ticks; a stored tick bound is refused before it gets here.
+        CursorValue::TimestampTicks(t) => cursor_literal(CursorValue::Timestamp(t.div_euclid(10))),
+        CursorValue::TimestampTzTicks(t) => {
+            cursor_literal(CursorValue::TimestampTz(t.div_euclid(10)))
+        }
     }
 }
 

@@ -144,7 +144,22 @@ pub fn cursor_sql(kind: CursorKind, v: CursorValue) -> String {
             "CONVERT(datetimeoffset(7), '{} +00:00', 121)",
             datetime_text(us)
         ),
+        (_, CursorValue::TimestampTicks(t)) => {
+            format!("CONVERT(datetime2(7), '{}', 121)", ticks_text(t))
+        }
+        (_, CursorValue::TimestampTzTicks(t)) => format!(
+            "CONVERT(datetimeoffset(7), '{} +00:00', 121)",
+            ticks_text(t)
+        ),
     }
+}
+
+/// `YYYY-MM-DD HH:MM:SS.fffffff` of 100 ns ticks since 1970 as written:
+/// every digit of a scale 7 value.
+#[must_use]
+pub fn ticks_text(ticks: i64) -> String {
+    let us = datetime_text(ticks.div_euclid(10));
+    format!("{us}{}", ticks.rem_euclid(10))
 }
 
 /// `YYYY-MM-DD HH:MM:SS.ffffff` of microseconds since 1970 as written.
@@ -298,6 +313,28 @@ mod tests {
         assert_eq!(
             cursor_sql(CursorKind::DateTimeOffset, CursorValue::TimestampTz(-1)),
             "CONVERT(datetimeoffset(7), '1969-12-31 23:59:59.999999 +00:00', 121)"
+        );
+        assert_eq!(
+            cursor_sql(
+                CursorKind::DateTime,
+                CursorValue::TimestampTicks(15_000_001)
+            ),
+            "CONVERT(datetime2(7), '1970-01-01 00:00:01.5000001', 121)"
+        );
+        assert_eq!(
+            cursor_sql(
+                CursorKind::DateTimeOffset,
+                CursorValue::TimestampTzTicks(-1)
+            ),
+            "CONVERT(datetimeoffset(7), '1969-12-31 23:59:59.9999999 +00:00', 121)"
+        );
+        assert_eq!(
+            ticks_text(-621_355_968_000_000_000),
+            "0001-01-01 00:00:00.0000000"
+        );
+        assert_eq!(
+            ticks_text(2_534_023_007_999_999_999),
+            "9999-12-31 23:59:59.9999999"
         );
         // 0001-01-01 and 9999-12-31 23:59:59.999999, the ends of the range.
         assert_eq!(

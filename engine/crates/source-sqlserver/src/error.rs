@@ -133,6 +133,28 @@ pub enum Error {
         waited: std::time::Duration,
     },
 
+    /// The plan's queries ran past the connection's `plan_timeout`.
+    #[error(
+        "the plan's queries ran past plan_timeout ({waited:?}) on session {session}: {}",
+        blocked_by.as_deref().map_or_else(
+            || format!(
+                "no session blocking it is visible to this login; a login with VIEW SERVER \
+                 STATE sees it with SELECT blocking_session_id FROM sys.dm_exec_requests \
+                 WHERE session_id = {session}"
+            ),
+            |b| format!("{b} blocks it")
+        )
+    )]
+    PlanTimeout {
+        /// How long the plan ran.
+        waited: std::time::Duration,
+        /// The plan's own session id.
+        session: i16,
+        /// The session that blocks it, as `session N (login, host, program,
+        /// wait type)`, when this login can see it.
+        blocked_by: Option<String>,
+    },
+
     /// The request itself is invalid: unknown table or column, bad cast,
     /// bad setting.
     #[error("invalid stream: {0}")]
@@ -170,7 +192,8 @@ impl Error {
             | Self::Tls(_)
             | Self::Protocol(_)
             | Self::DefinitionChanged { .. }
-            | Self::OpenTransactions { .. } => false,
+            | Self::OpenTransactions { .. }
+            | Self::PlanTimeout { .. } => false,
         }
     }
 }
@@ -194,6 +217,31 @@ impl From<tiberius::error::Error> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plan_timeout_names_the_blocking_session_or_how_to_find_it() {
+        let seen = Error::PlanTimeout {
+            waited: std::time::Duration::from_secs(2),
+            session: 61,
+            blocked_by: Some("session 58 (login etl)".into()),
+        };
+        let s = seen.to_string();
+        assert!(
+            s.contains("session 61") && s.contains("session 58 (login etl) blocks it"),
+            "{s}"
+        );
+        assert!(
+            !seen.is_deterministic(),
+            "a retry may pass once the blocker ends"
+        );
+        let unseen = Error::PlanTimeout {
+            waited: std::time::Duration::from_secs(2),
+            session: 61,
+            blocked_by: None,
+        }
+        .to_string();
+        assert!(unseen.contains("WHERE session_id = 61"), "{unseen}");
+    }
 
     fn server(code: u32) -> Error {
         Error::Server {

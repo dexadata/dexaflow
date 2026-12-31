@@ -39,10 +39,9 @@
 //! - A `datetime2`, `datetime`, `smalldatetime` or `datetimeoffset` column.
 //!   Its new bound is the smaller of its highest value and the server clock
 //!   minus the safety lag, and the next run rereads one lag below the stored
-//!   bound. Bounds are whole microseconds compared in the column's full
-//!   precision: the highest value is rounded up, so every row of its
-//!   microsecond is in the window that saw it, and the clock is truncated
-//!   down.
+//!   bound. Bounds are 100 ns ticks, every digit of the column, compared in
+//!   the column's full precision: a bound is never rounded, so no row falls
+//!   between the highest value and the bound the run stores.
 //!
 //! Updates are seen only when they move the cursor, and deletes are never
 //! seen: a log reader sees both.
@@ -67,8 +66,8 @@ use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{Estimate, SourceCost, SourcePlan, ViewKind};
 use dexaflow_source_contract::{
     BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, SchemaChange, Window,
-    choose_view, estimate_seconds, first_difference, lower_bound, reader_connections,
-    reconcile_schema, split_count, task_connections, upper_bound,
+    check_previous, choose_view, estimate_seconds, first_difference, lower_bound,
+    reader_connections, reconcile_schema, split_count, task_connections, upper_bound,
 };
 use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -294,10 +293,29 @@ impl SqlServerSource {
 
     async fn plan_impl(&self, request: &PlanRequest) -> Result<Plan> {
         let mut c = connect(&self.config).await?;
-        let meter = Meter::start(&mut c).await;
+        let session = session_id(&mut c).await?;
+        let waited = self.config.plan_timeout;
+        let plan = match tokio::time::timeout(waited, self.plan_on(&mut c, request)).await {
+            Ok(plan) => plan?,
+            // The plan's request still runs on the server while `c` lives,
+            // so another connection can see what blocks it.
+            Err(_) => {
+                return Err(Error::PlanTimeout {
+                    waited,
+                    session,
+                    blocked_by: blocker(&self.config, session).await,
+                });
+            }
+        };
+        c.close().await?;
+        Ok(plan)
+    }
+
+    async fn plan_on(&self, c: &mut SqlClient, request: &PlanRequest) -> Result<Plan> {
+        let meter = Meter::start(c).await;
         let table = &request.table;
-        let info = table_info(&mut c, table).await?;
-        let current = planned_columns(&describe(&mut c, table).await?, request)?;
+        let info = table_info(c, table).await?;
+        let current = planned_columns(&describe(c, table).await?, request)?;
         let columns = match &request.previous_schema {
             Some(prev) => reconcile_schema(prev, &current, request.on_schema_change)
                 .map_err(|change| schema_changed(table, change))?,
@@ -315,12 +333,12 @@ impl SqlServerSource {
                     max_seconds,
                 },
             )?;
-            check_snapshot_allowed(&mut c).await?;
+            check_snapshot_allowed(c).await?;
             view
         };
 
         let (window, cursor_kind, inside) =
-            match request_window(&mut c, request, &columns, self.config.lock_timeout).await? {
+            match request_window(c, request, &columns, self.config.lock_timeout).await? {
                 Some((w, kind, inside)) => (Some(w), Some(kind), inside),
                 None => (None, None, None),
             };
@@ -349,11 +367,10 @@ impl SqlServerSource {
         } else if let (Some(k), None) = (&inside, &request.split_key) {
             plan_splits(count, Some(&k.stats), rows_read)
         } else {
-            let key = split_key(&mut c, table, request.split_key.as_deref()).await?;
+            let key = split_key(c, table, request.split_key.as_deref()).await?;
             plan_splits(count, key.as_ref(), rows_read)
         };
-        let planning_cost = meter.finish(&mut c).await;
-        c.close().await?;
+        let planning_cost = meter.finish(c).await;
         Ok(Plan {
             table: table.clone(),
             max_data_tasks: match view {
@@ -674,8 +691,11 @@ async fn request_window(
     let kind = cursor_kind(col)?;
     let q = ident(cursor);
     let t = request.table.quoted();
-    let lag_us = i64::try_from(safety_lag.as_micros()).unwrap_or(i64::MAX);
     let (max, clock) = match kind {
+        // The highest values are read dirty, so the plan never waits behind
+        // a writer; each bound is capped by a value only commits move.
+        // rowversion: the cap is MIN_ACTIVE_ROWVERSION() - 1, below every
+        // row an open transaction holds, so a dirty MAX above it is unused.
         CursorKind::Rowversion => {
             let r = query_dirty(
                 c,
@@ -692,6 +712,10 @@ async fn request_window(
             };
             (get(0), get(1))
         }
+        // integer: the dirty MAX may be a row still open; the cap is the
+        // locking scan of the window that follows (`integer_barrier`),
+        // which waits for every writer inside it to commit or roll back,
+        // and fails the plan past the safety lag.
         CursorKind::Integer => {
             let r = query_dirty(c, &format!("SELECT CONVERT(bigint, MAX({q})) FROM {t}")).await?;
             (
@@ -702,12 +726,13 @@ async fn request_window(
             )
         }
         CursorKind::DateTime | CursorKind::DateTimeOffset => {
-            time_bounds(c, kind, &q, &t, lag_us).await?
+            time_bounds(c, kind, &q, &t, *safety_lag).await?
         }
     };
     let Some(upper) = upper_bound(max, clock) else {
         return Ok(None);
     };
+    check_previous(*previous_bound, upper).map_err(Error::InvalidRequest)?;
     // The committed cursor never moves back.
     let upper = previous_bound.map_or(upper, |p| upper.max(p));
     let lower = match kind {
@@ -728,14 +753,14 @@ async fn request_window(
 }
 
 /// The highest value of a time cursor and the clock minus the lag, as
-/// cursor values: the highest rounded up to the microsecond, so every row
-/// at it is inside the window, the clock truncated down.
+/// cursor values in 100 ns ticks: every digit of the column, so the bound
+/// is never rounded either way.
 async fn time_bounds(
     c: &mut SqlClient,
     kind: CursorKind,
     q: &str,
     t: &str,
-    lag_us: i64,
+    lag: Duration,
 ) -> Result<(Option<CursorValue>, Option<CursorValue>)> {
     let (full, epoch, now, wrap): (&str, &str, &str, fn(i64) -> CursorValue) =
         if kind == CursorKind::DateTime {
@@ -743,36 +768,82 @@ async fn time_bounds(
                 "datetime2(7)",
                 "CONVERT(datetime2(7), '1970-01-01', 121)",
                 "SYSDATETIME()",
-                CursorValue::Timestamp,
+                CursorValue::TimestampTicks,
             )
         } else {
             (
                 "datetimeoffset(7)",
                 "CONVERT(datetimeoffset(7), '1970-01-01 00:00:00 +00:00', 121)",
                 "SYSDATETIMEOFFSET()",
-                CursorValue::TimestampTz,
+                CursorValue::TimestampTzTicks,
             )
         };
-    // The highest value rounded up to the microsecond, so every row
-    // at it is inside the window; the clock truncated down. Both in
-    // the column's full precision (datetime counts 1/300 s, which
-    // datetime2(7) holds). DATEDIFF_BIG counts the microsecond
-    // boundaries crossed, the value truncated, also before 1970.
+    // Ticks of a value in datetime2(7) or datetimeoffset(7), which hold
+    // every digit of each time type (datetime counts 1/300 s). DATEDIFF_BIG
+    // counts the microsecond boundaries crossed, which is the value floored
+    // to a microsecond, also before 1970; the 100 ns digit comes from the
+    // nanoseconds of the second, which are never negative.
+    let ticks = |v: &str| {
+        format!(
+            "DATEDIFF_BIG(microsecond, {epoch}, {v}) * 10 + DATEPART(nanosecond, {v}) % 1000 / 100"
+        )
+    };
+    // The cap of a time cursor is the clock minus the safety lag. The
+    // highest value is read dirty: a row still open may set it, and the
+    // window may then miss that row, as it may miss any write that commits
+    // late; the next window starts one lag lower, so it reads it then.
     let r = query_dirty(
         c,
         &format!(
-            "SELECT DATEDIFF_BIG(microsecond, {epoch}, m) \
-               + IIF(DATEPART(nanosecond, m) % 1000 <> 0, 1, 0), \
-             DATEDIFF_BIG(microsecond, {epoch}, {now}) \
-             FROM (SELECT CONVERT({full}, MAX({q})) AS m FROM {t}) x"
+            "SELECT {}, {} FROM (SELECT CONVERT({full}, MAX({q})) AS m, \
+             CONVERT({full}, {now}) AS n FROM {t}) x",
+            ticks("m"),
+            ticks("n")
         ),
     )
     .await?;
+    let lag_ticks = i64::try_from(lag.as_nanos() / 100).unwrap_or(i64::MAX);
     let get = |i| r.first().and_then(|row| int(row, i));
     Ok((
         get(0).map(wrap),
-        get(1).map(|n| wrap(n.saturating_sub(lag_us))),
+        get(1).map(|n| wrap(n.saturating_sub(lag_ticks))),
     ))
+}
+
+/// The id of the connection's session on the server.
+async fn session_id(c: &mut SqlClient) -> Result<i16> {
+    let r = query_text(c, "SELECT @@SPID").await?;
+    r.first()
+        .and_then(|row| row.first()?.as_deref()?.parse().ok())
+        .ok_or_else(|| Error::Protocol("@@SPID returned no session id".into()))
+}
+
+/// The session that blocks `session`, as the error names it, when this
+/// login may see it (`VIEW SERVER STATE`); `None` otherwise or on any
+/// failure, since the plan fails either way.
+async fn blocker(config: &Config, session: i16) -> Option<String> {
+    let look = async {
+        let mut c = connect(config).await.ok()?;
+        let r = query_text(
+            &mut c,
+            &format!(
+                "SELECT CONCAT('session ', r.blocking_session_id, ' (login ', s.login_name, \
+                 ', host ', s.host_name, ', program ', s.program_name, ', waiting on ', \
+                 r.wait_type, ')') \
+                 FROM sys.dm_exec_requests r \
+                 LEFT JOIN sys.dm_exec_sessions s ON s.session_id = r.blocking_session_id \
+                 WHERE r.session_id = {session} AND r.blocking_session_id <> 0"
+            ),
+        )
+        .await
+        .ok()?;
+        let _ = c.close().await;
+        r.into_iter().next()?.into_iter().next()?
+    };
+    tokio::time::timeout(config.connect_timeout.saturating_mul(2), look)
+        .await
+        .ok()
+        .flatten()
 }
 
 fn int(row: &[Option<String>], i: usize) -> Option<i64> {

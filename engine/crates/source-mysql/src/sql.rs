@@ -109,6 +109,10 @@ pub fn cursor_sql(v: CursorValue) -> String {
             format!("FROM_UNIXTIME({s}.{frac:06})")
         }
         CursorValue::Timestamp(us) => format!("'{}'", datetime_text(us)),
+        // MySQL times stop at microseconds, so its plans never make ticks;
+        // a stored tick bound is refused before it gets here.
+        CursorValue::TimestampTzTicks(t) => cursor_sql(CursorValue::TimestampTz(t.div_euclid(10))),
+        CursorValue::TimestampTicks(t) => cursor_sql(CursorValue::Timestamp(t.div_euclid(10))),
     }
 }
 
