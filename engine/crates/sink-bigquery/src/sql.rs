@@ -244,6 +244,7 @@ mod tests {
                 stream: dexaflow_engine_core::StreamRef::new("a", "b", "c").unwrap(),
                 mode,
                 cursor_column: Some("id".into()),
+                capture: dexaflow_engine_core::Capture::Cursor,
             },
             stream: "a/b/c".into(),
             generation: "g".into(),
