@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+  **Every task pod gets a CPU and memory ceiling by default.** The chart now sets `executor.defaults.limits` to 2 CPU and 4Gi and the new `executor.defaults.requests` to 250m and 512Mi (`executor.defaults.requests_cpu` and `requests_memory` outside Helm). A task pod that leaves a dimension empty reserves the request and may burst up to the limit, instead of running with no limit at all; a task that declares only a small request no longer escapes every limit. A task's own resources still win, and `executor.unit` is unchanged. A default request needs the default limit of its dimension, at least as large, or the server refuses to boot. To keep the old behaviour set both `executor.defaults.limits` values to `""`. (#3121)
+time: 2026-12-30T12:00:00.000000+00:00
