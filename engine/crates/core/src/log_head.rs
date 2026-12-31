@@ -73,7 +73,8 @@ pub enum Snapshot {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next_key: Option<String>,
     },
-    /// Every chunk is published; the table follows the log only.
+    /// Every chunk is published; the table follows the log only. See
+    /// [`TableHead::whole_at`] for when the table holds every row.
     Done,
 }
 
@@ -98,6 +99,13 @@ pub struct TableHead {
     /// repeat across attempts.
     #[serde(default)]
     pub next_seq: i64,
+    /// Set when the initial load ends: the log position its last chunk was
+    /// read before. Chunks are read while the log moves, so until the
+    /// stream head reaches this position a row of the load may be newer
+    /// than a change published after it. From there on, the table replayed
+    /// by `_seq` is the source table at the stream head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole_at: Option<String>,
 }
 
 impl TableHead {
@@ -111,6 +119,7 @@ impl TableHead {
             schema_version: 1,
             snapshot: Snapshot::Pending,
             next_seq: 0,
+            whole_at: None,
         }
     }
 

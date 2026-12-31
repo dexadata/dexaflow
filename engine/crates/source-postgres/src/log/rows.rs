@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use bytes::{BufMut, BytesMut};
+use bytes::{BufMut, Bytes, BytesMut};
 use dexaflow_engine_core::{Error, LogTable, OP, Op, UNCHANGED};
 
 use super::pgoutput::Cell;
@@ -177,10 +177,28 @@ impl Buffer {
         let raw = std::mem::take(&mut self.raw);
         let ops = std::mem::take(&mut self.ops);
         let unchanged = std::mem::take(&mut self.unchanged);
-        let table = &shape.table.table;
+        let ops = ops.iter().map(|op| op.as_str());
+        shape
+            .batch_of(raw.freeze(), rows, ops, unchanged, limits)
+            .map(Some)
+    }
+}
+
+impl Shape {
+    /// The batch of a binary COPY stream of `rows` rows of this shape,
+    /// with the operation and the unchanged list of each row.
+    fn batch_of<'a>(
+        &self,
+        raw: Bytes,
+        rows: usize,
+        ops: impl Iterator<Item = &'a str>,
+        unchanged: Vec<Option<String>>,
+        limits: BatchLimits,
+    ) -> Result<RecordBatch, Error> {
+        let table = &self.table.table;
         let refused = |e: crate::Error| Error::Invalid(format!("{table}: {e}"));
         let mut decoder = CopyDecoder::new(
-            &shape.columns,
+            &self.columns,
             BatchLimits {
                 rows,
                 bytes: usize::MAX,
@@ -188,17 +206,50 @@ impl Buffer {
             },
         )
         .map_err(refused)?;
-        decoder.feed(raw.freeze());
+        decoder.feed(raw);
         let batch = decoder.finish().map_err(refused)?.ok_or_else(|| {
             Error::Invalid(format!("{table}: the rows of the log decoded to nothing"))
         })?;
         let mut columns: Vec<ArrayRef> = batch.columns().to_vec();
-        columns.push(Arc::new(StringArray::from_iter_values(
-            ops.iter().map(|op| op.as_str()),
-        )));
+        columns.push(Arc::new(StringArray::from_iter_values(ops)));
         columns.push(Arc::new(StringArray::from(unchanged)));
-        RecordBatch::try_new(Arc::clone(&shape.batch), columns)
-            .map(Some)
+        RecordBatch::try_new(Arc::clone(&self.batch), columns)
+            .map_err(|e| Error::Invalid(format!("{table}: {e}")))
+    }
+
+    /// The batch of a binary COPY stream the server sent for a read of at
+    /// most `rows` rows of the table: every row a read, none with a value
+    /// left out.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when a value is not one its column holds.
+    pub(crate) fn read_batch(
+        &self,
+        raw: Bytes,
+        rows: usize,
+        limits: BatchLimits,
+    ) -> Result<RecordBatch, Error> {
+        let table = &self.table.table;
+        let refused = |e: crate::Error| Error::Invalid(format!("{table}: {e}"));
+        let mut decoder = CopyDecoder::new(
+            &self.columns,
+            BatchLimits {
+                rows: rows.max(1),
+                bytes: usize::MAX,
+                max_value_bytes: limits.max_value_bytes,
+            },
+        )
+        .map_err(refused)?;
+        decoder.feed(raw);
+        let Some(batch) = decoder.finish().map_err(refused)? else {
+            return Ok(RecordBatch::new_empty(Arc::clone(&self.batch)));
+        };
+        let count = batch.num_rows();
+        let mut columns: Vec<ArrayRef> = batch.columns().to_vec();
+        columns.push(Arc::new(StringArray::from(vec![Op::Read.as_str(); count])));
+        columns.push(Arc::new(StringArray::from(vec![None::<&str>; count])));
+        RecordBatch::try_new(Arc::clone(&self.batch), columns)
             .map_err(|e| Error::Invalid(format!("{table}: {e}")))
     }
 }

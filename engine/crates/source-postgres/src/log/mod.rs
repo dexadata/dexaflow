@@ -66,6 +66,7 @@
 //! in the stream head before it opens the reader, so the old attempt can
 //! no longer publish what it still holds.
 
+mod load;
 mod pgoutput;
 mod rows;
 mod wire;
@@ -75,7 +76,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dexaflow_engine_core::{Error, LogEvent, LogReader, LogSource, Op, PositionOrder};
+use dexaflow_engine_core::{
+    Error, LogChunk, LogEvent, LogReader, LogSource, LogTable, Op, PositionOrder,
+};
 use tokio_postgres::types::Type;
 use tokio_postgres::{Client, Config};
 
@@ -285,6 +288,21 @@ impl LogSource for PostgresLogSource {
             )));
         };
         Ok(format_lsn(confirmed))
+    }
+
+    async fn table(&self, table: &str) -> Result<LogTable, Error> {
+        let (_, _, session) = self.session().await?;
+        Ok(load::shape(&session.client, table).await?.table)
+    }
+
+    async fn chunk(
+        &self,
+        table: &LogTable,
+        after: Option<&str>,
+        rows: u64,
+    ) -> Result<LogChunk, Error> {
+        let (_, _, session) = self.session().await?;
+        load::chunk(&session.client, table, after, rows, self.options.limits).await
     }
 
     async fn open(&self, from: &str, tables: &[String]) -> Result<Self::Reader, Error> {
@@ -520,6 +538,79 @@ impl LogReader for PostgresLogReader {
     }
 }
 
+/// The type of `oid`, from the built in types, `known`, or the catalog.
+async fn type_of(client: &Client, known: &mut HashMap<u32, Type>, oid: u32) -> Result<Type, Error> {
+    if let Some(ty) = Type::from_oid(oid) {
+        return Ok(ty);
+    }
+    if let Some(ty) = known.get(&oid) {
+        return Ok(ty.clone());
+    }
+    let name: String = client
+        .query_one("SELECT $1::oid::regtype::text", &[&oid])
+        .await
+        .and_then(|row| row.try_get(0))
+        .map_err(failed)?;
+    if name.parse::<u32>().is_ok() {
+        return Err(Error::Invalid(format!(
+            "type {oid} of a logged row no longer exists"
+        )));
+    }
+    let statement = client
+        .prepare(&format!("SELECT NULL::{name}"))
+        .await
+        .map_err(failed)?;
+    let ty = statement
+        .columns()
+        .first()
+        .map(|c| c.type_().clone())
+        .ok_or_else(|| broken("a type lookup answered no column"))?;
+    known.insert(oid, ty.clone());
+    Ok(ty)
+}
+
+/// The columns of the key index of relation `oid` as the catalog has them
+/// now: the replica identity index, or the primary key.
+async fn key_index(
+    client: &Client,
+    oid: u32,
+    by_identity_index: bool,
+) -> Result<Vec<String>, Error> {
+    client
+        .query(KEY_SQL, &[&oid, &by_identity_index])
+        .await
+        .map_err(failed)?
+        .iter()
+        .map(|row| row.try_get(0).map_err(failed))
+        .collect()
+}
+
+/// How the rows of `relation` decode and what the driver is told of it.
+async fn shape_of(
+    client: &Client,
+    known: &mut HashMap<u32, Type>,
+    relation: &Relation,
+) -> Result<Shape, Error> {
+    let table = table_name(relation);
+    let mut columns = Vec::with_capacity(relation.columns.len());
+    for column in &relation.columns {
+        let ty = type_of(client, known, column.type_oid).await?;
+        let decoder = decoder_for(&ty, column.typmod).map_err(|reason| {
+            Error::Invalid(format!(
+                "column {} of {table}: {reason}. Log capture reads no cast, so this table \
+                 cannot be captured",
+                column.name
+            ))
+        })?;
+        columns.push(DecodeColumn {
+            name: column.name.clone(),
+            decoder,
+        });
+    }
+    let indexed = key_index(client, relation.oid, relation.identity == b'i').await?;
+    Shape::new(&table, columns, &key_order(relation, indexed))
+}
+
 fn table_name(relation: &Relation) -> String {
     format!("{}.{}", relation.namespace, relation.name)
 }
@@ -565,71 +656,8 @@ impl PostgresLogReader {
         !matches!(self.relations.get(&relation.oid), Some(Some(c)) if &c.wire == relation)
     }
 
-    async fn type_of(&mut self, oid: u32) -> Result<Type, Error> {
-        if let Some(ty) = Type::from_oid(oid) {
-            return Ok(ty);
-        }
-        if let Some(ty) = self.types.get(&oid) {
-            return Ok(ty.clone());
-        }
-        let client = &self.session.client;
-        let name: String = client
-            .query_one("SELECT $1::oid::regtype::text", &[&oid])
-            .await
-            .and_then(|row| row.try_get(0))
-            .map_err(failed)?;
-        if name.parse::<u32>().is_ok() {
-            return Err(Error::Invalid(format!(
-                "type {oid} of a logged row no longer exists"
-            )));
-        }
-        let statement = client
-            .prepare(&format!("SELECT NULL::{name}"))
-            .await
-            .map_err(failed)?;
-        let ty = statement
-            .columns()
-            .first()
-            .map(|c| c.type_().clone())
-            .ok_or_else(|| broken("a type lookup answered no column"))?;
-        self.types.insert(oid, ty.clone());
-        Ok(ty)
-    }
-
-    /// The key of `relation`, in key order.
-    async fn key_of(&self, relation: &Relation) -> Result<Vec<String>, Error> {
-        let by_identity_index = relation.identity == b'i';
-        let indexed: Vec<String> = self
-            .session
-            .client
-            .query(KEY_SQL, &[&relation.oid, &by_identity_index])
-            .await
-            .map_err(failed)?
-            .iter()
-            .map(|row| row.try_get(0).map_err(failed))
-            .collect::<Result<_, _>>()?;
-        Ok(key_order(relation, indexed))
-    }
-
     async fn shape(&mut self, relation: &Relation) -> Result<Shape, Error> {
-        let table = table_name(relation);
-        let mut columns = Vec::with_capacity(relation.columns.len());
-        for column in &relation.columns {
-            let ty = self.type_of(column.type_oid).await?;
-            let decoder = decoder_for(&ty, column.typmod).map_err(|reason| {
-                Error::Invalid(format!(
-                    "column {} of {table}: {reason}. Log capture reads no cast, so this table \
-                     cannot be captured",
-                    column.name
-                ))
-            })?;
-            columns.push(DecodeColumn {
-                name: column.name.clone(),
-                decoder,
-            });
-        }
-        let key = self.key_of(relation).await?;
-        Shape::new(&table, columns, &key)
+        shape_of(&self.session.client, &mut self.types, relation).await
     }
 
     /// Hands the driver the rows waiting for relation `oid`.

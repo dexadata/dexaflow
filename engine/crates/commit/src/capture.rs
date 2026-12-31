@@ -11,6 +11,16 @@
 //!    one atomic step each), then store the stream head, then tell the
 //!    source.
 //!
+//! A table with a key and no initial load yet is first read in chunks
+//! ([`LogSource::chunk`]), between transactions and while the log goes on.
+//! A chunk is asked for at a transaction edge and staged before any change
+//! read after that edge, with the operation `read`, so every row of a
+//! chunk is at least as new as the changes before it in `_seq` and every
+//! later change of the log comes after it. The chunk's progress is in the
+//! table head and moves with the publish of its rows. Until the stream
+//! head reaches [`TableHead::whole_at`], a change published after a chunk
+//! may be older than the chunk's row of the same key.
+//!
 //! What the next attempt finds after a stop between those steps:
 //!
 //! - Between two table publishes, or after the last and before the stream
@@ -40,9 +50,9 @@ use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray, TimestampMicro
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{
     Attempt, COMMIT_TS, Capture, CommitPlan, Cursor, Error, Expected, Generation, HeadVersion,
-    LoadMode, LogEvent, LogReader, LogSource, LogTable, POSITION, SEQ, Sink, StagedWriter, Step,
-    StepObserver, StreamHead, StreamHeadStore, StreamIdentity, StreamRef, TableHead, XID,
-    changelog_schema,
+    LoadMode, LogChunk, LogEvent, LogReader, LogSource, LogTable, POSITION, SEQ, Sink, Snapshot,
+    StagedWriter, Step, StepObserver, StreamHead, StreamHeadStore, StreamIdentity, StreamRef,
+    TableHead, XID, changelog_schema,
 };
 use futures::future::{Either, select};
 
@@ -87,6 +97,9 @@ pub struct CaptureTask {
     pub flush_rows: u64,
     /// Publish at the first transaction edge after this long.
     pub flush_every: Duration,
+    /// The rows of one chunk of a table's initial load; zero for a stream
+    /// that follows the log only.
+    pub snapshot_rows: u64,
 }
 
 /// What a capture task attempt did.
@@ -120,6 +133,19 @@ struct Table<S: Sink> {
     pending: u64,
     /// Whether the open transaction staged rows of this table.
     touched: bool,
+    /// The initial load with the staged chunks counted in; the head's own
+    /// is what the sink holds.
+    snapshot: Snapshot,
+    whole_at: Option<String>,
+}
+
+/// What the driver waits for between two steps.
+enum Wake {
+    Stop,
+    Event(LogEvent),
+    /// A chunk of the named table, and the event that arrived while it
+    /// was read.
+    Chunk(String, LogChunk, Option<LogEvent>),
 }
 
 /// The state of one run.
@@ -215,7 +241,10 @@ where
         pending: 0,
         since: Instant::now(),
     };
-    let result = run.read(&mut reader, stop).await;
+    let result = match run.shapes(&mut reader).await {
+        Ok(()) => run.read(&mut reader, stop).await,
+        Err(e) => Err(e),
+    };
     if result.is_err() {
         run.abandon().await;
     }
@@ -235,21 +264,53 @@ where
     {
         let mut stop = pin!(stop);
         loop {
-            let event = {
+            let wake = {
+                let source = self.source;
+                let wanted = self.wanted();
                 let next = pin!(reader.next());
-                match select(stop.as_mut(), next).await {
-                    Either::Left(((), _)) => None,
-                    Either::Right((event, _)) => Some(event?),
+                match wanted {
+                    None => match select(stop.as_mut(), next).await {
+                        Either::Left(((), _)) => Wake::Stop,
+                        Either::Right((event, _)) => Wake::Event(event?),
+                    },
+                    Some((shape, after)) => {
+                        let rows = self.task.snapshot_rows;
+                        let chunk = pin!(source.chunk(&shape, after.as_deref(), rows));
+                        match select(stop.as_mut(), select(next, chunk)).await {
+                            Either::Left(((), _)) => Wake::Stop,
+                            // The chunk was asked for before this event:
+                            // its rows go first.
+                            Either::Right((Either::Left((event, chunk)), _)) => {
+                                let event = event?;
+                                Wake::Chunk(shape.table.clone(), chunk.await?, Some(event))
+                            }
+                            Either::Right((Either::Right((chunk, _)), _)) => {
+                                Wake::Chunk(shape.table.clone(), chunk?, None)
+                            }
+                        }
+                    }
                 }
             };
-            let Some(event) = event else {
-                // Inside a transaction there is no edge to publish at.
-                if self.open.is_some() {
-                    self.abandon().await;
-                    return Ok(());
+            let event = match wake {
+                Wake::Stop => {
+                    // Inside a transaction there is no edge to publish at.
+                    if self.open.is_some() {
+                        self.abandon().await;
+                        return Ok(());
+                    }
+                    let to = self.last.clone();
+                    return self.publish(reader, &to).await;
                 }
-                let to = self.last.clone();
-                return self.publish(reader, &to).await;
+                Wake::Event(event) => event,
+                Wake::Chunk(table, chunk, event) => {
+                    self.chunk(&table, chunk).await?;
+                    if let Some(event) = event {
+                        event
+                    } else {
+                        self.publish_if_due(reader).await?;
+                        continue;
+                    }
+                }
             };
             match event {
                 LogEvent::Table(shape) => self.table(reader, shape).await?,
@@ -282,13 +343,7 @@ where
                     }
                     self.last = open.position;
                     self.last_micros = open.commit_micros.or(self.last_micros);
-                    let waited = self.since.elapsed();
-                    if waited >= self.sinks.min_publish_interval()
-                        && (self.pending >= self.task.flush_rows || waited >= self.task.flush_every)
-                    {
-                        let to = self.last.clone();
-                        self.publish(reader, &to).await?;
-                    }
+                    self.publish_if_due(reader).await?;
                 }
                 LogEvent::Idle { position } => {
                     if self.open.is_some() {
@@ -307,7 +362,82 @@ where
         }
     }
 
-    /// Takes a table's shape: opens its sink and reads its head.
+    /// Publishes at this transaction edge when enough rows are staged or
+    /// enough time passed.
+    async fn publish_if_due(&mut self, reader: &mut Src::Reader) -> Result<(), Error> {
+        let waited = self.since.elapsed();
+        if waited >= self.sinks.min_publish_interval()
+            && (self.pending >= self.task.flush_rows || waited >= self.task.flush_every)
+        {
+            let to = self.last.clone();
+            self.publish(reader, &to).await?;
+        }
+        Ok(())
+    }
+
+    /// Asks the source for the shape of every table when the stream loads
+    /// tables: the log names a table only at its first change.
+    async fn shapes(&mut self, reader: &mut Src::Reader) -> Result<(), Error> {
+        if self.task.snapshot_rows == 0 {
+            return Ok(());
+        }
+        for name in &self.task.tables {
+            let shape = self.source.table(name).await?;
+            self.table(reader, shape).await?;
+        }
+        Ok(())
+    }
+
+    /// The next chunk to read: the first table with a key whose initial
+    /// load is not over, and the key to read after. None inside a
+    /// transaction: a chunk is asked for at an edge only.
+    fn wanted(&self) -> Option<(LogTable, Option<String>)> {
+        if self.task.snapshot_rows == 0 || self.open.is_some() {
+            return None;
+        }
+        self.tables.values().find_map(|table| {
+            let after = match &table.snapshot {
+                Snapshot::Pending => None,
+                Snapshot::Running { next_key, .. } => next_key.clone(),
+                Snapshot::Done => return None,
+            };
+            (!table.shape.key.is_empty()).then(|| (table.shape.clone(), after))
+        })
+    }
+
+    /// Stages a chunk of a table's initial load at the last transaction
+    /// edge, before any change read after it.
+    async fn chunk(&mut self, name: &str, chunk: LogChunk) -> Result<(), Error> {
+        let at = Open {
+            position: self.last.clone(),
+            commit_micros: None,
+            xid: None,
+        };
+        let Some(table) = self.tables.get_mut(name) else {
+            return Ok(());
+        };
+        let done = match &table.snapshot {
+            Snapshot::Running { chunks_done, .. } => *chunks_done,
+            Snapshot::Pending | Snapshot::Done => 0,
+        };
+        table.snapshot = if let Some(key) = chunk.next {
+            Snapshot::Running {
+                chunks_done: done.saturating_add(1),
+                next_key: Some(key),
+            }
+        } else {
+            table.whole_at = Some(chunk.as_of);
+            Snapshot::Done
+        };
+        if chunk.batch.num_rows() == 0 {
+            // Nothing to publish the progress with: it is stored with the
+            // table's next rows, and an attempt before that reads the
+            // chunk again.
+            return Ok(());
+        }
+        self.stage(name, &chunk.batch, &at).await
+    }
+
     async fn table(&mut self, reader: &mut Src::Reader, shape: LogTable) -> Result<(), Error> {
         if let Some(known) = self.tables.get(&shape.table) {
             if known.shape == shape {
@@ -358,11 +488,13 @@ where
                 stream,
                 schema,
                 shape,
-                head,
                 stored,
                 writer: None,
                 pending: 0,
                 touched: false,
+                snapshot: head.snapshot.clone(),
+                whole_at: head.whole_at.clone(),
+                head,
             },
         );
         Ok(())
@@ -386,6 +518,24 @@ where
         {
             return Ok(());
         }
+        let open = Open {
+            position: open.position.clone(),
+            commit_micros: open.commit_micros,
+            xid: open.xid.clone(),
+        };
+        self.stage(name, batch, &open).await?;
+        if let Some(table) = self.tables.get_mut(name) {
+            table.touched = true;
+        }
+        Ok(())
+    }
+
+    /// Stages `batch` into the table's sink with the change columns of
+    /// `open`, at the table's next sequence numbers.
+    async fn stage(&mut self, name: &str, batch: &RecordBatch, open: &Open) -> Result<(), Error> {
+        let Some(table) = self.tables.get_mut(name) else {
+            return Ok(());
+        };
         let first = i64::try_from(table.pending)
             .ok()
             .and_then(|p| table.head.next_seq.checked_add(p))
@@ -409,7 +559,6 @@ where
         }
         let rows = out.num_rows() as u64;
         table.pending += rows;
-        table.touched = true;
         self.pending += rows;
         Ok(())
     }
@@ -454,7 +603,9 @@ where
             return Ok(());
         };
         let marker = writer.prepare().await?;
-        let next = table.head.advance(to, table.pending, self.source)?;
+        let mut next = table.head.advance(to, table.pending, self.source)?;
+        next.snapshot = table.snapshot.clone();
+        next.whole_at.clone_from(&table.whole_at);
         let cursor = next.encode()?;
         let plan = CommitPlan {
             stream: table.stream.clone(),
@@ -482,6 +633,8 @@ where
             }
             table.pending = 0;
             table.touched = false;
+            table.snapshot = table.head.snapshot.clone();
+            table.whole_at.clone_from(&table.head.whole_at);
         }
         self.pending = 0;
     }
