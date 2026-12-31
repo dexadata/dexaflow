@@ -14,6 +14,7 @@ mod records;
 mod sink;
 mod source;
 
+pub use change::{COMMIT_TS, OP, Op, POSITION, SEQ, UNCHANGED, XID, changelog_schema};
 pub use error::{BoxError, Error};
 pub use ids::{Attempt, CommitId, Generation, StreamRef, check_name};
 pub use log_head::{
