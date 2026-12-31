@@ -60,7 +60,7 @@ func TestStreamIsAccepted(t *testing.T) {
 			zero := 0
 			s.Mode, s.CursorColumn, s.SafetyLagSeconds = StreamModeAppend, "id", &zero
 		},
-		"same connection":   func(s *StreamSpec) { s.Sink.ConnID = "pg_main" },
+		"same connection": func(s *StreamSpec) { s.Sink.ConnID = "pg_main" },
 		"catalog": func(s *StreamSpec) {
 			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Namespace: []string{"sales", "raw"}, Table: "orders"}
 		},
@@ -355,17 +355,17 @@ func TestStreamTaskRefusals(t *testing.T) {
 		mutate func(*DAGSpec)
 		want   string
 	}{
-		"no task stream":          {func(d *DAGSpec) { d.Tasks[1].Stream = nil }, "has no stream"},
-		"stream on another type":  {func(d *DAGSpec) { d.Tasks[1].Type, d.Tasks[1].Entrypoint = TaskTypeBash, "echo" }, "only a stream task"},
-		"unknown stream":          {func(d *DAGSpec) { d.Tasks[1].Stream.Name = "invoices" }, `"invoices"`},
-		"unknown role":            {func(d *DAGSpec) { d.Tasks[1].Stream.Role = "load" }, "role"},
-		"no role":                 {func(d *DAGSpec) { d.Tasks[1].Stream.Role = "" }, "role"},
-		"two plans":               {func(d *DAGSpec) { d.Tasks[1].Stream.Role = StreamRolePlan }, "plan"},
-		"no commit":               {func(d *DAGSpec) { d.Tasks = d.Tasks[:2] }, "commit"},
-		"no data":                 {func(d *DAGSpec) { d.Tasks = []TaskSpec{d.Tasks[0], d.Tasks[2]} }, "it has 1, 0 and 1"},
-		"stream without tasks":    {func(d *DAGSpec) { d.Streams["invoices"] = ordersStream() }, `"invoices"`},
-		"undeclared source":       {func(d *DAGSpec) { d.Tasks[1].Connections = []string{"lake"} }, `"pg_main"`},
-		"undeclared sink":         {func(d *DAGSpec) { d.Tasks[1].Connections = []string{"pg_main"} }, `"lake"`},
+		"no task stream":         {func(d *DAGSpec) { d.Tasks[1].Stream = nil }, "has no stream"},
+		"stream on another type": {func(d *DAGSpec) { d.Tasks[1].Type, d.Tasks[1].Entrypoint = TaskTypeBash, "echo" }, "only a stream task"},
+		"unknown stream":         {func(d *DAGSpec) { d.Tasks[1].Stream.Name = "invoices" }, `"invoices"`},
+		"unknown role":           {func(d *DAGSpec) { d.Tasks[1].Stream.Role = "load" }, "role"},
+		"no role":                {func(d *DAGSpec) { d.Tasks[1].Stream.Role = "" }, "role"},
+		"two plans":              {func(d *DAGSpec) { d.Tasks[1].Stream.Role = StreamRolePlan }, "plan"},
+		"no commit":              {func(d *DAGSpec) { d.Tasks = d.Tasks[:2] }, "commit"},
+		"no data":                {func(d *DAGSpec) { d.Tasks = []TaskSpec{d.Tasks[0], d.Tasks[2]} }, "it has 1, 0 and 1"},
+		"stream without tasks":   {func(d *DAGSpec) { d.Streams["invoices"] = ordersStream() }, `"invoices"`},
+		"undeclared source":      {func(d *DAGSpec) { d.Tasks[1].Connections = []string{"lake"} }, `"pg_main"`},
+		"undeclared sink":        {func(d *DAGSpec) { d.Tasks[1].Connections = []string{"pg_main"} }, `"lake"`},
 		"undeclared catalog": {func(d *DAGSpec) {
 			s := d.Streams["orders"]
 			s.Sink.Catalog = &StreamCatalog{ConnID: "lake_catalog", Namespace: []string{"sales"}, Table: "orders"}
