@@ -55,7 +55,10 @@ system limits that matter (no increase can be asked for):
 
 - 100,000 load jobs a day per project that runs the jobs (the connection's
   project, not the dataset's), refilled over a rolling 24 hours. Failed
-  loads count, and a commit tries its load up to four times.
+  loads count: a load refused for a transient reason (such as
+  `rateLimitExceeded` or `backendError`) is tried up to four times, each
+  try a job; one refused with `quotaExceeded` fails the commit at once,
+  with no retry, and the stream's next run tries again.
 - 1,500 load, copy and query jobs a day per table. Every load goes to a
   new stage table, and DML is not counted, so the target never reaches it.
 - 10,000 source URIs and 15 TB per load job: a commit with more staged
