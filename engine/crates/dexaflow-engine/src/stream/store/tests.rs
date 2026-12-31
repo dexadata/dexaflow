@@ -169,3 +169,51 @@ fn a_flag_extra_is_true_as_a_boolean_or_as_text() {
         "anonymous"
     ));
 }
+
+#[test]
+fn a_gcs_endpoint_with_credentials_must_be_loopback() {
+    for extras in [
+        json!({"path": "gs://b/p", "endpoint_url": "https://storage.example.com"}),
+        json!({"path": "gs://b/p", "endpoint_url": "http://localtest.me:4443", "key_path": "/var/run/key.json"}),
+        json!({"path": "gs://b/p", "endpoint_url": "http://localhost.:4443"}),
+    ] {
+        let e = err(opened(
+            "t",
+            json!({"conn_type": "google_cloud_platform", "extras": extras}),
+        ));
+        assert!(matches!(e, RunError::Contract(_)), "{e}");
+        assert!(
+            e.to_string()
+                .contains("connection lake: the endpoint_url extra"),
+            "{e}"
+        );
+    }
+}
+
+#[test]
+fn a_gcs_endpoint_is_free_for_an_anonymous_connection_or_on_loopback() {
+    for extras in [
+        json!({"path": "gs://b/p", "anonymous": true, "endpoint_url": "http://fake-gcs:4443"}),
+        json!({"path": "gs://b/p", "endpoint_url": "http://127.0.0.1:4443"}),
+        json!({"path": "gs://b/p", "endpoint_url": "http://[::1]:4443"}),
+    ] {
+        opened("t", json!({"conn_type": "gcs", "extras": extras})).unwrap();
+    }
+}
+
+#[test]
+fn an_s3_endpoint_with_pod_credentials_must_be_loopback_but_static_keys_go_anywhere() {
+    let e = err(opened(
+        "t",
+        json!({"conn_type": "aws", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "endpoint_url": "https://s3.example.com"}}),
+    ));
+    assert!(matches!(e, RunError::Contract(_)), "{e}");
+    assert!(e.to_string().contains("endpoint_url"), "{e}");
+    for c in [
+        json!({"conn_type": "aws", "user": "AKID", "secret": "s", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "endpoint_url": "http://minio:9000"}}),
+        json!({"conn_type": "aws", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "anonymous": true, "endpoint_url": "http://minio:9000"}}),
+        json!({"conn_type": "aws", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "endpoint_url": "http://127.0.0.1:9000"}}),
+    ] {
+        opened("t", c).unwrap();
+    }
+}
