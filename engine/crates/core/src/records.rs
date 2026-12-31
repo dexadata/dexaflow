@@ -154,7 +154,7 @@ pub enum Capture {
     #[default]
     Cursor,
     /// A continuous read of the source's transaction log. The head's
-    /// cursor is a [`crate::LogHead`].
+    /// cursor is a [`crate::TableHead`].
     Log,
 }
 
