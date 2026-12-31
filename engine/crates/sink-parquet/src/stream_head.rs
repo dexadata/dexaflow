@@ -5,8 +5,16 @@
 //! Version N + 1 is created only if it does not exist, which is the
 //! compare and set. Old versions are deleted once [`KEEP`] newer ones
 //! exist, so a writer that held a version long enough to see it deleted
-//! could create its successor again; every write therefore checks, after
-//! it, that no newer version exists, and takes itself back if one does.
+//! could create its successor again. Every write therefore lists the
+//! versions after it: a newer version means [`Error::Conflict`], and the
+//! writer removes its own object. Readers always take the highest version,
+//! so that stale object is never read as the head, not even between its
+//! creation and its removal.
+//!
+//! This relies on a listing that shows every object written before it
+//! (list after write consistency), which Google Cloud Storage and Amazon
+//! S3 give. An S3 compatible store must give it too, as it must honor the
+//! create only write.
 
 use std::sync::Arc;
 
@@ -184,23 +192,34 @@ mod tests {
         Ok(())
     }
 
-    /// A writer that slept past the deletion of the version it read cannot
-    /// create that version's successor again.
+    /// Writer A holds version 3; newer versions are written until 4 is
+    /// deleted. A can create 4 again, must get a conflict, and a reader
+    /// sees the newest version before and after.
     #[tokio::test]
     async fn a_version_held_past_its_deletion_does_not_advance() -> Result<(), Error> {
         let (mem, s) = store();
-        let held = s.replace(None, &at("0")).await?;
-        let mut v = held.clone();
-        for i in 1..=(KEEP + 4) {
+        let mut v = s.replace(None, &at("1")).await?;
+        for i in 2..=3 {
             v = s.replace(Some(&v), &at(&i.to_string())).await?;
         }
+        let held = v.clone();
+        let newest = 4 + KEEP + 1;
+        for i in 4..=newest {
+            v = s.replace(Some(&v), &at(&i.to_string())).await?;
+        }
+        let dir = Path::from("lake/orders_stream/_dexaflow/stream_head");
+        let four = dir.clone().join(format!("{:020}.json", 4));
+        assert!(mem.head(&four).await.is_err(), "version 4 is deleted");
+
         let late = s.replace(Some(&held), &at("999")).await;
         assert!(matches!(late, Err(Error::Conflict)), "{late:?}");
+        assert!(
+            mem.head(&four).await.is_err(),
+            "the late write is taken back"
+        );
         let (stored, version) = s.read().await?.ok_or(Error::Conflict)?;
-        assert_eq!(stored.position, (KEEP + 4).to_string());
+        assert_eq!(stored.position, newest.to_string());
         assert_eq!(version, v);
-        // Old versions are gone; the newest KEEP stay.
-        let dir = Path::from("lake/orders_stream/_dexaflow/stream_head");
         let left = mem.list_with_delimiter(Some(&dir)).await;
         let count = left.map_err(Error::store)?.objects.len();
         assert!(
