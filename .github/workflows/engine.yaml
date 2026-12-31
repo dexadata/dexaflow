@@ -73,10 +73,12 @@ jobs:
             exit 0
           fi
           # The mutation shards start the MySQL server only when the MySQL
-          # code, the contracts it implements, its stream dispatch, the lock
-          # or the server's options changed: no other mutant runs its tests.
+          # code, the contracts it implements, its stream dispatch, the
+          # capture driver, the lock or the server's options changed: no
+          # other mutant runs its tests.
           if git diff --quiet "$BASE...$HEAD" -- engine/crates/source-mysql \
             engine/crates/source-contract engine/crates/core engine/Cargo.lock \
+            engine/crates/commit/src/capture.rs \
             engine/crates/dexaflow-engine/src/stream engine/crates/dexaflow-engine/tests/etl_mysql.rs \
             .github/actions/engine-test-env .github/workflows/engine.yaml; then
             echo "mysql=false" >> "$GITHUB_OUTPUT"

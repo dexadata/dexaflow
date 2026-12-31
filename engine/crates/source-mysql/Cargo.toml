@@ -34,6 +34,10 @@ zstd = { version = "0.13.3", default-features = false }
 arrow-cast = { version = "60.3.0", default-features = false }
 arrow-select = { version = "60.3.0", default-features = false }
 cap = { version = "0.1.2", features = ["stats"] }
+dexaflow-engine-commit = { path = "../commit", version = "0.0.0" }
+dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
+object_store = { version = "0.14.3", default-features = false }
+parquet = { version = "60.3.0", default-features = false, features = ["arrow"] }
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time"] }
 
 [lints]
