@@ -414,7 +414,13 @@ async fn the_stream_head_row_against_bigquery() {
 
     let Some(live) = Live::new() else { return };
     let beside = live.table("dexaflow_live_heads");
-    let store = BigQueryStreamHeads::new(live.warehouse(), &beside, &stream()).unwrap();
+    let identity = dexaflow_engine_core::StreamIdentity {
+        stream: stream(),
+        mode: LoadMode::Append,
+        cursor_column: None,
+        capture: dexaflow_engine_core::Capture::Log,
+    };
+    let store = BigQueryStreamHeads::new(live.warehouse(), &beside, &identity).unwrap();
     let table = store.table().clone();
     live.warehouse().drop_table(&table).await.unwrap();
 
@@ -469,5 +475,15 @@ async fn the_stream_head_row_against_bigquery() {
     assert_eq!((head.position.as_str(), head.epoch), ("400", 3));
     assert_eq!(version.0, write.version.to_string());
 
-    w.drop_table(&table).await.unwrap();
+    // Every write is a query job; the store reports what the last billed.
+    assert!(
+        store
+            .write_attributes()
+            .iter()
+            .any(|(n, v)| *n == "dexaflow.sink.bytes_billed" && *v > 0),
+        "{:?}",
+        store.write_attributes()
+    );
+    store.remove().await.unwrap();
+    assert_eq!(store.read().await.unwrap(), None);
 }

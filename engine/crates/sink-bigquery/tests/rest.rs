@@ -891,9 +891,11 @@ async fn a_stream_head_write_maps_its_answers_to_the_protocol() {
         w.replace_stream_head("dexaflow_h_conflict", &write).await,
         Err(Error::Conflict)
     ));
+    // Only another write of the same head touches its table, so losing a
+    // race is a conflict: the attempt replans and never loops on retries.
     assert!(matches!(
         w.replace_stream_head("dexaflow_h_raced", &write).await,
-        Err(e) if e.is_retryable()
+        Err(Error::Conflict)
     ));
     assert!(matches!(
         w.replace_stream_head("dexaflow_h_odd", &write).await,

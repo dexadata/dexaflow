@@ -67,9 +67,15 @@ pub struct Db {
     /// Every stream head row ever written, by table key, in order.
     #[serde(default)]
     pub stream_head_writes: BTreeMap<String, Vec<(String, u64)>>,
-    /// Stream head writes still to fail as if a concurrent transaction won.
+    /// Stream head writes still to fail as if a concurrent transaction won;
+    /// the winner's row, if any, is stored when one fails.
     #[serde(default)]
     pub stream_head_aborts: u32,
+    #[serde(default)]
+    pub stream_head_abort_winner: Option<(String, u64, u64)>,
+    /// Stream head writes still to fail with a transient service error.
+    #[serde(default)]
+    pub stream_head_failures: u32,
     /// Stream head writes still to commit and then lose their reply.
     #[serde(default)]
     pub lost_stream_head_replies: u32,
@@ -489,9 +495,29 @@ impl Warehouse for FileWarehouse {
                     Job::Loaded(_) => panic!("job id {job_id} reused for a stream head"),
                 };
             }
+            let key = w.table.key();
             if db.stream_head_aborts > 0 {
+                // The REST warehouse maps a lost race to a conflict.
                 db.stream_head_aborts -= 1;
-                let message = "Transaction is aborted due to concurrent update".to_owned();
+                if let Some(winner) = db.stream_head_abort_winner.take() {
+                    db.stream_head_writes
+                        .entry(key.clone())
+                        .or_default()
+                        .push((winner.0.clone(), winner.1));
+                    db.stream_heads.insert(key.clone(), winner);
+                }
+                db.jobs.insert(
+                    job_id.into(),
+                    Job::Failed {
+                        transient: false,
+                        message: "Transaction is aborted due to concurrent update".into(),
+                    },
+                );
+                return Err(Error::Conflict);
+            }
+            if db.stream_head_failures > 0 {
+                db.stream_head_failures -= 1;
+                let message = "backendError".to_owned();
                 db.jobs.insert(
                     job_id.into(),
                     Job::Failed {
@@ -501,7 +527,6 @@ impl Warehouse for FileWarehouse {
                 );
                 return Err(Error::store(message));
             }
-            let key = w.table.key();
             let row = db.stream_heads.get(&key).cloned();
             if row
                 .as_ref()
@@ -547,6 +572,7 @@ impl Warehouse for FileWarehouse {
     async fn drop_table(&self, table: &TableId) -> Result<(), Error> {
         self.with(|db| {
             db.tables.remove(&table.key());
+            db.stream_heads.remove(&table.key());
         });
         Ok(())
     }

@@ -20,7 +20,8 @@ use std::process::{Command, Stdio};
 
 use common::FileWarehouse;
 use dexaflow_engine_core::{
-    Error, HeadVersion, PositionOrder, StreamHead, StreamHeadStore, StreamRef,
+    Capture, Error, HeadVersion, LoadMode, PositionOrder, StreamHead, StreamHeadStore,
+    StreamIdentity, StreamRef,
 };
 use dexaflow_sink_bigquery::{BigQueryStreamHeads, TableId};
 use serde::{Deserialize, Serialize};
@@ -38,8 +39,17 @@ impl PositionOrder for Numbers {
     }
 }
 
-fn stream() -> StreamRef {
-    StreamRef::new("t", "d", "orders.cdc").unwrap()
+fn identity_of(tenant: &str, dag: &str, stream: &str) -> StreamIdentity {
+    StreamIdentity {
+        stream: StreamRef::new(tenant, dag, stream).unwrap(),
+        mode: LoadMode::Append,
+        cursor_column: None,
+        capture: Capture::Log,
+    }
+}
+
+fn stream() -> StreamIdentity {
+    identity_of("t", "d", "orders.cdc")
 }
 
 fn beside() -> TableId {
@@ -97,13 +107,24 @@ fn each_stream_has_a_table_of_its_own_beside_its_targets() {
     assert!(name.starts_with("_dexaflow_stream_orders_cdc_"), "{name}");
     assert!(name.ends_with("_head"), "{name}");
     assert_eq!((a.table().project(), a.table().dataset()), ("proj", "lake"));
-    // Streams whose names flatten alike still get tables of their own.
-    let other = StreamRef::new("t", "d", "orders-cdc").unwrap();
-    let b = BigQueryStreamHeads::new(FileWarehouse::new(dir.path()), &beside(), &other).unwrap();
-    assert_ne!(a.table(), b.table());
-    let dag = StreamRef::new("t", "d2", "orders.cdc").unwrap();
-    let c = BigQueryStreamHeads::new(FileWarehouse::new(dir.path()), &beside(), &dag).unwrap();
-    assert_ne!(a.table(), c.table());
+    // Streams whose names flatten alike, the same stream name in another
+    // DAG or tenant, and another capture of the same stream all get tables
+    // of their own.
+    let mut scheduled = stream();
+    scheduled.capture = Capture::Cursor;
+    for other in [
+        identity_of("t", "d", "orders-cdc"),
+        identity_of("t", "d2", "orders.cdc"),
+        identity_of("t2", "d", "orders.cdc"),
+        scheduled,
+    ] {
+        let b =
+            BigQueryStreamHeads::new(FileWarehouse::new(dir.path()), &beside(), &other).unwrap();
+        assert_ne!(a.table(), b.table(), "{other:?}");
+    }
+    // The same identity always finds the same table.
+    let again = heads(dir.path());
+    assert_eq!(a.table(), again.table());
 }
 
 #[test]
@@ -252,19 +273,93 @@ fn a_write_whose_job_cannot_be_asked_again_is_read_back() {
 }
 
 #[test]
-fn a_write_that_lost_to_a_concurrent_transaction_runs_again() {
+fn a_write_that_lost_to_a_concurrent_transaction_is_a_conflict_not_a_retry() {
     let dir = tempfile::tempdir().unwrap();
     let store = heads(dir.path());
     block_on(advance(&store, 1, "100")).unwrap();
-    // Each run is asked twice under its id; three aborts cost two runs.
-    FileWarehouse::new(dir.path()).with(|db| db.stream_head_aborts = 3);
+    let winner = StreamHead::first(2, "180").encode().unwrap();
+    FileWarehouse::new(dir.path()).with(|db| {
+        db.stream_head_aborts = 1;
+        db.stream_head_abort_winner = Some((winner.clone(), 2, 2));
+    });
+    let jobs_before = FileWarehouse::new(dir.path()).read().jobs.len();
+    let got = block_on(advance(&store, 1, "200"));
+    assert!(matches!(got, Err(Error::Conflict)), "{got:?}");
+    // One run, no retry: the loser replans.
+    assert_eq!(
+        FileWarehouse::new(dir.path()).read().jobs.len(),
+        jobs_before + 1
+    );
+    assert_eq!(
+        history(dir.path()),
+        [("100".into(), 1, 1), ("180".into(), 2, 2)]
+    );
+}
+
+#[test]
+fn a_transient_service_failure_runs_the_write_again_a_bounded_number_of_times() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = heads(dir.path());
+    block_on(advance(&store, 1, "100")).unwrap();
+    // Each run is asked twice under its id, and the second ask answers what
+    // the failed job did; three failures cost three runs.
+    FileWarehouse::new(dir.path()).with(|db| db.stream_head_failures = 3);
     assert_eq!(block_on(advance(&store, 1, "200")).unwrap().0, "2");
     assert_eq!(history(dir.path()).len(), 2);
     // A service that never lets it through fails the write as retryable.
-    FileWarehouse::new(dir.path()).with(|db| db.stream_head_aborts = 1_000);
+    FileWarehouse::new(dir.path()).with(|db| db.stream_head_failures = 1_000);
     let got = block_on(advance(&store, 1, "300"));
     assert!(matches!(&got, Err(e) if e.is_retryable()), "{got:?}");
     assert_eq!(history(dir.path()).len(), 2);
+}
+
+/// The row lets an equal epoch write: within one attempt the version read
+/// decides, so a second head of the same epoch from a stale read conflicts
+/// on the version and never overwrites the first.
+#[test]
+fn an_equal_epoch_write_of_another_head_conflicts_on_the_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = heads(dir.path());
+    block_on(async {
+        advance(&store, 3, "100").await.unwrap();
+        let (read, version) = store.read().await.unwrap().unwrap();
+        let a = read.advance(3, "200", &Numbers).unwrap();
+        let b = read.advance(3, "210", &Numbers).unwrap();
+        store.replace(Some(&version), &a).await.unwrap();
+        let got = store.replace(Some(&version), &b).await;
+        assert!(matches!(got, Err(Error::Conflict)), "{got:?}");
+        // The same head again is the same write: it answers, it does not
+        // move the row.
+        assert_eq!(store.replace(Some(&version), &a).await.unwrap().0, "2");
+    });
+    assert_eq!(
+        history(dir.path()),
+        [("100".into(), 3, 1), ("200".into(), 3, 2)]
+    );
+}
+
+#[test]
+fn a_write_reports_what_its_job_billed() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = heads(dir.path());
+    assert_eq!(store.write_attributes(), Vec::new());
+    block_on(advance(&store, 1, "100")).unwrap();
+    assert_eq!(
+        store.write_attributes(),
+        vec![
+            ("dexaflow.sink.bytes_billed", common::BYTES_BILLED),
+            ("dexaflow.sink.slot_ms", common::SLOT_MS),
+        ]
+    );
+}
+
+#[test]
+fn removing_a_stream_drops_its_head_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = heads(dir.path());
+    block_on(advance(&store, 1, "100")).unwrap();
+    block_on(store.remove()).unwrap();
+    assert_eq!(block_on(store.read()).unwrap(), None);
 }
 
 #[test]
