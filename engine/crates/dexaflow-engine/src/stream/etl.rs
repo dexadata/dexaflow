@@ -632,7 +632,11 @@ async fn data(
         Share::Read { splits, width } => (splits, budget.read_width(width)),
         Share::Skip(reason) => return Ok(Ended::Skipped(reason)),
     };
-    let _ = log.info("memory budget", &budget.fields(width));
+    let mut fields = budget.fields(width);
+    // The allocator setting the budget counts on, as this process got it.
+    let allocator = std::env::var(budget::ALLOCATOR_ENV.0).ok();
+    fields.push(("malloc_mmap_threshold", json!(allocator)));
+    let _ = log.info("memory budget", &fields);
     let transform = inv
         .stream
         .transform

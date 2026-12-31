@@ -223,7 +223,8 @@ impl Sizes {
         };
         let uploads = part * (concurrency + 1);
         let rest = data - uploads;
-        let row_group = (rest * 2 / 5 / 2).clamp(MIN_ROW_GROUP, ceiling.row_group);
+        // Two row groups take two fifths, so one takes a fifth.
+        let row_group = (rest / 5).clamp(MIN_ROW_GROUP, ceiling.row_group);
         let readers = rest - 2 * row_group;
         let per_connection = COPIES_PER_CONNECTION * 4 * MIB;
         let connections = (readers / per_connection).clamp(1, ceiling.connections);
@@ -302,6 +303,7 @@ pub fn memory_limit(sys: &Path, proc_cgroup: &Path) -> Option<u64> {
 /// The memory limit of this process on this machine.
 #[must_use]
 pub fn detect() -> Option<u64> {
+    // The two paths are fixed; `memory_limit` is the tested part.
     memory_limit(Path::new("/sys/fs/cgroup"), Path::new("/proc/self/cgroup"))
 }
 

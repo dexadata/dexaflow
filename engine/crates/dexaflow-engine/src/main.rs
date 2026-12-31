@@ -46,10 +46,9 @@ fn restart_for_allocator(cli: &[std::ffi::OsString]) {
     let (name, value) = dexaflow_engine::stream::budget::ALLOCATOR_ENV;
     let set = std::env::var_os(name).is_some();
     let command = cli.first().map(std::ffi::OsString::as_os_str);
-    if !dexaflow_engine::stream::budget::restart_for_allocator(command, set) {
-        return;
-    }
-    if let Ok(exe) = std::env::current_exe() {
+    if dexaflow_engine::stream::budget::restart_for_allocator(command, set)
+        && let Ok(exe) = std::env::current_exe()
+    {
         // exec returns only when it failed.
         let _ = std::process::Command::new(exe)
             .args(cli)

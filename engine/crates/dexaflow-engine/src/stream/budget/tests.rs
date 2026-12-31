@@ -232,3 +232,42 @@ fn only_a_stream_task_without_the_allocator_setting_starts_again() {
     assert!(!restart_for_allocator(None, false));
     assert_eq!(ALLOCATOR_ENV, ("MALLOC_MMAP_THRESHOLD_", "1048576"));
 }
+
+#[test]
+fn a_mid_limit_splits_what_is_left_a_fifth_per_row_group_and_16_mib_per_connection() {
+    // 150 MiB: 63.5 MiB for data, 10 for uploads, a fifth of the other
+    // 53.5 per row group, and the 32.1 left read by two connections.
+    let b = Budget::of(Some(150 * MIB)).unwrap();
+    assert_eq!(
+        (b.connections, b.batch.bytes, b.writer.max_row_group_bytes),
+        (2, 4_207_411, 11_219_763)
+    );
+    // 190 MiB: 55 MiB for the readers, three connections of 16 MiB or more.
+    let b = Budget::of(Some(190 * MIB)).unwrap();
+    assert_eq!(
+        (b.connections, b.batch.bytes, b.writer.max_row_group_bytes),
+        (3, 4_587_518, 18_350_073)
+    );
+}
+
+#[test]
+fn a_line_that_is_not_the_cgroup_v2_one_is_not_a_path_and_the_kernels_no_limit_is_none() {
+    // `5::/other` has no controllers but is not hierarchy 0: its path is
+    // not the process's cgroup, so the smaller limit under it is not read.
+    let t = Tree::new("odd-line");
+    t.file("sys/memory.max", "900000000\n");
+    t.file("sys/other/memory.max", "100000000\n");
+    let own = t.file("cgroup", "5::/other\n");
+    assert_eq!(memory_limit(&t.sys(), &own), Some(900_000_000));
+
+    // The value the kernel shows for "no limit" on cgroup v1 is no limit.
+    let t = Tree::new("no-limit");
+    t.file("sys/memory/memory.limit_in_bytes", &format!("{NO_LIMIT}\n"));
+    let own = t.file("cgroup", "4:memory:/\n");
+    assert_eq!(memory_limit(&t.sys(), &own), None);
+    t.file(
+        "sys/memory/memory.limit_in_bytes",
+        &format!("{}\n", NO_LIMIT - 1),
+    );
+    assert_eq!(memory_limit(&t.sys(), &own), Some(NO_LIMIT - 1));
+}

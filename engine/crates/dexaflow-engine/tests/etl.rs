@@ -1186,3 +1186,25 @@ fn a_transform_whose_columns_changed_fails_the_plan_not_the_commit() {
     assert_eq!(code, Some(3), "{log}");
     assert!(log.contains("new: extra"), "{log}");
 }
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn a_stream_task_runs_with_the_allocator_setting_its_budget_counts_on() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    let plan = attempt(&fx, "run1", "plan", "replace").ok();
+    let mut data = attempt(&fx, "run1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    // The test starts the engine without the setting; the engine starts
+    // itself again with it, and the data task logs what it runs with.
+    let (mut cmd, _, _) = data.command();
+    let out = cmd.env_remove("MALLOC_MMAP_THRESHOLD_").output().unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{log}");
+    let line = log
+        .lines()
+        .find(|l| l.contains("\"memory budget\""))
+        .unwrap_or_else(|| panic!("{log}"));
+    let line: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(line["malloc_mmap_threshold"], "1048576", "{line}");
+}

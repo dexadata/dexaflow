@@ -69,11 +69,21 @@ async fn two_streams_produce_at_the_same_time() {
     // Each stream's first batch needs the other stream to be producing at
     // the same moment: polled one after the other on one future, as before
     // this module, the barrier would never open.
-    let barrier = Arc::new(std::sync::Barrier::new(2));
+    // The meeting waits ten seconds at most, so a stream that never
+    // produces fails this test instead of holding a thread for ever.
+    let met = Arc::new((std::sync::Mutex::new(0_u32), std::sync::Condvar::new()));
     let make = |v: i64| {
-        let barrier = Arc::clone(&barrier);
+        let met = Arc::clone(&met);
         on_its_own_task(futures::stream::iter(0..1).map(move |_| {
-            barrier.wait();
+            let (count, arrived) = &*met;
+            let mut here = count.lock().unwrap();
+            *here += 1;
+            arrived.notify_all();
+            let (here, waited) = arrived
+                .wait_timeout_while(here, Duration::from_secs(10), |n| *n < 2)
+                .unwrap();
+            assert!(!waited.timed_out(), "only {} stream produced", *here);
+            drop(here);
             Ok(batch(v))
         }))
         .boxed()
@@ -125,4 +135,30 @@ async fn the_task_is_one_batch_ahead_and_stops_when_the_reader_goes_away() {
         "the source was not released"
     );
     assert!(made.load(Ordering::SeqCst) <= 4, "{made:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_waiting_on_its_source_ends_when_the_reader_goes_away() {
+    // The source never yields: the task cannot notice a closed channel, so
+    // only the drop of the stream can end it.
+    let dropped = Arc::new(AtomicBool::new(false));
+    let flag = Flag(Arc::clone(&dropped));
+    let source = futures::stream::pending::<Result<RecordBatch, Error>>().map(move |b| {
+        let _held = &flag;
+        b
+    });
+    let mut out = Box::pin(on_its_own_task(source));
+    let first = tokio::time::timeout(Duration::from_millis(100), out.next()).await;
+    assert!(first.is_err(), "nothing was produced");
+    drop(out);
+    for _ in 0..200 {
+        if dropped.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        dropped.load(Ordering::SeqCst),
+        "the waiting task was not stopped"
+    );
 }
