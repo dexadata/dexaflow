@@ -16,7 +16,8 @@ mod source;
 pub use error::{BoxError, Error};
 pub use ids::{Attempt, CommitId, Generation, StreamRef, check_name};
 pub use log_head::{
-    LOG_HEAD_MAX_BYTES, LOG_HEAD_WARN_BYTES, LogHead, PositionOrder, Snapshot, TableState,
+    HeadVersion, LOG_HEAD_MAX_BYTES, LOG_HEAD_WARN_BYTES, PositionOrder, Snapshot, StreamHead,
+    StreamHeadStore, TableHead,
 };
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{
