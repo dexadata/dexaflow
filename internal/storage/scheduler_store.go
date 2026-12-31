@@ -1058,6 +1058,8 @@ func (s *SchedulerStore) ListReapCandidates(ctx context.Context) ([]execution.Re
 
 // pgLockNotAvailable is the SQLSTATE a NOWAIT row lock raises when another
 // transaction holds a conflicting lock.
+const pgLockNotAvailable = "55P03"
+
 // plannedMaxTries is the retry budget the planner reads for ti. A final
 // failure (AirflowFailException, a sensor timeout) keeps the task's retries in
 // max_tries, as Airflow reports them (#3109), so its budget is spent here
@@ -1076,8 +1078,6 @@ func plannedMaxTries(ti planTaskInstance) int {
 // retry budget stays as the task declared it (#3109); the planner reads the
 // mark instead.
 const failureKindFinal = "final"
-
-const pgLockNotAvailable = "55P03"
 
 // ReapRun fails an orphaned dag run, then any of its still-active task
 // instances, inside a single transaction, and reports whether it did. The list
