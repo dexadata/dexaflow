@@ -1382,6 +1382,62 @@ async fn sweep_keeps_an_object_modified_exactly_at_the_cutoff() {
 }
 
 #[tokio::test]
+async fn a_due_sweep_runs_once_per_interval_and_reclaims_what_aged_out() {
+    let (f, clock) = clocked(small_files());
+    let g = generation("r1");
+    let orphan = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..1)]).await;
+    // The first call has no record of a sweep: it runs, and records one.
+    assert_eq!(f.sink.sweep_if_due().await.unwrap(), Some(0));
+    assert_eq!(f.sink.sweep_if_due().await.unwrap(), None, "just ran");
+    // The test clock is set from now, and the record carries the store's
+    // own time, so each step is an offset from the last sweep.
+    clock.later(f.sink.sweep_interval() - Duration::from_secs(60));
+    assert_eq!(f.sink.sweep_if_due().await.unwrap(), None, "not due yet");
+    clock.later(f.sink.sweep_interval() + Duration::from_secs(60));
+    assert_eq!(f.sink.sweep_if_due().await.unwrap(), Some(0), "due again");
+    clock.later(DEFAULT_RETENTION + Duration::from_secs(60));
+    assert_eq!(
+        f.sink.sweep_if_due().await.unwrap(),
+        Some(2),
+        "the orphan part and its marker"
+    );
+    assert!(f.sink.read_marker(&orphan).await.is_err());
+    assert!(
+        names(&f.store, "lake/orders/_dexaflow")
+            .await
+            .iter()
+            .any(|n| n.ends_with("_dexaflow/sweep")),
+        "the record of the sweep stays"
+    );
+}
+
+#[tokio::test]
+async fn the_sink_contract_runs_the_due_sweep() {
+    let (f, clock) = clocked(small_files());
+    stage(&f.sink, &generation("r1"), &attempt("a", 1), &[batch(0..1)]).await;
+    assert_eq!(Sink::maintain(&f.sink).await.unwrap(), Some(0));
+    assert_eq!(Sink::maintain(&f.sink).await.unwrap(), None);
+    clock.later(DEFAULT_RETENTION + Duration::from_secs(60));
+    assert_eq!(Sink::maintain(&f.sink).await.unwrap(), Some(2));
+}
+
+#[tokio::test]
+async fn the_sweep_interval_follows_the_retention() {
+    let f = fixture(WriterOptions::default());
+    assert_eq!(f.sink.sweep_interval(), Duration::from_hours(6));
+    let short = fixture(WriterOptions::default())
+        .sink
+        .with_retention(MIN_RETENTION)
+        .unwrap();
+    assert_eq!(short.sweep_interval(), Duration::from_hours(1));
+    let long = fixture(WriterOptions::default())
+        .sink
+        .with_retention(Duration::from_hours(90 * 24))
+        .unwrap();
+    assert_eq!(long.sweep_interval(), Duration::from_hours(24));
+}
+
+#[tokio::test]
 async fn the_retention_has_a_floor() {
     let f = fixture(WriterOptions::default());
     let short = f
@@ -2542,4 +2598,53 @@ fn readers_see_u32(table: &std::path::Path) {
     assert_eq!(v["pyiceberg"]["ids"], want, "{v}");
     assert_eq!(v["pyiceberg"]["pruned_below"], 0, "lower bounds");
     assert_eq!(v["pyiceberg"]["pruned_above"], 0, "upper bounds");
+}
+
+#[tokio::test]
+async fn a_plan_reads_the_published_columns_and_asks_whether_a_schema_fits() {
+    let f = fixture(WriterOptions::default());
+    // Nothing published: no columns, and any schema the sink writes fits.
+    assert_eq!(f.sink.published_columns().await.unwrap(), None);
+    f.sink.accepts(&schema()).await.unwrap();
+
+    let g = generation("r1");
+    let marker = stage(&f.sink, &g, &attempt("a", 1), &[batch(0..3)]).await;
+    let m = manifest(
+        &f.sink,
+        plan(&g, LoadMode::Replace, Expected::Replaces(None), None),
+        &[marker],
+    )
+    .await;
+    f.sink.commit(&m).await.unwrap();
+
+    assert_eq!(
+        f.sink.published_columns().await.unwrap(),
+        Some(vec!["id".to_owned(), "name".to_owned()])
+    );
+    f.sink.accepts(&schema()).await.unwrap();
+
+    let refused = |fields: Vec<Field>| {
+        let sink = &f.sink;
+        async move {
+            match sink.accepts(&Schema::new(fields)).await {
+                Err(Error::SchemaMismatch(m)) => m,
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let id = || Field::new("id", DataType::Int64, false);
+    let name = || Field::new("name", DataType::Utf8, true);
+    let m = refused(vec![
+        id(),
+        name(),
+        Field::new("extra", DataType::Int32, true),
+    ])
+    .await;
+    assert!(m.contains("(new: extra)"), "{m}");
+    let m = refused(vec![id()]).await;
+    assert!(m.contains("(no longer there: name)"), "{m}");
+    let m = refused(vec![id(), Field::new("name", DataType::Int64, true)]).await;
+    assert!(m.contains("(of another type: name)"), "{m}");
+    let m = refused(vec![name(), id()]).await;
+    assert!(m.contains("(the same columns in another order)"), "{m}");
 }

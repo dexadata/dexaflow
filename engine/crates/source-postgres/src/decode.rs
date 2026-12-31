@@ -74,6 +74,10 @@ pub struct BatchLimits {
     /// Wire bytes after which a batch is closed. A single tuple larger than
     /// this still makes one batch of one row.
     pub bytes: usize,
+    /// Wire bytes of the largest value a column may hold. A larger one
+    /// fails the read with its column and row, where it would otherwise
+    /// take the memory of the task.
+    pub max_value_bytes: usize,
 }
 
 impl Default for BatchLimits {
@@ -81,6 +85,7 @@ impl Default for BatchLimits {
         Self {
             rows: 65_536,
             bytes: 16 << 20,
+            max_value_bytes: usize::MAX,
         }
     }
 }
@@ -318,13 +323,23 @@ impl CopyDecoder {
         }
         // First pass: is the whole tuple here?
         let mut p = 2usize;
-        for _ in 0..self.builders.len() {
+        for i in 0..self.builders.len() {
             let Some(len_bytes) = buf.get(p..p + 4) else {
                 return Ok(0);
             };
             p += 4;
             let len = i32::from_be_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]]);
             match usize::try_from(len) {
+                Ok(n) if n > self.limits.max_value_bytes => {
+                    return Err(Error::Value {
+                        column: self.names[i].clone(),
+                        row: self.rows_total,
+                        reason: format!(
+                            "a value of {n} bytes is over the {} bytes one value may take of this task's memory",
+                            self.limits.max_value_bytes
+                        ),
+                    });
+                }
                 Ok(n) => p += n,
                 Err(_) if len == -1 => {}
                 Err(_) => return Err(Error::Protocol(format!("field length {len}"))),
@@ -961,6 +976,7 @@ pub(crate) mod tests {
         let limits = BatchLimits {
             rows: 3,
             bytes: 1 << 20,
+            max_value_bytes: usize::MAX,
         };
         let want = decode_chunked(&columns, limits, &stream, stream.len()).unwrap();
         assert_eq!(
@@ -986,6 +1002,7 @@ pub(crate) mod tests {
         let limits = BatchLimits {
             rows: 100,
             bytes: 2012,
+            max_value_bytes: usize::MAX,
         };
         let got = decode_chunked(&[col("t", Decoder::Text)], limits, &stream, 64).unwrap();
         assert_eq!(
@@ -995,6 +1012,7 @@ pub(crate) mod tests {
         let limits = BatchLimits {
             rows: 100,
             bytes: 2011,
+            max_value_bytes: usize::MAX,
         };
         let got = decode_chunked(&[col("t", Decoder::Text)], limits, &stream, 64).unwrap();
         assert_eq!(
@@ -1004,9 +1022,51 @@ pub(crate) mod tests {
         let limits = BatchLimits {
             rows: 100,
             bytes: 1,
+            max_value_bytes: usize::MAX,
         };
         let got = decode_chunked(&[col("t", Decoder::Text)], limits, &stream, 64).unwrap();
         assert_eq!(got.len(), 5, "a tuple larger than the limit is a batch");
+    }
+
+    #[test]
+    fn a_value_over_the_limit_fails_with_its_column_and_row_before_it_is_buffered() {
+        let mut s = Stream::new();
+        let (small, fits, over) = (vec![b'a'; 10], vec![b'b'; 1000], vec![b'b'; 1001]);
+        s.row(&[Some(&small), Some(&fits)]);
+        s.row(&[Some(&small), Some(&over)]);
+        let stream = s.end();
+        let cols = [col("small", Decoder::Text), col("big", Decoder::Text)];
+        let limits = |max_value_bytes| BatchLimits {
+            rows: 100,
+            bytes: 1 << 20,
+            max_value_bytes,
+        };
+        // At the limit a value passes.
+        let got = decode_chunked(&cols, limits(1001), &stream, 64).unwrap();
+        assert_eq!(got.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
+        let err = decode_chunked(&cols, limits(1000), &stream, 64).unwrap_err();
+        assert!(
+            matches!(&err, Error::Value { column, row: 1, reason }
+                if column == "big" && reason.contains("1001 bytes") && reason.contains("1000 bytes")),
+            "{err}"
+        );
+        // The length prefix is enough: the decoder refuses the value when
+        // only its first bytes arrived.
+        let mut d = CopyDecoder::new(&cols, limits(1000)).unwrap();
+        let cut = stream.len() - 900;
+        d.feed(Bytes::copy_from_slice(&stream[..cut]));
+        let mut seen = None;
+        loop {
+            match d.next_batch() {
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(e) => {
+                    seen = Some(e);
+                    break;
+                }
+            }
+        }
+        assert!(matches!(seen, Some(Error::Value { .. })), "{seen:?}");
     }
 
     #[test]
@@ -1038,6 +1098,7 @@ pub(crate) mod tests {
             BatchLimits {
                 rows: 2,
                 bytes: 1 << 20,
+                max_value_bytes: usize::MAX,
             },
         )
         .unwrap();
@@ -1060,6 +1121,7 @@ pub(crate) mod tests {
         let limits = BatchLimits {
             rows: 2,
             bytes: 1 << 20,
+            max_value_bytes: usize::MAX,
         };
         let mut s = Stream::new();
         s.row(&[Some(&1i32.to_be_bytes())])
@@ -1412,6 +1474,7 @@ pub(crate) mod tests {
             BatchLimits {
                 rows: 2,
                 bytes: 1 << 20,
+                max_value_bytes: usize::MAX,
             },
             &stream,
             7,
@@ -1537,8 +1600,28 @@ pub(crate) mod tests {
 
     #[test]
     fn zero_limits_are_refused() {
-        assert!(CopyDecoder::new(&[], BatchLimits { rows: 0, bytes: 1 }).is_err());
-        assert!(CopyDecoder::new(&[], BatchLimits { rows: 1, bytes: 0 }).is_err());
+        assert!(
+            CopyDecoder::new(
+                &[],
+                BatchLimits {
+                    rows: 0,
+                    bytes: 1,
+                    max_value_bytes: usize::MAX
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            CopyDecoder::new(
+                &[],
+                BatchLimits {
+                    rows: 1,
+                    bytes: 0,
+                    max_value_bytes: usize::MAX
+                }
+            )
+            .is_err()
+        );
         assert!(
             CopyDecoder::new(
                 &[col(
@@ -1567,6 +1650,7 @@ pub(crate) mod tests {
             BatchLimits {
                 rows: 1,
                 bytes: 1 << 20,
+                max_value_bytes: usize::MAX,
             },
         )
         .unwrap();

@@ -662,14 +662,16 @@ async fn plan_schema(
             decoder,
         });
     }
-    if let Some(prev) = &req.previous_schema {
-        columns =
-            plan::reconcile_schema(prev, &columns, req.on_schema_change).map_err(|change| {
-                Error::SchemaChanged {
-                    table: req.table.sql(),
-                    change,
-                }
-            })?;
+    let reconciled = match (&req.previous_schema, &req.previous_columns) {
+        (Some(prev), _) => Some(plan::reconcile_schema(prev, &columns, req.on_schema_change)),
+        (None, Some(names)) => Some(plan::reconcile_names(names, &columns, req.on_schema_change)),
+        (None, None) => None,
+    };
+    if let Some(reconciled) = reconciled {
+        columns = reconciled.map_err(|change| Error::SchemaChanged {
+            table: req.table.sql(),
+            change,
+        })?;
     }
     Ok(PlannedSchema { columns })
 }

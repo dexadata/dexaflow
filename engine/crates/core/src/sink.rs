@@ -3,7 +3,7 @@
 use std::future::Future;
 
 use arrow_array::RecordBatch;
-use arrow_schema::SchemaRef;
+use arrow_schema::{Schema, SchemaRef};
 
 use crate::{
     Attempt, CommitId, DoneMarker, Error, Generation, LoadMode, Manifest, SinkHead, StreamRef,
@@ -146,6 +146,40 @@ pub trait Sink: Send + Sync {
         generation: &Generation,
         attempt: &Attempt,
     ) -> impl Future<Output = Result<(), Error>> + Send;
+
+    /// Reclaims what the sink no longer needs (ADR 0127 item 9), when the
+    /// sink's own schedule says it is due: the commit task calls this after
+    /// every publish, so a sink must bound how often the work runs. Returns
+    /// how many objects it deleted, or `None` when nothing ran. The default
+    /// is a sink with nothing to reclaim.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn maintain(&self) -> impl Future<Output = Result<Option<u64>, Error>> + Send {
+        async { Ok(None) }
+    }
+
+    /// The column names of the table the sink has published, in order, or
+    /// `None` when it has published nothing. A plan reads them to apply the
+    /// stream's schema policy before any row is read (ADR 0128 item 7).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    fn published_columns(&self) -> impl Future<Output = Result<Option<Vec<String>>, Error>> + Send;
+
+    /// Fails unless the published table can take rows of `schema`, the
+    /// schema a plan fixed for its data tasks. A sink that has published
+    /// nothing takes any schema it can write. The plan calls this before
+    /// any row is read, so a stream whose columns the table cannot take
+    /// fails then and not at its commit.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] naming the columns that differ;
+    /// [`Error::Store`] when the backend fails.
+    fn accepts(&self, schema: &Schema) -> impl Future<Output = Result<(), Error>> + Send;
 
     /// Deletes everything `generation` staged except the files its
     /// published manifest lists (ADR 0127 item 9), and returns how many

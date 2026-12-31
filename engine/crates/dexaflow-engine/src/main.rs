@@ -22,6 +22,7 @@ const EXIT_NOT_FOUND: u8 = 127;
 
 fn main() -> ExitCode {
     let cli: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    restart_for_allocator(&cli);
     let step = {
         let mut stdout = std::io::stdout().lock();
         let mut stderr = std::io::stderr().lock();
@@ -31,6 +32,28 @@ fn main() -> ExitCode {
         Ok(Step::Exit(code)) => ExitCode::from(code),
         Ok(Step::Exec { argv, setup }) => exec(&argv, &setup),
         Err(_) => ExitCode::from(EXIT_IO),
+    }
+}
+
+/// Starts a stream task again with the allocator setting its memory budget
+/// counts on (`stream::budget::ALLOCATOR_ENV`): the allocator reads it only
+/// when a process starts. The process keeps its pid, its signals and its
+/// streams. Returns when the setting is already there, when it does not
+/// apply, or when the engine cannot start itself, and the task then runs as
+/// it is.
+fn restart_for_allocator(cli: &[std::ffi::OsString]) {
+    use std::os::unix::process::CommandExt;
+    let (name, value) = dexaflow_engine::stream::budget::ALLOCATOR_ENV;
+    let set = std::env::var_os(name).is_some();
+    let command = cli.first().map(std::ffi::OsString::as_os_str);
+    if dexaflow_engine::stream::budget::restart_for_allocator(command, set)
+        && let Ok(exe) = std::env::current_exe()
+    {
+        // exec returns only when it failed.
+        let _ = std::process::Command::new(exe)
+            .args(cli)
+            .env(name, value)
+            .exec();
     }
 }
 

@@ -248,6 +248,47 @@ impl TableSchema {
         self.fields == other.fields
     }
 
+    /// How `other`, the schema of new files, differs from this table's
+    /// columns: the columns it adds, the ones it lacks and the ones whose
+    /// type, source type or nullability changed, each by name. Empty when they are the
+    /// same columns in another order.
+    pub(crate) fn difference(&self, other: &Self) -> String {
+        let name_of = |c: &Column| c.name.clone();
+        let find = |in_: &Self, name: &str| in_.fields.iter().find(|c| c.name == name).cloned();
+        let added: Vec<String> = other
+            .fields
+            .iter()
+            .filter(|c| find(self, &c.name).is_none())
+            .map(name_of)
+            .collect();
+        let missing: Vec<String> = self
+            .fields
+            .iter()
+            .filter(|c| find(other, &c.name).is_none())
+            .map(name_of)
+            .collect();
+        let changed: Vec<String> = self
+            .fields
+            .iter()
+            .filter(|c| {
+                find(other, &c.name).is_some_and(|o| {
+                    (o.kind != c.kind) || (o.required != c.required) || (o.doc != c.doc)
+                })
+            })
+            .map(name_of)
+            .collect();
+        [
+            ("new", added),
+            ("no longer there", missing),
+            ("of another type", changed),
+        ]
+        .into_iter()
+        .filter(|(_, names)| !names.is_empty())
+        .map(|(what, names)| format!("{what}: {}", names.join(", ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+    }
+
     pub(crate) fn to_json(&self) -> Result<String, Error> {
         serde_json::to_string(self).map_err(|e| Error::Invalid(e.to_string()))
     }
@@ -510,5 +551,33 @@ mod tests {
         // And it survives the JSON the markers and the table carry.
         let t = of(DataType::UInt32);
         assert_eq!(TableSchema::from_json(&t.to_json().unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn the_difference_names_new_missing_and_retyped_columns() {
+        let table = |fields: Vec<Field>| {
+            TableSchema::of(&Schema::new(fields))
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .0
+        };
+        let a = || Field::new("a", DataType::Int64, true);
+        let b = || Field::new("b", DataType::Utf8, true);
+        let c = || Field::new("c", DataType::Int32, true);
+        let old = table(vec![a(), b()]);
+        assert_eq!(old.difference(&table(vec![b(), a()])), "");
+        assert_eq!(old.difference(&table(vec![a(), c(), b()])), "new: c");
+        assert_eq!(old.difference(&table(vec![a()])), "no longer there: b");
+        assert_eq!(
+            old.difference(&table(vec![a(), Field::new("b", DataType::Int64, true)])),
+            "of another type: b"
+        );
+        assert_eq!(
+            old.difference(&table(vec![a(), Field::new("b", DataType::Utf8, false)])),
+            "of another type: b"
+        );
+        assert_eq!(
+            old.difference(&table(vec![Field::new("a", DataType::Float64, true), c()])),
+            "new: c; no longer there: b; of another type: a"
+        );
     }
 }

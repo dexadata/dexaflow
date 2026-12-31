@@ -1,7 +1,11 @@
 //! Bounds of the conformance kit (ADR 0129 item 7): a read's peak memory
 //! stays under the budget the source declares, whatever the size of the
 //! relation. This test binary counts every allocation of the process and
-//! sets a hard limit while the read runs, so it holds one test only.
+//! compares its highest point with the budget, so it holds one test only.
+//!
+//! The allocator's limit is never changed: changing it takes two steps
+//! inside the allocator, and an allocation of a background thread between
+//! them records a highest point that never existed.
 
 #![allow(
     clippy::panic,
@@ -21,7 +25,7 @@ use dexaflow_source_postgres::contract::ConnectionLimits;
 use dexaflow_source_postgres::decode::BatchLimits;
 use dexaflow_source_postgres::{Source, ViewKind};
 
-/// Counts the process's heap and enforces a hard limit once set.
+/// Counts the process's heap and records its highest point.
 #[global_allocator]
 static ALLOC: Cap<System> = Cap::new(System, usize::MAX);
 
@@ -48,6 +52,7 @@ async fn peak_memory_stays_under_the_declared_budget() {
         .with_batch_limits(BatchLimits {
             rows: 65_536,
             bytes: 512 << 10,
+            max_value_bytes: usize::MAX,
         });
     let plan = source.plan(&full(db.table("m"))).await.unwrap();
     assert_eq!(plan.view, ViewKind::SessionSnapshot);
@@ -58,8 +63,6 @@ async fn peak_memory_stays_under_the_declared_budget() {
     let session = Arc::new(source.open(&plan).await.unwrap());
     let base = ALLOC.allocated();
     let peak_before = ALLOC.max_allocated();
-    // The hard limit: an allocation past it fails the process.
-    ALLOC.set_limit(base + budget + SLACK).unwrap();
     let mut handles = Vec::new();
     for split in plan.splits.clone() {
         let s = Arc::clone(&session);
@@ -78,7 +81,6 @@ async fn peak_memory_stays_under_the_declared_budget() {
     for h in handles {
         rows += h.await.unwrap();
     }
-    ALLOC.set_limit(usize::MAX).unwrap();
     // The peak of the whole process so far; it is above the read's own peak
     // only if something before the read went higher, which the first
     // assertion rules out.
@@ -86,7 +88,7 @@ async fn peak_memory_stays_under_the_declared_budget() {
         peak_before < base + budget,
         "the setup alone used {peak_before}"
     );
-    let peak = ALLOC.max_allocated() - base;
+    let peak = ALLOC.max_allocated().saturating_sub(base);
     eprintln!(
         "read {rows} rows ({} MB on disk): peak {} KiB over a budget of {} KiB plus {} KiB slack",
         plan.estimate.bytes >> 20,

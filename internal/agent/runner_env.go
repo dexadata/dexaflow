@@ -157,7 +157,7 @@ func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []st
 	if root == "" {
 		root = r.TmpDir
 	}
-	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, upstream, root, streamOutputs{result: r.ReturnPath, skip: r.SkipPath})
+	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, upstream, root, streamOutputs{result: r.ReturnPath, skip: r.SkipPath, finalFailure: r.FinalFailurePath})
 	r.streamDir = dir
 	if err != nil {
 		r.removeStreamFiles()

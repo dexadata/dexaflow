@@ -41,6 +41,11 @@ pub const RESULT_FILE_ENV: &str = "DEXAFLOW_STREAM_RESULT_FILE";
 /// attempt skipped (the static fan out of ADR 0126 item 11).
 pub const SKIP_FILE_ENV: &str = "DEXAFLOW_STREAM_SKIP_FILE";
 
+/// Names the file the engine writes the reason to when it fails in a way a
+/// retry repeats ([`EXIT_CONTRACT`], [`EXIT_UNSUPPORTED`]); the agent then
+/// reports the failure as final, so the task's retries are not spent on it.
+pub const FINAL_FAILURE_FILE_ENV: &str = "DEXAFLOW_STREAM_FINAL_FAILURE_FILE";
+
 /// The task file shape this engine reads.
 pub const TASK_FILE_VERSION: u32 = 1;
 
@@ -566,6 +571,9 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
         Ok(inv) => inv,
         Err(e) => {
             writeln!(stderr, "stream: {e}")?;
+            if let Err(why) = final_failure(env, &e.to_string()) {
+                writeln!(stderr, "stream: {why}")?;
+            }
             return Ok(EXIT_CONTRACT);
         }
     };
@@ -686,6 +694,7 @@ fn execute(
                     // which a retry does not change.
                     crate::telemetry::fail(cx, &why);
                     log.error("stream task failed", &why)?;
+                    mark_final(env, log, &why)?;
                     Ok(EXIT_CONTRACT)
                 }
             }
@@ -721,28 +730,43 @@ fn execute(
             )?;
             Ok(EXIT_OK)
         }
-        Err(e) => {
-            let code = match &e {
-                etl::RunError::Unsupported(_) => EXIT_UNSUPPORTED,
-                etl::RunError::Contract(_) => EXIT_CONTRACT,
-                etl::RunError::Failed(_) => EXIT_FAILED,
-            };
-            crate::telemetry::fail(cx, &e);
-            log.line(
-                "ERROR",
-                "stream task failed",
-                &[
-                    ("error", Value::from(e.to_string())),
-                    ("exit_code", Value::from(code)),
-                    ("duration_seconds", Value::from(seconds)),
-                ],
-            )?;
-            Ok(code)
-        }
+        Err(e) => failed(env, log, cx, &e, seconds),
     }
 }
 
+/// Reports the failure `e` and returns its exit code. A failure a retry
+/// repeats is also marked final.
+fn failed(
+    env: &dyn Fn(&str) -> Option<String>,
+    log: &mut report::Log<'_>,
+    cx: &Context,
+    e: &etl::RunError,
+    seconds: f64,
+) -> std::io::Result<u8> {
+    let code = match e {
+        etl::RunError::Unsupported(_) => EXIT_UNSUPPORTED,
+        etl::RunError::Contract(_) => EXIT_CONTRACT,
+        etl::RunError::Failed(_) => EXIT_FAILED,
+    };
+    crate::telemetry::fail(cx, e);
+    log.line(
+        "ERROR",
+        "stream task failed",
+        &[
+            ("error", Value::from(e.to_string())),
+            ("exit_code", Value::from(code)),
+            ("duration_seconds", Value::from(seconds)),
+        ],
+    )?;
+    if code != EXIT_FAILED {
+        mark_final(env, log, &e.to_string())?;
+    }
+    Ok(code)
+}
+
+pub mod budget;
 pub mod etl;
+pub mod offload;
 pub mod report;
 pub mod store;
 pub mod transform;
@@ -766,6 +790,43 @@ pub fn skip(env: &dyn Fn(&str) -> Option<String>, reason: &str) -> Result<(), St
             e.kind()
         )
     })
+}
+
+/// Marks this attempt's failure as final: writes `reason` to the final
+/// failure file, so that the agent reports a failure the task's retries do
+/// not apply to. Without the variable nothing is written and the failure
+/// keeps its retries, as under an agent older than the file.
+///
+/// # Errors
+///
+/// Why the file could not be written: the failure then keeps its retries.
+pub fn final_failure(env: &dyn Fn(&str) -> Option<String>, reason: &str) -> Result<(), String> {
+    let Some(path) = env(FINAL_FAILURE_FILE_ENV).filter(|p| !p.is_empty()) else {
+        return Ok(());
+    };
+    std::fs::write(&path, reason).map_err(|e| {
+        format!(
+            "cannot write the final failure file {path}: {}; the failure keeps its retries",
+            e.kind()
+        )
+    })
+}
+
+/// [`final_failure`], with a failed write logged as a warning: the exit code
+/// already says what happened, and the task only loses the early stop.
+fn mark_final(
+    env: &dyn Fn(&str) -> Option<String>,
+    log: &mut report::Log<'_>,
+    reason: &str,
+) -> std::io::Result<()> {
+    if let Err(why) = final_failure(env, reason) {
+        log.line(
+            "WARN",
+            "marking the failure final failed",
+            &[("error", Value::from(why))],
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

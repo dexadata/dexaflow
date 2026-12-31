@@ -34,6 +34,7 @@ func TestStreamEngineContract(t *testing.T) {
 	r := newRunner(client, &fakeCmd{}, sink)
 	r.Cmd = NewExecRunner()
 	r.ReturnPath = filepath.Join(t.TempDir(), "return_value.json")
+	r.FinalFailurePath = filepath.Join(t.TempDir(), "final_failure.txt")
 	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
 
 	_ = r.Run(context.Background())
@@ -42,6 +43,11 @@ func TestStreamEngineContract(t *testing.T) {
 	if last.GetState() != agentv1.TaskState_TASK_STATE_FAILED || last.GetExitCode() != 3 {
 		t.Fatalf("last report = %v exit %d, want failed with the engine's exit 3; log:\n%s",
 			last.GetState(), last.GetExitCode(), strings.Join(sink.lines, "\n"))
+	}
+	// A retry reads the same files and fails the same way, so the engine
+	// marks the failure final and the task's retries are not spent (#3144).
+	if !last.GetFinal() {
+		t.Errorf("the engine's exit 3 was reported with final=false; the scheduler would retry it")
 	}
 	log := strings.Join(sink.lines, "\n")
 	for _, want := range []string{

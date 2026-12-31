@@ -104,6 +104,11 @@ values only:
   other, then publishes exactly those markers in one atomic step and
   returns `applied` or `already_applied`.
 
+A failure a retry repeats (exit 3, a contract error, and exit 4, a missing
+connector) is also written, with its reason, to the file the agent names in
+`DEXAFLOW_STREAM_FINAL_FAILURE_FILE`; the agent then reports the failure as
+final and the task's retries are not spent on it. Exit 1 keeps the retries.
+
 A stream runs with mode `replace`, or `append` with `cursor_column` (an
 append without a cursor would add the whole table again on every run, so it
 is refused). An incremental stream's plan reads the sink's head and plans
@@ -122,7 +127,41 @@ from the connection first (`keyfile_dict` or `key_path` for GCS; the login and
 password, `aws_session_token`, `region_name` and `endpoint_url` for S3), else
 from the pod's workload identity: the metadata server on GKE, the web identity
 token of EKS, the container credentials endpoint or the instance metadata.
-`src/stream/store.rs` has the details. A transform is one `SELECT` over the table `source`, planned with the
+`src/stream/store.rs` has the details.
+
+The commit task also runs the sink's retention sweep (ADR 0127 item 9) after
+a publish, at most once per interval per table: a 28th of the retention, 6
+hours for the default. The sweep deletes what is older than the retention and
+no kept snapshot names: the files a replace removed, the staging of attempts
+that never published, old manifests and expired metadata. The retention is 7
+days, or the sink connection's `retention_hours` extra, 24 at least. A
+`replace` stream therefore holds every copy it published within the
+retention: an hourly full refresh with `retention_hours: 24` keeps about 25
+copies of the table. A sweep that fails is logged as a warning and does not
+fail the task; the next commit past the interval tries again.
+
+A data task reads and writes within the memory limit of its pod
+(`src/stream/budget.rs`). It reads the limit from its cgroup and sizes its
+batches, row groups, upload parts and source connections to fit 85% of it,
+with the defaults as the ceiling (four connections, 16 MiB batches, 64 MiB
+row groups, from about 650 MiB up); the "memory budget" line of the task log
+shows what it chose. Under 111 MiB the task fails with a message before it
+reads a row, and a single value larger than a sixteenth of the budget fails
+with its column and row, where the kernel would otherwise kill the task with
+no message. A stream task also starts itself once more with
+`MALLOC_MMAP_THRESHOLD_=1048576` unless the variable is set, so glibc returns
+large blocks to the system when they are freed. Measured with the real
+binary on 4 cores: 1,000,000 rows of 2 KB load in 7.8 s at a peak of 155 MiB
+under a 256 MiB limit and in 14.2 s at 72 MiB under 128 MiB, and rows with
+8 MiB values peak at 196 MiB under 256 MiB.
+
+Each split of a data task decodes and transforms on a task of its own
+(`src/stream/offload.rs`), one batch ahead of the writer at most, and the
+task's own future is left with the Parquet encode, so a data task with N
+connections uses up to N + 1 cores. The same load took 14.0 s when decode,
+transform and encode shared one future.
+
+A transform is one `SELECT` over the table `source`, planned with the
 DataFusion SQL planner and compiled into physical expressions that run on
 each batch (`src/stream/transform.rs`); only row by row queries and
 immutable functions are accepted (not `random()` or `now()`), so the result
@@ -131,6 +170,14 @@ the columns the stream writes (after the transform) against the types the
 sink writes, and refuses the stream with every column it cannot write, its
 type and a cast that works, before any data task reads a row; a view or a
 transform that selects or casts those columns plans.
+The plan applies `on_schema_change` before any row is read, against the
+columns of the table the sink has published: a column the source lost or
+retyped fails the plan under every policy, and a new one fails it under
+`fail` (the default) and is left out of the read under `ignore_new`.
+`add_columns` fails the plan too while the sink cannot add a column to its
+table, with a message that names the column, so the choice today is between
+`ignore_new` and a new sink path. With a transform the SELECT list decides
+the columns, and the plan fails when they are not the table's.
 Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
 lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
 broken record, a schema mismatch, another generation published first), 4 a

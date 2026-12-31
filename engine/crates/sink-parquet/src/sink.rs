@@ -63,6 +63,12 @@ pub const MIN_RETENTION: Duration = Duration::from_hours(24);
 /// The retention of a sink that does not set one.
 pub const DEFAULT_RETENTION: Duration = Duration::from_hours(7 * 24);
 
+/// The shortest time between two sweeps of one table.
+const MIN_SWEEP_INTERVAL: Duration = Duration::from_hours(1);
+
+/// The longest time between two sweeps of one table.
+const MAX_SWEEP_INTERVAL: Duration = Duration::from_hours(24);
+
 /// The clock a sink compares store timestamps with.
 pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
@@ -494,6 +500,39 @@ impl ParquetSink {
         self.delete_all(doomed).await
     }
 
+    /// How often [`ParquetSink::sweep_if_due`] runs the sweep: a 28th of
+    /// the retention (6 h for the default week), never less than an hour
+    /// or more than a day. A sweep lists the whole table, so a stream that
+    /// commits every minute must not pay for one on every commit.
+    #[must_use]
+    pub fn sweep_interval(&self) -> Duration {
+        (self.retention / 28).clamp(MIN_SWEEP_INTERVAL, MAX_SWEEP_INTERVAL)
+    }
+
+    /// Runs [`ParquetSink::sweep`] when none ran within
+    /// [`ParquetSink::sweep_interval`], and returns what it deleted, or
+    /// `None` when it is not due. The time of the last sweep is the
+    /// modification time of one small object of the table, written before
+    /// the sweep starts: two commits that race may both sweep, which is
+    /// safe, and a sweep that fails waits for the next interval.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    pub async fn sweep_if_due(&self) -> Result<Option<u64>, Error> {
+        let record = Layout::sweep_record();
+        if let Some(meta) = self.head_object(&record).await?
+            && !self.older_than(SystemTime::from(meta.last_modified), self.sweep_interval())
+        {
+            return Ok(None);
+        }
+        self.store
+            .put(&self.layout.abs(&record)?, bytes::Bytes::new().into())
+            .await
+            .map_err(Error::store)?;
+        self.sweep().await.map(Some)
+    }
+
     async fn delete_all(&self, paths: Vec<Path>) -> Result<u64, Error> {
         let n = paths.len() as u64;
         let locations = futures::stream::iter(paths.into_iter().map(Ok)).boxed();
@@ -600,9 +639,15 @@ impl ParquetSink {
     /// Fails unless the table at `head` can take files of `schema`.
     fn check_schema(head: Option<&Head>, schema: &TableSchema) -> Result<(), Error> {
         match head.and_then(|h| h.metadata.schema()) {
-            Some(current) if !current.same_columns(schema) => Err(Error::SchemaMismatch(
-                "the table has other columns; the sink does not evolve a table schema yet".into(),
-            )),
+            Some(current) if !current.same_columns(schema) => {
+                let difference = match current.difference(schema) {
+                    d if d.is_empty() => "the same columns in another order".to_owned(),
+                    d => d,
+                };
+                Err(Error::SchemaMismatch(format!(
+                    "the table has other columns ({difference}); the sink does not evolve a table schema yet"
+                )))
+            }
             _ => Ok(()),
         }
     }
@@ -944,6 +989,23 @@ impl Sink for ParquetSink {
             .list_under(&Layout::attempt_dir(generation, attempt))
             .await?;
         self.delete_all(paths).await.map(|_| ())
+    }
+
+    async fn maintain(&self) -> Result<Option<u64>, Error> {
+        self.sweep_if_due().await
+    }
+
+    async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
+        Ok(self.pointer.current().await?.and_then(|head| {
+            head.metadata
+                .schema()
+                .map(|s| s.fields.iter().map(|c| c.name.clone()).collect())
+        }))
+    }
+
+    async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
+        let (table, _) = TableSchema::of(schema)?;
+        Self::check_schema(self.pointer.current().await?.as_ref(), &table)
     }
 
     async fn cleanup(&self, generation: &Generation, commit_id: &CommitId) -> Result<u64, Error> {

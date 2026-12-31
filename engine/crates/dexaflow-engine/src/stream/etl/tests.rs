@@ -63,3 +63,65 @@ fn the_staged_event_carries_the_counts_the_marker_and_the_source_cost() {
     );
     assert!(failed.contains(&("source_cost_error", json!("no counter"))));
 }
+
+fn sink_connection(extras: &serde_json::Value) -> Connection {
+    serde_json::from_value(json!({"conn_type": "fs", "extras": extras})).unwrap()
+}
+
+#[test]
+fn the_sink_retention_reads_whole_hours_as_a_number_or_a_string() {
+    assert_eq!(retention(&sink_connection(&json!({}))), Ok(None));
+    assert_eq!(
+        retention(&sink_connection(&json!({"retention_hours": null}))),
+        Ok(None)
+    );
+    assert_eq!(
+        retention(&sink_connection(&json!({"retention_hours": 48}))),
+        Ok(Some(Duration::from_hours(48)))
+    );
+    assert_eq!(
+        retention(&sink_connection(&json!({"retention_hours": " 72 "}))),
+        Ok(Some(Duration::from_hours(72)))
+    );
+    assert_eq!(
+        retention(&sink_connection(&json!({"retention_hours": 87_600}))),
+        Ok(Some(Duration::from_hours(87_600)))
+    );
+}
+
+#[test]
+fn a_sink_retention_that_is_not_whole_hours_is_refused_without_its_value() {
+    for bad in [
+        json!(1.5),
+        json!(-1),
+        json!("hunter2"),
+        json!(true),
+        json!([24]),
+        json!(87_601),
+    ] {
+        let e = retention(&sink_connection(&json!({"retention_hours": bad}))).unwrap_err();
+        assert!(e.contains("retention_hours must be a whole number"), "{e}");
+        assert!(!e.contains("hunter2"), "{e}");
+    }
+}
+
+#[test]
+fn a_sink_retention_below_the_floor_is_a_contract_error_naming_the_connection() {
+    let spec: StreamSpec = serde_json::from_value(json!({
+        "name": "orders", "role": "commit", "mode": "replace",
+        "source": {"conn_id": "pg", "table": "public.orders"},
+        "sink": {"conn_id": "lake", "path": "raw/orders"}
+    }))
+    .unwrap();
+    let dir = std::env::temp_dir();
+    let conn = |hours: u64| {
+        sink_connection(&json!({"path": dir.to_string_lossy(), "retention_hours": hours}))
+    };
+    let Err(RunError::Contract(e)) = parquet_sink(&spec, &conn(23), WriterOptions::default())
+    else {
+        panic!("a retention under the floor was accepted");
+    };
+    assert!(e.contains("connection lake: retention_hours"), "{e}");
+    assert!(e.contains("floor"), "{e}");
+    assert!(parquet_sink(&spec, &conn(24), WriterOptions::default()).is_ok());
+}

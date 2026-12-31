@@ -2597,6 +2597,14 @@ environment:
       fan out of `data_tasks`,
       [ADR 0126](/project/adrs/0126-native-engine-runtime/)). Exit 99 with no
       file is an ordinary failure.
+  - name: STREAM_FINAL_FAILURE_FILE
+    group: task
+    description: >-
+      Set by the agent on a `stream` task, never by an operator: where the
+      engine writes the reason of a failure a retry would repeat (exit code 3,
+      a contract error, or 4, a missing connector); the agent then reports
+      the failure as final and the task's retries are not spent on it. The
+      same exit code with no file keeps the retries.
   - name: ENGINE_SCRATCH_DIR
     group: task
     description: >-

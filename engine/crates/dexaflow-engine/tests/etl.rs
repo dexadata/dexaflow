@@ -69,6 +69,8 @@ struct Fixture {
     data_tasks: Option<u32>,
     /// The cursor column of an incremental stream, and its safety lag.
     cursor: Option<(&'static str, Option<u64>)>,
+    /// The stream's `on_schema_change`, when it sets one.
+    policy: Option<&'static str>,
 }
 
 impl Fixture {
@@ -99,7 +101,16 @@ impl Fixture {
             transform: None,
             data_tasks: None,
             cursor: None,
+            policy: None,
         }
+    }
+
+    /// Changes the source table, as its owner would between two runs.
+    fn alter_orders(&self, change: &str) {
+        psql(
+            &self.conn,
+            &format!("ALTER TABLE {}.orders {change}", self.schema),
+        );
     }
 
     /// Adds the orders `from..=to`, as a writer would after a run.
@@ -149,6 +160,9 @@ impl Fixture {
         }
         if let Some(n) = self.data_tasks {
             s["data_tasks"] = json!(n);
+        }
+        if let Some(policy) = self.policy {
+            s["on_schema_change"] = json!(policy);
         }
         if let Some((column, lag)) = self.cursor {
             s["cursor_column"] = json!(column);
@@ -489,6 +503,82 @@ fn a_replace_stream_loads_every_row_once_through_kills_retries_and_reruns() {
     let done2 = commit2.ok();
     assert_eq!(done2["outcome"], "applied", "{done2}");
     assert_ne!(done2["commit_id"], done["commit_id"]);
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+/// Every file under `dir`, at any depth.
+fn files_under(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// Runs the commit `a` to its end and returns its log.
+fn commit_log(a: &Attempt<'_>) -> String {
+    let (mut cmd, _, _) = a.command();
+    let out = cmd.output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    stderr
+}
+
+/// Plans and stages `run`, and returns its commit attempt.
+fn staged_run<'a>(fx: &'a Fixture, run: &'a str) -> Attempt<'a> {
+    let plan = attempt(fx, run, "plan", "replace").ok();
+    let mut data = attempt(fx, run, "data", "replace");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    let staged = data.ok();
+    let mut commit = attempt(fx, run, "commit", "replace");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+    commit
+}
+
+#[test]
+fn a_commit_sweeps_what_aged_out_of_the_sink_and_not_again_within_the_interval() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    let table = fx.lake().join("raw/orders");
+
+    // A run that staged its rows and never committed, longer ago than the
+    // sink's retention of a week.
+    let _abandoned = staged_run(&fx, "run0");
+    let orphans = files_under(&table);
+    assert!(orphans.len() >= 2, "a part and its marker: {orphans:?}");
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_hours(8 * 24);
+    for f in &orphans {
+        std::fs::File::options()
+            .write(true)
+            .open(f)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+    }
+
+    let log = commit_log(&staged_run(&fx, "run1"));
+    let swept: Value = log
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|l| l["msg"] == "sink swept")
+        .unwrap_or_else(|| panic!("the commit did not sweep: {log}"));
+    assert_eq!(swept["deleted"], orphans.len(), "{log}");
+    for f in &orphans {
+        assert!(!f.exists(), "{} survived the sweep", f.display());
+    }
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+
+    // The next commit is within the interval: it lists nothing.
+    let log = commit_log(&staged_run(&fx, "run2"));
+    assert!(!log.contains("sink swept"), "{log}");
     assert_eq!(fx.visible_rows(), ROWS as u64);
 }
 
@@ -977,4 +1067,144 @@ fn a_fanned_out_incremental_stream_plans_a_window_its_data_tasks_can_share() {
     commit.upstream = vec![("orders.plan", plan), ("orders.data_0", staged)];
     assert_eq!(commit.ok()["rows"], ROWS);
     assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+/// One whole replace run: plan, data, commit.
+fn replace_run(fx: &Fixture, run: &str) -> Value {
+    let plan = attempt(fx, run, "plan", "replace").ok();
+    let mut data = attempt(fx, run, "data", "replace");
+    data.upstream = vec![("orders.plan", plan.clone())];
+    let staged = data.ok();
+    let mut commit = attempt(fx, run, "commit", "replace");
+    commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+    commit.ok()
+}
+
+/// The lake's staged and published data files, to tell a plan that failed
+/// before any read from one that failed after.
+fn objects(fx: &Fixture) -> usize {
+    fn walk(dir: &std::path::Path, n: &mut usize) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, n);
+            } else {
+                *n += 1;
+            }
+        }
+    }
+    let mut n = 0;
+    walk(&fx.lake(), &mut n);
+    n
+}
+
+#[test]
+fn a_new_source_column_fails_the_plan_under_the_default_policy() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    let before = objects(&fx);
+
+    let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
+    assert_eq!(code, Some(3), "{log}");
+    assert!(log.contains("extra"), "{log}");
+    assert!(log.contains("on_schema_change"), "{log}");
+    assert_eq!(objects(&fx), before, "the plan wrote nothing");
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+#[test]
+fn ignore_new_loads_the_published_columns_and_leaves_the_new_one_out() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.policy = Some("ignore_new");
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    fx.add_orders(ROWS + 1, ROWS + 10);
+
+    let done = replace_run(&fx, "run2");
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let columns = rt
+        .block_on(dexaflow_engine_core::Sink::published_columns(&fx.sink()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(columns, ["id", "amount", "note", "at"]);
+}
+
+#[test]
+fn add_columns_fails_the_plan_while_the_sink_cannot_evolve_its_table() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.policy = Some("add_columns");
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    let before = objects(&fx);
+
+    let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
+    assert_eq!(code, Some(3), "{log}");
+    assert!(log.contains("new: extra"), "{log}");
+    assert!(log.contains("ignore_new"), "{log}");
+    assert_eq!(objects(&fx), before, "the plan wrote nothing");
+}
+
+#[test]
+fn a_dropped_or_retyped_source_column_fails_the_plan_under_every_policy() {
+    let Some(conn) = pg() else { return };
+    for policy in ["fail", "ignore_new", "add_columns"] {
+        let mut fx = Fixture::new(&conn);
+        fx.policy = Some(policy);
+        assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+
+        fx.alter_orders("ALTER COLUMN amount TYPE double precision");
+        let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
+        assert_eq!(code, Some(3), "{policy}: {log}");
+        assert!(log.contains("of another type: amount"), "{policy}: {log}");
+
+        fx.alter_orders("DROP COLUMN note");
+        let (code, log) = failed(&attempt(&fx, "run3", "plan", "replace"));
+        assert_eq!(code, Some(3), "{policy}: {log}");
+        assert!(log.contains("note"), "{policy}: {log}");
+        assert_eq!(fx.visible_rows(), ROWS as u64, "{policy}");
+    }
+}
+
+#[test]
+fn a_transform_whose_columns_changed_fails_the_plan_not_the_commit() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.transform = Some("SELECT id, note FROM source".into());
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    // A new source column the SELECT list does not name changes nothing.
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    assert_eq!(replace_run(&fx, "run2")["outcome"], "applied");
+
+    fx.transform = Some("SELECT id, note, extra FROM source".into());
+    let (code, log) = failed(&attempt(&fx, "run3", "plan", "replace"));
+    assert_eq!(code, Some(3), "{log}");
+    assert!(log.contains("new: extra"), "{log}");
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn a_stream_task_runs_with_the_allocator_setting_its_budget_counts_on() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    let plan = attempt(&fx, "run1", "plan", "replace").ok();
+    let mut data = attempt(&fx, "run1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    // The test starts the engine without the setting; the engine starts
+    // itself again with it, and the data task logs what it runs with.
+    let (mut cmd, _, _) = data.command();
+    let out = cmd.env_remove("MALLOC_MMAP_THRESHOLD_").output().unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{log}");
+    let line = log
+        .lines()
+        .find(|l| l.contains("\"memory budget\""))
+        .unwrap_or_else(|| panic!("{log}"));
+    let line: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(line["malloc_mmap_threshold"], "1048576", "{line}");
 }
