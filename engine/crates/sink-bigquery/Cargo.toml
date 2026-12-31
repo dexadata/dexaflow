@@ -12,6 +12,7 @@ publish.workspace = true
 arrow-schema = "60.3.0"
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 dexaflow-sink-parquet = { path = "../sink-parquet", version = "0.0.0" }
+dexaflow-sink-warehouse = { path = "../sink-warehouse", version = "0.0.0" }
 object_store = { version = "0.14.3", default-features = false, features = ["gcp"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "query"] }
 serde = { version = "1.0.230", features = ["derive"] }

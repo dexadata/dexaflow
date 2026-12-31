@@ -4,46 +4,25 @@
 
 use std::future::Future;
 
-use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead, StreamIdentity};
+use dexaflow_engine_core::{CommitId, Error, SinkHead};
 
 use crate::TableId;
 
-/// The tables of one target: the target itself, its head (one row: the
-/// last commit and the stored cursor) and its commit log.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tables {
-    /// The table readers query.
-    pub target: TableId,
-    /// `_dexaflow_<table>_head`.
-    pub head: TableId,
-    /// `_dexaflow_<table>_log`.
-    pub log: TableId,
-}
+/// The tables of one target: the target, its head and its commit log
+/// (the shared warehouse protocol's tables).
+pub type Tables = dexaflow_sink_warehouse::Tables<TableId>;
 
-impl Tables {
-    /// The tables of `target`. Each target has its own head and log, so
-    /// publishes to different targets never conflict.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Invalid`] when the derived names are too long.
-    pub fn of(target: TableId) -> Result<Self, Error> {
-        let head = target.sibling(&format!("_dexaflow_{}_head", target.table()))?;
-        let log = target.sibling(&format!("_dexaflow_{}_log", target.table()))?;
-        Ok(Self { target, head, log })
+impl dexaflow_sink_warehouse::TableName for TableId {
+    fn table(&self) -> &str {
+        Self::table(self)
     }
 
-    /// The staging table of one commit.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Invalid`] when the derived name is too long.
-    pub fn stage(&self, commit_id: &CommitId) -> Result<TableId, Error> {
-        self.target.sibling(&format!(
-            "_dexaflow_{}_stage_{}",
-            self.target.table(),
-            commit_id
-        ))
+    fn key(&self) -> String {
+        Self::key(self)
+    }
+
+    fn sibling(&self, table: &str) -> Result<Self, Error> {
+        Self::sibling(self, table)
     }
 }
 
@@ -114,51 +93,13 @@ impl Layout {
 }
 
 /// One publish: the transaction of ADR 0127 item 6.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Publish {
-    /// The tables.
-    pub tables: Tables,
-    /// The loaded stage, or `None` for a generation without rows.
-    pub stage: Option<TableId>,
-    /// The columns, in the order the stage has them.
-    pub columns: Vec<String>,
-    /// Replace or append.
-    pub mode: LoadMode,
-    /// The precondition, checked against the head row.
-    pub expected: Expected,
-    /// The commit id, recorded in the log.
-    pub commit_id: CommitId,
-    /// The cursor the head row stores.
-    pub cursor_to: Option<Cursor>,
-    /// Who publishes, which the head row records (ADR 0127 amendment of
-    /// 2026-12-30).
-    pub identity: StreamIdentity,
-    /// `tenant/dag/stream`, for the log.
-    pub stream: String,
-    /// The generation key, for the log.
-    pub generation: String,
-    /// Rows the generation publishes.
-    pub rows: u64,
-}
+pub type Publish = dexaflow_sink_warehouse::Publish<TableId>;
 
-/// What a publish did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PublishOutcome {
-    /// This transaction published.
-    Applied,
-    /// The log already had the commit id; nothing changed.
-    AlreadyApplied,
-}
+pub use dexaflow_sink_warehouse::PublishOutcome;
 
-/// A column of a table, with its standard SQL type name (`INT64`, `BOOL`,
-/// `FLOAT64`, `NUMERIC`, ...).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Column {
-    /// The column name.
-    pub name: String,
-    /// The type, as standard SQL names it.
-    pub kind: String,
-}
+/// A column of a table; BigQuery's `kind` is the standard SQL type name
+/// (`INT64`, `BOOL`, `FLOAT64`, `NUMERIC`, ...).
+pub use dexaflow_sink_warehouse::Column;
 
 /// What one job used, as BigQuery bills it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
