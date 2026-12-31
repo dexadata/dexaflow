@@ -14,7 +14,13 @@
 //!   the web identity token file and role of EKS (IRSA), the container
 //!   credentials endpoint, or the instance metadata. `region_name` and
 //!   `endpoint_url` are Airflow's extras; an `http://` endpoint (an S3
-//!   compatible store on the same network) is allowed.
+//!   compatible store on the same network) is allowed. `anonymous` sends
+//!   unsigned requests.
+//!
+//! An `endpoint_url` follows the rule of [`super::endpoint`]: with an
+//! access key pair, or `anonymous`, it may name any host; with the pod's
+//! credentials or a Google account, which every request carries as a
+//! token, it must be a loopback address (an emulator).
 //!
 //! The bucket and prefix are the `path` extra, `gs://bucket/prefix` or
 //! `s3://bucket/prefix` (a bare bucket name too), or the `bucket` extra;
@@ -31,6 +37,7 @@ use object_store::gcp::{GoogleCloudStorage, GoogleCloudStorageBuilder};
 use object_store::path::Path as StorePath;
 use serde_json::Value;
 
+use super::endpoint::{self, Credentials};
 use super::etl::RunError;
 use super::{Connection, StreamSpec};
 
@@ -225,10 +232,18 @@ pub fn gcs_store(
     } else if let Some(file) = extra(conn, P, "key_path") {
         b = b.with_service_account_path(file);
     }
+    let anonymous = flag(conn, "anonymous");
     if let Some(url) = extra(conn, P, "endpoint_url") {
+        // Without `anonymous`, every request carries the account's token.
+        let sends = if anonymous {
+            Credentials::None
+        } else {
+            Credentials::Bearer
+        };
+        endpoint::check(&spec.sink.conn_id, "endpoint_url", url, sends)?;
         b = b.with_base_url(url);
     }
-    if flag(conn, "anonymous") {
+    if anonymous {
         b = b.with_skip_signature(true);
     }
     let store = b
@@ -252,6 +267,14 @@ fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
     let mut b = AmazonS3Builder::from_env().with_bucket_name(&bucket);
     // An empty login is no access key: the pod's credentials apply.
     let key_id = conn.user.as_deref().filter(|id| !id.is_empty());
+    let anonymous = flag(conn, "anonymous");
+    // An access key pair is the connection's own and travels only as a
+    // signature; the pod's session credentials travel in every request.
+    let sends = match (key_id, anonymous) {
+        (_, true) => Credentials::None,
+        (Some(_), false) => Credentials::Static,
+        (None, false) => Credentials::Bearer,
+    };
     match (key_id, conn.secret.as_ref()) {
         (Some(id), Some(secret)) => {
             b = b
@@ -272,7 +295,11 @@ fn s3(spec: &StreamSpec, conn: &Connection) -> Result<Opened, RunError> {
     if let Some(region) = extra(conn, P, "region_name").or_else(|| extra(conn, P, "region")) {
         b = b.with_region(region);
     }
+    if anonymous {
+        b = b.with_skip_signature(true);
+    }
     if let Some(url) = extra(conn, P, "endpoint_url") {
+        endpoint::check(&spec.sink.conn_id, "endpoint_url", url, sends)?;
         b = b
             .with_endpoint(url)
             .with_allow_http(url.starts_with("http://"));

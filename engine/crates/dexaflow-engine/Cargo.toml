@@ -31,11 +31,11 @@ opentelemetry_sdk = { version = "0.33.1", default-features = false, features = [
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "signal", "macros", "sync", "time"] }
+url = "2.5.9"
 
 [dev-dependencies]
 parquet = { version = "60.3.0", default-features = false, features = ["lz4", "snap", "zstd"] }
 tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime"] }
-url = "2.5.9"
 
 [lints]
 workspace = true

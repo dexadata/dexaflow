@@ -14,7 +14,8 @@
 //! - `location` (optional): the datasets' location, such as `EU`;
 //! - `keyfile_dict` or `key_path`, else the pod's workload identity: one
 //!   identity writes the bucket and runs the jobs;
-//! - `bigquery_endpoint` (optional): another API root, for an emulator.
+//! - `bigquery_endpoint` (optional): another API root, for an emulator on a
+//!   loopback address ([`super::endpoint`]).
 //!
 //! `sink.partition_by` (`field`, `granularity`) and `sink.cluster_by` lay
 //! the table out when the first publish creates it, as dbt's BigQuery
@@ -28,6 +29,7 @@ use dexaflow_sink_bigquery::{
 };
 use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
 
+use super::endpoint::{self, Credentials};
 use super::etl::RunError;
 use super::store::{self, GCS_TYPES};
 use super::{Connection, Granularity, StreamSpec};
@@ -89,7 +91,20 @@ pub fn target(spec: &StreamSpec, conn: &Connection) -> Result<Target, RunError> 
         job_project: conn_project.unwrap_or(project).to_owned(),
         table,
         location: store::extra(conn, P, "location").map(str::to_owned),
-        endpoint: store::extra(conn, P, "bigquery_endpoint").map(str::to_owned),
+        endpoint: match store::extra(conn, P, "bigquery_endpoint") {
+            // The client sends the account's token on every call,
+            // `anonymous` or not.
+            Some(url) => {
+                endpoint::check(
+                    &spec.sink.conn_id,
+                    "bigquery_endpoint",
+                    url,
+                    Credentials::Bearer,
+                )?;
+                Some(url.to_owned())
+            }
+            None => None,
+        },
     })
 }
 

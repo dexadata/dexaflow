@@ -110,6 +110,13 @@ connectors:
   and nothing lives in the Dexaflow DB (ADR 0035).
 - **Least privilege**: scope the role/policy to the exact bucket/prefix.
 - **Never `print()` the URI**: it carries the secret key.
+- **Custom endpoints in engine streams.** A stream that the Dexa Engine runs
+  accepts `endpoint_url` (an S3 compatible store such as MinIO) on any host
+  when the connection has its own access key pair, or `"anonymous": true` for
+  unsigned requests. With the pod's credentials (EKS web identity, container
+  credentials, instance metadata) the endpoint must be a loopback address
+  (`127.0.0.0/8`, `::1` or `localhost`), because those session credentials
+  travel in every request.
 
 ## Related
 

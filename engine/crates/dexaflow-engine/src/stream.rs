@@ -857,6 +857,7 @@ fn failed(
 
 pub mod bigquery;
 pub mod budget;
+pub mod endpoint;
 pub mod etl;
 pub mod offload;
 pub mod report;
