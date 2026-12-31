@@ -9,6 +9,7 @@ mod change;
 mod error;
 mod ids;
 mod log_head;
+mod log_source;
 mod observer;
 mod records;
 mod sink;
@@ -26,6 +27,7 @@ pub use log_head::{
     HeadVersion, LOG_HEAD_MAX_BYTES, LOG_HEAD_WARN_BYTES, PositionOrder, Snapshot, StreamHead,
     StreamHeadStore, TableHead,
 };
+pub use log_source::{LogEvent, LogReader, LogSource, LogTable};
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{
     Capture, ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest,

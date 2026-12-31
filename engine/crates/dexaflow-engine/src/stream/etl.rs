@@ -82,9 +82,11 @@ impl From<Error> for RunError {
     /// publish) is a contract error; the rest may pass on a retry.
     fn from(e: Error) -> Self {
         match e {
-            Error::Invalid(_) | Error::SchemaMismatch(_) | Error::Conflict | Error::Stale(_) => {
-                Self::Contract(e.to_string())
-            }
+            Error::Invalid(_)
+            | Error::SchemaMismatch(_)
+            | Error::Conflict
+            | Error::Stale(_)
+            | Error::LogGap(_) => Self::Contract(e.to_string()),
             Error::Store(_) | Error::NotLive | Error::Stopped => Self::Failed(e),
         }
     }
