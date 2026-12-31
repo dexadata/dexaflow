@@ -916,7 +916,7 @@ tests:
       probes.readiness.timeoutSeconds: 1
     asserts:
       - failedTemplate:
-          errorMessage: "probes.readiness.timeoutSeconds=1 is below the 3s floor. The leoflow-server /readyz handler bounds itself at one second under this timeout, and at no less than 2s, so it answers before the kubelet gives up; a shorter kubelet timeout leaves it no room and turns every slow-dependency probe into a timeout that logs nothing, instead of a 503 naming the dependency. Raise it to 3 or more. If you need the kubelet to react faster than 3s, lower probes.readiness.periodSeconds or failureThreshold instead: those shorten time-to-unready without cutting off the answer. See #1041."
+          errorMessage: "probes.readiness.timeoutSeconds=1 is below the 3s floor. The dexaflow-server /readyz handler bounds itself at one second under this timeout, and at no less than 2s, so it answers before the kubelet gives up; a shorter kubelet timeout leaves it no room and turns every slow-dependency probe into a timeout that logs nothing, instead of a 503 naming the dependency. Raise it to 3 or more. If you need the kubelet to react faster than 3s, lower probes.readiness.periodSeconds or failureThreshold instead: those shorten time-to-unready without cutting off the answer. See #1041."
 
   # Argo CD's helm.parameters and `helm --set-string` pass every override as a
   # string, so the floor has to hold for "1" as well as 1: the same reason
@@ -930,7 +930,7 @@ tests:
       probes.readiness.timeoutSeconds: "2"
     asserts:
       - failedTemplate:
-          errorMessage: "probes.readiness.timeoutSeconds=2 is below the 3s floor. The leoflow-server /readyz handler bounds itself at one second under this timeout, and at no less than 2s, so it answers before the kubelet gives up; a shorter kubelet timeout leaves it no room and turns every slow-dependency probe into a timeout that logs nothing, instead of a 503 naming the dependency. Raise it to 3 or more. If you need the kubelet to react faster than 3s, lower probes.readiness.periodSeconds or failureThreshold instead: those shorten time-to-unready without cutting off the answer. See #1041."
+          errorMessage: "probes.readiness.timeoutSeconds=2 is below the 3s floor. The dexaflow-server /readyz handler bounds itself at one second under this timeout, and at no less than 2s, so it answers before the kubelet gives up; a shorter kubelet timeout leaves it no room and turns every slow-dependency probe into a timeout that logs nothing, instead of a 503 naming the dependency. Raise it to 3 or more. If you need the kubelet to react faster than 3s, lower probes.readiness.periodSeconds or failureThreshold instead: those shorten time-to-unready without cutting off the answer. See #1041."
 
   - it: renders a readiness timeout at or above the floor unchanged
     template: deployment.yaml

@@ -34,15 +34,9 @@ spec:
   one pod's log rather than after four ("failed: 4/1"). Transient failures
   (75: not reachable yet, lock held) and anything unrecognized (1) are retried
   as before. internal/migrator's TestChartFailsTheJobOnTheDeterministicCodes
-  keeps this list equal to migrator.DeterministicExitCodes.
-
-  podFailurePolicy is GA in Kubernetes 1.31, and Chart.yaml declares no
-  kubeVersion, so the field is rendered only where the apiserver serves it.
-  A `helm template` run without --kube-version renders against Helm's default
-  capabilities and may leave it out: that is the safe direction, the Job then
-  retries every failure as before.
+  keeps this list equal to migrator.DeterministicExitCodes. podFailurePolicy is GA
+  in 1.31, under the chart's kubeVersion floor, so it always renders.
   */}}
-  {{- if semverCompare ">=1.31.0-0" .Capabilities.KubeVersion.Version }}
   podFailurePolicy:
     rules:
       - action: FailJob
@@ -50,7 +44,6 @@ spec:
           containerName: migrate
           operator: In
           values: [2, 3, 4, 5, 6, 7, 8]
-  {{- end }}
   template:
     metadata:
       # NOT dexaflow.selectorLabels (#1055). A Service selector matches every pod

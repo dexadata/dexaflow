@@ -32,7 +32,6 @@ pinned version without cloning the repo:
 kubectl create namespace dexaflow
 helm install lf oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> -n dexaflow \
   --set database.url='postgres://user:pass@postgres:5432/dexaflow?sslmode=disable' \
-  --set redis.url='redis://redis:6379/0' \
   --set auth.jwtSecret="$(openssl rand -hex 32)" \
   --set bootstrap.password='admin'
 ```
@@ -48,10 +47,16 @@ Helm at the chart directory:
 ```bash
 helm install lf ./helm/dexaflow -n dexaflow \
   --set database.url='postgres://user:pass@postgres:5432/dexaflow?sslmode=disable' \
-  --set redis.url='redis://redis:6379/0' \
   --set auth.jwtSecret="$(openssl rand -hex 32)" \
   --set bootstrap.password='admin'
 ```
+
+With no `redis.*` set the install runs on the Postgres datastore, the
+[production profile](https://dexaflow.dexadata.ai/operate/production-profile/):
+XCom, the live log tail and the sign-in limits live in the same Postgres.
+Redis is optional; add `redis.url` when one of the
+[reasons on the datastore page](https://dexaflow.dexadata.ai/operate/datastore/#which-one-to-choose)
+is measured.
 
 Task pods are created in `taskNamespace`, which defaults to the release namespace
 (`-n`). The chart grants the executor Role there and tells the server the same
@@ -108,7 +113,7 @@ Instead of inline values, reference existing Secrets:
 
 ```bash
 --set database.existingSecret=my-db     # key: databaseUrl
---set redis.existingSecret=my-redis     # key: redisUrl
+--set redis.existingSecret=my-redis     # key: redisUrl (only with Redis)
 --set auth.existingSecret=my-jwt        # key: jwtSecret
 --set bootstrap.existingSecret=my-boot  # key: bootstrapPassword
 ```
@@ -206,10 +211,8 @@ no extra Go-side configuration is required.
 > connections; rolling the pod (`kubectl rollout restart deploy/<release>`)
 > guarantees a clean cutover.
 
-> **Redis sibling: coming next** (#312). The same pattern lands for Redis in
-> a follow-up PR: a `redis.caConfigMap` knob mounts the bundle and the Go
-> client overrides its `TLSConfig.RootCAs` from the file (go-redis does not
-> read CA paths from the URL the way pgx does).
+> **Redis.** An install on the Redis datastore pins its CA the same way with
+> `redis.caConfigMap`; see [Verified TLS to managed Redis](#verified-tls-to-managed-redis-312).
 
 ## Migrations
 
@@ -229,16 +232,17 @@ When the Job fails, its log names the cause and the value to change, for
 example `database "dexaflow" does not exist on postgres:5432. Dexaflow does
 not create the database ...`. A failure a retry cannot fix (a missing
 database, a refused password, an unusable `database.url`, a missing
-`sslrootcert` file, a dirty schema) exits with a code of its own, and on
-Kubernetes 1.31 or newer the Job's `podFailurePolicy` fails it on the first
-pod instead of retrying it `backoffLimit` times. Read the log with
+`sslrootcert` file, a dirty schema) exits with a code of its own, and the
+Job's `podFailurePolicy` fails it on the first pod instead of retrying it
+`backoffLimit` times. Read the log with
 `kubectl -n <namespace> logs -l app.kubernetes.io/component=migrate --tail=50`;
 each message is listed in
 [troubleshooting](https://dexaflow.dexadata.ai/operate/troubleshooting/#the-migration-job).
 
 ## Datastore compatibility
 
-The chart talks to external Postgres + Redis you provision. Dexaflow does
+The chart talks to an external Postgres you provision, and to Redis only
+when you add one. Dexaflow does
 not create the Postgres database: create it first (`CREATE DATABASE dexaflow;`,
 as a role allowed to) and name it in `database.url`; the migration Job creates
 the tables inside it. The versions tested in CI and the ones supported are
@@ -248,12 +252,12 @@ What the chart needs from each:
 | Datastore | Needs |
 |---|---|
 | **PostgreSQL** | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. |
-| **Redis** | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. Streams aren't used today but may be in the future. |
+| **Redis** (optional) | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. The live log tail uses Streams. |
 
 The PoC recipe ([`examples/poc.yaml`](examples/poc.yaml)) runs the official
-Postgres and Redis images at a tested version. When pointing at managed cloud
-datastores (RDS, ElastiCache, CloudSQL, Memorystore), check that the engine
-version is a supported one.
+Postgres image at a tested version, with no Redis. When pointing at managed
+cloud datastores (RDS, Cloud SQL, ElastiCache, Memorystore), check that the
+engine version is a supported one.
 
 If you need to run against an older engine, please file an issue with
 the version + symptoms: we don't bench-test older majors but will
@@ -475,18 +479,18 @@ the `checksum/secret` annotation's visibility, so rotating it needs a manual
 `checksum/oidc-config` annotation, because `LoadServer` parses the file once at
 boot and would otherwise leave an edited tenant map sitting on disk unread.
 
-## Evaluating without a managed Postgres + Redis
+## Evaluating without a managed Postgres
 
 For a one-cluster evaluation (kind, minikube, k3d, scratch namespace), the
-chart deliberately won't fall back to embedded datastores, that's Dexaflow Local's
-job, not Cluster's (see `templates/deployment.yaml:8-13`). The supported PoC
-path is to install Bitnami's Postgres + Redis charts alongside Dexaflow:
+chart deliberately won't fall back to an embedded database, that's Dexaflow
+Local's job, not Cluster's. The supported PoC path runs a plain Postgres pod
+alongside Dexaflow, and no Redis:
 
 - Recipe: [`helm/dexaflow/examples/README.md`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/README.md)
 - Matching values file: [`helm/dexaflow/examples/poc.yaml`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/poc.yaml)
 
-Three `helm install`s in total. **Not for production**: see the recipe for
-the production-shaped command.
+One `kubectl apply` and one `helm install`. **Not for production**: see the
+recipe for the production-shaped command.
 
 ## Validate
 
@@ -494,7 +498,6 @@ the production-shaped command.
 helm lint ./helm/dexaflow
 helm template lf ./helm/dexaflow -n dexaflow \
   --set database.url=postgres://x \
-  --set redis.url=redis://r/0 \
   --set auth.jwtSecret=s \
   --set "secretKey=$(openssl rand -hex 32)"
 bash scripts/helm-template-checks.sh   # contract assertions (env wiring, Job hardening, fixture lengths)
@@ -509,6 +512,10 @@ bash scripts/helm-template-checks.sh   # contract assertions (env wiring, Job ha
 ## Source Code
 
 * <https://github.com/dexadata/dexaflow>
+
+## Requirements
+
+Kubernetes: `>=1.33.0-0`
 
 ## Values
 
@@ -658,8 +665,8 @@ differ from what's committed.
 | deploy.defaults.sourceMode | bool | `false` | Advertise `execution.sourceMode.image` to `dexaflow deploy` as the runtime image for source mode (#1772): a deploy to this cluster that names no runtime image of its own then registers the DAG's `dag.py` on it, with no build and no push, and refuses a DAG that needs a build. The value served is the server's own runtime image, so nothing is copied by hand. Off (the default) advertises none. Rendered as `DEXAFLOW_DEPLOY_DEFAULTS_SOURCE_MODE` only when on. Requires `execution.sourceMode.enabled`; the chart fails the render otherwise, as the server refuses to start. |
 | deploy.defaults.taskServiceAccount | bool | `false` | Advertise the task ServiceAccount (`taskServiceAccount.name`, the server's `executor.task_service_account`) to `dexaflow deploy`, which then says which account tasks that set no `execution.service_account` run as (#1890). Reported only: nothing is written into `dag.json`. Off (the default) advertises none. Rendered as `DEXAFLOW_DEPLOY_DEFAULTS_TASK_SERVICE_ACCOUNT` only when on. Requires `taskServiceAccount.create` (or `DEXAFLOW_EXECUTOR_TASK_SERVICE_ACCOUNT` in `extraEnv`); the chart fails the render otherwise, as the server refuses to start. |
 | deploy.defaults.warmPools | bool | `false` | Advertise the warm pool settings (`execution.warmPoolsEnabled`, `execution.minIdleWorkers`, `execution.maxPoolSize`) to `dexaflow deploy`, which then says whether warm pools are on and how many idle workers the DAG gets: its own `min_idle_workers`, else the cluster's, capped at the pool size (#1890). Reported only. Off (the default) advertises none. Rendered as `DEXAFLOW_DEPLOY_DEFAULTS_WARM_POOLS` only when on. |
-| deploy.requireDigest | string | `"off"` | What the control plane does with an image not pinned by a full sha256 digest (`<repository>@sha256:<64 hex>`, #1703), when a DAG version is registered and when one is made current again. `"off"` (the default) accepts it, as before. `warn` accepts it with a warning in the answer (printed by `dexaflow push`, `dexaflow deploy` and `dexaflow rollback`), a log line, a count in `dexaflow_unpinned_image_total` and `require_digest` and `image_pinned` in the audit entry. `enforce` refuses it with a 400 naming the setting and the way out. `dexaflow deploy`, and the split path (`dexaflow compile` with its build and push flags, then `dexaflow push`), register the image by digest (#1703); a CLI from before that registers a tag on the split path, so start with `warn` to find those pipelines. Quote `"off"`: a bare `off` is YAML for false, which the chart also reads as off. Rendered as `DEXAFLOW_DEPLOY_REQUIRE_DIGEST` only when `warn` or `enforce`. The chart refuses any other value, as the server does at boot. |
-| deployment.preStopSleepSeconds | int | `0` | Seconds the control-plane container sleeps in its `lifecycle.preStop` hook before the process is signalled. `0` (default) omits the `lifecycle` block entirely. Endpoint removal is asynchronous: a terminating replica stays in kube-proxy's and every client's endpoint set for a propagation window, so task pods keep opening NEW agent log streams against a control plane that is already shutting down, and each one creates an empty log object for an attempt whose lines then have nowhere to land. This sleep spends the propagation window before SIGTERM, so those streams land on a replica that will still be alive to flush them. It uses the native `sleep` hook action rather than `exec`, because the image is distroless and has no shell. That action is gated on `PodLifecycleSleepAction`, which is beta and on by default from Kubernetes **1.30** and alpha and **off** in 1.29 (absent before that): below 1.30 the apiserver nils the field and its own validation then rejects the resulting empty `preStop: {}` with "must specify a handler type", which fails the install rather than dropping the hook. The chart therefore renders the hook only on 1.30+ and omits it below, so a 1.27-1.29 install still works, without the sleep, and the install notes say so rather than leaving the omit silent. Two limits of a version test, both real: a **helm 3** client rendering through `helm template | kubectl apply` defaults its capabilities to v1.20.0 and so omits the hook even against a 1.31 cluster. `helm install`/`helm upgrade` and Argo CD/Flux resolve the cluster's real capabilities, so the blessed paths are correct and the direction of failure is the safe one (a missing optimization, never a rejected install). And the version test is a proxy for a feature gate, not the gate itself: a self-managed 1.30+ apiserver started with `--feature-gates=PodLifecycleSleepAction=false` renders the hook and has the Deployment rejected exactly as before this gate existed, because nothing in discovery reports gate state. It runs INSIDE `terminationGracePeriodSeconds` and ahead of the drain, so it adds to the shutdown budget: count it when sizing the grace. Kubernetes validates the sleep as `0 < seconds <= terminationGracePeriodSeconds` and rejects a sleep ABOVE the grace, so the chart refuses to render one that does not fit the effective grace (30 when `terminationGracePeriodSeconds` is left unset, nil or `0`, because the renderer omits the field on all three and Kubernetes' own default is then what the pod gets). The chart draws its line one step tighter than upstream draws it: a sleep EQUAL to the grace is a spec the apiserver accepts, but it leaves zero budget for the shutdown that runs after the sleep, so the chart refuses that too and says which of the two rules it is applying. Off by default, because a replica the streams can move TO is what makes it worth anything, and neither shipped topology has one: `replicaCount` is 1, an RWO logs PVC auto-selects the `Recreate` strategy, and in split mode the agent gRPC lives on the scheduler side, whose Deployment runs a single replica unless `split.scheduler.replicaCount` is 2. On those the sleep buys nothing **for agent log streams** and adds its own seconds of downtime to every upgrade, for the same reason `terminationGracePeriodSeconds` ships empty. That is the scheduler-side singleton case, not the whole story: the hook renders on BOTH split Deployments on purpose, and on the api side with `split.api.replicaCount` > 1 the same sleep spends the same endpoint-propagation window for HTTP and UI requests, where a second endpoint really is there to take them. Set it (5 is a sensible start, and `examples/values-ha.yaml` ships that) once a second replica is serving agent gRPC. Note what it does NOT do: an already-established gRPC connection is pinned by conntrack and gets `Unavailable` at SIGTERM regardless of any sleep (only streams not yet opened are moved), and 5s is at the low end when a service-mesh sidecar is in the path. |
+| deploy.requireDigest | string | `"warn"` | What the control plane does with an image not pinned by a full sha256 digest (`<repository>@sha256:<64 hex>`, #1703), when a DAG version is registered and when one is made current again. `"off"` accepts it silently, the server default and the chart default before 0.7.0. `warn` (the chart default since 0.7.0) accepts it with a warning in the answer (printed by `dexaflow push`, `dexaflow deploy` and `dexaflow rollback`), a log line, a count in `dexaflow_unpinned_image_total` and `require_digest` and `image_pinned` in the audit entry. `enforce` refuses it with a 400 naming the setting and the way out. `dexaflow deploy`, and the split path (`dexaflow compile` with its build and push flags, then `dexaflow push`), register the image by digest (#1703); a CLI from before that registers a tag on the split path, so start with `warn` to find those pipelines. Quote `"off"`: a bare `off` is YAML for false, which the chart also reads as off. Rendered as `DEXAFLOW_DEPLOY_REQUIRE_DIGEST` only when `warn` or `enforce`. The chart refuses any other value, as the server does at boot. |
+| deployment.preStopSleepSeconds | int | `0` | Seconds the control-plane container sleeps in its `lifecycle.preStop` hook before the process is signalled. `0` (default) omits the `lifecycle` block entirely. Endpoint removal is asynchronous: a terminating replica stays in kube-proxy's and every client's endpoint set for a propagation window, so task pods keep opening NEW agent log streams against a control plane that is already shutting down, and each one creates an empty log object for an attempt whose lines then have nowhere to land. This sleep spends the propagation window before SIGTERM, so those streams land on a replica that will still be alive to flush them. It uses the native `sleep` hook action rather than `exec`, because the image is distroless and has no shell. That action is GA on every Kubernetes the chart supports (1.33 and later), so the hook always renders when this is above 0. It runs INSIDE `terminationGracePeriodSeconds` and ahead of the drain, so it adds to the shutdown budget: count it when sizing the grace. Kubernetes validates the sleep as `0 < seconds <= terminationGracePeriodSeconds` and rejects a sleep ABOVE the grace, so the chart refuses to render one that does not fit the effective grace (30 when `terminationGracePeriodSeconds` is left unset, nil or `0`, because the renderer omits the field on all three and Kubernetes' own default is then what the pod gets). The chart draws its line one step tighter than upstream draws it: a sleep EQUAL to the grace is a spec the apiserver accepts, but it leaves zero budget for the shutdown that runs after the sleep, so the chart refuses that too and says which of the two rules it is applying. Off by default, because a replica the streams can move TO is what makes it worth anything, and neither shipped topology has one: `replicaCount` is 1, an RWO logs PVC auto-selects the `Recreate` strategy, and in split mode the agent gRPC lives on the scheduler side, whose Deployment runs a single replica unless `split.scheduler.replicaCount` is 2. On those the sleep buys nothing **for agent log streams** and adds its own seconds of downtime to every upgrade, for the same reason `terminationGracePeriodSeconds` ships empty. That is the scheduler-side singleton case, not the whole story: the hook renders on BOTH split Deployments on purpose, and on the api side with `split.api.replicaCount` > 1 the same sleep spends the same endpoint-propagation window for HTTP and UI requests, where a second endpoint really is there to take them. Set it (5 is a sensible start, and `examples/values-ha.yaml` ships that) once a second replica is serving agent gRPC. Note what it does NOT do: an already-established gRPC connection is pinned by conntrack and gets `Unavailable` at SIGTERM regardless of any sleep (only streams not yet opened are moved), and 5s is at the low end when a service-mesh sidecar is in the path. |
 | deployment.strategy | string | `""` | Update strategy: `RollingUpdate`, `Recreate`, or `""` (auto). Auto picks `Recreate` when `logs.persistence` is a ReadWriteOnce/ReadWriteOncePod PVC, a RollingUpdate surges a second pod that Multi-Attach-deadlocks on the single-writer volume and the rollout never converges (#868/#282), and `RollingUpdate` otherwise (RWX or ephemeral emptyDir). Set explicitly to override, EXCEPT that an explicit `RollingUpdate` over a single-writer logs PVC now fails the render: an override defeated the auto-selection and walked back into the same deadlock, with no second pod to serve while the rollout was wedged. The value is an allowlist of those three, trimmed first: any other spelling fails the render, because it used to be rendered verbatim into `spec.strategy.type` and compared exactly, so a lowercase `rollingupdate` skipped both the refusal and the auto-selection and the apiserver rejected the install, while `RollingUpdate ` with a trailing space skipped the refusal and the apiserver ACCEPTED it, delivering the deadlock the refusal exists to prevent. |
 | execution.admission.failOpen | bool | `false` | Admit an attempt unchanged when the endpoint errors, times out or is skipped after repeated failures, instead of holding it until the endpoint is back (and failing it after 15 minutes). The endpoint's own hold or refusal always applies. Rendered as `DEXAFLOW_EXECUTION_ADMISSION_FAIL_OPEN` only when on with a `url`. |
 | execution.admission.timeout | string | `""` | How long the control plane waits for the endpoint, in `ms` or whole `s`, from `1ms` to `5s`; the chart refuses anything else, as the server does at boot. Empty keeps the server default, `500ms`. Rendered as `DEXAFLOW_EXECUTION_ADMISSION_TIMEOUT` only with a `url`. |
@@ -751,7 +758,7 @@ differ from what's committed.
 | logs.sink.provider | string | `"disk"` | Durable task-log backend: `disk` (default, the PVC above), `s3` (AWS S3, MinIO, Ceph RGW), or `gcs` (Google Cloud Storage). Object storage is opt-in; `disk` leaves the on-disk path unchanged. |
 | logs.sink.region | string | `""` | [s3] Store region (e.g. `us-east-1`). Required by AWS S3; ignored by some S3-compatible stores. |
 | logs.tail.publish | string | `nil` | When received task-log lines are published for live followers: `always` publishes every line as it arrives; `on_demand` publishes only while someone follows the attempt, checking at most once a second per log stream (or once per 512 lines or 512 KiB of output when the task logs faster than that) and replaying to a new follower every line received since the last check (a single line over 1 MiB is not replayed). Unset: `on_demand` under the cluster profile, `always` under legacy (a server with Redis defaults to `on_demand` from 0.6.1). Every version since 0.5.1 skips replayed lines, so `on_demand` is safe during a rolling upgrade from any of them. |
-| metrics.dropLegacyNames | bool | `false` | Publish each metric family once, under its `dexaflow_*` name only, and stop the `leoflow_*` twin of every family (`observability.metrics.drop_legacy_names`). Halves the scrape. False (default) renders nothing: both names stay, so dashboards on either keep working. |
+| metrics.dropLegacyNames | bool | `true` | Publish each metric family once, under its `dexaflow_*` name only, and stop the `leoflow_*` twin of every family (`observability.metrics.drop_legacy_names`). Halves the scrape. True (the chart default since 0.7.0) renders `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES=true`. False renders nothing and the server keeps both names, for dashboards and alerts still written against `leoflow_*`. |
 | metrics.grafanaDashboard.annotations | object | `{}` | Annotations on the ConfigMap, for example `grafana_folder: Dexaflow` to choose the folder with a sidecar that reads it. |
 | metrics.grafanaDashboard.enabled | bool | `false` | Render a ConfigMap with the Dexaflow overview dashboard (scheduler loop and schedule delay, leader step-downs, task queue wait, failure ratio, dispatch, API traffic and errors, database pool and Redis). The Grafana sidecar of kube-prometheus-stack loads every ConfigMap carrying `labels`. Needs a Prometheus data source that scrapes `/metrics` (`metrics.serviceMonitor.enabled`). The JSON is also in the chart's `dashboards/` directory for a manual import. |
 | metrics.grafanaDashboard.labels | object | `{"grafana_dashboard":"1"}` | Labels the Grafana sidecar selects dashboards by. `grafana_dashboard: "1"` is the kube-prometheus-stack default. |

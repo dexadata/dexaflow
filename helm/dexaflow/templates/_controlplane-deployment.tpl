@@ -136,7 +136,7 @@ spec:
       securityContext:
         {{- toYaml .ctx.Values.podSecurityContext | nindent 8 }}
       containers:
-        - name: leoflow-server
+        - name: dexaflow-server
           image: {{ include "dexaflow.image" .ctx | quote }}
           imagePullPolicy: {{ .ctx.Values.image.pullPolicy }}
           securityContext:
@@ -1333,16 +1333,11 @@ spec:
             periodSeconds: {{ .ctx.Values.probes.liveness.periodSeconds }}
             timeoutSeconds: {{ .ctx.Values.probes.liveness.timeoutSeconds }}
             failureThreshold: {{ .ctx.Values.probes.liveness.failureThreshold }}
-          {{- /* dexaflow.preStopSleepHookSupported holds the capability test and the
-               reasoning behind it: the native `sleep` action is gated on
-               PodLifecycleSleepAction, and below 1.30 rendering the hook REJECTS
-               the Deployment rather than being silently dropped, so the render is
-               gated instead of Chart.yaml's kubeVersion (#918). NOTES.txt asks the
-               same helper, so what it warns about and what this renders can never
-               disagree. No `exec` fallback: the image is distroless, so a command
-               hook has no shell and no sleep binary to call. */ -}}
-          {{- $sleepHookSupported := eq (include "dexaflow.preStopSleepHookSupported" .ctx) "true" }}
-          {{- if and (gt (int .ctx.Values.deployment.preStopSleepSeconds) 0) $sleepHookSupported }}
+          {{- /* The native `sleep` action is GA on every Kubernetes the chart
+               supports (Chart.yaml kubeVersion, 1.33 and later since 0.7.0), so
+               the render gate of #918 is gone. No `exec` fallback: the image is
+               distroless, so a command hook has no shell and no sleep binary. */ -}}
+          {{- if gt (int .ctx.Values.deployment.preStopSleepSeconds) 0 }}
           # Endpoint removal is asynchronous. From the moment this replica starts
           # terminating, kube-proxy and every already-connected client still hold
           # it in their endpoint set for a propagation window, so task pods keep

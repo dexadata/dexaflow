@@ -14,6 +14,15 @@ Every cell carries one of three marks:
   runs it.
 - **Best effort**: not tested and not promised; reports are welcome.
 
+## 0.7.x
+
+0.7.0 raises the Kubernetes floor to 1.33: `kubeVersion` in `Chart.yaml`
+makes `helm install` and `helm upgrade` refuse an older cluster. Helm 4 is the
+supported client and Helm 3 is best effort
+([version notes](/operate/upgrades/version-notes/#upgrading-to-070-the-chart-needs-kubernetes-133-and-helm-4)).
+
+{{% compatibility "0.7.x" %}}
+
 ## 0.6.x
 
 Read against the CI jobs below on 2026-12-08, for `v0.6.0-rc.3`. The

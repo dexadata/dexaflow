@@ -136,7 +136,7 @@ tests:
       profile: fast
     asserts:
       - failedTemplate:
-          errorPattern: 'profile must be cluster, legacy or empty \(got "fast"\)'
+          errorPattern: 'at ./profile.: value must be one of'
 
   - it: an upgrade of a release from before profiles renders the cluster profile
     template: deployment.yaml

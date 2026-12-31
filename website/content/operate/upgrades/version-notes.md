@@ -2609,3 +2609,110 @@ The render also refuses a control-plane `resources.requests` above its
 Values that set `resources.requests` alone keep the chart's default limits
 (cpu 1, memory 512Mi), so a memory request of `1Gi` needs
 `resources.limits.memory` too.
+
+## Upgrading to 0.7.0: the chart needs Kubernetes 1.33 and Helm 4
+
+`Chart.yaml` declares `kubeVersion: ">=1.33.0-0"`, so `helm install` and
+`helm upgrade` refuse a cluster older than 1.33 before they change anything:
+
+```text
+Error: chart requires kubeVersion: >=1.33.0-0 which is incompatible with Kubernetes v1.31.0
+```
+
+Check the control plane version first with `kubectl version`, and upgrade the
+cluster before the chart. Managed versions such as `v1.33.5-gke.1200` pass.
+Every Kubernetes the chart supported before 1.33 is out of upstream support.
+There is no value that brings the old floor back: stay on 0.6.x until the
+cluster is on 1.33.
+
+The floor lets the chart drop two version gates:
+
+- `deployment.preStopSleepSeconds` above 0 always renders the `sleep`
+  preStop hook. Before, the hook was left out below 1.30 and the install
+  notes said so.
+- The migrate Job always carries its `podFailurePolicy`, so a failure a retry
+  cannot fix fails the Job on the first pod. Before, the policy was left out
+  below 1.31.
+
+`helm template` without `--kube-version` still renders, because Helm 4
+assumes a recent version. Pass `--kube-version` with your cluster's version
+when you render offline, so the check runs.
+
+Helm 4 is the supported client. Helm 3 (3.8 or later) still installs the
+chart, but it is best effort: no CI job runs it and a bug that only Helm 3
+shows does not block a release. Upstream Helm 3 stopped taking security fixes
+in November 2026. Argo CD and Flux render with their own Helm library, so
+check which major they embed. See [compatibility](/reference/compatibility/).
+
+## Upgrading to 0.7.0: the schema lists the words a value takes
+
+Thirteen values now take only a fixed list of words, and `helm install` and
+`helm upgrade` refuse any other before rendering: `profile`, `tenancy.mode`,
+`datastore`, `deployment.strategy`, `logs.persistence.accessMode`,
+`logs.sink.provider`, `auth.agentTokenTransport`, `auth.secretLivenessMode`,
+`auth.secretScoping`, `auth.oidc.logout`, `deploy.requireDigest`,
+`executor.unit.enforce` and `service.type`. The lists are in
+[the Helm chart page](/operate/helm-chart/#values-are-checked-before-anything-renders).
+
+Almost every value refused here was already refused by the template or by
+the server at boot, so a release that starts on 0.6.x passes. Three cases did
+pass before and are refused now:
+
+- a value with spaces around it, such as `deployment.strategy: "Recreate "`,
+  which the template used to trim;
+- a `logs.persistence.accessMode` that is not a PVC access mode while
+  `logs.persistence.enabled` is false, which nothing read;
+- `service.type: ExternalName`, which renders a Service no client can reach
+  the control plane through.
+
+Fix the value. `helm upgrade --skip-schema-validation` renders without the
+schema as a last resort, and the template and server checks still apply.
+
+## Upgrading to 0.7.0: the chart warns about images not pinned by digest
+
+`deploy.requireDigest` defaults to `warn` in the chart, so the control plane
+gets `DEXAFLOW_DEPLOY_REQUIRE_DIGEST=warn`. A DAG version whose image is a
+tag still registers, and the answer carries a warning that `dexaflow push`,
+`dexaflow deploy` and `dexaflow rollback` print, with a log line and a count
+in `dexaflow_unpinned_image_total`. `dexaflow deploy` and `dexaflow push`
+already register by digest, so most pipelines see nothing. A pipeline that
+registers a tag on its own now shows up: pin it before moving to `enforce`.
+See [what each value does](/operate/cicd-deploy/workflows/).
+
+To keep the old behavior, set `deploy.requireDigest: "off"`. The server
+default stays `off`, so an install without the chart sees no change.
+
+## Upgrading to 0.7.0: the chart drops the leoflow names it still rendered
+
+Two names that the chart rendered under the old spelling change:
+
+| What | Before | From 0.7.0 | Keep the old one |
+|---|---|---|---|
+| Metric families on `/metrics` | `dexaflow_*` and `leoflow_*` | `dexaflow_*` only | `metrics.dropLegacyNames: false` |
+| Control-plane container | `leoflow-server` | `dexaflow-server` | none |
+
+Before upgrading, search your dashboards, alerts and recording rules for
+`leoflow_` and change each to the `dexaflow_` name, which carries the same
+labels and values. Search them, and your scripts, for `leoflow-server` too:
+`kubectl logs -c leoflow-server` and a PromQL selector on
+`container="leoflow-server"` (cAdvisor and kube-state-metrics series) find
+nothing after the upgrade. The container name has no value to restore it.
+
+The task ServiceAccount `leoflow-task`, the `leoflow.io/*` labels on task
+pods and the task NetworkPolicy selectors on them keep their names for good,
+since bindings and policies outside the chart point at them. See
+[names from before the rename](/reference/configuration/#names-from-before-the-rename).
+
+## Upgrading to 0.7.0: the production profile runs on Postgres alone
+
+Nothing changes in a running install: a values file that sets `redis.*`
+keeps Redis on upgrade, as since 0.6.3. What changes is the recommendation.
+The [production profile](/operate/production-profile/), the configuration
+each release's reliability checks and failover drill run on, now has no Redis:
+XCom, the live log tail and the sign-in limits live in Postgres.
+`values-ha.yaml` and `poc.yaml` no longer set `redis.url`, and an install on
+Redis is best effort, though it stays tested in CI.
+
+An install that copied `values-ha.yaml` and still points at a Redis keeps
+it. To move it to Postgres, follow
+[moving an install off Redis](/operate/datastore/#moving-an-install-off-redis).
