@@ -142,11 +142,17 @@ impl<W: Warehouse> BigQuerySink<W> {
 
 /// A BigQuery [`Warehouse`] seen as the shared protocol's warehouse, with
 /// BigQuery's job ids, column rules and layout.
-pub(crate) struct Bq<W>(W);
+///
+/// Its job ids end with a token drawn when the sink is built. The commit,
+/// try and epoch alone repeat across installs writing to one project and
+/// after a database reset, and BigQuery keeps a job id for months: a load
+/// or publish under a reused id would be answered by another sink's job.
+/// A lost reply is asked again by the same sink, under the same id.
+pub(crate) struct Bq<W>(W, String);
 
 impl<W> Bq<W> {
-    const fn new(warehouse: W) -> Self {
-        Self(warehouse)
+    fn new(warehouse: W) -> Self {
+        Self(warehouse, uuid::Uuid::new_v4().simple().to_string())
     }
 }
 
@@ -162,7 +168,7 @@ impl<W: Warehouse> dexaflow_sink_warehouse::Warehouse for Bq<W> {
         (t, e): (u32, u64),
         run: u32,
     ) -> Result<String, Error> {
-        let id = format!("dexaflow_{kind}_{commit_id}_{t}_{e}_{run}");
+        let id = format!("dexaflow_{kind}_{commit_id}_{t}_{e}_{run}_{}", self.1);
         names::check_job_id(&id)?;
         Ok(id)
     }

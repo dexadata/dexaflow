@@ -46,6 +46,21 @@ on the staging prefix.
   reached its commit, is deleted by the commit task's maintenance once it
   is older than the retention (a week).
 
+## Job ids and table expiration
+
+Every load and publish job id ends with a token drawn when the sink is
+built, after the commit id, try, epoch and run. The commit, try and epoch
+repeat across two installs writing to one project, and after a reset of
+the Dexaflow database, while BigQuery keeps job ids for months. Without
+the token, a reused id would be answered by another sink's job. A lost
+reply is asked again under the same id by the same sink.
+
+The target never takes the stage's seven day expiration. It does take the
+dataset's default table expiration, when the dataset has one, as every
+table created in that dataset does. A dataset of the BigQuery sandbox
+(no billing account) has a 60 day default, so a target there expires
+unless that default is removed.
+
 ## Types
 
 The sink stages the Parquet the Parquet sink writes (see the sink type
