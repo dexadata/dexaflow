@@ -48,9 +48,15 @@ impl Primitive {
             DataType::Float32 => Self::Float,
             DataType::Float64 => Self::Double,
             DataType::Date32 => Self::Date,
-            DataType::Time64(TimeUnit::Microsecond) => Self::Time,
-            DataType::Timestamp(TimeUnit::Microsecond, None) => Self::Timestamp,
-            DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => Self::Timestamptz,
+            DataType::Time32(_) | DataType::Time64(TimeUnit::Microsecond) => Self::Time,
+            DataType::Timestamp(
+                TimeUnit::Second | TimeUnit::Millisecond | TimeUnit::Microsecond,
+                None,
+            ) => Self::Timestamp,
+            DataType::Timestamp(
+                TimeUnit::Second | TimeUnit::Millisecond | TimeUnit::Microsecond,
+                Some(_),
+            ) => Self::Timestamptz,
             DataType::Utf8 | DataType::LargeUtf8 => Self::String,
             DataType::Binary | DataType::LargeBinary => Self::Binary,
             DataType::Decimal128(p, s) if *p <= 38 && *s >= 0 => Self::Decimal(*p, *s),
@@ -122,15 +128,21 @@ impl<'de> Deserialize<'de> for Primitive {
 
 /// The Arrow type the sink writes a column of type `t` as: the type
 /// itself, or the wider one Iceberg has, for the types it has no exact
-/// match for (Iceberg has no unsigned integers and keeps decimals in one
-/// type). Every widening holds every value of the narrower type, so none
-/// is ever narrowed or rounded (ADR 0128 item 6).
+/// match for (Iceberg has no unsigned integers, keeps decimals in one type
+/// and times in microseconds). Every widening holds every value of the
+/// narrower type, so none is ever narrowed or rounded, but a timestamp of
+/// seconds or milliseconds far enough from 1970 has no microsecond value,
+/// and the writer's checked cast fails it (ADR 0128 item 6).
 pub(crate) fn written(t: &DataType) -> DataType {
     match t {
         DataType::UInt8 | DataType::UInt16 => DataType::Int32,
         DataType::UInt32 => DataType::Int64,
         DataType::UInt64 => DataType::Decimal128(20, 0),
         DataType::Decimal32(p, s) | DataType::Decimal64(p, s) => DataType::Decimal128(*p, *s),
+        DataType::Timestamp(TimeUnit::Second | TimeUnit::Millisecond, zone) => {
+            DataType::Timestamp(TimeUnit::Microsecond, zone.clone())
+        }
+        DataType::Time32(_) => DataType::Time64(TimeUnit::Microsecond),
         other => other.clone(),
     }
 }
@@ -383,10 +395,9 @@ mod tests {
     #[test]
     fn unsupported_types_are_refused_by_column() {
         for t in [
-            DataType::Timestamp(TimeUnit::Millisecond, None),
             DataType::Timestamp(TimeUnit::Nanosecond, None),
+            DataType::Timestamp(TimeUnit::Nanosecond, Some("UTC".into())),
             DataType::Time64(TimeUnit::Nanosecond),
-            DataType::Time32(TimeUnit::Millisecond),
             DataType::Decimal128(10, -2),
             DataType::Decimal256(40, 2),
             DataType::Float16,
@@ -455,19 +466,20 @@ mod tests {
                 .unwrap()
                 .to_owned()
         };
-        // Unsigned integers widen, so the sink writes them.
-        assert_eq!(bad.len(), 7, "{bad:?}");
+        // Unsigned integers and second or millisecond times widen, so the
+        // sink writes them.
+        assert_eq!(bad.len(), 6, "{bad:?}");
         assert_eq!(hint("d"), "cast it to text");
         for col in ["big", "neg", "wide"] {
             assert!(hint(col).contains("precision 38 or less"), "{col}");
         }
-        for col in ["u8", "u16", "u32", "u64"] {
+        for col in ["u8", "u16", "u32", "u64", "t32"] {
             assert!(
                 !bad.iter().any(|b| b.starts_with(&format!("column {col}:"))),
                 "{col}"
             );
         }
-        for col in ["ns", "t32", "t64"] {
+        for col in ["ns", "t64"] {
             assert_eq!(
                 hint(col),
                 "cast it to a time or timestamp of microseconds",
@@ -486,7 +498,7 @@ mod tests {
         assert!(dexaflow_engine_core::Sink::check_writable(&sink, &fine).is_ok());
         let e = dexaflow_engine_core::Sink::check_writable(&sink, &schema).unwrap_err();
         assert!(
-            matches!(&e, Error::SchemaMismatch(m) if m.starts_with("the sink cannot write 7 of the stream's columns: column d:")),
+            matches!(&e, Error::SchemaMismatch(m) if m.starts_with("the sink cannot write 6 of the stream's columns: column d:")),
             "{e}"
         );
     }
@@ -511,6 +523,36 @@ mod tests {
                 DataType::Decimal64(18, 0),
                 DataType::Decimal128(18, 0),
                 "decimal(18, 0)",
+            ),
+            (
+                DataType::Timestamp(TimeUnit::Second, None),
+                DataType::Timestamp(TimeUnit::Microsecond, None),
+                "timestamp",
+            ),
+            (
+                DataType::Timestamp(TimeUnit::Millisecond, None),
+                DataType::Timestamp(TimeUnit::Microsecond, None),
+                "timestamp",
+            ),
+            (
+                DataType::Timestamp(TimeUnit::Second, Some("+02:00".into())),
+                DataType::Timestamp(TimeUnit::Microsecond, Some("+02:00".into())),
+                "timestamptz",
+            ),
+            (
+                DataType::Timestamp(TimeUnit::Millisecond, Some("UTC".into())),
+                DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+                "timestamptz",
+            ),
+            (
+                DataType::Time32(TimeUnit::Second),
+                DataType::Time64(TimeUnit::Microsecond),
+                "time",
+            ),
+            (
+                DataType::Time32(TimeUnit::Millisecond),
+                DataType::Time64(TimeUnit::Microsecond),
+                "time",
             ),
         ];
         for (from, to, iceberg) in cases {

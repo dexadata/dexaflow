@@ -258,16 +258,20 @@ even when both types widen to the same one (ADR 0128 item 7).
 | `Decimal32(p, s)`, `Decimal64(p, s)`, s 0 or more | `decimal(p, s)`, widened |
 | `Date32` | `date` |
 | `Time64(Microsecond)` | `time` |
+| `Time32(Second)`, `Time32(Millisecond)` | `time`, widened |
 | `Timestamp(Microsecond)` | `timestamp` |
+| `Timestamp(Second)`, `Timestamp(Millisecond)` | `timestamp`, widened |
 | `Timestamp(Microsecond, zone)` | `timestamptz` |
+| `Timestamp(Second, zone)`, `Timestamp(Millisecond, zone)` | `timestamptz`, widened, zone kept |
 | `Utf8`, `LargeUtf8` | `string` |
 | `Binary`, `LargeBinary` | `binary` |
 | `FixedSizeBinary(n)` | `fixed[n]` |
-| anything else (`Decimal256` or precision above 38, a negative scale, intervals, lists, maps, structs, other time units) | refused at plan time |
+| anything else (`Decimal256` or precision above 38, a negative scale, intervals, lists, maps, structs, nanosecond times and timestamps) | refused at plan time |
 
 A widened column is written in the wider type, cast with a checked cast
-(a value that would not fit fails the data task; none can for these
-types), its statistics and bounds come from the cast values, and the table
+(a value that would not fit fails the data task: only a timestamp of
+seconds or milliseconds more than about 292,000 years from 1970, which has
+no microsecond value), its statistics and bounds come from the cast values, and the table
 schema names the source type it was widened from in the field's `doc`.
 
 The BigQuery sink stages this same Parquet and loads it with a load job,

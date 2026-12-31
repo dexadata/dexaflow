@@ -2401,6 +2401,173 @@ fn narrow_batch() -> RecordBatch {
 }
 
 #[tokio::test]
+async fn second_and_millisecond_times_widen_to_microseconds_with_a_checked_multiply() {
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::{Time64MicrosecondType, TimestampMicrosecondType};
+    use arrow_schema::TimeUnit;
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn ObjectStore> =
+        Arc::new(object_store::local::LocalFileSystem::new_with_prefix(dir.path()).unwrap());
+    let sink = ParquetSink::new(
+        Arc::clone(&store),
+        Path::from("lake/times"),
+        &dir.path().join("lake/times").to_string_lossy(),
+        WriterOptions::default(),
+    );
+    let schema = time_schema();
+    let g = generation("r1");
+    let mut w = sink
+        .open(&stream(), &g, &attempt("a", 1), Arc::clone(&schema))
+        .await
+        .unwrap();
+    w.write(&time_batch(
+        &schema,
+        vec![Some(-62_135_596_800), Some(1_700_000_000), None],
+    ))
+    .await
+    .unwrap();
+    let marker = w.prepare().await.unwrap();
+    let m = manifest(
+        &sink,
+        plan(&g, LoadMode::Replace, Expected::Replaces(None), None),
+        &[marker],
+    )
+    .await;
+    assert_eq!(sink.commit(&m).await.unwrap(), CommitOutcome::Applied);
+    let files = sink.visible_files().await.unwrap();
+    let bytes = store
+        .get(&sink.location(&files[0].path).unwrap())
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    let b = ParquetRecordBatchReaderBuilder::try_new(bytes)
+        .unwrap()
+        .build()
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let types: Vec<DataType> = b
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.data_type().clone())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            DataType::Timestamp(TimeUnit::Microsecond, None),
+            DataType::Timestamp(TimeUnit::Microsecond, Some("+02:00".into())),
+            DataType::Time64(TimeUnit::Microsecond),
+            DataType::Time64(TimeUnit::Microsecond),
+        ]
+    );
+    let ts = |i: usize| {
+        b.column(i)
+            .as_primitive::<TimestampMicrosecondType>()
+            .iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ts(0),
+        [
+            Some(-62_135_596_800_000_000),
+            Some(1_700_000_000_000_000),
+            None
+        ]
+    );
+    assert_eq!(ts(1), [Some(-1_000), Some(1_700_000_000_123_000), None]);
+    let times = |i: usize| {
+        b.column(i)
+            .as_primitive::<Time64MicrosecondType>()
+            .iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(times(2), [Some(0), Some(86_399_000_000), None]);
+    assert_eq!(times(3), [Some(1_000), Some(86_399_999_000), None]);
+}
+
+#[tokio::test]
+async fn a_second_beyond_the_microsecond_range_fails_the_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let store: Arc<dyn ObjectStore> =
+        Arc::new(object_store::local::LocalFileSystem::new_with_prefix(dir.path()).unwrap());
+    let sink = ParquetSink::new(
+        Arc::clone(&store),
+        Path::from("lake/times"),
+        &dir.path().join("lake/times").to_string_lossy(),
+        WriterOptions::default(),
+    );
+    let schema = time_schema();
+    // A second the microsecond type cannot hold fails the write, never
+    // wraps and never turns into a null.
+    let mut w = sink
+        .open(
+            &stream(),
+            &generation("r2"),
+            &attempt("b", 1),
+            Arc::clone(&schema),
+        )
+        .await
+        .unwrap();
+    let e = w
+        .write(&time_batch(
+            &schema,
+            vec![Some(i64::MAX / 1_000), Some(0), None],
+        ))
+        .await
+        .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("column s: Timestamp(s) does not widen to Timestamp(µs)"),
+        "{e}"
+    );
+    w.abort().await;
+}
+
+/// The four time columns of the widening tests: seconds, milliseconds with
+/// a zone, and the two `Time32` units.
+fn time_schema() -> arrow_schema::SchemaRef {
+    use arrow_schema::{Field, Schema, TimeUnit};
+    Arc::new(Schema::new(vec![
+        Field::new("s", DataType::Timestamp(TimeUnit::Second, None), true),
+        Field::new(
+            "ms_tz",
+            DataType::Timestamp(TimeUnit::Millisecond, Some("+02:00".into())),
+            true,
+        ),
+        Field::new("t_s", DataType::Time32(TimeUnit::Second), true),
+        Field::new("t_ms", DataType::Time32(TimeUnit::Millisecond), true),
+    ]))
+}
+
+/// A batch of [`time_schema`] with `s` as its seconds.
+fn time_batch(schema: &arrow_schema::SchemaRef, s: Vec<Option<i64>>) -> RecordBatch {
+    use arrow_array::{
+        Time32MillisecondArray, Time32SecondArray, TimestampMillisecondArray, TimestampSecondArray,
+    };
+    RecordBatch::try_new(
+        Arc::clone(schema),
+        vec![
+            Arc::new(TimestampSecondArray::from(s)),
+            Arc::new(
+                TimestampMillisecondArray::from(vec![Some(-1), Some(1_700_000_000_123), None])
+                    .with_timezone("+02:00"),
+            ),
+            Arc::new(Time32SecondArray::from(vec![Some(0), Some(86_399), None])),
+            Arc::new(Time32MillisecondArray::from(vec![
+                Some(1),
+                Some(86_399_999),
+                None,
+            ])),
+        ],
+    )
+    .unwrap()
+}
+
+#[tokio::test]
 async fn unsigned_and_small_decimal_columns_widen_without_loss() {
     use arrow_array::cast::AsArray;
     use arrow_array::types::{Decimal128Type, Int32Type, Int64Type};
