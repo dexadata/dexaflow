@@ -138,8 +138,8 @@ paths = ["*/task_instances/*/priority_weight"]
 [[gap]]
 id = "duration-of-tasks-that-never-ran"
 issue = 3112
-reason = "A task the scheduler skips or marks upstream_failed without running reports a duration, and so does a run still running; Airflow reports none."
-paths = ["*/task_instances/*/duration", "rt_up_for_retry/waiting/run/duration"]
+reason = "A task a branch or a short circuit skipped reports a duration of 0; Airflow reports none for those (a task its trigger rule skipped reads 0 on both)."
+paths = ["*/task_instances/*/duration"]
 
 # ---------------------------------------------------------------- DAG and run reads
 

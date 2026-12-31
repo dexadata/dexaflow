@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **A running DAG run reads `duration: null`, as on Airflow.** `GET /api/v2/dags/{dag_id}/dagRuns` and the single run read reported the time elapsed so far; the duration now appears once the run has ended.
+time: 2026-12-31T14:30:00.000000+00:00
