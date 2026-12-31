@@ -27,6 +27,13 @@ pub enum Error {
     /// answer; clearing the plan task starts a new generation that can.
     #[error("this generation can no longer publish ({0}); clear the plan task to start a new one")]
     Stale(String),
+    /// The source no longer holds the transaction log a capture stream
+    /// needs to continue. Nothing is skipped: the stream stops for good
+    /// until an operator starts a new snapshot or accepts the gap.
+    #[error(
+        "the source no longer holds its log from the stored position ({0}); changes were lost at the source, so take a new snapshot"
+    )]
+    LogGap(String),
     /// The attempt is no longer the live one (ADR 0127 item 10).
     #[error("this attempt is no longer the live one")]
     NotLive,
@@ -61,12 +68,18 @@ mod tests {
         assert!(!Error::Conflict.is_retryable());
         assert!(!Error::Stale(String::new()).is_retryable());
         assert!(!Error::NotLive.is_retryable());
+        assert!(!Error::LogGap(String::new()).is_retryable());
     }
 
     #[test]
     fn messages_name_the_cause() {
         assert_eq!(Error::store("boom").to_string(), "storage: boom");
         assert!(Error::Conflict.to_string().contains("new plan"));
+        assert!(
+            Error::LogGap("slot lost".into())
+                .to_string()
+                .contains("new snapshot")
+        );
         assert!(
             Error::Stale("x".into())
                 .to_string()

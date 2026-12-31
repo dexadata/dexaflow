@@ -247,6 +247,7 @@ fn identity() -> StreamIdentity {
         stream: StreamRef::new("t", "d", "orders").unwrap(),
         mode: LoadMode::Append,
         cursor_column: Some("id".into()),
+        capture: dexaflow_engine_core::Capture::Cursor,
     }
 }
 
