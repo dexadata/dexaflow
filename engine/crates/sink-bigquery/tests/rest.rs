@@ -14,7 +14,7 @@ use dexaflow_engine_core::{
     CommitId, Cursor, Error, Expected, LoadMode, SinkHead, StreamIdentity, StreamRef,
 };
 use dexaflow_sink_bigquery::{
-    Granularity, Layout, Partition, Publish, PublishOutcome, RestWarehouse, TableId, Tables,
+    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, RestWarehouse, TableId, Tables,
     TimeType, TokenSource, Warehouse,
 };
 use serde_json::{Value, json};
@@ -749,4 +749,29 @@ async fn the_columns_of_a_table_are_its_fields_or_nothing() {
         .tables
         .insert("ds/tables/orders".into(), json!({}));
     assert!(w.columns(&t.target).await.is_err());
+}
+
+#[tokio::test]
+async fn a_publish_reports_the_bytes_and_slot_time_its_job_used() {
+    let fake = Fake::start(|_, _| Reply {
+        stats: json!({"totalSlotMs": "1200", "query": {"totalBytesBilled": "10485760"}}),
+        ..Reply::rows(vec![vec![Some("applied")]])
+    })
+    .await;
+    let w = fake.warehouse(None);
+    assert_eq!(w.job_cost("dexaflow_publish_x"), None);
+    w.publish("dexaflow_publish_x", &publish()).await.unwrap();
+    assert_eq!(
+        w.job_cost("dexaflow_publish_x"),
+        Some(JobCost {
+            bytes_billed: 10_485_760,
+            slot_ms: 1200
+        })
+    );
+    // A job that reports no statistics (a dry run, a cached result) costs
+    // nothing.
+    let fake = Fake::start(|_, _| Reply::rows(vec![vec![Some("applied")]])).await;
+    let w = fake.warehouse(None);
+    w.publish("dexaflow_publish_y", &publish()).await.unwrap();
+    assert_eq!(w.job_cost("dexaflow_publish_y"), Some(JobCost::default()));
 }

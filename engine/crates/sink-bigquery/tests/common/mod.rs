@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use arrow_array::Int64Array;
 use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead};
-use dexaflow_sink_bigquery::{Layout, Publish, PublishOutcome, TableId, Tables, Warehouse};
+use dexaflow_sink_bigquery::{JobCost, Layout, Publish, PublishOutcome, TableId, Tables, Warehouse};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,10 @@ pub struct Db {
     #[serde(default)]
     pub target_columns: BTreeMap<String, Vec<String>>,
 }
+
+/// The bytes and slot time every publish job of the fake reports.
+pub const BYTES_BILLED: u64 = 10 << 20;
+pub const SLOT_MS: u64 = 42;
 
 /// A target's partition (field, unit) and clustering columns.
 pub type LayoutRecord = (Option<(String, String)>, Vec<String>);
@@ -382,6 +386,13 @@ impl Warehouse for FileWarehouse {
                 return Err(Error::store("connection reset"));
             }
             Ok(PublishOutcome::Applied)
+        })
+    }
+
+    fn job_cost(&self, job_id: &str) -> Option<JobCost> {
+        matches!(self.read().jobs.get(job_id), Some(Job::Published(_))).then_some(JobCost {
+            bytes_billed: BYTES_BILLED,
+            slot_ms: SLOT_MS,
         })
     }
 

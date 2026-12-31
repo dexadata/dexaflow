@@ -917,3 +917,28 @@ fn a_column_the_staging_cannot_write_is_refused() {
         "{err:?}"
     );
 }
+
+#[tokio::test]
+async fn a_commit_reports_what_its_publish_cost() {
+    let f = Fixture::new();
+    let sink = f.sink(1);
+    assert_eq!(sink.commit_attributes(), Vec::new());
+    let g = generation("r1");
+    let m = stage(&sink, &g, &[1, 2]).await;
+    run_commit_task(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2")),
+        &[m],
+        &AssumeLive,
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        sink.commit_attributes(),
+        vec![
+            ("dexaflow.sink.bytes_billed", common::BYTES_BILLED),
+            ("dexaflow.sink.slot_ms", common::SLOT_MS),
+        ]
+    );
+}
