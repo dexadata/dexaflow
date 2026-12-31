@@ -12,6 +12,7 @@ environment variables and exit codes, so the engine needs no gRPC client.
 |---|---|
 | `crates/dexaflow-engine` | The binary the agent starts. |
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
+| `crates/credentials` | Warehouse and catalog credentials (#3205): one refresh cache with single flight and a bound on 401 retries; Snowflake key pair JWT, PAT and OAuth, Databricks OAuth M2M, Entra service principals, SigV4 signing over `object_store`'s AWS chain, vended credential expiry. Experimental, no connector calls it yet. |
 
 ## Working here
 
