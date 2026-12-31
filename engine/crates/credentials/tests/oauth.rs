@@ -381,3 +381,35 @@ fn bearer_sets_the_snowflake_token_type_header() {
     );
     assert!(!format!("{b:?}").contains("jwt"));
 }
+
+#[tokio::test]
+async fn a_token_endpoint_that_accepts_and_never_answers_times_out() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((sock, _)) = listener.accept().await {
+            held.push(sock);
+        }
+    });
+    let f = ClientCredentials::databricks("h", "sp", inline(SECRET))
+        .unwrap()
+        .with_token_url(&format!("http://{addr}/token"));
+    let cache = Refreshing::new(f).with_fetch_timeout(Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    let err = cache.get().await.unwrap_err();
+    assert!(err.is_retryable(), "{err}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn the_token_clients_have_their_own_timeouts() {
+    assert_eq!(
+        dexaflow_engine_credentials::TOKEN_CONNECT_TIMEOUT,
+        Duration::from_secs(10)
+    );
+    assert_eq!(
+        dexaflow_engine_credentials::TOKEN_REQUEST_TIMEOUT,
+        Duration::from_secs(30)
+    );
+}

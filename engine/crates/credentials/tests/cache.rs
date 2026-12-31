@@ -277,3 +277,94 @@ fn a_refusal_says_what_to_do_without_a_secret() {
         "p: the credential was refused (HTTP 403); fix or rotate the secret"
     );
 }
+
+#[tokio::test]
+async fn an_outage_is_retried_with_backoff_not_on_every_call() {
+    let (cache, fetches, now, fail) = clocked(Some(Duration::from_secs(3600)));
+    cache.get().await.unwrap();
+    now.fetch_add(3400, Ordering::SeqCst);
+    for _ in 0..10 {
+        fail.lock().unwrap().push(unavailable());
+    }
+    for _ in 0..50 {
+        assert_eq!(cache.get().await.unwrap().value, "token-1");
+    }
+    assert_eq!(
+        fetches.load(Ordering::SeqCst),
+        2,
+        "one failed refresh, then backoff"
+    );
+    now.fetch_add(1, Ordering::SeqCst);
+    cache.get().await.unwrap();
+    assert_eq!(
+        fetches.load(Ordering::SeqCst),
+        3,
+        "the first backoff is one second"
+    );
+    cache.get().await.unwrap();
+    now.fetch_add(1, Ordering::SeqCst);
+    cache.get().await.unwrap();
+    assert_eq!(
+        fetches.load(Ordering::SeqCst),
+        3,
+        "the second backoff is two seconds"
+    );
+    now.fetch_add(1, Ordering::SeqCst);
+    cache.get().await.unwrap();
+    assert_eq!(fetches.load(Ordering::SeqCst), 4);
+    for _ in 0..20 {
+        now.fetch_add(60, Ordering::SeqCst);
+        if now.load(Ordering::SeqCst) >= 1_000_000 + 3600 {
+            break;
+        }
+        cache.get().await.unwrap();
+    }
+    let n = fetches.load(Ordering::SeqCst);
+    assert!(
+        n <= 8,
+        "the backoff is capped at 30 s, not unbounded retries: {n}"
+    );
+}
+
+#[tokio::test]
+async fn a_success_after_an_outage_resets_the_backoff() {
+    let (cache, fetches, now, fail) = clocked(Some(Duration::from_secs(3600)));
+    cache.get().await.unwrap();
+    now.fetch_add(3400, Ordering::SeqCst);
+    fail.lock().unwrap().push(unavailable());
+    cache.get().await.unwrap();
+    now.fetch_add(1, Ordering::SeqCst);
+    assert_eq!(cache.get().await.unwrap().value, "token-3");
+    now.fetch_add(3400, Ordering::SeqCst);
+    fail.lock().unwrap().push(unavailable());
+    cache.get().await.unwrap();
+    now.fetch_add(1, Ordering::SeqCst);
+    cache.get().await.unwrap();
+    assert_eq!(
+        fetches.load(Ordering::SeqCst),
+        5,
+        "back to a one second backoff"
+    );
+}
+
+#[tokio::test]
+async fn a_hung_fetch_fails_at_the_fetch_timeout() {
+    let now = Arc::new(AtomicU64::new(0));
+    let mut f = Counting::new(None, now);
+    f.delay = Duration::from_secs(60);
+    let cache = Refreshing::new(f).with_fetch_timeout(Duration::from_millis(100));
+    let started = std::time::Instant::now();
+    let err = cache.get().await.unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(
+        err,
+        Error::Unavailable {
+            provider: "counting",
+            reason: "no answer within 100ms".to_owned()
+        }
+    );
+    assert_eq!(
+        dexaflow_engine_credentials::DEFAULT_FETCH_TIMEOUT,
+        Duration::from_secs(30)
+    );
+}
