@@ -78,6 +78,9 @@ struct Fixture {
     /// An Iceberg REST catalog the sink publishes through: its connection
     /// and the catalog table's namespace and name.
     catalog: Option<(Value, String, String)>,
+    /// A Postgres sink: the stream loads `<schema>.orders_copy` on the
+    /// test server instead of Parquet files.
+    pg_sink: bool,
 }
 
 impl Fixture {
@@ -112,6 +115,7 @@ impl Fixture {
             unknown_types: None,
             on_bad_value: None,
             catalog: None,
+            pg_sink: false,
         }
     }
 
@@ -141,6 +145,14 @@ impl Fixture {
     }
 
     fn connections(&self) -> Value {
+        let mut all = self.connections_of_sources();
+        if self.pg_sink {
+            all["connections"]["lake"] = all["connections"]["pg"].clone();
+        }
+        all
+    }
+
+    fn connections_of_sources(&self) -> Value {
         let f = fields(&self.conn);
         let mut v = json!({"connections": {
             "pg": {
@@ -169,6 +181,15 @@ impl Fixture {
             "source": {"conn_id": "pg", "table": format!("{}.orders", self.schema)},
             "sink": {"conn_id": "lake", "path": "raw/orders"}
         });
+        if self.pg_sink {
+            s["sink"] = json!({
+                "conn_id": "lake", "format": "postgres",
+                "table": format!("{}.orders_copy", self.schema),
+            });
+        }
+        if mode == "merge" {
+            s["key"] = json!(["id"]);
+        }
         if let Some(sql) = &self.transform {
             s["transform"] = json!({"sql": sql});
         }
@@ -230,7 +251,39 @@ impl Fixture {
         )
     }
 
+    /// Runs `sql` on the test server and returns its rows as text.
+    fn query(&self, sql: &str) -> Vec<Vec<Option<String>>> {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (client, connection) = tokio_postgres::connect(&self.conn, tokio_postgres::NoTls)
+                .await
+                .unwrap();
+            tokio::spawn(connection);
+            client
+                .simple_query(sql)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter_map(|m| match m {
+                    tokio_postgres::SimpleQueryMessage::Row(r) => {
+                        Some((0..r.len()).map(|i| r.get(i).map(str::to_owned)).collect())
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
     fn visible_rows(&self) -> u64 {
+        if self.pg_sink {
+            let table = format!("{}.orders_copy", self.schema);
+            let found = self.query(&format!("SELECT to_regclass('{table}') IS NOT NULL"));
+            if found[0][0].as_deref() != Some("t") {
+                return 0;
+            }
+            let rows = self.query(&format!("SELECT count(*) FROM {table}"));
+            return rows[0][0].as_deref().unwrap().parse().unwrap();
+        }
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let sink = self.sink();
@@ -981,6 +1034,65 @@ fn a_stream_publishes_once_to_a_gcs_bucket() {
         format!("gs://{bucket}/{prefix}"),
     ));
     kill_retry_rerun_on(&fx);
+}
+
+#[test]
+fn a_stream_publishes_once_into_a_postgres_table() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.pg_sink = true;
+    kill_retry_rerun_on(&fx);
+    // The stages of the run are gone; the head, log and marker tables stay.
+    let left = fx.query(&format!(
+        "SELECT count(*) FROM pg_tables WHERE schemaname = '{}' AND tablename LIKE '%\\_s\\_%'",
+        fx.schema
+    ));
+    assert_eq!(left[0][0].as_deref(), Some("0"));
+}
+
+#[test]
+fn a_merge_stream_upserts_into_a_postgres_table_by_its_key() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.pg_sink = true;
+    let run = |run: &str| {
+        let plan = attempt(&fx, run, "plan", "merge").ok();
+        let mut data = attempt(&fx, run, "data", "merge");
+        data.upstream = vec![("orders.plan", plan.clone())];
+        let staged = data.ok();
+        let mut commit = attempt(&fx, run, "commit", "merge");
+        commit.upstream = vec![("orders.plan", plan), ("orders.data", staged)];
+        commit.ok()
+    };
+    let done = run("run1");
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+
+    // The owner changes ten rows and adds five: the next merge updates the
+    // ten in place and inserts the five, with no row twice.
+    psql(
+        &conn,
+        &format!(
+            "UPDATE {0}.orders SET note = 'changed' WHERE id <= 10;
+             INSERT INTO {0}.orders VALUES (1000001, 1, 'new', now()), (1000002, 1, 'new', now()),
+               (1000003, 1, 'new', now()), (1000004, 1, 'new', now()), (1000005, 1, 'new', now());",
+            fx.schema
+        ),
+    );
+    let done = run("run2");
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 5);
+    let notes = fx.query(&format!(
+        "SELECT note, count(*) FROM {}.orders_copy WHERE note IN ('changed', 'new') GROUP BY note ORDER BY note",
+        fx.schema
+    ));
+    assert_eq!(
+        notes,
+        vec![
+            vec![Some("changed".into()), Some("10".into())],
+            vec![Some("new".into()), Some("5".into())],
+        ]
+    );
 }
 
 #[test]
