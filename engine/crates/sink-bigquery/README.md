@@ -37,8 +37,20 @@ on the staging prefix.
 - Each publish is a query: it reads the stage, plus the target for a
   `replace`, and is billed by bytes read on demand, with a 10 MB minimum
   per table. The free tier is 1 TiB of queries a month per billing account.
+- The commit task sets `dexaflow.sink.bytes_billed` and
+  `dexaflow.sink.slot_ms` on its span, from the statistics of the publish
+  job, so the cost of each commit shows in the traces.
 - The stage table expires after seven days, and the commit drops it once
   published.
+
+## Types
+
+The sink stages the Parquet the Parquet sink writes (see the sink type
+table in the engine README), and refuses at plan time the columns that
+table refuses. The load job picks the BigQuery type of each column, with
+one setting of its own: decimals load as `NUMERIC` when they fit
+`NUMERIC(38, 9)` and as `BIGNUMERIC` otherwise, so every decimal the
+staging writes loads.
 
 ## Live suite
 

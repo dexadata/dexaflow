@@ -802,6 +802,9 @@ async fn commit<S: Sink>(
     };
     cx.span()
         .set_attribute(KeyValue::new("dexaflow.commit.outcome", outcome));
+    for (name, value) in sink.commit_attributes() {
+        cx.span().set_attribute(KeyValue::new(name, count(value)));
+    }
     sweep(sink, log, cx).await;
     let _ = log.info(
         "stream committed",

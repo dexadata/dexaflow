@@ -150,6 +150,15 @@ pub enum PublishOutcome {
     AlreadyApplied,
 }
 
+/// What one job used, as BigQuery bills it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct JobCost {
+    /// The bytes billed on demand (`statistics.query.totalBytesBilled`).
+    pub bytes_billed: u64,
+    /// The slot time in milliseconds (`statistics.totalSlotMs`).
+    pub slot_ms: u64,
+}
+
 /// The operations the BigQuery sink needs.
 ///
 /// A job id names one job for good: a second call with the same id returns
@@ -232,6 +241,13 @@ pub trait Warehouse: Send + Sync {
         &self,
         table: &TableId,
     ) -> impl Future<Output = Result<Option<Vec<String>>, Error>> + Send;
+
+    /// What the job `job_id` this warehouse ran used, or `None` when it
+    /// does not know. The default knows none.
+    fn job_cost(&self, job_id: &str) -> Option<JobCost> {
+        let _ = job_id;
+        None
+    }
 
     /// Drops `table` if it exists.
     ///

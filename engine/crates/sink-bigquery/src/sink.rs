@@ -12,7 +12,7 @@ use dexaflow_sink_parquet::{ParquetStaging, ParquetWriter};
 use serde::Deserialize;
 
 use crate::warehouse::{
-    Granularity, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
+    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
 };
 use crate::{TableId, names};
 
@@ -33,6 +33,8 @@ pub struct BigQuerySink<W> {
     observer: Arc<dyn StepObserver>,
     partition: Option<PartitionBy>,
     cluster: Vec<String>,
+    /// What the last publish job that ended used, when the warehouse knows.
+    cost: std::sync::Mutex<Option<JobCost>>,
 }
 
 /// The partitioning a stream asks for, as dbt's `partition_by` names it;
@@ -77,6 +79,7 @@ impl<W: Warehouse> BigQuerySink<W> {
             observer: Arc::new(NoObserver),
             partition: None,
             cluster: Vec::new(),
+            cost: std::sync::Mutex::default(),
         })
     }
 
@@ -221,7 +224,16 @@ impl<W: Warehouse> BigQuerySink<W> {
                     }
                     last = Some(e);
                 }
-                other => return other,
+                other => {
+                    if other.is_ok() {
+                        *self
+                            .cost
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                            self.warehouse.job_cost(&id);
+                    }
+                    return other;
+                }
             }
         }
         Err(Error::Store(
@@ -347,6 +359,19 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
 
     fn class(&self, _mode: LoadMode) -> SinkClass {
         SinkClass::Transactional
+    }
+
+    fn commit_attributes(&self) -> Vec<(&'static str, u64)> {
+        let cost = *self
+            .cost
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cost.map_or_else(Vec::new, |c| {
+            vec![
+                ("dexaflow.sink.bytes_billed", c.bytes_billed),
+                ("dexaflow.sink.slot_ms", c.slot_ms),
+            ]
+        })
     }
 
     fn check_writable(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {

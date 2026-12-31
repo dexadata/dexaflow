@@ -270,6 +270,10 @@ A widened column is written in the wider type, cast with a checked cast
 types), its statistics and bounds come from the cast values, and the table
 schema names the source type it was widened from in the field's `doc`.
 
+The BigQuery sink stages this same Parquet and loads it with a load job,
+which picks the BigQuery type of each column; decimals load as `NUMERIC`
+when they fit `NUMERIC(38, 9)` and as `BIGNUMERIC` otherwise.
+
 ## Rules
 
 The bar is the one the Go code has (ADR 0126 item 7).
