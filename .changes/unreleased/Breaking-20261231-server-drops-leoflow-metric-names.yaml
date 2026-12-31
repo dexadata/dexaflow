@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **The server publishes `dexaflow_*` metrics only.** `observability.metrics.drop_legacy_names` defaults to `true` (#3058), like the chart's `metrics.dropLegacyNames` already did, so `/metrics` no longer serves the `leoflow_*` twin of every family and the scrape is half the size. Set it to `false` (Helm: `metrics.dropLegacyNames: false`, which the chart now renders as an explicit `false`) to keep both names while dashboards and alerts move ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-server-publishes-dexaflow-metrics-only)).
+time: 2026-12-31T22:30:00.000000+00:00

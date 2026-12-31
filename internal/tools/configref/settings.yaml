@@ -2143,9 +2143,9 @@ settings:
     edition: both
     description: >-
       Stop publishing every `dexaflow_*` metric a second time under its pre-rename
-      `leoflow_*` name. The default keeps both, so dashboards and alerts on either
-      name work. An opt-in for operators who do not need the `leoflow_*` names;
-      it halves the scrape. Helm: `metrics.dropLegacyNames`.
+      `leoflow_*` name. On by default since 0.7.0, which halves the scrape; `false`
+      publishes both names again, for dashboards and alerts still written against
+      `leoflow_*`. Helm: `metrics.dropLegacyNames`.
   observability.usage_metrics:
     edition: both
     description: >-
