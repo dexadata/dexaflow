@@ -102,6 +102,7 @@ fn plan(g: &Generation, mode: LoadMode, expected: Expected, to: Option<&str>) ->
         cursor_to: to.map(|c| Cursor(c.into())),
         cursor_column: None,
         capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: Vec::new(),
     }
 }
 
@@ -1897,7 +1898,7 @@ async fn publish(f: &Fixture, run: &str, mode: LoadMode, ids: std::ops::Range<i6
     let head = f.sink.read_cursor().await.unwrap();
     let expected = match mode {
         LoadMode::Replace => Expected::Replaces(head.map(|h| h.commit_id)),
-        LoadMode::Append => Expected::Cursor(head.and_then(|h| h.cursor)),
+        LoadMode::Append | LoadMode::Merge => Expected::Cursor(head.and_then(|h| h.cursor)),
     };
     let m = manifest(&f.sink, plan(&g, mode, expected, Some(run)), &[loc]).await;
     assert_eq!(f.sink.commit(&m).await.unwrap(), CommitOutcome::Applied);

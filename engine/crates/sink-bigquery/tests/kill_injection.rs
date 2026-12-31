@@ -113,6 +113,7 @@ async fn execute(spec: &Spec, observer: Arc<dyn StepObserver>) -> Outcome {
         generation: spec.generation.clone(),
         mode: LoadMode::Append,
         expected: spec.expected.clone(),
+        unique_key: Vec::new(),
         cursor_column: Some("id".into()),
         capture: dexaflow_engine_core::Capture::Cursor,
         cursor_to: Some(Cursor(spec.cursor_to.clone())),

@@ -904,6 +904,13 @@ impl Sink for ParquetSink {
                 "manifest commit id does not match its generation".into(),
             ));
         }
+        if manifest.mode == LoadMode::Merge {
+            // A merge needs the delete files of a later slice (ADR 0127
+            // amendment of 2026-12-31); the plan refuses it before this.
+            return Err(Error::Invalid(
+                "the Parquet sink does not merge yet; use append or replace".into(),
+            ));
+        }
         let mut head = self.pointer.current().await?;
         if let Some(outcome) = self.decided(head.as_ref(), manifest).await? {
             return Ok(outcome);
