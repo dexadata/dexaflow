@@ -144,12 +144,6 @@ paths = ["*/task_instances/*/duration", "rt_up_for_retry/waiting/run/duration"]
 # ---------------------------------------------------------------- DAG and run reads
 
 [[gap]]
-id = "runs-order-by-logical-date"
-issue = 3112
-reason = "GET dagRuns?order_by=logical_date returns the newest first; Airflow returns the oldest first."
-paths = ["act_runs_order/asc/dag_runs/*"]
-
-[[gap]]
 id = "cursor-pagination-fields"
 issue = 3112
 reason = "Collection answers lack next_cursor, previous_cursor and total_entries_limit of the Airflow 3.3 cursor pagination."

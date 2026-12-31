@@ -838,6 +838,8 @@ type Querier interface {
 	ListDagRunsByDagAfter(ctx context.Context, arg ListDagRunsByDagAfterParams) ([]ListDagRunsByDagAfterRow, error)
 	// See GetDagRunWithVersion. One join rather than a lookup per row.
 	ListDagRunsByDagWithVersion(ctx context.Context, arg ListDagRunsByDagWithVersionParams) ([]ListDagRunsByDagWithVersionRow, error)
+	// order_by is the API's column name, "-" in front for descending; NULL keeps
+	// the newest first, which also breaks the ties of the other orders.
 	ListDagRunsFiltered(ctx context.Context, arg ListDagRunsFilteredParams) ([]ListDagRunsFilteredRow, error)
 	// One DAG's task instances across its runs, newest run first, for the
 	// overview's failed tasks: the same state, task id and pool filters as the

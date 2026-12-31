@@ -52,6 +52,7 @@ func (r *Repository) ListDagRunsWithFilter(ctx context.Context, tenant, dagID st
 		StartDateLte:       ptrTimestamptz(filter.StartDateLte),
 		EndDateGte:         ptrTimestamptz(filter.EndDateGte),
 		EndDateLte:         ptrTimestamptz(filter.EndDateLte),
+		OrderBy:            strPtr(filter.OrderBy),
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("listing filtered dag runs: %w", err)

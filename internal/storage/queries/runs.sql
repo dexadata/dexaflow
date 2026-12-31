@@ -78,7 +78,21 @@ WHERE r.tenant_id = sqlc.arg(tenant_id) AND r.dag_id = sqlc.arg(dag_id)
   AND (sqlc.narg('start_date_lte')::timestamptz IS NULL OR r.started_at <= sqlc.narg('start_date_lte'))
   AND (sqlc.narg('end_date_gte')::timestamptz IS NULL OR r.ended_at >= sqlc.narg('end_date_gte'))
   AND (sqlc.narg('end_date_lte')::timestamptz IS NULL OR r.ended_at <= sqlc.narg('end_date_lte'))
-ORDER BY r.logical_date DESC, r.run_id DESC
+-- order_by is the API's column name, "-" in front for descending; NULL keeps
+-- the newest first, which also breaks the ties of the other orders.
+ORDER BY
+  CASE WHEN sqlc.narg('order_by')::text = 'logical_date' THEN r.logical_date END ASC,
+  CASE WHEN sqlc.narg('order_by')::text = 'id' THEN r.id END ASC,
+  CASE WHEN sqlc.narg('order_by')::text = '-id' THEN r.id END DESC,
+  CASE WHEN sqlc.narg('order_by')::text = 'run_id' THEN r.run_id END ASC,
+  CASE WHEN sqlc.narg('order_by')::text = '-run_id' THEN r.run_id END DESC,
+  CASE WHEN sqlc.narg('order_by')::text = 'state' THEN r.state::text END ASC,
+  CASE WHEN sqlc.narg('order_by')::text = '-state' THEN r.state::text END DESC,
+  CASE WHEN sqlc.narg('order_by')::text = 'start_date' THEN r.started_at END ASC NULLS LAST,
+  CASE WHEN sqlc.narg('order_by')::text = '-start_date' THEN r.started_at END DESC NULLS LAST,
+  CASE WHEN sqlc.narg('order_by')::text = 'end_date' THEN r.ended_at END ASC NULLS LAST,
+  CASE WHEN sqlc.narg('order_by')::text = '-end_date' THEN r.ended_at END DESC NULLS LAST,
+  r.logical_date DESC, r.run_id DESC
 LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);
 
 -- name: CountDagRunsFiltered :one

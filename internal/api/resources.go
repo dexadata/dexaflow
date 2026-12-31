@@ -367,6 +367,7 @@ func parseDagRunFilter(c *gin.Context, limit, offset int) (domain.DagRunFilter, 
 		RunIDPattern:       pattern,
 		RunType:            c.Query("run_type"),
 		States:             states,
+		OrderBy:            dagRunOrderBy(c.Query("order_by")),
 		Limit:              limit,
 		Offset:             offset,
 	}
@@ -413,10 +414,36 @@ func runListCursor(c *gin.Context, repo DagRunRepository, versions DagVersionLis
 	return cur.Offset, false
 }
 
-// narrowsBeyondState reports whether f filters on anything but the run state.
-// The keyset cursor only knows states, so such a list pages by offset.
+// dagRunSortColumns maps the order_by names of Airflow's run list to the
+// ones the storage query sorts on: run_after is the logical date in Dexaflow
+// and dag_run_id is the run id.
+var dagRunSortColumns = map[string]string{
+	"id": "id", "state": "state", "run_id": "run_id", "dag_run_id": "run_id",
+	"logical_date": "logical_date", "run_after": "logical_date",
+	"start_date": "start_date", "end_date": "end_date",
+}
+
+// dagRunOrderBy reads GET dagRuns' order_by. The newest first (empty, or
+// "-logical_date" and its run_after twin) is the list's default and comes
+// back empty, so it keeps the keyset cursor; a name the list cannot sort on
+// keeps the default too, as it did before order_by was read.
+func dagRunOrderBy(raw string) string {
+	name, desc := strings.CutPrefix(raw, "-")
+	col, ok := dagRunSortColumns[name]
+	if !ok || (desc && col == "logical_date") {
+		return ""
+	}
+	if desc {
+		return "-" + col
+	}
+	return col
+}
+
+// narrowsBeyondState reports whether f filters on anything but the run state,
+// or sorts on anything but the default. The keyset cursor only knows states
+// and the newest first order, so such a list pages by offset.
 func narrowsBeyondState(f domain.DagRunFilter) bool {
-	return f.RunIDPattern != "" || f.RunIDPrefixPattern != "" || f.RunType != "" ||
+	return f.OrderBy != "" || f.RunIDPattern != "" || f.RunIDPrefixPattern != "" || f.RunType != "" ||
 		f.StartDateGte != nil || f.StartDateLte != nil || f.EndDateGte != nil || f.EndDateLte != nil
 }
 

@@ -1382,6 +1382,13 @@ paths:
             items: { type: string, enum: [queued, running, success, failed] }
           style: form
           explode: true
+        - name: order_by
+          in: query
+          description: >-
+            Sort column, "-" in front for descending: id, state, run_id
+            (or dag_run_id), logical_date (or run_after), start_date, end_date.
+            Without it, or with a name not listed, the newest run comes first.
+          schema: { type: string }
       responses:
         "200":
           description: A page of DAG runs
