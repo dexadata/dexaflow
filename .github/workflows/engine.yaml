@@ -104,6 +104,7 @@ jobs:
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
       DEXAFLOW_ENGINE_TEST_S3: http://test:test@127.0.0.1:4566/engine-lake
+      DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED
     defaults:
       run:
         working-directory: engine
@@ -205,6 +206,7 @@ jobs:
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
       DEXAFLOW_ENGINE_TEST_S3: http://test:test@127.0.0.1:4566/engine-lake
+      DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED
     defaults:
       run:
         working-directory: engine
