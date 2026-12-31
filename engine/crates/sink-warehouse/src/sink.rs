@@ -286,8 +286,8 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
             .clone()
     }
 
-    fn stored_name(&self, column: &str) -> String {
-        self.warehouse.stored_name(column)
+    fn name_fold(&self) -> dexaflow_engine_core::NameFold {
+        self.warehouse.name_fold()
     }
 
     fn check_writable(&self, schema: &Schema) -> Result<(), Error> {
@@ -313,7 +313,7 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
         let want: Vec<(&str, String)> = schema
             .fields()
             .iter()
-            .map(|f| (f.name().as_str(), self.warehouse.stored_name(f.name())))
+            .map(|f| (f.name().as_str(), self.stored_name(f.name())))
             .collect();
         // Two stream columns stored under one name could never both load.
         let mut clashes = Vec::new();
@@ -357,7 +357,7 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
             .fields()
             .iter()
             .filter_map(|f| {
-                let stored = self.warehouse.stored_name(f.name());
+                let stored = self.stored_name(f.name());
                 let column = table.iter().find(|c| c.name == stored)?;
                 let loads = self.warehouse.load_types(f.data_type());
                 (!loads.is_empty() && !loads.contains(&column.kind.as_str())).then(|| {

@@ -167,13 +167,18 @@ pub trait Sink: Send + Sync {
         Vec::new()
     }
 
+    /// How the published table folds the column names it is given (Spec
+    /// 0002): Snowflake stores `order_id` as `ORDER_ID`. Every comparison of
+    /// a stream's columns with the published table's goes through it. The
+    /// default stores names as given.
+    fn name_fold(&self) -> crate::NameFold {
+        crate::NameFold::Exact
+    }
+
     /// The name the published table stores a stream column `column` under:
-    /// the same name, unless the destination folds names by the one rule
-    /// of Spec 0002 (Snowflake stores `order_id` as `ORDER_ID`). Every
-    /// comparison of a stream's columns with the published table's goes
-    /// through it. The default keeps the name.
+    /// [`Sink::name_fold`] applied to it. A sink sets its fold, not this.
     fn stored_name(&self, column: &str) -> String {
-        column.to_owned()
+        self.name_fold().apply(column)
     }
 
     /// The column names of the table the sink has published, in order, or

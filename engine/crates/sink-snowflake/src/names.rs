@@ -1,7 +1,7 @@
 //! Snowflake names, checked once so every statement can quote them without
 //! escaping, and the statement ids the SQL API can be asked about again.
 
-use dexaflow_engine_core::{CommitId, Error};
+use dexaflow_engine_core::{CommitId, Error, NameFold};
 use sha2::{Digest, Sha256};
 
 /// The longest identifier Snowflake takes.
@@ -25,7 +25,7 @@ pub struct SnowflakeTable {
 fn part(what: &str, raw: &str) -> Result<String, Error> {
     let value = match raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
         Some(quoted) => quoted.to_owned(),
-        None => raw.to_ascii_uppercase(),
+        None => NameFold::Upper.apply(raw),
     };
     if value.is_empty()
         || value.chars().count() > MAX_IDENTIFIER
@@ -136,18 +136,12 @@ impl dexaflow_sink_warehouse::TableName for SnowflakeTable {
 /// [`Error::Invalid`] for a name Snowflake refuses or that would need
 /// escaping.
 pub fn quote_column(name: &str) -> Result<String, Error> {
-    let folded = part("column", &fold_column(name)).map_err(|_| {
+    let folded = part("column", &NameFold::Upper.apply(name)).map_err(|_| {
         Error::Invalid(format!(
             "column name {name:?} cannot be loaded into Snowflake"
         ))
     })?;
     Ok(format!("\"{folded}\""))
-}
-
-/// The name Snowflake stores a stream's column under: folded to upper
-/// case, as [`quote_column`] writes it.
-pub(crate) fn fold_column(name: &str) -> String {
-    name.to_ascii_uppercase()
 }
 
 /// The statement id of the `run`-th statement of `kind` of `commit_id` for
@@ -226,7 +220,7 @@ mod tests {
     #[test]
     fn columns_fold_to_upper_case() {
         assert_eq!(quote_column("order id").unwrap(), r#""ORDER ID""#);
-        assert_eq!(quote_column("ação").unwrap(), r#""AçãO""#);
+        assert_eq!(quote_column("ação").unwrap(), r#""AÇÃO""#);
         assert!(quote_column(r#"a"b"#).is_err());
         assert!(quote_column("").is_err());
     }

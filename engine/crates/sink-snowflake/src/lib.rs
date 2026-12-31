@@ -28,7 +28,7 @@
 //! column names (folded) but not types, until a live run pins the types
 //! `INFER_SCHEMA` gives; `published_columns` returns the names as
 //! Snowflake stores them, upper case, and the plan does not map them
-//! through `Sink::stored_name` yet, so a schema policy other than the
+//! through `Sink::name_fold` yet, so a schema policy other than the
 //! sink's own check reads every column as new.
 //!
 //! Experimental (ADR 0135 item 3): the tests run against hand-written

@@ -7,6 +7,7 @@
 
 mod error;
 mod ids;
+mod naming;
 mod observer;
 mod records;
 mod sink;
@@ -14,6 +15,7 @@ mod source;
 
 pub use error::{BoxError, Error};
 pub use ids::{Attempt, CommitId, Generation, StreamRef, check_name};
+pub use naming::NameFold;
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{
     ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest, SinkHead,

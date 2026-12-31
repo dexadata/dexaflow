@@ -6,7 +6,9 @@ use std::fmt::Debug;
 use std::future::Future;
 
 use arrow_schema::DataType;
-use dexaflow_engine_core::{CommitId, Cursor, Error, Expected, LoadMode, SinkHead, StreamIdentity};
+use dexaflow_engine_core::{
+    CommitId, Cursor, Error, Expected, LoadMode, NameFold, SinkHead, StreamIdentity,
+};
 
 /// A table name of one warehouse, checked so every statement can quote it
 /// without escaping.
@@ -259,11 +261,11 @@ pub trait Warehouse: Send + Sync {
         table: &Self::Table,
     ) -> impl Future<Output = Result<Option<Vec<Column>>, Error>> + Send;
 
-    /// The name the target stores a stream's column `column` under: the
-    /// same name, unless the warehouse folds names (Snowflake stores
-    /// `order_id` as `ORDER_ID`, Spec 0002). The default keeps the name.
-    fn stored_name(&self, column: &str) -> String {
-        column.to_owned()
+    /// How the target folds the column names it is given (Spec 0002):
+    /// Snowflake stores `order_id` as `ORDER_ID`. The default stores names
+    /// as given.
+    fn name_fold(&self) -> NameFold {
+        NameFold::Exact
     }
 
     /// The type names a staged column of type `arrow` loads as, in the
@@ -382,7 +384,7 @@ mod tests {
     #[test]
     fn the_defaults_keep_names_and_report_nothing() {
         let w = Defaults;
-        assert_eq!(w.stored_name("order_id"), "order_id");
+        assert_eq!(w.name_fold(), NameFold::Exact);
         assert_eq!(w.load_types(&DataType::Int64), &[] as &[&str]);
         assert_eq!(w.statement_cost("id"), vec![]);
     }

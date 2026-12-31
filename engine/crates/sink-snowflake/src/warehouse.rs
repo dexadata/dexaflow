@@ -1,6 +1,6 @@
 //! The Snowflake side of the warehouse commit protocol.
 
-use dexaflow_engine_core::{CommitId, Cursor, Error, SinkHead};
+use dexaflow_engine_core::{CommitId, Cursor, Error, NameFold, SinkHead};
 use dexaflow_engine_credentials::{Bearer, Fetch};
 use dexaflow_sink_warehouse::{Column, Publish, PublishOutcome, Tables, Warehouse};
 
@@ -250,8 +250,8 @@ impl<F: Fetch<Output = Bearer>> Warehouse for Snowflake<F> {
         }
     }
 
-    fn stored_name(&self, column: &str) -> String {
-        names::fold_column(column)
+    fn name_fold(&self) -> NameFold {
+        NameFold::Upper
     }
 
     async fn columns(&self, table: &SnowflakeTable) -> Result<Option<Vec<Column>>, Error> {
