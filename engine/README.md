@@ -14,6 +14,7 @@ environment variables and exit codes, so the engine needs no gRPC client.
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
 | `crates/source-contract` | What every source decides the same way: views, the cursor window with its safety lag, the snapshot budget, the schema policy across plans. |
 | `crates/source-mysql` | The MySQL source: its own client of the protocol, binary rows decoded straight into Arrow, TLS verified by default, snapshot or windowed plans. |
+| `crates/source-sqlserver` | The SQL Server source: TDS rows decoded straight into Arrow, TLS verified by default, snapshot isolation or windowed plans on rowversion, integer or time cursors. The type table is in `src/types.rs`. |
 
 ## Working here
 
@@ -187,6 +188,19 @@ the engine test environment makes:
 ```sh
 docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.4
 export DEXAFLOW_ENGINE_TEST_MYSQL="mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED"
+```
+
+The SQL Server kit needs `DEXAFLOW_ENGINE_TEST_SQLSERVER`, a list of
+`key=value` pairs separated by `;` that names a server where the login may
+create databases and logins (`sa` of a throwaway instance, 2022 or newer).
+The source always verifies TLS, so the server needs a certificate for
+`localhost` and the kit needs its PEM root in `server_ca`. The SQL Server
+step of the engine test environment makes both. The strict mode test (TDS 8)
+also needs `DEXAFLOW_ENGINE_TEST_SQLSERVER_STRICT=1`, since SQL Server 2022
+on Linux does not speak it and 2025 does:
+
+```sh
+export DEXAFLOW_ENGINE_TEST_SQLSERVER="host=127.0.0.1;port=1433;user=sa;password=Dexa_test_1;server_ca=/tmp/mssqltls/ca.pem;host_name_in_certificate=localhost"
 ```
 
 ## Rules

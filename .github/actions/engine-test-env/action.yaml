@@ -1,9 +1,8 @@
 name: Engine test environment
 description: >-
   The servers, toolchain, cargo tools and readers the engine tests and the
-  mutation shards need: a Postgres and a MySQL with TLS for the conformance
-  kits, the S3
-  bucket of the stream tests (the job declares the LocalStack service), the
+  mutation shards need: a Postgres, a MySQL and a SQL Server with TLS for the
+  conformance kits, the S3 bucket of the stream tests (the job declares the LocalStack service), the
   pinned Rust toolchain, the cached cargo tools and build, and the Iceberg
   readers of the kill injection suite. Run after checkout.
 runs:
@@ -70,6 +69,37 @@ runs:
           sleep 2
         done
         docker logs engine-mysql
+        exit 1
+
+    - name: Start a SQL Server with TLS for the conformance kit
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        # The source always verifies TLS, so the server gets a certificate
+        # for localhost that a throwaway root signs, and forces encryption.
+        # SQL Server 2022 is the oldest release the source supports; its
+        # strict mode (TDS 8) test runs only against 2025, so it skips here.
+        mkdir mssql-tls && cd mssql-tls
+        openssl req -x509 -newkey rsa:2048 -nodes \
+          -keyout root.key -out root.pem -days 1 -subj "/CN=engine CI root"
+        openssl req -newkey rsa:2048 -nodes \
+          -keyout server.key -out server.csr -subj "/CN=localhost"
+        printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n' > san.cnf
+        openssl x509 -req -in server.csr -CA root.pem -CAkey root.key -CAcreateserial \
+          -out server.pem -days 1 -extfile san.cnf
+        chmod 644 server.key
+        printf '[network]\ntlscert = /certs/server.pem\ntlskey = /certs/server.key\ntlsprotocols = 1.2\nforceencryption = 1\n' > mssql.conf
+        docker run -d --name engine-mssql -p 1433:1433 \
+          -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD=Dexa_test_1 \
+          -v "$PWD:/certs:ro" -v "$PWD/mssql.conf:/var/opt/mssql/mssql.conf:ro" \
+          mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+        echo "DEXAFLOW_ENGINE_TEST_SQLSERVER=host=127.0.0.1;port=1433;user=sa;password=Dexa_test_1;server_ca=$PWD/root.pem;host_name_in_certificate=localhost" >> "$GITHUB_ENV"
+        for _ in $(seq 1 60); do
+          if docker exec engine-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa \
+            -P Dexa_test_1 -C -Q "SELECT 1" > /dev/null 2>&1; then exit 0; fi
+          sleep 2
+        done
+        docker logs engine-mssql
         exit 1
 
     - name: Create the S3 bucket of the stream tests

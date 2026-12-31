@@ -116,3 +116,32 @@ text.
   start.
 - **Best effort type coercion.** It hides data loss until someone
   reconciles totals.
+
+## Amendment (2026-12-31): SQL Server time types past microseconds are truncated
+
+Item 6 asks for a lossless mapping or a refusal. SQL Server's time types
+(`datetime2`, `datetimeoffset` and `time`) default to scale 7, 100
+nanoseconds, while Arrow timestamps in microseconds are what every sink
+holds, and `datetime` counts in 1/300 of a second. Refusing these columns
+would refuse nearly every SQL Server table, and reading them as text would
+lose the type. So they are the single exception to lossless reads:
+
+1. **A value is truncated to the microsecond, never rounded.** Rounding
+   could carry a value into the next second, day or year; truncation keeps
+   the order of values and never moves one past a bound. The field keeps the
+   source type in its metadata (`dexaflow.source_type`), the plan lists the
+   truncated columns, and the stream setting `unknown_types: fail` refuses
+   them, naming each column and a cast that holds the column exactly (for
+   example `datetime2(6)`).
+2. **A cursor compares at the source's own precision.** The plan reads the
+   upper bound of a time cursor as the column's maximum rounded up to the
+   next microsecond, and every comparison runs in SQL Server at scale 7, so
+   two values in the same microsecond fall in the same window, and a window
+   never skips nor repeats a row.
+3. **`datetimeoffset` is read as the instant.** The value becomes a UTC
+   timestamp in microseconds, and the offset it was written with is not
+   kept. A stream that needs the offset casts the column to text.
+
+The type table of the SQL Server source, in `src/types.rs`, lists every
+truncated type, and the conformance kit checks the truncation and the
+cursor bound with values that differ only past the microsecond.
