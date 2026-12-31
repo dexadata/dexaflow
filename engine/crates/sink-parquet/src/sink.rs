@@ -1009,8 +1009,14 @@ impl Sink for ParquetSink {
         }
     }
 
-    /// See [`ParquetSink::check_create_only`].
+    /// See [`ParquetSink::check_create_only`]. A sink that publishes
+    /// through a catalog writes no metadata file: the catalog's commit is
+    /// the compare and set, and [`ParquetSink::check_catalog`] proves it,
+    /// so the store gets no probe and needs no conditional writes.
     async fn check_publish(&self, generation: &Generation) -> Result<(), Error> {
+        if self.catalog.is_some() {
+            return Ok(());
+        }
         self.check_create_only(generation).await
     }
 

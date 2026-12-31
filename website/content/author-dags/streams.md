@@ -80,7 +80,10 @@ let two commits both publish and one would be lost. A probe a failed plan
 leaves behind goes with the retention sweep. Stores known to pass
 the check: Amazon S3, Google Cloud Storage, a local folder, RustFS and
 LocalStack. Any other S3 compatible store passes or fails it on its first
-plan.
+plan. A sink that publishes through an [Iceberg REST
+catalog](#publishing-through-an-iceberg-rest-catalog) writes no metadata
+file: the catalog's commit is the conditional write, so its store gets no
+probe.
 
 Clearing a stream's plan task starts a new load. What that load does is the
 mode's rule: `replace` swaps the previous load's data, `merge` is
