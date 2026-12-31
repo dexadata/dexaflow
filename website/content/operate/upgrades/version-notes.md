@@ -2809,6 +2809,23 @@ Before upgrading, search your projects for `context:` and `labels:` under
 context, keep `dexaflow.yaml` in the directory the build should read and list
 the shared files in `include_paths`.
 
+## Upgrading to 0.7.0: the server publishes dexaflow metrics only
+
+Since 0.7.0 `observability.metrics.drop_legacy_names` defaults to `true`
+([#3058](https://github.com/dexadata/dexaflow/issues/3058)): `/metrics` serves
+each family once, under its `dexaflow_*` name, and stops the `leoflow_*` twin
+that every family had since the rename. The chart's `metrics.dropLegacyNames`
+already defaulted to `true`; this change makes `dexaflow local`, a server run
+from a config file and every other install behave the same.
+
+- **Check** dashboards, alerts and recording rules for `leoflow_`. Each
+  `leoflow_<name>` has a `dexaflow_<name>` with the same labels and values.
+- **To keep both names** while they move, set
+  `observability.metrics.drop_legacy_names: false`, or
+  `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES=false`. On the chart,
+  `metrics.dropLegacyNames: false` now renders that explicit `false`; before
+  0.7.0 it rendered nothing.
+
 ## Upgrading to 0.7.0: traces report dexaflow-server
 
 The server's spans carry `service.name=dexaflow-server` instead of
