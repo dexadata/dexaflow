@@ -11,6 +11,7 @@ environment variables and exit codes, so the engine needs no gRPC client.
 | Crate | What it is |
 |---|---|
 | `crates/dexaflow-engine` | The binary the agent starts. |
+| `crates/sink-warehouse` | The commit protocol every warehouse sink shares: Parquet staged per generation, a stage table per commit, the head precondition and the commit log in one transaction, statement ids asked about again after a lost answer (ADR 0127). BigQuery is its first user. |
 | `crates/sink-bigquery` | The BigQuery sink: staged Parquet loaded into a stage table, published with the stream's head and commit log in one multi statement transaction (ADR 0127, ADR 0128). |
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
 
