@@ -13,16 +13,6 @@
 # ---------------------------------------------------------------- run state
 
 [[gap]]
-id = "run-state-from-leaves"
-issue = 3097
-reason = "Dexaflow decides the run state from every task; Airflow decides it from the leaf tasks, so a failed middle task with a successful all_done leaf fails the run here and succeeds there."
-paths = [
-  "br_invalid_id/*/run/state", "br_invalid_id/wait_*",
-  "rs_leaf_decides/*/run/state", "rs_leaf_decides/wait_*",
-  "rt_exhausted/*/run/state", "rt_exhausted/wait_*",
-]
-
-[[gap]]
 id = "mark-success-resumes-run"
 issue = 3108
 reason = "Marking a failed task success does not reopen its run: Airflow requeues the run and runs the upstream_failed downstream, Dexaflow keeps the run failed and the downstream upstream_failed."
