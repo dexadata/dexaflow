@@ -68,8 +68,8 @@ func liteEngineEnabled() (bool, error) {
 
 // engineExecutor maps the executor mode for a run with the engine on or off.
 // Off, mode is returned unchanged. On, "auto" becomes "subprocess" with a note
-// for the user, and "k8s" is refused: its task pods run the DAG's image, which
-// carries no engine binary yet.
+// for the user, and "k8s" is refused: its task pods would run whatever engine
+// their cached base image holds, not the binary Local found and checked.
 func engineExecutor(mode string, enabled bool) (resolved, note string, err error) {
 	if !enabled {
 		return mode, "", nil
