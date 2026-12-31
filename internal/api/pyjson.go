@@ -12,7 +12,9 @@ import (
 
 // jsonNode is a decoded JSON value that keeps the order of an object's keys
 // and the text of a number, so it can be written back the way Python's
-// json.dumps writes what json.loads read.
+// json.dumps writes what json.loads read. Two edges still differ from Python:
+// a number keeps its text (Python writes 1e3 back as 1000.0), and a duplicate
+// key is kept twice (Python keeps the last value at the first key's place).
 type jsonNode struct {
 	kind   byte // '{', '[', 's' (string), 'n' (number), 'l' (true, false, null)
 	keys   []string
