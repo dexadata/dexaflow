@@ -158,6 +158,29 @@ to `engine-next`, not to `main`
 - After the GA, one pull request from `engine-next` to `main` opens 1.1, with
   the full regression and the upgrade test from 1.0.
 
+## The v1-next integration branch (until the 0.7.0 GA)
+
+While `main` finishes the 0.7.0, the fixes the Airflow conformance suite asks
+for in the 1.0.0 milestone (`test/conformance/known-gaps.toml`, issues #3108
+to #3112) merge to `v1-next`, not to `main`. They change behavior users see
+(retries, run state after a mark, the task context, API fields), so they wait
+for the minor that may carry them:
+
+- Open those pull requests against `v1-next`, with the 1.0.0 milestone and a
+  changelog fragment, as for `main`. They get the `ci.yaml` checks, the
+  changelog, docs and API compatibility guards and the Dexaflow side of the
+  conformance workflow, and each one deletes the `known-gaps.toml` entry of
+  the gap it closes.
+- Every merge waits for a review of its final head by someone other than its
+  author, as on `main`. A push after the review needs a new one.
+- Merge `main` into `v1-next` at least once a week (`git merge origin/main`,
+  never a rebase, since the branch is shared), push, and dispatch a full run
+  and the conformance suite, which runs nightly only on `main`:
+  `gh workflow run ci.yaml --ref v1-next` and
+  `gh workflow run airflow-conformance.yaml --ref v1-next`.
+- After the 0.7.0 GA, one reviewed pull request from `v1-next` to `main`
+  brings the fixes, before the 1.0.0 rc.1, and the branch is deleted.
+
 ## How the changelog flows
 
 `CHANGELOG.md` is assembled, not edited. Each pull request records its change

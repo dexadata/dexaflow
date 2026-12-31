@@ -9,7 +9,8 @@
 name: API compatibility
 on:
   pull_request:
-    branches: [main, "release-*"]
+    # v1-next: the 1.0.0 conformance fixes (RELEASING.md), guarded as for main.
+    branches: [main, "release-*", v1-next]
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 # pull-requests: read lets the job read the CURRENT labels from the API rather
