@@ -40,6 +40,18 @@ func seedRunningRetriableTask(t *testing.T, repo *storage.Repository, sched *sto
 	return runUUID
 }
 
+// failureKind reads task "t"'s last_failure_kind, "" when none.
+func failureKind(t *testing.T, pg *storage.Postgres, ctx context.Context, runUUID string) string {
+	t.Helper()
+	var kind string
+	if err := pg.Pool.QueryRow(ctx,
+		`SELECT COALESCE(last_failure_kind, '') FROM task_instances WHERE dag_run_id = $1::uuid AND task_id = 't'`, runUUID,
+	).Scan(&kind); err != nil {
+		t.Fatalf("read failure kind: %v", err)
+	}
+	return kind
+}
+
 // taskRow reads task "t"'s state, try_number, max_tries and error message.
 func taskRow(t *testing.T, pg *storage.Postgres, ctx context.Context, runUUID string) (state string, try, maxTries int, msg string) {
 	t.Helper()
@@ -69,9 +81,10 @@ func stepScheduler(t *testing.T, store *storage.SchedulerStore, ctx context.Cont
 
 // TestReportFinalFailureSpendsTheRetryBudget: a task that raised
 // AirflowFailException, or a sensor that raised AirflowSensorTimeout, fails
-// without a retry, as on Airflow. The report spends the budget in its own
-// guarded write, so the planner never moves the task to up_for_retry and the
-// run fails at once, which is what sends its alert. An ordinary failure of the
+// without a retry, as on Airflow. The report marks the failure final in its
+// own guarded write, so the planner never moves the task to up_for_retry and
+// the run fails at once, which is what sends its alert. max_tries keeps the
+// task's retries, as Airflow reports them (#3109). An ordinary failure of the
 // same task still goes to up_for_retry.
 func TestReportFinalFailureSpendsTheRetryBudget(t *testing.T) {
 	pg, repo, sched, exec, ctx := openExecPG(t)
@@ -84,8 +97,11 @@ func TestReportFinalFailureSpendsTheRetryBudget(t *testing.T) {
 		if err := exec.ReportFinalFailure(ctx, id, 1, reason); err != nil {
 			t.Fatalf("ReportFinalFailure: %v", err)
 		}
-		if state, try, maxTries, _ := taskRow(t, pg, ctx, runUUID); state != "failed" || try != 1 || maxTries != 1 {
-			t.Fatalf("after the report: state=%s try=%d max_tries=%d, want failed 1 1", state, try, maxTries)
+		if state, try, maxTries, _ := taskRow(t, pg, ctx, runUUID); state != "failed" || try != 1 || maxTries != 9 {
+			t.Fatalf("after the report: state=%s try=%d max_tries=%d, want failed on try 1 with its eight retries kept in max_tries 9", state, try, maxTries)
+		}
+		if kind := failureKind(t, pg, ctx, runUUID); kind != "final" {
+			t.Fatalf("after the report: last_failure_kind=%q, want final", kind)
 		}
 		stepScheduler(t, sched, ctx, 6)
 		state, try, _, msg := taskRow(t, pg, ctx, runUUID)
@@ -106,6 +122,9 @@ func TestReportFinalFailureSpendsTheRetryBudget(t *testing.T) {
 		}
 		if _, try, maxTries, _ := taskRow(t, pg, ctx, runUUID); maxTries != try+8 {
 			t.Errorf("after a clear: try=%d max_tries=%d, want the eight retries back", try, maxTries)
+		}
+		if kind := failureKind(t, pg, ctx, runUUID); kind != "" {
+			t.Errorf("after a clear: last_failure_kind=%q, want none", kind)
 		}
 	})
 
@@ -146,12 +165,15 @@ func TestFailTaskFinalSpendsTheRetryBudget(t *testing.T) {
 			if err != nil {
 				t.Fatalf("settle: %v", err)
 			}
-			want := 9
+			wantKind := ""
 			if final {
-				want = 1
+				wantKind = "final"
 			}
-			if state, _, maxTries, _ := taskRow(t, pg, ctx, runUUID); state != "failed" || maxTries != want {
-				t.Errorf("state=%s max_tries=%d, want failed with max_tries %d", state, maxTries, want)
+			if state, _, maxTries, _ := taskRow(t, pg, ctx, runUUID); state != "failed" || maxTries != 9 {
+				t.Errorf("state=%s max_tries=%d, want failed with max_tries 9, the task's retries kept (#3109)", state, maxTries)
+			}
+			if kind := failureKind(t, pg, ctx, runUUID); kind != wantKind {
+				t.Errorf("last_failure_kind=%q, want %q", kind, wantKind)
 			}
 		})
 	}

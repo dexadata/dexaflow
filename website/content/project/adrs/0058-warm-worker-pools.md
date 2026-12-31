@@ -328,3 +328,18 @@ Prove each before enable — none is provable in fakes:
 Enable is gated on these passing AND the D2 enforce flips
 (`agent_token_transport=exchange`, `secret_liveness_mode=enforce`), plus the
 bootstrap worker-scoped exchange (a pre-enable security item, tracked separately).
+
+## Amendment (2026-12-30): a warm pod is sized by the task sizing rule (#3127)
+
+A warm pod and the choice of which tasks run on one now come from the same
+rule that sizes a dedicated pod (`domain.TaskSizing`). The warm pod gets what
+a task that declares no resources gets on a dedicated pod. A task runs on a
+warm worker only when it would run there exactly as on its own pod: the same
+CPU, memory and ephemeral storage limit, and no request above what the warm
+pod reserves in a dimension it reserves. A task that a dedicated pod would
+give a larger, a smaller or another limit takes a dedicated pod.
+
+Before, the warm pod, the placement decision and the register response each
+kept a copy of the rule, and a copy that forgot a default gave the same task
+another ceiling depending on where it landed (#3124). With `executor.unit` set
+nothing changes (ADR 0066 §3).

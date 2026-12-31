@@ -127,7 +127,8 @@ promote_docs_version() { # <tag>
 # scratch worktree, push docs/promote-<tag>, and open its pull request unless
 # one is open already. Prints "<number> <head sha>", or nothing when the root
 # needs no change. Every message goes to stderr, so a caller can capture the
-# answer with $(...).
+# answer with $(...). Exits 3 when the branch was pushed but its pull request
+# could not be opened, 1 or 2 on any other failure.
 docs_promote_pr() {
 	local tag="$1" fetch="${2:-}" auto="${3:-}" repo="$DOCS_PROMOTE_REPO" t wt branch sha remote_tree pr body
 	[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { warn "not a GA tag: $tag"; return 2; }
@@ -180,7 +181,10 @@ docs_promote_pr() {
 		gh pr create --repo "$DOCS_PROMOTE_SLUG" --base main --head "$branch" --label skip-changelog \
 			--title "docs: publish $tag at the documentation root" --body "$body" >/dev/null 2>&1 || true
 		pr="$(gh pr list --repo "$DOCS_PROMOTE_SLUG" --head "$branch" --state open --json number -q '.[0].number' 2>/dev/null || true)"
-		[ -n "$pr" ] || { warn "pushed $branch but could not open its pull request; open it by hand: gh pr create --base main --head $branch --label skip-changelog"; return 2; }
+		# 3, not 2: the push is done and the branch waits on origin. The Docs
+		# promote workflow without DOCS_PROMOTE_TOKEN may not open pull requests,
+		# and the cut, which runs this again as a person, opens it.
+		[ -n "$pr" ] || { warn "pushed $branch but could not open its pull request; open it by hand: gh pr create --base main --head $branch --label skip-changelog"; return 3; }
 		log "opened pull request #$pr ($branch)" >&2
 	else
 		log "pull request #$pr ($branch) is already open" >&2
@@ -220,7 +224,7 @@ self_test() {
 	git -C "$r" fetch -q origin && git -C "$r" checkout -q -b operator-branch
 	mkdir -p "$tmp/bin"
 	# shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
-	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$GH_LOG"\ncase "$*" in *"pr list"*) [ -f "$GH_OPEN" ] && echo 42 ;; *"pr create"*) touch "$GH_OPEN" ;; esac\nexit 0\n' >"$tmp/bin/gh"
+	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$GH_LOG"\ncase "$*" in *"pr list"*) [ -f "$GH_OPEN" ] && echo 42 ;; *"pr create"*) [ -n "$GH_CREATE_FAILS" ] && exit 1; touch "$GH_OPEN" ;; esac\nexit 0\n' >"$tmp/bin/gh"
 	chmod +x "$tmp/bin/gh"
 	# log writes to stdout here, as cut-release.sh's does: the answer on stdout
 	# must stay clean of it, or the cut reads a log line as the PR number.
@@ -280,6 +284,16 @@ self_test() {
 	rc=0; _pr v3.0.0 fetch >/dev/null || rc=$?
 	_eq "$rc" 1 "a versions.json with no latest leg fails before any push"
 	_eq "$(git -C "$tmp/origin.git" rev-parse -q --verify refs/heads/docs/promote-v3.0.0 >/dev/null && echo pushed || echo no)" no "and pushes nothing"
+
+	# A token that may push but not open pull requests (the Docs promote
+	# workflow without DOCS_PROMOTE_TOKEN): the branch is on origin for the cut
+	# to find, and the answer is its own exit code, not a failure of the push.
+	git -C "$r" reset -q --hard "$(git -C "$tmp/origin.git" rev-parse docs/promote-v2.0.0)"
+	git -C "$r" push -q -f origin HEAD:main 2>/dev/null
+	rm -f "$tmp/gh.open"
+	rc=0; GH_CREATE_FAILS=1 _pr v4.0.0 fetch >/dev/null || rc=$?
+	_eq "$rc" 3 "a pull request that cannot be opened after the push exits 3"
+	_eq "$(git -C "$tmp/origin.git" show docs/promote-v4.0.0:README.md 2>/dev/null)" 'helm install x --version 4.0.0' "and leaves the pushed branch for the cut"
 
 	# The entry point.
 	rc=0; bash "${BASH_SOURCE[0]}" >/dev/null 2>&1 || rc=$?

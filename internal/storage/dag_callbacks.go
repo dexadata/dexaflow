@@ -207,8 +207,12 @@ func (s *ExecutionStore) dagCallbackSpec(ctx context.Context, run queries.DagRun
 		MaxTries:            1,
 		DeclaredVariables:   declaredVariables(task, spec),
 		DeclaredConnections: declaredConnections(task, spec),
-		DagCallback:         kind,
-		DagCallbackTIJSON:   tiJSON,
+		// The version's declared-only gates (domain.SecretUseGate) hold the
+		// callback to its declared names, as they hold every task of it.
+		VariablesDeclaredOnly:   spec.VariablesDeclaredOnly,
+		ConnectionsDeclaredOnly: spec.ConnectionsDeclaredOnly,
+		DagCallback:             kind,
+		DagCallbackTIJSON:       tiJSON,
 	}, nil
 }
 

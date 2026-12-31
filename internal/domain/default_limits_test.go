@@ -119,60 +119,51 @@ func TestNilDefaultLimitsIsANoOp(t *testing.T) {
 	}
 }
 
-// A warm pod (ADR 0058) is created before any task is known, so without a unit
-// it is sized as a task that declares nothing: the default limits, with
-// Kubernetes setting the requests to them. Nil without default limits, leaving
-// warm pods unsized as before.
-func TestDefaultLimitsWarmResources(t *testing.T) {
-	var none *DefaultLimits
-	if got := none.WarmResources(); got != nil {
-		t.Errorf("nil WarmResources = %+v; want nil", got)
-	}
-	limits, err := ParseDefaultLimits("2", "4Gi")
+// TestDefaultRequestsBelowTheLimit (#3121): with a default request, a
+// dimension the task leaves empty gets the default limit as its ceiling and
+// the default request as its reservation (Burstable), instead of Kubernetes
+// setting the request to the limit. A task's own request or limit wins, and a
+// limit the task declares without a request keeps Kubernetes' request = limit.
+func TestDefaultRequestsBelowTheLimit(t *testing.T) {
+	d, err := ParseTaskDefaults(TaskDefaultsConfig{LimitsCPU: "2", LimitsMemory: "4Gi", RequestsCPU: "250m", RequestsMemory: "512Mi"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := limits.WarmResources()
-	want := &Resources{Limits: &ResourceQuantity{CPU: "2", Memory: "4Gi"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("WarmResources = %+v; want %+v", got, want)
+	q := func(cpu, memory string) *ResourceQuantity { return &ResourceQuantity{CPU: cpu, Memory: memory} }
+	cases := []struct {
+		name               string
+		in                 Resources
+		wantReq, wantLimit *ResourceQuantity
+	}{
+		{"nothing declared", Resources{}, q("250m", "512Mi"), q("2", "4Gi")},
+		{"own cpu request", Resources{Requests: q("100m", "")}, q("100m", "512Mi"), q("2", "4Gi")},
+		{"own request above the default limit", Resources{Requests: q("3", "")}, q("3", "512Mi"), q("3", "4Gi")},
+		{"own cpu limit only", Resources{Limits: q("1", "")}, q("", "512Mi"), q("1", "4Gi")},
+	}
+	for _, c := range cases {
+		got := d.Apply(c.in)
+		if *got.Requests != *c.wantReq || *got.Limits != *c.wantLimit {
+			t.Errorf("%s: Apply = requests %+v limits %+v, want %+v %+v", c.name, *got.Requests, *got.Limits, *c.wantReq, *c.wantLimit)
+		}
 	}
 }
 
-// A task whose own resources would get a larger limit than the warm pod's (a
-// declared limit or a request above the default) does not fit a warm pod sized
-// by the default limits, so it takes a dedicated pod where it keeps that limit.
-func TestDefaultLimitsWarmEligible(t *testing.T) {
-	limits, err := ParseDefaultLimits("2", "4Gi")
-	if err != nil {
-		t.Fatal(err)
+// TestDefaultRequestsNeedALimit: a default request is refused without a
+// default limit in its dimension (it would leave the task unbounded) and above
+// that limit (the API server refuses a request above its limit).
+func TestDefaultRequestsNeedALimit(t *testing.T) {
+	for name, c := range map[string]TaskDefaultsConfig{
+		"cpu request, no cpu limit": {LimitsMemory: "4Gi", RequestsCPU: "250m"},
+		"memory request, no limits": {RequestsMemory: "512Mi"},
+		"request above the limit":   {LimitsCPU: "1", RequestsCPU: "2"},
+		"not a quantity":            {LimitsCPU: "2", RequestsCPU: "lots"},
+		"zero request":              {LimitsCPU: "2", RequestsCPU: "0"},
+	} {
+		if _, err := ParseTaskDefaults(c); err == nil {
+			t.Errorf("%s: ParseTaskDefaults accepted %+v", name, c)
+		}
 	}
-	cases := map[string]struct {
-		res  *Resources
-		want bool
-	}{
-		"no resources":                {nil, true},
-		"requests within the default": {&Resources{Requests: &ResourceQuantity{CPU: "500m", Memory: "1Gi"}}, true},
-		"limit equal to the default":  {&Resources{Limits: &ResourceQuantity{Memory: "4Gi"}}, true},
-		"request above the default":   {&Resources{Requests: &ResourceQuantity{Memory: "8Gi"}}, false},
-		"limit above the default":     {&Resources{Limits: &ResourceQuantity{CPU: "4"}}, false},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			if got := limits.WarmEligible(TaskSpec{TaskID: "t", Resources: c.res}); got != c.want {
-				t.Errorf("WarmEligible = %v; want %v", got, c.want)
-			}
-		})
-	}
-	var none *DefaultLimits
-	if !none.WarmEligible(TaskSpec{TaskID: "t", Resources: &Resources{Limits: &ResourceQuantity{CPU: "64"}}}) {
-		t.Error("nil default limits must leave every task warm-eligible, as before")
-	}
-	cpuOnly, err := ParseDefaultLimits("2", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cpuOnly.WarmEligible(TaskSpec{TaskID: "t", Resources: &Resources{Requests: &ResourceQuantity{Memory: "64Gi"}}}) {
-		t.Error("a dimension without a default limit must not make a task warm-ineligible")
+	if d, err := ParseTaskDefaults(TaskDefaultsConfig{LimitsCPU: "2", RequestsCPU: "2"}); err != nil || d == nil {
+		t.Errorf("request equal to the limit: %v", err)
 	}
 }

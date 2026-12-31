@@ -449,8 +449,10 @@ type Querier interface {
 	FailStoppedTenantTaskInstances(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	// FailTaskInstanceIfActive for a recovered final failure: the task's code
 	// raised AirflowFailException or a sensor's AirflowSensorTimeout, so the retry
-	// budget is spent in the same write, as on Airflow, and the planner does not
-	// move the task to up_for_retry. A clear restores it. Guarded the same way.
+	// failure is marked final in the same write, as on Airflow, and the planner
+	// does not move the task to up_for_retry. max_tries keeps the task's retries,
+	// as Airflow reports them (#3109). A clear resets the mark. Guarded the same
+	// way.
 	FailTaskInstanceFinalIfActive(ctx context.Context, arg FailTaskInstanceFinalIfActiveParams) error
 	// Settle a task instance failed from the pod reconciler, guarded by id,
 	// try_number and attempt_epoch (ADR 0052, ADR 0051 amendment): try_number bumps
@@ -495,7 +497,7 @@ type Querier interface {
 	FailTaskInstanceOverInfraMark(ctx context.Context, arg FailTaskInstanceOverInfraMarkParams) (string, error)
 	// A time wait whose target lies beyond the sensor's timeout ends at once,
 	// in one write and without waiting: failed, or skipped under soft_fail,
-	// spending the retry budget as AirflowSensorTimeout does. Guarded like
+	// with no retry, as AirflowSensorTimeout does. Guarded like
 	// DeferTimeWait.
 	FailTimeWait(ctx context.Context, arg FailTimeWaitParams) (int64, error)
 	// The sign-in a person typed the user code of, while it can still be
@@ -1139,6 +1141,15 @@ type Querier interface {
 	// another register, but not the KEY SHARE lock every dag_runs insert takes on
 	// its DAG, so run creation is not blocked while a version registers.
 	LockDagByDagID(ctx context.Context, arg LockDagByDagIDParams) (Dag, error)
+	// The run a user's task mark cleared downstream task instances of, read again
+	// and locked at the end of the mark's transaction, whatever its state (#3108).
+	// The mark decides whether to re-open the run on this row: the run it read
+	// before the transaction may have been settled since, and a settle still in
+	// flight is waited for, which a state predicate would not do (a row whose
+	// visible version does not match is skipped without waiting). The mark has
+	// written the task instances first, the order the orphan reaper takes (task
+	// instances, then the run).
+	LockDagRunAfterMark(ctx context.Context, arg LockDagRunAfterMarkParams) (DagRun, error)
 	// Locks the run a delete is removing, before its XCom index rows, in the order
 	// retention takes them (run, then children), so the two never deadlock, and an
 	// XCom indexed meanwhile waits on the run instead of escaping the key list

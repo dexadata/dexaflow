@@ -154,7 +154,7 @@ image:      ghcr.io/dexadata/dexaflow-runtime:py3.11-{{< latest-version v >}}@sh
    beside `dag.py`, other Python modules beside it, a subdirectory with
    Python files (a package), or `dependencies`, `connectors` (except, on
    the data variant, those whose providers it installs), `system_packages`, `include_paths`, `base_image`, `build.dockerfile`,
-   a `build.context` other than `.`, `dbt` or `dbt_groups` in
+   `dbt` or `dbt_groups` in
    `dexaflow.yaml`. The project is walked as the content label walks it, so
    `exclude_paths` and the `.dockerignore` apply; Python test files
    (`test_*.py`, `*_test.py`, `conftest.py`) and an empty top-level

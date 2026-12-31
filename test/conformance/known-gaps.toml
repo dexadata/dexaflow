@@ -10,31 +10,7 @@
 # match nothing. `issue` is the GitHub issue that tracks the gap, when one
 # exists.
 
-# ---------------------------------------------------------------- run state
-
-[[gap]]
-id = "mark-success-resumes-run"
-issue = 3108
-reason = "Marking a failed task success does not reopen its run: Airflow requeues the run and runs the upstream_failed downstream, Dexaflow keeps the run failed and the downstream upstream_failed."
-paths = ["act_mark/task_marked/*", "act_mark/wait_*", "act_mark/run_marked/*"]
-
 # ---------------------------------------------------------------- tries
-
-[[gap]]
-id = "clear-counts-a-try-that-never-ran"
-issue = 3109
-reason = "Clearing a failed task with its downstream gives an upstream_failed child try 2 and max_tries 1 when it then runs; on Airflow a task that never ran keeps try 1 and max_tries 0."
-paths = ["act_clear_failed/cleared/task_instances/after/*", "act_clear_failed/cleared/tries/after/*"]
-
-[[gap]]
-id = "fail-fast-zeroes-max-tries"
-issue = 3109
-reason = "A task that fails at once (AirflowFailException, a sensor timeout) reports max_tries 0; Airflow keeps the task's retries in max_tries."
-paths = [
-  "rt_fail_exception/*/max_tries",
-  "rt_sensor_timeout/*/max_tries",
-  "rt_sensor_reschedule_timeout/*/max_tries",
-]
 
 [[gap]]
 id = "try-history-while-up-for-retry"

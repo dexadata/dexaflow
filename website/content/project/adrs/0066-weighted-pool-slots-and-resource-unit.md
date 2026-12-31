@@ -173,3 +173,12 @@ fit is refused when it is pushed instead of waiting forever.
 - Delivered in independent PRs, each with its tests first: (1) `pool_slots` in
   the spec, parser, YAML and the weighted gate; (2) the unit at dispatch and
   registration; (3) the starvation reservation; (4) `max_task_pool_slots`.
+
+## Amendment (2026-12-30): the unit is one case of the task sizing rule (#3127)
+
+The unit's sizing (`ResourceUnit.Apply`), its warm pod (one unit) and its
+warm placement (a size 1 task that declares no resources) are unchanged, and
+are now one case of `domain.TaskSizing`, which also covers installs without a
+unit. "With no unit, warm placement is unchanged" in the Warm workers point
+above no longer holds: without a unit a task runs warm only with exactly the
+limits it would get on a dedicated pod (ADR 0058, amendment of 2026-12-30).

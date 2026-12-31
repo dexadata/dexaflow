@@ -33,6 +33,7 @@ CONTEXT_KEYS_NOT_PROVIDED = {
     "asset_state_store": "assets are not delivered to the task pod",
     "inlet_events": "assets are not delivered to the task pod",
     "inlets": "assets are not delivered to the task pod",
+    "loop": "task loops (Airflow 3.4) are refused at compile time",
     "outlet_events": "assets are not delivered to the task pod",
     "outlets": "assets are not delivered to the task pod",
     "triggering_asset_events": "assets are not delivered to the task pod",
@@ -53,10 +54,15 @@ TI_ATTRIBUTES_NOT_PROVIDED = {
     "bundle_instance": "the image carries the DAG; there is no DAG bundle",
     "context_carrier": "no trace context is delivered to the task",
     "dag_version_id": "the DAG version id is not delivered to the task",
+    "expanded_ti_count": "the pod runs one task instance; no mapping data is delivered",
     "id": "the task instance row is not delivered to the task",
     "is_mapped": "no mapping data is delivered",
+    "loop": "task loops (Airflow 3.4) are refused at compile time",
+    "loop_decision": "task loops (Airflow 3.4) are refused at compile time",
     "mark_success_url": "the task instance row is not delivered to the task",
     "queue": "the task instance row is not delivered to the task",
+    "region_id": "task loops (Airflow 3.4) are refused at compile time",
+    "region_index": "task loops (Airflow 3.4) are refused at compile time",
     "rendered_map_index": "no mapping data is delivered",
     "get_dag": "the runtime does not load the DAG object",
     "get_dagrun_state": "needs the metastore, which the task cannot reach",
@@ -70,6 +76,7 @@ TI_ATTRIBUTES_NOT_PROVIDED = {
     "get_template_context": "the runtime hands the context to execute() and callbacks",
     "render_templates": "the runtime renders the template fields itself",
     "sentry_integration": "Sentry is not integrated",
+    "update_dagrun_note": "needs the metastore, which the task cannot reach",
 }
 
 # Task SDK DagRun fields the runtime's dag_run does not have (#2474).

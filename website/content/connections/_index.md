@@ -139,6 +139,13 @@ in `update_mask` and the server writes only those. To remove a password, set
 the connection again from the CLI with an empty one
 (`dexaflow connections set <id> --conn-type <type> --password ''`).
 
+A stored password is kept only while the connection points where it did. An
+edit that moves it to another server (a new host name or port, a new
+`conn_type`, or a new endpoint key in `extra` such as `endpoint_url`) must
+send the password again, and every `***` secret of `extra` too; otherwise the
+write is refused with a 400 that names the fields. A new path on the same
+server (a webhook of another space, for example) keeps the password.
+
 ## Connectors by category
 
 Every documented connector grouped by domain: its `conn_type`, the provider package the `connectors:` sugar expands to, and its category. Click a name for the full recipe (URI shape, example DAG, how to test).

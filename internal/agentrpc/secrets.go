@@ -274,22 +274,46 @@ func (s *Server) secretCaller(ctx context.Context, kind string) (*auth.AgentIden
 }
 
 // deliverSecrets reads the caller's secrets of one kind under the scoping
-// policy: only the declared names when deliversDeclaredOnly says so, otherwise
-// the whole tenant set, with the permissive narrow-scope warning. scoped and
+// policy: only the declared names under enforce, and under permissive when the
+// task declared some of that kind or its version is declared-only for it
+// (domain.SecretUseGate); otherwise the whole tenant set, with the permissive
+// empty-declaration warning. Only a task that declared nothing of a kind gets
+// the whole tenant vault of that kind under permissive, so code that runs in a
+// declaring task (a library it imports, a compromised dependency) cannot read
+// the tenant's other secrets of that kind. The kinds are scoped apart: a task
+// that declares only connections still receives every variable. scoped and
 // all are the store's reads of that kind.
+//
+// The declaration comes from the attempt's cached view (xcomSpec), loaded at
+// most once per attempt (#3099). A load failure fails closed: Unavailable
+// under permissive, which the agent retries, rather than hand a declaring task
+// the whole vault, and Internal under enforce, which must never fall back to
+// the whole vault when the declared set cannot be determined. The scoping is
+// resolved server-side from the token identity, never from anything the agent
+// claims.
 func (s *Server) deliverSecrets(ctx context.Context, id *auth.AgentIdentity, kind string,
 	scoped func(context.Context, string, []string) (map[string]string, error),
 	all func(context.Context, string) (map[string]string, error),
 ) (map[string]string, error) {
-	declaredOnly, err := s.deliversDeclaredOnly(ctx, id, kind)
-	if err != nil {
-		return nil, err
-	}
-	if declaredOnly {
-		declared, derr := s.declaredNames(ctx, id, kind)
-		if derr != nil {
-			return nil, derr
+	policy := s.scopingPolicy()
+	if policy == ScopingOff {
+		out, err := all(ctx, id.TenantID)
+		if err != nil {
+			return nil, internalStatus("fetching "+kind, err, attemptAttrs(id)...)
 		}
+		return out, nil
+	}
+	view, err := s.xcomSpec(ctx, id)
+	if err != nil {
+		if policy == ScopingEnforce {
+			return nil, internalStatus("loading task spec for scope enforcement", err, attemptAttrs(id)...)
+		}
+		slog.Warn("loading task spec for secret scoping; refusing delivery until it loads",
+			append(attemptAttrs(id), "kind", kind, "error", err)...)
+		return nil, status.Error(codes.Unavailable, "loading task spec for secret scoping")
+	}
+	declared, declaredOnly := view.declared(kind)
+	if policy == ScopingEnforce || declaredOnly {
 		out, serr := scoped(ctx, id.TenantID, declared)
 		if serr != nil {
 			return nil, internalStatus("fetching "+kind, serr, attemptAttrs(id)...)
@@ -300,129 +324,33 @@ func (s *Server) deliverSecrets(ctx context.Context, id *auth.AgentIdentity, kin
 	if err != nil {
 		return nil, internalStatus("fetching "+kind, err, attemptAttrs(id)...)
 	}
-	// permissive warns on a narrow declaration; off disables the warn entirely.
-	if s.scopingPolicy() == ScopingPermissive {
-		s.warnIfNarrowerScope(ctx, id, kind, out)
-	}
+	s.warnEmptyScope(ctx, id, kind, out)
 	return out, nil
 }
 
-// deliversDeclaredOnly reports whether the task receives only the secrets it
-// declared: always under enforce, and under permissive when the task declared
-// any of this kind or its version is declared-only for the kind (a version a
-// principal without the use permission registered, domain.SecretUseGate).
-// Only a task that declared nothing of a kind gets the whole
-// tenant vault of that kind under permissive, so code that runs in a declaring
-// task (a library it imports, a compromised dependency) cannot read the
-// tenant's other secrets of that kind. The kinds are scoped apart: a task that
-// declares only connections still receives every variable, as before.
-// A spec-load failure under permissive fails closed with Unavailable, which
-// the agent retries, rather than hand a declaring task the whole vault;
-// enforce fails closed in declaredNames.
-func (s *Server) deliversDeclaredOnly(ctx context.Context, id *auth.AgentIdentity, kind string) (bool, error) {
-	switch s.scopingPolicy() {
-	case ScopingEnforce:
-		return true, nil
-	case ScopingPermissive:
-		spec, err := s.store.TaskSpec(ctx, *id)
-		if err != nil {
-			slog.Warn("loading task spec for secret scoping; refusing delivery until it loads",
-				append(attemptAttrs(id), "kind", kind, "error", err)...)
-			return false, status.Error(codes.Unavailable, "loading task spec for secret scoping")
-		}
-		if kind == "connections" {
-			return len(spec.DeclaredConnections) > 0 || spec.ConnectionsDeclaredOnly, nil
-		}
-		return len(spec.DeclaredVariables) > 0 || spec.VariablesDeclaredOnly, nil
-	default:
-		return false, nil
-	}
-}
-
-// declaredNames resolves the caller's declared secret set for enforce mode from
-// its task spec (E1a threaded it onto the agent-facing spec). kind is
-// "variables" or "connections". A spec-load failure fails the RPC closed
-// (Internal): under enforce we must never fall back to the whole vault when the
-// declared set cannot be determined. The scoping is resolved server-side from
-// the token identity, never from anything the agent claims.
-func (s *Server) declaredNames(ctx context.Context, id *auth.AgentIdentity, kind string) ([]string, error) {
-	spec, err := s.store.TaskSpec(ctx, *id)
-	if err != nil {
-		return nil, internalStatus("loading task spec for scope enforcement", err, attemptAttrs(id)...)
-	}
-	if kind == "connections" {
-		return spec.DeclaredConnections, nil
-	}
-	return spec.DeclaredVariables, nil
-}
-
-// warnIfNarrowerScope emits a structured WARN log and a best-effort audit event
+// warnEmptyScope emits a structured WARN log and a best-effort audit event
 // when a task that declared no secrets of this kind receives the whole tenant
 // vault of that kind under permissive (ADR 0045 §Settled #3, ADR 0055, #800):
-// under enforce it would receive nothing. A task that declares any name of a
-// kind is delivered only its declared set (deliversDeclaredOnly) and never gets
-// here. It never changes what is delivered and records counts only, never
-// secret names or values. kind is "variables" or "connections". It warns once
-// per DAG version and kind in this process: that is every DAG that never
-// declared, and a warning per attempt would write an audit row on every
-// delivery under the default.
-func (s *Server) warnIfNarrowerScope(ctx context.Context, id *auth.AgentIdentity, kind string, delivered map[string]string) {
-	// The declared set lives on the task spec (ADR 0045). Loading it is only for
-	// the warning; a load failure must never affect delivery, which already
-	// succeeded, so log and return without warning.
-	spec, err := s.store.TaskSpec(ctx, *id)
-	if err != nil {
-		slog.Warn("loading task spec for secret-scope warning; skipping warn",
-			"ti", id.TaskInstanceID, "kind", kind, "error", err)
-		return
-	}
-	declared := spec.DeclaredVariables
-	if kind == "connections" {
-		declared = spec.DeclaredConnections
-	}
-	declaredCount, deliveredCount, warn := scopeGap(declared, delivered)
-	if !warn {
-		return
-	}
-	if len(declared) == 0 && !s.emptyScopeWarned.first(id.TenantID, id.DagID, id.DagVersionID, kind) {
+// under enforce it would receive nothing. deliverSecrets calls it only for a
+// task with no declaration of the kind, so it needs no spec. It never changes
+// what is delivered and records counts only, never secret names or values.
+// kind is "variables" or "connections". It warns once per DAG version and kind
+// in this process: that is every DAG that never declared, and a warning per
+// attempt would write an audit row on every delivery under the default.
+func (s *Server) warnEmptyScope(ctx context.Context, id *auth.AgentIdentity, kind string, delivered map[string]string) {
+	if len(delivered) == 0 || !s.emptyScopeWarned.first(id.TenantID, id.DagID, id.DagVersionID, kind) {
 		return
 	}
 	slog.Warn("task received the full secret vault but declared no secrets of this kind; under secret_scoping: enforce it would receive zero secrets",
 		"ti", id.TaskInstanceID, "tenant", id.TenantID, "dag", id.DagID, "run", id.RunID,
-		"task", id.TaskID, "kind", kind, "declared", declaredCount, "delivered", deliveredCount)
+		"task", id.TaskID, "kind", kind, "declared", 0, "delivered", len(delivered))
 	if s.secretAudit == nil {
 		return
 	}
-	if aerr := s.secretAudit.RecordSecretScopeWarning(ctx, id.TenantID, id.DagID, id.RunID, id.TaskID, kind, declaredCount, deliveredCount); aerr != nil {
+	if aerr := s.secretAudit.RecordSecretScopeWarning(ctx, id.TenantID, id.DagID, id.RunID, id.TaskID, kind, 0, len(delivered)); aerr != nil {
 		slog.Warn("recording secret-scope warning audit event",
 			"ti", id.TaskInstanceID, "kind", kind, "error", aerr)
 	}
-}
-
-// scopeGap compares a task's declared secret names against the full tenant set it
-// is about to receive. It returns the count of declared names that are actually
-// delivered, the delivered total, and whether that declaration is a strict subset
-// (covering fewer than all delivered secrets, including an empty declaration), the
-// condition the warn phase records. E1a rejects declaring a name that does not exist,
-// so a declared name is expected to be delivered; a name that is not is simply not
-// counted, keeping the comparison robust.
-func scopeGap(declared []string, delivered map[string]string) (declaredCount, deliveredCount int, strictSubset bool) {
-	deliveredCount = len(delivered)
-	if deliveredCount == 0 {
-		return 0, 0, false
-	}
-	if len(declared) == 0 {
-		return 0, deliveredCount, true
-	}
-	seen := make(map[string]struct{}, len(declared))
-	for _, name := range declared {
-		if _, ok := delivered[name]; ok {
-			seen[name] = struct{}{}
-		}
-	}
-	declaredCount = len(seen)
-	strictSubset = declaredCount < deliveredCount
-	return declaredCount, deliveredCount, strictSubset
 }
 
 // emptyScopeWarnCap bounds emptyScopeWarnings. Past it the set starts over, so a

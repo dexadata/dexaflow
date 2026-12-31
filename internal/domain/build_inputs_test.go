@@ -164,3 +164,33 @@ func TestBuildSecretIDCannotNameADirectory(t *testing.T) {
 		t.Errorf("validateInputs(npm.token-1) = %v, want nil", err)
 	}
 }
+
+// build.context other than "." and a non-empty build.labels are refused by
+// Validate, naming the field; the defaults pass (#1062).
+func TestValidateRefusesUnsupportedBuildFields(t *testing.T) {
+	for name, tc := range map[string]struct {
+		b    *BuildConfig
+		want string
+	}{
+		"parent context": {&BuildConfig{Context: ".."}, `build.context ".." is not supported`},
+		"sub context":    {&BuildConfig{Context: "sub"}, `build.context "sub" is not supported`},
+		"labels":         {&BuildConfig{Labels: map[string]string{"team": "data"}}, "build.labels is not supported"},
+		"default":        {&BuildConfig{}, ""},
+		"dot":            {&BuildConfig{Context: "."}, ""},
+		"dot slash":      {&BuildConfig{Context: "./"}, ""},
+		"empty labels":   {&BuildConfig{Labels: map[string]string{}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := buildInputsCfg(tc.b).Validate()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Validate: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Validate = %v, want it to name %q", err, tc.want)
+			}
+		})
+	}
+}
