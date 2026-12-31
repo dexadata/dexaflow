@@ -37,6 +37,11 @@ a write in the sink. It has to rest on one atomic step in the sink.
    commit task keeps the generation, so a rerun commit finds its id
    applied and changes nothing. No clear counter is added to the control
    plane.
+
+   > **Note (2026-12, ADR 0136).** ADR 0136 makes the commit value the
+   > public record of a publish and the plan and data values internal, and
+   > a generation with nothing to publish ends in a successful commit
+   > (`nothing_new`) instead of a skipped one.
 3. **Staging is attempt scoped.** A data task writes only under
    `<staging>/<stream>/<generation>/<task>/<try>.<epoch>/`. Try and epoch
    together are unique per pod; the agent exports the epoch to the engine
@@ -48,6 +53,11 @@ a write in the sink. It has to rest on one atomic step in the sink.
    so only the live attempt's marker is recorded. The commit task reads
    those return values and no directory listing: the manifest holds the
    files of exactly those markers, and every other file is an orphan.
+
+   > **Note (2026-12, ADR 0136).** Under ADR 0136 the commit also depends
+   > on the plan task directly, with the trigger rule
+   > `none_failed_min_one_success` for every stream, and the byte limits of
+   > the three values are set there.
 5. **Commit id.** The commit id is a deterministic hash of (tenant, DAG,
    stream, generation). The sink records it in the same atomic step that
    publishes the data.
