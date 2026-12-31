@@ -45,4 +45,17 @@ exclude_re = [
   # that one statement and no other (a lost session fails BEGIN first), so
   # no test reaches it. The missing stage itself is tested.
   'replace match guard e.code\(\).is_some_and\(\|c\| c.code\(\) == "42P01"\) with true in recount',
+  # The MySQL client never flushes or shuts its transport down: tokio-rustls
+  # writes each record out in poll_write, and a connection ends by drop.
+  'replace <impl AsyncWrite for Transport>::poll_flush',
+  'replace <impl AsyncWrite for Transport>::poll_shutdown',
+  # A plan reads no column as text unless its source says so: the default
+  # is the empty list, which is what this mutant returns.
+  'replace Planned::text_columns -> Vec<String> with vec!\[\]',
+  # The default fold of `Sink::name_fold` is `NameFold::Exact`, the
+  # default value of the enum.
+  'replace Sink::name_fold -> crate::NameFold with Default::default\(\)',
+  # Looking a split key up for a single split or a view gives the same
+  # plan at the cost of one query (see the function's comment).
+  'wants_split_key',
 ]

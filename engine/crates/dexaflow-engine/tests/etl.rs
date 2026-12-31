@@ -413,6 +413,15 @@ impl Attempt<'_> {
         let _ = std::fs::remove_file(result);
     }
 
+    /// Runs the attempt to its end and returns its task log.
+    fn log(&self) -> String {
+        let (mut cmd, _, _) = self.command();
+        let out = cmd.output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(0), "{stderr}");
+        stderr
+    }
+
     fn metrics(&self) -> Value {
         let (_, _, metrics) = self.command();
         serde_json::from_slice(&std::fs::read(metrics).unwrap()).unwrap()
@@ -433,6 +442,15 @@ fn attempt<'a>(fx: &'a Fixture, run: &'a str, role: &'a str, mode: &'a str) -> A
 }
 
 /// Runs `a` to its end and returns its exit code and log.
+/// The plan's "stream planned" line of the task log on stderr.
+fn planned_line(stderr: &str) -> Value {
+    stderr
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["msg"] == "stream planned")
+        .unwrap_or_else(|| panic!("no plan line in {stderr}"))
+}
+
 fn failed(a: &Attempt<'_>) -> (Option<i32>, String) {
     let (mut cmd, _, _) = a.command();
     let out = cmd.output().unwrap();
@@ -533,6 +551,18 @@ fn a_fanned_out_stream_reads_a_session_snapshot_on_its_first_data_task() {
     .ok();
     assert_eq!(done["outcome"], "applied");
     assert_eq!(fx.visible_rows(), ROWS as u64);
+}
+
+#[test]
+fn the_plan_logs_why_it_has_its_splits() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    let plan = attempt(&fx, "run1", "plan", "replace");
+    let line = planned_line(&plan.log());
+    let value = plan.ok();
+    let reason = line["split_reason"].as_str().unwrap();
+    assert!(!reason.is_empty(), "{line}");
+    assert_eq!(reason, value["source"]["split_reason"], "{line}");
 }
 
 #[test]

@@ -17,7 +17,8 @@
 use dexaflow_sink_postgres::PostgresSink;
 use dexaflow_source_postgres::TableRef;
 
-use super::etl::{POSTGRES_TYPES, RETENTION_EXTRA, RunError, retention};
+use super::connector::POSTGRES_TYPES;
+use super::etl::{RETENTION_EXTRA, RunError, retention};
 use super::{Connection, Secret, StreamSpec};
 
 /// The Postgres sink of `spec` on `conn`.
