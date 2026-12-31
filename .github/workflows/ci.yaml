@@ -13,7 +13,14 @@ on:
   push:
     branches: [main, "release-*"]
   pull_request:
-    branches: [main, "release-*"]
+    # v1-next: the integration branch of the 1.0.0 conformance fixes until they
+    # go to main in one reviewed pull request. Its pull requests get the same
+    # checks; pushes to it run nothing, so it costs the Actions queue only per
+    # pull request.
+    branches: [main, "release-*", v1-next]
+  # The weekly merge of main into v1-next dispatches a full run on it, since
+  # pushes there run nothing.
+  workflow_dispatch: {}
   # Kept so the merge queue (#1569) can be switched back on in the ruleset
   # without a workflow change: a required check has to report on merge_group
   # too. No job reads the pull_request payload unguarded.
