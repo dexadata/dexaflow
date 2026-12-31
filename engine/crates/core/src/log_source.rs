@@ -30,28 +30,34 @@ pub enum LogEvent {
     /// A table's shape, sent before the first rows of the table and again
     /// whenever it changes.
     Table(LogTable),
-    /// Rows a transaction changed in one table. The batch has the columns
-    /// of the last [`LogEvent::Table`] of that table, every non key column
-    /// nullable, then [`crate::OP`] and [`crate::UNCHANGED`]; the driver
-    /// adds the other change columns. A key change is a delete row with
-    /// the old key followed by an insert row.
+    /// A transaction that committed starts. A reader sends only
+    /// transactions that committed, whole, one after the other, never
+    /// interleaved: `Begin`, its rows, `Commit`.
+    Begin {
+        /// The commit position: a reader started from here sends nothing
+        /// of this transaction or an earlier one. Known at the start so
+        /// the driver can skip what a table already holds.
+        position: String,
+        /// The source's commit time, microseconds since the Unix epoch.
+        commit_micros: Option<i64>,
+        /// The source's transaction id (Postgres xid, MySQL GTID).
+        xid: Option<String>,
+    },
+    /// Rows the open transaction changed in one table. The batch has the
+    /// columns of the last [`LogEvent::Table`] of that table, then
+    /// [`crate::OP`] and [`crate::UNCHANGED`]; the driver adds the other
+    /// change columns. A key change is a delete row with the old key
+    /// followed by an insert row.
     Rows {
         /// The table.
         table: String,
         /// The rows, in the order the transaction made them.
         batch: RecordBatch,
     },
-    /// The transaction whose rows came since the last commit is whole. A
-    /// reader sends rows only of transactions that committed, one
-    /// transaction after the other, never interleaved.
+    /// The open transaction is whole.
     Commit {
-        /// The commit position: where a reader started from here sends
-        /// nothing of this transaction or an earlier one.
+        /// The position its `Begin` gave.
         position: String,
-        /// The source's commit time, microseconds since the Unix epoch.
-        commit_micros: Option<i64>,
-        /// The source's transaction id (Postgres xid, MySQL GTID).
-        xid: Option<String>,
     },
     /// Nothing of the captured tables is pending up to `position`. The
     /// driver may move the stream head there with no rows, which is how
