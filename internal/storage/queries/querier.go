@@ -1399,6 +1399,8 @@ type Querier interface {
 	// Task instance states, newest try of each task, for the running runs of the
 	// given DAGs plus the named runs (run_keys holds "dag_id/run_id").
 	// A run without task instances still appears, with a NULL state and 0.
+	// The running runs come through idx_dag_runs_dag_state and each named run
+	// through dag_runs_unique, so a DAG's other runs are never read.
 	RecentRunTaskStateCounts(ctx context.Context, arg RecentRunTaskStateCountsParams) ([]RecentRunTaskStateCountsRow, error)
 	// A pod CREATE was refused by cluster backpressure — a ResourceQuota 403 or an
 	// API Priority & Fairness 429 (ADR 0053). Back off the next attempt to $3 WITHOUT

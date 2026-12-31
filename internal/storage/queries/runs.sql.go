@@ -4470,12 +4470,19 @@ func (q *Queries) PollExternalWait(ctx context.Context, arg PollExternalWaitPara
 }
 
 const recentRunTaskStateCounts = `-- name: RecentRunTaskStateCounts :many
-WITH runs AS (
-    SELECT d.dag_id AS dag_id_text, dr.id, dr.run_id, dr.state::text AS run_state, dr.logical_date
+WITH asked AS (
+    SELECT d.id, d.dag_id AS dag_id_text
     FROM dags d
-    JOIN dag_runs dr ON dr.dag_id = d.id
     WHERE d.tenant_id = $1 AND d.dag_id = ANY($2::text[])
-      AND (dr.state = 'running' OR (d.dag_id || '/' || dr.run_id) = ANY($3::text[]))
+), runs AS (
+    SELECT a.dag_id_text, dr.id, dr.run_id, dr.state::text AS run_state, dr.logical_date
+    FROM asked a
+    JOIN dag_runs dr ON dr.dag_id = a.id AND dr.state = 'running'
+    UNION
+    SELECT a.dag_id_text, dr.id, dr.run_id, dr.state::text AS run_state, dr.logical_date
+    FROM asked a
+    JOIN unnest($3::text[]) AS k(key) ON left(k.key, length(a.dag_id_text) + 1) = a.dag_id_text || '/'
+    JOIN dag_runs dr ON dr.dag_id = a.id AND dr.run_id = substr(k.key, length(a.dag_id_text) + 2)
 ), newest AS (
     SELECT DISTINCT ON (ti.dag_run_id, ti.task_id, ti.map_index) ti.dag_run_id, ti.state
     FROM task_instances ti
@@ -4506,6 +4513,8 @@ type RecentRunTaskStateCountsRow struct {
 // Task instance states, newest try of each task, for the running runs of the
 // given DAGs plus the named runs (run_keys holds "dag_id/run_id").
 // A run without task instances still appears, with a NULL state and 0.
+// The running runs come through idx_dag_runs_dag_state and each named run
+// through dag_runs_unique, so a DAG's other runs are never read.
 func (q *Queries) RecentRunTaskStateCounts(ctx context.Context, arg RecentRunTaskStateCountsParams) ([]RecentRunTaskStateCountsRow, error) {
 	rows, err := q.db.Query(ctx, recentRunTaskStateCounts, arg.TenantID, arg.DagIds, arg.RunKeys)
 	if err != nil {

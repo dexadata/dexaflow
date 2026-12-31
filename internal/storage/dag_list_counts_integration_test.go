@@ -185,6 +185,51 @@ WHERE d.dag_id = $1`, dagID, success); err != nil {
 	}
 }
 
+// TestRecentRunTaskStatesReadOnlyTheAskedRuns guards the cost of the Dags
+// list task counters, which the UI polls: the running runs come through
+// idx_dag_runs_dag_state and each named run through dag_runs_unique, so a
+// DAG with a long history is not walked run by run on every poll.
+func TestRecentRunTaskStatesReadOnlyTheAskedRuns(t *testing.T) {
+	repo, _, ctx := openRepo(t)
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	dagID := fmt.Sprintf("recent_cost_%d", time.Now().UnixNano())
+	registerSpec(t, repo, ctx, dagID, []domain.TaskSpec{{TaskID: "t", Type: domain.TaskTypePython}})
+	if _, err := pool.Exec(ctx, `INSERT INTO dag_runs (tenant_id, dag_id, dag_version_id, run_id, logical_date, state, trigger)
+SELECT d.tenant_id, d.id, v.id, 'r' || g, now() - g * interval '1 minute',
+       CASE WHEN g = 1 THEN 'running' ELSE 'success' END::dag_run_state, 'manual'
+FROM dags d JOIN LATERAL (SELECT id FROM dag_versions WHERE dag_id = d.id LIMIT 1) v ON true,
+     generate_series(1, 301) g
+WHERE d.dag_id = $1`, dagID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `ANALYZE dag_runs`); err != nil {
+		t.Fatal(err)
+	}
+	var tenant string
+	if err := pool.QueryRow(ctx, `SELECT tenant_id::text FROM dags WHERE dag_id = $1`, dagID).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := repo.RecentRunTaskStates(ctx, "default", []string{dagID}, []string{dagID + "/r5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := map[string]bool{}
+	for _, r := range rows {
+		runs[r.RunID] = true
+	}
+	if len(runs) != 2 || !runs["r1"] || !runs["r5"] {
+		t.Fatalf("runs = %v, want the running r1 and the named r5", runs)
+	}
+	sql := readNamedQuery(t, "runs.sql", "RecentRunTaskStateCounts")
+	if read := dagRunRowsVisited(t, ctx, pool, sql, []any{tenant, []string{dagID}, []string{dagID + "/r5"}}); read > 10 {
+		t.Errorf("RecentRunTaskStateCounts visited %d dag_runs rows to read 2 runs of a DAG with 301, want only the runs it returns", read)
+	}
+}
+
 // dagRunRowsVisited runs EXPLAIN ANALYZE on sql and returns how many dag_runs
 // rows its scans touched, the rows a filter dropped included.
 func dagRunRowsVisited(t *testing.T, ctx context.Context, pool *pgxpool.Pool, sql string, args []any) int {
