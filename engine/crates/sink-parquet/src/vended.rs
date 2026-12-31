@@ -152,6 +152,7 @@ fn storage_endpoint(props: &BTreeMap<String, String>) -> Result<Option<&str>, Er
 pub(crate) async fn s3_store(
     pointer: Arc<RestPointer>,
     location: &str,
+    allowed: &crate::sink::EndpointCheck,
 ) -> Result<(Arc<dyn ObjectStore>, Path), Error> {
     let (bucket, prefix) = bucket_of(location)?;
     // The first fetch proves the catalog vends keys, and gives the store's
@@ -178,6 +179,7 @@ pub(crate) async fn s3_store(
     // builder starts empty, so no key of the connection or the pod reaches
     // a host the catalog chose.
     if let Some(endpoint) = storage_endpoint(&props)? {
+        allowed(endpoint)?;
         b = b
             .with_endpoint(endpoint.trim_end_matches('/'))
             .with_allow_http(endpoint.starts_with("http://"))

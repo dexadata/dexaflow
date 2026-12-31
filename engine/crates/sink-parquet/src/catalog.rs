@@ -1400,6 +1400,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_vended_storage_endpoint_passes_the_endpoint_check_before_any_key_goes_there() {
+        let schema = TableSchema::of(&Schema::new(vec![Field::new("a", DataType::Int64, false)]))
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .0;
+        let mut md = TableMetadata::new("s3://lake/wh/t", schema, 1);
+        md.table_uuid = "00000000-0000-4000-8000-000000000001".into();
+        let body = serde_json::json!({
+            "metadata-location": "s3://lake/wh/t/metadata/00000-x.metadata.json",
+            "metadata": serde_json::to_value(&md).unwrap_or_else(|e| unreachable!("{e}")),
+            "config": {"s3.access-key-id": "vended-id", "s3.secret-access-key": "vended-key",
+                "s3.endpoint": "https://store.example.com"},
+        });
+        let body: &'static str = Box::leak(body.to_string().into_boxed_str());
+        let f = fake(vec![
+            ("GET /catalog/v1/config", 200, "{}"),
+            ("GET /catalog/v1/namespaces/ns/tables/t", 200, body),
+        ])
+        .await;
+        let sink = |check: std::sync::Arc<crate::EndpointCheck>| {
+            let mut c = CatalogConfig::new(&f.uri, vec!["ns".into()], "t");
+            c.vended_credentials = true;
+            crate::ParquetSink::new(
+                std::sync::Arc::new(object_store::memory::InMemory::new()),
+                object_store::path::Path::from("wh/t"),
+                "s3://lake/wh/t",
+                crate::WriterOptions::default(),
+            )
+            .with_catalog(c)
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .with_endpoint_check(check)
+        };
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = std::sync::Arc::clone(&asked);
+        let allowed = sink(std::sync::Arc::new(move |u: &str| {
+            log.lock()
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .push(u.to_owned());
+            Ok(())
+        }))
+        .at_catalog_table()
+        .await;
+        assert!(allowed.is_ok(), "{:?}", allowed.err());
+        assert_eq!(
+            *asked.lock().unwrap_or_else(|e| unreachable!("{e}")),
+            ["https://store.example.com"]
+        );
+        let refused = sink(std::sync::Arc::new(|_: &str| {
+            Err(dexaflow_engine_core::Error::Invalid("not that host".into()))
+        }))
+        .at_catalog_table()
+        .await;
+        assert!(
+            matches!(&refused, Err(dexaflow_engine_core::Error::Invalid(m)) if m == "not that host"),
+            "{:?}",
+            refused.err()
+        );
+    }
+
+    #[tokio::test]
     async fn the_commit_check_runs_through_the_sink() {
         let f = fake(vec![("GET /catalog/v1/config", 200, r#"{"endpoints":[]}"#)]).await;
         let s = crate::ParquetSink::new(

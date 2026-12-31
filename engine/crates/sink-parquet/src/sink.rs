@@ -101,7 +101,12 @@ pub struct ParquetSink {
     clock: Clock,
     pointer: Arc<dyn TablePointer>,
     catalog: Option<Arc<RestPointer>>,
+    endpoint_check: Arc<EndpointCheck>,
 }
+
+/// Decides whether the storage endpoint a catalog vends keys for may take
+/// them; the engine passes its rule for every endpoint a client is given.
+pub type EndpointCheck = dyn Fn(&str) -> Result<(), Error> + Send + Sync;
 
 fn millis(t: SystemTime) -> i64 {
     t.duration_since(SystemTime::UNIX_EPOCH)
@@ -142,6 +147,18 @@ impl ParquetSink {
             clock: Arc::new(SystemTime::now),
             pointer,
             catalog: None,
+            endpoint_check: Arc::new(|_| Ok(())),
+        }
+    }
+
+    /// The sink with `check` deciding whether a storage endpoint a catalog
+    /// vends keys for may take them, before any key is sent there. Without
+    /// one, any `http` or `https` endpoint may.
+    #[must_use]
+    pub fn with_endpoint_check(self, check: Arc<EndpointCheck>) -> Self {
+        Self {
+            endpoint_check: check,
+            ..self
         }
     }
 
@@ -220,7 +237,7 @@ impl ParquetSink {
         }
         let location = rest.table_location().await?;
         let (store, root) = if vended {
-            crate::vended::s3_store(Arc::clone(&rest), &location).await?
+            crate::vended::s3_store(Arc::clone(&rest), &location, &*self.endpoint_check).await?
         } else {
             let rel = self
                 .layout

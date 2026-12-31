@@ -37,6 +37,7 @@ use dexaflow_sink_parquet::{
 };
 use serde_json::Value;
 
+use super::endpoint::Credentials;
 use super::etl::RunError;
 use super::{Connection, SinkCatalog};
 
@@ -145,6 +146,11 @@ fn bearer(id: &str, conn: &Connection) -> Result<CatalogAuth, RunError> {
             }
             (Some(t), None, _) => CatalogAuth::Token(t.to_owned()),
             (None, Some(user), Some(secret)) if !user.is_empty() => {
+                // The client secret goes to the token endpoint in the body
+                // of each grant, so that endpoint follows the rule too.
+                if let Some(u) = text(conn, "oauth2_server_uri") {
+                    super::endpoint::check(id, "oauth2_server_uri", u, Credentials::Static)?;
+                }
                 CatalogAuth::ClientCredentials {
                     client_id: user.to_owned(),
                     client_secret: secret.expose().to_owned(),
@@ -440,6 +446,36 @@ mod tests {
                 if client_id == "id" && s == "PRINCIPAL_ROLE:ALL"
         ));
         assert!(!format!("{c:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn the_token_endpoint_of_a_client_follows_the_endpoint_rule() {
+        let with = |uri: &str| {
+            config(
+                &catalog(),
+                &conn(
+                    json!({"conn_type": "iceberg_rest", "host": "h", "user": "id",
+                "secret": "s3cret", "extras": {"oauth2_server_uri": uri}}),
+                ),
+            )
+        };
+        let c = with("https://idp.example.com/oauth/token").unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(matches!(
+            &c.auth,
+            dexaflow_sink_parquet::CatalogAuth::ClientCredentials { server_uri: Some(u), .. }
+                if u == "https://idp.example.com/oauth/token"
+        ));
+        for bad in [
+            "ftp://idp.example.com/token",
+            "idp.example.com/token",
+            "https://",
+        ] {
+            let Err(RunError::Contract(m)) = with(bad) else {
+                unreachable!("{bad} was allowed")
+            };
+            assert!(m.contains("oauth2_server_uri"), "{m}");
+            assert!(!m.contains("s3cret"), "{m}");
+        }
     }
 
     #[test]

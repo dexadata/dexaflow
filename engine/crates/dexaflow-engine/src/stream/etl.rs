@@ -48,6 +48,7 @@ use crate::telemetry;
 
 use super::bigquery;
 use super::budget::{self, Budget};
+use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
@@ -333,7 +334,18 @@ fn parquet_sink(inv: &Invocation, options: WriterOptions) -> Result<ParquetSink,
     let spec = &inv.stream;
     let sink = store_sink(spec, inv.sink_connection(), options)?;
     match (&spec.sink.catalog, inv.catalog_connection()) {
-        (Some(c), Some(conn)) => Ok(sink.with_catalog(super::catalog::config(c, conn)?)?),
+        (Some(c), Some(conn)) => {
+            // The keys a catalog vends go only to the endpoint it vends
+            // them for, in the same answer.
+            let id = c.conn_id.clone();
+            let check = move |url: &str| {
+                super::endpoint::check(&id, "s3.endpoint", url, Credentials::Vended)
+                    .map_err(|e| Error::Invalid(e.to_string()))
+            };
+            Ok(sink
+                .with_catalog(super::catalog::config(c, conn)?)?
+                .with_endpoint_check(Arc::new(check)))
+        }
         (Some(c), None) => Err(RunError::Contract(format!(
             "connection {} of the sink catalog was not delivered",
             c.conn_id
