@@ -63,6 +63,15 @@ pub trait TableSinks: Send + Sync {
         &self,
         table: &LogTable,
     ) -> impl Future<Output = Result<(Self::S, StreamRef), Error>> + Send;
+
+    /// The least time between two publishes that carry rows. A sink
+    /// family whose publish costs per round, as a warehouse merge does,
+    /// answers its floor; the row limit and the task's interval do not
+    /// publish more often. A stop, an idle source and a change of shape
+    /// still publish.
+    fn min_publish_interval(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 /// Who a capture task attempt is and when it publishes.
@@ -273,8 +282,9 @@ where
                     }
                     self.last = open.position;
                     self.last_micros = open.commit_micros.or(self.last_micros);
-                    if self.pending >= self.task.flush_rows
-                        || self.since.elapsed() >= self.task.flush_every
+                    let waited = self.since.elapsed();
+                    if waited >= self.sinks.min_publish_interval()
+                        && (self.pending >= self.task.flush_rows || waited >= self.task.flush_every)
                     {
                         let to = self.last.clone();
                         self.publish(reader, &to).await?;
