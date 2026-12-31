@@ -361,6 +361,13 @@ impl<W: Warehouse> Sink for BigQuerySink<W> {
         SinkClass::Transactional
     }
 
+    async fn maintain(&self) -> Result<Option<u64>, Error> {
+        // Staged Parquet that no publish took (a plan whose run never
+        // committed) is swept once past the retention. Stage tables need
+        // nothing: each expires on its own.
+        self.staging.sweep_if_due().await
+    }
+
     fn commit_attributes(&self) -> Vec<(&'static str, u64)> {
         let cost = *self
             .cost

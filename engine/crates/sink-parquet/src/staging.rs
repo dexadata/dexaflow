@@ -13,7 +13,7 @@ use object_store::ObjectStore;
 use object_store::path::Path;
 
 use crate::layout::Layout;
-use crate::{ParquetSink, ParquetWriter, WriterOptions};
+use crate::{Clock, ParquetSink, ParquetWriter, WriterOptions};
 
 /// Attempt scoped staging of Parquet files under one prefix of an object
 /// store.
@@ -41,6 +41,26 @@ impl ParquetStaging {
     pub fn with_observer(mut self, observer: Arc<dyn StepObserver>) -> Self {
         self.sink = self.sink.with_observer(observer);
         self
+    }
+
+    /// Reads the time from `clock`, for the sweep's retention.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.sink = self.sink.with_clock(clock);
+        self
+    }
+
+    /// Deletes what attempts that never published left staged longer than
+    /// the retention ago, when no sweep ran within the sweep interval, and
+    /// returns what it deleted, or `None` when it is not due. As
+    /// [`ParquetSink::sweep_if_due`]: the staging holds no table, so every
+    /// staged file past the retention is an orphan.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Store`] when the backend fails.
+    pub async fn sweep_if_due(&self) -> Result<Option<u64>, Error> {
+        self.sink.sweep_if_due().await
     }
 
     /// Checks that the staging writes every column of `schema`, with the
