@@ -2716,3 +2716,23 @@ Redis is best effort, though it stays tested in CI.
 An install that copied `values-ha.yaml` and still points at a Redis keeps
 it. To move it to Postgres, follow
 [moving an install off Redis](/operate/datastore/#moving-an-install-off-redis).
+
+## Upgrading to 0.7.0: build.context and build.labels are refused
+
+Two `dexaflow.yaml` fields were accepted and did nothing
+([#1062](https://github.com/dexadata/dexaflow/issues/1062)): `build.context`,
+since every build reads the directory holding `dexaflow.yaml`, and
+`build.labels`, since no builder sets a label on the image. From 0.5.4 to
+0.6.x `validate`, `compile` and `deploy` warned about them. From 0.7.0 they
+stop with an error naming the field, so a project that still sets them fails
+in CI until the line is removed.
+
+Removing them changes nothing in the image: it was built without them
+already. A project that set `build.labels` gets a new version label once,
+since the label hashes `dexaflow.yaml`. `build.context: .` and an empty
+`build.labels` are still accepted.
+
+Before upgrading, search your projects for `context:` and `labels:` under
+`build:` and remove them. If a monorepo needed a parent directory as the
+context, keep `dexaflow.yaml` in the directory the build should read and list
+the shared files in `include_paths`.
