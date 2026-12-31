@@ -308,7 +308,7 @@ tests:
   # cannot fix, and the Job fails on the first such pod instead of burning
   # backoffLimit ("failed: 4/1"). The list is kept equal to the Go side by
   # internal/migrator's TestChartFailsTheJobOnTheDeterministicCodes.
-  - it: fails the Job at once on the wrapper's deterministic exit codes (Kubernetes 1.31)
+  - it: fails the Job at once on the wrapper's deterministic exit codes
     capabilities:
       majorVersion: 1
       minorVersion: 31
@@ -347,18 +347,3 @@ tests:
           path: spec.podFailurePolicy.rules[0].action
           value: FailJob
 
-  # Chart.yaml declares no kubeVersion, so a 1.30 apiserver still installs the
-  # chart; it gets the Job without the field (retries as before) rather than a
-  # rejected hook.
-  - it: renders no podFailurePolicy below Kubernetes 1.31
-    capabilities:
-      majorVersion: 1
-      minorVersion: 30
-    set:
-      database.url: postgres://h/d
-    asserts:
-      - notExists:
-          path: spec.podFailurePolicy
-      - equal:
-          path: spec.backoffLimit
-          value: 3

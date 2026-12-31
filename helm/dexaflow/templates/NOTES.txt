@@ -97,21 +97,6 @@ NOTE: this release renders a PodDisruptionBudget (auto: replica floor {{ $replic
 It keeps one control-plane replica serving through node drains and upgrades. Set
 podDisruptionBudget.enabled: false if your maintenance tooling assumed none.
 {{- end }}
-{{- $preStopSleep := int .Values.deployment.preStopSleepSeconds }}
-{{- if and (gt $preStopSleep 0) (ne (include "dexaflow.preStopSleepHookSupported" .) "true") }}
-
-WARNING: deployment.preStopSleepSeconds={{ $preStopSleep }} is set, but this apiserver ({{ .Capabilities.KubeVersion.Version }})
-has no native preStop `sleep` action, so the chart rendered NO lifecycle hook and
-the value has no effect. The action is gated on PodLifecycleSleepAction: beta and
-on by default from Kubernetes 1.30, alpha and off in 1.29, absent before that.
-The hook is omitted rather than rendered because an apiserver without the action
-REJECTS the empty `preStop: {}` it is left with, which would fail this install
-instead of dropping the sleep. So the install works and keeps the pre-hook
-behavior: a terminating replica goes on accepting NEW agent log streams for the
-endpoint-propagation window, and each one creates an empty log object for an
-attempt whose lines then land nowhere. Move the control plane to 1.30+ to get the
-sleep, or set deployment.preStopSleepSeconds=0 to stop asking for it.
-{{- end }}
 {{- if not .Values.taskNetworkPolicy.enabled }}
 
 WARNING: taskNetworkPolicy.enabled=false: task pods have NO network containment.
@@ -214,6 +199,12 @@ rehearse a restore. See https://dexaflow.dexadata.ai/operate/upgrades/#ephemeral
 
 WARNING: no JWT secret set. Provide .Values.auth.jwtSecret or .Values.auth.existingSecret (key jwtSecret).
 {{- end }}
+{{- if not (or .Values.secretKeyExistingSecret .Values.secretKey) }}
+
+WARNING: no secretKey set. The Connections and Variables API answers 503 until
+the control plane has its 32-byte encryption key: set .Values.secretKey
+(openssl rand -hex 32) or .Values.secretKeyExistingSecret (key secretKey).
+{{- end }}
 {{- if and .Values.auth.oidc.enabled (not .Values.auth.oidc.breakGlassEmails) }}
 
 WARNING: auth.oidc.enabled with an EMPTY auth.oidc.breakGlassEmails. SSO is now
@@ -275,7 +266,7 @@ tenant. Leave it empty unless you serve several tenants.
 {{- if .Values.migrations.enabled }}
 
 Migrations run as a pre-install/pre-upgrade Job using image
-"{{ .Values.migrations.image.repository }}:{{ .Values.migrations.image.tag | default .Chart.AppVersion }}",
+"{{ include "dexaflow.migrateImage" . }}",
 which bundles the Dexaflow migrations at "{{ .Values.migrations.path }}".
 Override migrations.image or set migrations.enabled=false to migrate out of band.
 Index migrations (0.5.1 ships eight) run CONCURRENTLY: each waits for every

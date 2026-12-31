@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **The migrate Job runs the image of `image.tag` when `migrations.image.tag` is unset.** It ran the chart's `appVersion` image instead, so setting only `image.tag` paired a server with the migrations of another release.
+time: 2026-12-30T03:40:00.000000+00:00

@@ -95,6 +95,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
   - [func \(d \*DAGSpec\) SecretReach\(kind, policy string\) SecretReach](<#DAGSpec.SecretReach>)
   - [func \(d \*DAGSpec\) TaskGroupLeaves\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupLeaves>)
   - [func \(d \*DAGSpec\) TaskGroupRoots\(\) map\[string\]\[\]string](<#DAGSpec.TaskGroupRoots>)
+  - [func \(d \*DAGSpec\) UndeclaredTasks\(kind string\) \[\]string](<#DAGSpec.UndeclaredTasks>)
   - [func \(d \*DAGSpec\) Validate\(\) error](<#DAGSpec.Validate>)
   - [func \(d \*DAGSpec\) ValidateSchedule\(\) error](<#DAGSpec.ValidateSchedule>)
 - [type DagCallbackScope](<#DagCallbackScope>)
@@ -809,7 +810,7 @@ func LiteDagDirName(dagID string) string
 LiteDagDirName makes a dag\_id safe to use as one path component of the per\-DAG directories of Lite \(its venv and project view, under \<venvs root\>/\<name\>/\). Letters, digits, '\_' and '\-' pass through; anything else becomes '\_'. An empty string maps to "\_" so it never names the parent directory. \`dexaflow lite\`, which writes those directories, and the subprocess executor, which reads them, both name them with it.
 
 <a name="Marked"></a>
-## func [Marked](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L164>)
+## func [Marked](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L192>)
 
 ```go
 func Marked(before, after DAGSpec) []string
@@ -1688,7 +1689,7 @@ func (d *DAGSpec) CanonicalHash() (string, error)
 CanonicalHash returns the SHA\-256 of the spec's canonical JSON encoding. Go's struct marshaling is deterministic \(fixed field order, sorted map keys\), so identical specs hash identically: used to deduplicate DAG versions.
 
 <a name="DAGSpec.ClearServerStamps"></a>
-### func \(\*DAGSpec\) [ClearServerStamps](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L115>)
+### func \(\*DAGSpec\) [ClearServerStamps](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L143>)
 
 ```go
 func (d *DAGSpec) ClearServerStamps()
@@ -1751,6 +1752,15 @@ func (d *DAGSpec) TaskGroupRoots() map[string][]string
 ```
 
 TaskGroupRoots maps each task group of the DAG to its root tasks, as Airflow's TaskGroup.roots: the tasks in the group or in a group nested in it that depend on no task of the group, in the DAG's task order. A branch that chooses a group id follows these tasks \(\#2349\). Nil when the DAG declares no group.
+
+<a name="DAGSpec.UndeclaredTasks"></a>
+### func \(\*DAGSpec\) [UndeclaredTasks](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L111>)
+
+```go
+func (d *DAGSpec) UndeclaredTasks(kind string) []string
+```
+
+UndeclaredTasks lists, in spec order, the tasks of this version that declare no secret of kind \(SecretKindVariables or SecretKindConnections\), on their own or through the DAG's declaration, in a version not already declared\-only for kind. Under permissive they receive the whole tenant vault of that kind and under enforce none of it, so they are what the move to enforce takes something from \(\#3070\); a task among them that reads no secret of the kind loses nothing.
 
 <a name="DAGSpec.Validate"></a>
 ### func \(\*DAGSpec\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/dag.go#L485>)
@@ -1970,13 +1980,14 @@ const (
     DagRunStateRunning DagRunState = "running"
     // DagRunStateSuccess means every leaf task reached a successful terminal state.
     DagRunStateSuccess DagRunState = "success"
-    // DagRunStateFailed means the run finished with at least one failure.
+    // DagRunStateFailed means the run finished with a leaf task failed or
+    // upstream_failed (scheduler.FinalizeRun, #3097).
     DagRunStateFailed DagRunState = "failed"
 )
 ```
 
 <a name="DagRunState.IsTerminal"></a>
-### func \(DagRunState\) [IsTerminal](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L79>)
+### func \(DagRunState\) [IsTerminal](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L80>)
 
 ```go
 func (s DagRunState) IsTerminal() bool
@@ -1985,7 +1996,7 @@ func (s DagRunState) IsTerminal() bool
 IsTerminal reports whether the dag run state is final.
 
 <a name="DagRunState.Valid"></a>
-### func \(DagRunState\) [Valid](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L69>)
+### func \(DagRunState\) [Valid](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/state.go#L70>)
 
 ```go
 func (s DagRunState) Valid() bool
@@ -3150,7 +3161,7 @@ type SecretReach struct {
 ```
 
 <a name="SecretUseGate"></a>
-## type [SecretUseGate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L125-L134>)
+## type [SecretUseGate](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L153-L162>)
 
 SecretUseGate keeps a principal that may deploy but not use secrets \(use:variable, use:connection\) from widening what a DAG's tasks receive: a version it registers, or makes current, may reach only the secrets the DAG's current version already reaches. Deploying runs the author's code with the DAG's secrets, so without it a deploy\-only principal reads every secret of the tenant by deploying a DAG that prints its environment.
 
@@ -3168,7 +3179,7 @@ type SecretUseGate struct {
 ```
 
 <a name="SecretUseGate.Check"></a>
-### func \(SecretUseGate\) [Check](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L177>)
+### func \(SecretUseGate\) [Check](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L205>)
 
 ```go
 func (g SecretUseGate) Check(current *DAGSpec, target DAGSpec) error
@@ -3177,7 +3188,7 @@ func (g SecretUseGate) Check(current *DAGSpec, target DAGSpec) error
 Check admits target, an already registered version, as the DAG's current version in place of current: it may reach only what current reaches.
 
 <a name="SecretUseGate.Open"></a>
-### func \(SecretUseGate\) [Open](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L137>)
+### func \(SecretUseGate\) [Open](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L165>)
 
 ```go
 func (g SecretUseGate) Open() bool
@@ -3186,7 +3197,7 @@ func (g SecretUseGate) Open() bool
 Open reports whether the gate lets everything through.
 
 <a name="SecretUseGate.Stamp"></a>
-### func \(SecretUseGate\) [Stamp](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L147>)
+### func \(SecretUseGate\) [Stamp](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/secret_use.go#L175>)
 
 ```go
 func (g SecretUseGate) Stamp(current *DAGSpec, next *DAGSpec) error

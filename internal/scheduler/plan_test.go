@@ -471,8 +471,10 @@ func TestFinalizeRunWaitsForInfraReplace(t *testing.T) {
 // that and finalize the run as failed, never hang forever (ADR 0051 Phase 1).
 func TestFinalizeRunFinalizesExhaustedInfra(t *testing.T) {
 	run := RunState{
-		Tasks:         linear(),
-		States:        map[string]domain.TaskState{"a": domain.TaskStateFailed, "b": domain.TaskStateSuccess},
+		Tasks: linear(),
+		// b depends on a (all_success), so a's failure settles it upstream_failed;
+		// the run's state follows that leaf (#3097).
+		States:        map[string]domain.TaskState{"a": domain.TaskStateFailed, "b": domain.TaskStateUpstreamFailed},
 		Tries:         map[string]int{"a": 1}, // try_number untouched by infra faults
 		MaxTries:      map[string]int{"a": 3}, // app-retry budget still "available"
 		InfraFailed:   map[string]bool{"a": true},

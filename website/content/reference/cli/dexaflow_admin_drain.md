@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_admin_drain/
 title: "dexaflow admin drain"
 linkTitle: "admin drain"
-weight: 6
+weight: 7
 ---
 
 Pause every DAG, then wait for active runs to finish (quiesce for maintenance).

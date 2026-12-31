@@ -437,7 +437,7 @@ func ValidOrigins(list []string) bool
 ValidOrigins reports whether list holds at least one origin and every entry is an http or https scheme://host\[:port\] with nothing after it: the rule auth.trusted\_issuer.allowed\_origins follows, for origins that come from elsewhere than the configuration.
 
 <a name="APITokensSection"></a>
-## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L207-L222>)
+## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L206-L221>)
 
 APITokensSection configures the API tokens of ADR 0074 \(\#2056\).
 
@@ -547,7 +547,7 @@ type AlertsSection struct {
 ```
 
 <a name="AuthSection"></a>
-## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L204>)
+## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L203>)
 
 AuthSection configures authentication.
 
@@ -598,15 +598,14 @@ type AuthSection struct {
     // it is a local single-user tool where lockouts are pure friction.
     LoginRateLimitPerMinute int `mapstructure:"login_rate_limit_per_minute"`
     // SecretScoping is the operator scope-by-declaration policy (ADR 0055 D9):
-    // "permissive" | "enforce" | "off". permissive (the default) delivers only
+    // "permissive" | "enforce" | "off". permissive delivers only
     // the declared names of a kind to a task that declares any of that kind, and
     // the whole tenant vault of a kind, with a warning, to a task that declares
     // none (#800); enforce delivers only the declared subset (empty declaration
     // → nothing); off disables scoping. It is operator-scoped, NEVER author-settable. Empty
-    // (the default) takes the install default the database recorded at
-    // migration 069: enforce for an install that had no DAG version then,
-    // permissive for one that had (serverapp.resolveSecretScoping). Lite
-    // reads empty as permissive.
+    // (the default) is enforce on a cluster server since 0.7.0 (#3070), an
+    // install that had DAGs at migration 069 included, which boot warns about
+    // (serverapp.resolveSecretScoping). Local reads empty as permissive.
     SecretScoping string `mapstructure:"secret_scoping"`
     // SecretLivenessMode gates secret delivery and XCom pushes on task-instance
     // liveness (ADR 0055 E2, #2690): "observe" | "enforce". enforce (the
@@ -1475,7 +1474,7 @@ type IAPSection struct {
 ```
 
 <a name="JWTSection"></a>
-## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L225-L250>)
+## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L224-L249>)
 
 JWTSection configures JWT issuance and validation.
 
@@ -1662,7 +1661,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L261-L370>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L260-L369>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 

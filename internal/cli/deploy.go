@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -63,6 +64,12 @@ type deployOptions struct {
 	watch bool
 	// watching is the state of a --watch session; nil without --watch.
 	watching *watchState
+	// parallel is --parallel: how many projects deploy --all deploys at
+	// once; 0 or 1 deploys them one at a time.
+	parallel int
+	// serverMu, when set, makes the deploys of a parallel deploy --all
+	// resolve their server and token one at a time.
+	serverMu *sync.Mutex
 }
 
 // pausedOverride is is_paused as --paused or --active set it, nil when
@@ -116,11 +123,15 @@ func newDeployCommand() *cobra.Command {
 			if cmd.Flags().Changed("changed-since") && o.changedSince == "" {
 				return fmt.Errorf("--changed-since needs a git ref (a commit, branch or tag); it was given an empty value, as an unset CI variable gives")
 			}
+			if perr := checkDeployParallel(o.parallel); perr != nil {
+				return perr
+			}
 			o.builderSet, o.noSourceModeSet = cmd.Flags().Changed("builder"), cmd.Flags().Changed(noSourceModeFlag)
 			return runDeployCommand(cmd, args, o)
 		},
 	}
 	cmd.Flags().BoolVar(&o.all, "all", false, "deploy every DAG project in the workspace")
+	cmd.Flags().IntVar(&o.parallel, "parallel", defaultDeployParallel, "with --all, how many projects to deploy at once (1 deploys one at a time); each project's output is printed whole, in workspace order")
 	cmd.Flags().BoolVar(&o.skipBuild, "skip-build", false, "register the image already in the registry (no build or push; the digest is read from the registry once, for the dry run and the register) but still recompile dag.json from dexaflow.yaml/dag.py; refuses --rebuild, and --builder and --no-source-mode do nothing with it")
 	cmd.Flags().BoolVar(&o.trigger, "trigger", false, "trigger a run immediately after registering")
 	addFollowFlags(cmd, &o.follow, &o.timeout)
@@ -446,13 +457,16 @@ func deployAllFailed(failed []deployFailure, total int) error {
 // deployProjects deploys each project with runDeploy, in order and best
 // effort, as deploy --all does, and returns the deploys that failed; each
 // failure is also recorded in o.report. It prompts for nothing beyond what
-// runDeploy does with o.yes.
+// runDeploy does with o.yes. With o.parallel above 1 it deploys that many
+// at once (deployProjectsParallel).
 func deployProjects(cmd *cobra.Command, projects []Project, o deployOptions) []deployFailure {
-	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
-	verb := "deploying"
-	if o.plan {
-		verb = "planning"
+	// A --watch session keeps one deploy at a time: its state is the
+	// watch's, not one deploy's.
+	if o.parallel > 1 && len(projects) > 1 && o.watching == nil {
+		return deployProjectsParallel(cmd, projects, o)
 	}
+	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+	verb := deployVerb(o)
 	var failed []deployFailure
 	for i, p := range projects {
 		if cerr := cmdContext(cmd).Err(); cerr != nil {
@@ -661,18 +675,16 @@ func resolveServerChoiceTokenFor(cmd *cobra.Command, serverFlag, tokenFlag strin
 	// A session saved for this very server cannot belong to another one.
 	store := choice.tc.store
 	withheld := source == tokenNone && store.Token != ""
-	resolvedTarget.server = serverURL
-	resolvedTarget.configured = ""
+	rec := targetRecord{server: serverURL, fromConfig: source == tokenLegacy || withheld}
 	if source == tokenLegacy || withheld {
-		resolvedTarget.configured = store.ServerURL
+		rec.configured = store.ServerURL
 	}
-	resolvedTarget.fromConfig = source == tokenLegacy || withheld
-	resolvedTarget.expiredAt = time.Time{}
 	if source == tokenSession || source == tokenLegacy {
 		if _, exp, ok := tokenIssuedExpiry(token); ok && !exp.After(time.Now()) {
-			resolvedTarget.expiredAt = exp
+			rec.expiredAt = exp
 		}
 	}
+	recordResolvedTarget(rec)
 	return choice, token, nil
 }
 
@@ -844,6 +856,10 @@ type deployRun struct {
 	// cluster is the deploy defaults layer cfg was settled with, nil for
 	// none; the compile applies it again so it builds what was labeled.
 	cluster *defaultsLayer
+	// unchangedState is the DAG's state as the content check read it, for
+	// a deploy that finds its content current and changes nothing (no
+	// --paused or --active): its next step is printed from that read.
+	unchangedState *dagState
 	// wasPaused is the DAG's is_paused before an --active deploy, so the
 	// summary can describe the backlog it releases.
 	wasPaused bool
@@ -1195,7 +1211,7 @@ func (d *deployRun) applyPausedAndFinish(ctx context.Context, res deployResult) 
 // finish prints what happens next, records the result and runs --trigger.
 func (d *deployRun) finish(ctx context.Context, res deployResult) error {
 	out := d.cmd.OutOrStdout()
-	if err := printNextStep(ctx, out, d.serverURL, d.token, &res, d.wasPaused); err != nil {
+	if err := printNextStepFrom(ctx, out, d.serverURL, d.token, &res, d.wasPaused, d.unchangedState); err != nil {
 		return err
 	}
 	d.o.report.add(res)
@@ -1232,6 +1248,9 @@ func (d *deployRun) preDeployCheck(ctx context.Context, version string, enabled 
 	}
 	switch check.state {
 	case deployCurrent:
+		if d.o.pausedOverride() == nil {
+			d.unchangedState = check.dag
+		}
 		if _, werr := fmt.Fprintf(d.cmd.OutOrStdout(), "%s already deployed as %s (the current version): nothing to build, push or register.\n"+
 			"Changes outside the hashed inputs (environment variables, Variables read at parse time) need a new --dag-version; --force skips this check.\n",
 			dagID, version); werr != nil {
