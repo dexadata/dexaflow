@@ -159,6 +159,41 @@ pub struct JobCost {
     pub slot_ms: u64,
 }
 
+/// One conditional write of a stream head row (the [`StreamHeadStore`] of
+/// a log capture stream, ADR 0127 amendment for log capture).
+///
+/// [`StreamHeadStore`]: dexaflow_engine_core::StreamHeadStore
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadWrite {
+    /// The stream's head table: one row.
+    pub table: TableId,
+    /// The version the writer read, or `None` when it found no row.
+    pub found: Option<u64>,
+    /// The version the row gets: one past `found`, or 1.
+    pub version: u64,
+    /// The epoch of the attempt that writes. The row refuses an epoch older
+    /// than the one it holds.
+    pub epoch: u64,
+    /// The head, as its JSON text.
+    pub head: String,
+}
+
+/// A stream head row as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredHead {
+    /// The head, as its JSON text.
+    pub head: String,
+    /// Its version, one more on every write.
+    pub version: u64,
+    /// The epoch of the attempt that wrote it.
+    pub epoch: u64,
+}
+
+/// What a family that keeps no stream head answers.
+fn no_stream_head() -> Error {
+    Error::Invalid("this warehouse keeps no stream head; log capture cannot use it".into())
+}
+
 /// The operations the BigQuery sink needs.
 ///
 /// A job id names one job for good: a second call with the same id returns
@@ -247,6 +282,42 @@ pub trait Warehouse: Send + Sync {
     fn job_cost(&self, job_id: &str) -> Option<JobCost> {
         let _ = job_id;
         None
+    }
+
+    /// The stream head row of `table`, or `None` when the table or its row
+    /// does not exist yet.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the table holds more than one row or the
+    /// warehouse keeps no stream head; [`Error::Store`] when the service
+    /// fails.
+    fn stream_head(
+        &self,
+        table: &TableId,
+    ) -> impl Future<Output = Result<Option<StoredHead>, Error>> + Send {
+        let _ = table;
+        async { Err(no_stream_head()) }
+    }
+
+    /// Writes the stream head row under the job id `job_id`, creating the
+    /// table when missing, if the row still has the version `write.found`
+    /// (no row when `None`) and no newer epoch. A repeated call whose write
+    /// is already stored answers `AlreadyApplied`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Conflict`] when the row has another version or a newer
+    /// epoch; [`Error::Invalid`] when the warehouse keeps no stream head;
+    /// [`Error::Store`] when the service fails, a concurrent transaction on
+    /// the table won, or the job id belongs to a failed job.
+    fn replace_stream_head(
+        &self,
+        job_id: &str,
+        write: &HeadWrite,
+    ) -> impl Future<Output = Result<PublishOutcome, Error>> + Send {
+        let _ = (job_id, write);
+        async { Err(no_stream_head()) }
     }
 
     /// Drops `table` if it exists.

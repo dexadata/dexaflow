@@ -8,6 +8,29 @@ identity of the stream) and appends to its log, so `replace` and `append`
 are exactly once (ADR 0127). Partitioning and clustering use dbt's names
 (ADR 0134).
 
+## Log capture streams
+
+A log capture stream (`capture: log`) loads each source table's changelog
+into its own target with the same publish, as an `append` whose cursor is
+the table's log head (position, change sequence, schema version, snapshot
+progress). The publish moves the head only from the head the attempt
+planned from, so a changelog row is published exactly once, and a kill at
+any step neither loses nor repeats one (`tests/kill_injection.rs`). The
+changelog columns (`_op`, `_seq`, `_position`, `_xid`, `_commit_ts`,
+`_unchanged`) arrive as STRING, INT64, STRING, STRING, TIMESTAMP and
+STRING.
+
+The stream's own head (the lowest position every table reached, the
+attempt epoch, the time up to which every table is complete) is one row of
+a table of its own beside the targets,
+`_dexaflow_stream_<stream>_<hash>_head`, written after the tables'
+publishes. `BigQueryStreamHeads` writes it in one transaction that applies
+only if the row still has the version the attempt read and no newer
+epoch; a write whose reply was lost is asked again under the same job id
+and read back, never repeated. Each table is exactly once; tables are not
+consistent with each other at an instant, and the stream head's time is
+the one up to which all of them are.
+
 ## Credentials and scopes
 
 The sink takes its OAuth token from the Google Cloud connection's
@@ -44,6 +67,8 @@ on the staging prefix.
   published. Staged Parquet that no publish took, from a run that never
   reached its commit, is deleted by the commit task's maintenance once it
   is older than the retention (a week).
+- A stream head write is one small query on a one row table (10 MB billed
+  minimum each), once per publish round of a log capture stream.
 
 ## Types
 

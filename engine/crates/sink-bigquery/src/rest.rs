@@ -12,7 +12,9 @@ use object_store::gcp::GcpCredentialProvider;
 use serde_json::{Value, json};
 
 use crate::sql;
-use crate::warehouse::{JobCost, Layout, Publish, PublishOutcome, Tables, Warehouse};
+use crate::warehouse::{
+    HeadWrite, JobCost, Layout, Publish, PublishOutcome, StoredHead, Tables, Warehouse,
+};
 use crate::{TableId, check_job_id};
 
 /// The API root of the public service.
@@ -57,7 +59,7 @@ impl JobError {
     /// How the protocol treats this failure.
     pub(crate) fn classify(&self) -> Error {
         let msg = format!("{}: {}", self.reason, self.message);
-        if self.message.contains(sql::CONFLICT) {
+        if self.message.contains(sql::CONFLICT) || self.message.contains(sql::HEAD_CONFLICT) {
             return Error::Conflict;
         }
         if self.message.contains(sql::BAD_HEAD) {
@@ -343,6 +345,41 @@ impl RestWarehouse {
         }
     }
 
+    /// Runs a script that ends with `SELECT 'applied'` or
+    /// `SELECT 'already_applied'` under `job_id`, and keeps what its job
+    /// cost.
+    async fn script(
+        &self,
+        job_id: &str,
+        config: Value,
+        what: &str,
+    ) -> Result<PublishOutcome, Error> {
+        match self.run(job_id, config).await? {
+            Done::Ok(job) => {
+                self.costs
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(job_id.to_owned(), job_cost(&job));
+            }
+            Done::NotFound(m) => return Err(Error::Invalid(format!("{what}: {m}"))),
+            Done::Failed(e) => return Err(e.classify()),
+        }
+        let rows = self.results(job_id).await?;
+        match rows
+            .first()
+            .and_then(|r| r.first())
+            .cloned()
+            .flatten()
+            .as_deref()
+        {
+            Some("applied") => Ok(PublishOutcome::Applied),
+            Some("already_applied") => Ok(PublishOutcome::AlreadyApplied),
+            other => Err(Error::store(format!(
+                "the {what} script ended with {other:?}"
+            ))),
+        }
+    }
+
     /// A read only or idempotent statement under a fresh job id.
     async fn query(
         &self,
@@ -587,28 +624,35 @@ impl Warehouse for RestWarehouse {
 
     async fn publish(&self, job_id: &str, publish: &Publish) -> Result<PublishOutcome, Error> {
         let config = query_config(&sql::publish(publish)?, &sql::publish_params(publish));
-        match self.run(job_id, config).await? {
-            Done::Ok(job) => {
-                self.costs
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(job_id.to_owned(), job_cost(&job));
-            }
-            Done::NotFound(m) => return Err(Error::Invalid(format!("publish: {m}"))),
-            Done::Failed(e) => return Err(e.classify()),
-        }
-        let rows = self.results(job_id).await?;
-        match rows
-            .first()
-            .and_then(|r| r.first())
-            .cloned()
-            .flatten()
-            .as_deref()
-        {
-            Some("applied") => Ok(PublishOutcome::Applied),
-            Some("already_applied") => Ok(PublishOutcome::AlreadyApplied),
-            other => Err(Error::store(format!(
-                "the publish script ended with {other:?}"
+        self.script(job_id, config, "publish").await
+    }
+
+    async fn stream_head(&self, table: &TableId) -> Result<Option<StoredHead>, Error> {
+        let Some(rows) = self.query(&sql::stream_head(table), &[]).await? else {
+            return Ok(None);
+        };
+        let number = |row: &[Option<String>], i: usize, what: &str| {
+            row.get(i)
+                .cloned()
+                .flatten()
+                .and_then(|n| n.parse::<u64>().ok())
+                .ok_or_else(|| Error::Invalid(format!("{} has no readable {what}", table.key())))
+        };
+        match rows.as_slice() {
+            [] => Ok(None),
+            [row] => Ok(Some(StoredHead {
+                head: row
+                    .first()
+                    .cloned()
+                    .flatten()
+                    .ok_or_else(|| Error::Invalid(format!("{} has no head", table.key())))?,
+                version: number(row, 1, "version")?,
+                epoch: number(row, 2, "epoch")?,
+            })),
+            _ => Err(Error::Invalid(format!(
+                "{} holds {} rows; it must hold one",
+                table.key(),
+                rows.len()
             ))),
         }
     }
@@ -654,6 +698,18 @@ impl Warehouse for RestWarehouse {
             .map(Some)
     }
 
+    async fn replace_stream_head(
+        &self,
+        job_id: &str,
+        write: &HeadWrite,
+    ) -> Result<PublishOutcome, Error> {
+        let config = query_config(
+            &sql::replace_stream_head(write),
+            &sql::replace_stream_head_params(write),
+        );
+        self.script(job_id, config, "stream head write").await
+    }
+
     async fn drop_table(&self, table: &TableId) -> Result<(), Error> {
         self.query(&sql::drop_table(table), &[]).await.map(|_| ())
     }
@@ -675,6 +731,10 @@ mod tests {
     fn job_errors_map_to_the_protocol() {
         assert!(matches!(
             err("invalidQuery", "dexaflow-conflict at [12:3]"),
+            Error::Conflict
+        ));
+        assert!(matches!(
+            err("invalidQuery", "dexaflow-stream-head-conflict at [9:3]"),
             Error::Conflict
         ));
         assert!(matches!(

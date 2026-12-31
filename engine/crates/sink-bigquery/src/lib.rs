@@ -19,6 +19,11 @@
 //! different targets never contend. The stage table of a commit expires on
 //! its own after seven days, and the commit task drops it once published.
 //!
+//! A log capture stream publishes each table's changelog the same way, as
+//! an append whose cursor is the table's log head, and keeps the stream's
+//! own head in one row of a table of its own ([`BigQueryStreamHeads`]),
+//! written last with a conditional write in one transaction.
+//!
 //! # Types
 //!
 //! The target's schema is the one BigQuery gives the first stage it loads
@@ -51,11 +56,14 @@ mod names;
 mod rest;
 mod sink;
 mod sql;
+mod stream_head;
 mod warehouse;
 
 pub use names::{TableId, check_job_id, quote_column};
 pub use rest::{DEFAULT_ENDPOINT, DEFAULT_JOB_TIMEOUT, RestWarehouse, TokenSource};
 pub use sink::{BigQuerySink, MAX_CLUSTER_COLUMNS, MAX_PUBLISH_RUNS, PartitionBy};
+pub use stream_head::BigQueryStreamHeads;
 pub use warehouse::{
-    Granularity, JobCost, Layout, Partition, Publish, PublishOutcome, Tables, TimeType, Warehouse,
+    Granularity, HeadWrite, JobCost, Layout, Partition, Publish, PublishOutcome, StoredHead,
+    Tables, TimeType, Warehouse,
 };

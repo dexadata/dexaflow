@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use dexaflow_engine_core::{Error, Expected, LoadMode};
 
-use crate::warehouse::{Granularity, Layout, Publish, Tables, TimeType};
+use crate::warehouse::{Granularity, HeadWrite, Layout, Publish, Tables, TimeType};
 use crate::{TableId, quote_column};
 
 /// The message the publish raises when the precondition does not hold.
@@ -215,6 +215,76 @@ pub(crate) fn publish_params(p: &Publish) -> Vec<(&'static str, &'static str, St
     }
     if let Some(c) = &p.cursor_to {
         v.push(("cursor_to", "STRING", c.0.clone()));
+    }
+    v
+}
+
+/// The message the stream head write raises when the row has another
+/// version or a newer epoch.
+pub(crate) const HEAD_CONFLICT: &str = "dexaflow-stream-head-conflict";
+
+/// Reads the stream head row.
+pub(crate) fn stream_head(table: &TableId) -> String {
+    format!("SELECT head, version, epoch FROM {}", table.sql())
+}
+
+/// The conditional write of a stream head row. The table is created
+/// outside the transaction (BigQuery runs no DDL inside one); inside it, a
+/// write already stored answers `already_applied`, and any other row than
+/// the one read raises [`HEAD_CONFLICT`]. Its last statement's single
+/// value is `applied` or `already_applied`.
+pub(crate) fn replace_stream_head(w: &HeadWrite) -> String {
+    let t = w.table.sql();
+    let change = if w.found.is_some() {
+        format!(
+            "UPDATE {t} SET head = @head, version = @version, epoch = @epoch, \
+             written_at = CURRENT_TIMESTAMP() WHERE version = @found AND epoch <= @epoch;\n\
+             IF @@row_count != 1 THEN\n\
+             \x20 ROLLBACK TRANSACTION;\n\
+             \x20 RAISE USING MESSAGE = '{HEAD_CONFLICT}';\n\
+             END IF;\n"
+        )
+    } else {
+        format!(
+            "IF (SELECT COUNT(*) FROM {t}) != 0 THEN\n\
+             \x20 ROLLBACK TRANSACTION;\n\
+             \x20 RAISE USING MESSAGE = '{HEAD_CONFLICT}';\n\
+             END IF;\n\
+             INSERT INTO {t} (head, version, epoch, written_at) \
+             VALUES (@head, @version, @epoch, CURRENT_TIMESTAMP());\n"
+        )
+    };
+    format!(
+        "CREATE TABLE IF NOT EXISTS {t} (head STRING NOT NULL, version INT64 NOT NULL, \
+         epoch INT64 NOT NULL, written_at TIMESTAMP NOT NULL);\n\
+         ALTER TABLE {t} SET OPTIONS (expiration_timestamp = NULL);\n\
+         BEGIN TRANSACTION;\n\
+         IF EXISTS (SELECT 1 FROM {t} WHERE version = @version AND head = @head) THEN\n\
+         \x20 COMMIT TRANSACTION;\n\
+         \x20 SELECT 'already_applied' AS outcome;\n\
+         \x20 RETURN;\n\
+         END IF;\n\
+         {change}\
+         IF (SELECT COUNT(*) FROM {t}) != 1 THEN\n\
+         \x20 ROLLBACK TRANSACTION;\n\
+         \x20 RAISE USING MESSAGE = '{BAD_HEAD}';\n\
+         END IF;\n\
+         COMMIT TRANSACTION;\n\
+         SELECT 'applied' AS outcome;"
+    )
+}
+
+/// The named parameters of [`replace_stream_head`].
+pub(crate) fn replace_stream_head_params(
+    w: &HeadWrite,
+) -> Vec<(&'static str, &'static str, String)> {
+    let mut v = vec![
+        ("head", "STRING", w.head.clone()),
+        ("version", "INT64", w.version.to_string()),
+        ("epoch", "INT64", w.epoch.to_string()),
+    ];
+    if let Some(f) = w.found {
+        v.push(("found", "INT64", f.to_string()));
     }
     v
 }
@@ -480,5 +550,83 @@ SELECT 'applied' AS outcome;"
         )
         .unwrap();
         assert!(!sql.contains("PARTITION"), "{sql}");
+    }
+
+    fn head_write(found: Option<u64>) -> HeadWrite {
+        HeadWrite {
+            table: TableId::new("p", "d", "_dexaflow_stream_s_0123456789abcdef_head").unwrap(),
+            found,
+            version: found.map_or(1, |f| f + 1),
+            epoch: 7,
+            head: r#"{"stream_head":1}"#.into(),
+        }
+    }
+
+    #[test]
+    fn a_stream_head_write_replaces_only_the_version_it_read() {
+        let w = head_write(Some(4));
+        let s = replace_stream_head(&w);
+        // DDL runs before the transaction: BigQuery takes none inside one.
+        let begin = s.find("BEGIN TRANSACTION").unwrap();
+        assert!(s.find("CREATE TABLE IF NOT EXISTS").unwrap() < begin, "{s}");
+        assert!(
+            s.find("expiration_timestamp = NULL").unwrap() < begin,
+            "{s}"
+        );
+        // A write already stored is answered, not repeated.
+        let already = s.find("'already_applied'").unwrap();
+        let update = s
+            .find("UPDATE `p.d._dexaflow_stream_s_0123456789abcdef_head`")
+            .unwrap();
+        assert!(begin < already && already < update, "{s}");
+        assert!(
+            s.contains("WHERE version = @found AND epoch <= @epoch;\nIF @@row_count != 1 THEN\n  ROLLBACK TRANSACTION;\n  RAISE USING MESSAGE = 'dexaflow-stream-head-conflict';"),
+            "{s}"
+        );
+        assert!(!s.contains("INSERT"), "{s}");
+        assert!(
+            s.contains(&format!(
+                "!= 1 THEN\n  ROLLBACK TRANSACTION;\n  RAISE USING MESSAGE = '{BAD_HEAD}'"
+            )),
+            "{s}"
+        );
+        assert!(
+            s.ends_with("COMMIT TRANSACTION;\nSELECT 'applied' AS outcome;"),
+            "{s}"
+        );
+        let params = replace_stream_head_params(&w);
+        assert_eq!(
+            params,
+            vec![
+                ("head", "STRING", r#"{"stream_head":1}"#.to_owned()),
+                ("version", "INT64", "5".to_owned()),
+                ("epoch", "INT64", "7".to_owned()),
+                ("found", "INT64", "4".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_first_stream_head_write_inserts_into_an_empty_table_only() {
+        let w = head_write(None);
+        let s = replace_stream_head(&w);
+        assert!(!s.contains("UPDATE"), "{s}");
+        let empty = s
+            .find("IF (SELECT COUNT(*) FROM `p.d._dexaflow_stream_s_0123456789abcdef_head`) != 0 THEN\n  ROLLBACK TRANSACTION;\n  RAISE USING MESSAGE = 'dexaflow-stream-head-conflict';")
+            .unwrap();
+        let insert = s
+            .find("INSERT INTO `p.d._dexaflow_stream_s_0123456789abcdef_head` (head, version, epoch, written_at) VALUES (@head, @version, @epoch, CURRENT_TIMESTAMP());")
+            .unwrap();
+        assert!(empty < insert, "{s}");
+        assert!(
+            !replace_stream_head_params(&w)
+                .iter()
+                .any(|(n, _, _)| *n == "found"),
+            "no found parameter before the first write"
+        );
+        assert_eq!(
+            stream_head(&w.table),
+            "SELECT head, version, epoch FROM `p.d._dexaflow_stream_s_0123456789abcdef_head`"
+        );
     }
 }
