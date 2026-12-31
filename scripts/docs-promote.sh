@@ -220,7 +220,7 @@ self_test() {
 	git -C "$r" fetch -q origin && git -C "$r" checkout -q -b operator-branch
 	mkdir -p "$tmp/bin"
 	# shellcheck disable=SC2016 # the stub's own variables, expanded when it runs
-	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$GH_LOG"\ncase "$*" in *"pr list"*) [ -f "$GH_OPEN" ] && echo 42 ;; *"pr create"*) touch "$GH_OPEN" ;; esac\nexit 0\n' >"$tmp/bin/gh"
+	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$GH_LOG"\ncase "$*" in *"pr list"*) [ -f "$GH_OPEN" ] && echo 42 ;; *"pr create"*) [ -n "$GH_CREATE_FAILS" ] && exit 1; touch "$GH_OPEN" ;; esac\nexit 0\n' >"$tmp/bin/gh"
 	chmod +x "$tmp/bin/gh"
 	# log writes to stdout here, as cut-release.sh's does: the answer on stdout
 	# must stay clean of it, or the cut reads a log line as the PR number.
@@ -280,6 +280,16 @@ self_test() {
 	rc=0; _pr v3.0.0 fetch >/dev/null || rc=$?
 	_eq "$rc" 1 "a versions.json with no latest leg fails before any push"
 	_eq "$(git -C "$tmp/origin.git" rev-parse -q --verify refs/heads/docs/promote-v3.0.0 >/dev/null && echo pushed || echo no)" no "and pushes nothing"
+
+	# A token that may push but not open pull requests (the Docs promote
+	# workflow without DOCS_PROMOTE_TOKEN): the branch is on origin for the cut
+	# to find, and the answer is its own exit code, not a failure of the push.
+	git -C "$r" reset -q --hard "$(git -C "$tmp/origin.git" rev-parse docs/promote-v2.0.0)"
+	git -C "$r" push -q -f origin HEAD:main 2>/dev/null
+	rm -f "$tmp/gh.open"
+	rc=0; GH_CREATE_FAILS=1 _pr v4.0.0 fetch >/dev/null || rc=$?
+	_eq "$rc" 3 "a pull request that cannot be opened after the push exits 3"
+	_eq "$(git -C "$tmp/origin.git" show docs/promote-v4.0.0:README.md 2>/dev/null)" 'helm install x --version 4.0.0' "and leaves the pushed branch for the cut"
 
 	# The entry point.
 	rc=0; bash "${BASH_SOURCE[0]}" >/dev/null 2>&1 || rc=$?
