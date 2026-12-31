@@ -202,17 +202,20 @@ fn a_gcs_endpoint_is_free_for_an_anonymous_connection_or_on_loopback() {
 }
 
 #[test]
-fn an_s3_endpoint_with_pod_credentials_must_be_loopback_but_static_keys_go_anywhere() {
-    let e = err(opened(
-        "t",
-        json!({"conn_type": "aws", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "endpoint_url": "https://s3.example.com"}}),
-    ));
-    assert!(matches!(e, RunError::Contract(_)), "{e}");
-    assert!(e.to_string().contains("endpoint_url"), "{e}");
+fn an_s3_endpoint_takes_static_keys_or_anonymous_never_the_pod_credentials() {
+    // The session token header survives a redirect to another host
+    // (tests/endpoint_redirects.rs), so not even a loopback endpoint.
+    for url in ["https://s3.example.com", "http://127.0.0.1:9000"] {
+        let e = err(opened(
+            "t",
+            json!({"conn_type": "aws", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "endpoint_url": url}}),
+        ));
+        assert!(matches!(e, RunError::Contract(_)), "{e}");
+        assert!(e.to_string().contains("endpoint_url"), "{e}");
+    }
     for c in [
         json!({"conn_type": "aws", "user": "AKID", "secret": "s", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "endpoint_url": "http://minio:9000"}}),
         json!({"conn_type": "aws", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "anonymous": true, "endpoint_url": "http://minio:9000"}}),
-        json!({"conn_type": "aws", "extras": {"path": "s3://b/p", "region_name": "us-east-1", "endpoint_url": "http://127.0.0.1:9000"}}),
     ] {
         opened("t", c).unwrap();
     }

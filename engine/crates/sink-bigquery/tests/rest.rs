@@ -805,3 +805,47 @@ async fn a_publish_reports_the_bytes_and_slot_time_its_job_used() {
     w.publish("dexaflow_publish_y", &publish()).await.unwrap();
     assert_eq!(w.job_cost("dexaflow_publish_y"), Some(JobCost::default()));
 }
+
+#[tokio::test]
+async fn the_token_is_not_sent_on_a_redirect_to_another_host() {
+    async fn listen(to: Option<String>) -> (String, Arc<Mutex<Vec<bool>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0; 16 * 1024];
+                let n = socket.read(&mut buf).await.unwrap();
+                let request = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                log.lock()
+                    .unwrap()
+                    .push(request.lines().any(|l| l.starts_with("authorization:")));
+                let reply = match &to {
+                    Some(url) => format!(
+                        "HTTP/1.1 307 Temporary Redirect\r\nlocation: {url}\r\ncontent-length: 0\r\n\r\n"
+                    ),
+                    None => "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n".to_owned(),
+                };
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (format!("http://{addr}"), seen)
+    }
+    let (other, other_seen) = listen(None).await;
+    let other = other.replace("127.0.0.1", "localhost");
+    let (endpoint, seen) = listen(Some(format!("{other}/elsewhere"))).await;
+    let w = RestWarehouse::new("proj", None, Arc::new(Token(Ok("tok".into()))))
+        .with_endpoint(&endpoint)
+        .with_job_timeout(Duration::from_secs(5));
+    let _ = w.head(&tables()).await;
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![true],
+        "the endpoint gets the token"
+    );
+    let other = other_seen.lock().unwrap();
+    assert!(!other.is_empty(), "the redirect was not followed");
+    assert!(other.iter().all(|sent| !sent), "{other:?}");
+}
