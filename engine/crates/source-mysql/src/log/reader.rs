@@ -2,9 +2,14 @@
 //! opens the binlog after a GTID set, [`MySqlLogReader`] turns its events
 //! into whole committed transactions of the captured tables.
 //!
-//! A transaction is held until its commit event (`XID_EVENT`, or the
-//! `COMMIT` query of a non transactional engine) and handed out whole, so
-//! a reader stopped anywhere resumes at a commit edge (rule R1). The
+//! The binlog holds only transactions that committed (the server writes
+//! a transaction at its commit), so the rows of a transaction are handed
+//! out as their batches fill and its [`LogEvent::Commit`] follows its
+//! commit event (`XID_EVENT`, or the `COMMIT` query of a non transactional
+//! engine). A transaction of any size costs one batch of memory; the
+//! driver keeps the rows since the last commit apart and drops them when a
+//! read fails before the commit, so a reader stopped anywhere resumes at a
+//! commit edge (rule R1). The
 //! position after a commit is the set of every transaction read so far;
 //! transactions of tables nobody captures move it too, and the reader
 //! says so with [`LogEvent::Idle`] at most once a second and on every
@@ -13,17 +18,22 @@
 //!
 //! Refused instead of guessed, each with what to change:
 //!
-//! - `XA PREPARE` (hazard H-MY-01): the rows of a prepared transaction
-//!   commit or roll back in a later transaction; the reader does not hold
-//!   them across positions yet, so it stops.
+//! - an XA transaction that changes a captured table (hazard H-MY-01): the
+//!   rows of a prepared transaction commit or roll back in a later
+//!   transaction; the reader does not hold them across positions yet, so
+//!   it stops. XA transactions of other tables only move the position.
 //! - a statement logged as SQL inside a row transaction (a session that
 //!   set `binlog_format=STATEMENT`): its rows are not in the log.
 //! - a partial JSON update: the log holds a diff, not the value.
 //! - a server error 1236 on the dump (purged binlogs, a set the server
-//!   cannot serve) is [`CoreError::LogGap`].
-//!
-//! Not done yet: a transaction is held in memory while it is read, with
-//! no spill to disk under the memory budget.
+//!   cannot serve) is [`CoreError::LogGap`]; the one for a transaction
+//!   without a GTID (the source left `gtid_mode=ON`) is refused as invalid.
+//! - `DROP`, `RENAME` or `TRUNCATE` of a captured table, `DROP DATABASE`
+//!   of its schema, or an `ALTER TABLE` that drops, truncates, exchanges,
+//!   discards or imports its data: the rows it changes are not in the log,
+//!   so capture stops with [`CoreError::SchemaMismatch`] and the stream needs
+//!   a new snapshot. The statement is only read for the names it touches;
+//!   a new shape always comes from the next table map (rule R3).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -45,12 +55,25 @@ use crate::wire::{Config, Conn};
 /// for.
 const ER_SOURCE_FATAL_READING_BINLOG: u16 = 1236;
 
+/// The memory a reader may hold for one binlog event by default.
+const DEFAULT_MEMORY_BUDGET: usize = 256 << 20;
+
 /// How often the reader may say it is idle.
 const IDLE_EVERY: Duration = Duration::from_secs(1);
 
 /// The crate's errors as the capture driver reads them.
 fn core(e: Error) -> CoreError {
     match e {
+        // A GTID dump never sends a transaction without a GTID: the server
+        // ends it instead. The log is there, but no position can pass it.
+        Error::Server {
+            code: ER_SOURCE_FATAL_READING_BINLOG,
+            message,
+            ..
+        } if message.contains("anonymous transaction") => CoreError::Invalid(format!(
+            "the source logged a transaction without a GTID, which a reader by GTID cannot \
+             pass: keep gtid_mode=ON on the source, and take a new snapshot ({message})"
+        )),
         Error::Server {
             code: ER_SOURCE_FATAL_READING_BINLOG,
             message,
@@ -69,6 +92,7 @@ pub struct MySqlLogSource {
     report_host: String,
     heartbeat: Duration,
     limits: BatchLimits,
+    memory_budget: usize,
 }
 
 impl MySqlLogSource {
@@ -83,6 +107,7 @@ impl MySqlLogSource {
             report_host: format!("dexaflow-{}", stream.chars().take(50).collect::<String>()),
             heartbeat: Duration::from_secs(5),
             limits: BatchLimits::default(),
+            memory_budget: DEFAULT_MEMORY_BUDGET,
         }
     }
 
@@ -98,6 +123,16 @@ impl MySqlLogSource {
     #[must_use]
     pub fn with_limits(mut self, limits: BatchLimits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// Sets the most memory the reader may hold for one binlog event: only
+    /// a compressed transaction comes near it, since the server sends it
+    /// whole. Rows of a plain transaction leave in batches of
+    /// [`Self::with_limits`], whatever its size.
+    #[must_use]
+    pub fn with_memory_budget(mut self, bytes: usize) -> Self {
+        self.memory_budget = bytes;
         self
     }
 
@@ -167,6 +202,7 @@ impl LogSource for MySqlLogSource {
                 from: from.clone(),
                 heartbeat: self.heartbeat,
                 report_host: self.report_host.clone(),
+                max_event_bytes: self.memory_budget,
             },
         )
         .await
@@ -193,9 +229,10 @@ struct Tx {
     commit_micros: Option<i64>,
     /// It began with `BEGIN`: rows follow, a statement is not expected.
     began: bool,
-    events: Vec<LogEvent>,
-    /// Shapes this transaction announces, applied at its commit.
-    shapes: HashMap<String, Arc<TableShape>>,
+    /// It changed a captured table.
+    touched: bool,
+    /// It began with `XA START`.
+    xa: bool,
     current: Option<(Arc<TableShape>, Changes)>,
 }
 
@@ -231,12 +268,6 @@ fn invalid(what: impl Into<String>) -> CoreError {
 }
 
 impl MySqlLogReader {
-    /// The position after the last whole transaction read.
-    #[must_use]
-    pub fn position(&self) -> String {
-        self.position.to_string()
-    }
-
     fn idle(&mut self, force: bool) {
         if self.tx.is_some() {
             return;
@@ -245,7 +276,8 @@ impl MySqlLogReader {
         if self.idle_at.as_deref() == Some(position.as_str()) {
             return;
         }
-        if !force && self.idle_sent.elapsed() < IDLE_EVERY {
+        // Not forced: at most one report per `IDLE_EVERY`.
+        if !force && self.idle_sent.elapsed().checked_sub(IDLE_EVERY).is_none() {
             return;
         }
         self.idle_sent = Instant::now();
@@ -271,10 +303,14 @@ impl MySqlLogReader {
                     ))));
                 }
                 let g = event.read_event::<GtidEvent>().map_err(parse)?;
-                let micros = match g.original_commit_timestamp() {
-                    0 => g.immediate_commit_timestamp(),
-                    t => t,
-                };
+                // The source's own commit time; a server before 8.0.1
+                // writes none (0), and then this server's.
+                let micros = [
+                    g.original_commit_timestamp(),
+                    g.immediate_commit_timestamp(),
+                ]
+                .into_iter()
+                .find(|t| *t != 0);
                 self.tx = Some(Tx {
                     gtid: Gtid {
                         sid: Sid {
@@ -283,21 +319,16 @@ impl MySqlLogReader {
                         },
                         gno: g.gno(),
                     },
-                    commit_micros: i64::try_from(micros).ok().filter(|m| *m > 0),
+                    commit_micros: micros.and_then(|m| i64::try_from(m).ok()),
                     began: false,
-                    events: Vec::new(),
-                    shapes: HashMap::new(),
+                    touched: false,
+                    xa: false,
                     current: None,
                 });
             }
-            EventType::ANONYMOUS_GTID_EVENT => {
-                return Err(invalid(
-                    "a transaction without a GTID: the server must run with gtid_mode=ON",
-                ));
-            }
             EventType::QUERY_EVENT => {
                 let q = event.read_event::<QueryEvent<'_>>().map_err(parse)?;
-                self.query(&q.query())?;
+                self.query(&q.schema(), &q.query())?;
             }
             EventType::TABLE_MAP_EVENT => {
                 let tme = event.read_event::<TableMapEvent<'_>>().map_err(parse)?;
@@ -320,12 +351,10 @@ impl MySqlLogReader {
                     "a partial JSON update: the server must run with binlog_row_value_options empty",
                 ));
             }
-            EventType::XID_EVENT => self.commit()?,
-            EventType::XA_PREPARE_LOG_EVENT => {
-                return Err(invalid(
-                    "an XA PREPARE: the reader does not hold prepared rows yet (hazard H-MY-01)",
-                ));
-            }
+            // The prepared part of an XA transaction ends at its prepare;
+            // it changed no captured table, or its rows would have stopped
+            // the reader.
+            EventType::XID_EVENT | EventType::XA_PREPARE_LOG_EVENT => self.commit()?,
             EventType::HEARTBEAT_EVENT => self.idle(true),
             _ => {
                 let _ = raw;
@@ -336,7 +365,7 @@ impl MySqlLogReader {
 
     /// A statement of the binlog: transaction edges, DDL, or what the
     /// reader refuses.
-    fn query(&mut self, text: &str) -> Result<(), CoreError> {
+    fn query(&mut self, schema: &str, text: &str) -> Result<(), CoreError> {
         let word = text
             .split_whitespace()
             .next()
@@ -351,13 +380,35 @@ impl MySqlLogReader {
             }
             "COMMIT" => self.commit()?,
             "XA" => {
-                return Err(invalid(format!(
-                    "an XA transaction ({}): the reader does not hold prepared rows yet \
-                     (hazard H-MY-01); capture stops instead of guessing",
+                let verb = text
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .to_ascii_uppercase();
+                match verb.as_str() {
+                    "START" | "BEGIN" => {
+                        if let Some(tx) = &mut self.tx {
+                            tx.began = true;
+                            tx.xa = true;
+                        }
+                    }
+                    // A one phase commit ends its own transaction; a
+                    // second phase is a transaction of its own.
+                    "COMMIT" | "ROLLBACK" => self.commit()?,
+                    _ => {}
+                }
+            }
+            "SAVEPOINT" | "ROLLBACK" | "RELEASE" => {}
+            _ if self.tx.as_ref().is_none_or(|t| !t.began)
+                && let Some(table) = crate::log::ddl::removes(schema, text, &self.tables) =>
+            {
+                return Err(CoreError::SchemaMismatch(format!(
+                    "{} changes rows of the captured table {table} with no row events in the \
+                     binlog ({}); capture stops, take a new snapshot",
+                    word,
                     head()
                 )));
             }
-            "SAVEPOINT" | "ROLLBACK" | "RELEASE" => {}
             _ => {
                 if self.tx.as_ref().is_some_and(|t| t.began) {
                     return Err(invalid(format!(
@@ -374,6 +425,43 @@ impl MySqlLogReader {
         Ok(())
     }
 
+    /// Before the first rows of `shape` in the transaction: its shape when
+    /// new or changed (before the transaction's `Begin` when it is its
+    /// first table, so the driver publishes the rows of the old shape at
+    /// the last commit), and the `Begin`.
+    fn open_rows(&mut self, shape: &Arc<TableShape>) -> Result<(), CoreError> {
+        let tx = self.tx.as_mut().ok_or_else(|| {
+            CoreError::store(Error::Protocol("rows outside a transaction".into()))
+        })?;
+        if tx.xa {
+            return Err(invalid(format!(
+                "an XA transaction changes the captured table {}: the reader does not hold \
+                 prepared rows yet (hazard H-MY-01); capture stops instead of guessing",
+                shape.name
+            )));
+        }
+        if self
+            .announced
+            .get(&shape.name)
+            .is_none_or(|k| **k != **shape)
+        {
+            flush(tx, &mut self.queue)?;
+            self.announced.insert(shape.name.clone(), Arc::clone(shape));
+            self.queue.push_back(LogEvent::Table(shape.table.clone()));
+        }
+        if !tx.touched {
+            tx.touched = true;
+            let mut position = self.position.clone();
+            position.add(&tx.gtid);
+            self.queue.push_back(LogEvent::Begin {
+                position: position.to_string(),
+                commit_micros: tx.commit_micros,
+                xid: Some(tx.gtid.to_string()),
+            });
+        }
+        Ok(())
+    }
+
     fn rows(&mut self, event: &Event) -> Result<(), CoreError> {
         let parse =
             |e: std::io::Error| CoreError::store(Error::Protocol(format!("rows event: {e}")));
@@ -386,6 +474,7 @@ impl MySqlLogReader {
         let Some(shape) = self.shapes.get(&rows.table_id()).cloned() else {
             return Ok(());
         };
+        self.open_rows(&shape)?;
         let tme = self.stream.table_map(rows.table_id()).ok_or_else(|| {
             CoreError::store(Error::Protocol(format!(
                 "rows of table id {} before its table map",
@@ -395,22 +484,10 @@ impl MySqlLogReader {
         let tx = self.tx.as_mut().ok_or_else(|| {
             CoreError::store(Error::Protocol("rows outside a transaction".into()))
         })?;
-        // Announce the shape when it is new or changed.
-        let known = tx
-            .shapes
-            .get(&shape.name)
-            .or_else(|| self.announced.get(&shape.name));
-        if known.is_none_or(|k| **k != *shape) {
-            flush(tx)?;
-            tx.shapes.insert(shape.name.clone(), Arc::clone(&shape));
-            tx.events.push(LogEvent::Table(shape.table.clone()));
-        }
-        if tx
-            .current
-            .as_ref()
-            .is_some_and(|(s, _)| !Arc::ptr_eq(s, &shape))
-        {
-            flush(tx)?;
+        // Every statement brings its own table map; a batch goes on across
+        // the statements of one shape.
+        if tx.current.as_ref().is_some_and(|(s, _)| **s != *shape) {
+            flush(tx, &mut self.queue)?;
         }
         if tx.current.is_none() {
             tx.current = Some((Arc::clone(&shape), shape.changes(self.limits)));
@@ -420,6 +497,8 @@ impl MySqlLogReader {
                 .current
                 .as_mut()
                 .ok_or_else(|| invalid("no change builder"))?;
+            // Whether the batch reached its limits: a push past them says
+            // so again, so the last push answers for the event.
             let mut full = false;
             let row_kind = match &rows {
                 RowsEventData::WriteRowsEvent(_) | RowsEventData::WriteRowsEventV1(_) => 0,
@@ -434,12 +513,12 @@ impl MySqlLogReader {
                 let missing = || CoreError::store(Error::Protocol("a row image is missing".into()));
                 match row_kind {
                     0 => {
-                        full |= changes
+                        full = changes
                             .push(s, Op::Insert, &after.ok_or_else(missing)?)
                             .map_err(core)?;
                     }
                     2 => {
-                        full |= changes
+                        full = changes
                             .push(s, Op::Delete, &before.ok_or_else(missing)?)
                             .map_err(core)?;
                     }
@@ -447,10 +526,10 @@ impl MySqlLogReader {
                         let before = before.ok_or_else(missing)?;
                         let after = after.ok_or_else(missing)?;
                         if s.same_key(&before, &after) {
-                            full |= changes.push(s, Op::Update, &after).map_err(core)?;
+                            full = changes.push(s, Op::Update, &after).map_err(core)?;
                         } else {
-                            full |= changes.push(s, Op::Delete, &before).map_err(core)?;
-                            full |= changes.push(s, Op::Insert, &after).map_err(core)?;
+                            changes.push(s, Op::Delete, &before).map_err(core)?;
+                            full = changes.push(s, Op::Insert, &after).map_err(core)?;
                         }
                     }
                 }
@@ -458,7 +537,7 @@ impl MySqlLogReader {
             full
         };
         if limits_hit {
-            flush(tx)?;
+            flush(tx, &mut self.queue)?;
         }
         Ok(())
     }
@@ -467,29 +546,25 @@ impl MySqlLogReader {
         let Some(mut tx) = self.tx.take() else {
             return Ok(());
         };
-        flush(&mut tx)?;
+        flush(&mut tx, &mut self.queue)?;
         self.position.add(&tx.gtid);
-        if tx.events.is_empty() {
+        if !tx.touched {
             self.idle(false);
             return Ok(());
         }
-        self.announced.extend(tx.shapes);
-        self.queue.extend(tx.events);
         self.queue.push_back(LogEvent::Commit {
             position: self.position.to_string(),
-            commit_micros: tx.commit_micros,
-            xid: Some(tx.gtid.to_string()),
         });
         Ok(())
     }
 }
 
 /// Hands out the rows built so far as one [`LogEvent::Rows`].
-fn flush(tx: &mut Tx) -> Result<(), CoreError> {
+fn flush(tx: &mut Tx, queue: &mut VecDeque<LogEvent>) -> Result<(), CoreError> {
     if let Some((shape, mut changes)) = tx.current.take()
         && let Some(batch) = changes.finish().map_err(core)?
     {
-        tx.events.push(LogEvent::Rows {
+        queue.push_back(LogEvent::Rows {
             table: shape.name.clone(),
             batch,
         });
@@ -514,5 +589,254 @@ impl LogReader for MySqlLogReader {
     ) -> impl std::future::Future<Output = Result<(), CoreError>> + Send {
         // MySQL keeps its binlog by time, not by reader.
         std::future::ready(Ok(()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The parser reads bytes from the network: truncated and corrupt
+    //! events must come back as errors, never as a panic. The events are
+    //! a real dump of MySQL 8.4 (`examples/binlog_probe.rs` with
+    //! `BINLOG_PROBE_HEX=1`): every column type of the log capture tests,
+    //! then an update and a delete.
+
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use mysql_common::binlog::EventStreamReader;
+    use mysql_common::binlog::consts::BinlogVersion;
+    use mysql_common::binlog::events::EventData;
+
+    use super::*;
+    use crate::log::binlog::read_event;
+
+    fn fixture() -> Vec<Vec<u8>> {
+        include_str!("../../tests/fixtures/binlog-events.hex")
+            .lines()
+            .map(|l| {
+                (0..l.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&l[i..i + 2], 16).unwrap_or_default())
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn collations() -> Collations {
+        [
+            (255, "utf8mb4"),
+            (63, "binary"),
+            (8, "latin1"),
+            (33, "utf8mb3"),
+            (11, "ascii"),
+        ]
+        .into_iter()
+        .map(|(id, cs)| (id, cs.to_string()))
+        .collect()
+    }
+
+    /// Reads every event as the reader does and decodes the rows of every
+    /// table into Arrow; the count of rows decoded.
+    fn decode(events: &[Vec<u8>]) -> Result<usize, String> {
+        let collations = collations();
+        let mut reader = EventStreamReader::new(BinlogVersion::Version4);
+        let mut shapes: HashMap<u64, TableShape> = HashMap::new();
+        let mut rows = 0;
+        for bytes in events {
+            let event = read_event(&mut reader, bytes).map_err(|e| e.to_string())?;
+            // Only what the reader parses: the other events pass unread.
+            match event.header().event_type() {
+                Ok(EventType::GTID_EVENT) => {
+                    event.read_event::<GtidEvent>().map_err(|e| e.to_string())?;
+                    continue;
+                }
+                Ok(EventType::QUERY_EVENT) => {
+                    let q = event
+                        .read_event::<QueryEvent<'_>>()
+                        .map_err(|e| e.to_string())?;
+                    let _ = (q.schema(), q.query());
+                    continue;
+                }
+                Ok(
+                    EventType::TABLE_MAP_EVENT
+                    | EventType::WRITE_ROWS_EVENT
+                    | EventType::UPDATE_ROWS_EVENT
+                    | EventType::DELETE_ROWS_EVENT,
+                ) => {}
+                _ => continue,
+            }
+            match event.read_data().map_err(|e| e.to_string())? {
+                Some(EventData::TableMapEvent(tme)) => {
+                    let shape =
+                        TableShape::from_table_map(&tme, &collations).map_err(|e| e.to_string())?;
+                    shapes.insert(tme.table_id(), shape);
+                }
+                Some(EventData::RowsEvent(data)) => {
+                    let id = data.table_id();
+                    let (Some(shape), Some(tme)) = (shapes.get(&id), reader.get_tme(id)) else {
+                        return Err("rows before their table map".into());
+                    };
+                    let mut changes = shape.changes(crate::BatchLimits::default());
+                    for r in data.rows(tme) {
+                        let (before, after) = r.map_err(|e| e.to_string())?;
+                        for image in [before, after].into_iter().flatten() {
+                            changes
+                                .push(shape, Op::Insert, &image)
+                                .map_err(|e| e.to_string())?;
+                            rows += 1;
+                        }
+                    }
+                    changes.finish().map_err(|e| e.to_string())?;
+                }
+                _ => {}
+            }
+        }
+        Ok(rows)
+    }
+
+    /// CRC-32 (IEEE), the binlog checksum.
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = !0_u32;
+        for &b in bytes {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+
+    /// Runs `decode` on a mutated copy; the panic message if it panicked.
+    fn try_decode(events: &[Vec<u8>]) -> Result<Result<usize, String>, String> {
+        catch_unwind(AssertUnwindSafe(|| decode(events))).map_err(|p| {
+            p.downcast_ref::<String>()
+                .cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| (*s).to_string()))
+                .unwrap_or_default()
+        })
+    }
+
+    /// Event `i` after what it needs: the events up to the format
+    /// description, and the last table map before it.
+    fn context(events: &[Vec<u8>], i: usize) -> Vec<Vec<u8>> {
+        let fde = events
+            .iter()
+            .position(|e| e.get(4) == Some(&15))
+            .unwrap_or_default();
+        let mut out: Vec<Vec<u8>> = events[..=fde.min(i)].to_vec();
+        if i > fde {
+            if let Some(tm) = (fde + 1..i).rev().find(|&j| events[j].get(4) == Some(&19)) {
+                out.push(events[tm].clone());
+            }
+            out.push(events[i].clone());
+        }
+        out
+    }
+
+    #[test]
+    fn server_errors_map_to_the_drivers_errors() {
+        let server = |code: u16, message: &str| Error::Server {
+            code,
+            state: "HY000".into(),
+            message: message.into(),
+        };
+        let purged = core(server(
+            1236,
+            "Cannot replicate because the source purged required binary logs",
+        ));
+        assert!(matches!(purged, CoreError::LogGap(_)), "{purged}");
+        let anonymous = core(server(
+            1236,
+            "Cannot replicate anonymous transaction when AUTO_POSITION = 1",
+        ));
+        assert!(matches!(anonymous, CoreError::Invalid(_)), "{anonymous}");
+        assert!(
+            anonymous.to_string().contains("gtid_mode=ON"),
+            "{anonymous}"
+        );
+        assert!(core(server(1045, "denied")).is_retryable());
+        assert!(matches!(
+            core(Error::InvalidRequest("x".into())),
+            CoreError::Invalid(_)
+        ));
+    }
+
+    #[test]
+    fn the_fixture_decodes() {
+        let events = fixture();
+        assert!(events.len() > 25);
+        assert_eq!(
+            decode(&events).unwrap(),
+            6,
+            "3 inserts, an update (2 images), a delete"
+        );
+    }
+
+    #[test]
+    fn truncated_events_are_errors() {
+        let events = fixture();
+        let mut panics = Vec::new();
+        for i in 0..events.len() {
+            for len in 0..events[i].len() {
+                let mut mutated = events.clone();
+                mutated[i].truncate(len);
+                match try_decode(&context(&mutated, i)) {
+                    Err(p) => panics.push(format!("event {i} cut at {len}: {p}")),
+                    Ok(Ok(_)) => panics.push(format!("event {i} cut at {len} was read")),
+                    Ok(Err(_)) => {}
+                }
+            }
+        }
+        assert!(panics.is_empty(), "{}", panics.join("\n"));
+    }
+
+    #[test]
+    fn corrupt_events_fail_their_checksum() {
+        let events = fixture();
+        // From the format description on, every event carries a CRC32.
+        let fde = events
+            .iter()
+            .position(|e| e.get(4) == Some(&15))
+            .unwrap_or_default();
+        let mut wrong = Vec::new();
+        for i in fde + 1..events.len() {
+            for at in 0..events[i].len() {
+                let mut mutated = events.clone();
+                mutated[i][at] ^= 0x5A;
+                match try_decode(&context(&mutated, i)) {
+                    Err(p) => wrong.push(format!("event {i} byte {at}: panic {p}")),
+                    Ok(Ok(_)) => wrong.push(format!("event {i} byte {at} was read")),
+                    Ok(Err(_)) => {}
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn corrupt_events_with_a_good_checksum_never_panic() {
+        let events = fixture();
+        let mut panics = Vec::new();
+        for i in 0..events.len() {
+            let n = events[i].len();
+            for at in 0..n.saturating_sub(4) {
+                for flip in [0x01_u8, 0xFF] {
+                    let mut mutated = events.clone();
+                    let e = &mut mutated[i];
+                    e[at] ^= flip;
+                    if n >= 4 {
+                        let crc = crc32(&e[..n - 4]).to_le_bytes();
+                        e[n - 4..].copy_from_slice(&crc);
+                    }
+                    if let Err(p) = try_decode(&context(&mutated, i)) {
+                        panics.push(format!("event {i} byte {at} ^ {flip:#x}: {p}"));
+                    }
+                }
+            }
+        }
+        assert!(panics.is_empty(), "{}", panics.join("\n"));
     }
 }

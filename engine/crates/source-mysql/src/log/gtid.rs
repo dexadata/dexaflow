@@ -74,7 +74,7 @@ fn invalid(text: &str, why: &str) -> CoreError {
 fn parse_uuid(text: &str) -> Option<[u8; 16]> {
     let hex: String = text.chars().filter(|c| *c != '-').collect();
     let groups: Vec<usize> = text.split('-').map(str::len).collect();
-    if groups != [8, 4, 4, 4, 12] || hex.len() != 32 {
+    if groups != [8, 4, 4, 4, 12] {
         return None;
     }
     let mut out = [0_u8; 16];
@@ -290,6 +290,24 @@ mod tests {
     fn the_empty_text_is_the_empty_set() {
         assert!(set("").is_empty());
         assert_eq!(set("  \n").to_string(), "");
+        assert!(!set(&format!("{A}:1")).is_empty());
+    }
+
+    #[test]
+    fn transaction_numbers_run_from_one_to_the_largest_signed() {
+        assert!(set(&format!("{A}:9223372036854775807")).contains(&Gtid {
+            sid: Sid {
+                uuid: parse_uuid(A).unwrap(),
+                tag: None
+            },
+            gno: GNO_MAX
+        }));
+        for bad in ["0", "9223372036854775808", "-1", "x"] {
+            assert!(GtidSet::parse(&format!("{A}:{bad}")).is_err(), "{bad}");
+        }
+        assert!(parse_uuid("3E11FA47-71CA-11E1-9E33-C80AA9429562").is_some());
+        assert!(parse_uuid("3e11fa4771ca11e19e33c80aa9429562").is_none());
+        assert!(parse_uuid("3e11fa47-71ca-11e1-9e33-c80aa942956g").is_none());
     }
 
     #[test]

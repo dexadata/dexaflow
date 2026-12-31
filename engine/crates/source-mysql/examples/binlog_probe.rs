@@ -1,5 +1,7 @@
 //! Prints the events of a binlog dump: a tool for checking what the
-//! reader sees. `binlog_probe mysql://root:pw@host:port [gtid set]`.
+//! reader sees. `binlog_probe mysql://root:pw@host:port [gtid set] [count]`;
+//! with `BINLOG_PROBE_HEX=1` it prints each event's bytes in hex instead,
+//! one per line, as the parser tests read them.
 #![allow(clippy::print_stdout, clippy::unwrap_used, clippy::expect_used)]
 
 use std::time::Duration;
@@ -21,12 +23,27 @@ async fn main() {
             from,
             heartbeat: Duration::from_secs(2),
             report_host: "probe".into(),
+            max_event_bytes: 1 << 30,
         },
     )
     .await
     .expect("open");
+    let hex = std::env::var_os("BINLOG_PROBE_HEX").is_some();
     for _ in 0..limit {
         let e = s.next().await.expect("event");
+        if hex {
+            let mut out = Vec::new();
+            e.write(
+                mysql_common::binlog::consts::BinlogVersion::Version4,
+                &mut out,
+            )
+            .expect("write");
+            for b in &out {
+                print!("{b:02x}");
+            }
+            println!();
+            continue;
+        }
         let data = e.read_data();
         println!(
             "{:?} {:?}",

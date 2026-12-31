@@ -142,16 +142,23 @@ pub fn server_id_for(stream: &str) -> u32 {
         h ^= u32::from(*b);
         h = h.wrapping_mul(0x0100_0193);
     }
-    (1 << 30) | (h & 0x3FFF_FFFF)
+    (h & 0x3FFF_FFFF) + (1 << 30)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// `0x4000_0000 + (fnv1a("orders") & 0x3FFF_FFFF)`.
+    const FNV_ORDERS: u32 = 0x725e_96ec;
+
     #[test]
     fn a_stream_keeps_its_replica_id_and_two_streams_differ() {
         assert_eq!(server_id_for("orders"), server_id_for("orders"));
+        // FNV-1a of the name, pinned: a stream keeps its id across
+        // versions.
+        assert_eq!(server_id_for(""), 0x411c_9dc5);
+        assert_eq!(server_id_for("orders"), FNV_ORDERS);
         assert_ne!(server_id_for("orders"), server_id_for("customers"));
         for s in ["", "a", "orders", "x".repeat(300).as_str()] {
             assert!(server_id_for(s) >= 1 << 30, "{s}");

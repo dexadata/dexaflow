@@ -186,10 +186,9 @@ fn data_type_name(kind: ColumnType, charset: Charset) -> Option<&'static str> {
 /// The width in bytes of a `char`/`binary` column from its metadata.
 fn string_width(meta: &[u8]) -> usize {
     match meta {
-        [b0, b1, ..] if (b0 & 0x30) != 0x30 => {
-            usize::from(*b1) | ((usize::from(b0 & 0x30) ^ 0x30) << 4)
-        }
-        [_, b1, ..] => usize::from(*b1),
+        // Up to 255 bytes the type byte is the real type, 0xfe, and adds
+        // nothing.
+        [b0, b1, ..] => usize::from(*b1) + ((usize::from(b0 & 0x30) ^ 0x30) << 4),
         _ => 0,
     }
 }
@@ -201,8 +200,10 @@ struct Meta {
     unsigned: Vec<bool>,
     text_charsets: Vec<u16>,
     enum_set_charsets: Vec<u16>,
-    enum_names: Vec<Vec<String>>,
-    set_names: Vec<Vec<String>>,
+    /// ENUM and SET names in the column's character set, as the table map
+    /// carries them.
+    enum_names: Vec<Vec<Vec<u8>>>,
+    set_names: Vec<Vec<Vec<u8>>>,
     key: Vec<usize>,
     default_text: Option<u16>,
     default_enum: Option<u16>,
@@ -307,7 +308,7 @@ impl Meta {
         };
         let decoder = map_column(&source)
             .map_err(|reason| refused(table, &column_name, data_type, reason))?;
-        let names = match kind {
+        let raw_names = match kind {
             ColumnType::MYSQL_TYPE_ENUM => {
                 let n = self.take(ENUM);
                 self.enum_names.get(n).cloned().unwrap_or_default()
@@ -318,6 +319,13 @@ impl Meta {
             }
             _ => Vec::new(),
         };
+        let names = raw_names
+            .iter()
+            .map(|b| decode(charset, b))
+            .collect::<Result<Vec<String>, String>>()
+            .map_err(|e| {
+                Error::Protocol(format!("table map of {table}, column {column_name}: {e}"))
+            })?;
         Ok(Column {
             name: column_name,
             kind,
@@ -371,14 +379,14 @@ impl Meta {
                     for e in v.iter_values() {
                         let e = e.map_err(bad)?;
                         m.enum_names
-                            .push(e.values().iter().map(|x| x.value().into_owned()).collect());
+                            .push(e.values().iter().map(|x| x.value_raw().to_vec()).collect());
                     }
                 }
                 OptionalMetadataField::SetStrValue(v) => {
                     for e in v.iter_values() {
                         let e = e.map_err(bad)?;
                         m.set_names
-                            .push(e.values().iter().map(|x| x.value().into_owned()).collect());
+                            .push(e.values().iter().map(|x| x.value_raw().to_vec()).collect());
                     }
                 }
                 OptionalMetadataField::SimplePrimaryKey(pk) => {
@@ -507,27 +515,7 @@ pub struct Changes {
     schema: SchemaRef,
 }
 
-impl std::fmt::Debug for Changes {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Changes")
-            .field("rows", &self.ops.len())
-            .finish_non_exhaustive()
-    }
-}
-
 impl Changes {
-    /// Rows added since the last batch.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.ops.len()
-    }
-
-    /// Whether no row was added since the last batch.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.ops.is_empty()
-    }
-
     /// Adds one image as a change row. Returns whether the batch is full.
     ///
     /// # Errors
@@ -637,15 +625,23 @@ fn latin1_to_utf8(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn text(column: &Column, bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let s = match column.charset {
+/// Text in a character set as UTF-8; bytes of no character set as they
+/// are, where they are UTF-8, and with replacement characters where not.
+fn decode(charset: Charset, bytes: &[u8]) -> Result<String, String> {
+    Ok(match charset {
         Charset::Utf8 => std::str::from_utf8(bytes)
             .map_err(|e| format!("invalid UTF-8 at byte {}", e.valid_up_to()))?
             .to_owned(),
         Charset::Latin1 => latin1_to_utf8(bytes),
-        Charset::Binary => return Ok(bytes.to_vec()),
-    };
-    Ok(s.into_bytes())
+        Charset::Binary => String::from_utf8_lossy(bytes).into_owned(),
+    })
+}
+
+fn text(column: &Column, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    if column.charset == Charset::Binary {
+        return Ok(bytes.to_vec());
+    }
+    decode(column.charset, bytes).map(String::into_bytes)
 }
 
 /// A civil date and time, as the binary protocol sends one.
@@ -808,8 +804,9 @@ fn encode_temporal(out: &mut Vec<u8>, decoder: Decoder, value: &Value) -> Result
                 None => (text, 0),
             };
             let seconds: i64 = seconds.parse().map_err(|_| format!("timestamp {text}"))?;
-            if seconds == 0 && micros == 0 {
-                // The zero timestamp, 0000-00-00 00:00:00.
+            // The range of TIMESTAMP starts at second 1: second 0 is the
+            // zero timestamp, 0000-00-00 00:00:00.
+            if seconds == 0 {
                 out.push(0);
             } else {
                 Civil::from_epoch(seconds, micros)?.write(out, true);
@@ -885,7 +882,11 @@ mod tests {
             (0, vec![0]),
             (250, vec![250]),
             (251, vec![0xFC, 251, 0]),
+            (65_535, vec![0xFC, 0xFF, 0xFF]),
+            (65_536, vec![0xFD, 0, 0, 1]),
             (70_000, vec![0xFD, 0x70, 0x11, 0x01]),
+            ((1 << 24) - 1, vec![0xFD, 0xFF, 0xFF, 0xFF]),
+            (1 << 24, vec![0xFE, 0, 0, 0, 1, 0, 0, 0, 0]),
         ] {
             let mut out = Vec::new();
             lenenc(&mut out, &vec![b'x'; n]);
@@ -895,11 +896,58 @@ mod tests {
     }
 
     #[test]
+    fn binlog_types_take_the_names_the_type_table_reads() {
+        use ColumnType as T;
+        let text = Charset::Utf8;
+        let bin = Charset::Binary;
+        for (kind, charset, want) in [
+            (T::MYSQL_TYPE_TINY, bin, "tinyint"),
+            (T::MYSQL_TYPE_SHORT, bin, "smallint"),
+            (T::MYSQL_TYPE_INT24, bin, "mediumint"),
+            (T::MYSQL_TYPE_LONG, bin, "int"),
+            (T::MYSQL_TYPE_LONGLONG, bin, "bigint"),
+            (T::MYSQL_TYPE_FLOAT, bin, "float"),
+            (T::MYSQL_TYPE_DOUBLE, bin, "double"),
+            (T::MYSQL_TYPE_NEWDECIMAL, bin, "decimal"),
+            (T::MYSQL_TYPE_BIT, bin, "bit"),
+            (T::MYSQL_TYPE_YEAR, bin, "year"),
+            (T::MYSQL_TYPE_DATE, bin, "date"),
+            (T::MYSQL_TYPE_NEWDATE, bin, "date"),
+            (T::MYSQL_TYPE_DATETIME, bin, "datetime"),
+            (T::MYSQL_TYPE_DATETIME2, bin, "datetime"),
+            (T::MYSQL_TYPE_TIMESTAMP, bin, "timestamp"),
+            (T::MYSQL_TYPE_TIMESTAMP2, bin, "timestamp"),
+            (T::MYSQL_TYPE_TIME, bin, "time"),
+            (T::MYSQL_TYPE_TIME2, bin, "time"),
+            (T::MYSQL_TYPE_JSON, bin, "json"),
+            (T::MYSQL_TYPE_ENUM, text, "enum"),
+            (T::MYSQL_TYPE_SET, text, "set"),
+            (T::MYSQL_TYPE_VARCHAR, text, "varchar"),
+            (T::MYSQL_TYPE_VAR_STRING, text, "varchar"),
+            (T::MYSQL_TYPE_VARCHAR, bin, "varbinary"),
+            (T::MYSQL_TYPE_STRING, text, "char"),
+            (T::MYSQL_TYPE_STRING, bin, "binary"),
+            (T::MYSQL_TYPE_BLOB, text, "text"),
+            (T::MYSQL_TYPE_TINY_BLOB, text, "text"),
+            (T::MYSQL_TYPE_MEDIUM_BLOB, text, "text"),
+            (T::MYSQL_TYPE_LONG_BLOB, text, "text"),
+            (T::MYSQL_TYPE_BLOB, bin, "blob"),
+            (T::MYSQL_TYPE_GEOMETRY, bin, "geometry"),
+            (T::MYSQL_TYPE_VECTOR, bin, "vector"),
+        ] {
+            assert_eq!(data_type_name(kind, charset), Some(want), "{kind:?}");
+        }
+        assert_eq!(data_type_name(T::MYSQL_TYPE_NULL, bin), None);
+    }
+
+    #[test]
     fn char_widths_come_from_the_column_metadata() {
         // binary(16): real type STRING (0xfe), width 16.
         assert_eq!(string_width(&[0xfe, 16]), 16);
         // char(255) in utf8mb4 is 1020 bytes: the high bits of the width
         // live in the type byte.
         assert_eq!(string_width(&[0xce, 0xfc]), 1020);
+        assert_eq!(string_width(&[0xee, 0x00]), 256);
+        assert_eq!(string_width(&[0xfe]), 0);
     }
 }

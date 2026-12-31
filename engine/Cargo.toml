@@ -37,6 +37,13 @@ codegen-units = 1
 strip = "symbols"
 panic = "abort"
 
+# mysql_common decodes binlog decimals with arithmetic a release build
+# wraps; a dev build would panic instead on a corrupt event that passed its
+# checksum. Test builds decode as release builds do (the corrupt event
+# tests of source-mysql).
+[profile.dev.package.mysql_common]
+overflow-checks = false
+
 # The SQL planner of a stream's transform runs once per task, so its crates
 # are built for size; the kernels that run per batch (arrow, the physical
 # expressions and the functions) keep opt-level 3. Saves about 7 MB.

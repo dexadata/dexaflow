@@ -27,7 +27,8 @@ fn server() -> Option<Config> {
         Ok(v) if !v.is_empty() => Some(Config::from_url(&v).unwrap()),
         _ => {
             assert!(
-                std::env::var_os("CI").is_none(),
+                std::env::var_os("CI").is_none()
+                    || std::env::var_os("DEXAFLOW_ENGINE_TEST_MYSQL_SKIP").is_some(),
                 "DEXAFLOW_ENGINE_TEST_MYSQL is required under CI"
             );
             None

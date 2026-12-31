@@ -5,7 +5,13 @@ description: >-
   kits, the S3
   bucket of the stream tests (the job declares the LocalStack service), the
   pinned Rust toolchain, the cached cargo tools and build, and the Iceberg
-  readers of the kill injection suite. Run after checkout.
+  readers of the kill injection suite. Run after checkout. It sets
+  DEXAFLOW_ENGINE_TEST_MYSQL when it starts the MySQL server, and
+  DEXAFLOW_ENGINE_TEST_MYSQL_SKIP when the job asked for none.
+inputs:
+  mysql:
+    description: Start the MySQL server ("false" skips it and its tests).
+    default: "true"
 runs:
   using: composite
   steps:
@@ -43,7 +49,13 @@ runs:
         docker logs engine-pg
         exit 1
 
+    - name: Skip the MySQL tests
+      if: inputs.mysql != 'true'
+      shell: bash
+      run: echo "DEXAFLOW_ENGINE_TEST_MYSQL_SKIP=1" >> "$GITHUB_ENV"
+
     - name: Start a MySQL server with TLS for the conformance kit
+      if: inputs.mysql == 'true'
       shell: bash
       working-directory: ${{ runner.temp }}
       run: |
@@ -68,6 +80,7 @@ runs:
           --ssl-ca=/certs/root.pem --ssl-cert=/certs/server.crt --ssl-key=/certs/server.key \
           --gtid-mode=ON --enforce-gtid-consistency=ON --binlog-row-metadata=FULL
         echo "DEXAFLOW_ENGINE_TEST_MYSQL_TLS_ROOT=$PWD/root.pem" >> "$GITHUB_ENV"
+        echo "DEXAFLOW_ENGINE_TEST_MYSQL=mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED" >> "$GITHUB_ENV"
         for _ in $(seq 1 60); do
           if docker exec engine-mysql mysqladmin ping -h 127.0.0.1 -proot --silent; then exit 0; fi
           sleep 2

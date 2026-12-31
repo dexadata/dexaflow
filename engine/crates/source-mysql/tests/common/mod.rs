@@ -4,7 +4,8 @@
 //! server where the user may create databases and users (root of a
 //! throwaway instance). Each test works in a database of its own and drops
 //! it at the end. Without the variable the tests skip, except under CI,
-//! where a missing server fails them instead of hiding them.
+//! where a missing server fails them instead of hiding them, unless the
+//! job started none on purpose (`DEXAFLOW_ENGINE_TEST_MYSQL_SKIP`).
 
 #![allow(
     dead_code,
@@ -40,7 +41,8 @@ impl Db {
     pub async fn new() -> Option<Self> {
         let Ok(url) = std::env::var(ENV) else {
             assert!(
-                std::env::var_os("CI").is_none(),
+                std::env::var_os("CI").is_none()
+                    || std::env::var_os("DEXAFLOW_ENGINE_TEST_MYSQL_SKIP").is_some(),
                 "{ENV} is not set: the conformance kit needs a MySQL server in CI"
             );
             eprintln!("{ENV} is not set: skipping");

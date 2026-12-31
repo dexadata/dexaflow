@@ -26,6 +26,9 @@ thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["net", "io-util", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false }
 webpki-roots = "1.0.12"
+# Compressed binlog transactions, read one event at a time (the same zstd
+# mysql_common links).
+zstd = { version = "0.13.3", default-features = false }
 
 [dev-dependencies]
 arrow-cast = { version = "60.3.0", default-features = false }

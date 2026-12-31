@@ -52,6 +52,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       engine: ${{ steps.diff.outputs.engine }}
+      mysql: ${{ steps.diff.outputs.mysql }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,7 +69,19 @@ jobs:
           # compare with (push, schedule, manual): run everything.
           if [ "$EVENT" != "pull_request" ] && [ "$EVENT" != "merge_group" ]; then
             echo "engine=true" >> "$GITHUB_OUTPUT"
+            echo "mysql=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          # The mutation shards start the MySQL server only when the MySQL
+          # code, the contracts it implements, its stream dispatch, the lock
+          # or the server's options changed: no other mutant runs its tests.
+          if git diff --quiet "$BASE...$HEAD" -- engine/crates/source-mysql \
+            engine/crates/source-contract engine/crates/core engine/Cargo.lock \
+            engine/crates/dexaflow-engine/src/stream engine/crates/dexaflow-engine/tests/etl_mysql.rs \
+            .github/actions/engine-test-env .github/workflows/engine.yaml; then
+            echo "mysql=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "mysql=true" >> "$GITHUB_OUTPUT"
           fi
           # The agent's side of the child contract (ADR 0126 item 6) and the
           # runtime code the Bash pilot must render like (#2943) run the
@@ -104,7 +117,6 @@ jobs:
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
       DEXAFLOW_ENGINE_TEST_S3: http://test:test@127.0.0.1:4566/engine-lake
-      DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED
     defaults:
       run:
         working-directory: engine
@@ -206,7 +218,6 @@ jobs:
     env:
       DEXAFLOW_ENGINE_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable
       DEXAFLOW_ENGINE_TEST_S3: http://test:test@127.0.0.1:4566/engine-lake
-      DEXAFLOW_ENGINE_TEST_MYSQL: mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED
     defaults:
       run:
         working-directory: engine
@@ -217,6 +228,8 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/engine-test-env
+        with:
+          mysql: ${{ needs.changes.outputs.mysql }}
 
       - name: Mutation testing
         env:

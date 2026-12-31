@@ -1827,6 +1827,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn binlog_commands_read_their_ok_or_error() {
+        let (config, _server) = scripted(session(vec![
+            vec![OK.to_vec()],
+            vec![err(1236)],
+            vec![vec![0xFE, 0, 0, 0, 0]],
+        ]))
+        .await;
+        let mut c = Conn::connect(&config).await.unwrap();
+        c.command_ok(&[0x15, 1, 2]).await.unwrap();
+        let e = c.command_ok(&[0x15]).await.unwrap_err();
+        assert_eq!(e.server_code(), Some(1236), "{e}");
+        let e = c.command_ok(&[0x15]).await.unwrap_err();
+        assert!(e.to_string().contains("did not answer"), "{e}");
+        assert!(c.command_ok(&[]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_binlog_dump_reads_events_ends_and_errors() {
+        // An event, then the end of the stream: an EOF packet.
+        let (config, _server) = scripted(session(vec![vec![
+            vec![0x00, 7, 8, 9],
+            vec![0xFE, 0, 0, 0, 0],
+        ]]))
+        .await;
+        let mut c = Conn::connect(&config).await.unwrap();
+        assert_eq!(
+            c.next_binlog_event().await.unwrap(),
+            None,
+            "not streaming yet"
+        );
+        c.start_binlog(&[0x1E, 1]).await.unwrap();
+        assert_eq!(
+            c.next_binlog_event().await.unwrap(),
+            Some(&[7_u8, 8, 9][..])
+        );
+        assert_eq!(c.next_binlog_event().await.unwrap(), None);
+        assert_eq!(
+            c.next_binlog_event().await.unwrap(),
+            None,
+            "the stream stays ended"
+        );
+        // An error of the server ends it with the server's code.
+        let (config, _server) = scripted(session(vec![vec![err(1236)]])).await;
+        let mut c = Conn::connect(&config).await.unwrap();
+        c.start_binlog(&[0x1E]).await.unwrap();
+        let e = c.next_binlog_event().await.unwrap_err();
+        assert_eq!(e.server_code(), Some(1236), "{e}");
+        // A packet of nine bytes or more that starts as an EOF is no end,
+        // and nothing a dump sends.
+        let (config, _server) = scripted(session(vec![vec![vec![0xFE; 9]]])).await;
+        let mut c = Conn::connect(&config).await.unwrap();
+        c.start_binlog(&[0x1E]).await.unwrap();
+        let e = c.next_binlog_event().await.unwrap_err();
+        assert!(e.to_string().contains("neither an event nor an end"), "{e}");
+        assert!(c.start_binlog(&[]).await.is_err());
+    }
+
+    #[tokio::test]
     async fn payloads_past_the_limit_are_refused_before_they_are_held() {
         let mut def = Vec::new();
         Column::new(ColumnType::MYSQL_TYPE_VAR_STRING)
