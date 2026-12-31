@@ -152,6 +152,10 @@ pub(crate) fn load_config(uris: &[String], stage: &TableId) -> Value {
         "writeDisposition": "WRITE_TRUNCATE",
         "createDisposition": "CREATE_IF_NEEDED",
         "parquetOptions": {"enableListInference": true},
+        // Every decimal the staging writes (precision up to 38) loads:
+        // NUMERIC when it fits (38, 9), BIGNUMERIC otherwise. The default
+        // is NUMERIC alone, which refuses (38, 0).
+        "decimalTargetTypes": ["NUMERIC", "BIGNUMERIC"],
     }})
 }
 
@@ -586,6 +590,37 @@ impl Warehouse for RestWarehouse {
         }
     }
 
+    async fn columns(&self, table: &TableId) -> Result<Option<Vec<String>>, Error> {
+        let url = format!(
+            "{}/projects/{}/datasets/{}/tables/{}",
+            self.endpoint,
+            table.project(),
+            table.dataset(),
+            table.table()
+        );
+        let (status, meta) = self.send(self.http.get(url)).await?;
+        if status == 404 {
+            return Ok(None);
+        }
+        if !(200..300).contains(&status) {
+            return Err(http_error(status, &meta));
+        }
+        let fields = meta
+            .pointer("/schema/fields")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::store(format!("{} reports no schema", table.key())))?;
+        fields
+            .iter()
+            .map(|f| {
+                f.get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| Error::store(format!("{} has a field without a name", table.key())))
+            })
+            .collect::<Result<_, _>>()
+            .map(Some)
+    }
+
     async fn drop_table(&self, table: &TableId) -> Result<(), Error> {
         self.query(&sql::drop_table(table), &[]).await.map(|_| ())
     }
@@ -666,6 +701,11 @@ mod tests {
         let c = load_config(&["gs://b/x.parquet".into()], &stage);
         assert_eq!(c["load"]["writeDisposition"], "WRITE_TRUNCATE");
         assert_eq!(c["load"]["sourceFormat"], "PARQUET");
+        // Every Iceberg decimal loads: NUMERIC when it fits, else BIGNUMERIC.
+        assert_eq!(
+            c["load"]["decimalTargetTypes"],
+            json!(["NUMERIC", "BIGNUMERIC"])
+        );
         assert_eq!(c["load"]["destinationTable"]["tableId"], "s");
         assert_eq!(c["load"]["sourceUris"][0], "gs://b/x.parquet");
         let q = query_config("SELECT 1", &[("rows", "INT64", "3".into())]);
