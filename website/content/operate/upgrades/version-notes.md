@@ -2540,3 +2540,35 @@ Before you upgrade an install that had DAGs before 0.6.2:
 
 A server on such an install logs one warning at boot that names the command
 above. A value you set, `permissive`, `enforce` or `off`, is kept as before.
+
+## Upgrading to 0.7.0: the run state follows the leaf tasks
+
+A DAG run now ends as Airflow 3 ends it
+([#3097](https://github.com/dexadata/dexaflow/issues/3097)): once every task
+has ended, the run is `failed` when a **leaf** task, one that no other task
+depends on, is `failed` or `upstream_failed`, and `success` otherwise. A
+`removed` leaf is not counted. Until 0.6.x any `failed` or `upstream_failed`
+task failed the run.
+
+Most DAGs end the same way: with the default `all_success` trigger rule a
+failure in the middle reaches the leaves as `upstream_failed`. A run changes
+from `failed` to `success` only when a task in the middle failed and every
+leaf still ended well, which happens in DAGs like these:
+
+- a cleanup or notification leaf with `trigger_rule="all_done"` or
+  `"one_failed"` after the failed task;
+- a join with `none_failed_min_one_success`, `one_success` or `all_done` past
+  a failed or `upstream_failed` branch, followed by leaves that succeeded.
+
+What reads the run state follows it from the first run on 0.7.0: on-failure
+alerts and the DAG's `on_failure_callback` no longer fire for such a run (its
+`on_success_callback` does), `depends_on_past` and `wait_for_downstream` read
+the task states as before, an `ExternalTaskSensor` or `TriggerDagRunOperator`
+waiting on the run with `failed_states` or `allowed_states` sees `success`,
+and the grid shows it green. Runs that ended before the upgrade keep their
+state.
+
+If such a DAG must fail its run when the middle task fails, make that failure
+reach a leaf: give the leaf the default `all_success` rule, or add a leaf with
+`trigger_rule="one_failed"` that raises. There is no setting that restores the
+old rule.
