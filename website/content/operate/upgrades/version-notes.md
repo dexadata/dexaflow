@@ -2572,3 +2572,40 @@ If such a DAG must fail its run when the middle task fails, make that failure
 reach a leaf: give the leaf the default `all_success` rule, or add a leaf with
 `trigger_rule="one_failed"` that raises. There is no setting that restores the
 old rule.
+
+## Upgrading to 0.7.0: the chart refuses placeholder and missing secrets
+
+The render now fails, with the value to set, when:
+
+- neither `auth.jwtSecret` nor `auth.existingSecret` is set. Such an install
+  never started: every control-plane pod stayed in
+  `CreateContainerConfigError` on the missing `jwtSecret` key;
+- an inline secret still holds a `CHANGEME` placeholder of the example values:
+  `secretKey`, `auth.jwtSecret`, `auth.serviceToken`,
+  `auth.oidc.clientSecret`, `bootstrap.password`, or a `database.url`,
+  `database.readUrl` or `redis.url` with `CHANGEME` in it. The `secretKey` of
+  `values-ha.yaml` is 32 characters and passed the length check, so an install
+  copied verbatim encrypted every Connection with a key printed in the
+  repository. If yours did, treat the Connections and Variables stored under
+  it as readable by anyone who can read the database.
+
+A value read from an existing Secret is not checked. The NOTES now also warn
+when no `secretKey` is set: without it the Connections and Variables API
+answers `503`.
+
+Two migrate Job fixes need nothing from you: the Job now carries
+`imagePullSecrets`, so a private registry mirror no longer leaves the
+pre-install hook in `ImagePullBackOff`, and its name goes through the same
+63-character limit as the other migrate objects. Releases with names under 47
+characters keep the Job name `<fullname>-migrate`.
+
+The migrate Job also follows `image.tag` now. With only `image.tag` set, it
+used to run the migrate image of the chart's `appVersion`, so a newer server
+could start over an older schema. Set `migrations.image.tag` to run another
+migrate image on purpose.
+
+The render also refuses a control-plane `resources.requests` above its
+`resources.limits`, which the apiserver refused with only the two numbers.
+Values that set `resources.requests` alone keep the chart's default limits
+(cpu 1, memory 512Mi), so a memory request of `1Gi` needs
+`resources.limits.memory` too.

@@ -214,6 +214,12 @@ rehearse a restore. See https://dexaflow.dexadata.ai/operate/upgrades/#ephemeral
 
 WARNING: no JWT secret set. Provide .Values.auth.jwtSecret or .Values.auth.existingSecret (key jwtSecret).
 {{- end }}
+{{- if not (or .Values.secretKeyExistingSecret .Values.secretKey) }}
+
+WARNING: no secretKey set. The Connections and Variables API answers 503 until
+the control plane has its 32-byte encryption key: set .Values.secretKey
+(openssl rand -hex 32) or .Values.secretKeyExistingSecret (key secretKey).
+{{- end }}
 {{- if and .Values.auth.oidc.enabled (not .Values.auth.oidc.breakGlassEmails) }}
 
 WARNING: auth.oidc.enabled with an EMPTY auth.oidc.breakGlassEmails. SSO is now
@@ -275,7 +281,7 @@ tenant. Leave it empty unless you serve several tenants.
 {{- if .Values.migrations.enabled }}
 
 Migrations run as a pre-install/pre-upgrade Job using image
-"{{ .Values.migrations.image.repository }}:{{ .Values.migrations.image.tag | default .Chart.AppVersion }}",
+"{{ include "dexaflow.migrateImage" . }}",
 which bundles the Dexaflow migrations at "{{ .Values.migrations.path }}".
 Override migrations.image or set migrations.enabled=false to migrate out of band.
 Index migrations (0.5.1 ships eight) run CONCURRENTLY: each waits for every
