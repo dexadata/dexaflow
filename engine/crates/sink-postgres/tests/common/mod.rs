@@ -130,6 +130,20 @@ impl Pg {
         .collect()
     }
 
+    /// The fixture on a new session, once the server answers again (after
+    /// a restart), for up to a minute.
+    pub async fn reconnected(self) -> Self {
+        for _ in 0..120 {
+            if let Ok(client) =
+                dexaflow_source_postgres::connect(&self.config, &Tls::disabled()).await
+            {
+                return Self { client, ..self };
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        panic!("the server did not come back");
+    }
+
     pub async fn drop(self) {
         self.client
             .batch_execute(&format!("DROP SCHEMA IF EXISTS {} CASCADE", self.schema))

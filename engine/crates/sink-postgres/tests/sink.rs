@@ -616,3 +616,411 @@ async fn a_commit_refuses_a_manifest_of_another_generation_or_a_log_merge() {
     }
     pg.drop().await;
 }
+
+/// A found table takes the stream's columns only by the same type or a
+/// widening: an assignment cast that rounds or drops the zone is refused at
+/// plan, naming the column and both types.
+#[tokio::test]
+async fn a_found_table_must_take_each_column_without_loss() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let target = pg.target().sql();
+    let stream = Schema::new(vec![
+        Field::new("id", DataType::Int32, false),
+        Field::new("amount", DataType::Decimal128(12, 2), true),
+        Field::new(
+            "at",
+            DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+            true,
+        ),
+        Field::new("name", DataType::Utf8, true),
+    ]);
+    for (table, refused) in [
+        (
+            "id bigint, amount numeric(14,2), at timestamptz, name varchar",
+            None,
+        ),
+        (
+            "id numeric, amount numeric, at timestamptz, name text",
+            None,
+        ),
+        (
+            "id smallint, amount numeric(14,2), at timestamptz, name text",
+            Some("id is smallint and the stream writes integer"),
+        ),
+        (
+            "id bigint, amount integer, at timestamptz, name text",
+            Some("amount is integer and the stream writes numeric(12,2)"),
+        ),
+        (
+            "id bigint, amount numeric(12,1), at timestamptz, name text",
+            Some("amount is numeric(12,1)"),
+        ),
+        (
+            "id bigint, amount numeric(14,2), at timestamp, name text",
+            Some(
+                "at is timestamp without time zone and the stream writes timestamp with time zone",
+            ),
+        ),
+        (
+            "id bigint, amount numeric(14,2), at timestamptz, name varchar(10)",
+            Some("name is character varying(10)"),
+        ),
+    ] {
+        pg.client
+            .batch_execute(&format!(
+                "DROP TABLE IF EXISTS {target}; CREATE TABLE {target} ({table})"
+            ))
+            .await
+            .unwrap();
+        let got = sink.accepts(&stream).await;
+        match refused {
+            None => assert!(got.is_ok(), "{table}: {got:?}"),
+            Some(want) => {
+                let err = got.unwrap_err().to_string();
+                assert!(err.contains(want), "{table}: {err}");
+                assert!(err.contains("loses or changes values"), "{err}");
+            }
+        }
+    }
+    pg.drop().await;
+}
+
+/// What the server lost of a stage after its count (an unlogged table
+/// after a crash or a failover) makes the commit stale: it never publishes
+/// a short stage.
+#[tokio::test]
+async fn a_stage_the_server_emptied_is_stale() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let g = generation("r1");
+    let m = stage(&sink, &g, "orders.data", vec![batch(&[1, 2, 3], "a")]).await;
+    for t in pg.stages().await {
+        pg.client
+            .batch_execute(&format!("TRUNCATE {}.{t}", pg.schema))
+            .await
+            .unwrap();
+    }
+    let err = commit(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("3")),
+        &[m],
+    )
+    .await;
+    assert!(
+        matches!(&err, Err(Error::Stale(m)) if m.contains("lost")),
+        "{err:?}"
+    );
+    assert!(pg.orders_missing().await);
+    pg.drop().await;
+}
+
+/// A real crash: `DEXAFLOW_ENGINE_TEST_PG_CRASH` is a shell command that
+/// stops the test server without a checkpoint and starts it again (for
+/// example `pg_ctl -m immediate restart`). Recovery empties the unlogged
+/// stage and keeps the logged marker, so the commit is stale and publishes
+/// nothing.
+#[tokio::test]
+async fn a_crash_of_the_server_makes_a_staged_run_stale() {
+    let Ok(crash) = std::env::var("DEXAFLOW_ENGINE_TEST_PG_CRASH") else {
+        return;
+    };
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let g = generation("r1");
+    let m = stage(&sink, &g, "orders.data", vec![batch(&[1, 2, 3], "a")]).await;
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(&crash)
+        .status()
+        .unwrap();
+    assert!(status.success(), "{crash}");
+    let pg = pg.reconnected().await;
+    let marker = sink.read_marker(&m).await.unwrap();
+    assert_eq!(marker.files[0].rows, 3, "the marker is logged and survives");
+    let err = commit(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("3")),
+        &[m],
+    )
+    .await;
+    assert!(matches!(&err, Err(Error::Stale(_))), "{err:?}");
+    assert!(pg.orders_missing().await);
+    pg.drop().await;
+}
+
+/// Maintenance keeps the stages of a generation whose commit holds its lock,
+/// however old, and takes the others past the retention the sink was given.
+#[tokio::test]
+async fn maintenance_keeps_a_running_commits_stages_and_uses_the_retention() {
+    let Some(pg) = Pg::new().await else { return };
+    assert!(
+        pg.sink()
+            .with_retention(std::time::Duration::from_hours(23))
+            .is_err()
+    );
+    let sink = pg
+        .sink()
+        .with_retention(std::time::Duration::from_hours(48))
+        .unwrap();
+    let (old, young, running) = (
+        generation("old"),
+        generation("young"),
+        generation("running"),
+    );
+    stage(&sink, &old, "orders.data", vec![batch(&[1], "a")]).await;
+    stage(&sink, &young, "orders.data", vec![batch(&[2], "b")]).await;
+    stage(&sink, &running, "orders.data", vec![batch(&[3], "c")]).await;
+    let marker = sink.tables().marker.sql();
+    pg.client
+        .batch_execute(&format!(
+            "UPDATE {marker} SET written_at = now() - interval '3 days' WHERE generation IN ($${}$$, $${}$$);
+             UPDATE {marker} SET written_at = now() - interval '1 day' WHERE generation = $${}$$",
+            old.key(),
+            running.key(),
+            young.key()
+        ))
+        .await
+        .unwrap();
+    // Another session runs the commit of `running`.
+    let other =
+        dexaflow_source_postgres::connect(&pg.config, &dexaflow_source_postgres::Tls::disabled())
+            .await
+            .unwrap();
+    other
+        .execute(
+            "SELECT pg_advisory_lock_shared($1)",
+            &[&sink.tables().lock_key(&running)],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        sink.maintain().await.unwrap(),
+        Some(1),
+        "only the old generation goes"
+    );
+    assert_eq!(pg.stages().await.len(), 2);
+    drop(other);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(
+        sink.maintain().await.unwrap(),
+        Some(1),
+        "the commit ended: its old stage goes"
+    );
+    assert_eq!(pg.stages().await.len(), 1, "the young one stays");
+    pg.drop().await;
+}
+
+/// The stages can live in a schema of their own; the head, log and marker
+/// stay beside the target.
+#[tokio::test]
+async fn stages_live_in_the_stage_schema_when_one_is_set() {
+    let Some(pg) = Pg::new().await else { return };
+    let scratch = format!("{}_stage", pg.schema);
+    pg.client
+        .batch_execute(&format!(
+            "DROP SCHEMA IF EXISTS {scratch} CASCADE; CREATE SCHEMA {scratch}"
+        ))
+        .await
+        .unwrap();
+    let sink = pg.sink().with_stage_schema(&scratch).unwrap();
+    let g = generation("r1");
+    let m = stage(&sink, &g, "orders.data", vec![batch(&[1, 2], "a")]).await;
+    assert_eq!(pg.stages().await, Vec::<String>::new());
+    let count = format!("SELECT count(*) FROM pg_tables WHERE schemaname = '{scratch}'");
+    assert_eq!(pg.rows(&count).await[0][0].as_deref(), Some("1"));
+    let report = commit(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2")),
+        &[m],
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.outcome, CommitOutcome::Applied);
+    assert_eq!(pg.orders().await.len(), 2);
+    assert_eq!(
+        pg.rows(&count).await[0][0].as_deref(),
+        Some("0"),
+        "the commit cleaned its stages up"
+    );
+    pg.client
+        .batch_execute(&format!("DROP SCHEMA {scratch} CASCADE"))
+        .await
+        .unwrap();
+    pg.drop().await;
+}
+
+/// Runs `sql` on a session of its own, from a thread of its own, the
+/// moment the commit reports `step`, and keeps what the first column of
+/// the first row says.
+struct AtStep {
+    step: dexaflow_engine_core::Step,
+    config: tokio_postgres::Config,
+    sql: String,
+    seen: std::sync::Mutex<Option<String>>,
+}
+
+impl dexaflow_engine_core::StepObserver for AtStep {
+    fn reached(&self, step: dexaflow_engine_core::Step) {
+        if step != self.step {
+            return;
+        }
+        let (config, sql) = (self.config.clone(), self.sql.clone());
+        let got = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async move {
+                    let c = dexaflow_source_postgres::connect(
+                        &config,
+                        &dexaflow_source_postgres::Tls::disabled(),
+                    )
+                    .await
+                    .unwrap();
+                    c.simple_query(&sql)
+                        .await
+                        .unwrap()
+                        .into_iter()
+                        .find_map(|m| match m {
+                            tokio_postgres::SimpleQueryMessage::Row(r) => {
+                                r.get(0).map(str::to_owned)
+                            }
+                            _ => None,
+                        })
+                })
+        })
+        .join()
+        .unwrap();
+        *self.seen.lock().unwrap() = got;
+    }
+}
+
+fn at_step(pg: &Pg, step: dexaflow_engine_core::Step, sql: String) -> Arc<AtStep> {
+    Arc::new(AtStep {
+        step,
+        config: pg.config.clone(),
+        sql,
+        seen: std::sync::Mutex::new(None),
+    })
+}
+
+/// While its commit runs, a generation's advisory lock is held, so no
+/// other session (maintenance) can take it alone.
+#[tokio::test]
+async fn a_running_commit_holds_its_generations_lock() {
+    let Some(pg) = Pg::new().await else { return };
+    let g = generation("r1");
+    let key = pg.sink().tables().lock_key(&g);
+    let probe = at_step(
+        &pg,
+        dexaflow_engine_core::Step::SnapshotWritten,
+        format!("SELECT pg_try_advisory_lock({key})"),
+    );
+    let sink = pg.sink().with_observer(probe.clone());
+    let m = stage(&sink, &g, "orders.data", vec![batch(&[1], "a")]).await;
+    commit(
+        &sink,
+        plan(&g, LoadMode::Append, Expected::Cursor(None), Some("1")),
+        &[m],
+    )
+    .await
+    .unwrap();
+    assert_eq!(probe.seen.lock().unwrap().as_deref(), Some("f"));
+    pg.drop().await;
+}
+
+/// A stage dropped or emptied between the first count and the publish
+/// transaction is caught by the count inside it: the commit is stale and
+/// the target keeps nothing of the run.
+#[tokio::test]
+async fn a_stage_lost_right_before_the_publish_is_stale() {
+    for change in ["DROP TABLE", "TRUNCATE"] {
+        let Some(pg) = Pg::new().await else { return };
+        let g = generation("r1");
+        let stage_name = pg
+            .sink()
+            .tables()
+            .stage(
+                &g,
+                &dexaflow_engine_core::Attempt::new("orders.data", 1, 1).unwrap(),
+            )
+            .sql();
+        let probe = at_step(
+            &pg,
+            dexaflow_engine_core::Step::SnapshotWritten,
+            format!("{change} {stage_name}"),
+        );
+        let sink = pg.sink().with_observer(probe.clone());
+        let m = stage(&sink, &g, "orders.data", vec![batch(&[1, 2], "a")]).await;
+        let err = commit(
+            &sink,
+            plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2")),
+            &[m],
+        )
+        .await;
+        assert!(matches!(&err, Err(Error::Stale(_))), "{change}: {err:?}");
+        assert_eq!(pg.orders().await, Vec::new(), "{change}");
+        pg.drop().await;
+    }
+}
+
+/// Publishes the same commit from a thread and a session of their own the
+/// moment the first attempt reports its snapshot written, so that attempt
+/// finds it in the log inside its own transaction.
+struct RaceAtSnapshot {
+    config: tokio_postgres::Config,
+    target: dexaflow_source_postgres::TableRef,
+    plan: dexaflow_engine_core::CommitPlan,
+    markers: Vec<String>,
+}
+
+impl dexaflow_engine_core::StepObserver for RaceAtSnapshot {
+    fn reached(&self, step: dexaflow_engine_core::Step) {
+        if step != dexaflow_engine_core::Step::SnapshotWritten {
+            return;
+        }
+        let (config, target, plan, markers) = (
+            self.config.clone(),
+            self.target.clone(),
+            self.plan.clone(),
+            self.markers.clone(),
+        );
+        std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async move {
+                    let racer = dexaflow_sink_postgres::PostgresSink::new(
+                        config,
+                        dexaflow_source_postgres::Tls::disabled(),
+                        target,
+                    )
+                    .unwrap();
+                    let r = commit(&racer, plan, &markers).await.unwrap();
+                    assert_eq!(r.outcome, CommitOutcome::Applied);
+                });
+        })
+        .join()
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_commit_another_attempt_published_meanwhile_is_already_applied() {
+    let Some(pg) = Pg::new().await else { return };
+    let g = generation("r1");
+    let m = stage(&pg.sink(), &g, "orders.data", vec![batch(&[1, 2], "a")]).await;
+    let p = plan(&g, LoadMode::Append, Expected::Cursor(None), Some("2"));
+    let sink = pg.sink().with_observer(Arc::new(RaceAtSnapshot {
+        config: pg.config.clone(),
+        target: pg.target(),
+        plan: p.clone(),
+        markers: vec![m.clone()],
+    }));
+    let r = commit(&sink, p, &[m]).await.unwrap();
+    assert_eq!(r.outcome, CommitOutcome::AlreadyApplied);
+    assert_eq!(pg.orders().await.len(), 2, "published once");
+    pg.drop().await;
+}
