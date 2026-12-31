@@ -13,9 +13,10 @@ name: Airflow conformance
 # scenario edited without recording again), and it costs an Airflow install.
 #
 # Nightly and on rc tags, and on pull requests to v1-next only: the job takes
-# one runner for about ten minutes. A red nightly on main is a change of behaviour nobody
-# listed (or a gap that closed while its entry stayed), and the Branch red
-# watch's daily sweep reports it in the "CI is red" issue like any red main.
+# one runner for about ten minutes. A red nightly on main is a change of
+# behaviour nobody listed (or a gap that closed while its entry stayed), and
+# the Branch red watch's daily sweep reports it in the "CI is red" issue like
+# any red main.
 # The rc review cites the run on the tag (AGENTS.md, review 4).
 on:
   # A pull request to v1-next, the branch of the 1.0.0 conformance fixes,
