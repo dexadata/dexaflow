@@ -14,9 +14,11 @@
 //! The cursor is a top level field of kind `date`, `int` or `long`. Each
 //! run reads the documents whose cursor is above the stored bound and at
 //! or below a new bound (ADR 0128 item 3). A date cursor's new bound is the
-//! smaller of its highest value and the server clock minus the safety lag,
-//! and the next run rereads one lag below the stored bound, since an
-//! application sets the date from its own clock before the write commits.
+//! smaller of its highest value and the server clock minus the safety lag:
+//! an application sets the date from its own clock before the write
+//! commits, and the lag covers that delay once (ADR 0128 item 3 as amended
+//! on 2026-12-30), so the next run starts at the stored bound and rereads
+//! nothing.
 //! An integer cursor's new bound is its highest value at the cluster time;
 //! a document written later with a lower value is skipped, so an integer
 //! cursor fits only values a single writer takes in increasing order.
@@ -41,10 +43,10 @@ use std::time::Duration;
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
 use bson::{Bson, Document, RawDocumentBuf, Timestamp, doc};
-use dexaflow_engine_core::{Estimate, SourceCost, SourcePlan, ViewKind};
+use dexaflow_engine_core::{Estimate, NameFold, SourceCost, SourcePlan, ViewKind};
 use dexaflow_source_contract::{
-    BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, PlanColumn, SchemaChange,
-    Window, estimate_seconds, lower_bound, split_count, task_connections, upper_bound,
+    BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange, SchemaChange, Window,
+    check_fold, estimate_seconds, lower_bound, split_count, task_connections, upper_bound,
 };
 use futures_util::future::BoxFuture;
 use futures_util::{Stream, TryStreamExt};
@@ -148,6 +150,11 @@ pub struct PlanRequest {
     /// finds fields the table lacks.
     #[serde(skip)]
     pub published: Option<SchemaRef>,
+    /// The column names of the published table, as the sink stores them,
+    /// when the sink keeps no Arrow types (a warehouse); `published` wins.
+    pub published_columns: Option<Vec<String>>,
+    /// How the sink stores column names.
+    pub name_fold: NameFold,
     /// What an inferred field no kind holds becomes.
     pub unknown_types: UnknownTypes,
     /// What a value its column does not hold does.
@@ -167,6 +174,8 @@ impl PlanRequest {
             on_schema_change: OnSchemaChange::Fail,
             previous_schema: None,
             published: None,
+            published_columns: None,
+            name_fold: NameFold::Exact,
             unknown_types: UnknownTypes::Text,
             on_bad_value: OnBadValue::Rescue,
             sample_size: DEFAULT_SAMPLE,
@@ -321,19 +330,33 @@ impl SourcePlan for Plan {
 /// A sample is a guess, not the collection's schema, so a field the sample
 /// missed is not dropped and a field seen with another kind keeps its old
 /// kind (its values that do not fit are bad values). Only a new field is a
-/// change: refused, added, or left to the rescue column by the policy.
+/// change: refused, added, or left to the rescue column by the policy. The
+/// sink stores names with `fold`, so names are compared folded, and a
+/// previous column the sample saw takes the sample's spelling.
 ///
 /// # Errors
 ///
-/// The first new field under [`OnSchemaChange::Fail`].
+/// The first new field under [`OnSchemaChange::Fail`]; two fields the sink
+/// would store as one name.
 pub fn reconcile(
     previous: &[PlannedColumn],
     current: &[PlannedColumn],
     policy: OnSchemaChange,
+    fold: NameFold,
 ) -> std::result::Result<Vec<PlannedColumn>, SchemaChange> {
-    let mut out = previous.to_vec();
+    let same = |a: &str, b: &str| fold.apply(a) == fold.apply(b);
+    let mut out: Vec<PlannedColumn> = previous
+        .iter()
+        .map(|p| match current.iter().find(|c| same(&c.name, &p.name)) {
+            Some(c) => PlannedColumn {
+                name: c.name.clone(),
+                ..p.clone()
+            },
+            None => p.clone(),
+        })
+        .collect();
     for c in current {
-        if previous.iter().any(|p| p.name() == c.name()) {
+        if previous.iter().any(|p| same(&p.name, &c.name)) {
             continue;
         }
         match policy {
@@ -342,7 +365,25 @@ pub fn reconcile(
             OnSchemaChange::IgnoreNew => {}
         }
     }
+    check_fold(&out, fold)?;
     Ok(out)
+}
+
+/// The previous columns of a table whose sink keeps only names (a
+/// warehouse): a name the sample saw keeps the sample's kind for this run,
+/// one it did not is `json`, which holds any value. The sink's own check
+/// refuses a kind its table does not hold.
+fn from_names(names: &[String], current: &[PlannedColumn], fold: NameFold) -> Vec<PlannedColumn> {
+    names
+        .iter()
+        .map(|n| {
+            current
+                .iter()
+                .find(|c| fold.apply(&c.name) == n.as_str())
+                .cloned()
+                .unwrap_or_else(|| PlannedColumn::new(n.as_str(), Kind::Json, "published"))
+        })
+        .collect()
 }
 
 /// Whether a `hello` reply is of a replica set member or a `mongos`: a
@@ -495,7 +536,12 @@ impl MongoSource {
         let strict = request.unknown_types == UnknownTypes::Fail;
         let columns = Self::columns(request, &observed, strict)?;
         let rescue = request.on_bad_value == OnBadValue::Rescue;
-        if rescue && columns.iter().any(|c| c.name == RESCUED_COLUMN) {
+        let rescue_name = request.name_fold.apply(RESCUED_COLUMN);
+        if rescue
+            && columns
+                .iter()
+                .any(|c| request.name_fold.apply(&c.name) == rescue_name)
+        {
             return Err(Error::Invalid(format!(
                 "{name} has a field named {RESCUED_COLUMN}, the rescue column; set on_bad_value: \
                  fail, or rename the field"
@@ -657,7 +703,7 @@ impl MongoSource {
                     }),
                     _ => None,
                 };
-                let lower = lower_bound(*previous_bound, *safety_lag);
+                let lower = lower_bound(*previous_bound);
                 upper_bound(max, clock).map(|upper| Window {
                     column: cursor.clone(),
                     lower_exclusive: lower,
@@ -715,16 +761,27 @@ impl MongoSource {
         // come from the table and a sample only finds new fields, so
         // `unknown_types: fail` judges only those.
         let current = sampled(false)?;
-        let previous = match (&request.published, &request.previous_schema) {
-            (Some(schema), _) => Some(
+        let fold = request.name_fold;
+        let previous = match (
+            &request.published,
+            &request.published_columns,
+            &request.previous_schema,
+        ) {
+            (Some(schema), _, _) => Some(
                 crate::types::published(schema, &current)
                     .map_err(|e| Error::Invalid(format!("{name}: {e}")))?,
             ),
-            (None, Some(previous)) => Some(previous.clone()),
-            (None, None) => None,
+            (None, Some(names), _) => Some(from_names(names, &current, fold)),
+            (None, None, Some(previous)) => Some(previous.clone()),
+            (None, None, None) => None,
         };
         let Some(previous) = previous else {
-            return if strict { sampled(true) } else { Ok(current) };
+            let first = if strict { sampled(true)? } else { current };
+            check_fold(&first, fold).map_err(|change| Error::SchemaChanged {
+                collection: name.clone(),
+                change: change.to_string(),
+            })?;
+            return Ok(first);
         };
         if strict
             && request.declared.is_none()
@@ -732,7 +789,11 @@ impl MongoSource {
         {
             let new: Vec<_> = unmapped
                 .iter()
-                .filter(|u| !previous.iter().any(|p| p.name == u.field))
+                .filter(|u| {
+                    !previous
+                        .iter()
+                        .any(|p| fold.apply(&p.name) == fold.apply(&u.field))
+                })
                 .map(|u| format!("{:?} ({})", u.field, u.seen.join(", ")))
                 .collect();
             if !new.is_empty() {
@@ -748,7 +809,11 @@ impl MongoSource {
             if let Some((c, p)) = current.iter().find_map(|c| {
                 previous
                     .iter()
-                    .find(|p| p.name == c.name && p.kind != c.kind && c.origin == "declared")
+                    .find(|p| {
+                        fold.apply(&p.name) == fold.apply(&c.name)
+                            && p.kind != c.kind
+                            && c.origin == "declared"
+                    })
                     .map(|p| (c, p))
             }) {
                 return Err(Error::SchemaChanged {
@@ -762,7 +827,7 @@ impl MongoSource {
                 });
             }
         }
-        reconcile(&previous, &current, request.on_schema_change).map_err(|change| {
+        reconcile(&previous, &current, request.on_schema_change, fold).map_err(|change| {
             Error::SchemaChanged {
                 collection: name,
                 change: change.to_string(),
@@ -1162,6 +1227,45 @@ mod tests {
     }
 
     #[test]
+    fn names_compare_through_the_sinks_fold() {
+        let up = NameFold::Upper;
+        let prev = vec![col("_ID", Kind::Int32), col("A", Kind::Int64)];
+        let cur = vec![col("_id", Kind::Int32), col("a", Kind::String)];
+        let out = reconcile(&prev, &cur, OnSchemaChange::Fail, up).unwrap();
+        assert_eq!(
+            out,
+            vec![col("_id", Kind::Int32), col("a", Kind::Int64)],
+            "the sample's spelling, the table's kind"
+        );
+        // Two fields the sink would store as one name.
+        let cur = vec![
+            col("_id", Kind::Int32),
+            col("a", Kind::Int64),
+            col("B", Kind::Int32),
+            col("b", Kind::Int32),
+        ];
+        let e = reconcile(&prev, &cur, OnSchemaChange::AddColumns, up).unwrap_err();
+        assert!(matches!(e, SchemaChange::FoldCollision { .. }), "{e}");
+        // A warehouse table keeps only names: the sampled kind, or json.
+        let names = vec!["_ID".to_owned(), "A".to_owned(), "GONE".to_owned()];
+        let cur = vec![col("_id", Kind::Int32), col("a", Kind::String)];
+        let prev = from_names(&names, &cur, up);
+        assert_eq!(
+            prev.iter()
+                .map(|c| (c.name.as_str(), c.kind))
+                .collect::<Vec<_>>(),
+            vec![
+                ("_id", Kind::Int32),
+                ("a", Kind::String),
+                ("GONE", Kind::Json)
+            ]
+        );
+        assert_eq!(prev[2].origin, "published");
+        let exact = from_names(&names, &cur, NameFold::Exact);
+        assert_eq!(exact[0].kind, Kind::Json, "no fold, no match");
+    }
+
+    #[test]
     fn a_sample_never_drops_or_retypes_a_column_and_new_fields_follow_the_policy() {
         let prev = vec![col("_id", Kind::ObjectId), col("a", Kind::Int32)];
         let cur = vec![
@@ -1170,11 +1274,11 @@ mod tests {
             col("b", Kind::String),
         ];
         assert_eq!(
-            reconcile(&prev, &cur, OnSchemaChange::Fail),
+            reconcile(&prev, &cur, OnSchemaChange::Fail, NameFold::Exact),
             Err(SchemaChange::Added("b".into()))
         );
         assert_eq!(
-            reconcile(&prev, &cur, OnSchemaChange::AddColumns).unwrap(),
+            reconcile(&prev, &cur, OnSchemaChange::AddColumns, NameFold::Exact).unwrap(),
             vec![
                 col("_id", Kind::ObjectId),
                 col("a", Kind::Int32),
@@ -1182,11 +1286,17 @@ mod tests {
             ]
         );
         assert_eq!(
-            reconcile(&prev, &cur, OnSchemaChange::IgnoreNew).unwrap(),
+            reconcile(&prev, &cur, OnSchemaChange::IgnoreNew, NameFold::Exact).unwrap(),
             prev
         );
         assert_eq!(
-            reconcile(&prev, &[col("_id", Kind::ObjectId)], OnSchemaChange::Fail).unwrap(),
+            reconcile(
+                &prev,
+                &[col("_id", Kind::ObjectId)],
+                OnSchemaChange::Fail,
+                NameFold::Exact
+            )
+            .unwrap(),
             prev
         );
     }

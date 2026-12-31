@@ -100,6 +100,18 @@ impl Column {
 
 /// Appends `value` to `col` of `kind`; `false` when the kind does not hold
 /// it (nothing is appended then).
+/// The input bytes of one value: its text, bytes or nested document; a
+/// value of a fixed size counts as none, since no limit is that small.
+fn value_bytes(value: &RawBsonRef<'_>) -> usize {
+    match value {
+        RawBsonRef::String(t) | RawBsonRef::JavaScriptCode(t) => t.len(),
+        RawBsonRef::Binary(b) => b.bytes.len(),
+        RawBsonRef::Document(d) => d.as_bytes().len(),
+        RawBsonRef::Array(a) => a.as_bytes().len(),
+        _ => 0,
+    }
+}
+
 fn append(col: &mut Column, kind: Kind, value: &RawBsonRef<'_>) -> bool {
     match (col, kind, value) {
         (Column::Text(b), Kind::ObjectId, RawBsonRef::ObjectId(o)) => b.append_value(o.to_hex()),
@@ -233,6 +245,15 @@ impl Decoder {
         for element in doc {
             let (name, value) = element.map_err(|e| Error::Bson(e.to_string()))?;
             let name = name.as_str();
+            let size = value_bytes(&value);
+            if size > self.limits.max_value_bytes {
+                return Err(Error::ValueTooLarge {
+                    field: name.to_owned(),
+                    id: id_text(doc),
+                    bytes: size,
+                    limit: self.limits.max_value_bytes,
+                });
+            }
             let seen = Seen::of(&value);
             let slot = self.by_name.get(name).copied();
             let repeated = slot.is_some_and(|i| self.filled[i]);
@@ -512,11 +533,51 @@ mod tests {
     }
 
     #[test]
+    fn a_value_over_the_value_limit_fails_whatever_the_rescue() {
+        let cols = vec![
+            col("_id", Kind::Int32),
+            col("s", Kind::String),
+            col("b", Kind::Binary),
+            col("n", Kind::Int64),
+            col("x", Kind::Json),
+            col("y", Kind::Boolean),
+        ];
+        let limits = BatchLimits {
+            max_value_bytes: 4,
+            ..BatchLimits::default()
+        };
+        for on_bad_value in [OnBadValue::Rescue, OnBadValue::Fail] {
+            let mut dec = Decoder::new(&cols, on_bad_value, limits);
+            dec.push(&rawdoc! { "_id": 1, "s": "four", "n": 123_456_789_i64 })
+                .unwrap();
+            let e = dec.push(&rawdoc! { "_id": 2, "s": "fiver" }).unwrap_err();
+            assert_eq!(
+                e.to_string(),
+                r#"field "s" of the document with _id 2 holds a value of 5 bytes, over the 4 bytes one value may take of this task's memory"#
+            );
+            let big = bson::Binary {
+                subtype: bson::spec::BinarySubtype::Generic,
+                bytes: vec![0; 5],
+            };
+            assert!(dec.push(&rawdoc! { "b": big }).is_err());
+            assert!(dec.push(&rawdoc! { "x": { "a": 1 } }).is_err());
+            assert!(dec.push(&rawdoc! { "x": [1, 2] }).is_err());
+            assert!(
+                dec.push(&rawdoc! { "x": bson::RawBson::JavaScriptCode("12345".into()) })
+                    .is_err()
+            );
+            assert!(dec.push(&rawdoc! { "x": 1.5, "y": true }).is_ok());
+            assert_eq!(dec.rescued_values(), 0);
+        }
+    }
+
+    #[test]
     fn batches_close_at_the_row_or_byte_limit() {
         let cols = vec![col("s", Kind::String)];
         let limits = BatchLimits {
             rows: 3,
             bytes: 1 << 20,
+            ..BatchLimits::default()
         };
         let mut dec = Decoder::new(&cols, OnBadValue::Rescue, limits);
         assert!(!dec.push(&rawdoc! { "s": "a" }).unwrap());
@@ -526,6 +587,7 @@ mod tests {
         let limits = BatchLimits {
             rows: 100,
             bytes: 40,
+            ..BatchLimits::default()
         };
         let mut dec = Decoder::new(&cols, OnBadValue::Rescue, limits);
         let big = "x".repeat(50);

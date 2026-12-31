@@ -342,3 +342,49 @@ fn an_incremental_mongodb_stream_fans_out_and_appends_each_document_once_across_
     assert!(done3.is_none());
     assert_eq!(fx.visible_rows(), ROWS as u64 + 250);
 }
+
+#[test]
+fn a_later_sample_of_other_types_keeps_the_published_kinds_and_rescues() {
+    let Some(url) = server() else { return };
+    let fx = Fixture::new(url);
+    let (plan1, done1) = whole_run(&fx, "run1", "replace");
+    let kind = |plan: &Value, field: &str| {
+        plan["source"]["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == field)
+            .map_or_else(|| panic!("no {field} in {plan}"), |c| c["kind"].clone())
+    };
+    assert_eq!(kind(&plan1, "amount"), "double");
+    assert_eq!(done1.unwrap()["outcome"], "applied");
+    // Every amount is text now: a new sample would say string.
+    fx.with_db(|db| async move {
+        db.collection::<Document>("orders")
+            .update_many(
+                doc! {},
+                vec![doc! { "$set": { "amount": { "$toString": "$amount" } } }],
+            )
+            .await
+            .unwrap();
+    });
+    let (plan2, done2) = whole_run(&fx, "run2", "replace");
+    assert_eq!(
+        kind(&plan2, "amount"),
+        "double",
+        "the table's kind: {plan2}"
+    );
+    let kinds = |plan: &Value| -> Vec<(Value, Value)> {
+        plan["source"]["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| (c["name"].clone(), c["kind"].clone()))
+            .collect()
+    };
+    assert_eq!(kinds(&plan2), kinds(&plan1));
+    let done2 = done2.unwrap();
+    assert_eq!(done2["outcome"], "applied", "{done2}");
+    assert_eq!(done2["rows"], ROWS);
+    assert_eq!(fx.visible_rows(), ROWS as u64);
+}

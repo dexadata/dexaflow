@@ -355,6 +355,9 @@ impl Sink for RacedSink {
     async fn published_columns(&self) -> Result<Option<Vec<String>>, Error> {
         self.inner.published_columns().await
     }
+    async fn published_schema(&self) -> Result<Option<arrow_schema::SchemaRef>, Error> {
+        self.inner.published_schema().await
+    }
     async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
         self.inner.accepts(schema).await
     }

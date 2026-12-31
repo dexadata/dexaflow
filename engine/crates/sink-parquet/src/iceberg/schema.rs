@@ -65,6 +65,26 @@ impl Primitive {
         })
     }
 
+    /// The Arrow type the sink writes for the type: microsecond times, a
+    /// UTC zone for `timestamptz`.
+    fn arrow(self) -> DataType {
+        match self {
+            Self::Boolean => DataType::Boolean,
+            Self::Int => DataType::Int32,
+            Self::Long => DataType::Int64,
+            Self::Float => DataType::Float32,
+            Self::Double => DataType::Float64,
+            Self::Date => DataType::Date32,
+            Self::Time => DataType::Time64(TimeUnit::Microsecond),
+            Self::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, None),
+            Self::Timestamptz => DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+            Self::String => DataType::Utf8,
+            Self::Binary => DataType::Binary,
+            Self::Decimal(p, s) => DataType::Decimal128(p, s),
+            Self::Fixed(n) => DataType::FixedSizeBinary(n),
+        }
+    }
+
     /// The Iceberg name of the type (`fixed[16]`, `decimal(10, 2)`).
     pub(crate) fn type_name(self) -> String {
         self.name()
@@ -185,6 +205,13 @@ pub(crate) enum StructTag {
     Struct,
 }
 
+/// The source type a column's `doc` names, as [`TableSchema::of`] writes
+/// it ("the source's mongodb int, read as text"); any other doc names none.
+fn read_source_type(doc: &str) -> Option<&str> {
+    doc.strip_prefix("the source's ")?
+        .strip_suffix(", read as text")
+}
+
 /// What to cast a column of type `t` to so the sink can write it.
 fn cast_hint(t: &DataType) -> &'static str {
     match t {
@@ -253,6 +280,29 @@ impl TableSchema {
         };
         let arrow = Schema::new(stamped).with_metadata(arrow.metadata().clone());
         Ok((schema, Arc::new(arrow)))
+    }
+
+    /// The Arrow schema of the published table: each column in the type
+    /// the sink wrote, nullable as the table has it, with the source type
+    /// of a column whose `doc` names one in its metadata
+    /// ([`dexaflow_engine_core::SOURCE_TYPE_KEY`]). A widened column gives
+    /// its written type, not the source's.
+    pub(crate) fn to_arrow(&self) -> SchemaRef {
+        let fields: Vec<Field> = self
+            .fields
+            .iter()
+            .map(|c| {
+                let field = Field::new(&c.name, c.kind.arrow(), !c.required);
+                match c.doc.as_deref().and_then(read_source_type) {
+                    Some(t) => field.with_metadata(HashMap::from([(
+                        dexaflow_engine_core::SOURCE_TYPE_KEY.to_owned(),
+                        t.to_owned(),
+                    )])),
+                    None => field,
+                }
+            })
+            .collect();
+        Arc::new(Schema::new(fields))
     }
 
     /// The highest field id.
@@ -327,7 +377,9 @@ mod tests {
     use dexaflow_engine_core::Error;
     use parquet::arrow::PARQUET_FIELD_ID_META_KEY;
 
-    use super::{Primitive, TableSchema, unwritable_columns};
+    use std::collections::HashMap;
+
+    use super::{Primitive, TableSchema, read_source_type, unwritable_columns};
 
     fn all_types() -> Schema {
         Schema::new(vec![
@@ -603,6 +655,92 @@ mod tests {
         // And it survives the JSON the markers and the table carry.
         let t = of(DataType::UInt32);
         assert_eq!(TableSchema::from_json(&t.to_json().unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn the_published_schema_gives_the_written_types_and_the_source_type_back() {
+        let source_type = |t: &str| {
+            HashMap::from([(
+                dexaflow_engine_core::SOURCE_TYPE_KEY.to_owned(),
+                t.to_owned(),
+            )])
+        };
+        let arrow = Schema::new(vec![
+            Field::new("b", DataType::Boolean, false),
+            Field::new("i", DataType::Int32, true).with_metadata(source_type("mongodb int")),
+            Field::new("u", DataType::UInt32, true),
+            Field::new("f", DataType::Float32, true),
+            Field::new("d", DataType::Float64, true),
+            Field::new("day", DataType::Date32, true),
+            Field::new("t", DataType::Time64(TimeUnit::Microsecond), true),
+            Field::new("ts", DataType::Timestamp(TimeUnit::Millisecond, None), true),
+            Field::new(
+                "tz",
+                DataType::Timestamp(TimeUnit::Microsecond, Some("+02:00".into())),
+                true,
+            ),
+            Field::new("s", DataType::Utf8, true).with_metadata(source_type("mongodb objectId")),
+            Field::new("bin", DataType::Binary, true),
+            Field::new("n", DataType::Decimal128(10, 2), true),
+            Field::new("x", DataType::FixedSizeBinary(16), true),
+        ]);
+        let (table, _) = TableSchema::of(&arrow).unwrap();
+        let back = table.to_arrow();
+        let got: Vec<(String, DataType, bool, Option<String>)> = back
+            .fields()
+            .iter()
+            .map(|f| {
+                (
+                    f.name().clone(),
+                    f.data_type().clone(),
+                    f.is_nullable(),
+                    f.metadata()
+                        .get(dexaflow_engine_core::SOURCE_TYPE_KEY)
+                        .cloned(),
+                )
+            })
+            .collect();
+        let want = |n: &str, t: DataType, null: bool, s: Option<&str>| {
+            (n.to_owned(), t, null, s.map(str::to_owned))
+        };
+        assert_eq!(
+            got,
+            vec![
+                want("b", DataType::Boolean, false, None),
+                want("i", DataType::Int32, true, Some("mongodb int")),
+                want("u", DataType::Int64, true, None),
+                want("f", DataType::Float32, true, None),
+                want("d", DataType::Float64, true, None),
+                want("day", DataType::Date32, true, None),
+                want("t", DataType::Time64(TimeUnit::Microsecond), true, None),
+                want(
+                    "ts",
+                    DataType::Timestamp(TimeUnit::Microsecond, None),
+                    true,
+                    None
+                ),
+                want(
+                    "tz",
+                    DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+                    true,
+                    None
+                ),
+                want("s", DataType::Utf8, true, Some("mongodb objectId")),
+                want("bin", DataType::Binary, true, None),
+                want("n", DataType::Decimal128(10, 2), true, None),
+                want("x", DataType::FixedSizeBinary(16), true, None),
+            ]
+        );
+        // A doc in another form names no source type.
+        assert_eq!(
+            read_source_type("widened from the source's Arrow type UInt32"),
+            None
+        );
+        assert_eq!(read_source_type("the source's inet"), None);
+        assert_eq!(
+            read_source_type("the source's inet, read as text"),
+            Some("inet")
+        );
     }
 
     #[test]

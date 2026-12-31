@@ -375,6 +375,7 @@ async fn every_split_reads_the_plans_cluster_time_under_concurrent_writes() {
     let source = db.source(l).with_batch_limits(BatchLimits {
         rows: 1000,
         bytes: 1 << 20,
+        ..BatchLimits::default()
     });
     let plan = source.plan(&db.request("big")).await.unwrap();
     assert_eq!(plan.splits().len(), 4, "{}", plan.split_reason);
@@ -902,6 +903,7 @@ async fn a_plan_counts_its_statements_declares_its_memory_and_respects_collation
     let source = db.source(small).with_batch_limits(BatchLimits {
         rows: 1000,
         bytes: 1 << 20,
+        ..BatchLimits::default()
     });
 
     // hello, collation, sample, first and last _id, collStats, the history

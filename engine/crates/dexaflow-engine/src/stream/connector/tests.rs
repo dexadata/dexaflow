@@ -51,17 +51,49 @@ fn a_postgres_request_reads_public_unless_the_table_names_a_schema() {
 #[test]
 fn a_mongodb_request_reads_the_connections_database_unless_the_table_names_one() {
     let c = conn(json!({"conn_type": "mongo", "host": "h", "database": "shop"}));
-    let r = MongoSource::request(&spec(&json!({})), &c, None).unwrap();
+    let r = MongoSource::request(&spec(&json!({})), &c, None, None, NameFold::Exact).unwrap();
     assert_eq!(
         (r.collection.database.as_str(), r.collection.name.as_str()),
         ("shop", "orders")
     );
     assert_eq!(r.mode, Mode::FullRefresh);
     assert_eq!(r.on_bad_value, dexaflow_source_mongodb::OnBadValue::Rescue);
+    assert_eq!(r.unknown_types, dexaflow_source_mongodb::UnknownTypes::Text);
+    // The stream's settings, the published names and the sink's fold.
+    let r = MongoSource::request(
+        &spec(&json!({"on_bad_value": "fail", "unknown_types": "fail"})),
+        &c,
+        None,
+        Some(vec!["_ID".to_owned()]),
+        NameFold::Upper,
+    )
+    .unwrap();
+    assert_eq!(r.on_bad_value, dexaflow_source_mongodb::OnBadValue::Fail);
+    assert_eq!(r.unknown_types, dexaflow_source_mongodb::UnknownTypes::Fail);
+    assert_eq!(r.published_columns, Some(vec!["_ID".to_owned()]));
+    assert_eq!(r.name_fold, NameFold::Upper);
+    const { assert!(MongoSource::RESCUES_BY_DEFAULT && MongoSource::READS_PUBLISHED_SCHEMA) };
+    // A source with a schema of its own keeps the defaults.
+    const { assert!(!MySqlSource::RESCUES_BY_DEFAULT && !MySqlSource::READS_PUBLISHED_SCHEMA) };
+    let mut my = MySqlSource::request(
+        &spec(&json!({})),
+        &conn(json!({"conn_type": "mysql", "host": "h", "database": "shop"})),
+        None,
+        None,
+        NameFold::Exact,
+    )
+    .unwrap();
+    MySqlSource::with_published_schema(&mut my, std::sync::Arc::new(arrow_schema::Schema::empty()));
+    let mut r = r;
+    let schema = std::sync::Arc::new(arrow_schema::Schema::empty());
+    MongoSource::with_published_schema(&mut r, schema.clone());
+    assert_eq!(r.published, Some(schema));
     let r = MongoSource::request(
         &spec(&json!({"source": {"conn_id": "src", "table": "crm.orders.archive"}})),
         &conn(json!({"conn_type": "mongo", "host": "h"})),
         None,
+        None,
+        NameFold::Exact,
     )
     .unwrap();
     assert_eq!(
@@ -72,6 +104,8 @@ fn a_mongodb_request_reads_the_connections_database_unless_the_table_names_one()
         &spec(&json!({"source": {"conn_id": "src", "table": "crm.orders"}})),
         &c,
         None,
+        None,
+        NameFold::Exact,
     )
     .unwrap();
     assert_eq!(
@@ -82,6 +116,8 @@ fn a_mongodb_request_reads_the_connections_database_unless_the_table_names_one()
         &spec(&json!({})),
         &conn(json!({"conn_type": "mongo", "host": "h"})),
         None,
+        None,
+        NameFold::Exact,
     ) else {
         panic!("a collection without a database must be refused");
     };
@@ -89,6 +125,7 @@ fn a_mongodb_request_reads_the_connections_database_unless_the_table_names_one()
     let Err(RunError::Contract(why)) = MongoSource::build(
         &spec(&json!({})),
         &conn(json!({"conn_type": "mongo", "host": "h", "extras": {"allow_insecure": true}})),
+        BatchLimits::default(),
     ) else {
         panic!("an insecure connection must be refused");
     };
@@ -353,4 +390,31 @@ fn only_postgres_reads_a_column_the_sink_cannot_hold_as_its_text() {
     let before = my.clone();
     assert!(!MySqlSource::read_as_text(&mut my, vec!["geo".into()]));
     assert_eq!(my, before);
+}
+
+#[test]
+fn mongodb_errors_a_retry_repeats_exit_3_and_driver_errors_may_pass() {
+    use dexaflow_source_mongodb::Error as MongoError;
+    let changed = || MongoError::SchemaChanged {
+        collection: "db.c".into(),
+        change: "column \"b\" was added".into(),
+    };
+    assert!(matches!(
+        MongoSource::plan_error(changed()),
+        Error::SchemaMismatch(_)
+    ));
+    assert!(matches!(
+        MongoSource::read_error(changed()),
+        Error::Invalid(_)
+    ));
+    for e in [
+        || MongoError::Invalid("x".into()),
+        || MongoError::SnapshotTooOld("t".into()),
+    ] {
+        assert!(matches!(MongoSource::plan_error(e()), Error::Invalid(_)));
+        assert!(matches!(MongoSource::read_error(e()), Error::Invalid(_)));
+    }
+    let driver = || MongoError::Driver("connection reset".into());
+    assert!(matches!(MongoSource::plan_error(driver()), Error::Store(_)));
+    assert!(matches!(MongoSource::read_error(driver()), Error::Store(_)));
 }

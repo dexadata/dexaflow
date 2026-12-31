@@ -87,6 +87,21 @@ pub enum Error {
         /// The kind the plan fixed, `None` for a field it has no column for.
         expected: Option<String>,
     },
+    /// A value over the task's `max_value_bytes`: a retry reads it again.
+    #[error(
+        "field {field:?} of the document with _id {id} holds a value of {bytes} bytes, over the \
+         {limit} bytes one value may take of this task's memory"
+    )]
+    ValueTooLarge {
+        /// The field.
+        field: String,
+        /// The document's `_id`, as relaxed Extended JSON.
+        id: String,
+        /// The value's input bytes.
+        bytes: usize,
+        /// The limit.
+        limit: usize,
+    },
     /// The split is not one of the plan's.
     #[error("split {0} is not one of the plan's")]
     ForeignSplit(String),

@@ -374,6 +374,21 @@ setting for the life of its table: turning it on for a table published
 without `_rescued_data`, or off for one published with it, fails the plan
 with exit 3, and a new sink path is the way out.
 
+A MongoDB stream rescues unless it sets `on_bad_value: fail`: a collection
+has no schema, so a value of another type, or a field the plan has no
+column for, is ordinary there, and its JSON is MongoDB's relaxed Extended
+JSON. Its columns come from a sample of the collection on the first
+publish only; after it the plan reads the published table's schema
+(`Sink::published_schema`) and keeps each column's kind, so a later sample
+that sees other types rescues their values instead of retyping the column,
+and only a field the table lacks follows `on_schema_change`. The Parquet
+sink gives the kinds back from the source type in each field's `doc`; a
+field without one gives its kind from the Arrow type, a text column taking
+the text kind this run's sample sees (objectId, string, decimal or uuid)
+or `json`. A warehouse sink (BigQuery among them) keeps only names, since
+its table holds the warehouse's types: the sample's kind then stands, and
+the sink refuses a kind its table does not hold.
+
 ## Rules
 
 The bar is the one the Go code has (ADR 0126 item 7).

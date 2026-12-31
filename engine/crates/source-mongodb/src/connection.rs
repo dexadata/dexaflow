@@ -381,7 +381,8 @@ mod tests {
             panic!("TLS is on")
         };
         let path = tls.ca_file_path.unwrap();
-        assert_eq!(std::fs::read_to_string(path).unwrap(), pem);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), pem);
+        std::fs::remove_file(&path).unwrap();
         let c = cfg("h", None, &json!({"tls_ca_pem": "/etc/ca.pem"})).unwrap();
         let e = c.client_options(1).await.unwrap_err();
         assert!(e.to_string().contains("tlsCAFile"), "{e}");

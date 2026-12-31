@@ -167,14 +167,42 @@ fn the_rescue_column_is_found_and_left_out_in_the_sinks_spelling() {
     };
     let upper = || Some(vec!["ID".to_owned(), "_RESCUED_DATA".to_owned()]);
     assert_eq!(
-        with_rescue(&spec(true), upper(), NameFold::Upper).unwrap(),
+        with_rescue(&spec(true), upper(), NameFold::Upper, false).unwrap(),
         Some(vec!["ID".to_owned()])
     );
-    assert!(with_rescue(&spec(false), upper(), NameFold::Upper).is_err());
+    assert!(with_rescue(&spec(false), upper(), NameFold::Upper, false).is_err());
     // Under the stream's own spelling the upper case column is another.
-    assert!(with_rescue(&spec(true), upper(), NameFold::Exact).is_err());
+    assert!(with_rescue(&spec(true), upper(), NameFold::Exact, false).is_err());
     assert_eq!(
-        with_rescue(&spec(true), None, NameFold::Upper).unwrap(),
+        with_rescue(&spec(true), None, NameFold::Upper, false).unwrap(),
         None
     );
+}
+
+#[test]
+fn a_source_that_asks_reads_the_published_schema_unless_a_transform_decides() {
+    use dexaflow_source_mongodb::MongoSource;
+    use dexaflow_source_mysql::MySqlSource;
+    let spec = |transform: bool| -> StreamSpec {
+        let mut v = json!({
+            "name": "orders",
+            "role": "plan",
+            "source": {"conn_id": "mg", "table": "t"},
+            "sink": {"conn_id": "lake", "path": "p"},
+        });
+        if transform {
+            v["transform"] = json!({"sql": "select 1"});
+        }
+        serde_json::from_value(v).unwrap()
+    };
+    assert!(reads_published_schema::<MongoSource>(&spec(false)));
+    assert!(!reads_published_schema::<MongoSource>(&spec(true)));
+    assert!(!reads_published_schema::<MySqlSource>(&spec(false)));
+    // A stream that names no on_bad_value keeps the source's default.
+    let names = || Some(vec!["_id".to_owned(), "_rescued_data".to_owned()]);
+    assert_eq!(
+        with_rescue(&spec(false), names(), NameFold::Exact, true).unwrap(),
+        Some(vec!["_id".to_owned()])
+    );
+    assert!(with_rescue(&spec(false), names(), NameFold::Exact, false).is_err());
 }

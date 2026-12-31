@@ -866,6 +866,7 @@ async fn the_published_columns_are_the_target_columns() {
     let f = Fixture::new();
     let sink = f.sink(1);
     assert_eq!(sink.published_columns().await.unwrap(), None);
+    assert!(sink.published_schema().await.unwrap().is_none());
     sink.accepts(&schema()).await.unwrap();
     let g = generation("r1");
     let m = stage(&sink, &g, &[1, 2]).await;
@@ -882,6 +883,8 @@ async fn the_published_columns_are_the_target_columns() {
         sink.published_columns().await.unwrap(),
         Some(vec!["id".to_owned()])
     );
+    // A warehouse table keeps BigQuery's types, not Arrow's: names only.
+    assert!(sink.published_schema().await.unwrap().is_none());
     sink.accepts(&schema()).await.unwrap();
 }
 

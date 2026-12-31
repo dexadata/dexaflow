@@ -1199,6 +1199,14 @@ impl Sink for ParquetSink {
         }))
     }
 
+    async fn published_schema(&self) -> Result<Option<arrow_schema::SchemaRef>, Error> {
+        Ok(self
+            .pointer
+            .current()
+            .await?
+            .and_then(|head| head.metadata.schema().map(TableSchema::to_arrow)))
+    }
+
     async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
         let (table, _) = TableSchema::of(schema)?;
         Self::check_schema(self.pointer.current().await?.as_ref(), &table)

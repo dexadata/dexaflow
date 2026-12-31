@@ -2786,6 +2786,7 @@ async fn a_plan_reads_the_published_columns_and_asks_whether_a_schema_fits() {
     let f = fixture(WriterOptions::default());
     // Nothing published: no columns, and any schema the sink writes fits.
     assert_eq!(f.sink.published_columns().await.unwrap(), None);
+    assert!(f.sink.published_schema().await.unwrap().is_none());
     f.sink.accepts(&schema()).await.unwrap();
 
     let g = generation("r1");
@@ -2803,6 +2804,25 @@ async fn a_plan_reads_the_published_columns_and_asks_whether_a_schema_fits() {
         Some(vec!["id".to_owned(), "name".to_owned()])
     );
     f.sink.accepts(&schema()).await.unwrap();
+    // The schema as the table holds it: the written types and nullability,
+    // and no source type, since this table's fields name none.
+    let published = f.sink.published_schema().await.unwrap().unwrap();
+    assert_eq!(
+        published
+            .fields()
+            .iter()
+            .map(|f| (
+                f.name().clone(),
+                f.data_type().clone(),
+                f.is_nullable(),
+                f.metadata().is_empty()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            ("id".to_owned(), DataType::Int64, false, true),
+            ("name".to_owned(), DataType::Utf8, true, true),
+        ]
+    );
 
     let refused = |fields: Vec<Field>| {
         let sink = &f.sink;
