@@ -49,6 +49,13 @@ trap cleanup EXIT
 mkdir -p "$OUT"
 [ -f "$REFERENCE" ] || { echo "no reference file in $HERE/reference" >&2; exit 2; }
 
+# Local builds one venv per DAG, each installing the task runtime and the
+# Airflow SDK with pip. Point pip at the user's cache before HOME is isolated
+# below, so the wheels download once and not once per DAG (CI also keeps this
+# cache between runs).
+export PIP_CACHE_DIR="${PIP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pip}"
+mkdir -p "$PIP_CACHE_DIR"
+
 export PYTHONPATH="${PYTHONPATH:-$ROOT/parser}"
 export DEXAFLOW_DATABASE_URL="$DB_URL"
 export DEXAFLOW_LOGS_DIR="$TMP/logs"
@@ -88,7 +95,7 @@ echo "==> booting Local (subprocess executor, no-auth loopback)"
 "$BIN/dexaflow" lite --no-up --executor subprocess --port "$PORT" "$WS" >"$TMP/lite.log" 2>&1 &
 LITE_PID=$!
 ready=""
-for _ in $(seq 1 "${LITE_READY_TRIES:-1200}"); do
+for _ in $(seq 1 "${LITE_READY_TRIES:-1800}"); do
   if curl -fsS "${BASE}/readyz" >/dev/null 2>&1; then ready=1; break; fi
   kill -0 "$LITE_PID" 2>/dev/null || break
   sleep 1
