@@ -26,8 +26,9 @@ pub const XID: &str = "_xid";
 /// The source's commit time, in microseconds, UTC; null for a snapshot row.
 pub const COMMIT_TS: &str = "_commit_ts";
 /// The names of the columns whose value the log did not carry because the
-/// change did not touch them (a Postgres TOAST value); null when every
-/// column is present. Such a column is null in the row, and a merge keeps
+/// change did not touch them (a Postgres TOAST value), as the text of a
+/// JSON array of strings; null when every column is present. It is text,
+/// not a list, so every sink holds it with no nested type. Such a column is null in the row, and a merge keeps
 /// the value it has.
 pub const UNCHANGED: &str = "_unchanged";
 
@@ -83,14 +84,13 @@ pub fn changelog_schema(source: &Schema, key: &[&str]) -> Result<Schema, Error> 
         fields.push(Arc::new(f.as_ref().clone().with_nullable(nullable)));
     }
     let micros = DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()));
-    let names = DataType::List(Arc::new(Field::new("item", DataType::Utf8, false)));
     for (name, kind, nullable) in [
         (OP, DataType::Utf8, false),
         (SEQ, DataType::Int64, false),
         (POSITION, DataType::Utf8, false),
         (XID, DataType::Utf8, true),
         (COMMIT_TS, micros, true),
-        (UNCHANGED, names, true),
+        (UNCHANGED, DataType::Utf8, true),
     ] {
         fields.push(Arc::new(Field::new(name, kind, nullable)));
     }
@@ -137,10 +137,7 @@ mod tests {
                 true
             ))
         );
-        assert!(matches!(
-            field(UNCHANGED).ok(),
-            Some((DataType::List(_), true))
-        ));
+        assert_eq!(field(UNCHANGED).ok(), Some((DataType::Utf8, true)));
         Ok(())
     }
 
