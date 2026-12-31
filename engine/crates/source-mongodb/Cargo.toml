@@ -24,7 +24,7 @@ tokio = { version = "1.55.0", features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
 arrow-select = { version = "60.3.0", default-features = false }
-tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "sync"] }
 
 [lints]
 workspace = true

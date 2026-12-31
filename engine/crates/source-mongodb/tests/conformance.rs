@@ -35,14 +35,40 @@ const ENV: &str = "DEXAFLOW_ENGINE_TEST_MONGODB";
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
+/// The history window test changes a server parameter every snapshot read
+/// depends on: it holds this lock alone, every other test shares it.
+static SERVER: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
+enum Hold {
+    Shared(
+        #[allow(dead_code, reason = "held for its drop")] tokio::sync::RwLockReadGuard<'static, ()>,
+    ),
+    Alone(
+        #[allow(dead_code, reason = "held for its drop")]
+        tokio::sync::RwLockWriteGuard<'static, ()>,
+    ),
+}
+
 struct Db {
     client: mongodb::Client,
     url: String,
     name: String,
+    _hold: Hold,
 }
 
 impl Db {
     async fn new() -> Option<Self> {
+        let hold = Hold::Shared(SERVER.read().await);
+        Self::with(hold).await
+    }
+
+    /// A database while no other test runs.
+    async fn alone() -> Option<Self> {
+        let hold = Hold::Alone(SERVER.write().await);
+        Self::with(hold).await
+    }
+
+    async fn with(hold: Hold) -> Option<Self> {
         let Ok(url) = std::env::var(ENV) else {
             assert!(
                 std::env::var_os("CI").is_none(),
@@ -58,7 +84,12 @@ impl Db {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         client.database(&name).drop().await.unwrap();
-        Some(Self { client, url, name })
+        Some(Self {
+            client,
+            url,
+            name,
+            _hold: hold,
+        })
     }
 
     fn coll(&self, name: &str) -> mongodb::Collection<Document> {
@@ -579,7 +610,7 @@ async fn a_new_field_follows_the_schema_policy_and_a_sample_never_drops_a_column
 
 #[tokio::test]
 async fn a_read_after_the_history_window_fails_and_says_why() {
-    let Some(db) = Db::new().await else { return };
+    let Some(db) = Db::alone().await else { return };
     let admin = db.client.database("admin");
     let set = |v: i32| {
         admin.run_command(doc! { "setParameter": 1, "minSnapshotHistoryWindowInSeconds": v })
