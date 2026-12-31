@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -45,6 +46,24 @@ var buildArgName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // would add options to `--secret id=<id>,env=<var>`, and no leading dot or
 // dash, so the id never names /run/secrets itself or its parent.
 var buildSecretID = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+
+// validateUnsupported refuses the build fields dexaflow.yaml once accepted
+// and nothing applied (#1062): build.context other than "." (every builder
+// reads the directory holding dexaflow.yaml) and build.labels (no builder
+// sets a label on the image). Both warned from 0.5.4 to 0.6.x; from 0.7.0 a
+// project that sets them stops at validate, so the 1.0 schema carries no
+// field that silently does nothing. "." and an empty context stay valid, and
+// so does an empty labels map, so wiring either field later is additive.
+func (b *BuildConfig) validateUnsupported() error {
+	if c := strings.TrimSpace(b.Context); c != "" && filepath.Clean(c) != "." {
+		return fmt.Errorf("build.context %q is not supported: the build always reads the project directory; "+
+			"remove build.context, or move the project file into the directory the build should read (#1062)", b.Context)
+	}
+	if len(b.Labels) > 0 {
+		return fmt.Errorf("build.labels is not supported: no builder sets a label on the image; remove build.labels (#1062)")
+	}
+	return nil
+}
 
 // validateInputs refuses build args, build secrets and a package index the
 // build could not pass on as written, naming the field.

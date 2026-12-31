@@ -1143,7 +1143,7 @@ type BuildConfig struct {
 ```
 
 <a name="BuildConfig.LocalOnly"></a>
-### func \(\*BuildConfig\) [LocalOnly](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L166>)
+### func \(\*BuildConfig\) [LocalOnly](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L185>)
 
 ```go
 func (b *BuildConfig) LocalOnly() string
@@ -1227,7 +1227,7 @@ func (b BuildKitConfig) Selector() string
 Selector returns the label selector of the builder pod.
 
 <a name="BuildSecret"></a>
-## type [BuildSecret](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L22-L27>)
+## type [BuildSecret](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L23-L28>)
 
 BuildSecret is one build secret: a Dockerfile mounts it with \`RUN \-\-mount=type=secret,id=\<ID\>\`, and the build reads its value from the environment variable Env of the machine that builds. The value never reaches dexaflow.yaml, dag.json, the image or the build's command line.
 
@@ -2816,7 +2816,7 @@ type ImportError struct {
 ```
 
 <a name="PackageIndex"></a>
-## type [PackageIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L32-L39>)
+## type [PackageIndex](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L33-L40>)
 
 PackageIndex is a Python package index that replaces PyPI for the dependencies of the image. Its credentials are read from the environment of the build, never written in the URL.
 
@@ -2832,7 +2832,7 @@ type PackageIndex struct {
 ```
 
 <a name="PackageIndex.IndexURL"></a>
-### func \(\*PackageIndex\) [IndexURL](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L142>)
+### func \(\*PackageIndex\) [IndexURL](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/build_inputs.go#L161>)
 
 ```go
 func (p *PackageIndex) IndexURL(lookup func(string) (string, bool)) (string, error)
