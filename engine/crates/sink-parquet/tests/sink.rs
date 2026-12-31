@@ -3033,7 +3033,7 @@ async fn unsigned_and_small_decimal_columns_widen_without_loss() {
     ];
     for ((t, doc), (wt, wsrc)) in got.iter().zip(want) {
         assert_eq!(t, wt);
-        assert_eq!(doc, &format!("widened from the source's Arrow type {wsrc}"));
+        assert_eq!(doc, &format!("dexaflow: arrow_type={wsrc}"));
     }
 
     a_retype_under_the_same_widened_type_is_refused(&sink).await;

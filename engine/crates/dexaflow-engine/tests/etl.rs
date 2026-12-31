@@ -1184,7 +1184,7 @@ fn types_with_no_mapping_load_as_the_sources_own_text() {
     ] {
         assert_eq!(
             docs.get(column).map(String::as_str),
-            Some(format!("the source's {ty}, read as text").as_str()),
+            Some(format!("dexaflow: source_type={ty}").as_str()),
             "{column}: {docs:?}"
         );
     }

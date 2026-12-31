@@ -160,12 +160,139 @@ pub(crate) struct Column {
     pub(crate) required: bool,
     #[serde(rename = "type")]
     pub(crate) kind: Primitive,
-    /// For a widened column, the source's Arrow type it was widened from
-    /// (Iceberg's field `doc`). It is part of the column, so a source type
-    /// that changes under the same widened type (`UInt32` to `Int64`, both
+    /// What the engine records about the column in Iceberg's field `doc`:
+    /// the source's Arrow type of a widened column and the source's own
+    /// type name. Both are part of the column, so a source type that
+    /// changes under the same widened type (`UInt32` to `Int64`, both
     /// `long`) is still a retype of the table (ADR 0128 item 7).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) doc: Option<String>,
+    #[serde(default, skip_serializing_if = "ColumnDoc::is_empty")]
+    pub(crate) doc: ColumnDoc,
+}
+
+/// The Arrow field metadata key a source sets to its own name of a
+/// column's type, such as `inet`; the sink keeps it in the field's doc.
+pub(crate) const SOURCE_TYPE_META: &str = dexaflow_engine_core::SOURCE_TYPE_KEY;
+
+/// The engine's part of an Iceberg field `doc`, written as one fixed line,
+/// `dexaflow: arrow_type=UInt32; source_type=objectId`, either key left out
+/// when it has no value and the order fixed. Reading takes only that exact
+/// form. Any other text, such as a doc someone else wrote on the table, is
+/// no metadata and is kept as it was; the sentence an earlier engine wrote
+/// for a widened column (`widened from the source's Arrow type UInt32`)
+/// reads as its Arrow type and the one for a column read as text (`the
+/// source's inet, read as text`) as its source type, so the retype check
+/// holds on those tables.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ColumnDoc {
+    /// The source's Arrow type of a widened column.
+    pub(crate) arrow_type: Option<String>,
+    /// The source's own name of the column's type.
+    pub(crate) source_type: Option<String>,
+    /// A doc the engine did not write, kept as it was.
+    foreign: Option<String>,
+}
+
+const DOC_PREFIX: &str = "dexaflow: ";
+const DOC_ARROW_TYPE: &str = "arrow_type=";
+const DOC_SOURCE_TYPE: &str = "source_type=";
+const OLD_WIDENED: &str = "widened from the source's Arrow type ";
+const OLD_TEXT: (&str, &str) = ("the source's ", ", read as text");
+
+impl ColumnDoc {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.arrow_type.is_none() && self.source_type.is_none() && self.foreign.is_none()
+    }
+
+    /// The doc's line, none when there is nothing to say.
+    pub(crate) fn render(&self) -> Option<String> {
+        let ours: Vec<String> = [
+            (DOC_ARROW_TYPE, &self.arrow_type),
+            (DOC_SOURCE_TYPE, &self.source_type),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| v.as_deref().map(|v| format!("{k}{}", escape(v))))
+        .collect();
+        if ours.is_empty() {
+            self.foreign.clone()
+        } else {
+            Some(format!("{DOC_PREFIX}{}", ours.join("; ")))
+        }
+    }
+
+    /// The engine's metadata in `doc`, none for text of any other form.
+    pub(crate) fn parse(doc: &str) -> Self {
+        let foreign = || Self {
+            foreign: Some(doc.to_owned()),
+            ..Self::default()
+        };
+        if let Some(from) = doc.strip_prefix(OLD_WIDENED) {
+            return Self {
+                arrow_type: Some(from.to_owned()),
+                ..Self::default()
+            };
+        }
+        if let Some(ty) = doc
+            .strip_prefix(OLD_TEXT.0)
+            .and_then(|d| d.strip_suffix(OLD_TEXT.1))
+        {
+            return Self {
+                source_type: Some(ty.to_owned()),
+                ..Self::default()
+            };
+        }
+        let Some(rest) = doc.strip_prefix(DOC_PREFIX) else {
+            return foreign();
+        };
+        let mut parts = rest.split("; ").peekable();
+        let mut take = |key: &str| {
+            parts
+                .next_if(|p| p.starts_with(key))
+                .map(|p| unescape(&p[key.len()..]))
+        };
+        let arrow_type = take(DOC_ARROW_TYPE);
+        let source_type = take(DOC_SOURCE_TYPE);
+        if parts.next().is_some() || (arrow_type.is_none() && source_type.is_none()) {
+            return foreign();
+        }
+        Self {
+            arrow_type,
+            source_type,
+            foreign: None,
+        }
+    }
+}
+
+/// Two docs say the same of a column when the engine's keys match; text
+/// the engine did not write says nothing about it.
+impl PartialEq for ColumnDoc {
+    fn eq(&self, other: &Self) -> bool {
+        self.arrow_type == other.arrow_type && self.source_type == other.source_type
+    }
+}
+
+impl Eq for ColumnDoc {}
+
+impl Serialize for ColumnDoc {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.render().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for ColumnDoc {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Option::<String>::deserialize(d)?
+            .as_deref()
+            .map_or_else(Self::default, Self::parse))
+    }
+}
+
+/// A value with `%` and `;` escaped, so it cannot end its key early.
+fn escape(v: &str) -> String {
+    v.replace('%', "%25").replace(';', "%3B")
+}
+
+fn unescape(v: &str) -> String {
+    v.replace("%3B", ";").replace("%25", "%")
 }
 
 /// An Iceberg schema: a struct of primitive columns.
@@ -228,13 +355,11 @@ impl TableSchema {
             let kind = Primitive::of(f.data_type())
                 .map_err(|e| Error::SchemaMismatch(format!("column {}: {e}", f.name())))?;
             let to = written(f.data_type());
-            let doc = (to != *f.data_type())
-                .then(|| format!("widened from the source's Arrow type {}", f.data_type()))
-                .or_else(|| {
-                    f.metadata()
-                        .get(dexaflow_engine_core::SOURCE_TYPE_KEY)
-                        .map(|t| format!("the source's {t}, read as text"))
-                });
+            let doc = ColumnDoc {
+                arrow_type: (to != *f.data_type()).then(|| f.data_type().to_string()),
+                source_type: f.metadata().get(SOURCE_TYPE_META).cloned(),
+                foreign: None,
+            };
             fields.push(Column {
                 id,
                 name: f.name().clone(),
@@ -437,8 +562,9 @@ mod tests {
     use arrow_schema::{DataType, Field, IntervalUnit, Schema, TimeUnit};
     use dexaflow_engine_core::Error;
     use parquet::arrow::PARQUET_FIELD_ID_META_KEY;
+    use std::collections::HashMap;
 
-    use super::{Primitive, TableSchema, unwritable_columns};
+    use super::{Column, ColumnDoc, Primitive, SOURCE_TYPE_META, TableSchema, unwritable_columns};
 
     fn all_types() -> Schema {
         Schema::new(vec![
@@ -682,8 +808,8 @@ mod tests {
             assert_eq!(stamped.field(0).data_type(), &to, "{from}");
             assert_eq!(table.fields[0].kind.name(), iceberg, "{from}");
             assert_eq!(
-                table.fields[0].doc.as_deref(),
-                Some(format!("widened from the source's Arrow type {from}").as_str())
+                table.fields[0].doc.render(),
+                Some(format!("dexaflow: arrow_type={from}"))
             );
         }
         // An exact type is written as it is, with no doc.
@@ -691,7 +817,7 @@ mod tests {
             let (table, stamped) =
                 TableSchema::of(&Schema::new(vec![Field::new("c", t.clone(), true)])).unwrap();
             assert_eq!(stamped.field(0).data_type(), &t);
-            assert_eq!(table.fields[0].doc, None);
+            assert!(table.fields[0].doc.is_empty());
         }
         // A negative scale has no Iceberg decimal, widened or not.
         assert!(
@@ -714,6 +840,107 @@ mod tests {
         // And it survives the JSON the markers and the table carry.
         let t = of(DataType::UInt32);
         assert_eq!(TableSchema::from_json(&t.to_json().unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn the_doc_keeps_the_arrow_type_and_the_source_type_on_one_line() {
+        let doc = |a: Option<&str>, s: Option<&str>| ColumnDoc {
+            arrow_type: a.map(str::to_owned),
+            source_type: s.map(str::to_owned),
+            foreign: None,
+        };
+        for (d, line) in [
+            (doc(Some("UInt32"), None), "dexaflow: arrow_type=UInt32"),
+            (
+                doc(None, Some("objectId")),
+                "dexaflow: source_type=objectId",
+            ),
+            (
+                doc(Some("UInt32"), Some("objectId")),
+                "dexaflow: arrow_type=UInt32; source_type=objectId",
+            ),
+            (doc(None, Some("a;b%c")), "dexaflow: source_type=a%3Bb%25c"),
+        ] {
+            assert_eq!(d.render().as_deref(), Some(line));
+            let back = ColumnDoc::parse(line);
+            assert_eq!(
+                (back.arrow_type.as_deref(), back.source_type.as_deref()),
+                (d.arrow_type.as_deref(), d.source_type.as_deref()),
+                "{line}"
+            );
+            assert_eq!(back.render().as_deref(), Some(line));
+        }
+        assert_eq!(doc(None, None).render(), None);
+        // The sentence of an earlier engine is its Arrow type.
+        let old = ColumnDoc::parse("widened from the source's Arrow type UInt32");
+        assert_eq!(old, doc(Some("UInt32"), None));
+        let old = ColumnDoc::parse("the source's inet, read as text");
+        assert_eq!(old, doc(None, Some("inet")));
+        // Any other text is no metadata, and stays as it was.
+        for text in [
+            "The order's id",
+            "dexaflow: note=x",
+            "dexaflow: source_type=a; arrow_type=b",
+            "dexaflow: arrow_type=a; arrow_type=b",
+            "dexaflow: ",
+        ] {
+            let d = ColumnDoc::parse(text);
+            assert_eq!(d, doc(None, None), "{text}");
+            assert!(!d.is_empty(), "{text}");
+            assert_eq!(d.render().as_deref(), Some(text));
+        }
+        // Through the JSON of a column, absent, null and present.
+        let col = |doc: &str| -> Column {
+            serde_json::from_str(&format!(
+                r#"{{"id":1,"name":"c","required":false,"type":"long"{doc}}}"#
+            ))
+            .unwrap()
+        };
+        assert!(col("").doc.is_empty());
+        assert!(col(r#","doc":null"#).doc.is_empty());
+        let c = col(r#","doc":"dexaflow: source_type=objectId""#);
+        assert_eq!(c.doc, doc(None, Some("objectId")));
+        assert!(
+            serde_json::to_string(&c)
+                .unwrap()
+                .contains(r#""doc":"dexaflow: source_type=objectId""#)
+        );
+        assert!(!serde_json::to_string(&col("")).unwrap().contains("doc"));
+    }
+
+    #[test]
+    fn a_source_type_from_the_field_metadata_is_part_of_the_column() {
+        let field = |t: Option<&str>| {
+            let f = Field::new("c", DataType::Utf8, true);
+            match t {
+                Some(t) => {
+                    f.with_metadata(HashMap::from([(SOURCE_TYPE_META.to_owned(), t.to_owned())]))
+                }
+                None => f,
+            }
+        };
+        let t = |f: Field| {
+            TableSchema::of(&Schema::new(vec![f]))
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .0
+        };
+        let oid = t(field(Some("objectId")));
+        assert_eq!(oid.fields[0].doc.source_type.as_deref(), Some("objectId"));
+        // A change of either key is a retype the sink refuses.
+        for other in [t(field(Some("string"))), t(field(None))] {
+            assert!(oid.extend(&other, 1).is_err());
+            assert!(other.extend(&oid, 1).is_err());
+            assert!(!oid.same_columns(&other));
+        }
+        let wide = t(Field::new("c", DataType::UInt32, true));
+        let mut tagged = wide.clone();
+        tagged.fields[0].doc.source_type = Some("int4".into());
+        assert!(wide.extend(&tagged, 1).is_err());
+        assert!(wide.extend(&wide, 1).is_ok());
+        // A doc someone else wrote on the table changes nothing.
+        let mut documented = wide.clone();
+        documented.fields[0].doc.foreign = Some("note".into());
+        assert!(documented.extend(&wide, 1).is_ok());
     }
 
     #[test]

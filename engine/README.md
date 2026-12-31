@@ -303,8 +303,13 @@ when they fit `NUMERIC(38, 9)` and as `BIGNUMERIC` otherwise.
 
 A column read as text carries the source's type name in the Arrow field
 metadata `dexaflow.source_type`, and the sink writes it in the field's
-`doc` ("the source's inet, read as text"), so a reader knows what the text
-stands for and a change of the source type is still a schema change. The
+`doc` as one fixed line with the Arrow type of a widened column, either
+key left out when it has none (`dexaflow: arrow_type=UInt32;
+source_type=inet`), so a reader knows what the text stands for and a
+change of either is still a schema change. The sink reads only that form:
+any other doc on a table is kept as it is and says nothing, and the
+sentences earlier heads carry ("widened from the source's Arrow type
+UInt32", "the source's inet, read as text") read as the same keys. The
 Postgres source casts such a column with `::text` in its `COPY`, so the
 text is the server's own rendering (`$12.34` for `money`, `1 day 02:00:00`
 for `interval`, `{1,2}` for an array). It does so for every type its table
