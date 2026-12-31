@@ -1195,7 +1195,8 @@ settings:
       twice the previous tick's duration, after the previous tick began; the loop
       interval stays the upper bound. `dexaflow_scheduler_woken_ticks_total` (also
       exported as `leoflow_scheduler_woken_ticks_total`) counts those early ticks. Max
-      active tasks and pool limits apply across the extra passes. Off by default.
+      active tasks and pool limits apply across the extra passes. On by default
+      since 0.7.0; set `false` to promote one step per loop interval, as before.
   scheduler.loop_interval_ms:
     edition: both
     description: >-
