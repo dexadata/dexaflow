@@ -46,6 +46,28 @@ on the staging prefix.
   reached its commit, is deleted by the commit task's maintenance once it
   is older than the retention (a week).
 
+## Quotas
+
+Each commit runs one load job, with every staged file of the commit, into
+a stage table of its own, then one publish transaction of DML statements
+into the target. A commit with no files runs no load. BigQuery's fixed
+system limits that matter (no increase can be asked for):
+
+- 100,000 load jobs a day per project that runs the jobs (the connection's
+  project, not the dataset's), refilled over a rolling 24 hours. Failed
+  loads count, and a commit tries its load up to four times.
+- 1,500 load, copy and query jobs a day per table. Every load goes to a
+  new stage table, and DML is not counted, so the target never reaches it.
+- 10,000 source URIs and 15 TB per load job: a commit with more staged
+  files than that fails.
+
+A stream that commits every 15 minutes runs 96 loads a day. The project
+limit is reached near 1,040 such streams; plan for about 500 per project
+to leave room for retries, backfills and other loads in the project.
+Above that, run the jobs from more than one project (one connection per
+project), and spread the schedules so that the streams do not all start
+in the same minute.
+
 ## Job ids and table expiration
 
 Every load and publish job id ends with a token drawn when the sink is
