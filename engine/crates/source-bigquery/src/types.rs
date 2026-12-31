@@ -28,6 +28,8 @@
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, RecordBatch, StringArray};
+#[cfg(test)]
+use arrow_schema::Fields;
 use arrow_schema::{DataType, Field, FieldRef, Schema, SchemaRef, TimeUnit};
 use serde::{Deserialize, Serialize};
 
@@ -221,4 +223,63 @@ pub fn to_output(
         })
         .collect::<Result<Vec<_>>>()?;
     RecordBatch::try_new(Arc::clone(out), arrays).map_err(|e| Error::Decode(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_type_of_the_table_maps_as_documented() {
+        let us = TimeUnit::Microsecond;
+        let item = Arc::new(Field::new("item", DataType::Int64, true));
+        let cases = [
+            (DataType::Boolean, "BOOL", false),
+            (DataType::Int64, "INT64", false),
+            (DataType::Float64, "FLOAT64", false),
+            (DataType::Decimal128(38, 9), "NUMERIC", false),
+            (DataType::Decimal256(76, 38), "BIGNUMERIC", true),
+            (DataType::Utf8, "STRING", false),
+            (DataType::LargeUtf8, "STRING", true),
+            (DataType::Binary, "BYTES", false),
+            (DataType::LargeBinary, "BYTES", true),
+            (DataType::Date32, "DATE", false),
+            (DataType::Timestamp(us, None), "DATETIME", false),
+            (DataType::Time64(us), "TIME", false),
+            (
+                DataType::Timestamp(us, Some("UTC".into())),
+                "TIMESTAMP",
+                false,
+            ),
+            (
+                DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano),
+                "INTERVAL",
+                true,
+            ),
+            (DataType::Struct(Fields::empty()), "STRUCT", true),
+            (DataType::List(Arc::clone(&item)), "ARRAY", true),
+            (DataType::LargeList(item), "ARRAY", true),
+            (DataType::UInt8, "UNKNOWN", true),
+        ];
+        let schema = Schema::new(
+            cases
+                .iter()
+                .enumerate()
+                .map(|(i, (t, _, _))| Field::new(format!("c{i}"), t.clone(), true))
+                .collect::<Vec<_>>(),
+        );
+        let got = plan_columns(&schema, UnknownTypes::Text).unwrap();
+        for ((t, name, text), c) in cases.iter().zip(&got) {
+            assert_eq!((c.source_type.as_str(), c.as_text), (*name, *text), "{t}");
+        }
+    }
+
+    #[test]
+    fn numerics_wider_than_38_digits_are_text() {
+        let schema = Schema::new(vec![Field::new("n", DataType::Decimal128(39, 0), true)]);
+        // Arrow caps Decimal128 at 38 digits, so a wider one is refused or
+        // text, never passed through.
+        let got = plan_columns(&schema, UnknownTypes::Text).unwrap();
+        assert!(got[0].as_text);
+    }
 }

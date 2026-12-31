@@ -28,6 +28,10 @@ tonic = { version = "0.14.11", default-features = false, features = ["transport"
 tonic-prost = "0.14.1"
 
 [dev-dependencies]
+bytes = "1.12.2"
+http = "1.6.0"
+http-body = "1.1.0"
+http-body-util = "0.1.5"
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 futures = { version = "0.3.34", default-features = false, features = ["std", "executor"] }
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "test-util"] }

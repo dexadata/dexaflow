@@ -163,6 +163,15 @@ impl BigQuerySource {
     }
 }
 
+/// Seconds to read `bytes` at `rate` per connection over `connections`,
+/// rounded up.
+pub(crate) fn read_seconds(bytes: u64, rate: u64, connections: usize) -> u64 {
+    let per_second = rate
+        .max(1)
+        .saturating_mul(u64::try_from(connections.max(1)).unwrap_or(u64::MAX));
+    bytes.div_ceil(per_second)
+}
+
 /// The kind of cursor a column can be.
 fn kind_of(schema: &Schema, cursor: &str) -> Result<CursorKind> {
     let field = schema.field_with_name(cursor).map_err(|_| {
@@ -322,9 +331,24 @@ impl Source for BigQuerySource {
         let expires = session.expire_time.map_or(0, |t| {
             t.seconds.saturating_mul(1_000_000) + i64::from(t.nanos / 1000)
         });
+        let connections = self.limits.max_connections.min(splits.len()).max(1);
+        let seconds = read_seconds(bytes, self.limits.read_bytes_per_second, connections);
+        if !splits.is_empty() {
+            // The whole read must fit in the session's life with the margin
+            // a data task needs to open it, as a Postgres plan must fit its
+            // snapshot budget.
+            let life = u64::try_from((expires - snapshot).max(0) / 1_000_000).unwrap_or(0);
+            let margin = self.limits.min_session_left.as_secs();
+            if seconds.saturating_add(margin) > life {
+                return Err(Error::SessionTooShort {
+                    estimate_seconds: seconds,
+                    life_seconds: life,
+                });
+            }
+        }
         Ok(Plan {
             table: request.table.clone(),
-            connections: self.limits.max_connections.min(splits.len()).max(1),
+            connections,
             session: session.name,
             expires_micros: expires,
             snapshot_micros: snapshot,
@@ -335,7 +359,7 @@ impl Source for BigQuerySource {
             estimate: Estimate {
                 bytes,
                 rows: u64::try_from(session.estimated_row_count).unwrap_or(0),
-                seconds: bytes / self.limits.read_bytes_per_second.max(1),
+                seconds,
             },
         })
     }

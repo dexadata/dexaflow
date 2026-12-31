@@ -48,7 +48,8 @@ pub mod types;
 
 pub use client::{ApiFuture, DEFAULT_ENDPOINT, GrpcReadApi, ReadApi, RowsStream};
 pub use contract::{
-    CursorKind, CursorValue, Limits, Mode, OnSchemaChange, Plan, PlanRequest, Split, Window,
+    CursorKind, CursorValue, Limits, MAX_MESSAGE_BYTES, Mode, OnSchemaChange, Plan, PlanRequest,
+    Split, Window,
 };
 /// The connector contract of the engine core, which this crate implements.
 pub use dexaflow_engine_core::{Session, Source, SourcePlan};

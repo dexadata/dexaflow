@@ -27,6 +27,19 @@ pub enum Error {
         /// When it expired.
         expired_at_micros: i64,
     },
+    /// The read would not end before its session expires: the window is
+    /// too large for one run at the assumed rate. A narrower window or more
+    /// connections fits it.
+    #[error(
+        "the read needs about {estimate_seconds} s and its session lives {life_seconds} s; \
+         narrow the window or read with more connections"
+    )]
+    SessionTooShort {
+        /// The plan's estimate.
+        estimate_seconds: u64,
+        /// The session's life from its snapshot.
+        life_seconds: u64,
+    },
     /// A split that is not one of the plan's.
     #[error("split {0:?} is not one of the plan's streams")]
     NotInPlan(String),
@@ -86,3 +99,16 @@ impl From<tonic::Status> for Error {
 
 /// The source's result.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+
+    #[test]
+    fn lost_credentials_are_transient_and_refusals_are_not() {
+        assert!(Error::Credentials("metadata server timed out".into()).is_transient());
+        assert!(Error::from(tonic::Status::unavailable("x")).is_transient());
+        assert!(!Error::from(tonic::Status::permission_denied("x")).is_transient());
+        assert!(!Error::InvalidRequest("x".into()).is_transient());
+    }
+}

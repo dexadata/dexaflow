@@ -4,15 +4,27 @@
 # Pin GOOGLEAPIS to the commit the files came from; bump it in the same pull
 # request as the regenerated files.
 #
-# Usage: scripts/gen-bigquery-storage-protos.sh   (needs protoc on PATH)
+# Usage:
+#   scripts/gen-bigquery-storage-protos.sh           regenerate the files
+#   scripts/gen-bigquery-storage-protos.sh --check   fail if they differ
+#
+# It fetches protoc (Linux x86_64) and the protos itself, so it needs only
+# curl, unzip-capable python3 and cargo.
 set -euo pipefail
 
 GOOGLEAPIS=376e6be375320fe2b5c3539e2de10752406fff4b
-TONIC=0.14
+PROTOC=33.2
+TONIC=0.14.11
 here=$(cd "$(dirname "$0")/.." && pwd)
 out=$here/crates/source-bigquery/src/proto
+check=${1:-}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+curl -sfL -o "$work/protoc.zip" \
+  "https://github.com/protocolbuffers/protobuf/releases/download/v$PROTOC/protoc-$PROTOC-linux-x86_64.zip"
+python3 -m zipfile -e "$work/protoc.zip" "$work/protoc"
+chmod +x "$work/protoc/bin/protoc"
 
 protos=(
   google/cloud/bigquery/storage/v1/storage.proto
@@ -42,7 +54,7 @@ name = "gen"
 version = "0.0.0"
 edition = "2024"
 [dependencies]
-tonic-prost-build = "$TONIC"
+tonic-prost-build = "=$TONIC"
 TOML
 cat >"$work/gen/src/main.rs" <<'RS'
 fn main() {
@@ -55,6 +67,29 @@ fn main() {
         .expect("compile the protos");
 }
 RS
-cargo run -q --manifest-path "$work/gen/Cargo.toml" -- "$work/protos" "$work/out"
-cp "$work/out/google.cloud.bigquery.storage.v1.rs" "$work/out/google.rpc.rs" "$out/"
-echo "regenerated $out from googleapis $GOOGLEAPIS"
+PROTOC="$work/protoc/bin/protoc" PROTOC_INCLUDE="$work/protoc/include" \
+  cargo run -q --manifest-path "$work/gen/Cargo.toml" -- "$work/protos" "$work/out"
+
+# The generated code derives from googleapis, Apache-2.0 like this crate:
+# keep its notice at the top of each file.
+mkdir -p "$work/final"
+for f in google.cloud.bigquery.storage.v1.rs google.rpc.rs; do
+  {
+    echo "// Generated from https://github.com/googleapis/googleapis at $GOOGLEAPIS"
+    echo "// by engine/scripts/gen-bigquery-storage-protos.sh (tonic-prost-build $TONIC, protoc $PROTOC)."
+    echo "// Do not edit by hand."
+    echo "//"
+    echo "// Copyright Google LLC. Licensed under the Apache License, Version 2.0:"
+    echo "// https://www.apache.org/licenses/LICENSE-2.0"
+    cat "$work/out/$f"
+  } >"$work/final/$f"
+done
+
+if [ "$check" = "--check" ]; then
+  diff -u "$work/final/google.cloud.bigquery.storage.v1.rs" "$out/google.cloud.bigquery.storage.v1.rs"
+  diff -u "$work/final/google.rpc.rs" "$out/google.rpc.rs"
+  echo "the checked in BigQuery Storage API code matches googleapis $GOOGLEAPIS"
+else
+  cp "$work/final/"*.rs "$out/"
+  echo "regenerated $out from googleapis $GOOGLEAPIS"
+fi

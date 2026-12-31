@@ -246,6 +246,24 @@ pub struct Plan {
     pub estimate: Estimate,
 }
 
+impl Plan {
+    /// A warning when the rows read over every stream differ from the
+    /// service's estimate by more than a tenth and a thousand rows. The
+    /// estimate is approximate, so a gap is worth a log line, not a
+    /// failure.
+    #[must_use]
+    pub fn row_estimate_gap(&self, read: u64) -> Option<String> {
+        let est = self.estimate.rows;
+        let gap = est.abs_diff(read);
+        (gap > 1000 && gap.saturating_mul(10) > est).then(|| {
+            format!(
+                "session {} read {read} rows, the service estimated {est}",
+                self.session
+            )
+        })
+    }
+}
+
 impl SourcePlan for Plan {
     type Split = Split;
 
@@ -280,6 +298,8 @@ impl SourcePlan for Plan {
     }
 
     fn bound(&self) -> Option<Cursor> {
+        // An empty session moves no bound: the next run reads the same
+        // window again, wider.
         if self.splits.is_empty() {
             return None;
         }
@@ -299,6 +319,14 @@ pub struct Limits {
     /// A plan whose session expires sooner than this is not opened.
     pub min_session_left: Duration,
 }
+
+/// The largest `ReadRows` response the client accepts. The service sends
+/// at most 128 MiB of rows per response; with the response's own fields a
+/// little more. A data task holds at most one response and its decoded
+/// batch per connection, so its read memory is bounded by `connections`
+/// times this and the batch's decoded size (the memory budget of the data
+/// task applies to the decoded batch).
+pub const MAX_MESSAGE_BYTES: usize = 129 * 1024 * 1024;
 
 impl Default for Limits {
     fn default() -> Self {
@@ -452,5 +480,41 @@ mod tests {
         });
         assert_eq!(plan.bound(), Some(CursorValue::Timestamp(SNAP).to_cursor()));
         assert_eq!(plan.view(), ViewKind::BoundedWindow);
+        let cost = plan.planning_cost();
+        assert_eq!((cost.statements, cost.unmeasured_connections), (1, 1));
+    }
+
+    #[test]
+    fn a_response_of_128_mib_of_rows_fits_the_message_limit() {
+        assert_eq!(MAX_MESSAGE_BYTES, (128 + 1) * 1024 * 1024);
+    }
+
+    #[test]
+    fn a_large_gap_from_the_estimate_is_worth_a_warning() {
+        let mut plan = Plan {
+            table: TableRef::new("p", "d", "t").unwrap(),
+            session: "s".into(),
+            expires_micros: 0,
+            snapshot_micros: 0,
+            arrow_schema: Vec::new(),
+            columns: Vec::new(),
+            window: None,
+            splits: Vec::new(),
+            connections: 1,
+            estimate: Estimate {
+                bytes: 0,
+                rows: 100_000,
+                seconds: 0,
+            },
+        };
+        assert_eq!(plan.row_estimate_gap(100_000), None);
+        assert_eq!(plan.row_estimate_gap(90_001), None);
+        assert_eq!(plan.row_estimate_gap(110_000), None);
+        assert!(plan.row_estimate_gap(89_000).is_some());
+        assert!(plan.row_estimate_gap(111_001).is_some());
+        // Small tables: a thousand rows of slack.
+        plan.estimate.rows = 10;
+        assert_eq!(plan.row_estimate_gap(1010), None);
+        assert!(plan.row_estimate_gap(1011).is_some());
     }
 }

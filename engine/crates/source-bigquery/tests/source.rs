@@ -47,6 +47,7 @@ struct Recorded {
     reads: Mutex<Vec<(String, i64)>>,
     answers: Mutex<VecDeque<Answer>>,
     declared_rows_bias: Mutex<i64>,
+    estimated_bytes: Mutex<Option<i64>>,
 }
 
 fn schema_bytes(schema: &Schema) -> Vec<u8> {
@@ -121,14 +122,18 @@ impl ReadApi for Api {
                 name: "projects/bill/locations/us/sessions/s1".into(),
                 expire_time: Some(prost_types::Timestamp {
                     seconds: (NOW + 6 * HOUR) / 1_000_000,
-                    nanos: 0,
+                    nanos: 500_000_000,
                 }),
                 streams: (0..n)
                     .map(|i| ReadStream {
                         name: format!("projects/bill/locations/us/sessions/s1/streams/{i}"),
                     })
                     .collect(),
-                estimated_total_bytes_scanned: 5 * 1024 * 1024,
+                estimated_total_bytes_scanned: rec
+                    .estimated_bytes
+                    .lock()
+                    .unwrap()
+                    .unwrap_or(5 * 1024 * 1024),
                 estimated_row_count: 42,
                 schema: Some(SessionSchema::ArrowSchema(ArrowSchema {
                     serialized_schema: schema_bytes(&schema),
@@ -254,10 +259,7 @@ async fn a_full_refresh_reads_every_stream_of_one_snapshot() {
     assert_eq!(plan.connections(), 2);
     assert_eq!(plan.estimate().bytes, 5 * 1024 * 1024);
     assert_eq!(plan.bound(), None);
-    assert_eq!(
-        plan.view(),
-        dexaflow_source_bigquery::SourcePlan::view(&plan)
-    );
+    assert_eq!(plan.expires_micros, NOW + 6 * HOUR + 500_000);
 
     let created = rec.created.lock().unwrap()[0].clone();
     assert_eq!(created.parent, "projects/bill");
@@ -753,4 +755,121 @@ async fn streams_of_one_data_task_share_its_connection_count() {
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test]
+async fn the_session_asks_for_arrow_with_zstd_buffers_at_the_exact_snapshot() {
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(events_schema(), 1);
+    let src = BigQuerySource::new(Arc::new(Api(Arc::clone(&rec))), "bill")
+        .with_clock(Arc::new(|| NOW + 2_123_456));
+    src.plan(&request(Mode::FullRefresh)).await.unwrap();
+    let rs = rec.created.lock().unwrap()[0].read_session.clone().unwrap();
+    assert_eq!(
+        rs.data_format,
+        i32::from(dexaflow_source_bigquery::messages::DataFormat::Arrow)
+    );
+    let snap = rs.table_modifiers.unwrap().snapshot_time.unwrap();
+    assert_eq!((snap.seconds, snap.nanos), (NOW / 1_000_000, 123_456_000));
+    let opts = rs.read_options.unwrap().output_format_serialization_options;
+    assert_eq!(
+        opts,
+        Some(
+            dexaflow_source_bigquery::messages::read_session::table_read_options::OutputFormatSerializationOptions::ArrowSerializationOptions(
+                dexaflow_source_bigquery::messages::ArrowSerializationOptions {
+                    buffer_compression: 2,
+                    picos_timestamp_precision: 0,
+                }
+            )
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_unchanged_schema_plans_under_every_policy() {
+    let before = columns_of(events_schema()).await;
+    for policy in [
+        OnSchemaChange::Fail,
+        OnSchemaChange::AddColumns,
+        OnSchemaChange::IgnoreNew,
+    ] {
+        let rec = Arc::new(Recorded::default());
+        rec.next_session(events_schema(), 1);
+        let mut req = request(Mode::FullRefresh);
+        req.on_schema_change = policy;
+        req.previous_columns = Some(before.clone());
+        source(&rec).plan(&req).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn listing_tables_is_not_offered_yet() {
+    let rec = Arc::new(Recorded::default());
+    assert!(matches!(
+        source(&rec).discover().await,
+        Err(Error::InvalidRequest(_))
+    ));
+}
+
+#[tokio::test]
+async fn the_source_and_session_show_their_project_and_session() {
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(events_schema(), 3);
+    let src = source(&rec);
+    assert!(format!("{src:?}").contains("bill"));
+    let plan = src.plan(&request(Mode::FullRefresh)).await.unwrap();
+    let session = src.open(&plan).await.unwrap();
+    assert!(format!("{session:?}").contains("sessions/s1"));
+    let cost = session.close().await.unwrap();
+    assert_eq!((cost.statements, cost.unmeasured_connections), (3, 1));
+}
+
+#[tokio::test]
+async fn a_read_that_cannot_end_before_its_session_expires_is_refused() {
+    // The session lives 21,602.5 s from its snapshot; with ten minutes
+    // kept to open it, a read may take 21,002 s.
+    for (bytes, rate, fits) in [
+        (5 * 1024 * 1024, 250, true),
+        (5 * 1024 * 1024, 249, false),
+        (21_002, 1, true),
+        (21_003, 1, false),
+    ] {
+        let rec = Arc::new(Recorded::default());
+        *rec.estimated_bytes.lock().unwrap() = Some(bytes);
+        rec.next_session(events_schema(), 1);
+        let src = source(&rec).with_limits(Limits {
+            read_bytes_per_second: rate,
+            max_connections: 1,
+            ..Limits::default()
+        });
+        let got = src.plan(&request(Mode::FullRefresh)).await;
+        assert_eq!(got.is_ok(), fits, "{bytes} at {rate}: {got:?}");
+        if let Err(e) = got {
+            assert!(
+                matches!(
+                    e,
+                    Error::SessionTooShort {
+                        life_seconds: 21_602,
+                        ..
+                    }
+                ),
+                "{e}"
+            );
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn reopening_backs_off_more_each_time() {
+    let rec = Arc::new(Recorded::default());
+    rec.next_session(events_schema(), 1);
+    rec.answer(Answer::Fail(tonic::Status::unavailable("a")));
+    rec.answer(Answer::Fail(tonic::Status::unavailable("b")));
+    rec.answer(Answer::Rows(vec![events(&[1])]));
+    let src = source(&rec);
+    let plan = src.plan(&request(Mode::FullRefresh)).await.unwrap();
+    let session = src.open(&plan).await.unwrap();
+    let start = tokio::time::Instant::now();
+    assert_eq!(read_all(&session, plan.splits()).await, vec![1]);
+    assert_eq!(start.elapsed(), Duration::from_millis(400 + 800));
 }

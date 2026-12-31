@@ -44,3 +44,7 @@ exclude_re = [
   # plan at the cost of one query (see the function's comment).
   'wants_split_key',
 ]
+
+# Generated from googleapis by scripts/gen-bigquery-storage-protos.sh and
+# checked against it in CI: no test of ours decides its behavior.
+exclude_globs = ["crates/source-bigquery/src/proto/**"]

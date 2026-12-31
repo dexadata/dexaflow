@@ -123,7 +123,12 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Tests under the coverage floor
-        run: cargo llvm-cov --workspace --locked --fail-under-lines "$COVERAGE_FLOOR"
+        # The BigQuery Storage API messages are generated code, checked by
+        # the next step rather than by tests.
+        run: cargo llvm-cov --workspace --locked --fail-under-lines "$COVERAGE_FLOOR" --ignore-filename-regex 'source-bigquery/src/proto/'
+
+      - name: Generated BigQuery Storage API code matches googleapis
+        run: scripts/gen-bigquery-storage-protos.sh --check
 
       - name: Dependency policy (advisories, licenses, sources)
         run: cargo deny check
