@@ -3341,7 +3341,7 @@ func (r *Repository) SetCurrentDagVersionAs(ctx context.Context, tenant string, 
 SetCurrentDagVersionAs is SetCurrentDagVersion for req, whose RequireDigest, while warn or enforce, the audit entry records with whether the target's image is pinned by digest \(\#1703\).
 
 <a name="Repository.SetDagRunNote"></a>
-### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L768>)
+### func \(\*Repository\) [SetDagRunNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L851>)
 
 ```go
 func (r *Repository) SetDagRunNote(ctx context.Context, tenant, dagID, runID string, note *string) error
@@ -3395,7 +3395,7 @@ func (r *Repository) SetPool(ctx context.Context, tenant string, p domain.Pool) 
 SetPool creates or updates a pool \(its slot cap and description\). The is\_default flag is not writable through this path: only the seed migration marks the implicit default pool.
 
 <a name="Repository.SetTaskInstanceNote"></a>
-### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L789>)
+### func \(\*Repository\) [SetTaskInstanceNote](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L872>)
 
 ```go
 func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, runID, taskID string, mapIndex *int, note *string) error
@@ -3404,13 +3404,15 @@ func (r *Repository) SetTaskInstanceNote(ctx context.Context, tenant, dagID, run
 SetTaskInstanceNote stores a user's note on a task instance, from the UI's note editor \(\#2755\): on the map index given, or on every map index of the task when mapIndex is nil. A nil note clears it. A task the run does not have is domain.ErrNotFound.
 
 <a name="Repository.SetTaskInstanceState"></a>
-### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L749>)
+### func \(\*Repository\) [SetTaskInstanceState](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L756>)
 
 ```go
 func (r *Repository) SetTaskInstanceState(ctx context.Context, tenant, dagID, runID, taskID, state string) error
 ```
 
 SetTaskInstanceState sets a task instance's state directly, backing the UI's "mark success"/"mark failed" actions. It does not run the task. A user's state is a verdict, so it clears an infra failure kind and confirms the row: a reaped task marked failed is neither re\-placed nor overridden by a late SUCCESS record \(ADR 0052 amendment\).
+
+As on Airflow, whose set\_task\_instance\_state clears the downstream after the write \(\#3108\), the mark also clears the marked task's downstream task instances that are failed or upstream\_failed, in the same transaction, so they run again once their trigger rule is met; when it cleared one and the run had finished, the run goes back to queued. The marked task itself and its upstream are never cleared.
 
 <a name="Repository.SetUserActive"></a>
 ### func \(\*Repository\) [SetUserActive](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L418>)
@@ -3467,7 +3469,7 @@ func (r *Repository) SuspendTenant(ctx context.Context, tenant string, s domain.
 SuspendTenant suspends the tenant, or changes the mode or reason of its suspension \(\#2181\). From then on no new run is created for it, manual or scheduled; its DAGs keep their own paused flag. Under stop it also fails the tenant's queued and running task instances; the scheduler repeats that on every tick, so an attempt dispatched while this call ran is stopped too. An unknown tenant is ErrNotFound and a suspension the engine cannot apply is ErrValidation.
 
 <a name="Repository.TaskInstancesForRuns"></a>
-### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L817>)
+### func \(\*Repository\) [TaskInstancesForRuns](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L900>)
 
 ```go
 func (r *Repository) TaskInstancesForRuns(ctx context.Context, tenant, dagID string, runIDs []string) ([]domain.TaskInstance, error)
