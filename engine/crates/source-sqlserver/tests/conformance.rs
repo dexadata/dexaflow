@@ -487,11 +487,10 @@ async fn a_scale_seven_cursor_never_skips_nor_repeats_within_a_microsecond() {
     let Some(mut db) = Db::new().await else {
         return;
     };
-    // Two rows 100 ns apart inside one microsecond, and one 800 ns later.
+    // Two rows 100 ns apart inside one microsecond.
     db.exec(
         "CREATE TABLE t (id int PRIMARY KEY, at datetime2(7) NOT NULL);
-         INSERT INTO t VALUES (1, '2020-01-01 00:00:00.0000001'), (2, '2020-01-01 00:00:00.0000002'),
-                              (3, '2020-01-01 00:00:00.0000009')",
+         INSERT INTO t VALUES (1, '2020-01-01 00:00:00.0000001'), (2, '2020-01-01 00:00:00.0000002')",
     )
     .await;
     let source = db.source(ConnectionLimits::default());
@@ -506,29 +505,27 @@ async fn a_scale_seven_cursor_never_skips_nor_repeats_within_a_microsecond() {
         v.sort_unstable();
         v
     };
+    let ticks = |us: i64, t: i64| CursorValue::TimestampTicks(us * 10 + t);
+    let base = micros(2020, 1, 1, 0, 0, 0, 0);
     let plan = source.plan(&request(None)).await.unwrap();
     let bound = plan.window.clone().unwrap().upper_inclusive;
-    assert_eq!(
-        bound,
-        CursorValue::Timestamp(micros(2020, 1, 1, 0, 0, 0, 1)),
-        "the highest value rounded up"
-    );
-    assert_eq!(ids(&concat(&read_all(&source, &plan).await)), vec![1, 2, 3]);
-    // Rows 100 ns on either side of the next microsecond.
+    assert_eq!(bound, ticks(base, 2), "the highest value, every digit");
+    assert_eq!(ids(&concat(&read_all(&source, &plan).await)), vec![1, 2]);
+    // A row written late above the highest value but inside its
+    // microsecond, which a bound rounded up would skip, and rows 100 ns on
+    // either side of the next microsecond.
     db.exec(
-        "INSERT INTO t VALUES (4, '2020-01-01 00:00:00.0000019'), (5, '2020-01-01 00:00:00.0000021')",
+        "INSERT INTO t VALUES (3, '2020-01-01 00:00:00.0000005'),
+                              (4, '2020-01-01 00:00:00.0000019'), (5, '2020-01-01 00:00:00.0000021')",
     )
     .await;
     let plan = source.plan(&request(Some(bound))).await.unwrap();
     let bound = plan.window.clone().unwrap().upper_inclusive;
-    assert_eq!(
-        bound,
-        CursorValue::Timestamp(micros(2020, 1, 1, 0, 0, 0, 3))
-    );
+    assert_eq!(bound, ticks(base + 2, 1));
     assert_eq!(
         ids(&concat(&read_all(&source, &plan).await)),
-        vec![4, 5],
-        "once each"
+        vec![3, 4, 5],
+        "once each, the late row too"
     );
     let plan = source.plan(&request(Some(bound))).await.unwrap();
     assert_eq!(
@@ -536,6 +533,54 @@ async fn a_scale_seven_cursor_never_skips_nor_repeats_within_a_microsecond() {
         0,
         "nothing read twice"
     );
+    // A bound of another kind says the source changed under the sink.
+    let e = source
+        .plan(&request(Some(CursorValue::Timestamp(base))))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("changed"), "{e}");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_past_its_timeout_names_the_session_that_blocks_it() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec("CREATE TABLE t (id int PRIMARY KEY, rv rowversion); INSERT INTO t (id) VALUES (1)")
+        .await;
+    // A schema change left open holds the table's schema lock, which even
+    // a read without locks waits for.
+    let mut ddl = db.other().await;
+    exec(
+        &mut ddl,
+        "BEGIN TRANSACTION; ALTER TABLE t ADD extra int NULL",
+    )
+    .await
+    .unwrap();
+    let source = db.source_timed(one_conn(), Duration::from_secs(2));
+    let mut r = full(db.table("t"));
+    r.mode = incremental("rv", Duration::ZERO, None);
+    let started = std::time::Instant::now();
+    let e = source.plan(&r).await.unwrap_err();
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "the plan gave up"
+    );
+    let Error::PlanTimeout { blocked_by, .. } = &e else {
+        panic!("{e}");
+    };
+    let ddl_session = query_text(&mut ddl, "SELECT @@SPID").await.unwrap()[0][0]
+        .clone()
+        .unwrap();
+    let blocker = blocked_by.as_deref().unwrap_or_default();
+    assert!(
+        blocker.starts_with(&format!("session {ddl_session} ")),
+        "{e}"
+    );
+    assert!(!e.is_deterministic(), "{e}");
+    exec(&mut ddl, "ROLLBACK TRANSACTION").await.unwrap();
+    assert!(source.plan(&r).await.is_ok(), "the next run passes");
     db.drop().await;
 }
 

@@ -18,6 +18,8 @@
     clippy::unused_self
 )]
 
+use std::time::Duration;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use arrow_array::RecordBatch;
@@ -165,6 +167,17 @@ impl Db {
     /// A source with these limits.
     pub fn source(&self, limits: ConnectionLimits) -> SqlServerSource {
         SqlServerSource::new(self.config.clone(), limits)
+    }
+
+    /// A source whose plans may take at most `plan_timeout`.
+    pub fn source_timed(
+        &self,
+        limits: ConnectionLimits,
+        plan_timeout: Duration,
+    ) -> SqlServerSource {
+        let mut config = self.config.clone();
+        config.plan_timeout = plan_timeout;
+        SqlServerSource::new(config, limits)
     }
 
     /// A new connection in the test database, for writers that run beside a
