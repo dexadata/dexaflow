@@ -160,6 +160,13 @@ pub trait Sink: Send + Sync {
         async { Ok(None) }
     }
 
+    /// What the last publish of this sink cost, as metric attributes the
+    /// commit task sets on its span: name and value, such as the bytes a
+    /// warehouse billed. The default is a sink that reports none.
+    fn commit_attributes(&self) -> Vec<(&'static str, u64)> {
+        Vec::new()
+    }
+
     /// The column names of the table the sink has published, in order, or
     /// `None` when it has published nothing. A plan reads them to apply the
     /// stream's schema policy before any row is read (ADR 0128 item 7).

@@ -12,7 +12,7 @@ use object_store::gcp::GcpCredentialProvider;
 use serde_json::{Value, json};
 
 use crate::sql;
-use crate::warehouse::{Layout, Publish, PublishOutcome, Tables, Warehouse};
+use crate::warehouse::{JobCost, Layout, Publish, PublishOutcome, Tables, Warehouse};
 use crate::{TableId, check_job_id};
 
 /// The API root of the public service.
@@ -94,6 +94,21 @@ pub(crate) enum Done {
     NotFound(String),
 }
 
+/// What a finished job resource reports it used; a statistic it leaves
+/// out counts as zero.
+pub(crate) fn job_cost(job: &Value) -> JobCost {
+    let stat = |pointer: &str| {
+        job.pointer(pointer)
+            .and_then(Value::as_str)
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0)
+    };
+    JobCost {
+        bytes_billed: stat("/statistics/query/totalBytesBilled"),
+        slot_ms: stat("/statistics/totalSlotMs"),
+    }
+}
+
 /// The error of a finished job resource, if any.
 pub(crate) fn job_error(job: &Value) -> Option<JobError> {
     let e = job.pointer("/status/errorResult")?;
@@ -168,6 +183,8 @@ pub struct RestWarehouse {
     tokens: Arc<dyn TokenSource>,
     poll: Duration,
     job_timeout: Duration,
+    /// What each publish job this warehouse ran used.
+    costs: std::sync::Mutex<std::collections::HashMap<String, JobCost>>,
 }
 
 impl std::fmt::Debug for RestWarehouse {
@@ -193,6 +210,7 @@ impl RestWarehouse {
             tokens,
             poll: Duration::from_millis(500),
             job_timeout: DEFAULT_JOB_TIMEOUT,
+            costs: std::sync::Mutex::default(),
         }
     }
 
@@ -570,7 +588,12 @@ impl Warehouse for RestWarehouse {
     async fn publish(&self, job_id: &str, publish: &Publish) -> Result<PublishOutcome, Error> {
         let config = query_config(&sql::publish(publish)?, &sql::publish_params(publish));
         match self.run(job_id, config).await? {
-            Done::Ok(_) => {}
+            Done::Ok(job) => {
+                self.costs
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(job_id.to_owned(), job_cost(&job));
+            }
             Done::NotFound(m) => return Err(Error::Invalid(format!("publish: {m}"))),
             Done::Failed(e) => return Err(e.classify()),
         }
@@ -588,6 +611,14 @@ impl Warehouse for RestWarehouse {
                 "the publish script ended with {other:?}"
             ))),
         }
+    }
+
+    fn job_cost(&self, job_id: &str) -> Option<JobCost> {
+        self.costs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(job_id)
+            .copied()
     }
 
     async fn columns(&self, table: &TableId) -> Result<Option<Vec<String>>, Error> {
