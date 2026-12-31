@@ -1502,6 +1502,59 @@ mod tests {
     }
 
     #[test]
+    fn a_schema_the_table_holds_already_is_made_current_without_adding_it() {
+        let p = pointer(Maintenance::Engine);
+        let base = TableMetadata::new(
+            "s3://b/t",
+            TableSchema::of(&Schema::new(vec![Field::new("a", DataType::Int64, false)]))
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .0,
+            1,
+        );
+        let current = base.schema().cloned().unwrap_or_else(|| unreachable!());
+        let (file, _) = TableSchema::of(&Schema::new(vec![
+            Field::new("a", DataType::Int64, false),
+            Field::new("b", DataType::Int64, true),
+        ]))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let added = current
+            .extend(&file, base.next_schema_id())
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let next = base
+            .clone()
+            .with_schema(&added)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let actions = |body: &Value| -> Vec<String> {
+            body["updates"].as_array().map_or_else(Vec::new, |u| {
+                u.iter().map(|x| x["action"].to_string()).collect()
+            })
+        };
+        let fresh = p
+            .commit_body(&base, &next)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(
+            actions(&fresh).contains(&"\"add-schema\"".to_owned()),
+            "{fresh}"
+        );
+        // A table that holds the schema but another current one.
+        let mut held = next.clone();
+        held.current_schema_id = 0;
+        let again = p
+            .commit_body(&held, &next)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(
+            !actions(&again).contains(&"\"add-schema\"".to_owned()),
+            "{again}"
+        );
+        let set = again["updates"]
+            .as_array()
+            .and_then(|u| u.iter().find(|x| x["action"] == "set-current-schema"))
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(set["schema-id"], 1, "{again}");
+    }
+
+    #[test]
     fn the_debug_form_names_the_auth_and_hides_its_secrets() {
         let shown = [
             CatalogAuth::None,

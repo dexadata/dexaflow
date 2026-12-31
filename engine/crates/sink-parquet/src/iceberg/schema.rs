@@ -717,6 +717,37 @@ mod tests {
     }
 
     #[test]
+    fn only_new_optional_columns_with_new_ids_are_an_evolution() {
+        let t = |fields: Vec<Field>| {
+            TableSchema::of(&Schema::new(fields))
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .0
+        };
+        let base = t(vec![Field::new("a", DataType::Int64, false)]);
+        let grown = base
+            .extend(
+                &t(vec![
+                    Field::new("a", DataType::Int64, false),
+                    Field::new("b", DataType::Int64, true),
+                ]),
+                1,
+            )
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(base.evolves_to(&grown));
+        // The same columns under another id are no evolution.
+        let mut renumbered = base.clone();
+        renumbered.schema_id = 1;
+        assert!(!base.evolves_to(&renumbered));
+        // A new column must be optional and take an id past the last one.
+        let mut required = grown.clone();
+        required.fields[1].required = true;
+        assert!(!base.evolves_to(&required));
+        let mut reused = grown.clone();
+        reused.fields[1].id = base.last_column_id();
+        assert!(!base.evolves_to(&reused));
+    }
+
+    #[test]
     fn a_table_takes_new_nullable_columns_and_keeps_its_ids_by_name() {
         let of = |fields: Vec<Field>| {
             TableSchema::of(&Schema::new(fields))

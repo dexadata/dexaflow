@@ -358,14 +358,25 @@ fn noted(ids: std::ops::Range<i64>) -> RecordBatch {
 /// An append of `ids` with the `note` column, planned the way the engine
 /// plans it: the table check first, then the data task.
 async fn noted_manifest(
-    (l, t, uri): (&Live, &Table, &str),
+    at: (&Live, &Table, &str),
     s: &ParquetSink,
     run: &str,
     ids: std::ops::Range<i64>,
 ) -> Manifest {
-    s.accepts(&noted_schema()).await.unwrap();
-    s.ensure_table(&noted_schema()).await.unwrap();
-    let planned = s.table_schema(&noted_schema()).await.unwrap();
+    planned_manifest(at, s, run, &noted(ids)).await
+}
+
+/// An append of `batch`, planned the way the engine plans it.
+async fn planned_manifest(
+    (l, t, uri): (&Live, &Table, &str),
+    s: &ParquetSink,
+    run: &str,
+    batch: &RecordBatch,
+) -> Manifest {
+    let schema = batch.schema();
+    s.accepts(&schema).await.unwrap();
+    s.ensure_table(&schema).await.unwrap();
+    let planned = s.table_schema(&schema).await.unwrap();
     let data = catalog_sink(l, t, uri, Maintenance::Engine)
         .with_table_schema(Some(&planned))
         .unwrap();
@@ -374,11 +385,11 @@ async fn noted_manifest(
             &stream(),
             &generation(run),
             &Attempt::new("a", 1, 1).unwrap(),
-            noted_schema(),
+            Arc::clone(&schema),
         )
         .await
         .unwrap();
-    writer.write(&noted(ids)).await.unwrap();
+    writer.write(batch).await.unwrap();
     let marker = writer.prepare().await.unwrap();
     let done = data.read_marker(&marker).await.unwrap();
     let head = s.read_cursor().await.unwrap();
@@ -767,10 +778,23 @@ async fn a_new_column_is_added_through_the_catalog_with_the_next_field_id() {
             .len(),
         2
     );
-    assert_eq!(visible_ids(&l, &s).await, [0, 1, 2, 10, 11, 20]);
-    assert_readers_agree(&l, &t, &[0, 1, 2, 10, 11, 20]);
+    // A second new column becomes schema 2, the current one.
+    let mut fields = noted_schema().fields().to_vec();
+    fields.push(Arc::new(Field::new("tag", DataType::Int64, true)));
+    let tagged = noted(30..31);
+    let mut columns = tagged.columns().to_vec();
+    columns.push(Arc::new(Int64Array::from(vec![Some(9)])));
+    let tagged = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
+    let m4 = planned_manifest((&l, &t, &l.uri), &s, "r4", &tagged).await;
+    assert_eq!(s.commit(&m4).await.unwrap(), CommitOutcome::Applied);
+    let md = &load(&l, &t).await["metadata"];
+    assert_eq!(md["current-schema-id"], 2, "{md}");
+    assert_eq!(md["last-column-id"], 4, "{md}");
+    assert_eq!(md["schemas"].as_array().unwrap().len(), 3, "{md}");
+    assert_eq!(visible_ids(&l, &s).await, [0, 1, 2, 10, 11, 20, 30]);
+    assert_readers_agree(&l, &t, &[0, 1, 2, 10, 11, 20, 30]);
     // Rows written before the column was added read it as null.
-    let notes: Vec<Value> = ["note 10", "note 11", "note 20"]
+    let notes: Vec<Value> = ["note 10", "note 11", "note 20", "note 30"]
         .into_iter()
         .map(Value::from)
         .chain(std::iter::repeat_n(Value::Null, 3))
@@ -796,7 +820,7 @@ async fn a_schema_another_writer_set_after_the_plan_refuses_the_commit() {
     // its own column under the same ids before the commit arrives.
     *p.fault.lock().await = Fault::Hold;
     let held = tokio::spawn(async move { s.commit(&m2).await });
-    p.n.arrived.notified().await;
+    arrived(&p).await;
     let other = serde_json::json!({
         "requirements": [],
         "updates": [
@@ -824,7 +848,10 @@ async fn a_schema_another_writer_set_after_the_plan_refuses_the_commit() {
     p.n.release.notify_one();
     // The requirement refuses the commit, and the reloaded head no longer
     // takes the files: their ids name another column now.
-    let refused = held.await.unwrap();
+    let refused = tokio::time::timeout(Duration::from_secs(60), held)
+        .await
+        .expect("the held commit never ended")
+        .unwrap();
     assert!(
         matches!(&refused, Err(Error::SchemaMismatch(_))),
         "{refused:?}"

@@ -476,6 +476,14 @@ mod tests {
     }
 
     #[test]
+    fn a_table_without_schemas_gives_the_first_id() {
+        let mut t = table();
+        assert_eq!(t.next_schema_id(), 1);
+        t.schemas.clear();
+        assert_eq!(t.next_schema_id(), 0);
+    }
+
+    #[test]
     fn a_schema_is_added_once_and_never_over_another_under_its_id() {
         let t = table();
         let base = t.schema().cloned().unwrap_or_else(|| unreachable!());

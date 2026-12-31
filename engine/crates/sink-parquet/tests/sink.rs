@@ -2623,6 +2623,51 @@ async fn a_two_thousand_column_table_takes_a_new_column_through_the_plan_value()
 }
 
 #[tokio::test]
+async fn the_commit_refuses_files_under_a_schema_that_drops_a_table_column() {
+    let f = fixture(WriterOptions::default());
+    publish(&f, "r1", LoadMode::Append, 0..3).await;
+    // Files stamped under a schema of their own that lacks `name`, as a
+    // plan of another engine could hand a data task.
+    let only_id: SchemaRef = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
+    let pinned = r#"{"type":"struct","schema-id":5,"fields":[{"id":1,"name":"id","required":true,"type":"long"}]}"#;
+    let sink = ParquetSink::new(
+        Arc::clone(&f.store),
+        Path::from("lake/orders"),
+        "mem://lake/orders",
+        WriterOptions::default(),
+    )
+    .with_table_schema(Some(pinned))
+    .unwrap();
+    let g = generation("r2");
+    let mut w = sink
+        .open(&stream(), &g, &attempt("a", 1), Arc::clone(&only_id))
+        .await
+        .unwrap();
+    w.write(&RecordBatch::try_new(only_id, vec![Arc::new(Int64Array::from(vec![9]))]).unwrap())
+        .await
+        .unwrap();
+    let loc = w.prepare().await.unwrap();
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g,
+            LoadMode::Append,
+            Expected::Cursor(head.cursor),
+            Some("r2"),
+        ),
+        &[loc],
+    )
+    .await;
+    let e = f.sink.commit(&m).await;
+    assert!(
+        matches!(&e, Err(Error::SchemaMismatch(m)) if m.contains("no longer there: name")),
+        "{e:?}"
+    );
+    assert_eq!(visible_ids(&f).await, [0, 1, 2]);
+}
+
+#[tokio::test]
 async fn a_nullable_column_is_refused_where_the_table_requires_values() {
     let f = fixture(WriterOptions::default());
     publish(&f, "r1", LoadMode::Append, 0..3).await;
