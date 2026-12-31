@@ -319,8 +319,8 @@ func TestRegisterVersionUnmappedDriverErrorIsOpaque(t *testing.T) {
 }
 
 // TestTriggerDagRunSpecReadDriverErrorIsOpaque covers the second unguarded call
-// site: applyDeclaredParams concatenated the spec-read error into its own 500
-// detail, bypassing the funnel entirely.
+// site: the trigger's param validation (validateDeclaredParams) concatenated
+// the spec-read error into its own 500 detail, bypassing the funnel entirely.
 func TestTriggerDagRunSpecReadDriverErrorIsOpaque(t *testing.T) {
 	fk := pgForeignKeyViolation()
 	srv := newTestServer(Dependencies{

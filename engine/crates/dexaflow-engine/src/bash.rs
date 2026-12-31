@@ -218,6 +218,9 @@ struct LogicalDate {
     /// `+HHMM` for a zero or positive offset and `HHMM` for a negative one:
     /// the runtime removes every `-` and `:` from `isoformat()`.
     offset: String,
+    /// The date as `datetime.isoformat()` writes it, which is what `ts` reads
+    /// on Airflow (#3111): `YYYY-MM-DDTHH:MM:SS+HH:MM`, `+00:00` for `Z`.
+    iso: String,
 }
 
 impl LogicalDate {
@@ -245,8 +248,8 @@ impl LogicalDate {
         if hour > 23 || minute > 59 || second > 59 {
             return None;
         }
-        let offset = match b.get(19..)? {
-            b"Z" => "+0000".to_owned(),
+        let (offset, iso_offset) = match b.get(19..)? {
+            b"Z" => ("+0000".to_owned(), "+00:00".to_owned()),
             [sign @ (b'+' | b'-'), _, _, b':', _, _] => {
                 let oh = digits(b, 20, 2)?;
                 let om = digits(b, 23, 2)?;
@@ -256,12 +259,13 @@ impl LogicalDate {
                 // The runtime strips every "-" from isoformat(), the sign of a
                 // negative offset included, and keeps "+". A zero offset is
                 // "+00:00" whatever sign the input wrote.
-                let sign = if *sign == b'+' || (oh == 0 && om == 0) {
-                    "+"
-                } else {
-                    ""
-                };
-                format!("{sign}{oh:02}{om:02}")
+                let positive = *sign == b'+' || (oh == 0 && om == 0);
+                let sign = if positive { "+" } else { "" };
+                let iso_sign = if positive { "+" } else { "-" };
+                (
+                    format!("{sign}{oh:02}{om:02}"),
+                    format!("{iso_sign}{oh:02}:{om:02}"),
+                )
             }
             _ => return None,
         };
@@ -269,6 +273,9 @@ impl LogicalDate {
             date: format!("{year:04}{month:02}{day:02}"),
             time: format!("{hour:02}{minute:02}{second:02}"),
             offset,
+            iso: format!(
+                "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{iso_offset}"
+            ),
         })
     }
 }
@@ -359,7 +366,11 @@ fn resolve(expr: &str, ctx: &Context) -> Result<String, Unsupported> {
     };
     let value = match head {
         "ds" => ctx.ds.clone(),
-        "ts" => ctx.ts.clone(),
+        // An empty ts reads empty, as in the runtime; any other reads the
+        // parsed date in isoformat(), and one the parse here refuses is left
+        // to the runtime.
+        "ts" if ctx.ts.is_empty() => String::new(),
+        "ts" => derived(|d| d.iso.clone())?,
         "run_id" => ctx.run_id.clone(),
         "ds_nodash" => derived(|d| d.date.clone())?,
         "ts_nodash" => derived(|d| format!("{}T{}", d.date, d.time))?,
