@@ -289,3 +289,31 @@ async fn a_change_log_appended_keeps_every_change_column() {
     assert_eq!(rows[1][3].as_deref(), Some("0/2"));
     pg.drop().await;
 }
+
+#[tokio::test]
+async fn a_merged_target_accepts_the_change_stream_it_lacks_columns_of() {
+    let Some(pg) = Pg::new().await else { return };
+    let rows = [(1, Some("a"), "insert", 1, &[][..])];
+    run(&pg, "r1", None, "1", &rows).await.unwrap();
+    let sink = pg.sink();
+    // The target has none of the columns only the stage needs, and the
+    // next commit of the same stream writes it all the same.
+    let schema = changes(&rows).schema();
+    dexaflow_engine_core::Sink::accepts(&sink, &schema)
+        .await
+        .unwrap();
+    // A column the stream adds, other than those, is still reported.
+    let mut fields: Vec<_> = schema.fields().iter().cloned().collect();
+    fields.push(std::sync::Arc::new(arrow_schema::Field::new(
+        "extra",
+        arrow_schema::DataType::Utf8,
+        true,
+    )));
+    let more = arrow_schema::Schema::new(fields);
+    let err = dexaflow_engine_core::Sink::accepts(&sink, &more)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("extra") && !err.contains("_op"), "{err}");
+    pg.drop().await;
+}
