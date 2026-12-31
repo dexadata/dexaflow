@@ -150,6 +150,11 @@ pub struct CatalogConfig {
     /// catalog vends (`X-Iceberg-Access-Delegation: vended-credentials`),
     /// renewed before they expire, instead of the sink connection's.
     pub vended_credentials: bool,
+    /// The age past which the catalog may remove a file under the table
+    /// that no snapshot names: the profile's default, or what the
+    /// connection sets for a table configured otherwise. The sink then
+    /// publishes no file or manifest older than half of it.
+    pub unreferenced_after: Option<Duration>,
     /// Headers every request carries besides the credential, such as
     /// `BigLake`'s `x-goog-user-project`. Never a secret: they may appear
     /// in errors.
@@ -178,6 +183,9 @@ impl CatalogConfig {
                 TableLocation::Sink
             },
             vended_credentials: false,
+            unreferenced_after: CatalogKind::detect(uri)
+                .profile()
+                .removes_unreferenced_after,
             headers: Vec::new(),
         }
     }

@@ -52,7 +52,7 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.table` | with `bigquery` | The BigQuery table, `dataset.table` or `project.dataset.table`. Refused by `parquet`. |
 | `sink.partition_by` | no | `{field, granularity}`: partitions the BigQuery table by a date or timestamp column, by `hour`, `day` (default), `month` or `year`. Only with `bigquery`. |
 | `sink.cluster_by` | no | Up to four columns that cluster the BigQuery table. Only with `bigquery`. |
-| `sink.catalog` | no | An Iceberg REST catalog that publishes the table: `connection`, `namespace` (levels separated by dots) and `table`. See [publishing through a catalog](#publishing-through-an-iceberg-rest-catalog). Only with `parquet`. |
+| `sink.catalog` | no | An Iceberg REST catalog that publishes the table: `connection`, `namespace` (levels separated by dots, so a level cannot itself hold a dot) and `table`. See [publishing through a catalog](#publishing-through-an-iceberg-rest-catalog). Only with `parquet`. |
 | `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
@@ -187,7 +187,14 @@ OAuth2 client id and secret, or its `token` extra is a bearer token. Other
 extras: `warehouse`, `scope`, `oauth2_server_uri`, `sslrootcert` (the PEM
 text of a private CA), `maintenance` (`engine` or `catalog`), `catalog`
 (the catalog's profile, see below), `billing_project` (BigLake only, sent
-as `x-goog-user-project`), `location` and `credentials` (both below).
+as `x-goog-user-project`), `location` and `credentials` (both below), and
+`unreferenced_days` (below).
+
+A catalog that gets a credential (a token, a client id and secret, AWS
+keys) is reached over `https` only, and so is its `oauth2_server_uri`;
+plain `http` is allowed to a loopback address (`127.0.0.0/8`, `::1`,
+`localhost`) for an emulator. The same holds for the storage endpoint a
+catalog vends keys for.
 
 With a catalog, the catalog is the only pointer to the table. The plan task
 creates the table in the catalog when it does not exist, at the location the
@@ -248,7 +255,9 @@ elsewhere.
 Each catalog refuses different things, so the plan task checks the stream
 against the catalog's profile and fails before any data is written. The
 profile comes from the catalog's URI, or from the `catalog` extra when the
-URI is not the vendor's own (a private endpoint, a proxy):
+URI is not the vendor's own (a private endpoint, a proxy). A `catalog`
+extra that contradicts the profile the URI shows (`generic` on a Unity
+Catalog URI, say) is refused:
 
 | `catalog` | Found from | Maintenance | Names | Namespace levels | Refused types | Row level deletes | Sign in |
 |---|---|---|---|---|---|---|---|
@@ -268,10 +277,17 @@ Limits of this build, which the plan names when a stream meets them:
 - Vended keys are read for S3 only; a table on Google Cloud Storage or Azure
   needs `credentials: connection` for now. `s3tables` vends none.
 
-A catalog that removes unreferenced files on its own schedule (S3 Tables
-after 3 days by default, Unity Catalog's predictive optimization, Snowflake)
-must keep them longer than the longest run of the stream, from the first
-data task to its commit.
+A catalog that removes unreferenced files on its own schedule may remove a
+data task's files before the commit names them. For those catalogs the
+commit publishes no file older than half that age, and fails the attempt
+instead (a rerun writes the files again), so the catalog never removes a
+file the table names. The age is the documented default: 3 days for
+`s3tables`, 7 days for `unity` (`delta.deletedFileRetentionDuration`), 14
+days for `horizon` (the lowest minimum file age of its orphan file
+deletion). Set `unreferenced_days` on the connection when the table is
+configured otherwise, or for another catalog that removes such files. A
+cursor longer than 4 KiB is kept in a sink record that no snapshot names,
+so those catalogs refuse it at commit; pick a shorter `cursor_column`.
 
 ## Source connections
 
