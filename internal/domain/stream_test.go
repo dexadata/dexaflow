@@ -348,6 +348,10 @@ func TestStreamRefusals(t *testing.T) {
 		"catalog without table": {func(s *StreamSpec) {
 			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Namespace: []string{"sales"}}
 		}, "table"},
+		"catalog on a postgres sink": {func(s *StreamSpec) {
+			s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "public.orders"
+			s.Sink.Catalog = &StreamCatalog{ConnID: "lake", Namespace: []string{"sales"}, Table: "orders"}
+		}, "only for format parquet"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
