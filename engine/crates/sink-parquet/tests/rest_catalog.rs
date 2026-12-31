@@ -71,7 +71,8 @@ struct Live {
 fn live() -> Option<Live> {
     let Some(uri) = env("DEXAFLOW_ICEBERG_REST_URI") else {
         assert!(
-            std::env::var_os("CI").is_none(),
+            std::env::var_os("CI").is_none()
+                || std::env::var_os("DEXAFLOW_ENGINE_TEST_ICEBERG_REST_OFF").is_some(),
             "DEXAFLOW_ICEBERG_REST_URI is required under CI"
         );
         eprintln!("DEXAFLOW_ICEBERG_REST_URI is unset: the REST catalog tests are skipped");
@@ -806,7 +807,8 @@ struct Vending {
 fn vending() -> Option<Vending> {
     let Some(warehouse) = env("DEXAFLOW_ICEBERG_REST_VENDED_WAREHOUSE") else {
         assert!(
-            std::env::var_os("CI").is_none(),
+            std::env::var_os("CI").is_none()
+                || std::env::var_os("DEXAFLOW_ENGINE_TEST_ICEBERG_REST_OFF").is_some(),
             "DEXAFLOW_ICEBERG_REST_VENDED_WAREHOUSE is required under CI"
         );
         eprintln!(

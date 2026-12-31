@@ -740,8 +740,11 @@ fn bucket_env(name: &str) -> Option<url::Url> {
     match std::env::var(name) {
         Ok(v) if !v.is_empty() => Some(url::Url::parse(&v).unwrap()),
         _ => {
+            // CI starts the catalog only when the catalog code changed.
+            let gated = name.starts_with("DEXAFLOW_ENGINE_TEST_ICEBERG_REST")
+                && std::env::var_os("DEXAFLOW_ENGINE_TEST_ICEBERG_REST_OFF").is_some();
             assert!(
-                std::env::var_os("CI").is_none(),
+                std::env::var_os("CI").is_none() || gated,
                 "{name} is required under CI"
             );
             None
