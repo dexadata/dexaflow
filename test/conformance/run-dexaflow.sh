@@ -50,9 +50,10 @@ mkdir -p "$OUT"
 [ -f "$REFERENCE" ] || { echo "no reference file in $HERE/reference" >&2; exit 2; }
 
 # Local builds one venv per DAG, each installing the task runtime and the
-# Airflow SDK with pip. Point pip at the user's cache before HOME is isolated
-# below, so the wheels download once and not once per DAG (CI also keeps this
-# cache between runs).
+# Airflow SDK, with uv when it is on PATH (CI installs it; its cache lives
+# under the isolated HOME below, so the run shares one) and with pip
+# otherwise. Point pip at the user's cache before HOME is isolated, so the
+# wheels download once and not once per DAG.
 export PIP_CACHE_DIR="${PIP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/pip}"
 mkdir -p "$PIP_CACHE_DIR"
 
