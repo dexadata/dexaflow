@@ -532,7 +532,7 @@ async fn check_output<S: Sink>(
         .map_err(|e| RunError::Contract(e.to_string()))?;
     sink.accepts(&output).await.map_err(|e| match e {
         Error::SchemaMismatch(m) => Error::SchemaMismatch(format!(
-            "{m}; set on_schema_change: ignore_new to load without new columns, or write the stream to a new sink path"
+            "{m}; set on_schema_change: ignore to load without new columns, or write the stream to a new sink path"
         )),
         e => e,
     })?;
