@@ -34,6 +34,7 @@ mod iceberg;
 mod layout;
 mod pointer;
 mod profile;
+mod sigv4;
 mod sink;
 mod staging;
 mod vended;

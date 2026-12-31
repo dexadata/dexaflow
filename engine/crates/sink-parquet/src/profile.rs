@@ -343,6 +343,7 @@ fn auth_kind(auth: &CatalogAuth) -> AuthKind {
         CatalogAuth::None => AuthKind::None,
         CatalogAuth::Token(_) => AuthKind::Token,
         CatalogAuth::ClientCredentials { .. } => AuthKind::ClientCredentials,
+        CatalogAuth::SigV4 { .. } => AuthKind::SigV4,
     }
 }
 
@@ -356,6 +357,16 @@ fn auth_name(a: AuthKind) -> &'static str {
 }
 
 impl Profile {
+    /// The `SigV4` signing name, for a catalog that signs requests.
+    #[must_use]
+    pub const fn signing_name(&self) -> Option<&'static str> {
+        match self.kind {
+            CatalogKind::Glue => Some("glue"),
+            CatalogKind::S3Tables => Some("s3tables"),
+            _ => None,
+        }
+    }
+
     /// Whether a commit from an outside writer may carry `kind`.
     #[must_use]
     pub fn accepts_deletes(&self, kind: DeleteKind) -> bool {
@@ -390,10 +401,13 @@ impl Profile {
     pub(crate) fn check_config(&self, c: &CatalogConfig) -> Result<(), Error> {
         let mut broken: Vec<String> = Vec::new();
         let auth = auth_kind(&c.auth);
-        if self.auth == [AuthKind::SigV4] {
-            broken
-                .push("it signs requests with AWS SigV4, which this build does not do yet".into());
-        } else if !self.auth.contains(&auth) {
+        if let CatalogAuth::SigV4 { service, .. } = &c.auth
+            && let Some(want) = self.signing_name()
+            && service != want
+        {
+            broken.push(format!("it signs for {want}, not {service}"));
+        }
+        if !self.auth.contains(&auth) {
             let known: Vec<&str> = self.auth.iter().copied().map(auth_name).collect();
             broken.push(format!(
                 "it takes {}, not {}",
@@ -653,7 +667,11 @@ mod tests {
             .check_config(&config(CatalogKind::Glue, &["a", "b"], "t"))
             .err()
             .map_or_else(String::new, |e| e.to_string());
-        assert!(e.contains("SigV4") && e.contains("one level"), "{e}");
+        // A token is not how Glue signs in, and two levels are too many.
+        assert!(
+            e.contains("takes AWS SigV4 signing, not a token") && e.contains("one level"),
+            "{e}"
+        );
         let mut c = config(CatalogKind::BigLake, &["a"], "t");
         c.location = TableLocation::Sink;
         let e = CatalogKind::BigLake
@@ -685,6 +703,39 @@ mod tests {
             .err()
             .map_or_else(String::new, |e| e.to_string());
         assert!(e.contains("needs the table location"), "{e}");
+    }
+
+    #[test]
+    fn glue_and_s3_tables_sign_with_their_own_service_name() {
+        let signer = |service: &str| CatalogAuth::SigV4 {
+            service: service.into(),
+            region: "us-east-1".into(),
+            credentials: std::sync::Arc::new(object_store::StaticCredentialProvider::new(
+                object_store::aws::AwsCredential {
+                    key_id: "k".into(),
+                    secret_key: "s".into(),
+                    token: None,
+                },
+            )),
+        };
+        let mut glue = config(CatalogKind::Glue, &["sales"], "orders");
+        glue.auth = signer("glue");
+        assert!(CatalogKind::Glue.profile().check_config(&glue).is_ok());
+        glue.auth = signer("s3tables");
+        let e = CatalogKind::Glue
+            .profile()
+            .check_config(&glue)
+            .err()
+            .map_or_else(String::new, |e| e.to_string());
+        assert!(e.contains("signs for glue, not s3tables"), "{e}");
+        let mut lake = config(CatalogKind::Generic, &["sales"], "orders");
+        lake.auth = signer("glue");
+        let e = CatalogKind::Generic
+            .profile()
+            .check_config(&lake)
+            .err()
+            .map_or_else(String::new, |e| e.to_string());
+        assert!(e.contains("not AWS SigV4 signing"), "{e}");
     }
 
     #[test]

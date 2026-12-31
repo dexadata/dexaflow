@@ -18,13 +18,19 @@
 //!   name; `catalog`: the catalog chooses; the profile decides when absent)
 //!   and `credentials` (`connection`, the default: the sink connection's
 //!   keys write the files; `vended`: keys the catalog vends, renewed before
-//!   they expire). Any
+//!   they expire). AWS Glue and S3 Tables sign every request with AWS
+//!   `SigV4` instead: the login and password are the access key pair, with
+//!   `aws_session_token`, or the pod's keys apply; `region_name` sets the
+//!   region when the host does not name it. Any
 //!   other extra is refused, so a typo never changes what a load does
 //!   quietly.
 //!
 //! No credential reaches a log line, a span attribute or an error.
 
+use std::sync::Arc;
 use std::time::Duration;
+
+use object_store::aws::AmazonS3Builder;
 
 use dexaflow_sink_parquet::{
     CatalogAuth, CatalogConfig, CatalogKind, LocationRule, Maintenance, TableLocation,
@@ -49,6 +55,8 @@ const KNOWN_EXTRAS: &[&str] = &[
     "billing_project",
     "location",
     "credentials",
+    "region_name",
+    "aws_session_token",
 ];
 
 fn text<'a>(conn: &'a Connection, name: &str) -> Option<&'a str> {
@@ -112,28 +120,106 @@ pub fn config(catalog: &SinkCatalog, conn: &Connection) -> Result<CatalogConfig,
         )));
     }
     profile(id, conn, &uri, &mut c)?;
-    c.auth = match (text(conn, "token"), conn.user.as_deref(), &conn.secret) {
-        (Some(_), Some(_), _) => {
-            return Err(RunError::Contract(format!(
-                "connection {id}: set a token or a client id and secret, not both"
-            )));
-        }
-        (Some(t), None, _) => CatalogAuth::Token(t.to_owned()),
-        (None, Some(user), Some(secret)) if !user.is_empty() => CatalogAuth::ClientCredentials {
-            client_id: user.to_owned(),
-            client_secret: secret.expose().to_owned(),
-            scope: text(conn, "scope").map(str::to_owned),
-            server_uri: text(conn, "oauth2_server_uri").map(str::to_owned),
-        },
-        (None, Some(user), None) if !user.is_empty() => {
-            return Err(RunError::Contract(format!(
-                "connection {id}: a client id needs its secret as the password"
-            )));
-        }
-        _ => CatalogAuth::None,
+    c.auth = if let Some(service) = c.profile.profile().signing_name() {
+        sigv4(id, conn, &uri, service)?
+    } else {
+        bearer(id, conn)?
     };
     c.timeout = Duration::from_secs(30);
     Ok(c)
+}
+
+/// A bearer token, or the `OAuth2` client of the login and password.
+fn bearer(id: &str, conn: &Connection) -> Result<CatalogAuth, RunError> {
+    if text(conn, "aws_session_token").is_some() || text(conn, "region_name").is_some() {
+        return Err(RunError::Contract(format!(
+            "connection {id}: aws_session_token and region_name are read for a catalog that signs with AWS SigV4 only"
+        )));
+    }
+    Ok(
+        match (text(conn, "token"), conn.user.as_deref(), &conn.secret) {
+            (Some(_), Some(_), _) => {
+                return Err(RunError::Contract(format!(
+                    "connection {id}: set a token or a client id and secret, not both"
+                )));
+            }
+            (Some(t), None, _) => CatalogAuth::Token(t.to_owned()),
+            (None, Some(user), Some(secret)) if !user.is_empty() => {
+                CatalogAuth::ClientCredentials {
+                    client_id: user.to_owned(),
+                    client_secret: secret.expose().to_owned(),
+                    scope: text(conn, "scope").map(str::to_owned),
+                    server_uri: text(conn, "oauth2_server_uri").map(str::to_owned),
+                }
+            }
+            (None, Some(user), None) if !user.is_empty() => {
+                return Err(RunError::Contract(format!(
+                    "connection {id}: a client id needs its secret as the password"
+                )));
+            }
+            _ => CatalogAuth::None,
+        },
+    )
+}
+
+/// AWS `SigV4` signing for `service`: the login and password as the access
+/// key pair (with `aws_session_token`), else the pod's keys (web identity,
+/// container or instance credentials, as the agent's allow list passes
+/// them). The region is `region_name`, else the one in the host
+/// (`glue.<region>.amazonaws.com`), else the pod's.
+fn sigv4(id: &str, conn: &Connection, uri: &str, service: &str) -> Result<CatalogAuth, RunError> {
+    if text(conn, "token").is_some() || text(conn, "scope").is_some() {
+        return Err(RunError::Contract(format!(
+            "connection {id}: the catalog signs with AWS SigV4; token and scope do not apply"
+        )));
+    }
+    let from_host = uri
+        .split("://")
+        .nth(1)
+        .and_then(|r| r.split(['/', ':']).next())
+        .and_then(|h| h.split('.').nth(1))
+        .filter(|r| r.contains('-'))
+        .map(str::to_owned);
+    let mut b = AmazonS3Builder::from_env().with_bucket_name("catalog");
+    let key_id = conn.user.as_deref().filter(|u| !u.is_empty());
+    match (key_id, &conn.secret) {
+        (Some(k), Some(secret)) => {
+            b = b
+                .with_access_key_id(k)
+                .with_secret_access_key(secret.expose());
+            if let Some(t) = text(conn, "aws_session_token") {
+                b = b.with_token(t);
+            }
+        }
+        (Some(_), None) => {
+            return Err(RunError::Contract(format!(
+                "connection {id}: an access key id without its secret"
+            )));
+        }
+        _ => {}
+    }
+    let region = text(conn, "region_name").map(str::to_owned).or(from_host);
+    if let Some(r) = &region {
+        b = b.with_region(r);
+    }
+    // The S3 client is built only for its credential chain, which reads
+    // the same sources the S3 sink does; it never sends a request.
+    let s3 = b
+        .build()
+        .map_err(|e| RunError::Contract(format!("connection {id}: {e}")))?;
+    let region = region
+        .or_else(|| std::env::var("AWS_REGION").ok())
+        .or_else(|| std::env::var("AWS_DEFAULT_REGION").ok())
+        .ok_or_else(|| {
+            RunError::Contract(format!(
+                "connection {id}: the catalog's region is not in its host; set region_name"
+            ))
+        })?;
+    Ok(CatalogAuth::SigV4 {
+        service: service.to_owned(),
+        region,
+        credentials: Arc::clone(s3.credentials()),
+    })
 }
 
 /// The catalog's profile, and what follows from it: who runs maintenance,
@@ -291,6 +377,51 @@ mod tests {
             dexaflow_sink_parquet::TableLocation::Catalog
         );
         assert!(vended.vended_credentials);
+    }
+
+    #[test]
+    fn glue_and_s3_tables_sign_with_the_connection_keys_or_the_pods() {
+        let glue = config(
+            &catalog(),
+            &conn(json!({"conn_type": "iceberg_rest",
+                "host": "https://glue.eu-west-1.amazonaws.com/iceberg",
+                "user": "AKID", "secret": "s3cret",
+                "extras": {"warehouse": "123456789012", "aws_session_token": "tok"}})),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(matches!(
+            &glue.auth,
+            dexaflow_sink_parquet::CatalogAuth::SigV4 { service, region, .. }
+                if service == "glue" && region == "eu-west-1"
+        ));
+        assert!(!format!("{glue:?}").contains("s3cret"));
+        let tables = config(
+            &catalog(),
+            &conn(json!({"conn_type": "iceberg_rest",
+                "host": "https://s3tables.us-east-2.amazonaws.com/iceberg"})),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(matches!(
+            &tables.auth,
+            dexaflow_sink_parquet::CatalogAuth::SigV4 { service, region, .. }
+                if service == "s3tables" && region == "us-east-2"
+        ));
+        for v in [
+            json!({"conn_type": "iceberg_rest", "host": "https://glue.us-east-1.amazonaws.com/iceberg",
+                "extras": {"token": "t"}}),
+            json!({"conn_type": "iceberg_rest", "host": "https://glue.us-east-1.amazonaws.com/iceberg",
+                "user": "AKID"}),
+            json!({"conn_type": "iceberg_rest", "host": "http://lk:8181/catalog",
+                "extras": {"region_name": "us-east-1"}}),
+        ] {
+            assert!(
+                matches!(
+                    config(&catalog(), &conn(v.clone())).err(),
+                    Some(RunError::Contract(_))
+                ),
+                "{v}"
+            );
+        }
     }
 
     #[test]

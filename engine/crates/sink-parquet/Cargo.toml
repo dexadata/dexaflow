@@ -17,6 +17,7 @@ bytes = "1.12.2"
 crc32c = "0.6.9"
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
+hmac = "0.13.0"
 object_store = { version = "0.14.3", default-features = false, features = ["aws", "tokio"] }
 reqwest = { version = "0.13.6", default-features = false, features = ["rustls"] }
 parquet = { version = "60.3.0", default-features = false, features = ["arrow", "async", "snap", "zstd", "lz4"] }

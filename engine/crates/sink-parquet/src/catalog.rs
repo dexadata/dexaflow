@@ -82,6 +82,17 @@ pub enum CatalogAuth {
         /// The token endpoint, when it is not the catalog's.
         server_uri: Option<String>,
     },
+    /// AWS Signature Version 4 on every request (AWS Glue, Amazon S3
+    /// Tables).
+    SigV4 {
+        /// The signing name: `glue` or `s3tables`.
+        service: String,
+        /// The region the endpoint is in.
+        region: String,
+        /// Where the keys come from: the connection's own, or the pod's
+        /// (web identity, container or instance credentials).
+        credentials: object_store::aws::AwsCredentialProvider,
+    },
 }
 
 impl fmt::Debug for CatalogAuth {
@@ -101,6 +112,13 @@ impl fmt::Debug for CatalogAuth {
                 .field("scope", scope)
                 .field("server_uri", server_uri)
                 .finish(),
+            Self::SigV4 {
+                service, region, ..
+            } => f
+                .debug_struct("SigV4")
+                .field("service", service)
+                .field("region", region)
+                .finish_non_exhaustive(),
         }
     }
 }
@@ -350,7 +368,7 @@ impl RestPointer {
     /// The bearer token, fetched again when it is about to expire.
     async fn bearer(&self, renew: bool) -> Result<Option<String>, Error> {
         let (client_id, client_secret, scope) = match &self.config.auth {
-            CatalogAuth::None => return Ok(None),
+            CatalogAuth::None | CatalogAuth::SigV4 { .. } => return Ok(None),
             CatalogAuth::Token(t) => return Ok(Some(t.clone())),
             CatalogAuth::ClientCredentials {
                 client_id,
@@ -425,10 +443,33 @@ impl RestPointer {
             if let Some(t) = token {
                 req = req.bearer_auth(t);
             }
-            if let Some(b) = body {
-                req = req
-                    .header("Content-Type", "application/json")
-                    .body(b.to_string());
+            let payload = body.map_or_else(String::new, Value::to_string);
+            if let CatalogAuth::SigV4 {
+                service,
+                region,
+                credentials,
+            } = &self.config.auth
+            {
+                let Ok(key) = credentials.get_credential().await else {
+                    return Answer::Unavailable("catalog: no AWS keys to sign with".into());
+                };
+                let signed = crate::sigv4::sign(
+                    &crate::sigv4::Request {
+                        method: method.as_str(),
+                        url,
+                        body: payload.as_bytes(),
+                    },
+                    &key,
+                    service,
+                    region,
+                    std::time::SystemTime::now(),
+                );
+                for (k, v) in signed {
+                    req = req.header(k, v);
+                }
+            }
+            if body.is_some() {
+                req = req.header("Content-Type", "application/json").body(payload);
             }
             let resp = match req.send().await {
                 Ok(r) => r,
@@ -951,6 +992,57 @@ mod tests {
             e.contains("catalog unity") && e.contains("\"Sales\""),
             "{e}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_glue_catalog_signs_every_request_with_sigv4() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let addr = listener
+            .local_addr()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let seen = tokio::spawn(async move {
+            let (mut sock, _) = listener
+                .accept()
+                .await
+                .unwrap_or_else(|e| unreachable!("{e}"));
+            let mut buf = vec![0u8; 8192];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let _ = sock
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                .await;
+            String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+        });
+        let mut c = CatalogConfig::new(&format!("http://{addr}/iceberg"), vec!["s".into()], "t");
+        c.profile = crate::profile::CatalogKind::Glue;
+        c.auth = super::CatalogAuth::SigV4 {
+            service: "glue".into(),
+            region: "us-east-1".into(),
+            credentials: std::sync::Arc::new(object_store::StaticCredentialProvider::new(
+                object_store::aws::AwsCredential {
+                    key_id: "AKIDEXAMPLE".into(),
+                    secret_key: "s3cret".into(),
+                    token: Some("session".into()),
+                },
+            )),
+        };
+        assert!(!format!("{c:?}").contains("s3cret"));
+        let p = RestPointer::new(c, "s3://b/t", None).unwrap_or_else(|e| unreachable!("{e}"));
+        let _ = p.settings().await;
+        let request = seen.await.unwrap_or_default();
+        assert!(
+            request.contains("authorization: aws4-hmac-sha256 credential=akidexample/")
+                && request.contains("/us-east-1/glue/aws4_request"),
+            "{request}"
+        );
+        assert!(
+            request.contains("x-amz-security-token: session"),
+            "{request}"
+        );
+        assert!(request.contains("x-amz-date: "), "{request}");
+        assert!(!request.contains("bearer"), "{request}");
     }
 
     #[tokio::test]

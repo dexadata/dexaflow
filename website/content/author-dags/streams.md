@@ -208,6 +208,14 @@ the table (`X-Iceberg-Access-Delegation: vended-credentials`), fetched again
 before they expire, so a stream runs past their lifetime. Vended keys are
 read for S3 locations in this build.
 
+`glue` and `s3tables` take no token: every request is signed with AWS
+SigV4 (signing name `glue` or `s3tables`). The login and password are the
+access key pair, with the `aws_session_token` extra for temporary keys;
+without them, the pod's keys apply (EKS web identity, the container
+credentials endpoint or the instance metadata, as for an S3 sink). The
+region comes from the host (`glue.<region>.amazonaws.com`), or from the
+`region_name` extra.
+
 `maintenance` says who expires old snapshots and removes the files they no
 longer name. With `engine`, the commits expire snapshots past the retention
 and the engine's cleanup removes unreferenced files; do not turn on the
@@ -240,8 +248,6 @@ Limits of this build, which the plan names when a stream meets them:
   table themselves (Horizon refuses one in the create, BigLake adds a random
   suffix), so `location: sink` is refused there; `glue` needs one in the
   create, so `location: catalog` is refused there.
-- `glue` and `s3tables` sign requests with AWS SigV4, which the sink does
-  not do yet.
 - Vended keys are read for S3 only; a table on Google Cloud Storage or Azure
   needs `credentials: connection` for now. `s3tables` vends none.
 

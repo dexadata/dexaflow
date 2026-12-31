@@ -1134,6 +1134,7 @@ dependencies = [
  "crc32c",
  "dexaflow-engine-core",
  "futures",
+ "hmac",
  "object_store",
  "parquet",
  "reqwest",
