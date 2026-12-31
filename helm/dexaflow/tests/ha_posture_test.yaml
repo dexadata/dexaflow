@@ -605,6 +605,13 @@ tests:
       minorVersion: 30
     values:
       - ../examples/values-ha.yaml
+    # The example's CHANGEME placeholders are refused at render: an install
+    # replaces them, so the test does too.
+    set:
+      database.url: postgres://dexaflow:pw@postgres:5432/dexaflow?sslmode=require
+      auth.jwtSecret: jwt-signing-secret-of-the-test
+      secretKey: 0123456789abcdef0123456789abcdef  # gitleaks:allow, test fixture, not a credential
+      logs.sink.bucket: task-logs
     asserts:
       - equal:
           path: spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds

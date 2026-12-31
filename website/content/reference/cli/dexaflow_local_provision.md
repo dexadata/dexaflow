@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite_provision/
 title: "dexaflow local provision"
 linkTitle: "local provision"
-weight: 52
+weight: 53
 ---
 
 Check and provision the local deps the from-source `dexaflow local` loop needs.

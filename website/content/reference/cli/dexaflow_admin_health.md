@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_admin_health/
 title: "dexaflow admin health"
 linkTitle: "admin health"
-weight: 7
+weight: 8
 ---
 
 Report control-plane health; non-zero exit when unhealthy.

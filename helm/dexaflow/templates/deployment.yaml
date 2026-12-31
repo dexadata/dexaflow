@@ -12,6 +12,30 @@ serves XCom reads of the values pushed before the move.
 {{- if and (not .Values.database.existingSecret) (not .Values.database.url) -}}
 {{- fail "database.url or database.existingSecret is required: the Pro edition needs an external Postgres (the embedded datastore is Local-only)." -}}
 {{- end -}}
+{{- /* Without a JWT secret the Secret has no jwtSecret key and every
+     control-plane pod stays in CreateContainerConfigError, so refuse the
+     render (0.7.0 chart review, A8). */ -}}
+{{- if and (not .Values.auth.existingSecret) (not .Values.auth.jwtSecret) -}}
+{{- fail "auth.jwtSecret or auth.existingSecret is required: the control plane signs every session and agent token with it. Generate one with: openssl rand -hex 32" -}}
+{{- end -}}
+{{- include "dexaflow.requestsWithinLimits" . -}}
+{{- /* The example values ship CHANGEME placeholders, and one of them is a valid
+     32 character secretKey: an install copied verbatim would encrypt every
+     Connection with a key printed in the repository (0.7.0 chart review, B3).
+     An inline value only: an existing Secret is the operator's to fill. */ -}}
+{{- range $placeholder := list
+      (list "secretKey" .Values.secretKey .Values.secretKeyExistingSecret)
+      (list "auth.jwtSecret" .Values.auth.jwtSecret .Values.auth.existingSecret)
+      (list "auth.serviceToken" .Values.auth.serviceToken .Values.auth.serviceTokenExistingSecret)
+      (list "auth.oidc.clientSecret" (and .Values.auth.oidc.enabled .Values.auth.oidc.clientSecret) .Values.auth.oidc.existingSecret)
+      (list "bootstrap.password" .Values.bootstrap.password .Values.bootstrap.existingSecret)
+      (list "database.url" .Values.database.url .Values.database.existingSecret)
+      (list "database.readUrl" .Values.database.readUrl .Values.database.existingSecret)
+      (list "redis.url" .Values.redis.url .Values.redis.existingSecret) }}
+{{- if and (index $placeholder 1) (not (index $placeholder 2)) (contains "CHANGEME" (toString (index $placeholder 1))) -}}
+{{- fail (printf "%s still holds the CHANGEME placeholder of the example values: set a value of your own (secrets: openssl rand -hex 32)." (index $placeholder 0)) -}}
+{{- end -}}
+{{- end -}}
 {{- $datastore := .Values.datastore | default "" | toString -}}
 {{- if not (has $datastore (list "" "redis" "postgres")) -}}
 {{- fail (printf "datastore must be redis, postgres or empty, not %q (ADR 0117)." $datastore) -}}

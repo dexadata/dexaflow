@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_admin_users/
 title: "dexaflow admin users"
 linkTitle: "admin users"
-weight: 10
+weight: 11
 ---
 
 Inspect accounts on the running control plane.

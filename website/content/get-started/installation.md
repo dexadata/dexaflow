@@ -518,8 +518,9 @@ deploy, layer on:
   treating either policy as a control.
 - **Secret-delivery posture.** Three `auth.*` settings decide how much
   credential a task pod can reach. Their defaults: `auth.secretScoping`
-  (`permissive`: a task whose DAG declares no secrets receives the **whole
-  tenant vault**, one that declares some receives only those),
+  (`enforce` since 0.7.0: a task receives only the secrets its DAG declares,
+  and none when it declares none; `permissive` gives a DAG that declares no
+  secrets the **whole tenant vault**),
   `auth.secretLivenessMode` (`enforce`: a task instance that is no longer live
   resolves nothing) and `auth.agentTokenTransport` (`envvar`: the bearer token
   sits in plaintext on the `Pod` object). What each one narrows,
@@ -529,11 +530,13 @@ deploy, layer on:
 {{% alert title="`secretScoping: enforce` denies secrets to a DAG that declares none" color="warning" %}}
 Under `enforce` a task receives **only** the Variables and Connections its
 `dexaflow.yaml` declares, and a DAG that declares **nothing** therefore receives
-**nothing**, not everything. The declaration schema is new, so most existing DAGs
-declare nothing and would break on the flip. Land it the way any breaking
-security change lands: leave `permissive` on while your DAGs adopt
+**nothing**, not everything. It is the default of every cluster install since
+0.7.0. Before upgrading an install whose DAGs read secrets they do not declare,
+list them with `dexaflow admin dags undeclared-secrets` and add their
 [declarations](/author-dags/variables-connections/#declare-what-a-task-consumes),
-then flip. The scope-warning trail lists every task that would receive less
+or set `auth.secretScoping: permissive` until they do
+([0.7.0 notes](/operate/upgrades/version-notes/#upgrading-to-070-secret-scoping-is-enforced)).
+On `permissive`, the scope-warning trail lists every task that would receive less
 under `enforce`, including a DAG that declares nothing or whose declared names
 have since been deleted from the vault (recorded with `declared=0`); it only
 sees DAGs that ran during the observation period

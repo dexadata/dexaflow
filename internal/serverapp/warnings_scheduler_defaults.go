@@ -8,16 +8,15 @@ import (
 )
 
 // clusterProfileHint ends every warning of schedulerDefaultWarnings: the
-// chart's cluster profile (#2323) sets each of these values, and a release
-// installed before 0.5.10 keeps the legacy profile on every upgrade unless
-// its values name a profile.
-const clusterProfileHint = "; with the Helm chart, set profile: cluster (read the 0.5.10 version notes first) or set this value on its own"
+// chart's cluster profile (#2323) sets each of these values, and since 0.7.0
+// (#3069) every release gets it unless its values set profile: legacy.
+const clusterProfileHint = "; with the Helm chart, remove profile: legacy from your values (read the 0.7.0 version notes first) or set this value on its own"
 
 // schedulerDefaultWarnings names the server defaults a Kubernetes scheduler
 // runs with when nothing sets the values the chart's cluster profile renders.
 // They are the defaults of releases before the profile existed, and the chart
-// keeps them under the legacy profile, which an upgrade of such a release
-// inherits without a word. Each one leaves out a fix of a reliability or
+// keeps them under the legacy profile, which since 0.7.0 only a release that
+// sets profile: legacy gets. Each one leaves out a fix of a reliability or
 // security review, so boot says so.
 func schedulerDefaultWarnings(cfg *config.ServerConfig) []configWarning {
 	if cfg.Executor.Type != "kubernetes" {

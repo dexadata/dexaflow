@@ -511,6 +511,16 @@ cert. BYO: the operator-supplied caConfigMap; auto-gen: "<fullname>-agent-ca".
 {{- end -}}
 
 {{/* The image reference, defaulting the tag to the chart appVersion. */}}
+{{/*
+The migrate image: migrations.image.tag, else image.tag, so a server and its
+migrations come from the same release when only image.tag is set, else the
+chart's appVersion.
+*/}}
+{{- define "dexaflow.migrateImage" -}}
+{{- $tag := .Values.migrations.image.tag | default .Values.image.tag | default .Chart.AppVersion -}}
+{{- printf "%s:%s" .Values.migrations.image.repository $tag -}}
+{{- end -}}
+
 {{- define "dexaflow.image" -}}
 {{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
 {{- printf "%s:%s" .Values.image.repository $tag -}}
@@ -811,6 +821,53 @@ DEXAFLOW_CONFIG and the policy's own env entry has to.
 {{- end -}}
 
 {{/*
+dexaflow.quantity: a Kubernetes resource quantity in base units (cores or
+bytes) as a float, or "" when the value is not one the chart can read (the
+apiserver then judges it). Reads a whole or decimal number with a binary
+suffix (Ki to Ei), a decimal suffix (m, k to E) or a decimal exponent.
+*/}}
+{{- define "dexaflow.quantity" -}}
+{{- $raw := . -}}
+{{- if kindIs "float64" $raw -}}{{- $raw = printf "%f" $raw -}}{{- end -}}
+{{- $raw = toString $raw | trim -}}
+{{- if regexMatch "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(m|Ki|Mi|Gi|Ti|Pi|Ei|k|M|G|T|P|E|[eE][+-]?[0-9]{1,2})?$" $raw -}}
+{{- $num := regexFind "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)" $raw -}}
+{{- $unit := trimPrefix $num $raw -}}
+{{- $v := float64 (printf "0%s" $num) -}}
+{{- if regexMatch "^[eE][+-]?[0-9]" $unit -}}
+{{- $exp := int (substr 1 -1 $unit | trimPrefix "+") -}}
+{{- range until (int (max $exp (sub 0 $exp))) -}}
+{{- if gt $exp 0 -}}{{- $v = mulf $v 10 -}}{{- else -}}{{- $v = divf $v 10 -}}{{- end -}}
+{{- end -}}
+{{- else -}}
+{{- $v = mulf $v (get (dict "" 1 "m" 0.001 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "P" 1e15 "E" 1e18 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "Pi" 1125899906842624 "Ei" 1152921504606846976) $unit) -}}
+{{- end -}}
+{{- printf "%f" $v -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+dexaflow.requestsWithinLimits fails the render when a control-plane request is
+above its limit. The apiserver refuses that Deployment naming only the two
+numbers, and it is what values that set resources.requests alone produce:
+Helm merges them over the chart's default limits.
+*/}}
+{{- define "dexaflow.requestsWithinLimits" -}}
+{{- $res := .Values.resources | default dict -}}
+{{- range $kind := list "cpu" "memory" -}}
+{{- $req := dig "requests" $kind "" $res -}}
+{{- $lim := dig "limits" $kind "" $res -}}
+{{- if and $req $lim -}}
+{{- $r := include "dexaflow.quantity" $req -}}
+{{- $l := include "dexaflow.quantity" $lim -}}
+{{- if and $r $l (gt (float64 $r) (float64 $l)) -}}
+{{- fail (printf "resources.requests.%s %q is above resources.limits.%s %q, which Kubernetes refuses. Values that set resources.requests alone keep the chart's default limits (cpu 1, memory 512Mi): set resources.limits.%s too." $kind (toString $req) $kind (toString $lim) $kind) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 GOMEMLIMIT for the control-plane container: goMemLimit.percent of
 resources.limits.memory, in whole MiB. The Go runtime does not read the cgroup
 limit on its own; without this variable the GC paces on heap growth alone, so a
@@ -932,18 +989,14 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 Install profile (#2323). "cluster" turns on the defaults the scheduler design
 assumes (ADR 0031): buffered dispatch, raised Kubernetes client limits with a
 separate maintenance client, GOMEMLIMIT, and the live log tail published on
-demand (#2356). "legacy" keeps the defaults of the
-charts before it. Resolution order:
+demand (#2356). "legacy" keeps the defaults of the charts before it.
 
-  1. profile, when set.
-  2. On `helm upgrade`, the profile the release's live Deployment carries in
-     its dexaflow.dexadata.ai/profile annotation; a live Deployment without
-     one was installed before profiles and is "legacy", and so is an upgrade
-     that finds no live Deployment. So an existing release keeps its
-     effective values.
-  3. "cluster": a fresh install, and `helm template` (GitOps renderers), which
-     report an install. A GitOps release installed before profiles sets
-     profile: legacy to keep its values (see the upgrade guide).
+The profile is the `profile` value when set, else "cluster", on a fresh
+install, an upgrade and `helm template` alike. From 0.5.10 to 0.6.x an upgrade
+inherited the profile annotation of the live Deployment, so a release
+installed before 0.5.10 stayed "legacy" for good; since 0.7.0 (#3069) the
+annotation is only reported, never read, and a release that wants the old
+defaults sets profile: legacy (see the 0.7.0 version notes).
 
 A value the profile governs is null in values.yaml; any value set, 0 or false
 included, wins over the profile.
@@ -953,30 +1006,7 @@ included, wins over the profile.
 {{- if and $p (not (has $p (list "cluster" "legacy"))) -}}
 {{- fail (printf "profile must be cluster, legacy or empty (got %q)" $p) -}}
 {{- end -}}
-{{- if not $p -}}
-{{- if .Release.IsUpgrade -}}
-{{- $p = include "dexaflow.liveProfile" . | default "legacy" -}}
-{{- else -}}
-{{- $p = "cluster" -}}
-{{- end -}}
-{{- end -}}
-{{- $p -}}
-{{- end -}}
-
-{{/*
-The profile annotation of this release's live control-plane Deployment, or ""
-when there is none or it predates profiles.
-*/}}
-{{- define "dexaflow.liveProfile" -}}
-{{- $found := "" -}}
-{{- $list := lookup "apps/v1" "Deployment" .Release.Namespace "" | default dict -}}
-{{- range $d := ($list.items | default list) -}}
-{{- $labels := $d.metadata.labels | default dict -}}
-{{- if and (not $found) (eq (get $labels "app.kubernetes.io/instance") $.Release.Name) -}}
-{{- $found = get ($d.metadata.annotations | default dict) "dexaflow.dexadata.ai/profile" -}}
-{{- end -}}
-{{- end -}}
-{{- $found -}}
+{{- $p | default "cluster" -}}
 {{- end -}}
 
 {{/*
