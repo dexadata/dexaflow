@@ -20,9 +20,11 @@ use dexaflow_engine_core::{
 use futures::future::{Either, select};
 use futures::{Stream, StreamExt};
 
+mod capture;
 mod copy;
 mod plan;
 
+pub use capture::{CaptureReport, CaptureTask, TableSinks, run_capture};
 pub use copy::{CursorCopy, FileCursorCopy, NoCopy};
 pub use plan::{PlanTask, PlannedGeneration, run_plan_task};
 

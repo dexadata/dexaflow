@@ -79,9 +79,11 @@ impl From<Error> for RunError {
     /// publish) is a contract error; the rest may pass on a retry.
     fn from(e: Error) -> Self {
         match e {
-            Error::Invalid(_) | Error::SchemaMismatch(_) | Error::Conflict | Error::Stale(_) => {
-                Self::Contract(e.to_string())
-            }
+            Error::Invalid(_)
+            | Error::SchemaMismatch(_)
+            | Error::Conflict
+            | Error::Stale(_)
+            | Error::LogGap(_) => Self::Contract(e.to_string()),
             Error::Store(_) | Error::NotLive | Error::Stopped => Self::Failed(e),
         }
     }
@@ -922,6 +924,7 @@ async fn commit<S: Sink>(
         expected: up.plan.expected.clone(),
         cursor_to: up.plan.cursor_to.clone(),
         cursor_column: up.plan.cursor_column.clone(),
+        capture: dexaflow_engine_core::Capture::Cursor,
     };
     let report = traced(
         cx,

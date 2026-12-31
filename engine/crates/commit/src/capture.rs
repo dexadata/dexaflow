@@ -1,0 +1,532 @@
+//! The driver of a log capture task: it reads a source's transaction log
+//! and keeps one changelog table per captured table current.
+//!
+//! Written against [`LogSource`], [`Sink`] and [`StreamHeadStore`] only,
+//! so every source and every sink family runs the same loop:
+//!
+//! 1. Read the stream head and open the log after its position.
+//! 2. Stage the rows of each transaction into the table's sink, skipping
+//!    what the table already holds.
+//! 3. At a transaction edge, publish every table (rows and table head in
+//!    one atomic step each), then store the stream head, then tell the
+//!    source.
+//!
+//! What the next attempt finds after a stop between those steps:
+//!
+//! - Between two table publishes, or after the last and before the stream
+//!   head: some tables are ahead of the stream head. The log is read again
+//!   from the stream head and those tables skip what they hold
+//!   ([`TableHead::covers`]). A table ahead of the stream head is never
+//!   written twice: its publish expects the table head the attempt read
+//!   ([`Expected::Cursor`]), so an attempt with an older view is refused.
+//! - After the stream head and before the source is told: nothing is read
+//!   again, and the next attempt tells the source when it starts.
+//! - Before any publish: the staging is orphaned and swept, and the log
+//!   is read again.
+//!
+//! An attempt stores its epoch in the stream head before it reads, so an
+//! older attempt that is still running fails at its next stream head.
+//!
+//! A failed read ends the run with its error; it is never the end of the
+//! data. The caller starts again, and the run begins from the heads.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
+use arrow_schema::SchemaRef;
+use dexaflow_engine_core::{
+    Attempt, COMMIT_TS, Capture, CommitPlan, Cursor, Error, Expected, Generation, HeadVersion,
+    LoadMode, LogEvent, LogReader, LogSource, LogTable, POSITION, SEQ, Sink, StagedWriter, Step,
+    StepObserver, StreamHead, StreamHeadStore, StreamIdentity, StreamRef, TableHead, XID,
+    changelog_schema,
+};
+use futures::future::{Either, select};
+
+use crate::{Liveness, run_commit_task};
+
+/// Gives the sink of each captured table.
+pub trait TableSinks: Send + Sync {
+    /// The sink type.
+    type S: Sink;
+
+    /// The sink of `table` and the stream reference its publishes carry.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the table cannot have a sink here;
+    /// [`Error::Store`] when the backend fails.
+    fn open(
+        &self,
+        table: &LogTable,
+    ) -> impl Future<Output = Result<(Self::S, StreamRef), Error>> + Send;
+
+    /// The least time between two publishes that carry rows. A sink
+    /// family whose publish costs per round, as a warehouse merge does,
+    /// answers its floor; the row limit and the task's interval do not
+    /// publish more often. A stop, an idle source and a change of shape
+    /// still publish.
+    fn min_publish_interval(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+/// Who a capture task attempt is and when it publishes.
+#[derive(Debug, Clone)]
+pub struct CaptureTask {
+    /// The run this attempt belongs to. Any text.
+    pub run_id: String,
+    /// This attempt; its epoch fences older attempts out of the stream.
+    pub attempt: Attempt,
+    /// The captured tables, by the source's qualified names.
+    pub tables: Vec<String>,
+    /// Publish at the first transaction edge after this many staged rows.
+    pub flush_rows: u64,
+    /// Publish at the first transaction edge after this long.
+    pub flush_every: Duration,
+}
+
+/// What a capture task attempt did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptureReport {
+    /// Times the stream head moved.
+    pub publishes: u64,
+    /// Change rows published.
+    pub rows: u64,
+    /// The stream head's position at the end.
+    pub position: String,
+}
+
+/// The transaction being read.
+struct Open {
+    position: String,
+    commit_micros: Option<i64>,
+    xid: Option<String>,
+}
+
+/// One captured table.
+struct Table<S: Sink> {
+    sink: S,
+    stream: StreamRef,
+    schema: SchemaRef,
+    shape: LogTable,
+    head: TableHead,
+    /// The cursor the sink holds now: the precondition of the next publish.
+    stored: Option<Cursor>,
+    writer: Option<S::Writer>,
+    pending: u64,
+    /// Whether the open transaction staged rows of this table.
+    touched: bool,
+}
+
+/// The state of one run.
+struct Run<'a, Src: LogSource, T: TableSinks, H, L> {
+    source: &'a Src,
+    sinks: &'a T,
+    heads: &'a H,
+    task: &'a CaptureTask,
+    liveness: &'a L,
+    observer: &'a dyn StepObserver,
+    stream: StreamHead,
+    version: HeadVersion,
+    tables: BTreeMap<String, Table<T::S>>,
+    open: Option<Open>,
+    /// The last whole transaction read, and its commit time.
+    last: String,
+    last_micros: Option<i64>,
+    pending: u64,
+    since: Instant,
+    report: CaptureReport,
+}
+
+/// Runs one capture task attempt until `stop` completes (SIGTERM or the
+/// end of a segment). At a stop between transactions it publishes what it
+/// staged; inside a transaction it abandons the staging, which the next
+/// attempt reads again.
+///
+/// Each call is one attempt: a caller that starts again after an error
+/// gives the next call a new attempt epoch, as the control plane does.
+///
+/// # Errors
+///
+/// [`Error::NotLive`] when a newer attempt owns the stream;
+/// [`Error::LogGap`] when the source dropped log the stream needs;
+/// [`Error::Conflict`] when another attempt moved a head first;
+/// [`Error::Store`] when the source, a sink or the head store fails. After
+/// any error the staging of the attempt is abandoned and nothing more is
+/// published.
+pub async fn run_capture<Src, T, H, L, F>(
+    source: &Src,
+    sinks: &T,
+    heads: &H,
+    task: &CaptureTask,
+    liveness: &L,
+    stop: F,
+    observer: &dyn StepObserver,
+) -> Result<CaptureReport, Error>
+where
+    Src: LogSource,
+    T: TableSinks,
+    H: StreamHeadStore,
+    L: Liveness,
+    F: Future<Output = ()> + Send,
+{
+    let epoch = task.attempt.epoch();
+    let (stream, version) = if let Some((head, version)) = heads.read().await? {
+        // The attempt takes the stream before it reads anything: from
+        // here an older attempt can no longer move the stream head.
+        let taken = head.advance(epoch, &head.position, source)?;
+        if taken.epoch == head.epoch {
+            (head, version)
+        } else {
+            let version = heads.replace(Some(&version), &taken).await?;
+            (taken, version)
+        }
+    } else {
+        let head = StreamHead::first(epoch, &source.start_position().await?);
+        let version = heads.replace(None, &head).await?;
+        (head, version)
+    };
+    let mut reader = source.open(&stream.position, &task.tables).await?;
+    // An attempt that stopped between the stream head and the source left
+    // the source untold; telling it again changes nothing.
+    reader.consumed(&stream.position).await?;
+    let mut run = Run {
+        source,
+        sinks,
+        heads,
+        task,
+        liveness,
+        observer,
+        last: stream.position.clone(),
+        last_micros: None,
+        report: CaptureReport {
+            publishes: 0,
+            rows: 0,
+            position: stream.position.clone(),
+        },
+        stream,
+        version,
+        tables: BTreeMap::new(),
+        open: None,
+        pending: 0,
+        since: Instant::now(),
+    };
+    let result = run.read(&mut reader, stop).await;
+    if result.is_err() {
+        run.abandon().await;
+    }
+    result.map(|()| run.report)
+}
+
+impl<Src, T, H, L> Run<'_, Src, T, H, L>
+where
+    Src: LogSource,
+    T: TableSinks,
+    H: StreamHeadStore,
+    L: Liveness,
+{
+    async fn read<F>(&mut self, reader: &mut Src::Reader, stop: F) -> Result<(), Error>
+    where
+        F: Future<Output = ()> + Send,
+    {
+        let mut stop = pin!(stop);
+        loop {
+            let event = {
+                let next = pin!(reader.next());
+                match select(stop.as_mut(), next).await {
+                    Either::Left(((), _)) => None,
+                    Either::Right((event, _)) => Some(event?),
+                }
+            };
+            let Some(event) = event else {
+                // Inside a transaction there is no edge to publish at.
+                if self.open.is_some() {
+                    self.abandon().await;
+                    return Ok(());
+                }
+                let to = self.last.clone();
+                return self.publish(reader, &to).await;
+            };
+            match event {
+                LogEvent::Table(shape) => self.table(reader, shape).await?,
+                LogEvent::Begin {
+                    position,
+                    commit_micros,
+                    xid,
+                } => {
+                    if self.open.is_some() {
+                        return Err(Error::Invalid(
+                            "the reader began a transaction inside another".to_owned(),
+                        ));
+                    }
+                    self.open = Some(Open {
+                        position,
+                        commit_micros,
+                        xid,
+                    });
+                }
+                LogEvent::Rows { table, batch } => self.rows(&table, &batch).await?,
+                LogEvent::Commit { position } => {
+                    let open = self.open.take().filter(|o| o.position == position);
+                    let Some(open) = open else {
+                        return Err(Error::Invalid(format!(
+                            "the reader committed {position}, which it did not begin"
+                        )));
+                    };
+                    for table in self.tables.values_mut() {
+                        table.touched = false;
+                    }
+                    self.last = open.position;
+                    self.last_micros = open.commit_micros.or(self.last_micros);
+                    let waited = self.since.elapsed();
+                    if waited >= self.sinks.min_publish_interval()
+                        && (self.pending >= self.task.flush_rows || waited >= self.task.flush_every)
+                    {
+                        let to = self.last.clone();
+                        self.publish(reader, &to).await?;
+                    }
+                }
+                LogEvent::Idle { position } => {
+                    if self.open.is_some() {
+                        return Err(Error::Invalid(
+                            "the reader was idle inside a transaction".to_owned(),
+                        ));
+                    }
+                    // An idle answer behind the last transaction adds
+                    // nothing.
+                    if self.source.compare(&position, &self.last)?.is_ge() {
+                        self.last.clone_from(&position);
+                        self.publish(reader, &position).await?;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Takes a table's shape: opens its sink and reads its head.
+    async fn table(&mut self, reader: &mut Src::Reader, shape: LogTable) -> Result<(), Error> {
+        if let Some(known) = self.tables.get(&shape.table) {
+            if known.shape == shape {
+                return Ok(());
+            }
+            if self.open.is_some() {
+                if known.touched {
+                    return Err(Error::Invalid(format!(
+                        "table {} changed shape inside a transaction that already changed its rows",
+                        shape.table
+                    )));
+                }
+                // A source may learn a shape only inside a transaction.
+                // The table's staged rows are of earlier transactions:
+                // they are published alone, in the old shape, and the
+                // table is then ahead of the stream head.
+                let to = self.last.clone();
+                self.publish_table(&shape.table, &to).await?;
+            } else {
+                // Rows of the old shape are published before the new one.
+                let to = self.last.clone();
+                self.publish(reader, &to).await?;
+            }
+        }
+        let key: Vec<&str> = shape.key.iter().map(String::as_str).collect();
+        let schema = Arc::new(changelog_schema(&shape.schema, &key)?);
+        let (sink, stream) = self.sinks.open(&shape).await?;
+        let identity = StreamIdentity {
+            stream: stream.clone(),
+            mode: LoadMode::Append,
+            cursor_column: None,
+            capture: Capture::Log,
+        };
+        let (head, stored) = match sink.read_cursor().await? {
+            Some(found) => {
+                found.check_identity(&identity)?;
+                let cursor = found.cursor.ok_or_else(|| {
+                    Error::Invalid(format!("the sink of {} holds no log head", shape.table))
+                })?;
+                (TableHead::decode(&cursor)?, Some(cursor))
+            }
+            None => (TableHead::first(&self.stream.position), None),
+        };
+        self.tables.insert(
+            shape.table.clone(),
+            Table {
+                sink,
+                stream,
+                schema,
+                shape,
+                head,
+                stored,
+                writer: None,
+                pending: 0,
+                touched: false,
+            },
+        );
+        Ok(())
+    }
+
+    /// Stages rows of the open transaction, unless the table holds them.
+    async fn rows(&mut self, name: &str, batch: &RecordBatch) -> Result<(), Error> {
+        let Some(open) = &self.open else {
+            return Err(Error::Invalid(format!(
+                "the reader sent rows of {name} outside a transaction"
+            )));
+        };
+        let Some(table) = self.tables.get_mut(name) else {
+            return Err(Error::Invalid(format!(
+                "the reader sent rows of {name} before its shape"
+            )));
+        };
+        if table
+            .head
+            .covers(&open.position, &self.stream, self.source)?
+        {
+            return Ok(());
+        }
+        let first = i64::try_from(table.pending)
+            .ok()
+            .and_then(|p| table.head.next_seq.checked_add(p))
+            .ok_or_else(|| Error::Invalid("the change sequence overflows".to_owned()))?;
+        let out = with_change_columns(batch, &table.schema, first, open)?;
+        if table.writer.is_none() {
+            let generation = generation(self.task, &table.head);
+            let writer = table
+                .sink
+                .open(
+                    &table.stream,
+                    &generation,
+                    &self.task.attempt,
+                    table.schema.clone(),
+                )
+                .await?;
+            table.writer = Some(writer);
+        }
+        if let Some(writer) = table.writer.as_mut() {
+            writer.write(&out).await?;
+        }
+        let rows = out.num_rows() as u64;
+        table.pending += rows;
+        table.touched = true;
+        self.pending += rows;
+        Ok(())
+    }
+
+    /// Publishes every table with staged rows, stores the stream head at
+    /// `to`, then tells the source.
+    async fn publish(&mut self, reader: &mut Src::Reader, to: &str) -> Result<(), Error> {
+        if self.pending == 0 && self.source.compare(to, &self.stream.position)?.is_le() {
+            return Ok(());
+        }
+        let names: Vec<String> = self.tables.keys().cloned().collect();
+        for name in &names {
+            self.publish_table(name, to).await?;
+        }
+        let attempt: &Attempt = &self.task.attempt;
+        let mut next = self.stream.advance(attempt.epoch(), to, self.source)?;
+        next.complete_to_micros = self.last_micros.or(next.complete_to_micros);
+        next.tables.extend(self.tables.keys().cloned());
+        if !self.liveness.confirm().await? {
+            return Err(Error::NotLive);
+        }
+        self.version = self.heads.replace(Some(&self.version), &next).await?;
+        self.observer.reached(Step::StreamHeadStored);
+        self.stream = next;
+        // Only now: the source may drop its log up to here.
+        reader.consumed(to).await?;
+        self.observer.reached(Step::SourceAcknowledged);
+        self.pending = 0;
+        self.since = Instant::now();
+        self.report.publishes += 1;
+        to.clone_into(&mut self.report.position);
+        Ok(())
+    }
+
+    /// Publishes the staged rows of one table with its head at `to`, in
+    /// one atomic step. Without staged rows it does nothing.
+    async fn publish_table(&mut self, name: &str, to: &str) -> Result<(), Error> {
+        let Some(table) = self.tables.get_mut(name) else {
+            return Ok(());
+        };
+        let Some(writer) = table.writer.take() else {
+            return Ok(());
+        };
+        let marker = writer.prepare().await?;
+        let next = table.head.advance(to, table.pending, self.source)?;
+        let cursor = next.encode()?;
+        let plan = CommitPlan {
+            stream: table.stream.clone(),
+            generation: generation(self.task, &table.head),
+            mode: LoadMode::Append,
+            expected: Expected::Cursor(table.stored.clone()),
+            cursor_to: Some(cursor.clone()),
+            cursor_column: None,
+            capture: Capture::Log,
+        };
+        run_commit_task(&table.sink, plan, &[marker], self.liveness, self.observer).await?;
+        self.report.rows += table.pending;
+        self.pending = self.pending.saturating_sub(table.pending);
+        table.head = next;
+        table.stored = Some(cursor);
+        table.pending = 0;
+        Ok(())
+    }
+
+    /// Drops everything staged and not published.
+    async fn abandon(&mut self) {
+        for table in self.tables.values_mut() {
+            if let Some(writer) = table.writer.take() {
+                writer.abort().await;
+            }
+            table.pending = 0;
+            table.touched = false;
+        }
+        self.pending = 0;
+    }
+}
+
+/// The generation of a table's next publish. Every publish with rows moves
+/// the table's sequence, so no two publishes of a table share one, even
+/// when a table publishes twice before the stream head moves.
+fn generation(task: &CaptureTask, head: &TableHead) -> Generation {
+    Generation {
+        run_id: format!("{}@{}#{}", task.run_id, head.position, head.next_seq),
+        plan_try: task.attempt.try_number(),
+        plan_epoch: task.attempt.epoch(),
+    }
+}
+
+/// The changelog batch of `batch`: its source columns, operation and
+/// unchanged list, plus the sequence from `first` and the transaction's
+/// position, id and commit time.
+fn with_change_columns(
+    batch: &RecordBatch,
+    schema: &SchemaRef,
+    first: i64,
+    open: &Open,
+) -> Result<RecordBatch, Error> {
+    let rows = batch.num_rows();
+    let last = i64::try_from(rows)
+        .ok()
+        .and_then(|r| first.checked_add(r))
+        .ok_or_else(|| Error::Invalid("the change sequence overflows".to_owned()))?;
+    let mut columns: Vec<ArrayRef> = Vec::with_capacity(schema.fields().len());
+    for field in schema.fields() {
+        let column: ArrayRef = match field.name().as_str() {
+            SEQ => Arc::new(Int64Array::from_iter_values(first..last)),
+            POSITION => Arc::new(StringArray::from(vec![open.position.as_str(); rows])),
+            XID => Arc::new(StringArray::from(vec![open.xid.as_deref(); rows])),
+            COMMIT_TS => Arc::new(
+                TimestampMicrosecondArray::from(vec![open.commit_micros; rows])
+                    .with_timezone("UTC"),
+            ),
+            name => batch.column_by_name(name).cloned().ok_or_else(|| {
+                Error::SchemaMismatch(format!("the reader's rows lack column {name}"))
+            })?,
+        };
+        columns.push(column);
+    }
+    RecordBatch::try_new(schema.clone(), columns).map_err(|e| Error::SchemaMismatch(e.to_string()))
+}
