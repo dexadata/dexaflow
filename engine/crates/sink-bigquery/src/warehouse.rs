@@ -57,10 +57,9 @@ impl Granularity {
 pub enum TimeType {
     /// `DATE`.
     Date,
-    /// `TIMESTAMP` (Arrow timestamp with a zone).
+    /// `TIMESTAMP` (an Arrow timestamp, with or without a zone: the load
+    /// gives both the type TIMESTAMP).
     Timestamp,
-    /// `DATETIME` (Arrow timestamp without a zone).
-    Datetime,
 }
 
 /// Time unit column partitioning of the target.
