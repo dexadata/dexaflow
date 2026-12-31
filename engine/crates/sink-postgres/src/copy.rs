@@ -174,13 +174,18 @@ fn numeric(value: i128, scale: i8) -> Vec<u8> {
         reason = "at most 10 groups"
     )]
     let mut weight = int_groups.len() as i16 - 1;
-    while digits.first() == Some(&0) {
-        digits.remove(0);
-        weight -= 1;
+    let leading = digits.iter().take_while(|d| **d == 0).count();
+    digits.drain(..leading);
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "at most 10 groups"
+    )]
+    {
+        weight -= leading as i16;
     }
-    while digits.last() == Some(&0) {
-        digits.pop();
-    }
+    let kept = digits.len() - digits.iter().rev().take_while(|d| **d == 0).count();
+    digits.truncate(kept);
     if digits.is_empty() {
         weight = 0;
     }

@@ -3,6 +3,7 @@
 
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use arrow_array::RecordBatch;
 use arrow_schema::{Schema, SchemaRef};
@@ -27,14 +28,23 @@ use crate::sql;
 /// last one committed.
 pub const MAX_PUBLISH_RUNS: u32 = 4;
 
-/// How many bytes of `COPY` data a writer buffers before it sends them.
-const SEND_AT: usize = 1 << 20;
+/// How many bytes of `COPY` data a writer buffers before it sends them
+/// (1 MiB).
+const SEND_AT: usize = 1_048_576;
+
+/// The shortest retention a sink accepts, as for the Parquet sink.
+pub const MIN_RETENTION: Duration = Duration::from_hours(24);
+
+/// How long a stage no commit published is kept, unless the connection
+/// sets another retention: the Parquet sink's default.
+pub const DEFAULT_RETENTION: Duration = Duration::from_hours(7 * 24);
 
 /// The Postgres sink of one stream.
 pub struct PostgresSink {
     config: Config,
     tls: Tls,
     tables: Tables,
+    retention: Duration,
     observer: Arc<dyn StepObserver>,
 }
 
@@ -99,8 +109,36 @@ impl PostgresSink {
             config,
             tls,
             tables: Tables::of(target)?,
+            retention: DEFAULT_RETENTION,
             observer: Arc::new(NoObserver),
         })
+    }
+
+    /// Sets how long a stage no commit published is kept before
+    /// maintenance drops it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `retention` is shorter than [`MIN_RETENTION`].
+    pub fn with_retention(mut self, retention: Duration) -> Result<Self, Error> {
+        if retention < MIN_RETENTION {
+            return Err(Error::Invalid(format!(
+                "retention {retention:?} is shorter than the floor of {MIN_RETENTION:?}"
+            )));
+        }
+        self.retention = retention;
+        Ok(self)
+    }
+
+    /// Keeps the stage tables in `schema`, which must exist, instead of the
+    /// target's.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a name Postgres would not keep as written.
+    pub fn with_stage_schema(mut self, schema: &str) -> Result<Self, Error> {
+        self.tables = self.tables.with_stage_schema(schema)?;
+        Ok(self)
     }
 
     /// Reports every step of the protocol to `observer`.
@@ -108,6 +146,12 @@ impl PostgresSink {
     pub fn with_observer(mut self, observer: Arc<dyn StepObserver>) -> Self {
         self.observer = observer;
         self
+    }
+
+    /// How long a stage no commit published is kept.
+    #[must_use]
+    pub fn retention(&self) -> Duration {
+        self.retention
     }
 
     /// The tables this sink writes.
@@ -166,7 +210,7 @@ impl PostgresSink {
     async fn verify(&self, c: &Client, manifest: &Manifest) -> Result<Vec<TableRef>, Error> {
         let mut stages = Vec::with_capacity(manifest.files.len());
         for f in &manifest.files {
-            let stage = TableRef::new(self.tables.target.schema.clone(), f.path.clone());
+            let stage = self.tables.stage_named(&f.path);
             crate::names::check_ident(&stage.name)?;
             if !stage.name.starts_with("_dexaflow_") {
                 return Err(Error::Invalid(format!(
@@ -182,13 +226,7 @@ impl PostgresSink {
                 .await
                 .map_err(|e| pg(&e))?
                 .get(0);
-            if u64::try_from(n).ok() != Some(f.rows) {
-                return Err(Error::Invalid(format!(
-                    "stage {} holds {n} rows; its marker lists {}",
-                    stage.sql(),
-                    f.rows
-                )));
-            }
+            short(&stage, n, f.rows)?;
             stages.push(stage);
         }
         Ok(stages)
@@ -269,6 +307,15 @@ impl PostgresSink {
             tx.rollback().await.map_err(|e| pg(&e))?;
             return Err(Error::Conflict);
         }
+        // Counted again inside the transaction: the read holds a lock on
+        // each stage until the commit, so no drop can take one between
+        // this count and the publish, and a stage the server lost since the
+        // first count (an unlogged table after a crash or a failover) is
+        // stale, never a short publish.
+        if let Err(e) = recount(&tx, stages, &manifest.files).await {
+            tx.rollback().await.map_err(|e| pg(&e))?;
+            return Err(e);
+        }
         let key = (manifest.mode == LoadMode::Merge).then_some(manifest.unique_key.as_slice());
         if let Some(key) = key.filter(|_| !stages.is_empty()) {
             for (query, what) in [
@@ -340,7 +387,12 @@ impl PostgresSink {
 
     /// Drops the stages of the marker rows `filter` selects and deletes
     /// the rows; returns how many stages it dropped.
-    async fn drop_stages(&self, c: &Client, filter: &str, value: &str) -> Result<u64, Error> {
+    async fn drop_stages(
+        &self,
+        c: &Client,
+        filter: &str,
+        params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    ) -> Result<u64, Error> {
         if !self.exists(c, &self.tables.marker).await? {
             return Ok(0);
         }
@@ -350,14 +402,14 @@ impl PostgresSink {
                     "SELECT location, stage FROM {} WHERE {filter}",
                     self.tables.marker.sql()
                 ),
-                &[&value],
+                params,
             )
             .await
             .map_err(|e| pg(&e))?;
         let mut n = 0;
         for r in rows {
             let location: String = r.get(0);
-            let stage = TableRef::new(self.tables.target.schema.clone(), r.get::<_, String>(1));
+            let stage = self.tables.stage_named(&r.get::<_, String>(1));
             c.batch_execute(&format!("DROP TABLE IF EXISTS {}", stage.sql()))
                 .await
                 .map_err(|e| pg(&e))?;
@@ -374,6 +426,54 @@ impl PostgresSink {
         }
         Ok(n)
     }
+
+    /// Takes the advisory lock of `generation` shared on `c`'s session,
+    /// for as long as the session lasts: a commit holds it, so maintenance
+    /// never drops the stages of a generation whose commit is running.
+    async fn hold_generation(&self, c: &Client, generation: &Generation) -> Result<(), Error> {
+        c.execute(
+            "SELECT pg_advisory_lock_shared($1)",
+            &[&self.tables.lock_key(generation)],
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| pg(&e))
+    }
+}
+
+/// Counts each stage again in `tx`, which then holds a lock on it.
+async fn recount(
+    tx: &tokio_postgres::Transaction<'_>,
+    stages: &[TableRef],
+    files: &[StagedFile],
+) -> Result<(), Error> {
+    for (stage, f) in stages.iter().zip(files) {
+        let n: i64 = match tx
+            .query_one(&format!("SELECT count(*) FROM {}", stage.sql()), &[])
+            .await
+        {
+            Ok(row) => row.get(0),
+            Err(e) if e.code().is_some_and(|c| c.code() == "42P01") => {
+                return Err(Error::Stale(format!("stage {} is gone", stage.sql())));
+            }
+            Err(e) => return Err(pg(&e)),
+        };
+        short(stage, n, f.rows)?;
+    }
+    Ok(())
+}
+
+/// Refuses a stage that holds other than the rows its marker counted: the
+/// server lost them (an unlogged table is emptied by a crash or a
+/// failover), so the plan runs again.
+fn short(stage: &TableRef, n: i64, rows: u64) -> Result<(), Error> {
+    if u64::try_from(n).ok() == Some(rows) {
+        return Ok(());
+    }
+    Err(Error::Stale(format!(
+        "stage {} holds {n} rows; its marker lists {rows}: the server lost them, as a crash or a failover does to an unlogged table",
+        stage.sql()
+    )))
 }
 
 /// Runs `CREATE ... IF NOT EXISTS` statements. Two sessions creating one
@@ -652,6 +752,7 @@ impl Sink for PostgresSink {
         }
         let mut c = self.connect().await?;
         self.prepare(&c).await?;
+        self.hold_generation(&c, &manifest.generation).await?;
         if self.committed_on(&c, &manifest.commit_id).await? {
             return Ok(CommitOutcome::AlreadyApplied);
         }
@@ -691,6 +792,7 @@ impl Sink for PostgresSink {
                     // The log is the truth: a run whose reply was lost after
                     // its commit shows up there.
                     c = self.connect().await?;
+                    self.hold_generation(&c, &manifest.generation).await?;
                     if self.committed_on(&c, &manifest.commit_id).await? {
                         return Ok(CommitOutcome::AlreadyApplied);
                     }
@@ -719,7 +821,7 @@ impl Sink for PostgresSink {
     async fn abort(&self, generation: &Generation, attempt: &Attempt) -> Result<(), Error> {
         let c = self.connect().await?;
         let stage = self.tables.stage(generation, attempt);
-        self.drop_stages(&c, "location = $1", &self.tables.location(&stage))
+        self.drop_stages(&c, "location = $1", &[&self.tables.location(&stage)])
             .await?;
         c.batch_execute(&format!("DROP TABLE IF EXISTS {}", stage.sql()))
             .await
@@ -728,11 +830,48 @@ impl Sink for PostgresSink {
 
     async fn maintain(&self) -> Result<Option<u64>, Error> {
         // Stages no publish took, from runs that never committed, go once
-        // past the retention, as the Parquet staging's do.
+        // past the retention, as the Parquet staging's do. A generation
+        // whose commit is running holds its lock shared; its stages stay.
         let c = self.connect().await?;
-        let n = self
-            .drop_stages(&c, "written_at < now() - $1::text::interval", "7 days")
-            .await?;
+        if !self.exists(&c, &self.tables.marker).await? {
+            return Ok(Some(0));
+        }
+        let secs = self.retention.as_secs_f64();
+        let old = "written_at < now() - make_interval(secs => $1)";
+        let generations = c
+            .query(
+                &format!(
+                    "SELECT DISTINCT generation FROM {} WHERE {old}",
+                    self.tables.marker.sql()
+                ),
+                &[&secs],
+            )
+            .await
+            .map_err(|e| pg(&e))?;
+        let mut n = 0;
+        for row in generations {
+            let generation: String = row.get(0);
+            let key = self.tables.lock_key_of(&generation);
+            let alone: bool = c
+                .query_one("SELECT pg_try_advisory_lock($1)", &[&key])
+                .await
+                .map_err(|e| pg(&e))?
+                .get(0);
+            if !alone {
+                continue;
+            }
+            let dropped = self
+                .drop_stages(
+                    &c,
+                    &format!("generation = $1 AND {}", old.replace("$1", "$2")),
+                    &[&generation, &secs],
+                )
+                .await;
+            c.execute("SELECT pg_advisory_unlock($1)", &[&key])
+                .await
+                .map_err(|e| pg(&e))?;
+            n += dropped?;
+        }
         Ok(Some(n))
     }
 
@@ -745,21 +884,45 @@ impl Sink for PostgresSink {
     }
 
     async fn accepts(&self, schema: &Schema) -> Result<(), Error> {
-        let Some(found) = self.published_columns().await? else {
+        let c = self.connect().await?;
+        let t = &self.tables.target;
+        if !self.exists(&c, t).await? {
             return Ok(());
-        };
+        }
+        let found: Vec<(String, String)> = c
+            .query(sql::TYPED_COLUMNS, &[&t.schema, &t.name])
+            .await
+            .map_err(|e| pg(&e))?
+            .iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect();
         let want: Vec<&str> = schema.fields().iter().map(|f| f.name().as_str()).collect();
         let missing: Vec<&str> = want
             .iter()
             .copied()
-            .filter(|w| !found.iter().any(|f| f == w))
+            .filter(|w| !found.iter().any(|(f, _)| f == w))
             .collect();
         let extra: Vec<&str> = found
             .iter()
-            .map(String::as_str)
+            .map(|(f, _)| f.as_str())
             .filter(|f| !want.contains(f))
             .collect();
-        if missing.is_empty() && extra.is_empty() {
+        let mut retyped = Vec::new();
+        for field in schema.fields() {
+            let Some((_, to)) = found.iter().find(|(f, _)| f == field.name()) else {
+                continue;
+            };
+            let from = crate::types::canonical(
+                &crate::types::column_type(field.data_type()).map_err(Error::SchemaMismatch)?,
+            );
+            if !crate::types::lossless(&from, to) {
+                retyped.push(format!(
+                    "{} is {to} and the stream writes {from}",
+                    field.name()
+                ));
+            }
+        }
+        if missing.is_empty() && extra.is_empty() && retyped.is_empty() {
             return Ok(());
         }
         let mut parts = Vec::new();
@@ -769,9 +932,15 @@ impl Sink for PostgresSink {
         if !extra.is_empty() {
             parts.push(format!("the table also has {}", extra.join(", ")));
         }
+        if !retyped.is_empty() {
+            parts.push(format!(
+                "{}, which loses or changes values",
+                retyped.join("; ")
+            ));
+        }
         Err(Error::SchemaMismatch(format!(
-            "{} has other columns ({}); the sink does not evolve a table schema yet",
-            self.tables.target.sql(),
+            "{} does not take the stream's rows ({}); the sink does not evolve a table schema yet",
+            t.sql(),
             parts.join("; ")
         )))
     }
@@ -784,14 +953,32 @@ impl Sink for PostgresSink {
             )));
         }
         // The target holds a copy of every row: no stage is needed.
-        self.drop_stages(&c, "generation = $1", &generation.key())
+        self.drop_stages(&c, "generation = $1", &[&generation.key()])
             .await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, reason = "tests")]
+
     use super::*;
+
+    #[test]
+    fn the_retention_is_a_week_by_default_and_a_day_at_least() {
+        assert_eq!(DEFAULT_RETENTION.as_secs(), 604_800);
+        assert_eq!(MIN_RETENTION.as_secs(), 86_400);
+        let sink = PostgresSink::new(
+            "host=localhost".parse().unwrap(),
+            Tls::disabled(),
+            TableRef::new("s", "t"),
+        )
+        .unwrap();
+        assert_eq!(sink.retention(), DEFAULT_RETENTION);
+        let day = sink.with_retention(MIN_RETENTION).unwrap();
+        assert_eq!(day.retention(), MIN_RETENTION);
+        assert!(day.with_retention(Duration::from_secs(86_399)).is_err());
+    }
 
     #[test]
     fn only_failures_that_may_pass_are_transient() {

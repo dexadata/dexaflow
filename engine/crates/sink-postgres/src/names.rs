@@ -27,6 +27,8 @@ pub struct Tables {
     pub log: TableRef,
     /// The done marker of every data task attempt, and the stage it wrote.
     pub marker: TableRef,
+    /// The schema the stage tables live in: the target's unless set.
+    pub stage_schema: String,
     /// The hash of the target's full name every derived name carries.
     hash: String,
 }
@@ -60,9 +62,44 @@ impl Tables {
             head: named("head"),
             log: named("log"),
             marker: named("marker"),
+            stage_schema: target.schema.clone(),
             hash,
             target,
         })
+    }
+
+    /// The same tables with the stages in `schema`, which must exist.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a name Postgres would not keep as written.
+    pub fn with_stage_schema(mut self, schema: &str) -> Result<Self, Error> {
+        check_ident(schema)?;
+        schema.clone_into(&mut self.stage_schema);
+        Ok(self)
+    }
+
+    /// The stage table a marker names.
+    #[must_use]
+    pub fn stage_named(&self, name: &str) -> TableRef {
+        TableRef::new(self.stage_schema.clone(), name)
+    }
+
+    /// The advisory lock key of `generation` of this target: a commit holds
+    /// it shared while it runs, and maintenance drops a generation's stages
+    /// only when it can take it alone.
+    #[must_use]
+    pub fn lock_key(&self, generation: &Generation) -> i64 {
+        self.lock_key_of(&generation.key())
+    }
+
+    /// [`Tables::lock_key`] of a generation key as the marker table keeps it.
+    #[must_use]
+    pub fn lock_key_of(&self, generation: &str) -> i64 {
+        let digest = Sha256::digest(format!("{}\0{generation}", self.hash).as_bytes());
+        let mut bytes = [0_u8; 8];
+        bytes.copy_from_slice(&digest[..8]);
+        i64::from_be_bytes(bytes)
     }
 
     /// The stage table of one data task attempt.
@@ -78,10 +115,7 @@ impl Tables {
             ),
             16,
         );
-        TableRef::new(
-            self.target.schema.clone(),
-            format!("_dexaflow_{}_s_{key}", self.hash),
-        )
+        self.stage_named(&format!("_dexaflow_{}_s_{key}", self.hash))
     }
 
     /// The name of the unique index a merge target gets on its key.
@@ -139,6 +173,31 @@ mod tests {
             plan_try: 1,
             plan_epoch: 1,
         }
+    }
+
+    #[test]
+    fn stages_go_to_the_stage_schema_and_locks_are_per_generation() {
+        let t = Tables::of(TableRef::new("s", "orders"))
+            .unwrap()
+            .with_stage_schema("scratch")
+            .unwrap();
+        let attempt = Attempt::new("orders.data", 1, 1).unwrap();
+        assert_eq!(t.stage(&generation("r"), &attempt).schema, "scratch");
+        assert_eq!(t.head.schema, "s");
+        assert_eq!(t.marker.schema, "s");
+        assert_ne!(t.lock_key(&generation("r")), t.lock_key(&generation("q")));
+        let other = Tables::of(TableRef::new("s", "items")).unwrap();
+        assert_ne!(
+            t.lock_key(&generation("r")),
+            other.lock_key(&generation("r"))
+        );
+        assert_eq!(t.lock_key(&generation("r")), t.lock_key(&generation("r")));
+        assert!(
+            Tables::of(TableRef::new("s", "t"))
+                .unwrap()
+                .with_stage_schema("")
+                .is_err()
+        );
     }
 
     #[test]

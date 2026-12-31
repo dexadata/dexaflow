@@ -24,5 +24,5 @@ mod types;
 
 pub use copy::encode;
 pub use names::Tables;
-pub use sink::{MAX_PUBLISH_RUNS, PostgresSink, PostgresWriter};
+pub use sink::{DEFAULT_RETENTION, MAX_PUBLISH_RUNS, MIN_RETENTION, PostgresSink, PostgresWriter};
 pub use types::{check_writable, column_type};
