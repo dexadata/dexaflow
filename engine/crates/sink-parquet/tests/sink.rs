@@ -133,7 +133,12 @@ async fn visible_ids(f: &Fixture) -> Vec<i64> {
         {
             let b = b.unwrap();
             rows += b.num_rows() as u64;
-            let col = b.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            let col = b
+                .column_by_name("id")
+                .unwrap()
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
             ids.extend(col.values().iter().copied());
         }
         assert_eq!(rows, file.rows, "{}", file.path);
@@ -2284,34 +2289,150 @@ async fn a_table_with_other_columns_refuses_the_publish() {
     publish(&f, "r1", LoadMode::Append, 0..3).await;
     let other: SchemaRef = Arc::new(Schema::new(vec![Field::new("id", DataType::Int32, false)]));
     let g = generation("r2");
-    let mut w = f
+    // Refused when the data task opens its writer, before any file.
+    let opened = f
         .sink
         .open(&stream(), &g, &attempt("a", 1), Arc::clone(&other))
-        .await
-        .unwrap();
-    w.write(
-        &RecordBatch::try_new(
-            other,
-            vec![Arc::new(arrow_array::Int32Array::from(vec![1]))],
-        )
-        .unwrap(),
-    )
-    .await
-    .unwrap();
-    let loc = w.prepare().await.unwrap();
-    let head = f.sink.read_cursor().await.unwrap().unwrap();
-    let m = manifest(
-        &f.sink,
-        plan(&g, LoadMode::Append, Expected::Cursor(head.cursor), None),
-        &[loc],
-    )
-    .await;
+        .await;
+    assert!(matches!(opened, Err(Error::SchemaMismatch(_))));
     assert!(matches!(
-        f.sink.commit(&m).await,
+        f.sink.accepts(&other).await,
         Err(Error::SchemaMismatch(_))
     ));
     assert_eq!(visible_ids(&f).await, [0, 1, 2]);
     assert_eq!(metadata_versions(&f.store, "lake/orders").await, 1);
+}
+
+/// A batch of `ids` with a new `note` column first.
+fn noted(ids: std::ops::Range<i64>) -> (SchemaRef, RecordBatch) {
+    let schema: SchemaRef = Arc::new(Schema::new(vec![
+        Field::new("note", DataType::Utf8, false),
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+    ]));
+    let notes: Vec<String> = ids.clone().map(|i| format!("note {i}")).collect();
+    let names: Vec<String> = ids.clone().map(|i| format!("row {i}")).collect();
+    let b = RecordBatch::try_new(
+        Arc::clone(&schema),
+        vec![
+            Arc::new(StringArray::from(notes)),
+            Arc::new(Int64Array::from_iter_values(ids)),
+            Arc::new(StringArray::from(names)),
+        ],
+    )
+    .unwrap();
+    (schema, b)
+}
+
+#[tokio::test]
+async fn a_new_column_is_added_to_the_table_with_the_next_field_id() {
+    let f = fixture(WriterOptions::default());
+    publish(&f, "r1", LoadMode::Append, 0..3).await;
+    let (schema, b) = noted(10..12);
+    f.sink.accepts(&schema).await.unwrap();
+    let g = generation("r2");
+    let mut w = f
+        .sink
+        .open(&stream(), &g, &attempt("a", 1), Arc::clone(&schema))
+        .await
+        .unwrap();
+    w.write(&b).await.unwrap();
+    let loc = w.prepare().await.unwrap();
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g,
+            LoadMode::Append,
+            Expected::Cursor(head.cursor),
+            Some("r2"),
+        ),
+        &[loc],
+    )
+    .await;
+    assert_eq!(f.sink.commit(&m).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(visible_ids(&f).await, [0, 1, 2, 10, 11]);
+    // The table has both schemas, the new one current, with the new column
+    // appended as optional under the next field id.
+    let uri = f.sink.metadata_location().await.unwrap().unwrap();
+    let rel = uri.strip_prefix("mem://").unwrap();
+    let md: serde_json::Value = serde_json::from_slice(
+        &f.store
+            .get(&Path::from(rel))
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(md["current-schema-id"], 1, "{md}");
+    assert_eq!(md["last-column-id"], 3, "{md}");
+    assert_eq!(md["schemas"].as_array().unwrap().len(), 2, "{md}");
+    let current = &md["schemas"][1]["fields"];
+    assert_eq!(current[2]["name"], "note");
+    assert_eq!(current[2]["id"], 3);
+    assert_eq!(current[2]["required"], false);
+    let snaps = md["snapshots"].as_array().unwrap();
+    assert_eq!(snaps.last().unwrap()["schema-id"], 1);
+    assert_eq!(snaps[0]["schema-id"], 0);
+    // The new file carries the table's ids by name, not by position.
+    let file = f
+        .sink
+        .visible_files()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|t| t.rows == 2)
+        .unwrap();
+    let bytes = f
+        .store
+        .get(&f.sink.location(&file.path).unwrap())
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    let reader = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
+    let ids: Vec<(String, String)> = reader
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| {
+            (
+                f.name().clone(),
+                f.metadata()
+                    .get("PARQUET:field_id")
+                    .cloned()
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("note".to_owned(), "3".to_owned()),
+            ("id".to_owned(), "1".to_owned()),
+            ("name".to_owned(), "2".to_owned())
+        ]
+    );
+    // A later generation with the old columns only is refused: the sink
+    // never drops a column.
+    publish_refused_without_note(&f).await;
+}
+
+async fn publish_refused_without_note(f: &Fixture) {
+    let g = generation("r3");
+    let e = f.sink.open(&stream(), &g, &attempt("a", 1), schema()).await;
+    assert!(
+        matches!(&e, Err(Error::SchemaMismatch(m)) if m.contains("no longer there: note")),
+        "{:?}",
+        e.err()
+    );
+    assert!(matches!(
+        f.sink.accepts(&schema()).await,
+        Err(Error::SchemaMismatch(_))
+    ));
 }
 
 #[tokio::test]
@@ -2814,17 +2935,25 @@ async fn a_plan_reads_the_published_columns_and_asks_whether_a_schema_fits() {
     };
     let id = || Field::new("id", DataType::Int64, false);
     let name = || Field::new("name", DataType::Utf8, true);
-    let m = refused(vec![
-        id(),
-        name(),
-        Field::new("extra", DataType::Int32, true),
-    ])
-    .await;
-    assert!(m.contains("(new: extra)"), "{m}");
+    // A new column fits, nullable or not: the table takes it as an
+    // optional column of its next schema.
+    for nullable in [true, false] {
+        f.sink
+            .accepts(&Schema::new(vec![
+                id(),
+                name(),
+                Field::new("extra", DataType::Int32, nullable),
+            ]))
+            .await
+            .unwrap();
+    }
     let m = refused(vec![id()]).await;
     assert!(m.contains("(no longer there: name)"), "{m}");
     let m = refused(vec![id(), Field::new("name", DataType::Int64, true)]).await;
     assert!(m.contains("(of another type: name)"), "{m}");
-    let m = refused(vec![name(), id()]).await;
-    assert!(m.contains("(the same columns in another order)"), "{m}");
+    // Files match the table by name, so another order fits too.
+    f.sink
+        .accepts(&Schema::new(vec![name(), id()]))
+        .await
+        .unwrap();
 }

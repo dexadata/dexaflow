@@ -528,9 +528,31 @@ async fn check_output<S: Sink>(
     };
     sink.check_writable(&output)
         .map_err(|e| RunError::Contract(e.to_string()))?;
+    // The source applied the policy to its own columns; a transform's
+    // SELECT list can still name a column the table lacks, and only
+    // add_columns lets one in.
+    if spec.transform.is_some()
+        && schema_policy(spec) != OnSchemaChange::AddColumns
+        && let Some(published) = sink.published_columns().await?
+    {
+        let new: Vec<&str> = output
+            .fields()
+            .iter()
+            .map(|f| f.name().as_str())
+            .filter(|n| !published.iter().any(|p| p == n))
+            .collect();
+        if !new.is_empty() {
+            return Err(Error::SchemaMismatch(format!(
+                "the transform writes columns the table lacks (new: {}); \
+                 set on_schema_change: add_columns to add them",
+                new.join(", ")
+            ))
+            .into());
+        }
+    }
     sink.accepts(&output).await.map_err(|e| match e {
         Error::SchemaMismatch(m) => Error::SchemaMismatch(format!(
-            "{m}; set on_schema_change: ignore_new to load without new columns, or write the stream to a new sink path"
+            "{m}; a dropped, retyped or newly nullable column needs a new sink path"
         )),
         e => e,
     })?;

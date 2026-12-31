@@ -792,16 +792,16 @@ impl ParquetSink {
         manifest_list: String,
         list: &[ManifestFile],
         (deleted_files, deleted_rows): (u64, u64),
-    ) -> TableMetadata {
+    ) -> Result<TableMetadata, Error> {
         let now = millis(self.now());
         let base = match head {
-            Some(h) => h.metadata.clone(),
+            Some(h) => h.metadata.clone().with_schema(schema)?,
             None => TableMetadata::new(self.layout.location(), schema.clone(), now),
         };
         let sum = |f: fn(&ManifestFile) -> i64| -> u64 {
             list.iter().map(|m| u64::try_from(f(m)).unwrap_or(0)).sum()
         };
-        base.publish(
+        Ok(base.publish(
             head.map(|h| h.uri.as_str()),
             &Publish {
                 commit_id: m.commit_id.clone(),
@@ -818,19 +818,49 @@ impl ParquetSink {
                 total_files: sum(|f| i64::from(f.added_files) + i64::from(f.existing_files)),
                 total_rows: sum(|f| f.added_rows + f.existing_rows),
             },
-        )
+        ))
     }
 
-    /// Fails unless the table at `head` can take files of `schema`.
+    /// The table schema files of `arrow` are written under, and `arrow`
+    /// with its field ids: the table's ids by name and the next ones for
+    /// new columns, or ids by position for the first publish.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the table cannot take the columns.
+    fn table_for(
+        head: Option<&Head>,
+        arrow: &arrow_schema::Schema,
+    ) -> Result<(TableSchema, SchemaRef), Error> {
+        let (file, stamped) = TableSchema::of(arrow)?;
+        match head.and_then(|h| Some((h, h.metadata.schema()?))) {
+            Some((h, current)) => {
+                let table = current
+                    .extend(&file, h.metadata.next_schema_id())
+                    .map_err(|_| {
+                        Error::SchemaMismatch(format!(
+                            "the table has other columns ({}); the sink only adds nullable columns",
+                            current.difference(&file)
+                        ))
+                    })?;
+                let stamped = table.stamp(arrow)?;
+                Ok((table, stamped))
+            }
+            None => Ok((file, stamped)),
+        }
+    }
+
+    /// Fails unless the table at `head` can take files of `schema`: the
+    /// same columns, or the same with new optional columns appended.
     fn check_schema(head: Option<&Head>, schema: &TableSchema) -> Result<(), Error> {
         match head.and_then(|h| h.metadata.schema()) {
-            Some(current) if !current.same_columns(schema) => {
+            Some(current) if !current.same_columns(schema) && !current.evolves_to(schema) => {
                 let difference = match current.difference(schema) {
                     d if d.is_empty() => "the same columns in another order".to_owned(),
                     d => d,
                 };
                 Err(Error::SchemaMismatch(format!(
-                    "the table has other columns ({difference}); the sink does not evolve a table schema yet"
+                    "the table has other columns ({difference}); the sink only adds nullable columns"
                 )))
             }
             _ => Ok(()),
@@ -1020,14 +1050,19 @@ impl Sink for ParquetSink {
         self.check_create_only(generation).await
     }
 
-    fn open(
+    async fn open(
         &self,
         stream: &StreamRef,
         generation: &Generation,
         attempt: &Attempt,
         schema: SchemaRef,
-    ) -> impl std::future::Future<Output = Result<ParquetWriter, Error>> + Send {
-        std::future::ready(ParquetWriter::new(
+    ) -> Result<ParquetWriter, Error> {
+        // The files take the table's field ids by name, and a new column
+        // the next one, so every data task of a generation stamps the
+        // same ids from the head its plan saw.
+        let head = self.pointer.current().await?;
+        let table = Self::table_for(head.as_ref(), &schema)?;
+        ParquetWriter::new(
             WriterParts {
                 store: Arc::clone(&self.store),
                 layout: self.layout.clone(),
@@ -1038,7 +1073,8 @@ impl Sink for ParquetSink {
             generation,
             attempt,
             schema,
-        ))
+            table,
+        )
     }
 
     async fn read_marker(&self, location: &str) -> Result<DoneMarker, Error> {
@@ -1149,7 +1185,7 @@ impl Sink for ParquetSink {
                 list_uri,
                 &list,
                 (deleted_files, deleted_rows),
-            );
+            )?;
             self.observer.reached(Step::SnapshotWritten);
             if let Some(new) = self.pointer.swap(head.as_ref(), &next).await? {
                 self.observer.reached(Step::Published);
@@ -1200,8 +1236,9 @@ impl Sink for ParquetSink {
     }
 
     async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
-        let (table, _) = TableSchema::of(schema)?;
-        Self::check_schema(self.pointer.current().await?.as_ref(), &table)
+        let head = self.pointer.current().await?;
+        let (table, _) = Self::table_for(head.as_ref(), schema)?;
+        Self::check_schema(head.as_ref(), &table)
     }
 
     async fn cleanup(&self, generation: &Generation, commit_id: &CommitId) -> Result<u64, Error> {

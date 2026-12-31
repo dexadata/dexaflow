@@ -293,7 +293,8 @@ mod tests {
     async fn a_store_that_verifies_signatures_accepts_them() {
         let Ok(endpoint) = std::env::var("DEXAFLOW_ICEBERG_REST_VENDED_S3_ENDPOINT") else {
             assert!(
-                std::env::var_os("CI").is_none(),
+                std::env::var_os("CI").is_none()
+                    || std::env::var_os("DEXAFLOW_ENGINE_TEST_ICEBERG_REST_OFF").is_some(),
                 "DEXAFLOW_ICEBERG_REST_VENDED_S3_ENDPOINT is required under CI"
             );
             return;

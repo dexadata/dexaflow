@@ -846,17 +846,101 @@ fn a_stream_publishes_once_where_the_catalog_places_it_in_the_sink_bucket() {
 
 fn rest_catalog_kill_retry_rerun(catalog_env: &str, more: &[(&str, &str)]) {
     let Some(conn) = pg() else { return };
-    let Some(url) = bucket_env("DEXAFLOW_ENGINE_TEST_S3") else {
+    let Some((fx, uri, query)) = rest_fixture(&conn, catalog_env, more) else {
         return;
     };
-    let Some(cat) = bucket_env(catalog_env) else {
+    kill_retry_rerun_on(&fx);
+    // The catalog lists the table and serves one snapshot: the kill, the
+    // retried data task and the rerun commit published once.
+    let listed = catalog_get(&uri, &query, &format!("namespaces/{}/tables", fx.schema));
+    assert_eq!(listed["identifiers"][0]["name"], "orders", "{listed}");
+    let table = catalog_get(
+        &uri,
+        &query,
+        &format!("namespaces/{}/tables/orders", fx.schema),
+    );
+    assert_eq!(
+        table["metadata"]["snapshots"].as_array().unwrap().len(),
+        1,
+        "{table}"
+    );
+    // Every file the snapshot names is under the location the catalog
+    // records, wherever that location came from.
+    let location = table["metadata"]["location"].as_str().unwrap();
+    let list = table["metadata"]["snapshots"][0]["manifest-list"]
+        .as_str()
+        .unwrap();
+    assert!(
+        list.starts_with(&format!("{}/", location.trim_end_matches('/'))),
+        "{list} is outside {location}"
+    );
+}
+
+#[test]
+fn add_columns_adds_a_new_source_column_to_the_catalog_table() {
+    let Some(conn) = pg() else { return };
+    let Some((mut fx, uri, query)) = rest_fixture(&conn, "DEXAFLOW_ENGINE_TEST_ICEBERG_REST", &[])
+    else {
         return;
     };
+    fx.policy = Some("add_columns");
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    fx.add_orders(ROWS + 1, ROWS + 10);
+    let done = replace_run(&fx, "run2");
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
+    let md = &catalog_get(
+        &uri,
+        &query,
+        &format!("namespaces/{}/tables/orders", fx.schema),
+    )["metadata"];
+    assert_eq!(md["current-schema-id"], 1, "{md}");
+    let current = md["schemas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["schema-id"] == 1)
+        .unwrap();
+    let names: Vec<&str> = current["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["id", "amount", "note", "at", "extra"], "{md}");
+}
+
+/// The JSON the catalog at `uri` answers for `path` under its prefix.
+fn catalog_get(uri: &str, query: &BTreeMap<String, String>, path: &str) -> Value {
+    let config = reqwest_blocking_get(&format!(
+        "{uri}/v1/config{}",
+        query
+            .get("warehouse")
+            .map_or_else(String::new, |w| format!("?warehouse={w}"))
+    ));
+    let prefix = config["overrides"]["prefix"]
+        .as_str()
+        .or_else(|| config["defaults"]["prefix"].as_str())
+        .map_or_else(String::new, |p| format!("/{p}"));
+    reqwest_blocking_get(&format!("{uri}/v1{prefix}/{path}"))
+}
+
+/// A fixture whose sink publishes through the catalog of `catalog_env`
+/// into the bucket of `DEXAFLOW_ENGINE_TEST_S3`, with the catalog URI and
+/// the query of `catalog_env`; `None` when either is unset.
+fn rest_fixture(
+    conn: &str,
+    catalog_env: &str,
+    more: &[(&str, &str)],
+) -> Option<(Fixture, String, BTreeMap<String, String>)> {
+    let url = bucket_env("DEXAFLOW_ENGINE_TEST_S3")?;
+    let cat = bucket_env(catalog_env)?;
     let query: BTreeMap<String, String> = cat.query_pairs().into_owned().collect();
     let mut base = cat.clone();
     base.set_query(None);
     let uri = base.as_str().trim_end_matches('/').to_owned();
-    let mut fx = Fixture::new(&conn);
+    let mut fx = Fixture::new(conn);
     let bucket = url.path().trim_matches('/').to_owned();
     let endpoint = format!("{}://{}", url.scheme(), url.host_str().unwrap())
         + &url.port().map_or_else(String::new, |p| format!(":{p}"));
@@ -900,43 +984,7 @@ fn rest_catalog_kill_retry_rerun(catalog_env: &str, more: &[(&str, &str)]) {
         fx.schema.clone(),
         "orders".to_owned(),
     ));
-    kill_retry_rerun_on(&fx);
-    // The catalog lists the table and serves one snapshot: the kill, the
-    // retried data task and the rerun commit published once.
-    let client = reqwest_blocking_get(&format!(
-        "{uri}/v1/config{}",
-        query
-            .get("warehouse")
-            .map_or_else(String::new, |w| format!("?warehouse={w}"))
-    ));
-    let prefix_path = client["overrides"]["prefix"]
-        .as_str()
-        .or_else(|| client["defaults"]["prefix"].as_str())
-        .map_or_else(String::new, |p| format!("/{p}"));
-    let listed = reqwest_blocking_get(&format!(
-        "{uri}/v1{prefix_path}/namespaces/{}/tables",
-        fx.schema
-    ));
-    assert_eq!(listed["identifiers"][0]["name"], "orders", "{listed}");
-    let table = reqwest_blocking_get(&format!(
-        "{uri}/v1{prefix_path}/namespaces/{}/tables/orders",
-        fx.schema
-    ));
-    assert_eq!(
-        table["metadata"]["snapshots"].as_array().unwrap().len(),
-        1,
-        "{table}"
-    );
-    // Every file the snapshot names is under the location the catalog
-    // records, wherever that location came from.
-    let location = table["metadata"]["location"].as_str().unwrap();
-    let list = table["metadata"]["snapshots"][0]["manifest-list"]
-        .as_str()
-        .unwrap();
-    assert!(
-        list.starts_with(&format!("{}/", location.trim_end_matches('/'))),
-        "{list} is outside {location}"
-    );
+    Some((fx, uri, query))
 }
 
 /// The JSON a GET of `url` answers, with no credential.
@@ -1543,19 +1591,24 @@ fn ignore_new_loads_the_published_columns_and_leaves_the_new_one_out() {
 }
 
 #[test]
-fn add_columns_fails_the_plan_while_the_sink_cannot_evolve_its_table() {
+fn add_columns_adds_a_new_source_column_to_the_table() {
     let Some(conn) = pg() else { return };
     let mut fx = Fixture::new(&conn);
     fx.policy = Some("add_columns");
-    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.cursor = Some(("id", Some(0)));
+    assert_eq!(append_run(&fx, "run1").1["outcome"], "applied");
     fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
-    let before = objects(&fx);
+    fx.add_orders(ROWS + 1, ROWS + 10);
 
-    let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
-    assert_eq!(code, Some(3), "{log}");
-    assert!(log.contains("new: extra"), "{log}");
-    assert!(log.contains("ignore_new"), "{log}");
-    assert_eq!(objects(&fx), before, "the plan wrote nothing");
+    let (_, done) = append_run(&fx, "run2");
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let columns = rt
+        .block_on(dexaflow_engine_core::Sink::published_columns(&fx.sink()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(columns, ["id", "amount", "note", "at", "extra"]);
 }
 
 #[test]
@@ -1593,6 +1646,10 @@ fn a_transform_whose_columns_changed_fails_the_plan_not_the_commit() {
     let (code, log) = failed(&attempt(&fx, "run3", "plan", "replace"));
     assert_eq!(code, Some(3), "{log}");
     assert!(log.contains("new: extra"), "{log}");
+    assert!(log.contains("add_columns"), "{log}");
+    // add_columns lets the column the SELECT list names in.
+    fx.policy = Some("add_columns");
+    assert_eq!(replace_run(&fx, "run4")["outcome"], "applied");
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]

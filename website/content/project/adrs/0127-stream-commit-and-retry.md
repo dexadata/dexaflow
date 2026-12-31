@@ -282,6 +282,44 @@ catalog capability profiles (#3194) decide per catalog which delete kinds,
 format versions and types are allowed and refuse a stream at compile
 time.
 
+## Amendment (2026-12-31): a new column
+
+The only schema change the sink makes is adding a nullable column, for
+both pointers, when the stream's `on_schema_change` is `add_columns`
+(ADR 0128 item 7). Everything else still fails the plan.
+
+1. **The plan decides, the data tasks stamp.** The plan checks that the
+   published table can take the new schema: every table column is still
+   there with its type, a required column stays required, and each new
+   column comes after the existing ones. Each data task then stamps its
+   files with the table's field ids by name and gives each new column the
+   next id past `last-column-id`, all from the head the plan saw, so every
+   task of a generation writes the same ids. A new column is optional in
+   the table even when the source says it is never null, so rows written
+   before it read as null.
+2. **The commit adds the schema before the snapshot.** The next metadata
+   holds the new schema as current and the snapshot names its id. Through
+   a catalog the commit sends `add-schema` and `set-current-schema` (with
+   `-1`, the schema it adds) before `add-snapshot`, and adds the
+   requirements `assert-current-schema-id` and
+   `assert-last-assigned-field-id` to the two it always sends. A writer
+   that changed the schema between the plan and the commit makes the
+   catalog answer 409; the sink reloads, and since the files' ids now name
+   another column, the commit fails with a schema mismatch and publishes
+   nothing. The metadata file pointer refuses the same way: a table that
+   holds another schema under the id the files were written for refuses
+   the commit.
+3. **A transform's new column follows the same policy.** A SELECT list
+   that names a column the table lacks fails the plan unless the policy
+   is `add_columns`.
+4. **Proof.** The sink tests add a column through both pointers and check
+   the metadata (two schemas, the new one current, the next field id,
+   optional) and the field ids in the new files; a fault proxy holds the
+   commit while another writer adds its own column, and the commit must
+   fail. DuckDB and PyIceberg read the evolved table through the catalog
+   and see null in the new column for the old rows. The stream tests run
+   `add_columns` end to end on a file table and on a catalog table.
+
 ## Alternatives considered
 
 - **Write straight into the sink from each data task.** Fast and simple,

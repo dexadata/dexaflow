@@ -294,7 +294,7 @@ impl TableSchema {
             .iter()
             .filter(|c| {
                 find(other, &c.name).is_some_and(|o| {
-                    (o.kind != c.kind) || (o.required != c.required) || (o.doc != c.doc)
+                    o.kind != c.kind || (c.required && !o.required) || o.doc != c.doc
                 })
             })
             .map(name_of)
@@ -309,6 +309,117 @@ impl TableSchema {
         .map(|(what, names)| format!("{what}: {}", names.join(", ")))
         .collect::<Vec<_>>()
         .join("; ")
+    }
+
+    /// This table's schema once it takes files of `file` (a schema whose
+    /// field ids are by position, as [`TableSchema::of`] makes them): the
+    /// table's columns with their ids, matched by name, and the file's new
+    /// columns appended as optional columns with ids past the table's last
+    /// one, under `next_schema_id`. The table's own schema when no column
+    /// is new.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when a table column is missing from the
+    /// file, has another type, or is required in the table and optional
+    /// in the file: the sink only adds columns.
+    pub(crate) fn extend(&self, file: &Self, next_schema_id: i32) -> Result<Self, Error> {
+        let mut broken: Vec<String> = Vec::new();
+        for c in &self.fields {
+            match file.fields.iter().find(|f| f.name == c.name) {
+                None => broken.push(format!("{} is no longer there", c.name)),
+                Some(f) if f.kind != c.kind => broken.push(format!(
+                    "{} is {} in the table and {} in the new files",
+                    c.name,
+                    c.kind.type_name(),
+                    f.kind.type_name()
+                )),
+                Some(f) if f.doc != c.doc => broken.push(format!(
+                    "{} comes from another source type in the new files",
+                    c.name
+                )),
+                Some(f) if c.required && !f.required => {
+                    broken.push(format!(
+                        "{} is required in the table and may be null now",
+                        c.name
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        if !broken.is_empty() {
+            return Err(Error::SchemaMismatch(format!(
+                "the table cannot take the new files ({}); the sink only adds nullable columns",
+                broken.join("; ")
+            )));
+        }
+        let mut next = self.last_column_id();
+        let added: Vec<Column> = file
+            .fields
+            .iter()
+            .filter(|f| !self.fields.iter().any(|c| c.name == f.name))
+            .map(|f| {
+                next += 1;
+                Column {
+                    id: next,
+                    name: f.name.clone(),
+                    required: false,
+                    kind: f.kind,
+                    doc: f.doc.clone(),
+                }
+            })
+            .collect();
+        if added.is_empty() {
+            return Ok(self.clone());
+        }
+        let mut fields = self.fields.clone();
+        fields.extend(added);
+        Ok(Self {
+            kind: StructTag::Struct,
+            schema_id: next_schema_id,
+            fields,
+        })
+    }
+
+    /// Whether `next` is this schema with optional columns appended past
+    /// its last field id, under another schema id: what
+    /// [`TableSchema::extend`] makes.
+    pub(crate) fn evolves_to(&self, next: &Self) -> bool {
+        next.schema_id != self.schema_id
+            && next.fields.len() > self.fields.len()
+            && next.fields[..self.fields.len()] == self.fields[..]
+            && next.fields[self.fields.len()..]
+                .iter()
+                .all(|c| !c.required && c.id > self.last_column_id())
+    }
+
+    /// `arrow` with the field id of its column of the same name in this
+    /// schema stamped on each field.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] for a column this schema does not have.
+    pub(crate) fn stamp(&self, arrow: &Schema) -> Result<SchemaRef, Error> {
+        let mut stamped = Vec::with_capacity(arrow.fields().len());
+        for f in arrow.fields() {
+            let c = self
+                .fields
+                .iter()
+                .find(|c| &c.name == f.name())
+                .ok_or_else(|| {
+                    Error::SchemaMismatch(format!("column {} is not in the table", f.name()))
+                })?;
+            let mut meta: HashMap<String, String> = f.metadata().clone().into();
+            meta.insert(PARQUET_FIELD_ID_META_KEY.to_owned(), c.id.to_string());
+            stamped.push(
+                Field::clone(f)
+                    .with_data_type(written(f.data_type()))
+                    .with_metadata(meta),
+            );
+        }
+        Ok(Arc::new(
+            Schema::new(stamped).with_metadata(arrow.metadata().clone()),
+        ))
     }
 
     pub(crate) fn to_json(&self) -> Result<String, Error> {
@@ -606,6 +717,105 @@ mod tests {
     }
 
     #[test]
+    fn a_table_takes_new_nullable_columns_and_keeps_its_ids_by_name() {
+        let of = |fields: Vec<Field>| {
+            TableSchema::of(&Schema::new(fields))
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .0
+        };
+        let id = || Field::new("id", DataType::Int64, false);
+        let name = || Field::new("name", DataType::Utf8, true);
+        let table = of(vec![id(), name()]);
+        // The same columns in another order: the table's schema, unchanged.
+        let same = table
+            .extend(&of(vec![name(), id()]), 1)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(same, table);
+        // A new column, first in the file and required there: appended,
+        // optional, with the next id, under the next schema id.
+        let file = of(vec![
+            Field::new("at", DataType::Date32, false),
+            id(),
+            name(),
+        ]);
+        let next = table
+            .extend(&file, 1)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(next.schema_id, 1);
+        let ids: Vec<(i32, &str, bool)> = next
+            .fields
+            .iter()
+            .map(|c| (c.id, c.name.as_str(), c.required))
+            .collect();
+        assert_eq!(ids, [(1, "id", true), (2, "name", false), (3, "at", false)]);
+        assert!(table.evolves_to(&next));
+        assert!(!table.evolves_to(&table));
+        assert!(!next.evolves_to(&table));
+        // The file's columns get the table's ids by name.
+        let arrow = Schema::new(vec![
+            Field::new("at", DataType::Date32, false),
+            id(),
+            name(),
+        ]);
+        let stamped = next.stamp(&arrow).unwrap_or_else(|e| unreachable!("{e}"));
+        let stamp_ids: Vec<&str> = stamped
+            .fields()
+            .iter()
+            .map(|f| f.metadata()[PARQUET_FIELD_ID_META_KEY].as_str())
+            .collect();
+        assert_eq!(stamp_ids, ["3", "1", "2"]);
+    }
+
+    #[test]
+    fn a_table_refuses_dropped_retyped_and_loosened_columns() {
+        let of = |fields: Vec<Field>| {
+            TableSchema::of(&Schema::new(fields))
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .0
+        };
+        let table = of(vec![
+            Field::new("id", DataType::Int64, false),
+            Field::new("name", DataType::Utf8, true),
+        ]);
+        let err = |file: TableSchema| {
+            table
+                .extend(&file, 1)
+                .err()
+                .map_or_else(String::new, |e| e.to_string())
+        };
+        let e = err(of(vec![Field::new("id", DataType::Int64, false)]));
+        assert!(e.contains("name is no longer there"), "{e}");
+        let e = err(of(vec![
+            Field::new("id", DataType::Utf8, false),
+            Field::new("name", DataType::Utf8, true),
+        ]));
+        assert!(
+            e.contains("id is long in the table and string in the new files"),
+            "{e}"
+        );
+        let e = err(of(vec![
+            Field::new("id", DataType::Int64, true),
+            Field::new("name", DataType::Utf8, true),
+        ]));
+        assert!(
+            e.contains("id is required in the table and may be null now"),
+            "{e}"
+        );
+        // A column optional in the table may be required in the files.
+        assert!(
+            table
+                .extend(
+                    &of(vec![
+                        Field::new("id", DataType::Int64, false),
+                        Field::new("name", DataType::Utf8, false),
+                    ]),
+                    1
+                )
+                .is_ok()
+        );
+    }
+
+    #[test]
     fn the_difference_names_new_missing_and_retyped_columns() {
         let table = |fields: Vec<Field>| {
             TableSchema::of(&Schema::new(fields))
@@ -623,8 +833,13 @@ mod tests {
             old.difference(&table(vec![a(), Field::new("b", DataType::Int64, true)])),
             "of another type: b"
         );
+        // Non-null values fit a nullable column; the other way does not.
         assert_eq!(
             old.difference(&table(vec![a(), Field::new("b", DataType::Utf8, false)])),
+            ""
+        );
+        assert_eq!(
+            table(vec![a(), Field::new("b", DataType::Utf8, false)]).difference(&old),
             "of another type: b"
         );
         assert_eq!(
