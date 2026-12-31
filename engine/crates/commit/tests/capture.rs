@@ -5,6 +5,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
+    clippy::unused_async_trait_impl,
+    clippy::type_complexity,
+    clippy::similar_names,
     reason = "a test fails on the first unexpected result"
 )]
 
