@@ -31,6 +31,7 @@ mod layout;
 mod pointer;
 mod sink;
 mod staging;
+mod stream_head;
 mod writer;
 
 pub use sink::{Clock, DEFAULT_RETENTION, MIN_RETENTION, ParquetSink, TableFile};
