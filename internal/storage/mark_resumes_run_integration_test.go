@@ -182,3 +182,54 @@ func TestMarkSuccessResumesTheRun(t *testing.T) {
 		}
 	})
 }
+
+// TestMarkReopensARunThatFinishedDuringTheMark is the race of #3108's review:
+// the run is read running before the mark's transaction, and the scheduler
+// settles it failed before the mark commits. The mark must decide the
+// re-open on the run as it is inside its transaction, or the downstream it
+// cleared is left in a finished run the scheduler never plans again.
+func TestMarkReopensARunThatFinishedDuringTheMark(t *testing.T) {
+	steps := append(ran("start", domain.TaskStateSuccess), ran("broken", domain.TaskStateFailed)...)
+	steps = append(steps, markStep{"after", domain.TaskStateUpstreamFailed}, markStep{"alone", domain.TaskStateRunning})
+	steps = append(steps, markStep{"alone", domain.TaskStateSuccess})
+	f := seedMarkRun(t, steps, domain.DagRunStateRunning)
+
+	// The settle holds the run row, uncommitted, while the mark runs: the
+	// mark's first read still sees the run running.
+	settle, err := f.pg.Pool.Begin(f.ctx)
+	if err != nil {
+		t.Fatalf("begin settle: %v", err)
+	}
+	defer func() { _ = settle.Rollback(f.ctx) }()
+	if _, err := settle.Exec(f.ctx,
+		`UPDATE dag_runs SET state = 'failed', ended_at = now() WHERE id = $1::uuid`, f.runUUID); err != nil {
+		t.Fatalf("settle: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- f.repo.SetTaskInstanceState(f.ctx, "default", f.dagID, "r1", "broken", "success") }()
+	select {
+	case err := <-done:
+		// The mark did not wait for the run: it committed first.
+		if err != nil {
+			t.Fatalf("mark: %v", err)
+		}
+		if err := settle.Commit(f.ctx); err != nil {
+			t.Fatalf("commit settle: %v", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		if err := settle.Commit(f.ctx); err != nil {
+			t.Fatalf("commit settle: %v", err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("mark: %v", err)
+		}
+	}
+
+	if state, _ := f.task(t, "after"); state != "none" {
+		t.Errorf("after = %s, want none", state)
+	}
+	if got := f.run(t); got != string(domain.DagRunStateQueued) {
+		t.Errorf("run = %s, want queued: the run finished before the mark committed, so the mark re-opens it", got)
+	}
+}
