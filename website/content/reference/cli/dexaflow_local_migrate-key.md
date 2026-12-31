@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite_migrate-key/
 title: "dexaflow local migrate-key"
 linkTitle: "local migrate-key"
-weight: 49
+weight: 50
 ---
 
 Move stored connection secrets off the key published in this repository, onto a key only this install has.

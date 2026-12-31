@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite/
 title: "dexaflow local"
 linkTitle: "local"
-weight: 46
+weight: 47
 ---
 
 Run Dexaflow Local with hot reload.

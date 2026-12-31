@@ -120,10 +120,11 @@ in steady state. Nothing is lost, only detected later.
 A fresh install renders the chart's `cluster` profile: buffered dispatch,
 raised Kubernetes client limits with a separate maintenance client,
 `GOMEMLIMIT` from the memory limit, and the live log tail published only while
-someone follows an attempt (`logs.tail.publish: on_demand`, from 0.5.10). An upgrade keeps the profile the release
-was installed with, so releases from before 0.5.10 stay on `legacy` until you
-set `profile: cluster`. The HA overlay below is independent of it. See
-[Upgrading to 0.5.10](/operate/upgrades/version-notes/#upgrading-to-0510-the-install-profile).
+someone follows an attempt (`logs.tail.publish: on_demand`, from 0.5.10).
+Since 0.7.0 an upgrade renders it too, a release installed before 0.5.10
+included; only `profile: legacy` in your values keeps the older defaults. The
+HA overlay below is independent of it. See
+[Upgrading to 0.7.0](/operate/upgrades/version-notes/#upgrading-to-070-every-release-gets-the-cluster-profile).
 
 ### One switch: the HA profile
 
