@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,3 +139,34 @@ func TestBulkDagsRefusesCreateAndDelete(t *testing.T) {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// TestBulkDagsKeepsTheCredentialDAGLimit pins the DAG limit (dag_ids, #2817)
+// on the bulk pause: the single PATCH refuses another team's DAG, and the
+// bulk route, whose DAG ids are in the body, must refuse it per entity.
+func TestBulkDagsKeepsTheCredentialDAGLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &pauseSetRecorder{fakeDagRepo: &fakeDagRepo{dags: []domain.DAG{{DagID: "team_a_etl"}, {DagID: "team_b_etl"}}}, set: map[string]bool{}}
+	r := gin.New()
+	r.Use(RequestID(), JWTAuth(runScopedAuthn{}))
+	r.PATCH("/api/v2/dags/bulk", RequireScopedPermission("write", "dag", auth.ScopeRun), bulkDagsHandler(repo))
+	body := `{"actions":[{"action":"update","entities":[{"dag_id":"team_a_etl","scheduling_state":"paused"},{"dag_id":"team_b_etl","scheduling_state":"paused"}]}]}`
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPatch, "/api/v2/dags/bulk", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer x")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var out bulkResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Update == nil || !reflect.DeepEqual(out.Update.Success, []string{"team_a_etl"}) || len(out.Update.Errors) != 1 ||
+		out.Update.Errors[0]["status_code"] != float64(http.StatusForbidden) {
+		t.Fatalf("update = %+v, want team_a_etl applied and one 403 for team_b_etl", out.Update)
+	}
+	if _, touched := repo.set["team_b_etl"]; touched {
+		t.Error("the bulk pause changed a DAG outside the credential's limit")
+	}
+}

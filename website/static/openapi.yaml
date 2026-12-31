@@ -722,8 +722,9 @@ paths:
         Airflow 3.4's bulk DAG update, which the Dags list sends for its
         selection. Each update entity is applied as PATCH
         /api/v2/dags/{dag_id} applies its body and reported under update.
-        Create and delete actions, and draining, are reported as errors of
-        their entities; the request still answers 200.
+        Create and delete actions, and a DAG outside the credential's DAG
+        limit (403), are reported as errors of their entities; the request
+        still answers 200. draining pauses, as on the single update.
       operationId: bulkDags
       tags: [DAGs]
       requestBody:
@@ -783,7 +784,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DAG" }
         "400":
-          description: The body sets neither is_paused nor scheduling_state, they disagree, or it asks for draining
+          description: The body sets neither is_paused nor scheduling_state, or they disagree
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

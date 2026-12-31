@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -74,6 +75,12 @@ func bulkDagsHandler(repo DagRepository) gin.HandlerFunc {
 			}
 			if err := json.Unmarshal(entity, &body); err != nil {
 				return bulkEntityError(err.Error())
+			}
+			// The route has no :dag_id, so the permission gate cannot apply
+			// a credential's DAG limit: each entity is checked here, as the
+			// single PATCH is checked by the gate.
+			if user, ok := UserFromContext(c); ok && !user.MayDeployDAG(body.DagID) {
+				return bulkEntityForbidden(fmt.Sprintf("this credential changes only the DAGs matching %s, not %q", strings.Join(user.DagIDs, ", "), body.DagID))
 			}
 			if !mask.allows("is_paused") {
 				body.IsPaused = nil

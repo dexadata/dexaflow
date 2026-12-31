@@ -223,7 +223,10 @@ func (res bulkResource) existenceError(keys []string, what string, status int) m
 // bulkErrorStatus is the status an entity write error carries in the result.
 func bulkErrorStatus(err error) int {
 	var bad bulkEntityError
+	var forbidden bulkEntityForbidden
 	switch {
+	case errors.As(err, &forbidden):
+		return http.StatusForbidden
 	case errors.As(err, &bad):
 		return http.StatusBadRequest
 	case errors.Is(err, ErrNotFound):
@@ -237,3 +240,9 @@ func bulkErrorStatus(err error) int {
 type bulkEntityError string
 
 func (e bulkEntityError) Error() string { return string(e) }
+
+// bulkEntityForbidden is an entity the caller may not change, such as a DAG
+// outside its credential's DAG limit (dag_ids, #2817).
+type bulkEntityForbidden string
+
+func (e bulkEntityForbidden) Error() string { return string(e) }

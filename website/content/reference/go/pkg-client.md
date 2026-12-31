@@ -2218,7 +2218,7 @@ func (c *Client) BulkDags(ctx context.Context, body BulkDagsJSONRequestBody, req
 
 BulkDags Pause or resume several DAGs
 
-Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/\{dag\_id\} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/\{dag\_id\} applies its body and reported under update. Create and delete actions, and a DAG outside the credential's DAG limit \(403\), are reported as errors of their entities; the request still answers 200. draining pauses, as on the single update.
 
 Takes a body of the \`application/json\` content type.
 
@@ -2233,7 +2233,7 @@ func (c *Client) BulkDagsWithBody(ctx context.Context, contentType string, body 
 
 BulkDagsWithBody Pause or resume several DAGs
 
-Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/\{dag\_id\} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/\{dag\_id\} applies its body and reported under update. Create and delete actions, and a DAG outside the credential's DAG limit \(403\), are reported as errors of their entities; the request still answers 200. draining pauses, as on the single update.
 
 Takes any type of body and a specified content type.
 
@@ -3222,7 +3222,7 @@ type ClientInterface interface {
 
     // BulkDagsWithBody Pause or resume several DAGs
     //
-    // Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+    // Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and a DAG outside the credential's DAG limit (403), are reported as errors of their entities; the request still answers 200. draining pauses, as on the single update.
     //
     // Takes any type of body and a specified content type.
     //
@@ -3231,7 +3231,7 @@ type ClientInterface interface {
 
     // BulkDags Pause or resume several DAGs
     //
-    // Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+    // Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and a DAG outside the credential's DAG limit (403), are reported as errors of their entities; the request still answers 200. draining pauses, as on the single update.
     //
     // Takes a body of the `application/json` content type.
     //
@@ -3683,7 +3683,7 @@ func (c *ClientWithResponses) BulkDagsWithBodyWithResponse(ctx context.Context, 
 
 BulkDagsWithBodyWithResponse Pause or resume several DAGs
 
-Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/\{dag\_id\} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/\{dag\_id\} applies its body and reported under update. Create and delete actions, and a DAG outside the credential's DAG limit \(403\), are reported as errors of their entities; the request still answers 200. draining pauses, as on the single update.
 
 Takes any type of body and a specified content type, and returns a wrapper object for the known response body format\(s\).
 
@@ -3698,7 +3698,7 @@ func (c *ClientWithResponses) BulkDagsWithResponse(ctx context.Context, body Bul
 
 BulkDagsWithResponse Pause or resume several DAGs
 
-Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/\{dag\_id\} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/\{dag\_id\} applies its body and reported under update. Create and delete actions, and a DAG outside the credential's DAG limit \(403\), are reported as errors of their entities; the request still answers 200. draining pauses, as on the single update.
 
 Takes a body of the \`application/json\` content type, and returns a wrapper object for the known response body format\(s\).
 
@@ -4682,7 +4682,7 @@ type ClientWithResponsesInterface interface {
 
     // BulkDagsWithBodyWithResponse Pause or resume several DAGs
     //
-    // Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+    // Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and a DAG outside the credential's DAG limit (403), are reported as errors of their entities; the request still answers 200. draining pauses, as on the single update.
     //
     // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
     //
@@ -4691,7 +4691,7 @@ type ClientWithResponsesInterface interface {
 
     // BulkDagsWithResponse Pause or resume several DAGs
     //
-    // Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and draining, are reported as errors of their entities; the request still answers 200.
+    // Airflow 3.4's bulk DAG update, which the Dags list sends for its selection. Each update entity is applied as PATCH /api/v2/dags/{dag_id} applies its body and reported under update. Create and delete actions, and a DAG outside the credential's DAG limit (403), are reported as errors of their entities; the request still answers 200. draining pauses, as on the single update.
     //
     // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
     //
