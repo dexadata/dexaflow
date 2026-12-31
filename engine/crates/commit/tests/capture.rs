@@ -237,3 +237,30 @@ async fn a_shape_learned_inside_a_transaction_publishes_the_earlier_rows_first()
         "{got:?}"
     );
 }
+
+/// A sink family whose publishes cost per round (a warehouse merge) sets
+/// a floor: neither the row limit nor the task's interval publishes more
+/// often. A stop still publishes.
+#[tokio::test]
+async fn a_sink_with_a_minimum_interval_is_not_published_more_often() {
+    let (s, mut lake) = (three(), lake());
+    lake.2 = std::time::Duration::from_secs(3600);
+    let (tx, rx) = futures::channel::oneshot::channel();
+    *s.done.lock().unwrap() = Some(tx);
+    let report = dexaflow_engine_commit::run_capture(
+        &s,
+        &lake,
+        &lake.head(),
+        &task(1, 1),
+        &dexaflow_engine_commit::AssumeLive,
+        async move {
+            let _ = rx.await;
+        },
+        &dexaflow_engine_core::NoObserver,
+    )
+    .await
+    .unwrap();
+    // One publish for three transactions, at the idle answer.
+    assert_eq!((report.publishes, report.rows), (1, 7));
+    assert_eq!((lake.rows("a").await, lake.rows("b").await), (3, 4));
+}

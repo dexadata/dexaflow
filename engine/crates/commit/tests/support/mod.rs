@@ -182,7 +182,12 @@ impl LogSource for Script {
 }
 
 /// One Parquet sink per table under one root.
-pub struct Lake(pub Arc<dyn ObjectStore>, pub Arc<dyn StepObserver>);
+pub struct Lake(
+    pub Arc<dyn ObjectStore>,
+    pub Arc<dyn StepObserver>,
+    /// The least time between two publishes with rows.
+    pub Duration,
+);
 
 impl Lake {
     pub fn sink(&self, table: &str) -> ParquetSink {
@@ -212,6 +217,10 @@ impl Lake {
 
 impl TableSinks for Lake {
     type S = ParquetSink;
+
+    fn min_publish_interval(&self) -> Duration {
+        self.2
+    }
 
     async fn open(&self, table: &LogTable) -> Result<(ParquetSink, StreamRef), Error> {
         Ok((
@@ -275,5 +284,9 @@ pub fn three() -> Script {
 }
 
 pub fn lake() -> Lake {
-    Lake(Arc::new(InMemory::new()), Arc::new(NoObserver))
+    Lake(
+        Arc::new(InMemory::new()),
+        Arc::new(NoObserver),
+        Duration::ZERO,
+    )
 }

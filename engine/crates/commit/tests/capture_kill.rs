@@ -65,7 +65,7 @@ impl StepObserver for Freeze {
 
 fn lake(root: &FsPath, observer: Arc<dyn StepObserver>) -> Lake {
     let store: Arc<dyn ObjectStore> = Arc::new(LocalFileSystem::new_with_prefix(root).unwrap());
-    Lake(store, observer)
+    Lake(store, observer, std::time::Duration::ZERO)
 }
 
 /// One attempt to the end of the script; the positions the source was told
