@@ -398,12 +398,12 @@ fn store_sink(
 
 /// The extra of a sink connection that sets how long the sink keeps what
 /// no snapshot names any more, in whole hours.
-const RETENTION_EXTRA: &str = "retention_hours";
+pub(super) const RETENTION_EXTRA: &str = "retention_hours";
 
 /// The retention the sink connection asks for: `retention_hours`, a whole
 /// number of hours as a number or a string. `None` keeps the sink's
 /// default.
-fn retention(conn: &Connection) -> Result<Option<Duration>, String> {
+pub(super) fn retention(conn: &Connection) -> Result<Option<Duration>, String> {
     let hours = match conn.extras.get(RETENTION_EXTRA) {
         None | Some(serde_json::Value::Null) => return Ok(None),
         Some(serde_json::Value::Number(n)) => n.as_u64(),

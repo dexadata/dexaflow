@@ -339,11 +339,23 @@ streams:
 
 The first publish creates the table from the rows' columns and, for
 `merge`, a unique index on `key`. A table that already exists keeps its
-own definition; a `merge` into one without a unique index on exactly the
-key columns fails the commit. The sink keeps its head, log, marker and
-stage tables in the same schema, named `_dexaflow_<table>_<hash>_...`, so
-the connection's role needs `CREATE` on the schema and write access to the
-table.
+own definition: the plan refuses it when a column is missing, extra, or of
+a type that would lose values (a narrower integer or scale, `timestamptz`
+into `timestamp`, a bounded `varchar`), and a `merge` into one without a
+unique index on exactly the key columns fails the commit. The sink keeps
+its head, log and marker tables in the same schema, named
+`_dexaflow_<table>_<hash>_...`, and the stage tables there too unless the
+connection's `stage_schema` extra names another schema; the connection's
+role needs `USAGE` and `CREATE` on those schemas and `SELECT`, `INSERT`,
+`UPDATE` and `DELETE` on the table. Stages left by runs that never
+committed are dropped after the connection's `retention_hours` (a week by
+default).
+
+Stage tables are unlogged, so a crash or a failover of the server empties
+them: the commit then fails as stale and the plan runs again, never
+publishing part of a run. `replace` deletes and inserts in one transaction,
+so readers never see an empty table, but it writes write ahead log of about
+three times the data and leaves the old rows for autovacuum.
 
 ## Parallel data tasks
 

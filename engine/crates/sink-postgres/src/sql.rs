@@ -102,6 +102,14 @@ pub(crate) const COLUMNS: &str = "SELECT a.attname::text FROM pg_attribute a \
      WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped \
      ORDER BY a.attnum";
 
+/// The columns of a table with their types as `format_type` spells them,
+/// in order. Parameters: schema, table.
+pub(crate) const TYPED_COLUMNS: &str = "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod) \
+     FROM pg_attribute a \
+     JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+     WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped \
+     ORDER BY a.attnum";
+
 /// Whether a table exists. Parameters: schema, table.
 pub(crate) const EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM pg_class c \
      JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2)";

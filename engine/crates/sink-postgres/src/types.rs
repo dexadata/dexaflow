@@ -81,6 +81,67 @@ pub fn check_writable(schema: &Schema) -> Result<(), Error> {
     }
 }
 
+/// A type as `format_type` spells it, from the short name
+/// [`column_type`] gives.
+#[must_use]
+pub(crate) fn canonical(short: &str) -> String {
+    match short {
+        "timestamptz" => "timestamp with time zone".into(),
+        "timestamp" => "timestamp without time zone".into(),
+        "time" => "time without time zone".into(),
+        other => other.replace(", ", ","),
+    }
+}
+
+/// The precision and scale of a `numeric(p,s)`, `None` for an
+/// unconstrained `numeric` or another type.
+fn numeric_of(t: &str) -> Option<(u32, u32)> {
+    let (p, s) = t
+        .strip_prefix("numeric(")?
+        .strip_suffix(')')?
+        .split_once(',')?;
+    Some((p.trim().parse().ok()?, s.trim().parse().ok()?))
+}
+
+/// How many decimal digits an integer type holds, `None` for another.
+fn integer_digits(t: &str) -> Option<u32> {
+    match t {
+        "smallint" => Some(5),
+        "integer" => Some(10),
+        "bigint" => Some(19),
+        _ => None,
+    }
+}
+
+/// Whether a column of type `from` (as `format_type` spells it) can be
+/// written into one of type `to` with no value lost or changed: the same
+/// type, or a widening (a wider integer, an integer or a decimal into a
+/// numeric that holds every value of it, `real` into `double precision`,
+/// `text` into an unbounded `character varying`). A narrowing, a change of
+/// time zone handling or any other cast is refused, since an assignment
+/// cast would round or drop data in silence.
+#[must_use]
+pub(crate) fn lossless(from: &str, to: &str) -> bool {
+    if from == to {
+        return true;
+    }
+    let digits = integer_digits(from)
+        .map(|d| (d, 0))
+        .or_else(|| numeric_of(from));
+    if let (Some(a), Some(b)) = (integer_digits(from), integer_digits(to)) {
+        return a <= b;
+    }
+    match to {
+        "numeric" => digits.is_some(),
+        "double precision" => from == "real",
+        "character varying" => from == "text",
+        _ => match (digits, numeric_of(to)) {
+            (Some((p, s)), Some((p2, s2))) => s2 >= s && p2 - s2 >= p - s,
+            _ => false,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::panic, reason = "tests")]
@@ -155,5 +216,56 @@ mod tests {
         assert!(
             check_writable(&Schema::new(vec![Field::new("id", DataType::Int64, false)])).is_ok()
         );
+    }
+
+    #[test]
+    fn only_a_widening_is_lossless() {
+        for (from, to) in [
+            ("bigint", "bigint"),
+            ("smallint", "integer"),
+            ("integer", "bigint"),
+            ("smallint", "bigint"),
+            ("integer", "numeric"),
+            ("bigint", "numeric(19,0)"),
+            ("integer", "numeric(12,2)"),
+            ("numeric(12,2)", "numeric(14,2)"),
+            ("numeric(12,2)", "numeric(13,3)"),
+            ("numeric(12,2)", "numeric"),
+            ("real", "double precision"),
+            ("text", "character varying"),
+            ("timestamp with time zone", "timestamp with time zone"),
+        ] {
+            assert!(lossless(from, to), "{from} into {to}");
+        }
+        for (from, to) in [
+            ("bigint", "integer"),
+            ("integer", "smallint"),
+            ("numeric(12,2)", "integer"),
+            ("double precision", "bigint"),
+            ("double precision", "real"),
+            ("bigint", "numeric(18,0)"),
+            ("numeric(12,2)", "numeric(12,1)"),
+            ("numeric(12,2)", "numeric(11,2)"),
+            ("numeric(12,2)", "numeric(13,1)"),
+            ("timestamp with time zone", "timestamp without time zone"),
+            ("timestamp without time zone", "timestamp with time zone"),
+            ("text", "character varying(20)"),
+            ("text", "integer"),
+            ("bigint", "text"),
+            ("bigint", "double precision"),
+            ("date", "timestamp without time zone"),
+            ("numeric", "numeric(12,2)"),
+        ] {
+            assert!(!lossless(from, to), "{from} into {to}");
+        }
+    }
+
+    #[test]
+    fn short_names_read_as_format_type_spells_them() {
+        assert_eq!(canonical("timestamptz"), "timestamp with time zone");
+        assert_eq!(canonical("timestamp"), "timestamp without time zone");
+        assert_eq!(canonical("time"), "time without time zone");
+        assert_eq!(canonical("numeric(12, 2)"), "numeric(12,2)");
+        assert_eq!(canonical("double precision"), "double precision");
     }
 }
