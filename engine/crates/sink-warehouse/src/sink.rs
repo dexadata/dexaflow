@@ -286,6 +286,10 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
             .clone()
     }
 
+    fn stored_name(&self, column: &str) -> String {
+        self.warehouse.stored_name(column)
+    }
+
     fn check_writable(&self, schema: &Schema) -> Result<(), Error> {
         // The load reads every type the staging writes, so the staging's
         // table is the sink's.
@@ -311,11 +315,35 @@ impl<W: Warehouse> Sink for WarehouseSink<W> {
             .iter()
             .map(|f| (f.name().as_str(), self.warehouse.stored_name(f.name())))
             .collect();
+        // Two stream columns stored under one name could never both load.
+        let mut clashes = Vec::new();
+        for (i, (a, stored)) in want.iter().enumerate() {
+            if let Some((b, _)) = want[..i].iter().find(|(_, s)| s == stored) {
+                clashes.push(format!("{b} and {a} are both stored as {stored}"));
+            }
+        }
+        if !clashes.is_empty() {
+            return Err(Error::SchemaMismatch(format!(
+                "{} folds column names, so the stream's columns clash ({}); rename one of each pair",
+                self.tables.target.key(),
+                clashes.join("; ")
+            )));
+        }
         // The publish names its columns, so their order does not matter.
-        let missing: Vec<&str> = want
+        let missing: Vec<String> = want
             .iter()
             .filter(|(_, stored)| !found.contains(stored))
-            .map(|(name, _)| *name)
+            .map(|(name, stored)| {
+                // A table someone created with quoted names keeps them as
+                // they are; say why a name that looks the same differs.
+                match found.iter().find(|f| f.eq_ignore_ascii_case(stored)) {
+                    Some(f) if name != stored => {
+                        format!("{name} (stored as {stored}, the table has {f})")
+                    }
+                    Some(f) => format!("{name} (the table has {f})"),
+                    None => (*name).to_owned(),
+                }
+            })
             .collect();
         let extra: Vec<&str> = found
             .iter()

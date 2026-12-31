@@ -167,6 +167,15 @@ pub trait Sink: Send + Sync {
         Vec::new()
     }
 
+    /// The name the published table stores a stream column `column` under:
+    /// the same name, unless the destination folds names by the one rule
+    /// of Spec 0002 (Snowflake stores `order_id` as `ORDER_ID`). Every
+    /// comparison of a stream's columns with the published table's goes
+    /// through it. The default keeps the name.
+    fn stored_name(&self, column: &str) -> String {
+        column.to_owned()
+    }
+
     /// The column names of the table the sink has published, in order, or
     /// `None` when it has published nothing. A plan reads them to apply the
     /// stream's schema policy before any row is read (ADR 0128 item 7).
