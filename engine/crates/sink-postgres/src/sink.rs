@@ -1062,7 +1062,7 @@ mod tests {
     #[test]
     fn only_failures_that_may_pass_are_transient() {
         for code in [
-            "08006", "40001", "40P01", "53300", "57P01", "58030", "55P03",
+            "08006", "40001", "40P01", "53300", "57P01", "58030", "55P03", "25006",
         ] {
             assert!(transient(code), "{code}");
         }

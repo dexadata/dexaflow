@@ -1001,3 +1001,60 @@ async fn a_commit_another_attempt_published_meanwhile_is_already_applied() {
     assert_eq!(pg.orders().await.len(), 2, "published once");
     pg.drop().await;
 }
+
+/// A marker row whose stage is not a stage of this sink never drops that
+/// table: the cleanup leaves it and removes only the row.
+#[tokio::test]
+async fn a_marker_row_naming_another_table_never_drops_it() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let g = generation("r1");
+    let m = stage(&sink, &g, "orders.data", vec![batch(&[1], "a")]).await;
+    commit(
+        &sink,
+        plan(&g, LoadMode::Replace, Expected::Replaces(None), None),
+        &[m],
+    )
+    .await
+    .unwrap();
+    let marker = sink.tables().marker.sql();
+    pg.client
+        .batch_execute(&format!(
+            "CREATE TABLE {s}.victim (x int); \
+             INSERT INTO {marker} (location, generation, stage) VALUES ('bad', '{g}', 'victim')",
+            s = pg.schema,
+            g = g.key()
+        ))
+        .await
+        .unwrap();
+    let id = dexaflow_engine_core::CommitId::of(&common::stream(), &g);
+    sink.cleanup(&g, &id).await.unwrap();
+    assert_eq!(pg.tables_like("victim").await, vec!["victim".to_owned()]);
+    let left = pg
+        .rows(&format!(
+            "SELECT location FROM {marker} WHERE location = 'bad'"
+        ))
+        .await;
+    assert!(left.is_empty(), "{left:?}");
+    pg.drop().await;
+}
+
+/// A replace with nothing staged on a target that does not exist yet
+/// publishes the empty load and creates nothing.
+#[tokio::test]
+async fn an_empty_replace_of_a_missing_target_publishes_and_creates_nothing() {
+    let Some(pg) = Pg::new().await else { return };
+    let sink = pg.sink();
+    let g = generation("r1");
+    let r = commit(
+        &sink,
+        plan(&g, LoadMode::Replace, Expected::Replaces(None), None),
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.outcome, CommitOutcome::Applied);
+    assert!(pg.orders_missing().await);
+    assert!(sink.read_cursor().await.unwrap().is_some());
+    pg.drop().await;
+}
