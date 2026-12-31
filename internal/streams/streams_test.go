@@ -253,6 +253,27 @@ func TestRenderDefaults(t *testing.T) {
 	}
 }
 
+// A sink catalog renders as the catalog's connection, namespace levels and
+// table, and its connection is declared on every task of the stream.
+func TestRenderSinkCatalog(t *testing.T) {
+	s := stream()
+	s.Sink.Catalog = &domain.StreamCatalogConfig{Connection: "lake_catalog", Namespace: "sales.raw", Table: "orders"}
+	tasks, _, def := Render(Input{Name: "orders", Config: s})
+	want := &domain.StreamCatalog{ConnID: "lake_catalog", Namespace: []string{"sales", "raw"}, Table: "orders"}
+	if !reflect.DeepEqual(def.Sink.Catalog, want) {
+		t.Errorf("catalog = %+v, want %+v", def.Sink.Catalog, want)
+	}
+	for _, task := range tasks {
+		if !reflect.DeepEqual(task.Connections, []string{"lake", "lake_catalog", "pg"}) {
+			t.Errorf("%s connections %v", task.TaskID, task.Connections)
+		}
+	}
+	_, _, plain := Render(Input{Name: "orders", Config: stream()})
+	if plain.Sink.Catalog != nil {
+		t.Errorf("a sink without a catalog renders one: %+v", plain.Sink.Catalog)
+	}
+}
+
 // Inline SQL and a source query are bounded like a file: each lives in
 // dag.json for every version.
 func TestInlineSQLAndQueryBound(t *testing.T) {

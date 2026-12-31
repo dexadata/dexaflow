@@ -7,6 +7,7 @@ description: "ADR 0127: the commit protocol of a stream task. Data tasks write a
 
 **Status:** Accepted (2026-12-26)
 **Date:** 2026-12-26
+**Amended:** 2026-12-30 (an Iceberg REST catalog as the pointer)
 **Relates:** ADR 0022 (per run staging volume), ADR 0031 (the database is the truth), ADR 0051 (attempt epoch fence), ADR 0123 (SIGTERM and grace), ADR 0124 (task state store), ADR 0126, ADR 0128, ADR 0129
 
 ## Context
@@ -151,6 +152,135 @@ a write in the sink. It has to rest on one atomic step in the sink.
   a replaced file only after no kept snapshot names it.
 - Two active runs of one incremental stream cannot both commit. Streams
   default to one active run.
+
+## Amendment (2026-12-30): an Iceberg REST catalog as the pointer
+
+**Relates:** #3164, #3194
+
+The Consequences above name the pointer as a seam and a catalog commit
+as a second pointer. This amendment fixes how a sink with a catalog
+publishes, who deletes what, and what a commit does when it cannot tell
+whether the catalog applied it.
+
+1. **With a catalog, the catalog is the only pointer.** A sink whose
+   stream names an Iceberg REST catalog connection (`sink.catalog`) moves
+   the table only through the catalog's commit endpoint
+   (`POST /v1/{prefix}/namespaces/{namespace}/tables/{table}`). It writes
+   no `vN.metadata.json` and no version hint: the catalog writes the
+   metadata file, and its `metadata-location` is the head. Without a
+   catalog nothing changes: the create only metadata file of item 6 stays
+   the pointer. A table is never published through both at once, because
+   two pointers can disagree and neither would be wrong.
+2. **The compare and set is the commit's requirements.** Every commit
+   carries `assert-table-uuid` (the table the plan saw, not one recreated
+   under the same name) and `assert-ref-snapshot-id` on `main` with the
+   snapshot id the precondition was checked against (`null` before the
+   first snapshot). The updates are `add-snapshot`, `set-snapshot-ref`
+   for `main`, `set-properties` and `remove-properties` for the sink head
+   (commit id, cursor or cursor digest), and `remove-snapshots` for
+   expiry when the engine owns it (item 5). The sink head travels in the
+   same commit as the snapshot, in the table properties and in the
+   snapshot summary, exactly as in the metadata file case, so the replay
+   check (`made_by`) and the cursor precondition read the same keys
+   wherever the head is. A cursor over 4096 bytes is still recorded by its
+   SHA-256 and read back from the engine manifest.
+3. **The plan creates the table; a commit never does.** When the catalog
+   has no such table, the plan task creates the namespace if missing and
+   the table, empty, with the schema the data tasks will write, an
+   unpartitioned spec, the table location the sink writes under, and
+   `format-version` 2, before any data task writes a file. A catalog may
+   refuse to create a table at a location that already holds files
+   (Lakekeeper does), and a catalog that picks the location itself must
+   tell the sink where to write, so creating at the first commit is too
+   late. A create that finds the table already there (409) is a lost
+   race: the plan loads it and checks it. Only an empty table, or one that
+   carries this stream's head, is taken. The engine is the only writer of
+   a table it publishes: a table with snapshots and no engine head, or
+   with the head of another stream (the stream identity of the sink head),
+   is refused at plan time with a contract error, and a foreign snapshot
+   that appears on `main` later fails the commit with a contract error; it
+   is never adopted. The table must carry the field ids the data files are
+   written with and sit at the location the sink writes under; anything
+   else is a contract error, never a silent remap. A commit that finds no
+   table fails with a contract error: a table dropped after the plan is
+   not recreated by its commit.
+4. **Commit state unknown is read back, never guessed.** A 409
+   (`CommitFailedException`) is a lost race. A 500, 502 or 504, a timeout
+   or a dropped connection after the request was sent is "commit state
+   unknown" (the REST specification's own words): the sink reloads the
+   table and looks for its commit id in the kept snapshots' summaries
+   before it does anything else. Found, the commit is `AlreadyApplied`;
+   absent, the commit goes through the race loop again with the head it
+   just read, so a commit that did not apply is retried on the current
+   table and one that did is never applied twice. The order matters when
+   the first request is still in flight: the retry carries
+   `assert-ref-snapshot-id` with the snapshot of the head it just read,
+   and every turn of the race loop checks `made_by` on that head before it
+   sends anything. So a first request that lands after the read back
+   moves `main`, the retry gets a 409, and the reload after it finds the
+   commit id: `AlreadyApplied`, never a second snapshot. A 503 or 429 is retried
+   with backoff without reading back first, since the catalog says it did
+   nothing. Any other 4xx fails the commit with the catalog's error type
+   and message (never the request body).
+5. **One expirer, one deleter, named by the catalog's profile.** Each
+   catalog connection has a maintenance owner. `engine` (the default, and
+   what Polaris, Lakekeeper and Nessie get): the engine expires snapshots
+   older than the retention through `remove-snapshots` in its own commits,
+   and the sweep of item 9 is the only process that deletes files. The
+   catalog must not run its own expiry or orphan removal on the table;
+   the setup docs say so. `catalog` (Unity Catalog, where outside writers
+   cannot expire or remove files, and any catalog whose operator runs
+   maintenance): the engine never sends `remove-snapshots`, and the
+   catalog's own orphan removal deletes replaced and expired files. The
+   engine's sweep still deletes the files of its own attempts that no
+   committed engine manifest names (staging of failed or superseded data
+   tasks), and its `_dexaflow/` records past the retention; it never
+   deletes a file that the head references, even one inside its staging
+   prefix. Two expirers are refused, not tolerated.
+6. **The sweep keeps what the catalog's head names.** With a catalog the
+   sweep reads the head from the catalog, never from the version hint or
+   a listing of `metadata/`. It keeps the current metadata file and every
+   file of the head's metadata log, every manifest list, manifest and data
+   file a kept snapshot names, and deletes the rest under the same age
+   rules as before. A file the catalog still references is never deleted.
+7. **Plan time proves the commit path.** `Sink::check_publish` with a
+   catalog proves the catalog, not the store: the configuration endpoint
+   answers, the table loads (or its namespace can hold a new one), the
+   catalog lists the commit endpoint when it advertises endpoints at all,
+   and, for a table that exists, a commit with the two requirements of
+   item 2 and no updates succeeds, which proves the token may commit
+   without changing the table. For a table that does not exist yet the
+   right to create and commit stays unproven until the first publish,
+   which fails with the catalog's error before any snapshot is visible.
+   The store check of create only
+   writes still runs for the data and manifest files the sink writes.
+8. **The catalog is a typed connection.** `conn_type` `iceberg_rest`: the
+   host is the catalog URI, the login and password are an OAuth2 client
+   id and secret (client credentials grant, token refreshed before it
+   expires), or the `token` extra is a bearer token. Extras: `warehouse`,
+   `scope`, `oauth2_server_uri`, `sslrootcert` (a private CA as PEM
+   text, the same name and form as the Postgres source) and the profile
+   name. TLS is verified. Tokens, secrets and vended
+   credentials never appear in logs, span attributes, errors or the
+   engine manifest. Credential vending (`X-Iceberg-Access-Delegation`) is
+   the next step (#3194): until then the data files are written with the
+   sink store's own credentials, which must reach the location the
+   catalog records.
+9. **Proof.** The kill injection suite runs against a REST catalog in CI
+   (Lakekeeper with an S3 compatible store), with a process kill before
+   and after the commit request, two commits racing, and a fault proxy
+   that answers 500, 502 and 504 after forwarding the commit, so "commit
+   state unknown" is exercised both when the commit applied and when it
+   did not, and that holds the first commit past the client timeout and
+   lets it apply only after the read back, so the retry meets a 409 and
+   ends `AlreadyApplied`. The table is read back through the catalog by two independent
+   readers.
+
+Not decided here: schema evolution (`add-schema`, add column only) comes
+in its own change right after this one, for both pointers at once;
+catalog capability profiles (#3194) decide per catalog which delete kinds,
+format versions and types are allowed and refuse a stream at compile
+time.
 
 ## Alternatives considered
 

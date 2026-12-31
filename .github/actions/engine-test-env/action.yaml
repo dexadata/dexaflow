@@ -53,6 +53,60 @@ runs:
         done
         exit 1
 
+    # The catalog servers start only when a change can reach the catalog
+    # path: the Parquet sink, the core contract, the engine's catalog
+    # connection, the lock file or this setup. Pushes and scheduled runs
+    # always start them. When they do not start, the catalog tests skip
+    # under CI because DEXAFLOW_ENGINE_TEST_ICEBERG_REST_OFF says why.
+    - name: Decide whether the Iceberg REST catalog tests run
+      id: iceberg-rest
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+      run: |
+        run=true
+        if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
+          if git diff --quiet "$BASE" "$HEAD" -- \
+            engine/crates/sink-parquet engine/crates/core \
+            engine/crates/dexaflow-engine/src/stream/catalog.rs \
+            engine/Cargo.lock engine/scripts/ci-lakekeeper.sh \
+            engine/scripts/iceberg_rest_readers.py \
+            .github/actions/engine-test-env; then
+            run=false
+            echo "DEXAFLOW_ENGINE_TEST_ICEBERG_REST_OFF=no change reaches the catalog path" >> "$GITHUB_ENV"
+          fi
+        fi
+        echo "run=$run" >> "$GITHUB_OUTPUT"
+
+    # The REST catalog tests of the Parquet sink and the stream test through
+    # a catalog publish to Lakekeeper over the same Postgres server and
+    # bucket (ADR 0127, amendment of 2026-12-30). The variables make those
+    # tests fail, never skip, under CI.
+    - name: Start an Iceberg REST catalog (Lakekeeper)
+      if: steps.iceberg-rest.outputs.run == 'true'
+      shell: bash
+      working-directory: engine
+      run: |
+        scripts/ci-lakekeeper.sh
+        {
+          echo "DEXAFLOW_ICEBERG_REST_URI=http://127.0.0.1:8181/catalog"
+          echo "DEXAFLOW_ICEBERG_REST_WAREHOUSE=lake"
+          echo "DEXAFLOW_ICEBERG_REST_S3_ENDPOINT=http://127.0.0.1:4566"
+          echo "DEXAFLOW_ICEBERG_REST_S3_BUCKET=engine-lake"
+          echo "DEXAFLOW_ICEBERG_REST_S3_PREFIX=wh"
+          echo "DEXAFLOW_ICEBERG_REST_S3_KEY=test"
+          echo "DEXAFLOW_ICEBERG_REST_S3_SECRET=test"
+          echo "DEXAFLOW_ENGINE_TEST_ICEBERG_REST=http://127.0.0.1:8181/catalog?warehouse=lake&prefix=wh"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_WAREHOUSE=vend"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_S3_ENDPOINT=http://127.0.0.1:9010"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_S3_BUCKET=vend-lake"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_S3_KEY=minioadmin"
+          echo "DEXAFLOW_ICEBERG_REST_VENDED_S3_SECRET=minioadmin"
+          echo "DEXAFLOW_ENGINE_TEST_ICEBERG_REST_VENDED=http://127.0.0.1:8181/catalog?warehouse=vend"
+        } >> "$GITHUB_ENV"
+
     - name: Install the pinned toolchain
       shell: bash
       working-directory: engine

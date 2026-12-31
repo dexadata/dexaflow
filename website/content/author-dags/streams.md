@@ -52,6 +52,7 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.table` | with `bigquery` | The BigQuery table, `dataset.table` or `project.dataset.table`. Refused by `parquet`. |
 | `sink.partition_by` | no | `{field, granularity}`: partitions the BigQuery table by a date or timestamp column, by `hour`, `day` (default), `month` or `year`. Only with `bigquery`. |
 | `sink.cluster_by` | no | Up to four columns that cluster the BigQuery table. Only with `bigquery`. |
+| `sink.catalog` | no | An Iceberg REST catalog that publishes the table: `connection`, `namespace` (levels separated by dots) and `table`. See [publishing through a catalog](#publishing-through-an-iceberg-rest-catalog). Only with `parquet`. |
 | `mode` | no | `replace` (default), `append` or `merge` (no sink supports `merge` yet). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
 | `key` | with `merge` | Columns a merge matches rows on. Refused by the other modes. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
@@ -79,7 +80,10 @@ let two commits both publish and one would be lost. A probe a failed plan
 leaves behind goes with the retention sweep. Stores known to pass
 the check: Amazon S3, Google Cloud Storage, a local folder, RustFS and
 LocalStack. Any other S3 compatible store passes or fails it on its first
-plan.
+plan. A sink that publishes through an [Iceberg REST
+catalog](#publishing-through-an-iceberg-rest-catalog) writes no metadata
+file: the catalog's commit is the conditional write, so its store gets no
+probe.
 
 Clearing a stream's plan task starts a new load. What that load does is the
 mode's rule: `replace` swaps the previous load's data, `merge` is
@@ -153,6 +157,121 @@ The connection gives the billing project (`project` extra, or the project of
 table out when the first publish creates it; the column type comes from the
 rows, so there is no `data_type`. A table that already exists with another
 layout fails the commit and is left as it is: use a new table to change it.
+
+## Publishing through an Iceberg REST catalog
+
+Without a catalog, the table is the Iceberg metadata files in the bucket,
+which engines that accept a table location or a metadata file read. Engines
+that only open tables through a catalog (Polaris, Lakekeeper, Nessie and
+the managed catalogs of the warehouses) need the table in that catalog. Name
+it under `sink.catalog`:
+
+```yaml
+streams:
+  orders:
+    source:
+      connection: warehouse_pg
+      table: public.orders
+    sink:
+      connection: lake
+      path: sales/orders
+      catalog:
+        connection: lake_catalog
+        namespace: sales
+        table: orders
+```
+
+The catalog's connection has `conn_type` `iceberg_rest`. Its host is the
+catalog's base URI (the part before `/v1`), its login and password are an
+OAuth2 client id and secret, or its `token` extra is a bearer token. Other
+extras: `warehouse`, `scope`, `oauth2_server_uri`, `sslrootcert` (the PEM
+text of a private CA), `maintenance` (`engine` or `catalog`), `catalog`
+(the catalog's profile, see below), `billing_project` (BigLake only, sent
+as `x-goog-user-project`), `location` and `credentials` (both below).
+
+With a catalog, the catalog is the only pointer to the table. The plan task
+creates the table in the catalog when it does not exist, at the location the
+sink connection and `sink.path` name (or where the catalog chooses, see
+below), before any data is written there, and proves it can commit to it. The commit task publishes each load in one
+catalog commit that holds only if the table is still at the snapshot the
+plan saw, so `replace` and `append` stay exactly once. A commit whose answer
+is lost (a timeout, or a 500, 502 or 504) is read back from the catalog
+before it is retried, so it is never applied twice.
+
+`location` says where a new table goes: `sink`, at the sink connection and
+`sink.path`, or `catalog`, where the catalog chooses (the create then names
+no location, and every task after the plan writes under the location the
+catalog records). The catalog's profile decides when it is absent.
+
+`credentials` says whose keys write the data files: `connection`, the
+default, the sink connection's keys, which must reach the table's location
+(with `location: catalog`, the catalog must place it in the sink
+connection's bucket); or `vended`, short lived keys the catalog vends for
+the table (`X-Iceberg-Access-Delegation: vended-credentials`), fetched again
+before they expire, so a stream runs past their lifetime. Vended keys are
+read for S3 locations in this build.
+
+`glue` and `s3tables` take no token: every request is signed with AWS
+SigV4 (signing name `glue` or `s3tables`). The login and password are the
+access key pair, with the `aws_session_token` extra for temporary keys;
+without them, the pod's keys apply (EKS web identity, the container
+credentials endpoint or the instance metadata, as for an S3 sink). The
+region comes from the host (`glue.<region>.amazonaws.com`), or from the
+`region_name` extra.
+
+Each credential goes only to a host the connection names:
+
+| Credential | Sent to |
+| --- | --- |
+| `token`, or the token from the client id and secret | the catalog host, and only the catalog host |
+| client id and secret | the token endpoint: `oauth2_server_uri`, else the catalog host |
+| AWS keys, the connection's or the pod's | the catalog host, as SigV4 signatures |
+| keys the catalog vends | the storage endpoint the catalog names for those keys |
+| the sink connection's keys | the sink connection's own store |
+
+The engine takes no host from a catalog answer for its own credentials: the
+configuration answer sets only the path prefix and the endpoint list, and a
+store the catalog names gets only the keys the catalog vended for it.
+
+`maintenance` says who expires old snapshots and removes the files they no
+longer name. With `engine`, the commits expire snapshots past the retention
+and the engine's cleanup removes unreferenced files; do not turn on the
+catalog's own snapshot expiry or orphan file removal for the table. With
+`catalog` (for a catalog that does not let outside writers remove files, or
+whose operator runs maintenance), the engine expires nothing and deletes no
+file under the table. When `maintenance` is absent, the catalog's profile
+decides: `catalog` where the catalog runs maintenance itself, `engine`
+elsewhere.
+
+### Catalog profiles
+
+Each catalog refuses different things, so the plan task checks the stream
+against the catalog's profile and fails before any data is written. The
+profile comes from the catalog's URI, or from the `catalog` extra when the
+URI is not the vendor's own (a private endpoint, a proxy):
+
+| `catalog` | Found from | Maintenance | Names | Namespace levels | Refused types | Row level deletes | Sign in |
+|---|---|---|---|---|---|---|---|
+| `generic` (Polaris, Lakekeeper, Nessie) | any other URI | `engine` by default | as given | any | none | all | none, token, client id and secret |
+| `horizon` (Snowflake Horizon Catalog) | `*.snowflakecomputing.com/polaris/api/catalog` | `catalog` only | upper case | one | none | position, deletion vectors | token, client id and secret with scope `session:role:<ROLE>` |
+| `unity` (Databricks Unity Catalog) | `/api/2.1/unity-catalog/iceberg-rest` | `catalog` only | lower case | one | `uuid`, `fixed`, `time` | deletion vectors | token, client id and secret |
+| `glue` (AWS Glue) | `glue.*.amazonaws.com` | `engine` by default | lower case | one | none | all | AWS SigV4 |
+| `s3tables` (Amazon S3 Tables) | `s3tables.*.amazonaws.com` | `catalog` only | lower case | one | none | all | AWS SigV4 |
+| `biglake` (Google BigLake) | `biglake.*.googleapis.com` | `engine` by default | as given | one | none | all | token |
+
+Limits of this build, which the plan names when a stream meets them:
+
+- `horizon`, `unity`, `s3tables` and `biglake` choose the location of a new
+  table themselves (Horizon refuses one in the create, BigLake adds a random
+  suffix), so `location: sink` is refused there; `glue` needs one in the
+  create, so `location: catalog` is refused there.
+- Vended keys are read for S3 only; a table on Google Cloud Storage or Azure
+  needs `credentials: connection` for now. `s3tables` vends none.
+
+A catalog that removes unreferenced files on its own schedule (S3 Tables
+after 3 days by default, Unity Catalog's predictive optimization, Snowflake)
+must keep them longer than the longest run of the stream, from the first
+data task to its commit.
 
 ## Source connections
 

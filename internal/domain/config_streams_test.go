@@ -67,6 +67,7 @@ func TestStreamConfigAcceptsEveryOptionalField(t *testing.T) {
 	s.UnknownTypes = StreamUnknownTypesFail
 	s.OnBadValue = StreamOnBadValueRescue
 	s.DataTasks = MaxStreamDataTasks
+	s.Sink.Catalog = &StreamCatalogConfig{Connection: "lake_catalog", Namespace: "sales.raw", Table: "orders"}
 	if err := streamsConfig(s).Validate(); err != nil {
 		t.Fatalf("valid stream rejected: %v", err)
 	}
@@ -110,6 +111,15 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 		{"key without merge", func(s *StreamConfig) { s.Mode = StreamModeAppend; s.Key = []string{"id"} }, "streams.orders.key applies only"},
 		{"key with default mode", func(s *StreamConfig) { s.Key = []string{"id"} }, "streams.orders.key applies only"},
 		{"no sink path", func(s *StreamConfig) { s.Sink.Path = "" }, "/streams/orders/sink"},
+		{"catalog without table", func(s *StreamConfig) {
+			s.Sink.Catalog = &StreamCatalogConfig{Connection: "c", Namespace: "sales"}
+		}, "/streams/orders/sink/catalog"},
+		{"catalog with an empty namespace level", func(s *StreamConfig) {
+			s.Sink.Catalog = &StreamCatalogConfig{Connection: "c", Namespace: "sales..raw", Table: "t"}
+		}, "/streams/orders/sink/catalog/namespace"},
+		{"catalog without connection", func(s *StreamConfig) {
+			s.Sink.Catalog = &StreamCatalogConfig{Namespace: "sales", Table: "t"}
+		}, "/streams/orders/sink/catalog"},
 		{"lag too large", func(s *StreamConfig) {
 			s.Mode = StreamModeAppend
 			s.CursorColumn = "u"
