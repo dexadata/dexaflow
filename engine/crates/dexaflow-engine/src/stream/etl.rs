@@ -654,6 +654,7 @@ async fn plan<S: PlanSink>(
         generation,
         mode,
         cursor_column: spec.cursor_column.clone(),
+        unique_key: Vec::new(),
     };
     let table = table_of(spec)?;
     // A store that would let two commits both publish fails the plan
@@ -989,6 +990,7 @@ async fn commit<S: Sink>(
         cursor_to: up.plan.cursor_to.clone(),
         cursor_column: up.plan.cursor_column.clone(),
         capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: Vec::new(),
     };
     let report = traced(
         cx,

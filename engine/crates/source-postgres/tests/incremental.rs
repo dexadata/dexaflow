@@ -55,6 +55,7 @@ async fn run(
             generation: generation.clone(),
             mode: LoadMode::Append,
             cursor_column: Some("id".into()),
+            unique_key: Vec::new(),
         },
         |from| async move {
             let mut req = full(table);

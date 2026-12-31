@@ -31,6 +31,8 @@ pub struct PlanTask {
     /// The cursor column of a stream that reads past a cursor (ADR 0128
     /// item 3); `None` for one that reads everything every run.
     pub cursor_column: Option<String>,
+    /// The columns a merge matches rows by; empty for the other modes.
+    pub unique_key: Vec<String>,
 }
 
 impl PlanTask {
@@ -49,6 +51,7 @@ impl PlanTask {
             mode: self.mode,
             cursor_column: self.cursor_column.clone(),
             capture: dexaflow_engine_core::Capture::Cursor,
+            unique_key: self.unique_key.clone(),
         }
     }
 }
@@ -64,6 +67,9 @@ pub struct PlannedGeneration<P> {
     pub mode: LoadMode,
     /// The cursor column of an incremental stream.
     pub cursor_column: Option<String>,
+    /// The unique key of a merge; empty for the other modes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unique_key: Vec<String>,
     /// The sink's cursor the window starts after; `None` before the first
     /// publish, and for a full refresh.
     pub from: Option<Cursor>,
@@ -111,7 +117,31 @@ impl<P> PlannedGeneration<P> {
             cursor_to: self.cursor_to.clone(),
             cursor_column: self.cursor_column.clone(),
             capture: dexaflow_engine_core::Capture::Cursor,
+            unique_key: self.unique_key.clone(),
         }
+    }
+}
+
+/// Refuses a merge without a key, a key without a merge, and a merge on a
+/// sink that cannot change the target and its head in one step (ADR 0127
+/// amendment of 2026-12-31, item 1).
+fn check_merge<S: Sink>(sink: &S, mode: LoadMode, unique_key: &[String]) -> Result<(), Error> {
+    match (mode, unique_key.is_empty()) {
+        (LoadMode::Merge, true) => Err(Error::Invalid(
+            "mode merge needs unique_key: the columns it matches rows by".into(),
+        )),
+        (LoadMode::Merge, false) if sink.class(mode) != SinkClass::Transactional => {
+            Err(Error::Invalid(
+                "this sink cannot merge: mode merge needs a sink that changes the table and \
+                 its head in one transaction; use append or replace"
+                    .into(),
+            ))
+        }
+        (LoadMode::Replace | LoadMode::Append, false) => Err(Error::Invalid(format!(
+            "unique_key is for mode merge; this stream's mode is {}",
+            mode.name()
+        ))),
+        (LoadMode::Merge, false) | (_, true) => Ok(()),
     }
 }
 
@@ -153,6 +183,7 @@ where
             "an incremental stream needs a sink that publishes exactly once for its mode".into(),
         ));
     }
+    check_merge(sink, task.mode, &task.unique_key)?;
     let head = sink.read_cursor().await?;
     // A cursor means something only to the stream, mode and column that
     // stored it: never plan from another's.
@@ -184,6 +215,7 @@ where
         generation: task.generation.clone(),
         mode: task.mode,
         cursor_column: task.cursor_column.clone(),
+        unique_key: task.unique_key.clone(),
         from,
         replaces: head.map(|h| h.commit_id),
         cursor_to,
