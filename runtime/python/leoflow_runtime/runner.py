@@ -1015,7 +1015,8 @@ def _operator_context(task=None, ti=None) -> dict:
         "ds": ds,
         # Airflow writes ts with isoformat(), "+00:00" rather than the "Z" the
         # agent delivers (#3111).
-        "ts": logical_date.isoformat() if logical_date is not None else os.environ.get("LEOFLOW_TS", ""),
+        "ts": (logical_date.isoformat() if logical_date is not None
+               else os.environ.get("LEOFLOW_TS", "")),
         "run_id": run_id,
         "params": params,
         "task_instance": ti,
