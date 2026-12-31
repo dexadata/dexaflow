@@ -22,9 +22,6 @@ use crate::BoxError;
 
 /// One piece of work running on another system.
 pub trait RemoteWork: Send + Sync {
-    /// A short, fixed name of the work, for telemetry.
-    fn kind(&self) -> &'static str;
-
     /// Whether a retry of the task picks this work up again instead of
     /// starting it over.
     fn reattachable(&self) -> bool;

@@ -30,10 +30,6 @@ impl Work {
 }
 
 impl RemoteWork for Work {
-    fn kind(&self) -> &'static str {
-        "test"
-    }
-
     fn reattachable(&self) -> bool {
         self.reattachable
     }

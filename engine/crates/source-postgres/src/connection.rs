@@ -397,10 +397,6 @@ struct RunningQuery {
 }
 
 impl RemoteWork for RunningQuery {
-    fn kind(&self) -> &'static str {
-        "postgres_query"
-    }
-
     fn reattachable(&self) -> bool {
         false
     }
