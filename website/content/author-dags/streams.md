@@ -287,7 +287,10 @@ days for `horizon` (the lowest minimum file age of its orphan file
 deletion). Set `unreferenced_days` on the connection when the table is
 configured otherwise, or for another catalog that removes such files. A
 cursor longer than 4 KiB is kept in a sink record that no snapshot names,
-so those catalogs refuse it at commit; pick a shorter `cursor_column`.
+so the plan refuses it on those catalogs before any data task runs. A
+table that already holds such a cursor, from a build before this check,
+fails the next plan once the catalog removed that record: reset the
+stream's cursor (a replace, or a new table).
 
 ## Source connections
 

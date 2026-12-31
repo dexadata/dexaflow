@@ -309,16 +309,45 @@ trait PlanSink: Sink {
     fn prepare(
         &self,
         _written: &arrow_schema::SchemaRef,
+        _cursor_to: Option<&Cursor>,
     ) -> impl std::future::Future<Output = Result<(), RunError>> + Send {
         std::future::ready(Ok(()))
     }
+
+    /// Warns about a sink setting that is allowed but may be a mistake.
+    fn warn_plan(&self, _log: &mut Log<'_>) {}
 }
 
 impl PlanSink for ParquetSink {
-    async fn prepare(&self, written: &arrow_schema::SchemaRef) -> Result<(), RunError> {
+    async fn prepare(
+        &self,
+        written: &arrow_schema::SchemaRef,
+        cursor_to: Option<&Cursor>,
+    ) -> Result<(), RunError> {
+        // A cursor the sink cannot keep fails here, before any data task.
+        self.check_cursor(cursor_to)?;
         self.ensure_table(written).await?;
         self.check_catalog().await?;
         Ok(())
+    }
+
+    fn warn_plan(&self, log: &mut Log<'_>) {
+        if let Some((set, default)) = self.unreferenced_age_raised() {
+            let _ = log.warn(
+                "unreferenced_days is above the catalog's default",
+                &[
+                    ("days", json!(set.as_secs() / 86_400)),
+                    ("default_days", json!(default.as_secs() / 86_400)),
+                    (
+                        "why",
+                        json!(
+                            "the commit publishes files up to half this age; if the table \
+                             removes unreferenced files sooner, a late commit names removed files"
+                        ),
+                    ),
+                ],
+            );
+        }
     }
 }
 
@@ -669,7 +698,8 @@ async fn plan<S: PlanSink>(
     let written = check_output(spec, planned.schema.arrow_schema(), sink).await?;
     // A catalog table is created here, before any data task writes under
     // its location, and its commit path is proven before a row is read.
-    sink.prepare(&written).await?;
+    sink.prepare(&written, generated.cursor_to.as_ref()).await?;
+    sink.warn_plan(log);
     let text_columns = say_text_columns(planned, log, cx);
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;

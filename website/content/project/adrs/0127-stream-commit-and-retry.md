@@ -277,7 +277,7 @@ whether the catalog applied it.
    so the commit names no file the catalog may already have removed and
    fails the attempt as stale instead. A cursor longer than the inline limit
    lives only in the engine manifest, so these catalogs refuse it at
-   commit. A secret, a token or vended keys go to the catalog, its token
+   plan, before any data task, and again at commit. A secret, a token or vended keys go to the catalog, its token
    endpoint or the vended store over `https`, or plain `http` to a
    loopback emulator; a `catalog` extra may name the profile of a host
    the URI does not tell, never contradict the one it does.
