@@ -129,6 +129,14 @@ fetch-airflow-ui: ## Extract the pinned Airflow UI SPA into internal/ui/assets (
 	echo "found dist at $$dist" ; \
 	rm -rf $(UI_ASSETS_DIR) && mkdir -p $(UI_ASSETS_DIR) ; \
 	docker cp "$$cid":"$$dist/." $(UI_ASSETS_DIR)/ ; \
+	openapi_dir=$$(docker run --rm --entrypoint sh apache/airflow:$(AIRFLOW_UI_VERSION) -c \
+		'find / -type d -path "*/airflow/api_fastapi/core_api/openapi" 2>/dev/null | head -1') ; \
+	if [ -n "$$openapi_dir" ]; then \
+		mkdir -p internal/api/testdata/airflow-openapi ; \
+		docker cp "$$cid":"$$openapi_dir/v2-rest-api-generated.yaml" internal/api/testdata/airflow-openapi/v2-rest-api-generated.yaml ; \
+		docker cp "$$cid":"$$openapi_dir/_private_ui.yaml" internal/api/testdata/airflow-openapi/_private_ui.yaml ; \
+		echo "$(AIRFLOW_UI_VERSION)" > internal/api/testdata/airflow-openapi/VERSION ; \
+	fi ; \
 	docker rm $$cid >/dev/null ; \
 	echo "$(AIRFLOW_UI_VERSION)" > $(UI_ASSETS_DIR)/VERSION ; \
 	echo "extracted $$(find $(UI_ASSETS_DIR) -type f | wc -l | tr -d ' ') files to $(UI_ASSETS_DIR) (VERSION=$(AIRFLOW_UI_VERSION))"
