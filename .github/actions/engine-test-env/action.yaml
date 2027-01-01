@@ -17,7 +17,8 @@ runs:
         # runs here. A throwaway root signs a certificate for localhost:
         # the kit checks that reads verify it and that the public roots
         # refuse it. The key is copied inside the container so the server
-        # user owns it, as Postgres requires.
+        # user owns it, as Postgres requires. The log capture tests read a
+        # replication slot, which needs wal_level = logical.
         mkdir pg-tls && cd pg-tls
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
           -keyout root.key -out root.pem -days 1 -subj "/CN=engine CI root"
@@ -31,7 +32,7 @@ runs:
           -v "$PWD:/certs:ro" --entrypoint bash mirror.gcr.io/library/postgres:18 -c \
           'install -o postgres -m 600 /certs/server.key /tmp/server.key &&
            install -o postgres -m 644 /certs/server.crt /tmp/server.crt &&
-           exec docker-entrypoint.sh postgres -c ssl=on \
+           exec docker-entrypoint.sh postgres -c ssl=on -c wal_level=logical \
              -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key'
         echo "DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT=$PWD/root.pem" >> "$GITHUB_ENV"
         # Over TCP: the server the image runs while it initializes listens

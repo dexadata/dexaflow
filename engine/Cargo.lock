@@ -1320,6 +1320,7 @@ dependencies = [
  "futures-util",
  "object_store",
  "parquet",
+ "postgres-protocol",
  "rustls",
  "serde",
  "serde_json",

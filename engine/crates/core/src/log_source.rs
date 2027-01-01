@@ -69,6 +69,11 @@ pub enum LogEvent {
 }
 
 /// An open read of the log.
+///
+/// The driver drops a [`LogReader::next`] it is still waiting on when it
+/// is told to stop, and calls [`LogReader::consumed`] after that. A reader
+/// therefore loses nothing when `next` is dropped unfinished: an event is
+/// either returned or still to come from the next call.
 pub trait LogReader: Send {
     /// The next event. It waits while the log has nothing new, and
     /// answers [`LogEvent::Idle`] from time to time while it waits.
