@@ -178,7 +178,7 @@ var serverDefaults = map[string]any{
 	"scheduler.pools.enabled": nil,
 	// Off by default (ADR 0062 feature gate): promotion keeps its one-step-per-
 	// tick cadence until an operator opts in.
-	"scheduler.eager_promotion":              false,
+	"scheduler.eager_promotion":              true,
 	"scheduler.max_runs_per_tenant_per_tick": 0, // #2327
 	// Leader write fencing by lease term (ADR 0106, #2329): off by default
 	// for one minor, on under the chart's cluster profile.
@@ -299,7 +299,7 @@ var serverDefaults = map[string]any{
 	"lineage.namespace":                  "dexaflow",
 	"lineage.timeout":                    "5s",
 	"observability.otel.enabled":         false,
-	"observability.otel.endpoint":        DefaultOTelEndpoint,
+	"observability.otel.endpoint":        "",
 	"observability.log_level":            "info",
 	"observability.log_format":           "json",
 	"ui.instance_name":                   "Dexaflow",

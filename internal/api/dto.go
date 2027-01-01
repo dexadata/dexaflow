@@ -162,11 +162,13 @@ func confOrEmptyObject(conf json.RawMessage) json.RawMessage {
 // field is present; values Dexaflow does not track are null/defaults. id is a
 // stable synthetic key (Dexaflow keys task instances by composite, not a UUID).
 type taskInstanceDTO struct {
-	ID               string          `json:"id"`
-	TaskID           string          `json:"task_id"`
-	DagID            string          `json:"dag_id"`
-	DagRunID         string          `json:"dag_run_id"`
-	MapIndex         int             `json:"map_index"`
+	ID       string `json:"id"`
+	TaskID   string `json:"task_id"`
+	DagID    string `json:"dag_id"`
+	DagRunID string `json:"dag_run_id"`
+	MapIndex int    `json:"map_index"`
+	// InLoop is false: task loops (Airflow 3.4) are refused at compile time.
+	InLoop           bool            `json:"in_loop"`
 	LogicalDate      *time.Time      `json:"logical_date"`
 	RunAfter         *time.Time      `json:"run_after"`
 	StartDate        *time.Time      `json:"start_date"`

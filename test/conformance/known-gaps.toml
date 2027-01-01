@@ -158,7 +158,7 @@ paths = ["*/next_cursor", "*/previous_cursor", "*/total_entries_limit"]
 [[gap]]
 id = "dag-read-fields"
 issue = 3112
-reason = "GET dags/{id} and dags/{id}/details differ: default_args empty, max_active_tasks and concurrency null, description empty instead of null, no last_parse_duration, allowed_run_types listed, no owner_links, active_runs_count, rerun_with_latest_version or param source."
+reason = "GET dags/{id} and dags/{id}/details differ: default_args empty, max_active_tasks and concurrency null, description empty instead of null, no last_parse_duration, allowed_run_types listed, no owner_links, rerun_with_latest_version or param source."
 paths = ["ctx_python/dag/*", "ctx_python/dag_details/*"]
 
 [[gap]]

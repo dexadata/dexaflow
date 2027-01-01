@@ -105,25 +105,30 @@ WHERE d.tenant_id = $1 AND d.is_active = true
   AND ($6::text IS NULL OR d.dag_id ILIKE '%' || $6 || '%')
   AND ($7::text IS NULL OR d.dag_id ILIKE $7 || '%')
   AND ($8::text[] IS NULL OR cardinality($8::text[]) = 0 OR d.owner = ANY($8::text[]))
+  AND ($9::text[] IS NULL OR cardinality($9::text[]) = 0
+       OR (CASE WHEN COALESCE(btrim(d.schedule), '') = '' THEN 'NullTimetable'
+                WHEN lower(btrim(d.schedule)) = '@once' THEN 'OnceTimetable'
+                WHEN lower(btrim(d.schedule)) = '@continuous' THEN 'ContinuousTimetable'
+                ELSE 'CronTriggerTimetable' END) = ANY($9::text[]))
   AND (
-      $9::text[] IS NULL
-      OR cardinality($9::text[]) = 0
+      $10::text[] IS NULL
+      OR cardinality($10::text[]) = 0
       OR (
-          CASE WHEN $10::text = 'all'
-               THEN d.tags @> $9::text[]
-               ELSE d.tags && $9::text[]
+          CASE WHEN $11::text = 'all'
+               THEN d.tags @> $10::text[]
+               ELSE d.tags && $10::text[]
           END
       )
   )
   AND (
-      $11::bool IS NULL
-      OR ($11 = true AND EXISTS (
+      $12::bool IS NULL
+      OR ($12 = true AND EXISTS (
           SELECT 1 FROM dag_favorites f
-          WHERE f.tenant_id = $1 AND f.user_id = $12 AND f.dag_id = d.dag_id
+          WHERE f.tenant_id = $1 AND f.user_id = $13 AND f.dag_id = d.dag_id
       ))
-      OR ($11 = false AND NOT EXISTS (
+      OR ($12 = false AND NOT EXISTS (
           SELECT 1 FROM dag_favorites f
-          WHERE f.tenant_id = $1 AND f.user_id = $12 AND f.dag_id = d.dag_id
+          WHERE f.tenant_id = $1 AND f.user_id = $13 AND f.dag_id = d.dag_id
       ))
   )
 `
@@ -137,6 +142,7 @@ type CountDagsWithFilterParams struct {
 	DagDisplayNamePattern       *string      `json:"dag_display_name_pattern"`
 	DagDisplayNamePrefixPattern *string      `json:"dag_display_name_prefix_pattern"`
 	Owners                      []string     `json:"owners"`
+	TimetableTypes              []string     `json:"timetable_types"`
 	Tags                        []string     `json:"tags"`
 	TagsMatchMode               *string      `json:"tags_match_mode"`
 	IsFavorite                  *bool        `json:"is_favorite"`
@@ -153,6 +159,7 @@ func (q *Queries) CountDagsWithFilter(ctx context.Context, arg CountDagsWithFilt
 		arg.DagDisplayNamePattern,
 		arg.DagDisplayNamePrefixPattern,
 		arg.Owners,
+		arg.TimetableTypes,
 		arg.Tags,
 		arg.TagsMatchMode,
 		arg.IsFavorite,
@@ -626,6 +633,40 @@ func (q *Queries) InsertDagVersion(ctx context.Context, arg InsertDagVersionPara
 	return i, err
 }
 
+const listDagTimetableTypes = `-- name: ListDagTimetableTypes :many
+SELECT DISTINCT (CASE WHEN COALESCE(btrim(d.schedule), '') = '' THEN 'NullTimetable'
+            WHEN lower(btrim(d.schedule)) = '@once' THEN 'OnceTimetable'
+            WHEN lower(btrim(d.schedule)) = '@continuous' THEN 'ContinuousTimetable'
+            ELSE 'CronTriggerTimetable' END)::text AS timetable_type
+FROM dags d
+WHERE d.tenant_id = $1 AND d.is_active = true
+ORDER BY 1
+`
+
+// The timetable classes the tenant's active DAGs use, by the name Airflow
+// gives each schedule (Airflow 3.4 /ui/dags/timetable_types): no schedule is
+// NullTimetable, @once OnceTimetable, @continuous ContinuousTimetable and a
+// cron or preset CronTriggerTimetable, Airflow 3's default for a cron string.
+func (q *Queries) ListDagTimetableTypes(ctx context.Context, tenantID pgtype.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listDagTimetableTypes, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var timetable_type string
+		if err := rows.Scan(&timetable_type); err != nil {
+			return nil, err
+		}
+		items = append(items, timetable_type)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDagVersions = `-- name: ListDagVersions :many
 SELECT v.id, v.version, v.created_at, v.image_reference, v.spec_hash, v.build_info,
        COALESCE(v.id = d.current_version_id, false)::boolean AS is_current,
@@ -839,33 +880,38 @@ WHERE d.tenant_id = $1 AND d.is_active = true
   AND ($8::text IS NULL OR d.dag_id ILIKE '%' || $8 || '%')
   AND ($9::text IS NULL OR d.dag_id ILIKE $9 || '%')
   AND ($10::text[] IS NULL OR cardinality($10::text[]) = 0 OR d.owner = ANY($10::text[]))
+  AND ($11::text[] IS NULL OR cardinality($11::text[]) = 0
+       OR (CASE WHEN COALESCE(btrim(d.schedule), '') = '' THEN 'NullTimetable'
+                WHEN lower(btrim(d.schedule)) = '@once' THEN 'OnceTimetable'
+                WHEN lower(btrim(d.schedule)) = '@continuous' THEN 'ContinuousTimetable'
+                ELSE 'CronTriggerTimetable' END) = ANY($11::text[]))
   AND (
-      $11::text[] IS NULL
-      OR cardinality($11::text[]) = 0
+      $12::text[] IS NULL
+      OR cardinality($12::text[]) = 0
       OR (
-          CASE WHEN $12::text = 'all'
-               THEN d.tags @> $11::text[]
-               ELSE d.tags && $11::text[]
+          CASE WHEN $13::text = 'all'
+               THEN d.tags @> $12::text[]
+               ELSE d.tags && $12::text[]
           END
       )
   )
   AND (
-      $13::bool IS NULL
-      OR ($13 = true AND EXISTS (
+      $14::bool IS NULL
+      OR ($14 = true AND EXISTS (
           SELECT 1 FROM dag_favorites f
-          WHERE f.tenant_id = $1 AND f.user_id = $14 AND f.dag_id = d.dag_id
+          WHERE f.tenant_id = $1 AND f.user_id = $15 AND f.dag_id = d.dag_id
       ))
-      OR ($13 = false AND NOT EXISTS (
+      OR ($14 = false AND NOT EXISTS (
           SELECT 1 FROM dag_favorites f
-          WHERE f.tenant_id = $1 AND f.user_id = $14 AND f.dag_id = d.dag_id
+          WHERE f.tenant_id = $1 AND f.user_id = $15 AND f.dag_id = d.dag_id
       ))
   )
 ORDER BY
-  CASE WHEN $15::text IN ('-dag_id', '-dag_display_name') THEN d.dag_id END DESC,
-  CASE WHEN $15::text = 'last_run_state' THEN l.state::text END ASC NULLS LAST,
-  CASE WHEN $15::text = '-last_run_state' THEN l.state::text END DESC NULLS LAST,
-  CASE WHEN $15::text = 'last_run_start_date' THEN l.started_at END ASC NULLS LAST,
-  CASE WHEN $15::text = '-last_run_start_date' THEN l.started_at END DESC NULLS LAST,
+  CASE WHEN $16::text IN ('-dag_id', '-dag_display_name') THEN d.dag_id END DESC,
+  CASE WHEN $16::text = 'last_run_state' THEN l.state::text END ASC NULLS LAST,
+  CASE WHEN $16::text = '-last_run_state' THEN l.state::text END DESC NULLS LAST,
+  CASE WHEN $16::text = 'last_run_start_date' THEN l.started_at END ASC NULLS LAST,
+  CASE WHEN $16::text = '-last_run_start_date' THEN l.started_at END DESC NULLS LAST,
   d.dag_id ASC
 LIMIT $2 OFFSET $3
 `
@@ -881,6 +927,7 @@ type ListDagsWithFilterParams struct {
 	DagDisplayNamePattern       *string      `json:"dag_display_name_pattern"`
 	DagDisplayNamePrefixPattern *string      `json:"dag_display_name_prefix_pattern"`
 	Owners                      []string     `json:"owners"`
+	TimetableTypes              []string     `json:"timetable_types"`
 	Tags                        []string     `json:"tags"`
 	TagsMatchMode               *string      `json:"tags_match_mode"`
 	IsFavorite                  *bool        `json:"is_favorite"`
@@ -930,6 +977,7 @@ func (q *Queries) ListDagsWithFilter(ctx context.Context, arg ListDagsWithFilter
 		arg.DagDisplayNamePattern,
 		arg.DagDisplayNamePrefixPattern,
 		arg.Owners,
+		arg.TimetableTypes,
 		arg.Tags,
 		arg.TagsMatchMode,
 		arg.IsFavorite,

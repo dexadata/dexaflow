@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/dexadata/dexaflow/internal/observability/otelscope"
 )
 
 // Metrics records HTTP request metrics. observability.Metrics implements it.
@@ -21,7 +23,7 @@ type Metrics interface {
 // skipped, so the middleware is safe in tests.
 func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc {
 	if tracer == nil {
-		tracer = otel.Tracer("leoflow")
+		tracer = otel.Tracer(otelscope.Name)
 	}
 	return func(c *gin.Context) {
 		start := time.Now()

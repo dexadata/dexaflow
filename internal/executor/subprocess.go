@@ -228,8 +228,8 @@ func perDagVenvEnv(perDagPy, basePATH string) []string {
 // agentEnv builds the environment injected into the agent process. The
 // agent dials the server on loopback without TLS, and says so with
 // LEOFLOW_AGENT_INSECURE=true unless the server process was started with a
-// value of its own, which the agent inherits: the agent's own default becomes
-// TLS in v1.0.0 (#2690), and a Lite run must not depend on it.
+// value of its own, which the agent inherits: the agent's own default is TLS
+// since 0.7.0 (#2810), so a Local run must state plaintext.
 func agentEnv(req Request) []string {
 	env := make([]string, 0, 4+len(req.Env))
 	env = append(env,
