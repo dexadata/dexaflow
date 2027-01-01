@@ -240,6 +240,34 @@ fn an_object_store_error_is_classed_by_kind_without_its_path() {
             "not_found",
         ),
         (
+            Obj::Store(object_store::Error::PermissionDenied {
+                path: "secret/path".to_owned(),
+                source: "x".into(),
+            }),
+            "permission_denied",
+        ),
+        (
+            Obj::Store(object_store::Error::Unauthenticated {
+                path: "secret/path".to_owned(),
+                source: "x".into(),
+            }),
+            "unauthenticated",
+        ),
+        (
+            Obj::Store(object_store::Error::Precondition {
+                path: "secret/path".to_owned(),
+                source: "x".into(),
+            }),
+            "precondition",
+        ),
+        (
+            Obj::Store(object_store::Error::NotImplemented {
+                operation: "secret".to_owned(),
+                implementer: String::new(),
+            }),
+            "object_store",
+        ),
+        (
             Obj::ObjectChanged {
                 path: "secret/path".to_owned(),
             },
