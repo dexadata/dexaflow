@@ -127,27 +127,23 @@ const NOT_NAMES: &[&str] = &[
 /// The qualified names in `tokens`, unqualified ones in `schema`.
 fn names(tokens: &[Token], schema: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < tokens.len() {
-        let Token::Word { text, .. } = &tokens[i] else {
-            i += 1;
+    let mut rest = tokens;
+    while let Some((first, tail)) = rest.split_first() {
+        rest = tail;
+        let Token::Word { text, .. } = first else {
             continue;
         };
-        if tokens[i]
+        if first
             .keyword()
             .is_some_and(|k| NOT_NAMES.contains(&k.as_str()))
         {
-            i += 1;
             continue;
         }
-        if tokens.get(i + 1) == Some(&Token::Dot)
-            && let Some(Token::Word { text: table, .. }) = tokens.get(i + 2)
-        {
+        if let [Token::Dot, Token::Word { text: table, .. }, after @ ..] = rest {
             out.push(format!("{text}.{table}"));
-            i += 3;
+            rest = after;
         } else {
             out.push(format!("{schema}.{text}"));
-            i += 1;
         }
     }
     out
