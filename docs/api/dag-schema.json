@@ -265,13 +265,13 @@
         },
         "sink": {
           "type": "object",
-          "required": ["conn_id", "path"],
+          "required": ["conn_id"],
           "additionalProperties": false,
           "properties": {
             "conn_id": { "type": "string", "minLength": 1, "maxLength": 250 },
-            "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
-            "format": { "type": "string", "enum": ["parquet", "bigquery"], "description": "Default parquet. bigquery loads sink.table from Parquet files staged under path." },
-            "table": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){1,2}$", "maxLength": 1024, "description": "The BigQuery table, dataset.table or project.dataset.table; only with format bigquery." },
+            "path": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "Required with formats parquet and bigquery; a postgres sink has none." },
+            "format": { "type": "string", "enum": ["parquet", "bigquery", "postgres"], "description": "Default parquet. bigquery loads sink.table from Parquet files staged under path. postgres copies into sink.table on the connection's database." },
+            "table": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){1,2}$", "maxLength": 1024, "description": "The BigQuery table (dataset.table or project.dataset.table) with format bigquery, the Postgres table (schema.table) with format postgres; refused with format parquet." },
             "partition_by": { "type": "object", "additionalProperties": false, "required": ["field"], "properties": { "field": { "type": "string", "minLength": 1, "maxLength": 300 }, "granularity": { "type": "string", "enum": ["hour", "day", "month", "year"] } }, "description": "The BigQuery table's time partitioning, as dbt names it; only with format bigquery." },
             "cluster_by": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 300 }, "description": "The BigQuery table's clustering columns, as dbt names them; only with format bigquery." },
             "catalog": {
@@ -373,6 +373,11 @@
         "task_group": {
           "type": "string",
           "description": "The id of the innermost task group the task belongs to (#2338). A UI construct only: the task runs like any other."
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the grid, the graph and the task detail show for the task, as Airflow's task_display_name; without it they show the task id. A stream's commit task names its load mode (commit · merge)."
         },
         "type": {
           "type": "string",

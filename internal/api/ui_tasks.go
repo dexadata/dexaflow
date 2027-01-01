@@ -125,6 +125,15 @@ func retryDelayDTO(secs *int) timeDeltaDTO {
 	return timeDeltaDTO{Type: "TimeDelta", Days: s / 86400, Seconds: s % 86400}
 }
 
+// taskDisplayName is the task's display name, or its id when it has none,
+// as Airflow fills task_display_name.
+func taskDisplayName(t domain.TaskSpec) string {
+	if t.DisplayName != "" {
+		return t.DisplayName
+	}
+	return t.TaskID
+}
+
 func toTaskResponse(spec domain.DAGSpec, t domain.TaskSpec) taskResponseDTO {
 	tr := strSafe(string(t.TriggerRule), "all_success")
 	retries := 0
@@ -133,7 +142,7 @@ func toTaskResponse(spec domain.DAGSpec, t domain.TaskSpec) taskResponseDTO {
 	}
 	return taskResponseDTO{
 		TaskID:            t.TaskID,
-		TaskDisplayName:   t.TaskID,
+		TaskDisplayName:   taskDisplayName(t),
 		Owner:             strPtrOrNil(spec.Owner),
 		OperatorName:      operatorName(t),
 		ClassRef:          classRef(t),

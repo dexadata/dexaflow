@@ -11,7 +11,9 @@ use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{Cursor, Error, NameFold, Source, WorkRegistry};
 use dexaflow_source_contract::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange};
 use dexaflow_source_mysql::MySqlSource;
+use dexaflow_source_object_store::{Format, ObjectStoreSource};
 use dexaflow_source_postgres::PostgresSource;
+use opentelemetry::KeyValue;
 
 use super::etl::{DEFAULT_SAFETY_LAG, RunError};
 use super::{Connection, OnBadValue, SchemaChange, StreamSpec, UnknownTypes};
@@ -33,14 +35,12 @@ pub trait Planned {
 pub trait Connector:
     Source<Plan: Planned, Error: crate::telemetry::ErrorClass> + Sized + 'static
 {
-    /// The `db.system.name` of its spans.
-    const SYSTEM: &'static str;
-    /// The port of a connection that names none.
-    const DEFAULT_PORT: u16;
-    /// The database of a connection that names none.
-    const DEFAULT_DATABASE: &'static str;
-    /// The `db.operation.name` of a split's read.
+    /// The operation name of a split's read.
     const READ_OPERATION: &'static str;
+
+    /// The client attributes of a span of `operation` to the source, by
+    /// the semantic conventions of its kind. No credential.
+    fn client_attributes(conn: &Connection, operation: &'static str) -> Vec<KeyValue>;
 
     /// The source of a stream's connection, reading in batches of `limits`.
     ///
@@ -98,6 +98,36 @@ pub const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
 
 /// The connection types of the MySQL source.
 pub const MYSQL_TYPES: &[&str] = &["mysql"];
+
+/// The client attributes of a span to a source database, by the stable
+/// database and server semantic conventions: `system` is its
+/// `db.system.name`, `port` and `database` what a connection that names
+/// none reaches.
+#[must_use]
+pub fn database_attributes(
+    conn: &Connection,
+    operation: &'static str,
+    system: &'static str,
+    port: u16,
+    database: &str,
+) -> Vec<KeyValue> {
+    let mut attrs = vec![
+        KeyValue::new("db.system.name", system),
+        KeyValue::new("db.operation.name", operation),
+    ];
+    let database = conn.database.as_deref().unwrap_or(database);
+    if !database.is_empty() {
+        attrs.push(KeyValue::new("db.namespace", database.to_owned()));
+    }
+    if let Some(host) = &conn.host {
+        attrs.push(KeyValue::new("server.address", host.clone()));
+    }
+    attrs.push(KeyValue::new(
+        "server.port",
+        i64::from(conn.port.unwrap_or(port)),
+    ));
+    attrs
+}
 
 /// The source's read mode: past the sink's cursor `from` for an
 /// incremental stream, everything otherwise.
@@ -182,10 +212,11 @@ impl Planned for dexaflow_source_postgres::Plan {
 }
 
 impl Connector for PostgresSource {
-    const SYSTEM: &'static str = "postgresql";
-    const DEFAULT_PORT: u16 = 5432;
-    const DEFAULT_DATABASE: &'static str = "postgres";
     const READ_OPERATION: &'static str = "copy";
+
+    fn client_attributes(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
+        database_attributes(conn, operation, "postgresql", 5432, "postgres")
+    }
 
     fn build(
         spec: &StreamSpec,
@@ -196,7 +227,7 @@ impl Connector for PostgresSource {
         let config = dexaflow_source_postgres::config(
             conn.host.as_deref(),
             conn.port,
-            conn.database.as_deref().unwrap_or(Self::DEFAULT_DATABASE),
+            conn.database.as_deref().unwrap_or("postgres"),
             conn.user.as_deref().unwrap_or("postgres"),
             conn.secret.as_ref().map(super::Secret::expose),
             &conn.extras,
@@ -289,10 +320,11 @@ impl Planned for dexaflow_source_mysql::Plan {
 }
 
 impl Connector for MySqlSource {
-    const SYSTEM: &'static str = "mysql";
-    const DEFAULT_PORT: u16 = 3306;
-    const DEFAULT_DATABASE: &'static str = "";
     const READ_OPERATION: &'static str = "execute";
+
+    fn client_attributes(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
+        database_attributes(conn, operation, "mysql", 3306, "")
+    }
 
     /// The MySQL source does not register its queries yet: a stop ends
     /// the task, and a query the server runs on ends with its connection.
@@ -383,6 +415,135 @@ impl Connector for MySqlSource {
             e => Error::store(e),
         }
     }
+}
+
+/// The connection types of the file source: the stores the sink writes to.
+#[must_use]
+pub fn is_file_source(conn_type: &str) -> bool {
+    super::store::is_store(conn_type)
+}
+
+impl Planned for dexaflow_source_object_store::Plan {
+    fn arrow_schema(&self) -> SchemaRef {
+        dexaflow_source_object_store::Plan::arrow_schema(self)
+    }
+
+    fn split_reason(&self) -> &'static str {
+        "row groups and files packed to the split size"
+    }
+}
+
+impl Connector for ObjectStoreSource {
+    const READ_OPERATION: &'static str = "read";
+
+    /// No database convention applies to a store: the operation, and the
+    /// cloud provider of a bucket.
+    fn client_attributes(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
+        let mut attrs = vec![KeyValue::new("dexaflow.source.operation", operation)];
+        let t = conn.conn_type.as_str();
+        if super::store::GCS_TYPES.contains(&t) {
+            attrs.push(KeyValue::new("cloud.provider", "gcp"));
+        } else if super::store::S3_TYPES.contains(&t) {
+            attrs.push(KeyValue::new("cloud.provider", "aws"));
+        }
+        attrs
+    }
+
+    /// The store the connection names, opened as the sink opens it: the
+    /// same credentials and the same endpoint rule.
+    ///
+    /// An object read needs no cancel on the server: a stop drops it.
+    fn build(
+        spec: &StreamSpec,
+        conn: &Connection,
+        limits: BatchLimits,
+        _work: &Arc<WorkRegistry>,
+    ) -> Result<Self, RunError> {
+        let opened = super::store::open_at(&file_place(spec)?, conn, "source")?;
+        Ok(Self::new(opened.store, ConnectionLimits::default()).with_batch_limits(limits))
+    }
+
+    /// `source.table` is the prefix of the files under the connection's
+    /// path; their extension names the format. An incremental stream's
+    /// cursor is the files' last modified time.
+    fn request(
+        spec: &StreamSpec,
+        conn: &Connection,
+        from: Option<&Cursor>,
+        published: Option<Vec<String>>,
+        fold: NameFold,
+    ) -> Result<Self::Request, RunError> {
+        use dexaflow_source_object_store::{LAST_MODIFIED, PlanRequest};
+        if spec.on_bad_value == Some(OnBadValue::Rescue) {
+            return Err(RunError::Unsupported(
+                "on_bad_value: rescue is not read by the file source of this build; \
+                 a value its column cannot hold fails the read"
+                    .into(),
+            ));
+        }
+        let opened = super::store::open_at(&file_place(spec)?, conn, "source")?;
+        let dataset = opened.root.as_ref().to_owned();
+        let mut request = match &spec.cursor_column {
+            None => PlanRequest::full(&dataset, Format::Detect),
+            Some(c) if c == LAST_MODIFIED => PlanRequest::incremental(
+                &dataset,
+                Format::Detect,
+                spec.safety_lag_seconds
+                    .map_or(DEFAULT_SAFETY_LAG, Duration::from_secs),
+                from,
+            )
+            .map_err(|e| RunError::Failed(Error::Invalid(e.to_string())))?,
+            Some(c) => {
+                return Err(RunError::Unsupported(format!(
+                    "files are read incrementally by their last modified time: set cursor_column \
+                     to {LAST_MODIFIED:?}, not {c:?}"
+                )));
+            }
+        };
+        request.on_schema_change = schema_policy(spec);
+        request.previous_columns = published;
+        request.name_fold = fold;
+        Ok(request)
+    }
+
+    fn plan_error(e: Self::Error) -> Error {
+        use dexaflow_source_object_store::Error as FileError;
+        match e {
+            FileError::SchemaChanged { ref change, .. } => schema_mismatch(&e, change),
+            FileError::Format { .. } | FileError::Refused { .. } | FileError::InvalidRequest(_) => {
+                Error::Invalid(e.to_string())
+            }
+            e => Error::store(e),
+        }
+    }
+
+    /// A file that changed under the plan is gone for every retry of this
+    /// plan: the next plan lists the new version.
+    fn read_error(e: Self::Error) -> Error {
+        use dexaflow_source_object_store::Error as FileError;
+        match e {
+            FileError::Value { .. }
+            | FileError::Format { .. }
+            | FileError::Refused { .. }
+            | FileError::SchemaChanged { .. }
+            | FileError::ObjectChanged { .. }
+            | FileError::InvalidRequest(_) => Error::Invalid(e.to_string()),
+            e @ FileError::Store(_) => Error::store(e),
+        }
+    }
+}
+
+/// Where a file stream's files are: `source.table` under the connection.
+fn file_place(spec: &StreamSpec) -> Result<super::store::Place<'_>, RunError> {
+    Ok(super::store::Place {
+        conn_id: &spec.source.conn_id,
+        field: "source.table",
+        path: spec.source.table.as_deref().ok_or_else(|| {
+            RunError::Unsupported(
+                "a file stream reads the files under source.table; source.query is not read".into(),
+            )
+        })?,
+    })
 }
 
 #[cfg(test)]

@@ -263,7 +263,12 @@ type TaskGroupSpec struct {
 
 // TaskSpec describes a single unit of work within a DAG.
 type TaskSpec struct {
-	TaskID      string      `json:"task_id"`
+	TaskID string `json:"task_id"`
+	// DisplayName is what the grid, the graph and the task detail show for
+	// the task, as Airflow's task_display_name; empty shows the task id.
+	// Only the stream expansion sets it today (a commit task names its load
+	// mode, "commit · merge").
+	DisplayName string      `json:"display_name,omitempty"`
 	Type        TaskType    `json:"type"`
 	DependsOn   []string    `json:"depends_on,omitempty"`
 	TriggerRule TriggerRule `json:"trigger_rule,omitempty"`

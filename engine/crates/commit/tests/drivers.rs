@@ -62,6 +62,7 @@ fn plan() -> CommitPlan {
         cursor_to: Some(Cursor("9".into())),
         cursor_column: None,
         capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: Vec::new(),
     }
 }
 

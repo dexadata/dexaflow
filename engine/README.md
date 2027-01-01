@@ -16,6 +16,7 @@ environment variables and exit codes, so the engine needs no gRPC client.
 | `crates/source-postgres` | The Postgres source: binary COPY decoded straight into Arrow, read plans, the type mapping table (ADR 0128, ADR 0129). |
 | `crates/source-contract` | What every source decides the same way: views, the cursor window with its safety lag, the snapshot budget, the schema policy across plans. |
 | `crates/source-mysql` | The MySQL source: its own client of the protocol, binary rows decoded straight into Arrow, TLS verified by default, snapshot or windowed plans. |
+| `crates/source-object-store` | Parquet and CSV files on S3, GCS, Azure or a local folder: reads pinned to the versions the plan listed, strict CSV types, splits by row groups and files. |
 
 ## Working here
 
@@ -126,7 +127,19 @@ on an integer cursor, which data tasks in separate pods can share, where a
 full refresh stays on one task. It reads Postgres (`postgres`, `postgresql`)
 or MySQL (`mysql`: `source.table` is `database.table` or a table of the
 connection's database; extras `ssl-mode`, `ssl-ca` and `connect_timeout`,
-TLS verified unless `ssl-mode` is `DISABLED`) into Parquet on a local directory
+TLS verified unless `ssl-mode` is `DISABLED`), or Parquet and CSV files
+from any store the sink writes to, opened with the sink's credential and
+endpoint rules (`source.table` is the prefix of the files under the
+connection's path, and their extension names the format; CSV is read with a
+header row, every column as text; an incremental stream sets
+`cursor_column` to `_last_modified`, the files' own time, and stores with
+the bound the versions it read inside the safety lag, so a file listed late
+is read once, even with a lag under a second, since stores date objects to
+the second and the lookback is at least one; the cursor grows by about 130
+bytes per file in the lag, so a sink that keeps cursors inline under 4 KiB
+needs a lag that holds fewer than some 30 files; the listed versions are an
+immutable input, so the splits
+spread over data tasks in any mode) into Parquet on a local directory
 (`fs`, with `extra.path`), a Google Cloud Storage bucket
 (`google_cloud_platform`, with `extra.path` as `gs://bucket/prefix`) or an S3
 bucket (`aws`, with `extra.path` as `s3://bucket/prefix`). Credentials come
@@ -209,9 +222,9 @@ A sink that stores names in one case (a warehouse that upper cases
 unquoted identifiers) says so, and the plan compares the source's names
 with the table's in that case, naming a new column as the source spells
 it; two source columns the sink would store as one name fail the plan
-under every policy, naming both. The MySQL source applies the same policy
-to the published table, and it refuses `on_bad_value: rescue` and reads
-no column type it has no mapping for, naming the column and a cast.
+under every policy, naming both. The MySQL and file sources apply the same
+policy to the published table, and they refuse `on_bad_value: rescue`; MySQL
+reads no column type it has no mapping for, naming the column and a cast.
 Exit codes: 0 done, 1 failed in a way a retry may pass (storage, a stop, a
 lost attempt), 3 failed in a way a retry repeats (the task's inputs, a
 broken record, a schema mismatch, another generation published first), 4 a
@@ -288,6 +301,17 @@ docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.4
 export DEXAFLOW_ENGINE_TEST_MYSQL="mysql://root:root@127.0.0.1:3306?ssl-mode=DISABLED"
 ```
 
+The object storage kit always runs on a local folder, and also on an S3
+compatible server when `DEXAFLOW_ENGINE_TEST_S3` names a bucket there (the
+same variable and LocalStack bucket the stream tests use);
+`tests/etl_files.rs` reads files from a local folder with no server:
+
+```sh
+docker run -d -p 4566:4566 -e SERVICES=s3 localstack/localstack:4
+curl -X PUT http://127.0.0.1:4566/engine-lake
+export DEXAFLOW_ENGINE_TEST_S3="http://test:test@127.0.0.1:4566/engine-lake"
+```
+
 ## Sink type table
 
 Every source maps its types to Arrow (each source documents its own table,
@@ -336,8 +360,13 @@ when they fit `NUMERIC(38, 9)` and as `BIGNUMERIC` otherwise.
 
 A column read as text carries the source's type name in the Arrow field
 metadata `dexaflow.source_type`, and the sink writes it in the field's
-`doc` ("the source's inet, read as text"), so a reader knows what the text
-stands for and a change of the source type is still a schema change. The
+`doc` as one fixed line with the Arrow type of a widened column, either
+key left out when it has none (`dexaflow: arrow_type=UInt32;
+source_type=inet`), so a reader knows what the text stands for and a
+change of either is still a schema change. The sink reads only that form:
+any other doc on a table is kept as it is and says nothing, and the
+sentences earlier heads carry ("widened from the source's Arrow type
+UInt32", "the source's inet, read as text") read as the same keys. The
 Postgres source casts such a column with `::text` in its `COPY`, so the
 text is the server's own rendering (`$12.34` for `money`, `1 day 02:00:00`
 for `interval`, `{1,2}` for an array). It does so for every type its table

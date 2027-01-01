@@ -72,7 +72,7 @@ impl<W: Warehouse> BigQuerySink<W> {
     /// long.
     pub fn new(warehouse: W, staging: ParquetStaging, target: TableId) -> Result<Self, Error> {
         Ok(Self {
-            inner: WarehouseSink::new(Bq(warehouse), staging, target)?,
+            inner: WarehouseSink::new(Bq::new(warehouse), staging, target)?,
         })
     }
 
@@ -142,7 +142,19 @@ impl<W: Warehouse> BigQuerySink<W> {
 
 /// A BigQuery [`Warehouse`] seen as the shared protocol's warehouse, with
 /// BigQuery's job ids, column rules and layout.
-pub(crate) struct Bq<W>(W);
+///
+/// Its job ids end with a token drawn when the sink is built. The commit,
+/// try and epoch alone repeat across installs writing to one project and
+/// after a database reset, and BigQuery keeps a job id for months: a load
+/// or publish under a reused id would be answered by another sink's job.
+/// A lost reply is asked again by the same sink, under the same id.
+pub(crate) struct Bq<W>(W, String);
+
+impl<W> Bq<W> {
+    fn new(warehouse: W) -> Self {
+        Self(warehouse, uuid::Uuid::new_v4().simple().to_string())
+    }
+}
 
 impl<W: Warehouse> dexaflow_sink_warehouse::Warehouse for Bq<W> {
     type Table = TableId;
@@ -156,7 +168,7 @@ impl<W: Warehouse> dexaflow_sink_warehouse::Warehouse for Bq<W> {
         (t, e): (u32, u64),
         run: u32,
     ) -> Result<String, Error> {
-        let id = format!("dexaflow_{kind}_{commit_id}_{t}_{e}_{run}");
+        let id = format!("dexaflow_{kind}_{commit_id}_{t}_{e}_{run}_{}", self.1);
         names::check_job_id(&id)?;
         Ok(id)
     }
@@ -243,8 +255,8 @@ fn layout(spec: &LayoutSpec, table_schema: &str) -> Result<Layout, Error> {
                 .as_str()
             {
                 "date" => TimeType::Date,
-                "timestamptz" => TimeType::Timestamp,
-                "timestamp" => TimeType::Datetime,
+                // The load gives a zoneless timestamp the type TIMESTAMP.
+                "timestamptz" | "timestamp" => TimeType::Timestamp,
                 other => {
                     return Err(Error::Invalid(format!(
                         "partition_by {}: a {other} column; partition by a date or timestamp column",
@@ -294,8 +306,7 @@ fn fields(table_schema: &str) -> Result<Vec<Field>, Error> {
 /// The BigQuery types the load job gives a staged column of type `arrow`:
 /// the Parquet sink's type table, then the load's own mapping, with
 /// decimals as NUMERIC when they fit (38, 9) and BIGNUMERIC otherwise.
-/// Empty for a type the staging does not write. A zoneless timestamp may
-/// load as either, so both are taken until a live run pins it.
+/// Empty for a type the staging does not write.
 fn load_types(arrow: &DataType) -> &'static [&'static str] {
     const fn decimal(precision: u8, scale: i8) -> &'static [&'static str] {
         if scale >= 0 && scale <= 9 && (precision as i16) - (scale as i16) <= 29 {
@@ -322,8 +333,8 @@ fn load_types(arrow: &DataType) -> &'static [&'static str] {
         }
         DataType::Date32 => &["DATE"],
         DataType::Time64(TimeUnit::Microsecond) => &["TIME"],
-        DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => &["TIMESTAMP"],
-        DataType::Timestamp(TimeUnit::Microsecond, None) => &["DATETIME", "TIMESTAMP"],
+        // A zoneless timestamp loads as TIMESTAMP too (live run of 2026-12-31).
+        DataType::Timestamp(TimeUnit::Microsecond, _) => &["TIMESTAMP"],
         DataType::Utf8 | DataType::LargeUtf8 => &["STRING"],
         DataType::Binary | DataType::LargeBinary | DataType::FixedSizeBinary(_) => &["BYTES"],
         _ => &[],
@@ -432,7 +443,7 @@ mod tests {
             (DataType::Date32, &["DATE"]),
             (DataType::Time64(TimeUnit::Microsecond), &["TIME"]),
             (ts(Some("UTC")), &["TIMESTAMP"]),
-            (ts(None), &["DATETIME", "TIMESTAMP"]),
+            (ts(None), &["TIMESTAMP"]),
             (DataType::Utf8, &["STRING"]),
             (DataType::LargeUtf8, &["STRING"]),
             (DataType::Binary, &["BYTES"]),
@@ -505,9 +516,56 @@ mod tests {
     }
 
     #[test]
+    fn a_zoneless_timestamp_partitions_as_a_timestamp() {
+        // The load gives a zoneless Parquet timestamp the BigQuery type
+        // TIMESTAMP (live run of 2026-12-31), so its partitions truncate a
+        // TIMESTAMP.
+        let schema = r#"{"type":"struct","schema-id":0,"fields":[
+            {"id":1,"name":"at","required":false,"type":"timestamp"},
+            {"id":2,"name":"tz","required":false,"type":"timestamptz"}]}"#;
+        for field in ["at", "tz"] {
+            let spec = super::LayoutSpec {
+                partition: Some(super::PartitionBy {
+                    field: field.into(),
+                    granularity: crate::Granularity::Day,
+                }),
+                cluster: Vec::new(),
+            };
+            let layout = super::layout(&spec, schema).unwrap();
+            assert_eq!(
+                layout.partition.unwrap().kind,
+                crate::TimeType::Timestamp,
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn job_ids_are_unique_to_the_sink() {
+        use dexaflow_sink_warehouse::Warehouse as _;
+        let stream = dexaflow_engine_core::StreamRef::new("t", "d", "s").unwrap();
+        let generation = dexaflow_engine_core::Generation {
+            run_id: "scheduled__2026-12-31".into(),
+            plan_try: 1,
+            plan_epoch: 1,
+        };
+        let commit = dexaflow_engine_core::CommitId::of(&stream, &generation);
+        let (a, b) = (super::Bq::new(Unused), super::Bq::new(Unused));
+        let id = a.statement_id("load", &commit, (1, 1), 0).unwrap();
+        // The same sink asks the same job again after a lost reply.
+        assert_eq!(id, a.statement_id("load", &commit, (1, 1), 0).unwrap());
+        // Another sink with the same commit, try and epoch (another install
+        // writing to the project, or one whose database was reset) never
+        // gets an answer from this sink's job.
+        assert_ne!(id, b.statement_id("load", &commit, (1, 1), 0).unwrap());
+        assert_ne!(id, a.statement_id("publish", &commit, (1, 1), 0).unwrap());
+        assert_ne!(id, a.statement_id("load", &commit, (1, 1), 1).unwrap());
+    }
+
+    #[test]
     fn the_protocol_checks_columns_with_bigquery_rules() {
         use dexaflow_sink_warehouse::Warehouse as _;
-        let bq = super::Bq(Unused);
+        let bq = super::Bq::new(Unused);
         bq.check_column("order_id").unwrap();
         assert!(bq.check_column("a`b").is_err());
     }

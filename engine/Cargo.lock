@@ -38,6 +38,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "250f629c0161ad8107cf89319e990051fae62832fd343083bea452d93e2205fd"
 
 [[package]]
+name = "alloc-no-stdlib"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a"
+
+[[package]]
+name = "alloc-stdlib"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5c1865780388bfa186411ab5f247819487fc4864c6e9c3106611fa347586e1"
+dependencies = [
+ "alloc-no-stdlib",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -290,6 +305,7 @@ version = "60.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b82b7b940f16b6ff80919f5c029847a4cb2b42fbceddf1cc121563e300509b63"
 dependencies = [
+ "serde",
  "serde_core",
  "serde_json",
 ]
@@ -448,6 +464,27 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "brotli"
+version = "9.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f0a0059e8bade81e72d4f7f1c4a13f23b8463f325e2c847b0eb144fd795d8d2"
+dependencies = [
+ "alloc-no-stdlib",
+ "alloc-stdlib",
+ "brotli-decompressor",
+]
+
+[[package]]
+name = "brotli-decompressor"
+version = "6.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
+dependencies = [
+ "alloc-no-stdlib",
+ "alloc-stdlib",
 ]
 
 [[package]]
@@ -1078,8 +1115,10 @@ dependencies = [
  "dexaflow-engine-core",
  "dexaflow-sink-bigquery",
  "dexaflow-sink-parquet",
+ "dexaflow-sink-postgres",
  "dexaflow-source-contract",
  "dexaflow-source-mysql",
+ "dexaflow-source-object-store",
  "dexaflow-source-postgres",
  "futures",
  "object_store",
@@ -1174,6 +1213,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "dexaflow-sink-postgres"
+version = "0.0.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "bytes",
+ "crc32c",
+ "dexaflow-engine-commit",
+ "dexaflow-engine-core",
+ "dexaflow-source-postgres",
+ "futures",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
 name = "dexaflow-sink-warehouse"
 version = "0.0.0"
 dependencies = [
@@ -1220,6 +1279,29 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "webpki-roots",
+]
+
+[[package]]
+name = "dexaflow-source-object-store"
+version = "0.0.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-csv",
+ "arrow-schema",
+ "arrow-select",
+ "bytes",
+ "cap",
+ "chrono",
+ "dexaflow-engine-core",
+ "dexaflow-source-contract",
+ "futures-util",
+ "object_store",
+ "parquet",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -2437,7 +2519,9 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "base64 0.23.1",
+ "brotli",
  "bytes",
+ "flate2",
  "futures",
  "half",
  "hashbrown 0.17.2",

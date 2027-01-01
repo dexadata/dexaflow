@@ -173,6 +173,33 @@ impl ErrorClass for dexaflow_source_mysql::Error {
     }
 }
 
+impl ErrorClass for dexaflow_source_object_store::Error {
+    fn error_type(&self) -> String {
+        use dexaflow_source_object_store::Error as E;
+        let kind = match self {
+            E::Store(e) => match e {
+                object_store::Error::NotFound { .. } => "not_found",
+                object_store::Error::PermissionDenied { .. } => "permission_denied",
+                object_store::Error::Unauthenticated { .. } => "unauthenticated",
+                object_store::Error::Precondition { .. } => "precondition",
+                _ => "object_store",
+            },
+            E::ObjectChanged { .. } => "object_changed",
+            E::Format { .. } => "invalid_format",
+            E::Refused { .. } => "refused_type",
+            E::Value { .. } => "invalid_value",
+            E::SchemaChanged { .. } => "schema_changed",
+            E::InvalidRequest(_) => "invalid_request",
+        };
+        kind.to_owned()
+    }
+
+    /// A store has no status code of the database conventions.
+    fn status_code(&self) -> Option<String> {
+        None
+    }
+}
+
 /// The source error a core store error wraps, if it is one this build
 /// knows.
 fn source_class<'a>(
@@ -181,8 +208,11 @@ fn source_class<'a>(
     if let Some(e) = inner.downcast_ref::<dexaflow_source_postgres::Error>() {
         return Some(e);
     }
+    if let Some(e) = inner.downcast_ref::<dexaflow_source_mysql::Error>() {
+        return Some(e);
+    }
     inner
-        .downcast_ref::<dexaflow_source_mysql::Error>()
+        .downcast_ref::<dexaflow_source_object_store::Error>()
         .map(|e| e as &dyn ErrorClass)
 }
 

@@ -226,3 +226,36 @@ fn a_mysql_error_is_classed_by_its_sqlstate_without_its_text() {
         assert_eq!(Core::store(e).error_type(), kind);
     }
 }
+
+#[test]
+fn an_object_store_error_is_classed_by_kind_without_its_path() {
+    use dexaflow_engine_core::Error as Core;
+    use dexaflow_source_object_store::Error as Obj;
+    let cases = [
+        (
+            Obj::Store(object_store::Error::NotFound {
+                path: "secret/path".to_owned(),
+                source: "x".into(),
+            }),
+            "not_found",
+        ),
+        (
+            Obj::ObjectChanged {
+                path: "secret/path".to_owned(),
+            },
+            "object_changed",
+        ),
+        (
+            Obj::Format {
+                path: "secret/path".to_owned(),
+                reason: String::new(),
+            },
+            "invalid_format",
+        ),
+        (Obj::InvalidRequest(String::new()), "invalid_request"),
+    ];
+    for (e, kind) in cases {
+        assert_eq!(e.status_code(), None, "{e}");
+        assert_eq!(Core::store(e).error_type(), kind);
+    }
+}

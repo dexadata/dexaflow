@@ -92,7 +92,6 @@ fn layout_clauses(layout: &Layout) -> Result<String, Error> {
             (TimeType::Date, Granularity::Day) => col,
             (TimeType::Date, _) => format!("DATE_TRUNC({col}, {unit})"),
             (TimeType::Timestamp, _) => format!("TIMESTAMP_TRUNC({col}, {unit})"),
-            (TimeType::Datetime, _) => format!("DATETIME_TRUNC({col}, {unit})"),
         };
         let _ = write!(s, " PARTITION BY {expr}");
     }
@@ -245,6 +244,7 @@ mod tests {
                 mode,
                 cursor_column: Some("id".into()),
                 capture: dexaflow_engine_core::Capture::Cursor,
+                unique_key: Vec::new(),
             },
             stream: "a/b/c".into(),
             generation: "g".into(),
@@ -449,11 +449,6 @@ SELECT 'applied' AS outcome;"
                 TimeType::Timestamp,
                 Granularity::Hour,
                 "PARTITION BY TIMESTAMP_TRUNC(`d`, HOUR)",
-            ),
-            (
-                TimeType::Datetime,
-                Granularity::Month,
-                "PARTITION BY DATETIME_TRUNC(`d`, MONTH)",
             ),
         ] {
             let sql = prepare(&t, Some(&stage), &layout("d", kind, g, &[])).unwrap();

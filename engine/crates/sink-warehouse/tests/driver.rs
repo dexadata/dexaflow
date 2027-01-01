@@ -286,6 +286,7 @@ async fn manifest(sink: &WarehouseSink<Mem>, g: &Generation, markers: &[String])
             cursor_to: Some(Cursor("9".into())),
             cursor_column: Some("id".into()),
             capture: Capture::Cursor,
+            unique_key: Vec::new(),
         },
         read,
     )
