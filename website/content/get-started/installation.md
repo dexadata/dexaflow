@@ -641,6 +641,24 @@ The chart [README on this site](/operate/helm-chart/) is auto-generated from
 `values.yaml` by `helm-docs` and documents every knob: TLS, observability,
 networking, autoscaling, secret wiring. Treat it as the source of truth.
 
+### Cutting runtime image first-pull time
+
+If you run DAGs in [source mode](/operate/source-mode/) on the `data` runtime
+image (about 758 MiB compressed, roughly 2 GB unpacked on node disk), the first
+task pod on a freshly scaled or upgraded node waits while the image is pulled.
+To keep task startup fast on fresh nodes:
+
+- **GKE:** mirror the pinned runtime image into regional Artifact Registry and
+  enable **GKE Image Streaming** on the task node pool.
+- **Any cluster:** deploy a digest-pinned pre-pull `DaemonSet` matching
+  `execution.sourceMode.image` and bump its digest alongside chart upgrades.
+- **Disk headroom:** kubelet image garbage collection under disk pressure
+  evicts cached images and brings the first pull back; leave at least 2 GB of
+  headroom per active `data` runtime digest on node ephemeral storage.
+
+See [Cutting first-pull time on fresh nodes](/operate/source-mode/#cutting-first-pull-time-on-fresh-nodes)
+for the complete `DaemonSet` manifest and upgrade notes.
+
 ### Uninstalling Cluster
 
 ```bash
