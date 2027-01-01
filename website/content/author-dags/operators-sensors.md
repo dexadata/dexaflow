@@ -358,6 +358,13 @@ return `None` and let the task run on with the wrong data
 - a custom `key=` of an upstream: return the value from the upstream instead;
 - `dag_id=` of another DAG: share the value through storage both DAGs read.
 
+A task with `multiple_outputs=True` (or a `@task` whose return annotation is
+a `dict`) stores each item of the dict it returns under its own key, besides
+the whole dict as `return_value`, as Airflow does, so the XCom tab lists one
+entry per item. The result must then be a dict with string keys, or the task
+fails with Airflow's `TypeError` ([#3110](https://github.com/dexadata/dexaflow/issues/3110)).
+A downstream task still reads those keys through the whole `return_value`.
+
 An upstream value too large for the environment (over 96 KiB, where Linux
 caps one variable at 128 KiB) reaches the task through a file in its
 per-attempt scratch from 0.5.12, for a bound argument and for

@@ -57,12 +57,11 @@ paths = ["lo_manual/*/xcom/latest_only*"]
 [[gap]]
 id = "xcom-other-keys"
 issue = 3110
-reason = "A task receives only the return value of its upstreams: xcom_pull with a key raises XComNotDeliveredError (a pushed custom key, a missing key that Airflow answers with None), and multiple_outputs stores no key per item."
+reason = "A task receives only the return value of its upstreams: xcom_pull with a key raises XComNotDeliveredError (a pushed custom key, a multiple_outputs item, a missing key that Airflow answers with None)."
 paths = [
   "xc_pull/*/xcom/reader/return_value/key*",
   "xc_pull/*/xcom/reader/return_value/left",
   "xc_pull/*/xcom/reader/return_value/missing",
-  "xc_pull/*/xcom/split/*",
 ]
 
 # ---------------------------------------------------------------- template context

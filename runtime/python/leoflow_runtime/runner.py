@@ -15,6 +15,7 @@ import socket
 import sys
 import threading
 import traceback
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 
 from leoflow_runtime import branch, log_events, task_state
@@ -241,6 +242,11 @@ def run(entrypoint: str) -> None:
     # object we already hold works even for an unbound `with DAG():` (#424 inc 4b).
     on_failure_callback = _on_failure_from_task_object(fn)
     bash_task = _is_task_bash(fn)
+    # The Task SDK's decorator and operator both keep multiple_outputs, the
+    # decorator's inferred from a Mapping return annotation when not given.
+    # A task with do_xcom_push=False pushes no item either, as the SDK's
+    # _push_xcom_if_needed returns before unrolling the result.
+    multiple_outputs = bool(getattr(fn, "multiple_outputs", False)) and _pushes_xcom(fn)
     # Airflow TaskFlow @task decorators are not executed when called directly:
     # calling them returns an XComArg (a task reference), not the function's
     # result. Unwrap to the underlying Python function so we run the user's code
@@ -297,6 +303,8 @@ def run(entrypoint: str) -> None:
         # test stubs exec out.
         _exec_task_bash(fn_name, result)
         return
+    if multiple_outputs:
+        _push_multiple_outputs(result, context["ti"])
     _write_return(result)
     # A branch or short-circuit task writes its decision for the agent (ADR 0064
     # D1); an invalid result raises here and fails the task, as on Airflow.
@@ -396,6 +404,34 @@ def _exec_task_bash(fn_name: str, command) -> None:
     sys.stdout.flush()
     sys.stderr.flush()
     run_bash(command)
+
+
+def _pushes_xcom(obj) -> bool:
+    """Report whether a loaded task pushes its result: do_xcom_push, kept in
+    ``.kwargs`` by a TaskFlow decorator and as an attribute by an operator."""
+    kwargs = getattr(obj, "kwargs", None)
+    if isinstance(kwargs, dict) and "do_xcom_push" in kwargs:
+        return bool(kwargs["do_xcom_push"])
+    return bool(getattr(obj, "do_xcom_push", True))
+
+
+def _push_multiple_outputs(result, ti) -> None:
+    """Push each item of a multiple_outputs task's result under its own key, as
+    the Task SDK does, besides the whole result as return_value (#3110). A None
+    result pushes nothing; a result that is not a dict, or a key that is not a
+    string, fails the task with the SDK's TypeError."""
+    if result is None:
+        return
+    if not isinstance(result, Mapping):
+        raise TypeError(
+            f"Returned output was type {type(result)} expected dictionary for multiple_outputs")
+    for key in result:
+        if not isinstance(key, str):
+            raise TypeError(
+                "Returned dictionary keys must be strings when using "
+                f"multiple_outputs, found {key} ({type(key)}) instead")
+    for key, value in result.items():
+        ti.xcom_push(key=key, value=value)
 
 
 def _write_return(result) -> None:
