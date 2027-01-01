@@ -59,14 +59,35 @@ def test_normalise_refuses_an_unknown_id():
         branch.normalise(["a", "nope"], {"a"})
 
 
-def test_branch_task_writes_its_decision_and_keeps_its_return_value(tmp_path, monkeypatch):
+def test_branch_task_suppresses_return_value_when_skipping(tmp_path, monkeypatch):
     path = _branch_env(tmp_path, monkeypatch)
     mod = _module(tmp_path, monkeypatch, "def pick():\n    return 'a'\n")
     runner.run(f"{mod}:pick")
     assert json.loads(path.read_text()) == {"follow_task_ids": ["a"]}
-    assert json.loads((tmp_path / "rv.json").read_text()) == "a"
+    assert not (tmp_path / "rv.json").exists()
     pushes = json.loads((tmp_path / "pushes.json").read_text())
     assert pushes == {"skipmixin_key": {"followed": ["a"]}}
+
+
+def test_branch_task_keeps_return_value_when_skipping_nothing(tmp_path, monkeypatch):
+    path = _branch_env(tmp_path, monkeypatch)
+    mod = _module(tmp_path, monkeypatch, "def pick():\n    return ['a', 'b']\n")
+    runner.run(f"{mod}:pick")
+    assert json.loads(path.read_text()) == {"follow_task_ids": ["a", "b"]}
+    assert json.loads((tmp_path / "rv.json").read_text()) == ["a", "b"]
+    pushes = json.loads((tmp_path / "pushes.json").read_text())
+    assert pushes == {"skipmixin_key": {"followed": ["a", "b"]}}
+
+
+def test_branch_to_upstream_ancestor_skips_nothing_and_follows_children(tmp_path, monkeypatch):
+    path = _branch_env(tmp_path, monkeypatch, ids=("up", "pick", "a", "b"), children=("a", "b"))
+    monkeypatch.setenv("LEOFLOW_BRANCH_ANCESTORS", json.dumps(["up"]))
+    mod = _module(tmp_path, monkeypatch, "def pick():\n    return 'up'\n")
+    runner.run(f"{mod}:pick")
+    assert json.loads(path.read_text()) == {"follow_task_ids": ["up"]}
+    assert json.loads((tmp_path / "rv.json").read_text()) == "up"
+    pushes = json.loads((tmp_path / "pushes.json").read_text())
+    assert pushes == {"skipmixin_key": {"followed": ["a", "b"]}}
 
 
 def test_branch_returning_none_follows_nothing(tmp_path, monkeypatch):
@@ -101,10 +122,13 @@ def test_short_circuit_records_truthiness(tmp_path, monkeypatch, result, falsy):
     runner.run(f"{mod}:gate")
     assert json.loads(path.read_text()) == {"short_circuit_falsy": falsy}
     pushes = tmp_path / "pushes.json"
+    rv = tmp_path / "rv.json"
     if falsy:
         assert json.loads(pushes.read_text()) == {"skipmixin_key": {"skipped": ["a", "b"]}}
+        assert not rv.exists()
     else:
         assert not pushes.exists()
+        assert json.loads(rv.read_text()) == result
 
 
 def test_branch_without_children_pushes_no_skipmixin_key(tmp_path, monkeypatch):
@@ -177,7 +201,7 @@ def test_branch_operator_subclass_follows_choose_branch(tmp_path, monkeypatch):
     mod = _module(tmp_path, monkeypatch, _BRANCH_OPERATOR_MODULE)
     runner.run(f"{mod}:pick#choose_branch")
     assert json.loads(path.read_text()) == {"follow_task_ids": ["g.a"]}
-    assert json.loads((tmp_path / "rv.json").read_text()) == "g"
+    assert not (tmp_path / "rv.json").exists()
 
 
 def test_branch_operator_subclass_to_an_unknown_task_fails(tmp_path, monkeypatch):

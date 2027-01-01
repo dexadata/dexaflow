@@ -97,6 +97,20 @@ func TestBranchTaskGetsItsGroups(t *testing.T) {
 	}
 }
 
+func TestBranchTaskGetsItsAncestors(t *testing.T) {
+	cmd := &branchCmd{decision: `{"follow_task_ids":["up"]}`}
+	spec := branchSpec("branch")
+	spec.DependsOn = []string{"mid"}
+	spec.XcomAncestors = []string{"up"}
+	r, _ := branchRunner(t, spec, cmd)
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := envValue(cmd.env, "LEOFLOW_BRANCH_ANCESTORS"); got != `["mid","up"]` {
+		t.Errorf("LEOFLOW_BRANCH_ANCESTORS = %q, want %q", got, `["mid","up"]`)
+	}
+}
+
 func TestPlainTaskGetsNoBranchEnvironment(t *testing.T) {
 	cmd := &branchCmd{}
 	r, _ := branchRunner(t, &agentv1.TaskSpec{Operator: "python", Entrypoint: "dag:x"}, cmd)

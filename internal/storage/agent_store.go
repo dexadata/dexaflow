@@ -259,9 +259,42 @@ func branchChildren(task domain.TaskSpec, spec domain.DAGSpec) []string {
 	if task.Branch == nil {
 		return nil
 	}
+	if task.Branch.Kind == domain.BranchKindShortCircuit && task.Branch.IgnoresDownstreamTriggerRules() {
+		return transitiveDescendants(task.TaskID, spec.Tasks)
+	}
 	var out []string
 	for _, t := range spec.Tasks {
 		if slices.Contains(t.DependsOn, task.TaskID) {
+			out = append(out, t.TaskID)
+		}
+	}
+	return out
+}
+
+// transitiveDescendants returns every task reachable downstream from rootID,
+// in DAG task order, matching Airflow's ShortCircuitOperator skip list when
+// ignore_downstream_trigger_rules is true (#3098).
+func transitiveDescendants(rootID string, tasks []domain.TaskSpec) []string {
+	children := make(map[string][]string, len(tasks))
+	for _, t := range tasks {
+		for _, dep := range t.DependsOn {
+			children[dep] = append(children[dep], t.TaskID)
+		}
+	}
+	seen := map[string]bool{rootID: true}
+	stack := append([]string(nil), children[rootID]...)
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		stack = append(stack, children[id]...)
+	}
+	var out []string
+	for _, t := range tasks {
+		if t.TaskID != rootID && seen[t.TaskID] {
 			out = append(out, t.TaskID)
 		}
 	}

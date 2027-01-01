@@ -434,6 +434,9 @@ type Scheduler struct {
 	// triggerer creates the runs of trigger_dag_run tasks (ADR 0103 item 4);
 	// nil leaves such a task deferred.
 	triggerer RunTriggerer
+	// branchXCom records skipmixin_key (and return_value for latest_only when
+	// skipping nothing) for scheduler-decided branch tasks (#3098).
+	branchXCom BranchXComWriter
 
 	// leaseTerms, leaseGate and termCacheTTL back LeaderTerm, TermCurrent
 	// and FencedLeading (ADR 0106); unset, the term is 0 and the gate open.

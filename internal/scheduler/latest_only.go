@@ -2,11 +2,26 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/dexadata/dexaflow/internal/domain"
 )
+
+// BranchXComWriter persists XCom entries produced by scheduler-decided branch
+// tasks (LatestOnlyOperator, BranchDateTimeOperator, BranchDayOfWeekOperator)
+// so their XCom tab matches Apache Airflow (#3098).
+type BranchXComWriter interface {
+	PushBranchXCom(ctx context.Context, tenantID, dagID, runID, taskID, key string, value []byte) error
+}
+
+// SetBranchXComWriter installs the XCom writer used when the scheduler settles
+// a latest_only or time_branch task (#3098).
+func (s *Scheduler) SetBranchXComWriter(w BranchXComWriter) {
+	s.branchXCom = w
+}
 
 // runTriggerManual is the dag_runs.trigger of a run started by hand.
 const runTriggerManual = "manual"
@@ -103,6 +118,9 @@ func (s *Scheduler) settleLatestOnly(ctx context.Context, run RunState, t Planne
 	if err != nil {
 		return fmt.Errorf("settling %s %s: %w", kind, t.TaskID, err)
 	}
+	if applied {
+		s.pushSchedulerBranchXCom(ctx, run, t, kind)
+	}
 	if s.recorder == nil {
 		return nil
 	}
@@ -113,6 +131,51 @@ func (s *Scheduler) settleLatestOnly(ctx context.Context, run RunState, t Planne
 	s.recorder.RecordSchedulerDecision(kind)
 	s.recorder.RecordTaskTransition(string(run.States[t.TaskID]), string(domain.TaskStateSuccess), run.DagID)
 	return nil
+}
+
+// pushSchedulerBranchXCom stores skipmixin_key for scheduler-decided branch
+// tasks and return_value for latest_only when it skips nothing (#3098). Errors
+// are logged and non-fatal: the task transition is already committed.
+func (s *Scheduler) pushSchedulerBranchXCom(ctx context.Context, run RunState, t PlannedTransition, kind string) {
+	if s.branchXCom == nil || t.Decision == nil {
+		return
+	}
+	children := directChildTaskIDs(run.Tasks, t.TaskID)
+	if len(children) == 0 {
+		return
+	}
+	followed := make([]string, 0, len(children))
+	for _, c := range children {
+		if slices.Contains(t.Decision.FollowTaskIDs, c) {
+			followed = append(followed, c)
+		}
+	}
+	payload, err := json.Marshal(struct {
+		Followed []string `json:"followed"`
+	}{Followed: followed})
+	if err == nil {
+		if perr := s.branchXCom.PushBranchXCom(ctx, run.TenantID, run.DagID, run.RunID, t.TaskID, "skipmixin_key", payload); perr != nil && s.logger != nil {
+			s.logger.Warn("pushing branch skipmixin_key XCom failed", "dag_id", run.DagID, "run_id", run.RunID, "task_id", t.TaskID, "error", perr)
+		}
+	}
+	if kind == string(domain.TaskTypeLatestOnly) && len(followed) == len(children) {
+		rv, rerr := json.Marshal(followed)
+		if rerr == nil {
+			if perr := s.branchXCom.PushBranchXCom(ctx, run.TenantID, run.DagID, run.RunID, t.TaskID, "return_value", rv); perr != nil && s.logger != nil {
+				s.logger.Warn("pushing latest_only return_value XCom failed", "dag_id", run.DagID, "run_id", run.RunID, "task_id", t.TaskID, "error", perr)
+			}
+		}
+	}
+}
+
+func directChildTaskIDs(tasks []domain.TaskSpec, parentID string) []string {
+	var out []string
+	for _, task := range tasks {
+		if slices.Contains(task.DependsOn, parentID) {
+			out = append(out, task.TaskID)
+		}
+	}
+	return out
 }
 
 // settleTimeBranchTransition is the success, with its decision, of the
