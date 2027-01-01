@@ -2860,3 +2860,29 @@ The server now honors the standard `OTEL_SERVICE_NAME` variable. To keep the
 old name for a while, set `OTEL_SERVICE_NAME=leoflow-server` on the control
 plane (with the chart, in `extraEnv`) and remove it once the
 queries are moved. The scope is `dexaflow` either way.
+
+## Upgrading to 0.7.0: downstream tasks start without waiting for the next tick
+
+`scheduler.eager_promotion` is on by default
+([#3094](https://github.com/dexadata/dexaflow/issues/3094)). It shipped off, as
+every new gate does, and nothing has come up against it since. With it off the
+scheduler promotes one step of a DAG per tick, so a chain of short dependent
+tasks spends most of its wall time waiting for the next tick: on Local, a chain
+of ten bash tasks took 21.9 s off and 2.8 s on.
+
+Two things change. Within one tick, a task that becomes ready is queued at
+once, and skips and upstream failures cascade down the DAG, in a bounded number
+of passes per run. And a task's final state report starts an early tick on the
+replica that receives it, no sooner than 100 ms, and no sooner than twice the
+previous tick's duration, after the previous tick began. The loop interval stays
+the upper bound, and max active tasks and pool limits apply across the extra
+passes.
+
+Database load grows with the task completion rate, one early tick per
+completion at most, rate limited as above. Idle cost does not change.
+`dexaflow_scheduler_woken_ticks_total` counts the early ticks. With a standby
+scheduler, a report that lands on the standby runs an empty tick there and the
+leader promotes on its next regular tick, as before.
+
+To keep the old pace, set `scheduler.eager_promotion: false`, or
+`DEXAFLOW_SCHEDULER_EAGER_PROMOTION=false` (with the chart, in `extraEnv`).

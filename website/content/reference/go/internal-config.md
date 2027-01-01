@@ -2190,8 +2190,8 @@ type SchedulerSection struct {
     // after its own state changes (a newly scheduled task is queued at once, a
     // skip cascades), a bounded number of times; and a task's terminal report
     // triggers an early tick instead of waiting for the next interval, which
-    // stays the upper bound. Off by default (ADR 0062): the tick then promotes
-    // one step per interval, as it always has.
+    // stays the upper bound. On by default since 0.7.0 (#3094); off, the tick
+    // promotes one step per interval, as it did before.
     EagerPromotion bool `mapstructure:"eager_promotion"`
     // LeaseFencing fences the leader's writes by its lease term (ADR 0106,
     // #2329): the scheduler's writers run on a dedicated pool whose sessions

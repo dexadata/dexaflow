@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+  **Downstream tasks start as soon as their upstreams settle.** `scheduler.eager_promotion` is on by default: a task that becomes ready is queued in the same tick, and a task's final report starts an early tick, rate limited and bounded by the loop interval. A chain of short dependent tasks no longer waits one tick per step. Set `scheduler.eager_promotion: false` to keep the old pace ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-downstream-tasks-start-without-waiting-for-the-next-tick)).
+time: 2026-12-31T23:10:00.000000+00:00
