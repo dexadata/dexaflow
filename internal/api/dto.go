@@ -98,9 +98,12 @@ type dagRunCollectionDTO struct {
 	DagRuns      []dagRunDTO `json:"dag_runs"`
 	TotalEntries int         `json:"total_entries"`
 	// NextCursor and PreviousCursor are Airflow 3.3's cursor paging fields,
-	// set only when the request pages by cursor (see cursorMode).
-	NextCursor     *string `json:"next_cursor,omitempty"`
-	PreviousCursor *string `json:"previous_cursor,omitempty"`
+	// set only when the request pages by cursor (see cursorMode) and null
+	// otherwise, as Airflow answers (#3112). TotalEntriesLimit is always
+	// null: total_entries is an exact count on either kind of page.
+	NextCursor        *string `json:"next_cursor"`
+	PreviousCursor    *string `json:"previous_cursor"`
+	TotalEntriesLimit *int    `json:"total_entries_limit"`
 }
 
 func toDagRunDTO(r domain.DagRun) dagRunDTO {
@@ -206,9 +209,12 @@ type taskInstanceCollectionDTO struct {
 	TaskInstances []taskInstanceDTO `json:"task_instances"`
 	TotalEntries  int               `json:"total_entries"`
 	// NextCursor and PreviousCursor are Airflow 3.3's cursor paging fields,
-	// set only when the request pages by cursor (see cursorMode).
-	NextCursor     *string `json:"next_cursor,omitempty"`
-	PreviousCursor *string `json:"previous_cursor,omitempty"`
+	// set only when the request pages by cursor (see cursorMode) and null
+	// otherwise, as Airflow answers (#3112). TotalEntriesLimit is always
+	// null: total_entries is an exact count on either kind of page.
+	NextCursor        *string `json:"next_cursor"`
+	PreviousCursor    *string `json:"previous_cursor"`
+	TotalEntriesLimit *int    `json:"total_entries_limit"`
 }
 
 func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {

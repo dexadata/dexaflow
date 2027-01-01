@@ -1970,9 +1970,8 @@ components:
         Opaque cursor, as Apache Airflow 3.3 pages its lists. Send it empty
         for the first page, then the next_cursor or previous_cursor the
         previous body named. Whenever the request carries cursor, the body
-        names next_cursor (absent on the last page) and previous_cursor
-        (absent on the first page); a request without cursor gets the body
-        without those fields. A cursor that is not one this server issued is
+        sets next_cursor (null on the last page) and previous_cursor (null
+        on the first page); a request without cursor gets both as null. A cursor that is not one this server issued is
         refused with 400. Dexaflow also accepts the keyset cursor of the
         Dexaflow-Next-Cursor response header on the DAG run list: the page
         then holds the runs after the cursor in the same order, at the cost of
@@ -2924,14 +2923,21 @@ components:
         total_entries: { type: integer }
         next_cursor:
           type: string
+          nullable: true
           description: >-
-            Cursor of the next page. Present only when the request carried
-            cursor and a next page exists.
+            Cursor of the next page. Set only when the request carried cursor
+            and a next page exists; null otherwise.
         previous_cursor:
           type: string
+          nullable: true
           description: >-
-            Cursor of the previous page. Present only when the request carried
-            cursor and the page is not the first.
+            Cursor of the previous page. Set only when the request carried
+            cursor and the page is not the first; null otherwise.
+        total_entries_limit:
+          type: integer
+          nullable: true
+          description: >-
+            Always null: total_entries is an exact count on every page.
 
     DAGRunCreate:
       type: object
@@ -3008,14 +3014,21 @@ components:
         total_entries: { type: integer }
         next_cursor:
           type: string
+          nullable: true
           description: >-
-            Cursor of the next page. Present only when the request carried
-            cursor and a next page exists.
+            Cursor of the next page. Set only when the request carried cursor
+            and a next page exists; null otherwise.
         previous_cursor:
           type: string
+          nullable: true
           description: >-
-            Cursor of the previous page. Present only when the request carried
-            cursor and the page is not the first.
+            Cursor of the previous page. Set only when the request carried
+            cursor and the page is not the first; null otherwise.
+        total_entries_limit:
+          type: integer
+          nullable: true
+          description: >-
+            Always null: total_entries is an exact count on every page.
 
     TaskInstanceStateUpdate:
       type: object
