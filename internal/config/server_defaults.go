@@ -354,7 +354,7 @@ var serverDefaults = map[string]any{
 	// hardened posture is what a config that never mentions it gets.
 	"auth.session_cookie_insecure": false,
 	// _token is the name every earlier release used (#1405).
-	"auth.session_cookie_name":     DefaultSessionCookieName,
+	"auth.session_cookie_name":     "",
 	"secret_key":                   "",
 	"secret_key_reencrypt_on_boot": true,
 	"secret_ciphertext_format":     "v2",

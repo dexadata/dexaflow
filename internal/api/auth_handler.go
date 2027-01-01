@@ -257,13 +257,16 @@ func renewTokenHandler(renewer TokenRenewer, ttlSeconds, maxLifetimeSeconds int,
 		// keep that session alive. Such a request can still renew a bearer.
 		var tokens []string
 		if browserMaySetSession(c) {
-			tokens = candidateTokens(c, session.cookieName())
+			tokens = candidateTokens(c, session.readNames()...)
 		} else if t := bearerToken(c.GetHeader("Authorization")); t != "" {
 			tokens = []string{t}
 		}
 		cookieToken := ""
-		if ck, err := c.Request.Cookie(session.cookieName()); err == nil {
-			cookieToken = ck.Value
+		for _, name := range session.readNames() {
+			if ck, err := c.Request.Cookie(name); err == nil && ck.Value != "" {
+				cookieToken = ck.Value
+				break
+			}
 		}
 		if len(tokens) == 0 {
 			abortAuth(c, http.StatusUnauthorized, reasonMissingCredentials, "unauthorized", "missing bearer token", nil)
