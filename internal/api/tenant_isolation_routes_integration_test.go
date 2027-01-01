@@ -65,6 +65,10 @@ var notTenantScoped = map[string]string{
 	"DELETE /api/v2/ide/file":           "Lite editor workspace",
 	"POST /api/v2/ide/move":             "Lite editor workspace",
 	"POST /api/v2/ide/examples/install": "Lite editor workspace",
+	// Answer 404 for every caller without a lookup: Dexaflow stores no
+	// queued asset event and compiles no task loop.
+	"GET /api/v2/dags/:dag_id/assets/:asset_id/queuedEvents": "always 404, no queued event is stored",
+	"GET /ui/grid/loop/:dag_id/:run_id/:group_id":            "always 404, task loops are refused at compile time",
 }
 
 // xtWriteBodies is the body a write is sent with: one the handler would
@@ -105,6 +109,8 @@ func xtWriteBodies(f *routeWalkFixture) map[string]string {
 		"PATCH /api/v2/variables": fmt.Sprintf(
 			`{"actions":[{"action":"update","entities":[{"key":%q,"value":"changed-by-a"}]},{"action":"delete","entities":[%q]}]}`,
 			f.variable, f.variable),
+		"PATCH /api/v2/dags/bulk": fmt.Sprintf(
+			`{"actions":[{"action":"update","entities":[{"dag_id":%q,"scheduling_state":"paused"}]}]}`, f.dagID),
 		"PATCH /api/v2/connections": fmt.Sprintf(
 			`{"actions":[{"action":"update","entities":[{"connection_id":%q,"conn_type":"http","host":"changed-by-a"}]},{"action":"delete","entities":[%q]}]}`,
 			f.connection, f.connection),
@@ -130,6 +136,7 @@ var ownTenantWrites = map[string]bool{
 	"PATCH /api/v2/dags/:dag_id/dagRuns":                           true,
 	"PATCH /api/v2/dags/:dag_id/dagRuns/:dag_run_id/taskInstances": true,
 	"PATCH /api/v2/variables":                                      true,
+	"PATCH /api/v2/dags/bulk":                                      true,
 	"PATCH /api/v2/connections":                                    true,
 	"POST /api/v2/pools":                                           true,
 	"POST /api/v2/users":                                           true,
@@ -361,6 +368,8 @@ func (f *routeWalkFixture) params() map[string]string {
 		":group_id":       "g1",
 		":file_token":     "x",
 		":user_id":        f.userID,
+		":bundle_name":    "leoflow",
+		":callback_id":    "x",
 	}
 }
 
@@ -374,8 +383,9 @@ func (f *routeWalkFixture) bIDs() []string {
 func (f *routeWalkFixture) queries() map[string]string {
 	now := time.Now().UTC()
 	return map[string]string{
-		"DELETE /api/v2/importErrors":      "?filename=" + url.QueryEscape(f.importFile),
-		"GET /ui/structure/structure_data": "?dag_id=" + url.QueryEscape(f.dagID),
+		"DELETE /api/v2/importErrors":               "?filename=" + url.QueryEscape(f.importFile),
+		"GET /ui/structure/structure_data":          "?dag_id=" + url.QueryEscape(f.dagID),
+		"GET /api/v2/dags/:dag_id/dagVersions/diff": "?base_version_number=1&target_version_number=1",
 		"GET /ui/dashboard/historical_metrics_data": "?start_date=" + url.QueryEscape(now.Add(-time.Hour).Format(time.RFC3339)) +
 			"&end_date=" + url.QueryEscape(now.Add(time.Hour).Format(time.RFC3339)),
 	}

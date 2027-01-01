@@ -16,6 +16,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/execution"
+	"github.com/dexadata/dexaflow/internal/observability/otelscope"
 )
 
 // ErrAtCapacity is returned by BufferedDispatcher.Dispatch when the buffered
@@ -401,7 +402,7 @@ const sinkTimeout = 10 * time.Second
 // is resolved per call so a provider installed after the dispatcher was built
 // is still used.
 func startDispatchSpan(ctx context.Context, runID, dagID, taskID string) (context.Context, trace.Span) {
-	return otel.Tracer("leoflow").Start(ctx, "scheduler.dispatch", trace.WithAttributes(
+	return otel.Tracer(otelscope.Name).Start(ctx, "scheduler.dispatch", trace.WithAttributes(
 		attribute.String("dexaflow.run_id", runID),
 		attribute.String("dexaflow.dag_id", dagID),
 		attribute.String("dexaflow.task_id", taskID),

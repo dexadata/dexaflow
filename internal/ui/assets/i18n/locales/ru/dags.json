@@ -1,5 +1,5 @@
 {
-  "assetSchedule": "{{count}} из {{total}} активов обновлены",
+  "assetSchedule": "{{count, number}} из {{total, number}} активов обновлены",
   "dagActions": {
     "delete": {
       "button": "Очистить историю Dag",
@@ -11,13 +11,11 @@
   "filters": {
     "allRunTypes": "Все типы запусков",
     "allStates": "Все состояния",
-    "anyRunState": "Любой запуск",
     "favorite": {
       "all": "Все",
       "favorite": "Избранные",
       "unfavorite": "Не избранные"
     },
-    "lastRunState": "Последний запуск",
     "paused": {
       "active": "Активные",
       "all": "Все",
@@ -29,7 +27,7 @@
   "runAndTaskActions": {
     "affectedTasks": {
       "noItemsFound": "Задачи не найдены.",
-      "title": "Затронутые задачи: {{count}}"
+      "title": "Затронутые задачи: {{count, number}}"
     },
     "clear": {
       "button": "Очистить {{type}}",
@@ -78,6 +76,11 @@
       "runOnLatestVersion": "Запустить с последней версией пакета",
       "upstream": "Вверх по потоку"
     }
+  },
+  "runStateCounts": {
+    "label": "Состояния запусков",
+    "loading": "Загрузка количества состояний запусков",
+    "tooltip": "{{state}}: {{formattedCount}} — нажмите, чтобы отфильтровать запуски"
   },
   "search": {
     "advanced": "Расширенный поиск",

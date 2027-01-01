@@ -1,0 +1,19 @@
+-- Index dag_runs by (dag_id, state) for the Dags list counters of the
+-- Airflow 3.4 UI (/ui/dags/run_state_counts). Each listed DAG and run state
+-- reads at most 1000 runs; without this index a rare state (queued, running,
+-- failed) made the read walk every run of the DAG through
+-- idx_dag_runs_dag_logical, and the UI polls the counters while runs are
+-- active. Airflow keeps the same index (dag_id_state).
+--
+-- CONCURRENTLY so the build does not block writes to dag_runs. It cannot run
+-- inside a transaction, so this file holds this one statement and no
+-- BEGIN/COMMIT, like 064.
+--
+-- No IF NOT EXISTS, on purpose: if the build is interrupted, Postgres leaves
+-- an INVALID index behind and golang-migrate marks version 77 dirty, and a
+-- retry must fail loudly instead of keeping the invalid index. Drop it first:
+--
+--   DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_state;
+--   migrate -path migrations -database "$DATABASE_URL" force 76
+--   migrate -path migrations -database "$DATABASE_URL" up
+CREATE INDEX CONCURRENTLY idx_dag_runs_dag_state ON dag_runs (dag_id, state);

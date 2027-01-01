@@ -8,6 +8,7 @@
     "Variables": "Variablen"
   },
   "allOperators": "Alle Operatoren",
+  "allTeams": "Alle Teams",
   "appearance": {
     "appearance": "Darstellung",
     "darkMode": "Dunkelmodus",
@@ -26,6 +27,7 @@
   "breadcrumb": "Brotkrümel",
   "browse": {
     "auditLog": "Prüf-Log",
+    "dagBundles": "Dag Bündel",
     "deadlines": "Fristen",
     "jobs": "Jobs",
     "requiredActions": "Erforderliche Interaktionen",
@@ -38,8 +40,11 @@
   "createdAssetEvent_other": "Erstellte Ereignisse zu Datensets (Assets)",
   "dag_one": "Dag",
   "dag_other": "Dags",
+  "dagBundle_one": "Dag Bündel",
+  "dagBundle_other": "Dag Bündel",
   "dagDetails": {
     "activeRuns": "Aktive Läufe",
+    "bundleVersion": "Bündel-Version",
     "catchup": "Nachgeholt",
     "dagRunTimeout": "Dag Lauf Zeitüberschreitung",
     "defaultArgs": "Standard-Parameter",
@@ -59,7 +64,8 @@
     "owner": "Eigentümer",
     "params": "Parameter",
     "schedule": "Zeitplan",
-    "tags": "Markierungen"
+    "tags": "Markierungen",
+    "team": "Team"
   },
   "dagId": "Dag ID",
   "dagRun": {
@@ -86,9 +92,7 @@
   "dagRun_one": "Dag Lauf",
   "dagRun_other": "Dag Läufe",
   "dagRunId": "Dag Lauf ID",
-  "dagWarnings": "Dag Warnungen und Fehler",
-  "defaultToGraphView": "Standardmäßig Graphansicht",
-  "defaultToGridView": "Standardmäßig Gitteransicht",
+  "dagRunState": "Status des Dag Laufs",
   "delete": "Löschen",
   "diff": "Differenzansicht",
   "diffCompareWith": "Vergleichen mit",
@@ -122,6 +126,8 @@
       "title": "Zugriff verweigert"
     }
   },
+  "event_one": "Ereignis",
+  "event_other": "Ereignisse",
   "expand": {
     "collapse": "Einklappen",
     "expand": "Ausklappen",
@@ -133,17 +139,27 @@
     "all": "Alle",
     "and": "UND",
     "any": "Jeder",
+    "hiddenAsset": "Ausgeblendetes Datenset (Asset)",
     "or": "ODER"
   },
   "filter": "Filter",
   "filters": {
     "addFilter": "Filter hinzufügen",
+    "allIterations": "Alle",
+    "completedAt": "Fertiggestellt um",
     "date": "Datum",
     "durationFrom": "Laufzeit Von",
     "durationTo": "Laufzeit Bis",
     "endTime": "Endzeitpunkt",
+    "iteration": "Iteration",
     "logicalDateFrom": "Logisches Datum Von",
     "logicalDateTo": "Logisches Datum Bis",
+    "loop": "Schleife",
+    "loopAllIterations": "{{loop}} alle",
+    "loopIteration": "{{loop}} {{index}}",
+    "loopPlaceholder": "Durchlauf auswählen",
+    "maxActiveRunsFrom": "Maximale aktive Läufe von",
+    "maxActiveRunsTo": "Maximale aktive Läufe bis",
     "removeFilter": "Filter entfernen",
     "runAfterFrom": "Gelaufen-nach von filtern",
     "runAfterTo": "Gelaufen-nach bis filtern",
@@ -151,6 +167,7 @@
     "selectDateRange": "Zeitraum auswählen",
     "selectDateTime": "Datum und Uhrzeit auswählen",
     "startTime": "Startzeitpunkt",
+    "switchIteration": "Iteration wechseln",
     "time": "Uhrzeit"
   },
   "fullscreen": {
@@ -159,6 +176,12 @@
   "generateToken": "Zugriffstoken erzeugen",
   "includedIn": "Enthalten in",
   "key": "Schlüssel",
+  "loading": "Lade…",
+  "logLevel": {
+    "hide": "Log Stufe ausblenden",
+    "hotkey": "l",
+    "show": "Log Stufe anzeigen"
+  },
   "logicalDate": "Logisches Datum",
   "logout": "Abmelden",
   "logoutConfirmation": "Sie sind dabei sich von dem System abzumelden.",
@@ -173,6 +196,7 @@
     },
     "save": "Speichern"
   },
+  "moreTabs": "Weiter",
   "nav": {
     "admin": "Verwaltung",
     "assets": "Datensets",
@@ -185,6 +209,7 @@
     "plugins": "Plug-ins",
     "security": "Sicherheit"
   },
+  "no": "Nein",
   "noItemsFound": "Kein Element vom Typ {{modelName}} gefunden",
   "note": {
     "add": "Eine Notiz hinzufügen",
@@ -205,8 +230,25 @@
     "receivedAssetEvents": "Empfangene Datenset (Asset) Ereignisse"
   },
   "pause": "Pausieren",
-  "pendingDagRun_one": "{{count}} ausstehender Dag Lauf",
-  "pendingDagRun_other": "{{count}} ausstehende Dag Läufe",
+  "pendingDagRun_one": "{{count, number}} ausstehender Dag Lauf",
+  "pendingDagRun_other": "{{count, number}} ausstehende Dag Läufe",
+  "presetFilters": {
+    "deleteTitle": "Gespeicherten Filter löschen",
+    "deleteWarning": "Gespeicherte Filter werden nur in diesem Browser gespeichert.",
+    "duplicate": "Der gespeicherte Filter \"{{name}}\" enthält bereits genau diese Konfiguration.",
+    "empty": "Noch keine gespeicherten Filter",
+    "info": {
+      "default": "Legen Sie einen gespeicherten Filter als Standard fest. Er wird automatisch angewendet, wenn Sie diese Seite ohne Filter öffnen.",
+      "save": "Speichern Sie die aktuellen Filter und die Sortierung und verwenden Sie ihn jederzeit wieder.",
+      "storage": "Gespeicherte Filter werden in diesem Browser gespeichert."
+    },
+    "namePlaceholder": "Name des gespeicherten Filters",
+    "nothingToSave": "Nichts zu speichern. Wenden Sie Filter an oder ändern Sie die Sortierung, um einen gespeicherten Filter zu erstellen.",
+    "save": "Speichern",
+    "setDefault": "Als Standard festlegen",
+    "title": "Gespeicherte Filter",
+    "unsetDefault": "Standard aufheben"
+  },
   "reset": "Zurücksetzen",
   "runId": "Lauf Id",
   "runTypes": {
@@ -214,6 +256,7 @@
     "asset_triggered": "Durch Datenset (Asset) ausgelöst",
     "backfill": "Nachträglich Aufgefüllt",
     "manual": "Manuell",
+    "operator_triggered": "Von einem Task in einem anderen Dag ausgelöst",
     "scheduled": "Geplant"
   },
   "scroll": {
@@ -240,6 +283,10 @@
   "selected": "Ausgewählt",
   "settings": {
     "clearing": {
+      "keepTaskState": {
+        "helper": "Mit dieser Option werden Aufgabenstatus Einträge beim Zurücksetzen beibehalten, anstatt die Einträge zu löschen.",
+        "label": "Aufgabenstatus beim Zurücksetzen beibehalten"
+      },
       "preventRunningTask": {
         "helper": "Laufende Tasks beim Löschen von Task Instanzen überspringen.",
         "label": "Löschen laufender Tasks verhindern"
@@ -253,6 +300,13 @@
         "label": "Standardauswahl zum Löschen von Tasks"
       },
       "title": "Löschen"
+    },
+    "dagsList": {
+      "recentTasks": {
+        "helper": "Zeigt den letzten Aufgabenstatus von den Dags der Dag Liste. Abschalten um das Laden zu überspringen, was bei Umgebungen mit sehr vielen Dags helfen kann.",
+        "label": "Letzte Aufgaben zeigen"
+      },
+      "title": "Dags Liste"
     },
     "description": "Diese Einstellungen werden nur in diesem Browser gespeichert und gelten für die gesamte Anwendung.",
     "general": {
@@ -271,6 +325,10 @@
         "helper": "Ausrichtung für Dag- und Datenset-(Asset)-Graphen, für die Sie keine individuelle Ausrichtung festgelegt haben.",
         "label": "Standardausrichtung des Graphen"
       },
+      "taskGroupsExpanded": {
+        "helper": "Taskgruppen automatisch erweitern, wenn keine Gruppe selektioniert wurde. Bestehende Selektionen bleiben bestehen.",
+        "label": "Taskgruppen erweitern als Standard"
+      },
       "title": "Graph"
     },
     "marking": {
@@ -279,6 +337,13 @@
         "label": "Standardauswahl zum Markieren"
       },
       "title": "Markieren"
+    },
+    "search": {
+      "matchAnywhere": {
+        "helper": "$t(search.advanced.description) Suchleisten-Auswahl und geteilte Links haben Priorität.",
+        "label": "Überall treffen (Standard)"
+      },
+      "title": "Suchen"
     },
     "taskInstance": {
       "defaultTab": {
@@ -322,6 +387,7 @@
       "toggleExpand": "Alle Gruppen ein- oder ausklappen",
       "toggleFullscreen": "Vollbild umschalten",
       "toggleGraphGrid": "Zwischen Graph- und Gitteransicht wechseln",
+      "toggleLogLevel": "Loglevel umschalten",
       "toggleSource": "Quelle umschalten",
       "toggleTaskGroup": "$t(taskGroup_one) ein- oder ausklappen",
       "toggleTimestamp": "Zeitstempel umschalten",
@@ -332,6 +398,9 @@
   },
   "showDetailsPanel": "Detailansicht einblenden",
   "signedInAs": "Angemeldet als",
+  "slot": "Slot",
+  "slot_one": "Slot",
+  "slot_other": "Slots",
   "source": {
     "hide": "Log-Quelle ausblenden",
     "hotkey": "s",
@@ -348,6 +417,7 @@
     "no_status": "Kein Status",
     "none": "Kein Status",
     "open": "Frei",
+    "pending": "Ausstehend",
     "planned": "Geplant",
     "queued": "Wartend",
     "removed": "Entfernt",
@@ -361,6 +431,8 @@
     "upstream_failed": "Vorgelagerte fehlgeschlagen"
   },
   "switchDag": "Wechsel zu $t(dag_one)",
+  "switchDagRun": "Wechsel zu $t(dagRun_one)",
+  "switchMapIndex": "Zu $t(mapIndex) wechseln",
   "table": {
     "completedAt": "Abgeschlossen um",
     "createdAt": "Erstellt um",
@@ -406,6 +478,9 @@
     "executorConfig": "Konfiguration der Ausführungsumgebung",
     "hostname": "Hostname",
     "id": "ID",
+    "iteration": "Iteration",
+    "loopDecision": "Schleifenentscheidung",
+    "loopIterations": "Iterationsläufe",
     "maxTries": "Maximale Versuche",
     "pid": "PID",
     "pool": "Pool",
@@ -414,7 +489,13 @@
     "queue": "Warteschlange",
     "queuedWhen": "Wartend seit",
     "renderedMapIndex": "Planungs-Index Anzeige",
+    "retryAt": "Nochmals versuchen um",
     "scheduledWhen": "Geplant ab",
+    "stateReason": "Grund für den Status",
+    "stateReasonSummary": {
+      "failed": "Gestoppt bei Versuch {{tryNumber}} von {{totalTries}}",
+      "upForRetry": "Wiederversuch nach Versuch {{tryNumber}} von {{totalTries}}"
+    },
     "trigger": "Auslöser",
     "triggerer": {
       "assigned": "Zugewiesene Abrufumgebung",
@@ -429,10 +510,21 @@
   },
   "taskInstance_one": "Task Instanz",
   "taskInstance_other": "Task Instanzen",
+  "teams": {
+    "more_one": "und {{count, number}} weitere",
+    "more_other": "und {{count, number}} weitere",
+    "none": "Kein Team",
+    "title": "Teams"
+  },
   "timeRange": {
+    "anyTime": "Jederzeit",
+    "in": "in",
+    "last7Days": "Letzte 7 Tage",
     "last12Hours": "Letzte 12 Stunden",
     "last24Hours": "Letzte 24 Stunden",
+    "last30Days": "Letzte 30 Tage",
     "lastHour": "Letzte Stunde",
+    "latestRun": "Letzter Lauf",
     "pastWeek": "Letzte Woche"
   },
   "timestamp": {
@@ -451,21 +543,21 @@
     "bulkClear": {
       "error": "Fehler beim Zurücksetzen von {{resourceName}}",
       "success": {
-        "description": "{{count}} von {{resourceName}} wurden erfolgreich zurückgesetzt. Schlüsselwerte: {{keys}}",
+        "description": "{{count, number}} von {{resourceName}} wurden erfolgreich zurückgesetzt. Schlüsselwerte: {{keys}}",
         "title": "Zurücksetzen von {{resourceName}} gestartet"
       }
     },
     "bulkDelete": {
       "error": "Massenlöschung von {{resourceName}} fehlgeschlagen",
       "success": {
-        "description": "{{count}} von {{resourceName}} wurden erfolgreich gelöscht. Schlüsselwerte: {{keys}}",
+        "description": "{{count, number}} von {{resourceName}} wurden erfolgreich gelöscht. Schlüsselwerte: {{keys}}",
         "title": "Massenlöschung von {{resourceName}} gestartet"
       }
     },
     "bulkUpdate": {
       "error": "Fehler beim Aktualisieren von {{resourceName}}",
       "success": {
-        "description": "{{count}} von {{resourceName}} wurden erfolgreich aktualisiert. Schlüsselwerte: {{keys}}",
+        "description": "{{count, number}} von {{resourceName}} wurden erfolgreich aktualisiert. Schlüsselwerte: {{keys}}",
         "title": "Aktualisierung von {{resourceName}} gestartet"
       }
     },
@@ -486,7 +578,7 @@
     "import": {
       "error": "Import von {{resourceName}} fehlgeschlagen",
       "success": {
-        "description": "{{count}} {{resourceName}} wurden erfolgreich importiert.",
+        "description": "{{count, number}} {{resourceName}} wurden erfolgreich importiert.",
         "title": "Import von {{resourceName}} gestartet"
       }
     },
@@ -525,5 +617,6 @@
     "tooltip": "Buchstabe {{hotkey}} drücken um den Zeilenumbruch umzuschalten",
     "unwrap": "Kein Zeilenumbruch",
     "wrap": "Zeilenumbruch"
-  }
+  },
+  "yes": "Ja"
 }
