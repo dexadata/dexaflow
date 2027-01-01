@@ -80,7 +80,7 @@ use arrow_array::{
     ArrayRef, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray, new_null_array,
 };
 use arrow_cast::cast;
-use arrow_schema::SchemaRef;
+use arrow_schema::{Schema, SchemaRef};
 use dexaflow_engine_core::{
     Attempt, COMMIT_TS, Capture, CommitPlan, Cursor, Error, Expected, Generation, HeadVersion,
     Hold, LoadMode, LogChunk, LogEvent, LogReader, LogSource, LogTable, POSITION, SEQ, Sink,
@@ -106,6 +106,24 @@ pub trait TableSinks: Send + Sync {
         &self,
         table: &LogTable,
     ) -> impl Future<Output = Result<(Self::S, StreamRef), Error>> + Send;
+
+    /// The sink that writes rows of `schema` into the table of `sink`,
+    /// for a sink that must know the columns of its table before it
+    /// writes, as one that gives each column of a table its own id does.
+    /// None when `sink` writes every schema it accepts. Asked when a
+    /// table opens and each time its columns change.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the table cannot take the
+    /// columns; [`Error::Store`] when the backend fails.
+    fn shaped(
+        &self,
+        _sink: &Self::S,
+        _schema: &Schema,
+    ) -> impl Future<Output = Result<Option<Self::S>, Error>> + Send {
+        async { Ok(None) }
+    }
 
     /// The least time between two publishes that carry rows. A sink
     /// family whose publish costs per round, as a warehouse merge does,
@@ -719,6 +737,9 @@ where
             }
             table.schema_version = table.schema_version.saturating_add(1);
         }
+        if let Some(shaped) = self.sinks.shaped(&table.sink, &schema).await? {
+            table.sink = shaped;
+        }
         table.target = Arc::new(target);
         table.schema = schema;
         Ok(())
@@ -760,6 +781,10 @@ where
             .filter(|k| target.field_with_name(k).is_ok())
             .collect();
         let schema = Arc::new(changelog_schema(&target, &key)?);
+        let sink = match self.sinks.shaped(&sink, &schema).await? {
+            Some(shaped) => shaped,
+            None => sink,
+        };
         self.tables.insert(
             shape.table.clone(),
             Table {

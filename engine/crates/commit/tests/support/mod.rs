@@ -404,6 +404,15 @@ impl TableSinks for Lake {
         self.2
     }
 
+    async fn shaped(
+        &self,
+        sink: &ParquetSink,
+        schema: &Schema,
+    ) -> Result<Option<ParquetSink>, Error> {
+        let table = sink.table_schema(schema).await?;
+        Ok(Some(sink.clone().with_table_schema(Some(&table))?))
+    }
+
     async fn open(&self, table: &LogTable) -> Result<(ParquetSink, StreamRef), Error> {
         Ok((
             self.sink(&table.table),
