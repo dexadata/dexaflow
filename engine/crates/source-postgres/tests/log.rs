@@ -1020,13 +1020,14 @@ async fn a_next_dropped_while_it_waits_loses_nothing() {
     // it, at the socket and in the catalog lookups of the table's shape.
     let mut events = Vec::new();
     let mut patience = Duration::ZERO;
+    let began = std::time::Instant::now();
     while events.len() < 7 {
         match tokio::time::timeout(patience, reader.next()).await {
             Ok(Ok(LogEvent::Idle { .. })) => {}
             Ok(event) => events.push(event.unwrap()),
             Err(_) => patience += Duration::from_micros(200),
         }
-        assert!(patience < Duration::from_secs(20));
+        assert!(began.elapsed() < Duration::from_secs(20));
     }
     let ids: Vec<Option<i64>> = events
         .iter()
@@ -1133,10 +1134,11 @@ async fn a_server_silent_over_a_large_uncaptured_transaction_is_waited_for() {
     .await;
     c.db.exec("INSERT INTO orders VALUES (1, 'a', 1)").await;
     let wrote = began.elapsed();
+    let until = tokio::time::Instant::now() + Duration::from_secs(30);
     let tx = loop {
-        let event = tokio::time::timeout(Duration::from_secs(120), reader.next())
+        let event = tokio::time::timeout_at(until, reader.next())
             .await
-            .expect("the log sent nothing for 120 s");
+            .expect("the change after the large transaction did not come in 30 s");
         match event.unwrap() {
             LogEvent::Rows { batch, .. } => break batch,
             LogEvent::Table(_)
