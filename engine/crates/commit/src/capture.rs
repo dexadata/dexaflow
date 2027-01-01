@@ -1096,7 +1096,8 @@ fn with_change_columns(
                     .with_timezone("UTC"),
             ),
             // A column the source no longer has is null from then on,
-            // and a narrower type is cast to the one the table has.
+            // and a narrower type is cast to the one the table has. A
+            // cast to the same type gives the column back.
             _ => match batch.column_by_name(field.name()) {
                 None if field.is_nullable() => new_null_array(field.data_type(), rows),
                 None => {
@@ -1105,7 +1106,6 @@ fn with_change_columns(
                         field.name()
                     )));
                 }
-                Some(column) if column.data_type() == field.data_type() => column.clone(),
                 Some(column) => cast(column, field.data_type())
                     .map_err(|e| Error::SchemaMismatch(e.to_string()))?,
             },
