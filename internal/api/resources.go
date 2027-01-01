@@ -367,6 +367,7 @@ func parseDagRunFilter(c *gin.Context, limit, offset int) (domain.DagRunFilter, 
 		RunIDPattern:       pattern,
 		RunType:            c.Query("run_type"),
 		States:             states,
+		OrderBy:            dagRunOrderBy(c.Query("order_by")),
 		Limit:              limit,
 		Offset:             offset,
 	}
@@ -413,10 +414,11 @@ func runListCursor(c *gin.Context, repo DagRunRepository, versions DagVersionLis
 	return cur.Offset, false
 }
 
-// narrowsBeyondState reports whether f filters on anything but the run state.
-// The keyset cursor only knows states, so such a list pages by offset.
+// narrowsBeyondState reports whether f filters on anything but the run state,
+// or sorts on anything but the default. The keyset cursor only knows states
+// and the newest first order, so such a list pages by offset.
 func narrowsBeyondState(f domain.DagRunFilter) bool {
-	return f.RunIDPattern != "" || f.RunIDPrefixPattern != "" || f.RunType != "" ||
+	return f.OrderBy != "" || f.RunIDPattern != "" || f.RunIDPrefixPattern != "" || f.RunType != "" ||
 		f.StartDateGte != nil || f.StartDateLte != nil || f.EndDateGte != nil || f.EndDateLte != nil
 }
 
