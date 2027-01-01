@@ -9,6 +9,7 @@ mod change;
 mod error;
 mod ids;
 mod log_head;
+mod log_shape;
 mod log_source;
 mod observer;
 mod records;
@@ -27,6 +28,7 @@ pub use log_head::{
     HeadVersion, Hold, LOG_HEAD_MAX_BYTES, LOG_HEAD_WARN_BYTES, PositionOrder, Snapshot,
     StreamHead, StreamHeadStore, TableHead,
 };
+pub use log_shape::{HeadColumn, columns_schema, fit, head_columns, widens};
 pub use log_source::{LogChunk, LogEvent, LogReader, LogSource, LogTable};
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{

@@ -23,7 +23,7 @@ use std::time::Duration;
 use arrow_array::{Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use dexaflow_engine_commit::{
-    AssumeLive, CaptureTask, OnTableError, OnTruncate, TableSinks, run_capture,
+    AssumeLive, CaptureTask, OnSchemaChange, OnTableError, OnTruncate, TableSinks, run_capture,
 };
 use dexaflow_engine_core::{
     Attempt, Error, LogChunk, LogEvent, LogReader, LogSource, LogTable, NoObserver, OP,
@@ -244,25 +244,30 @@ impl LogSource for Script {
 fn after(raw: &[LogEvent], from: u64) -> Vec<LogEvent> {
     let mut out = Vec::new();
     let mut last = 0;
-    let mut skip = false;
+    // Inside a transaction: whether it is one the reader sends.
+    let mut inside: Option<bool> = None;
     for event in raw {
         match event {
             LogEvent::Table(_) => out.push(event.clone()),
             LogEvent::Begin { position, .. } => {
-                skip = n(position).unwrap() <= from;
-                if !skip {
+                let sent = n(position).unwrap() > from;
+                inside = Some(sent);
+                if sent {
                     out.push(event.clone());
                 }
             }
             LogEvent::Commit { position } => {
                 last = n(position).unwrap();
-                if !skip {
+                if inside == Some(true) {
                     out.push(event.clone());
                 }
-                skip = false;
+                inside = None;
             }
-            _ if skip || last < from => {}
-            _ => out.push(event.clone()),
+            _ => {
+                if inside.unwrap_or(last >= from) {
+                    out.push(event.clone());
+                }
+            }
         }
     }
     out
@@ -332,6 +337,34 @@ impl Lake {
         out
     }
 
+    /// The values of a text column of the table's change rows, in `_seq`
+    /// order; a file without the column gives nulls.
+    pub async fn texts(&self, table: &str, column: &str) -> Vec<Option<String>> {
+        let sink = self.sink(table);
+        let mut out = Vec::new();
+        for f in sink.visible_files().await.unwrap() {
+            let location = sink.location(&f.path).unwrap();
+            let bytes = self.0.get(&location).await.unwrap().bytes().await.unwrap();
+            let reader = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
+            for b in reader.build().unwrap() {
+                let b = b.unwrap();
+                let seq = b.column_by_name("_seq").unwrap();
+                let seq = seq.as_any().downcast_ref::<Int64Array>().unwrap();
+                let text = b
+                    .column_by_name(column)
+                    .map(|c| c.as_any().downcast_ref::<StringArray>().unwrap().clone());
+                for i in 0..b.num_rows() {
+                    let value = text
+                        .as_ref()
+                        .and_then(|t| t.iter().nth(i).unwrap().map(str::to_owned));
+                    out.push((seq.value(i), value));
+                }
+            }
+        }
+        out.sort();
+        out.into_iter().map(|(_, v)| v).collect()
+    }
+
     pub async fn table_head(&self, table: &str) -> TableHead {
         let head = self.sink(table).read_cursor().await.unwrap().unwrap();
         TableHead::decode(&head.cursor.unwrap()).unwrap()
@@ -377,6 +410,7 @@ pub fn task(epoch: u64, flush_rows: u64) -> CaptureTask {
         snapshot_rows: 0,
         loads: None,
         on_truncate: OnTruncate::Keep,
+        on_schema_change: OnSchemaChange::AppendNewColumns,
         on_table_error: OnTableError::HoldTable,
     }
 }

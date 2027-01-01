@@ -28,7 +28,7 @@ use arrow_array::types::Int64Type;
 use arrow_array::{Array, RecordBatch};
 use common::Db;
 use dexaflow_engine_commit::{
-    AssumeLive, CaptureTask, OnTableError, OnTruncate, TableSinks, run_capture,
+    AssumeLive, CaptureTask, OnSchemaChange, OnTableError, OnTruncate, TableSinks, run_capture,
 };
 use dexaflow_engine_core::{
     Attempt, Error, LogTable, NoObserver, OP, SEQ, Sink, Snapshot, StreamHead, StreamHeadStore,
@@ -333,6 +333,7 @@ async fn captured(stored: i64) {
             snapshot_rows: if stored > 0 { 25 } else { 0 },
             loads: None,
             on_truncate: OnTruncate::Keep,
+            on_schema_change: OnSchemaChange::AppendNewColumns,
             on_table_error: OnTableError::HoldTable,
         };
         let life = Duration::from_millis(20 + (epoch * 37) % 90);
@@ -534,6 +535,7 @@ async fn a_truncate_and_a_dropped_table_leave_the_other_tables_captured() {
                     snapshot_rows: 0,
                     loads: None,
                     on_truncate: OnTruncate::Keep,
+                    on_schema_change: OnSchemaChange::AppendNewColumns,
                     on_table_error: OnTableError::HoldTable,
                 };
                 let stop = tokio::time::sleep(Duration::from_millis(150));

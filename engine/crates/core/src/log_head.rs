@@ -23,7 +23,7 @@ use std::future::Future;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Cursor, Error};
+use crate::{Cursor, Error, HeadColumn};
 
 /// The version of both records.
 const VERSION: u32 = 1;
@@ -94,6 +94,10 @@ pub struct TableHead {
     pub position: String,
     /// The version of the table's schema the published rows have.
     pub schema_version: u32,
+    /// The source columns the sink's table has, in its order. Empty in a
+    /// head written before they were recorded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<HeadColumn>,
     /// The table's initial load.
     #[serde(default)]
     pub snapshot: Snapshot,
@@ -162,6 +166,7 @@ impl TableHead {
             version: VERSION,
             position: position.to_owned(),
             schema_version: 1,
+            columns: Vec::new(),
             snapshot: Snapshot::Pending,
             next_seq: 0,
             whole_at: None,
