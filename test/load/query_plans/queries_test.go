@@ -3,6 +3,8 @@ package main
 import (
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -104,6 +106,34 @@ func TestBindSqlcArgsLeavesNoMacroInShippedQueries(t *testing.T) {
 	for name, raw := range queries {
 		if sql, _ := bindSqlcArgs(raw); strings.Contains(sql, "sqlc.") {
 			t.Errorf("%s: sqlc macro left after binding:\n%s", name, sql)
+		}
+	}
+}
+
+// TestCasesBindEveryParameter fails when a measured case passes fewer or more
+// arguments than its query has parameters, which aborts the run against a
+// seeded database (the audit filters grew from 2 to 21 parameters in #3033).
+func TestCasesBindEveryParameter(t *testing.T) {
+	queries, err := loadQueries(filepath.Join("..", "..", "..", "internal", "storage", "queries"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	param := regexp.MustCompile(`\$(\d+)`)
+	for _, c := range cases("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002") {
+		raw, ok := queries[c.query]
+		if !ok {
+			t.Errorf("%s: no query named %s", c.name, c.query)
+			continue
+		}
+		sql, _ := bindSqlcArgs(raw)
+		highest := 0
+		for _, m := range param.FindAllStringSubmatch(sql, -1) {
+			if n, _ := strconv.Atoi(m[1]); n > highest {
+				highest = n
+			}
+		}
+		if len(c.args) != highest {
+			t.Errorf("%s: %d arguments for %d parameters", c.name, len(c.args), highest)
 		}
 	}
 }
