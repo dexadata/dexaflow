@@ -242,7 +242,7 @@ async fn a_change_the_sink_cannot_make_holds_the_table_with_the_sinks_reason() {
     // take it, not a fault at the source.
     let hold = &head.held["a"];
     assert!(
-        hold.reason.contains("w") && hold.reason.contains("the sink does not evolve"),
+        hold.reason.contains('w') && hold.reason.contains("the sink does not evolve"),
         "{}",
         hold.reason
     );

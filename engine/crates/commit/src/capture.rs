@@ -212,6 +212,11 @@ pub struct CaptureReport {
     pub position: String,
     /// The tables held at the end, with the reason of each.
     pub held: BTreeMap<String, String>,
+    /// The tables the source emptied and this attempt published past,
+    /// with the position of the transaction that did it. The rows are
+    /// kept or counted as gone by `on_truncate`; either way it is told
+    /// here, once. A table held for it is in `held`.
+    pub truncated: BTreeMap<String, String>,
 }
 
 /// The transaction being read.
@@ -252,6 +257,8 @@ struct Table<S: Sink> {
     /// Whether the head changed in a way that is published even with no
     /// rows.
     dirty: bool,
+    /// The position of a truncate read and not published yet.
+    truncate: Option<String>,
 }
 
 /// What the driver waits for between two steps.
@@ -353,6 +360,7 @@ where
             rows: 0,
             position: stream.position.clone(),
             held: BTreeMap::new(),
+            truncated: BTreeMap::new(),
         },
         held: stream
             .held
@@ -766,6 +774,7 @@ where
                 truncated_at: head.truncated_at.clone(),
                 schema_version: head.schema_version,
                 dirty: false,
+                truncate: None,
                 head,
             },
         );
@@ -868,6 +877,7 @@ where
             table.whole_at.clone_from(&table.head.whole_at);
             table.loaded_from_seq = table.head.loaded_from_seq;
             table.truncated_at.clone_from(&table.head.truncated_at);
+            table.truncate = None;
             table.dirty = false;
             if self.source.compare(&table.head.position, &at)?.is_gt() {
                 at.clone_from(&table.head.position);
@@ -910,7 +920,8 @@ where
         }
         match self.task.on_truncate {
             OnTruncate::Keep => {
-                table.truncated_at = Some(position);
+                table.truncated_at = Some(position.clone());
+                table.truncate = Some(position);
                 table.dirty = true;
             }
             OnTruncate::Apply => {
@@ -919,9 +930,10 @@ where
                 table.loaded_from_seq = i64::try_from(table.pending)
                     .ok()
                     .and_then(|p| table.head.next_seq.checked_add(p));
-                table.whole_at = Some(position);
+                table.whole_at = Some(position.clone());
                 table.truncated_at = None;
                 table.snapshot = Snapshot::Done;
+                table.truncate = Some(position);
                 table.dirty = true;
             }
             OnTruncate::Hold => self.hold(name, "truncated at the source").await?,
@@ -1031,6 +1043,9 @@ where
         };
         run_commit_task(&table.sink, plan, &markers, self.liveness, self.observer).await?;
         table.dirty = false;
+        if let Some(at) = table.truncate.take() {
+            self.report.truncated.insert(name.to_owned(), at);
+        }
         self.report.rows += table.pending;
         self.pending = self.pending.saturating_sub(table.pending);
         table.head = next;
@@ -1052,6 +1067,7 @@ where
             table.load_request = table.head.load_request;
             table.loaded_from_seq = table.head.loaded_from_seq;
             table.truncated_at.clone_from(&table.head.truncated_at);
+            table.truncate = None;
             table.dirty = false;
         }
         self.held.clone_from(&self.stream.held);
