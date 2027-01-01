@@ -182,7 +182,7 @@ async fn run_with<C: Connector>(
     };
     let work = WorkRegistry::new();
     let source = C::build(spec, inv.source_connection(), budget.batch, &work)?;
-    let stop = Stop::new(stop, work, cx.clone());
+    let mut stop = Stop::new(stop, work, cx.clone());
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     let conn = inv.sink_connection();
@@ -194,7 +194,8 @@ async fn run_with<C: Connector>(
             // them.
             let sink = match spec.role {
                 Role::Plan => sink,
-                Role::Data | Role::Commit => sink.at_catalog_table().await?,
+                Role::Data => stop.or(sink.at_catalog_table()).await?,
+                Role::Commit => sink.at_catalog_table().await?,
             };
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }

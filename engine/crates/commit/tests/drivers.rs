@@ -201,7 +201,7 @@ async fn a_stop_does_its_work_while_a_write_stalls() {
     let run = run_data_task(&sink, &t, src, stop, &NoObserver);
     let r = tokio::time::timeout(Duration::from_secs(5), run).await;
     assert!(matches!(r, Ok(Err(Error::Stopped))), "{r:?}");
-    assert!(objects(&store).await.is_empty());
+    assert_eq!(objects(&store).await, Vec::<String>::new());
 }
 
 #[tokio::test]
