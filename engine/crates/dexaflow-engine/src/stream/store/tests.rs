@@ -285,3 +285,19 @@ fn a_credential_read_as_a_plain_extra_fails_the_test() {
     .unwrap_or_else(|e| unreachable!("{e}"));
     let _ = extra(&conn, "google_cloud_platform", "keyfile_dict");
 }
+
+#[test]
+fn a_credential_extra_is_read_trimmed_under_either_name_and_empty_is_unset() {
+    let token = |extras| {
+        let c = conn(json!({"conn_type": "aws", "extras": extras}));
+        secret_extra(&c, "aws", "aws_session_token").map(str::to_owned)
+    };
+    assert_eq!(
+        token(json!({"aws_session_token": " t "})).as_deref(),
+        Some("t")
+    );
+    let prefixed = json!({"extra__aws__aws_session_token": "t"});
+    assert_eq!(token(prefixed).as_deref(), Some("t"));
+    assert_eq!(token(json!({"aws_session_token": " "})), None);
+    assert_eq!(token(json!({})), None);
+}

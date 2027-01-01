@@ -143,7 +143,8 @@ pub(super) fn extra<'a>(conn: &'a Connection, prefix: &str, name: &str) -> Optio
 fn secret_extra<'a>(conn: &'a Connection, prefix: &str, name: &str) -> Option<&'a str> {
     conn.secret_extra(name)
         .or_else(|| conn.secret_extra(&format!("extra__{prefix}__{name}")))
-        .map(super::Secret::expose)
+        .map(|s| s.expose().trim())
+        .filter(|v| !v.is_empty())
 }
 
 /// A boolean extra, `true` or `"true"`.
@@ -324,10 +325,7 @@ fn s3(place: &Place<'_>, conn: &Connection) -> Result<Opened, RunError> {
             b = b
                 .with_access_key_id(id)
                 .with_secret_access_key(secret.expose());
-            if let Some(token) = secret_extra(conn, P, "aws_session_token")
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-            {
+            if let Some(token) = secret_extra(conn, P, "aws_session_token") {
                 b = b.with_token(token);
             }
         }
