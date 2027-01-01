@@ -1174,8 +1174,11 @@ settings:
       the two plan differently in `dexaflow_scheduler_shadow_drift_total`, and
       applies the full tick's decisions; turn `on` only after shadow has run with
       that counter at zero. In `on` the leader plans from its view and the feed,
-      with a full resync every `scheduler.resync_interval`. A leader that finds the
-      database failed over or the feed not yet readable runs the full tick.
+      with a full resync every `scheduler.resync_interval`. The chart sets `on`
+      under its cluster profile while lease fencing is on (Helm
+      `config.scheduler.incrementalTick`); the legacy profile and `dexaflow local`
+      keep `off`. A leader that finds the database failed over or the feed not yet
+      readable runs the full tick.
   scheduler.resync_interval:
     edition: Cluster
     description: >-
