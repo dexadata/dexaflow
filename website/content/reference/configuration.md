@@ -1937,6 +1937,8 @@ when debugging a task; do not set them yourself.
 | `DEXAFLOW_UPSTREAM_TASK_IDS` | _(empty)_ | JSON array of the task's ancestors (its upstreams and the tasks they depend on); with it, `ti.xcom_pull` raises for a task that is not one of them. |
 | `DEXAFLOW_UPSTREAM_XCOM_OMITTED` | _(empty)_ | JSON array of upstreams whose value was too large for `DEXAFLOW_UPSTREAM_XCOM`; `ti.xcom_pull` raises for them unless `DEXAFLOW_UPSTREAM_XCOM_FILE` is set. |
 | `DEXAFLOW_UPSTREAM_XCOM_FILE` | _(empty)_ | Path of a file in the attempt's scratch holding the whole upstream map, set when it does not fit in `DEXAFLOW_UPSTREAM_XCOM` (#2455). |
+| `DEXAFLOW_UPSTREAM_XCOM_KEYS_FILE` | _(empty)_ | Path of a file in the attempt's scratch holding the keys other than `return_value` the task's ancestors pushed, and which ancestors' keys are complete, read by `ti.xcom_pull` with a `key` (#3110). Unset when the control plane does not list keys; a pull with a key then raises. |
+| `DEXAFLOW_NO_XCOM_PUSH` | _(empty)_ | Set to `1` for a task compiled with `do_xcom_push=False` (the DAG's `default_args` included), so a `multiple_outputs` task pushes no item. |
 | `DEXAFLOW_XCOM_<NAME>` | _(empty)_ | One XCom input bound to the operator parameter `<name>`, as JSON. |
 | `DEXAFLOW_XCOMFILE_<NAME>` | _(empty)_ | Path of a file in the attempt's scratch holding the XCom input bound to `<name>`, set instead of `DEXAFLOW_XCOM_<NAME>` when the value is over 96 KiB (#2455). |
 | `DEXAFLOW_PROJECT_CONFIG_JSON` | _(empty)_ | The project's `dexaflow.yaml`, as JSON, passed by `dexaflow compile` to the DAG parser. |

@@ -356,7 +356,9 @@ delivers every key the task's ancestors pushed (with `ti.xcom_push`, or one
 per item with `multiple_outputs`), and a key an ancestor never pushed pulls as
 `None` (or the `default=`). The agent stores a task's pushes when it
 succeeds, so the keys of an ancestor that failed, or that was skipped after it
-started, are not delivered and pulling one raises.
+started, are not delivered and pulling one raises. XCom carries no map index,
+so a key of a mapped upstream pulls as one value, where Airflow returns one per
+instance, as a mapped upstream's return value already does.
 
 Anything else raises `XComNotDeliveredError` naming the task and the fix,
 where it used to return `None` and let the task run on with the wrong data

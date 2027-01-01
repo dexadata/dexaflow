@@ -2679,6 +2679,18 @@ environment:
     description: >-
       Path of a file in the attempt's scratch holding the whole upstream map,
       set when it does not fit in `DEXAFLOW_UPSTREAM_XCOM` (#2455).
+  - name: UPSTREAM_XCOM_KEYS_FILE
+    group: task
+    description: >-
+      Path of a file in the attempt's scratch holding the keys other than
+      `return_value` the task's ancestors pushed, and which ancestors' keys are
+      complete, read by `ti.xcom_pull` with a `key` (#3110). Unset when the
+      control plane does not list keys; a pull with a key then raises.
+  - name: NO_XCOM_PUSH
+    group: task
+    description: >-
+      Set to `1` for a task compiled with `do_xcom_push=False` (the DAG's
+      `default_args` included), so a `multiple_outputs` task pushes no item.
   - name: XCOM_<NAME>
     group: task
     description: >-
