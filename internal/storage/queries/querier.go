@@ -1126,6 +1126,12 @@ type Querier interface {
 	// row carries its tenant_id.
 	ListWarmCurrentVersions(ctx context.Context, arg ListWarmCurrentVersionsParams) ([]ListWarmCurrentVersionsRow, error)
 	ListXComEntries(ctx context.Context, arg ListXComEntriesParams) ([]ListXComEntriesRow, error)
+	// The state of each named task of one run, whether it started, and the live
+	// XCom keys it stored,
+	// one row per key (key NULL for a task that stored none), for the agent to
+	// deliver an ancestor's keys to ti.xcom_pull (#3110). A mapped task has one
+	// row per instance; XCom carries no map index.
+	ListXComKeysOfTasks(ctx context.Context, arg ListXComKeysOfTasksParams) ([]ListXComKeysOfTasksRow, error)
 	// Locks the user row a token is created for, so concurrent creates for one
 	// user run one at a time and the live-token cap holds (ADR 0074). FOR NO KEY
 	// UPDATE does not block the key-share locks that inserts referencing the user

@@ -1094,3 +1094,10 @@ def test_multiple_outputs_without_xcom_push_pushes_no_item(tmp_path, monkeypatch
 def test_pushes_xcom_of_an_operator():
     assert runner._pushes_xcom(types.SimpleNamespace(do_xcom_push=False)) is False
     assert runner._pushes_xcom(types.SimpleNamespace()) is True
+
+
+def test_pushes_xcom_follows_the_compiled_flag(monkeypatch):
+    # do_xcom_push=False from the DAG's default_args is on neither the decorator
+    # nor its kwargs; the agent passes the compiled flag.
+    monkeypatch.setenv("LEOFLOW_NO_XCOM_PUSH", "1")
+    assert runner._pushes_xcom(types.SimpleNamespace(kwargs={})) is False

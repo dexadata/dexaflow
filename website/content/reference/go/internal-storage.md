@@ -445,6 +445,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
 - [type WarmExecution](<#WarmExecution>)
 - [type XComIndex](<#XComIndex>)
   - [func NewXComIndex\(pg \*Postgres\) \*XComIndex](<#NewXComIndex>)
+  - [func \(x \*XComIndex\) ListXComKeys\(ctx context.Context, tenantID, runID string, taskIDs \[\]string\) \(\[\]xcom.TaskKeys, error\)](<#XComIndex.ListXComKeys>)
   - [func \(x \*XComIndex\) PurgeExpired\(ctx context.Context\) error](<#XComIndex.PurgeExpired>)
   - [func \(x \*XComIndex\) RecordXCom\(ctx context.Context, e xcom.IndexEntry\) error](<#XComIndex.RecordXCom>)
   - [func \(x \*XComIndex\) RecordXComTx\(ctx context.Context, tx pgx.Tx, e xcom.IndexEntry\) error](<#XComIndex.RecordXComTx>)
@@ -4837,6 +4838,15 @@ func NewXComIndex(pg *Postgres) *XComIndex
 ```
 
 NewXComIndex builds an XComIndex over the given Postgres connection.
+
+<a name="XComIndex.ListXComKeys"></a>
+### func \(\*XComIndex\) [ListXComKeys](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_keys.go#L15>)
+
+```go
+func (x *XComIndex) ListXComKeys(ctx context.Context, tenantID, runID string, taskIDs []string) ([]xcom.TaskKeys, error)
+```
+
+ListXComKeys returns, for each of taskIDs in run runID of the tenant, the live XCom keys the task stored and whether they are complete \(\#3110\), in the order of taskIDs. A task with no instance in the run comes back with no keys and not complete. A mapped task is complete only when every instance is.
 
 <a name="XComIndex.PurgeExpired"></a>
 ### func \(\*XComIndex\) [PurgeExpired](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/xcom_index.go#L64>)

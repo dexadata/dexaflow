@@ -37,6 +37,7 @@ var agentRPCPolicies = map[string]rpcPolicy{
 	agentv1.AgentService_GetTaskSpec_FullMethodName:      attemptOnly,
 	agentv1.AgentService_FetchXCom_FullMethodName:        attemptOnly,
 	agentv1.AgentService_FetchXComBatch_FullMethodName:   attemptOnly,
+	agentv1.AgentService_ListXComKeys_FullMethodName:     attemptOnly,
 	agentv1.AgentService_PushXCom_FullMethodName:         attemptOnly,
 	agentv1.AgentService_StreamLogs_FullMethodName:       attemptOnly,
 	agentv1.AgentService_StreamLogBatches_FullMethodName: attemptOnly,

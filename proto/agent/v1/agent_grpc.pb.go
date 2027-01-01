@@ -28,6 +28,7 @@ const (
 	AgentService_GetTaskSpec_FullMethodName      = "/leoflow.agent.v1.AgentService/GetTaskSpec"
 	AgentService_FetchXCom_FullMethodName        = "/leoflow.agent.v1.AgentService/FetchXCom"
 	AgentService_FetchXComBatch_FullMethodName   = "/leoflow.agent.v1.AgentService/FetchXComBatch"
+	AgentService_ListXComKeys_FullMethodName     = "/leoflow.agent.v1.AgentService/ListXComKeys"
 	AgentService_PushXCom_FullMethodName         = "/leoflow.agent.v1.AgentService/PushXCom"
 	AgentService_StreamLogs_FullMethodName       = "/leoflow.agent.v1.AgentService/StreamLogs"
 	AgentService_StreamLogBatches_FullMethodName = "/leoflow.agent.v1.AgentService/StreamLogBatches"
@@ -69,6 +70,11 @@ type AgentServiceClient interface {
 	// scoped exactly like FetchXCom. An older control plane answers Unimplemented
 	// and the agent falls back to FetchXCom per value.
 	FetchXComBatch(ctx context.Context, in *FetchXComBatchRequest, opts ...grpc.CallOption) (*FetchXComBatchResponse, error)
+	// Agent lists the XCom keys the task's ancestors stored, so ti.xcom_pull
+	// with a key other than return_value can be answered (#3110). Each task is
+	// authorized like FetchXCom. An older control plane answers Unimplemented
+	// and the agent delivers return values only, as before.
+	ListXComKeys(ctx context.Context, in *ListXComKeysRequest, opts ...grpc.CallOption) (*ListXComKeysResponse, error)
 	// Agent pushes an XCom value (typically the task return value).
 	PushXCom(ctx context.Context, in *PushXComRequest, opts ...grpc.CallOption) (*PushXComResponse, error)
 	// Agent streams log lines back to the Control Plane.
@@ -161,6 +167,16 @@ func (c *agentServiceClient) FetchXComBatch(ctx context.Context, in *FetchXComBa
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(FetchXComBatchResponse)
 	err := c.cc.Invoke(ctx, AgentService_FetchXComBatch_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentServiceClient) ListXComKeys(ctx context.Context, in *ListXComKeysRequest, opts ...grpc.CallOption) (*ListXComKeysResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListXComKeysResponse)
+	err := c.cc.Invoke(ctx, AgentService_ListXComKeys_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -323,6 +339,11 @@ type AgentServiceServer interface {
 	// scoped exactly like FetchXCom. An older control plane answers Unimplemented
 	// and the agent falls back to FetchXCom per value.
 	FetchXComBatch(context.Context, *FetchXComBatchRequest) (*FetchXComBatchResponse, error)
+	// Agent lists the XCom keys the task's ancestors stored, so ti.xcom_pull
+	// with a key other than return_value can be answered (#3110). Each task is
+	// authorized like FetchXCom. An older control plane answers Unimplemented
+	// and the agent delivers return values only, as before.
+	ListXComKeys(context.Context, *ListXComKeysRequest) (*ListXComKeysResponse, error)
 	// Agent pushes an XCom value (typically the task return value).
 	PushXCom(context.Context, *PushXComRequest) (*PushXComResponse, error)
 	// Agent streams log lines back to the Control Plane.
@@ -385,6 +406,9 @@ func (UnimplementedAgentServiceServer) FetchXCom(context.Context, *FetchXComRequ
 }
 func (UnimplementedAgentServiceServer) FetchXComBatch(context.Context, *FetchXComBatchRequest) (*FetchXComBatchResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method FetchXComBatch not implemented")
+}
+func (UnimplementedAgentServiceServer) ListXComKeys(context.Context, *ListXComKeysRequest) (*ListXComKeysResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListXComKeys not implemented")
 }
 func (UnimplementedAgentServiceServer) PushXCom(context.Context, *PushXComRequest) (*PushXComResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PushXCom not implemented")
@@ -529,6 +553,24 @@ func _AgentService_FetchXComBatch_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentServiceServer).FetchXComBatch(ctx, req.(*FetchXComBatchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentService_ListXComKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListXComKeysRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).ListXComKeys(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_ListXComKeys_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).ListXComKeys(ctx, req.(*ListXComKeysRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -742,6 +784,10 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "FetchXComBatch",
 			Handler:    _AgentService_FetchXComBatch_Handler,
+		},
+		{
+			MethodName: "ListXComKeys",
+			Handler:    _AgentService_ListXComKeys_Handler,
 		},
 		{
 			MethodName: "PushXCom",

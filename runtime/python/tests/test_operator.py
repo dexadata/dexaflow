@@ -845,7 +845,7 @@ def test_ti_xcom_pull_serves_declared_upstreams(monkeypatch):
 @pytest.mark.parametrize("call, match", [
     (lambda ti: ti.xcom_pull("other"), "not an ancestor"),
     (lambda ti: ti.xcom_pull(task_ids=["extract", "other"]), "not an ancestor"),
-    (lambda ti: ti.xcom_pull("extract", key="row_count"), "return value only"),
+    (lambda ti: ti.xcom_pull("extract", key="row_count"), "were not delivered"),
     (lambda ti: ti.xcom_pull("extract", dag_id="another_dag"), "another DAG"),
     (lambda ti: ti.xcom_pull("huge"), "too large"),
 ])
@@ -853,6 +853,48 @@ def test_ti_xcom_pull_raises_for_what_is_not_delivered(monkeypatch, call, match)
     ti = _ti_with_upstreams(monkeypatch, ["extract", "huge"], {"extract": 1}, omitted=["huge"])
     with pytest.raises(runner.XComNotDeliveredError, match=match):
         call(ti)
+
+
+def _ti_with_keys(monkeypatch, tmp_path, keys):
+    path = tmp_path / "keys.json"
+    path.write_text(json.dumps(keys))
+    monkeypatch.setenv(runner.UPSTREAM_XCOM_KEYS_FILE_ENV, str(path))
+    return _ti_with_upstreams(monkeypatch, ["custom", "split", "broken"], {"custom": "custom"})
+
+
+def test_ti_xcom_pull_serves_the_keys_of_ancestors(monkeypatch, tmp_path):
+    # The keys an ancestor pushed reach ti.xcom_pull as on Airflow, and a key it
+    # never pushed pulls as the default once its keys are complete (#3110).
+    ti = _ti_with_keys(monkeypatch, tmp_path, {
+        "values": {"custom": {"extra": {"pushed": True}}, "split": {"left": 1}},
+        "complete": {"custom": True, "split": True, "broken": False},
+    })
+    assert ti.xcom_pull(task_ids="custom", key="extra") == {"pushed": True}
+    assert ti.xcom_pull(task_ids="split", key="left") == 1
+    assert ti.xcom_pull(task_ids=["custom", "split"], key="left") == [None, 1]
+    assert ti.xcom_pull(task_ids="custom", key="nope") is None
+    assert ti.xcom_pull(task_ids="custom", key="nope", default=7) == 7
+    assert ti.xcom_pull(task_ids="custom") == "custom"
+
+
+@pytest.mark.parametrize("keys, match", [
+    ({"values": {}, "complete": {"broken": False}}, "were not delivered"),
+    ({"values": {}, "complete": {}}, "were not delivered"),
+    ({"values": {}, "complete": {"broken": True}, "omitted": {"broken": ["k"]}}, "too large"),
+])
+def test_ti_xcom_pull_raises_for_keys_it_cannot_answer(monkeypatch, tmp_path, keys, match):
+    ti = _ti_with_keys(monkeypatch, tmp_path, keys)
+    with pytest.raises(runner.XComNotDeliveredError, match=match):
+        ti.xcom_pull(task_ids="broken", key="k")
+
+
+def test_ti_xcom_pull_with_an_unreadable_keys_file_raises(monkeypatch, tmp_path):
+    path = tmp_path / "keys.json"
+    path.write_text("not json")
+    monkeypatch.setenv(runner.UPSTREAM_XCOM_KEYS_FILE_ENV, str(path))
+    ti = _ti_with_upstreams(monkeypatch, ["custom"], {"custom": 1})
+    with pytest.raises(runner.XComNotDeliveredError, match="were not delivered"):
+        ti.xcom_pull(task_ids="custom", key="extra")
 
 
 def test_run_operator_merges_a_file_xcom(tmp_path, monkeypatch):

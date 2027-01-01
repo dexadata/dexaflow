@@ -407,8 +407,12 @@ def _exec_task_bash(fn_name: str, command) -> None:
 
 
 def _pushes_xcom(obj) -> bool:
-    """Report whether a loaded task pushes its result: do_xcom_push, kept in
-    ``.kwargs`` by a TaskFlow decorator and as an attribute by an operator."""
+    """Report whether a loaded task pushes its result: the compiled
+    do_xcom_push=False the agent passes (the DAG's default_args included), else
+    do_xcom_push kept in ``.kwargs`` by a TaskFlow decorator and as an attribute
+    by an operator."""
+    if os.environ.get("LEOFLOW_NO_XCOM_PUSH") == "1":
+        return False
     kwargs = getattr(obj, "kwargs", None)
     if isinstance(kwargs, dict) and "do_xcom_push" in kwargs:
         return bool(kwargs["do_xcom_push"])
@@ -730,9 +734,9 @@ UPSTREAM_XCOM_FILE_ENV = "LEOFLOW_UPSTREAM_XCOM_FILE"
 
 class XComNotDeliveredError(LookupError):
     """XComNotDeliveredError is raised by ``ti.xcom_pull`` for a value Dexaflow
-    does not deliver to the task: a custom key, a task that is not an ancestor
-    of it in the DAG, another DAG, or an upstream value too large for the
-    environment.
+    does not deliver to the task: a task that is not an ancestor of it in the
+    DAG, another DAG, an upstream value too large to deliver, or a key of an
+    ancestor whose keys were not delivered (#3110).
     Airflow would return the value; returning None instead let the task run on
     with the wrong data (#2452)."""
 
@@ -769,6 +773,31 @@ def _load_xcom_by_task() -> dict:
     except (TypeError, ValueError):
         return {}
     return decoded if isinstance(decoded, dict) else {}
+
+
+# UPSTREAM_XCOM_KEYS_FILE_ENV names the file of the keys other than return_value
+# the task's ancestors stored (#3110): {"values": {task: {key: value}},
+# "complete": {task: bool}, "omitted": {task: [key]}}. An agent or a control
+# plane older than the file sets none, and a pull with a key then raises.
+UPSTREAM_XCOM_KEYS_FILE_ENV = "LEOFLOW_UPSTREAM_XCOM_KEYS_FILE"
+
+
+def _load_xcom_keys() -> dict | None:
+    """Decode the keys file named by UPSTREAM_XCOM_KEYS_FILE_ENV, None when the
+    agent wrote none or it cannot be read, which keeps a pull with a key
+    raising rather than answering without the keys."""
+    path = os.environ.get(UPSTREAM_XCOM_KEYS_FILE_ENV)
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            decoded = json.load(f)
+    except (OSError, TypeError, ValueError):
+        return None
+    if not isinstance(decoded, dict):
+        return None
+    return {name: decoded.get(name) if isinstance(decoded.get(name), dict) else {}
+            for name in ("values", "complete", "omitted")}
 
 
 # The docs section listing what the task context carries and what it does not.
@@ -934,6 +963,7 @@ class _StandaloneTaskInstance(_ContextObject):
         self.end_date = None
         self.duration = None
         self._xcom_by_task = _load_xcom_by_task()
+        self._xcom_keys = _load_xcom_keys()
         self._upstream_ids = _load_id_list(UPSTREAM_TASK_IDS_ENV)
         # With the map in a file, every value was delivered (#2455).
         self._omitted = (set() if os.environ.get(UPSTREAM_XCOM_FILE_ENV)
@@ -971,10 +1001,12 @@ class _StandaloneTaskInstance(_ContextObject):
         passes one), and so does
         a pull from the task itself, whose earlier pushes are not delivered.
 
-        What Dexaflow cannot deliver raises :class:`XComNotDeliveredError` instead of
-        returning None (#2452): a custom ``key`` of an upstream, a task that is not an
-        ancestor, another DAG's task, and an upstream value too large for
-        the environment.
+        The other keys an ancestor pushed come from the keys file the agent writes
+        (#3110): a key it never pushed resolves to ``default`` once its keys are
+        complete. What Dexaflow cannot deliver raises :class:`XComNotDeliveredError`
+        instead of returning None (#2452): a task that is not an ancestor, another
+        DAG's task, an upstream value too large to deliver, and a key of an ancestor
+        whose keys were not delivered.
         """
         default = kwargs.get("default")
         if isinstance(task_ids, (list, tuple)):
@@ -1004,10 +1036,7 @@ class _StandaloneTaskInstance(_ContextObject):
                 "still be running. Make it upstream (for example "
                 f"{task_id} >> {self.task_id}) and pull it again.")
         if key not in (None, "return_value"):
-            raise XComNotDeliveredError(
-                f"ti.xcom_pull(task_ids={task_id!r}, key={key!r}) on task "
-                f"{self.task_id!r}: Dexaflow delivers an upstream's return value only, "
-                "not its other keys. Return the value from the upstream task instead.")
+            return self._pull_key(task_id, key, default)
         if task_id in self._omitted:
             raise XComNotDeliveredError(
                 f"ti.xcom_pull(task_ids={task_id!r}) on task {self.task_id!r}: the "
@@ -1015,6 +1044,29 @@ class _StandaloneTaskInstance(_ContextObject):
                 "(about 96 KiB at most). Store large data outside XCom and return its "
                 "location (https://github.com/dexadata/dexaflow/issues/2455).")
         return self._xcom_by_task.get(task_id, default)
+
+    def _pull_key(self, task_id, key, default):
+        """Resolve a key other than return_value from the keys file (#3110): the
+        value the ancestor stored, or ``default`` for a key it never pushed when
+        its keys are complete. Anything the file cannot answer raises."""
+        keys = self._xcom_keys
+        if keys is not None:
+            values = keys["values"].get(task_id)
+            if isinstance(values, dict) and key in values:
+                return values[key]
+            if key in (keys["omitted"].get(task_id) or []):
+                raise XComNotDeliveredError(
+                    f"ti.xcom_pull(task_ids={task_id!r}, key={key!r}) on task "
+                    f"{self.task_id!r}: the upstream's keys are too large to deliver "
+                    "together (about 8 MiB at most). Store large data outside XCom "
+                    "and push its location instead.")
+            if keys["complete"].get(task_id) is True:
+                return default
+        raise XComNotDeliveredError(
+            f"ti.xcom_pull(task_ids={task_id!r}, key={key!r}) on task "
+            f"{self.task_id!r}: the keys {task_id!r} pushed were not delivered, "
+            "because it did not succeed or the agent or control plane predates "
+            "the delivery of keys. Return the value from the upstream task instead.")
 
     def get_first_reschedule_date(self, context=None):
         """Return when this task first entered reschedule, delivered by the agent as
