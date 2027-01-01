@@ -159,7 +159,7 @@ providers. Parser fails fast with "not supported by Dexaflow".
 | **User DAG `import airflow.providers.*` works?** | YES (default) | NO without an import rewriter: every DAG would have to change `from airflow.providers.postgres.hooks.postgres import PostgresHook` → `from leoflow_runtime.hooks.postgres import PostgresHook` | YES |
 | **Maintenance** | 1-2 engineer-days per Airflow minor (CI matrix re-runs upstream provider tests against the shim) | Ongoing per-hook drift with the underlying SDKs (boto3, google-cloud-storage, etc.) | None on Dexaflow's side; full surface drift cost lands on the user |
 | **Conflict with ADR 0024** | No (natural extension of the same "shim, don't install" principle | No | YES) pulls the full Airflow control plane into a task pod that has no DB |
-| **Cold-start of Lite subprocess executor** | Negligible (shim is ~0.05 s import) | Negligible | **Catastrophic**: Airflow imports Flask + SQLAlchemy + Pendulum = 4-7 s on a laptop |
+| **Cold-start of Lite subprocess executor** | Negligible (shim is ~0.05 s import) | Negligible | Several seconds: importing the full `apache-airflow` package (Flask, SQLAlchemy, Pendulum) takes 4-7 s on a laptop, which a short Lite task pays on every run |
 
 **Recommendation: Strategy A.** ~1,200 LOC of pure Python unlocks ~80 upstream providers without touching ADR 0024's spirit. The Connection model in Dexaflow already has **100% field-level parity** with Airflow 3.X's, so the gap is only "give user code a `BaseHook.get_connection()`-shaped door into the env vars the agent already injects."
 
@@ -343,8 +343,8 @@ treatment for `providers.common.sql.dialects.dialect` (~200 LOC).
 **Image size impact:** ~1,500 LOC of pure Python + the user-installed
 provider wheels. **No `apache-airflow` install.** A typical postgres-only
 image goes from ~80 MB (Python slim) to ~140 MB (slim + psycopg2-binary +
-sqlalchemy + shim). Versus ~600 MB if Strategy C lets apache-airflow get
-pulled in.
+sqlalchemy + shim). Under Strategy C, where the full apache-airflow package
+is installed, the same image is about 600 MB.
 
 **Risk surface:** every Airflow 3.x minor release can rename or add an
 internal helper. Empirical pattern from 2.x→3.x: ~3-5 breaking internal
@@ -362,24 +362,29 @@ runtime shim is a deliberate, principled scope expansion of the same idea
 Estimated LOC for native re-implementations of the top-15 (Dexaflow-flavored,
 no Airflow surface):
 
-| Hook | Native LOC estimate | Saved vs. Airflow |
+| Hook | Native LOC estimate | Upstream surface a native version would leave out |
 |---|---:|---|
-| Postgres | 200 | 4.5× shrinkage (drop IAM, dialects, lineage, pandas/polars helpers) |
-| MySQL | 180 | 3.6× |
-| SQLite | 40 | parity |
-| MSSQL | 120 | similar |
-| Snowflake | 350 | 3× (still need OAuth + key auth) |
-| HTTP | 200 | 3.7× (drop sync+async dichotomy) |
-| Redis | 80 | parity |
-| S3 | 400 | 4× (cover the 15 ops people actually use) |
-| GCS | 400 | 4.5× |
-| WASB | 350 | 3× |
-| Slack | 100 | 4× |
-| FTP | 200 | 1.8× |
-| SSH | 350 | 2× |
-| Databricks | 400 | 2.6× |
-| dbt Cloud | 350 | 3× |
+| Postgres | 200 | IAM auth, SQL dialects, lineage, pandas/polars helpers |
+| MySQL | 180 | second driver, IAM auth |
+| SQLite | 40 | none (the upstream hook is already minimal) |
+| MSSQL | 120 | little |
+| Snowflake | 350 | Snowpark helpers (OAuth and key auth are still needed) |
+| HTTP | 200 | the async variant |
+| Redis | 80 | none (the upstream hook is already minimal) |
+| S3 | 400 | operations beyond the 15 most used |
+| GCS | 400 | operations beyond the most used |
+| WASB | 350 | async variant, some auth modes |
+| Slack | 100 | most of the API surface |
+| FTP | 200 | some helpers |
+| SSH | 350 | the async variant |
+| Databricks | 400 | async variant, part of the API surface |
+| dbt Cloud | 350 | async variant, part of the API surface |
 | **Total** | **~3,720 LOC** | |
+
+The upstream hooks are larger because they cover each service's full API,
+every supported auth mode and both sync and async use. A native subset would
+only cover what a first release needs, and every DAG relying on the rest
+would not run, which is why this strategy is not the recommendation.
 
 Plus a shared `leoflow_runtime.connections.Connection` (~150 LOC) and
 `BaseHook` (~80 LOC): **~4,000 LOC total**.
@@ -387,12 +392,13 @@ Plus a shared `leoflow_runtime.connections.Connection` (~150 LOC) and
 **Pros:** owns the surface; ADR-clean; no Airflow version drift; full
 control over error messages, logging, and observability.
 
-**Cons:** the upgrade story is brutal. Every Airflow DAG that does
+**Cons:** existing DAGs would have to change. Every Airflow DAG that does
 `from airflow.providers.postgres.hooks.postgres import PostgresHook`
 breaks. We'd need an import-rewriter
 (`airflow.providers.postgres.hooks.postgres` →
 `leoflow_runtime.hooks.postgres`) and the public surface would need to
-match Airflow's method signatures *anyway*: most of the LOC savings vanish.
+match Airflow's method signatures *anyway*, so most of the size difference
+goes away.
 
 ### Strategy C: Allow user-installed `apache-airflow-providers-*`
 
@@ -408,12 +414,14 @@ forces `apache-airflow>=3.0` as a runtime dep.
   real-world DAG image with 3 providers: **600-800 MB**.
 - **Conflict with ADR 0024:** the ADR forbids importing real Airflow during
   *parsing*. It does not formally forbid importing it at *runtime*.
-  However: (a) it makes the Lite edition's `subprocess` executor terrible
-  (cold start dominated by Airflow's import of Flask + SQLAlchemy +
-  Pendulum, easily 4-7 s on a laptop); (b) it pulls in CVEs we can't audit;
-  (c) it imports a database stack into a *task pod* that has no DB.
-- **Conflict with "Python minimal, Go max" principle:** very large negative
-  impact. apache-airflow brings ~600 transitive Python deps.
+  However: (a) the Lite edition's `subprocess` executor would pay the
+  import of the full package (Flask, SQLAlchemy, Pendulum, 4-7 s on a
+  laptop) on every task start; (b) it widens the dependency set that Dexaflow images
+  must scan and patch; (c) it brings the metastore stack into a *task pod*
+  that has no metastore to talk to.
+- **Conflict with "Python minimal, Go max" principle:** the full
+  apache-airflow package brings ~600 transitive Python deps into each task
+  image.
 
 **Verdict:** acceptable only as an escape hatch for connectors we don't
 support; never the default path.
@@ -433,7 +441,7 @@ exposes:
 | `host` | `str \| None` | `Host string` | PARITY |
 | `schema` | `str \| None` | `Schema string` | PARITY |
 | `login` | `str \| None` | `Login string` | PARITY |
-| `password` | `str \| None` | `Password string` (AES-256-GCM at rest, ADR 0019) | PARITY + better: Airflow 3.x SDK doesn't encrypt; the metastore does. |
+| `password` | `str \| None` | `Password string` (AES-256-GCM at rest, ADR 0019) | PARITY. In both projects encryption happens in the metastore, not in the SDK `Connection`. |
 | `port` | `int \| None` | `Port *int` | PARITY |
 | `extra` | `str \| None` (JSON-as-string) | `Extra string` (AES-256-GCM at rest) | PARITY |
 | `EXTRA_KEY = "__extra__"` | URI carries extra in `?__extra__=` | `internal/storage/conn_uri.go:40` emits exactly this | PARITY |
@@ -465,8 +473,8 @@ Once a `BaseHook.get_connection()` exists, every Airflow-style hook works.
    Re-implementing all 80 natively would be 15k+ LOC and nobody on
    Dexaflow's roadmap wants to maintain that.
 4. The 3.x design: secrets backends, no Fernet in the SDK, attrs-based
-   dataclasses: is dramatically more shimmable than 2.x's `airflow.models`
-   jungle. **The window to do this cheaply is now**; only 3.x as the cut
+   dataclasses: is much easier to shim than 2.x's `airflow.models`
+   layout. **The window to do this cheaply is now**; only 3.x as the cut
    matters.
 
 ### Phasing
@@ -510,7 +518,8 @@ per Airflow's own provider download stats (postgres + http + mysql
 consistently top-3 downloads).
 
 **Phase A.2: Cloud expansion.** Add S3, GCS, WASB. These three account for
-almost all object-storage traffic. Each is heavy upstream (1k+ LOC) but our
+almost all object-storage traffic. Each is large upstream (1k+ LOC,
+because it covers the full service API) but our
 cost is *zero* if Strategy A holds: we just need the shim to satisfy
 their imports.
 
@@ -520,8 +529,9 @@ via `airflow_compat: true`.
 
 **Phase B (later, optional overlay).** For the 5 hooks in A.1 *only*, ship
 a native `leoflow_runtime.hooks.postgres.PostgresHook` that subclasses the
-upstream PostgresHook by composition. This gives Dexaflow-native ergonomics
-(better error messages, structured logging into our lifecycle stream)
+upstream PostgresHook by composition. This adds Dexaflow-specific behavior
+(error messages that point to Dexaflow docs, structured logging into our
+lifecycle stream)
 while still satisfying `isinstance(h, PostgresHook)` for DAG code.
 **Total new LOC for B: ~500.** Skip this until A is in production for 2
 releases.
@@ -562,8 +572,10 @@ Build a ~1,200 LOC Python "runtime compatibility shim" that fakes
 `airflow_compat: true` in `dexaflow.yaml` so the default Lite footprint stays
 slim. Officially support 5 hooks via CI (postgres / http / sqlite / redis /
 mysql), document the rest as best-effort. The Connection model has zero
-gap. Avoid Strategy C (pulling apache-airflow into the image) at all costs
-it adds 200+ MB and 600 transitive Python deps for no architectural gain.
+gap. Keep Strategy C (installing the full apache-airflow package in the task
+image) as an escape hatch only: a task pod without a metastore does not use
+most of that package, and it adds 200+ MB and ~600 transitive Python deps
+to each image.
 Strategy B (native re-implementation) is a tempting overlay later but the
 wrong primary path: it would force re-litigating every Airflow method
 signature for ~4,000 LOC of ongoing maintenance, with no compatibility

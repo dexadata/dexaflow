@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_init/
 title: "dexaflow init"
 linkTitle: "init"
-weight: 45
+weight: 46
 ---
 
 Scaffold a new DAG project (dexaflow.yaml + dag.py).

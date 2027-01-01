@@ -30,9 +30,13 @@ const (
 // (the one its pod's image was built for) until its entry is dropped: when it
 // reports a terminal state or a reschedule, or at most attemptSpecCacheTTL
 // (15 minutes) after it was cached.
-// It deliberately carries nothing else (but the branch fields): no environment, call or operator args,
-// params, or declared secret names, so the secret RPCs and GetTaskSpec always
-// read the store.
+// The secret RPCs read the attempt's secret declaration from it too (#3099):
+// the declared names and the declared-only gates come from the same immutable
+// version, so they are exactly what a store read would return, and caching
+// them spares each attempt a spec load per secret kind. It deliberately
+// carries nothing else (but the branch fields): no environment, call or
+// operator args, params or secret values, so GetTaskSpec always reads the
+// store.
 type attemptSpec struct {
 	XComInputMapping map[string][]string
 	DependsOn        []string
@@ -42,6 +46,23 @@ type attemptSpec struct {
 	// 0064 D1). Both are empty for every task but a branch one.
 	Branch     *domain.BranchSpec
 	DagTaskIDs []string
+	// The secret declaration the scoping policy delivers against (ADR 0045,
+	// ADR 0055): the declared names of each kind and whether a kind is held
+	// to them even when none is declared (domain.SecretUseGate).
+	DeclaredVariables       []string
+	DeclaredConnections     []string
+	VariablesDeclaredOnly   bool
+	ConnectionsDeclaredOnly bool
+}
+
+// declared returns the attempt's declared names of kind ("variables" or
+// "connections") and whether delivery of that kind is held to them: when
+// the task declared any, or its version is declared-only for the kind.
+func (a attemptSpec) declared(kind string) (names []string, declaredOnly bool) {
+	if kind == "connections" {
+		return a.DeclaredConnections, len(a.DeclaredConnections) > 0 || a.ConnectionsDeclaredOnly
+	}
+	return a.DeclaredVariables, len(a.DeclaredVariables) > 0 || a.VariablesDeclaredOnly
 }
 
 func attemptSpecOf(spec TaskSpec) attemptSpec {
@@ -52,6 +73,11 @@ func attemptSpecOf(spec TaskSpec) attemptSpec {
 		XComSchema:       spec.XComSchema,
 		Branch:           spec.Branch,
 		DagTaskIDs:       spec.DagTaskIDs,
+
+		DeclaredVariables:       spec.DeclaredVariables,
+		DeclaredConnections:     spec.DeclaredConnections,
+		VariablesDeclaredOnly:   spec.VariablesDeclaredOnly,
+		ConnectionsDeclaredOnly: spec.ConnectionsDeclaredOnly,
 	}
 }
 
@@ -239,7 +265,7 @@ func (c *attemptSpecCache) len() int {
 
 // xcomSpec returns the caller attempt's attemptSpec, loading the task spec
 // from the store only when the attempt has no cached view. A failed load is
-// not cached.
+// not cached. The XCom, branch and secret RPCs all read it.
 func (s *Server) xcomSpec(ctx context.Context, id *auth.AgentIdentity) (attemptSpec, error) {
 	if spec, ok := s.attemptSpecs.get(*id); ok {
 		return spec, nil

@@ -549,8 +549,14 @@ Two things run it (#1935):
 A PR opened or pushed with the workflow's default `GITHUB_TOKEN` starts no
 workflows, so its checks never run. Set the `DOCS_PROMOTE_TOKEN` repository
 secret (a fine-grained token with Contents and Pull requests read and write
-on this repository) and the workflow uses it instead. Without it the workflow
-warns, and a maintainer closes and reopens the PR to start its checks.
+on this repository) and the workflow uses it instead. The secret is optional.
+Without it the workflow pushes `docs/promote-vX.Y.Z` and, where the
+repository lets `GITHUB_TOKEN` open pull requests, opens the PR and warns that
+a maintainer must close and reopen it to start its checks. Where it may not,
+the workflow ends green with a notice, and `cut-release.sh`, run right after
+by a person, opens the PR on the pushed branch (`docs-promote.sh` exits 3 for
+"pushed, no pull request"). Before this, that case failed the workflow and the
+Branch red watch kept `main` red after every GA.
 
 To promote by hand, for example when the release workflows were re-run after
 the cut gave up: run the Docs promote workflow with the tag

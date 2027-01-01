@@ -69,11 +69,14 @@ jobs:
           fi
           # The agent's side of the child contract (ADR 0126 item 6) and the
           # runtime code the Bash pilot must render like (#2943) run the
-          # contract tests too.
+          # contract tests too, and so does a changed bash_command line in
+          # the example and test DAGs that parity test reads (a conformance
+          # DAG reached main untested that way, #3115).
           if git diff --quiet "$BASE...$HEAD" -- engine .github/workflows/engine.yaml \
             'internal/agent/engine*.go' 'internal/agent/*engine_contract_test.go' \
             runtime/python/tests/test_engine_bash_parity.py \
-            runtime/python/leoflow_runtime/runner.py; then
+            runtime/python/leoflow_runtime/runner.py &&
+            [ -z "$(git diff --name-only -G bash_command "$BASE...$HEAD" -- examples test)" ]; then
             echo "engine=false" >> "$GITHUB_OUTPUT"
             echo "Neither engine/ nor the agent's side of its contract changed: the Rust jobs do not run."
           else

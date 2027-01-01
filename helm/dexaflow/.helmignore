@@ -1,3 +1,5 @@
+# The packaged chart carries README.md on purpose: `helm show readme` and
+# Artifact Hub read it from the archive. The helm-docs template is source only.
 .git
-*.md
+*.gotmpl
 .DS_Store

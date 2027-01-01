@@ -16,6 +16,7 @@ import (
 
 	"github.com/dexadata/dexaflow/internal/domain"
 	"github.com/dexadata/dexaflow/internal/execution"
+	"github.com/dexadata/dexaflow/internal/observability/otelscope"
 )
 
 // logSchedulerError logs an error from the scheduler loop or one of its
@@ -847,7 +848,7 @@ func (s *Scheduler) stepRuns(ctx context.Context, in *tickRuns) error {
 	// install, opens none.
 	if len(runs) > 0 {
 		var span trace.Span
-		ctx, span = otel.Tracer("leoflow").Start(ctx, "scheduler.tick",
+		ctx, span = otel.Tracer(otelscope.Name).Start(ctx, "scheduler.tick",
 			trace.WithAttributes(attribute.Int("dexaflow.active_runs", len(runs))))
 		defer span.End()
 	}

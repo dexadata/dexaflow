@@ -1,0 +1,70 @@
+suite: statement timeout of the main pool under the cluster profile
+# The cluster profile bounds an API query at 30 s, but only where the scheduler
+# has a pool of its own and so never carries the timeout: lease fencing (on in
+# the profile) opens one, and so does schedulerMaxConns. Legacy renders none,
+# and a set value wins, 0 included.
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: dexaflow
+  namespace: dexaflow
+set:
+  database.url: postgres://h/d
+  auth.jwtSecret: s
+tests:
+  - it: a fresh install bounds API queries at 30 s
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS, value: "30000"}
+
+  - it: the legacy profile renders none
+    template: deployment.yaml
+    set:
+      profile: legacy
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS}
+          any: true
+
+  - it: without fencing the scheduler shares the main pool, so none is rendered
+    template: deployment.yaml
+    set:
+      config.scheduler.leaseFencing: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS}
+          any: true
+
+  - it: without fencing a scheduler pool of its own brings the timeout back
+    template: deployment.yaml
+    set:
+      config.scheduler.leaseFencing: false
+      database.schedulerMaxConns: 4
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS, value: "30000"}
+
+  - it: a set value wins over the profile
+    template: deployment.yaml
+    set:
+      database.statementTimeoutMs: 5000
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS, value: "5000"}
+
+  - it: a set 0 keeps the server default of none
+    template: deployment.yaml
+    set:
+      database.statementTimeoutMs: 0
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_DATABASE_STATEMENT_TIMEOUT_MS}
+          any: true

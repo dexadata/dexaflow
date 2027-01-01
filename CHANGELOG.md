@@ -8,12 +8,16 @@ The 0.4 series and older are in docs/changelog/, one file per series: [0.4](docs
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-30
+
 ### Changed
 
 - **The Lite edition is called Local** (#2870). The command is `dexaflow local`, the UI pill reads LOCAL and the docs say Dexaflow Local. Every Lite name keeps working: `dexaflow lite` and `dexaflow dev` run the same command, the `lite_executor` and `lite_port` config keys are read (the new `local_executor` and `local_port` win when both are set), `ui.edition: lite` means `local`, and `DEXAFLOW_LITE_VENVS_ROOT` is still read. Nothing changes on disk, so an existing install needs nothing.
 - **Files that still said Leoflow are written under the Dexaflow name** (#2980): `dexaflow local backup` writes `dexaflow-backup-<time>.tar.gz` with `dexaflow_version` in its manifest (restore reads `leoflow_version` archives too), the zero-config dbt warehouse is `dexaflow_local.duckdb` (a project that has `leoflow_local.duckdb` keeps it), the Local banner offers `dexaflow.local` (or `leoflow.local` when only that resolves), and the authoring schema is published as `docs/api/dexaflow-yaml-schema.json` (the old file stays as a copy) with a `$id` under `dexaflow.dexadata.ai`. The names kept on purpose (the `leoflow.agent.v1` protobuf package, the `leoflow.io/` pod label prefix, the Local datastore's Docker project) are now listed in the configuration reference.
 
 ### Fixed
+
+- **The cluster profile renders every default under Helm 4.** Installed or upgraded with Helm 4, the chart's `cluster` profile rendered no dispatch buffer (`config.scheduler.dispatch.bufferSize` 512, `workers` 16) and no Kubernetes client limits (`executor.kubeClient.qps` 50, `burst` 100, maintenance 100 / 200), so the server ran with synchronous dispatch and client-go's QPS 5 / burst 10 and logged that `scheduler.dispatch.buffer_size is 0`. Helm 4 drops the `null` keys of `values.yaml`, and the chart read those two groups in a way that took a missing key for a value set. Helm 3 rendered them, and the other profile defaults rendered under both. Upgrade the release with this chart to get them; a value set by hand is unchanged.
 
 - A run created by a `TriggerDagRunOperator` now reports `triggered_by: operator`, as Airflow does, instead of `rest_api`. Other manual runs still read `rest_api`. (#2868)
 - Every task now has Airflow's `AIRFLOW_CTX_DAG_ID`, `AIRFLOW_CTX_TASK_ID`, `AIRFLOW_CTX_DAG_RUN_ID`, `AIRFLOW_CTX_LOGICAL_DATE`, `AIRFLOW_CTX_TRY_NUMBER` and `AIRFLOW_CTX_DAG_OWNER` environment variables, plain bash tasks included, so code that reads the run's identity from the environment works as on Airflow. A DAG image built before this release keeps its older agent and gets them once rebuilt. (#2905)
@@ -39,6 +43,8 @@ The 0.4 series and older are in docs/changelog/, one file per series: [0.4](docs
 - **A parser error names the dag.py line** (#3084). When `dag.py` raised an exception while it was imported, such as a `ValueError` from the DAG's own code, `dexaflow compile` and `dexaflow deploy` led with only `ValueError: <message>`. The summary now ends with the DAG file and the line of its deepest frame there, as in `ValueError: bad start_date (dag.py, line 4)`. A compile refusal already named its line and is unchanged.
 
 ### Security
+
+- **The data runtime image ships pyarrow 26.0.1.** The `py3.11-data` task image locked pyarrow 26.0.0, affected by CVE-2026-111497 (critical, fixed in 26.0.1). The lock moves to 26.0.1 and nothing else changes. Rebuild DAG images based on the data image to pick it up.
 
 - **An image allowlist prefix no longer admits a sibling repository** (#2827). An `execution_allowlist.images` entry that ends in `*` in the middle of a path component, such as `ghcr.io/acme*`, was a plain string prefix, so it also admitted `ghcr.io/acme-evil/x`. The `*` now stands for the rest of that path component only: `ghcr.io/acme/app` and `ghcr.io/acme-tools:v1` still pass, `ghcr.io/acme-evil/x` is refused. Entries ending in `/*`, `:*` or `@*`, exact references and the lone `*` match as before. Check the boot warnings before upgrading: an image the list now refuses fails at register.
 

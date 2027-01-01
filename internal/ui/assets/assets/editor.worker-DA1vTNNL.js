@@ -1,0 +1,1 @@
+var e=new URL(`editor.worker-DoNI_QNq.js`,import.meta.url).href;export{e as default};

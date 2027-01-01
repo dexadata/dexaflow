@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+  **A task runs on a warm worker only with the limits it would get on its own pod.** Without `executor.unit`, the warm pod size, the decision of which tasks may use a warm worker and the register response now come from the rule that sizes a dedicated pod. A task now takes a dedicated pod when a warm worker would change its ceiling: a declared limit below the warm pod's, an ephemeral storage limit (the warm pod has none unless `executor.defaults.resources` sets one), a task that declares only requests while the default limits differ from `executor.defaults.resources`, and, with nothing configured, a task that declares a limit (on a warm worker it ran unbounded). Tasks that declare nothing, and every task under `executor.unit`, are placed as before. A version none of whose tasks fit keeps no warm pool. Warm pods already running keep their spec until their lifetime or idle TTL ends them. (#3127)
+time: 2026-12-30T11:50:00.000000+00:00

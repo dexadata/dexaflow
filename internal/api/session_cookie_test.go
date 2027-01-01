@@ -346,3 +346,69 @@ func TestSameOriginAndNonBrowserLoginsStillSetTheCookie(t *testing.T) {
 		})
 	}
 }
+
+// hostCookieServer serves the password path under the 0.7.0 default name,
+// __Host-_token, with _token still read (#2809).
+func hostCookieServer() *gin.Engine {
+	return newTestServer(Dependencies{
+		Observability: ObservabilityDeps{
+			Logger: discardLogger(),
+		},
+		Auth: AuthDeps{
+			Authenticator:           credAuthn{},
+			RateLimiter:             auth.NewRateLimiter(50, time.Minute),
+			TokenTTLSecs:            3600,
+			SessionCookieName:       "__Host-_token",
+			SessionCookieLegacyName: authTokenCookie,
+		},
+	})
+}
+
+// A login writes only the __Host- cookie and expires the old one, so a browser
+// that held _token from before the upgrade ends up with one session cookie.
+func TestHostCookieLoginWritesTheNewNameAndExpiresTheOld(t *testing.T) {
+	rec := do(hostCookieServer(), http.MethodPost, "/auth/token", goodCreds)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login = %d, want 200", rec.Code)
+	}
+	ck := namedCookie(rec, "__Host-_token")
+	if ck == nil || ck.Value == "" {
+		t.Fatal("login set no __Host-_token cookie")
+	}
+	if !ck.Secure || ck.Path != "/" || ck.Domain != "" {
+		t.Errorf("__Host-_token = %q, want Secure, Path=/ and no Domain", ck.String())
+	}
+	old := namedCookie(rec, authTokenCookie)
+	if old == nil || old.Value != "" || old.MaxAge >= 0 {
+		t.Errorf("login left _token as %v, want it expired", old)
+	}
+}
+
+// A session cookie from before the upgrade, under _token, still authenticates.
+func TestHostCookieStillReadsTheOldName(t *testing.T) {
+	srv := hostCookieServer()
+	login := namedCookie(do(srv, http.MethodPost, "/auth/token", goodCreds), "__Host-_token")
+	if login == nil {
+		t.Fatal("login set no session cookie")
+	}
+	for _, name := range []string{authTokenCookie, "__Host-_token"} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v2/dags", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: name, Value: login.Value})
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code == http.StatusUnauthorized {
+			t.Errorf("a session under %s answered 401: %s", name, rec.Body.String())
+		}
+	}
+}
+
+// Sign-out clears both names, so no session is left behind under the old one.
+func TestHostCookieLogoutClearsBothNames(t *testing.T) {
+	rec := do(hostCookieServer(), http.MethodGet, "/api/v2/auth/logout", "")
+	for _, name := range []string{"__Host-_token", authTokenCookie} {
+		ck := namedCookie(rec, name)
+		if ck == nil || ck.Value != "" || ck.MaxAge >= 0 {
+			t.Errorf("logout left %s as %v, want it expired", name, ck)
+		}
+	}
+}

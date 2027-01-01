@@ -51,11 +51,10 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		// Empty endpoint with enabled=true is a misconfig: the OTLP/gRPC
 		// exporter would silently fall back to localhost:4317 (the SDK
 		// default), producing the "dial tcp [::1]:4317" log spam #319
-		// reports. Fail loud at boot. The server config only reaches here
-		// empty from a config file or a flag: its default is
-		// config.DefaultOTelEndpoint and an empty environment variable (the
-		// chart's empty otel.endpoint) does not override it, so that case is
-		// a boot warning instead (#3051).
+		// reports. Fail loud at boot. Since 0.7.0 the server's own default
+		// is empty too, so tracing turned on without an endpoint lands here
+		// (#3052); a collector in the same pod is localhost:4317, set
+		// explicitly.
 		return nil, nil, errors.New(
 			"observability.otel.enabled=true but observability.otel.endpoint is empty: " +
 				"set the OTLP/gRPC endpoint explicitly (e.g. otel-collector:4317) " +
@@ -64,7 +63,7 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		return nil, nil, fmt.Errorf(
 			"observability.otel.sample_ratio must be between 0 and 1 (got %v)", cfg.SampleRatio)
 	case cfg.OTelEnabled:
-		tp, err := newTracerProvider(ctx, cfg.OTelEndpoint, cfg.ServiceName,
+		tp, err := newTracerProvider(ctx, cfg.OTelEndpoint, serviceName(cfg.ServiceName),
 			newSampler(cfg.SampleRatio, cfg.SkipProbeSpans))
 		if err != nil {
 			return nil, nil, err
@@ -86,7 +85,7 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		// SetTracerProvider's at init) cannot leave a real exporter live
 		// behind our back. The downstream effect we are blocking: the api
 		// handler middleware (internal/api/observe.go) calls
-		// otel.Tracer("leoflow") which resolves through this global; with
+		// otel.Tracer(TracerScope) which resolves through this global; with
 		// a real provider behind it, every request creates a recording
 		// span and the batcher tries to flush to localhost:4317 (#319).
 		otel.SetTracerProvider(noop.NewTracerProvider())
@@ -96,6 +95,6 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		Logger:   logger,
 		Metrics:  metrics,
 		Registry: reg,
-		Tracer:   otel.Tracer(cfg.ServiceName),
+		Tracer:   otel.Tracer(TracerScope),
 	}, shutdown, nil
 }

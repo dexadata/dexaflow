@@ -166,3 +166,30 @@ func TestMarked(t *testing.T) {
 		t.Fatalf("Marked = %v", got)
 	}
 }
+
+// UndeclaredTasks names the tasks the move from permissive to enforce takes a
+// kind away from (#3070): those that declare none of it, on their own or
+// through the DAG, in a version not already declared-only for it.
+func TestUndeclaredTasksAreWhatEnforceTakesAway(t *testing.T) {
+	cases := []struct {
+		name string
+		spec *DAGSpec
+		want []string
+	}{
+		{"nothing declared", secretSpec(nil, nil, nil), []string{"a", "b"}},
+		{"the dag declaration covers every task", secretSpec([]string{"x"}, nil, nil), nil},
+		{"one task declares", secretSpec(nil, []string{"x"}, nil), []string{"b"}},
+		{"declared-only already delivers nothing", func() *DAGSpec { s := secretSpec(nil, nil); s.VariablesDeclaredOnly = true; return s }(), nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.spec.UndeclaredTasks(SecretKindVariables); !slices.Equal(got, tc.want) {
+				t.Fatalf("undeclared = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	s := secretSpec(nil, []string{"x"})
+	if got := s.UndeclaredTasks(SecretKindConnections); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("connections are scoped apart from variables: undeclared = %v, want [a]", got)
+	}
+}

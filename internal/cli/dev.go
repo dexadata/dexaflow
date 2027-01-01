@@ -39,7 +39,7 @@ const (
 	devMigrateURL = "pgx5://leoflow:leoflow@localhost:5432/leoflow_dev?sslmode=disable"
 	// taskSDKVersion matches the task image (runtime/Dockerfile); the dev venv
 	// installs it so dag.py's `from airflow.sdk import ...` resolves.
-	taskSDKVersion = "apache-airflow-task-sdk==1.3.1"
+	taskSDKVersion = "apache-airflow-task-sdk==1.4.1"
 	// devJWTSecret signs only when the system has no randomness to make the
 	// per-run secret of a pre-#121 install (liteJWTFallback). Modern setups write
 	// a random per-install secret (rotated on every fresh install), so tokens from

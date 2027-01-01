@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **The browser session cookie is `__Host-_token` by default.** With `auth.session_cookie_name` unset, a `Secure` cookie on an install without `server.base_path` takes the `__Host-` prefix, so a sibling host under the same parent domain cannot plant or shadow a session. Sessions in `_token` keep working: the server still reads the old name and expires it on the next sign-in or sign-out. Plain http installs, installs under a base path and installs that set the name keep their cookie ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-session-cookie-is-host-only)).
+time: 2026-12-31T23:30:00.000000+00:00

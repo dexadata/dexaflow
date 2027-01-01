@@ -73,33 +73,39 @@ func TestDeployWarnsWhenAProjectDockerfileShadowsDexaflowYAML(t *testing.T) {
 	}
 }
 
-// build.context and build.labels are accepted and do nothing: the build
-// always uses the DAG directory and sets no label. validate and compile say
-// so when a project sets them; the default context "." says nothing.
-func TestIgnoredBuildFieldsWarn(t *testing.T) {
+// build.context and build.labels were accepted and did nothing: the build
+// always uses the DAG directory and sets no label. From 0.7.0 validate and
+// compile refuse a project that sets them, naming the field (#1062); the
+// default context "." and an empty labels map are still fine.
+func TestUnsupportedBuildFieldsAreRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		yaml string
 		want string
 	}{
-		"context": {"build:\n  context: ..\n", "warning: build.context is ignored"},
-		"labels":  {"build:\n  labels:\n    team: data\n", "warning: build.labels is ignored"},
-		"default": {"build:\n  context: .\n", ""},
+		"context":      {"build:\n  context: ..\n", "build.context \"..\" is not supported"},
+		"labels":       {"build:\n  labels:\n    team: data\n", "build.labels is not supported"},
+		"default":      {"build:\n  context: .\n", ""},
+		"dot slash":    {"build:\n  context: ./\n", ""},
+		"empty labels": {"build:\n  labels: {}\n", ""},
 	} {
 		for _, command := range []string{"validate", "compile"} {
 			t.Run(name+"/"+command, func(t *testing.T) {
 				dir := platformProject(t, tc.yaml)
 				_, errOut, err := run(t, command, dir)
-				if err != nil {
-					t.Fatalf("%s: %v\n%s", command, err, errOut)
-				}
 				if tc.want == "" {
-					if strings.Contains(errOut, "is ignored") {
-						t.Errorf("unexpected warning:\n%s", errOut)
+					if err != nil {
+						t.Fatalf("%s: %v\n%s", command, err, errOut)
+					}
+					if strings.Contains(errOut, "not supported") {
+						t.Errorf("unexpected refusal:\n%s", errOut)
 					}
 					return
 				}
-				if !strings.Contains(errOut, tc.want) {
-					t.Errorf("%s does not warn %q:\n%s", command, tc.want, errOut)
+				if err == nil {
+					t.Fatalf("%s accepted %q", command, tc.yaml)
+				}
+				if !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("%s refused with %q, want it to name %q", command, err, tc.want)
 				}
 			})
 		}
@@ -148,17 +154,18 @@ func TestShadowWarningGrammarAndConfigFile(t *testing.T) {
 	}
 }
 
-// The build field warnings name a legacy project's own file too.
-func TestIgnoredBuildFieldsNameTheConfigFile(t *testing.T) {
+// A legacy leoflow.yaml that sets build.context is refused too, and the
+// refusal names that file.
+func TestUnsupportedBuildFieldsNameTheConfigFile(t *testing.T) {
 	dir := platformProject(t, "build:\n  context: sub\n")
 	if err := os.Rename(filepath.Join(dir, "dexaflow.yaml"), filepath.Join(dir, "leoflow.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	_, errOut, err := run(t, "validate", dir)
-	if err != nil {
-		t.Fatalf("validate: %v\n%s", err, errOut)
+	if err == nil {
+		t.Fatalf("validate accepted build.context: sub\n%s", errOut)
 	}
-	if !strings.Contains(errOut, "the directory holding leoflow.yaml") {
-		t.Errorf("the build.context warning does not name leoflow.yaml:\n%s", errOut)
+	if !strings.Contains(err.Error(), "leoflow.yaml") || !strings.Contains(err.Error(), "build.context") {
+		t.Errorf("the refusal does not name leoflow.yaml and build.context: %v", err)
 	}
 }

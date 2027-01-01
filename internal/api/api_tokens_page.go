@@ -64,7 +64,7 @@ func apiTokensPageHandler(deps Dependencies, hosts *hostBinding) gin.HandlerFunc
 	session := deps.sessionCookie()
 	return func(c *gin.Context) {
 		if !deps.Auth.DevNoAuth {
-			if verdict := shellSession(c, deps.Auth.Authenticator, session.cookieName(), hosts); verdict != shellVerified {
+			if verdict := shellSession(c, deps.Auth.Authenticator, session, hosts); verdict != shellVerified {
 				refuseShell(c, verdict, session, hosts, apiTokensSPARoute)
 				return
 			}

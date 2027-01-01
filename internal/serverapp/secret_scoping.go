@@ -13,12 +13,15 @@ import (
 type secretScopingDefaultReader func(ctx context.Context) (policy string, found bool, err error)
 
 // resolveSecretScoping fills an unset auth.secret_scoping before anything
-// reads it. A set value is kept. Lite takes permissive: one user, whose own
-// DAGs declare nothing yet. A cluster server takes the default its database
-// recorded at migration 069, enforce for an install that had registered no
-// DAG version then and permissive for one that had, so an upgrade keeps
-// delivering what it delivered and a new install starts scoped. A database
-// older than 069 reads as permissive.
+// reads it. A set value is kept. Local takes permissive: one user, whose own
+// DAGs declare nothing yet. A cluster server takes enforce (#3070, 0.7.0).
+//
+// From 0.6.2 to 0.6.x a cluster server took the default its database recorded
+// at migration 069: permissive for an install that had registered DAG
+// versions then. That record is now only read to warn such an install, once
+// per boot, that its DAGs which read secrets without declaring them receive
+// none, with the command that lists them and the value that keeps the old
+// behavior. A failed read skips the warning; it never changes the policy.
 func resolveSecretScoping(ctx context.Context, cfg *config.ServerConfig, read secretScopingDefaultReader, logger *slog.Logger) error {
 	if cfg.Auth.SecretScoping != "" {
 		return nil
@@ -27,24 +30,20 @@ func resolveSecretScoping(ctx context.Context, cfg *config.ServerConfig, read se
 		cfg.Auth.SecretScoping = config.SecretScopingPermissive
 		return nil
 	}
-	policy, found, err := read(ctx)
+	cfg.Auth.SecretScoping = config.SecretScopingEnforce
+	recorded, found, err := read(ctx)
 	if err != nil {
-		return err
-	}
-	if !found || (policy != config.SecretScopingEnforce && policy != config.SecretScopingPermissive) {
-		policy = config.SecretScopingPermissive
-	}
-	cfg.Auth.SecretScoping = policy
-	if policy == config.SecretScopingPermissive {
-		// An upgraded install keeps delivering the whole tenant vault to a DAG
-		// that declares no variables or connections; say so where an operator
-		// looks, with the value that ends it.
-		logger.Warn("auth.secret_scoping is unset and this install's default is permissive (it had DAGs before 0.6.2): a DAG that declares no variables or connections receives every secret of its tenant. "+
-			"Declare what each DAG uses, then set auth.secret_scoping: enforce (Helm: auth.secretScoping)",
-			"config_key", "auth.secret_scoping", "value", policy)
+		logger.WarnContext(ctx, "reading the secret scoping default migration 069 recorded; skipping the upgrade notice",
+			"config_key", "auth.secret_scoping", "error", err)
 		return nil
 	}
-	logger.Info("auth.secret_scoping is unset: using the install default", "secret_scoping", policy)
+	if found && recorded == config.SecretScopingEnforce {
+		logger.InfoContext(ctx, "auth.secret_scoping is unset: using enforce", "secret_scoping", config.SecretScopingEnforce)
+		return nil
+	}
+	logger.WarnContext(ctx, "auth.secret_scoping is unset and this install had DAGs before 0.6.2, which ran permissive: since 0.7.0 it runs enforce, so a task receives only the variables and connections its DAG declares and a DAG that declares none receives none. "+
+		"List those DAGs with `dexaflow admin dags undeclared-secrets` and declare what each one uses, or set auth.secret_scoping: permissive (Helm: auth.secretScoping) to keep the old behavior",
+		"config_key", "auth.secret_scoping", "value", config.SecretScopingEnforce)
 	return nil
 }
 

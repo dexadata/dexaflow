@@ -274,6 +274,7 @@ holds, then re-run.
 | 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
 | 075 (`api_token_dag_ids`) | 75 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 74; retry when `api_tokens` is quiet |
 | 076 (`dag_schedule_watermark`) | 76 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 75; retry when `dags` is quiet |
+| 077 (index build) | 77 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_state;` | 76 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -2427,3 +2428,501 @@ or a trace query sees:
   `observability.otel.skipProbeSpans` and `metrics.dropLegacyNames`, each
   rendering nothing unless set, and `observability.logFormat: console` now
   gives readable logs instead of JSON. See [Tracing](/operate/tracing/).
+
+## Upgrading to 0.7.0: every release gets the cluster profile
+
+From 0.5.10 to 0.6.x, `helm upgrade` kept the profile of the live release,
+read from the `dexaflow.dexadata.ai/profile` annotation on its Deployment, so
+a release installed before 0.5.10 stayed `legacy` on every upgrade. Since
+0.7.0 the chart no longer reads that annotation
+([#3069](https://github.com/dexadata/dexaflow/issues/3069)): with `profile`
+empty, a fresh install, an upgrade and `helm template` all render `cluster`.
+Only `profile: legacy` in your values keeps the older defaults, and any value
+below that you set still wins over the profile, `0` and `false` included.
+
+Check which profile a release runs before upgrading:
+
+```shell
+kubectl -n <namespace> get deploy -l app.kubernetes.io/instance=<release> \
+  -o jsonpath='{.items[*].metadata.annotations.dexaflow\.dexadata\.ai/profile}'
+```
+
+`cluster` means nothing changes. `legacy` or nothing means the upgrade moves
+the release to `cluster`, and these values change on the control plane:
+
+| Value | Under `legacy` (before) | Under `cluster` (0.7.0) | To keep the old value |
+|---|---|---|---|
+| `config.scheduler.leaseFencing` | off | on: leader writes fenced by the lease term ([ADR 0106](/project/adrs/0106-leader-writes-fenced-by-a-lease-term/)), on a scheduler pool of its own of `database.schedulerMaxConns` connections, or 8 when unset | `false` |
+| `config.scheduler.dispatch.bufferSize` / `workers` | synchronous dispatch in the tick | `512` / `16` (buffered dispatch, [ADR 0031](/project/adrs/0031-scheduler-architecture/)) | `bufferSize: 0` |
+| `executor.kubeClient.qps` / `burst` | client-go's 5 / 10 | `50` / `100` | `5` / `10` |
+| `executor.pendingTimeoutSeconds` | no bound | `900`: a task pod no node can take fails after 15 minutes | `0` |
+| `goMemLimit.enabled` | off | on, at `goMemLimit.percent` of `resources.limits.memory` when a limit is set | `false` |
+| `logs.tail.publish` | `always` (Redis datastore) | `on_demand` | `always` |
+| `config.alerts.blockPrivateDestinations` | off | on: alert requests to private and metadata addresses are refused | `false` |
+| `config.maxPageLimit` / `config.maxRequestBodyBytes` | no cap | `1000` rows / 32 MiB | `0` |
+
+Before you upgrade a `legacy` release:
+
+1. **Count the scheduler pool.** Lease fencing opens a scheduler pool on each
+   pod that runs the scheduler (8 connections when `database.schedulerMaxConns`
+   is unset). Check the Postgres connection budget, or keep fencing off.
+2. **Set a memory limit you trust.** `GOMEMLIMIT` follows
+   `resources.limits.memory`; with no limit it is not rendered.
+3. **Check alert destinations.** An on-failure alert to a host on a private
+   network is refused under `cluster`: list its range in
+   `config.alerts.allowedCidrs` first.
+4. **Check list clients.** A client that asks for more than 1000 rows per page
+   gets 1000 and pages through the rest with the links of the response.
+
+Task pods keep running through the upgrade; the control plane restarts with
+buffered dispatch. To roll back to the old defaults without rolling back the
+release, run `helm upgrade ... --set profile=legacy`. A server that runs with
+any of the old values logs one warning per value at boot, as since 0.6.5.
+
+## Upgrading to 0.7.0: API queries are bounded at 30 seconds
+
+Under the `cluster` profile the chart now sets `statement_timeout` to 30
+seconds on the main database pool, the one that serves the API and the UI
+(`database.statementTimeoutMs`, `database.statement_timeout_ms`,
+[#3071](https://github.com/dexadata/dexaflow/issues/3071)). Before, one slow
+query, such as a list filter over a large table or a query behind a lock,
+could run as long as Postgres let it and hold a pool connection the whole
+time, until the pool filled and every request waited. Now Postgres cancels it
+at 30 seconds and the request answers `500` with a request id; the server log
+has the cause.
+
+The chart sets it only where the scheduler has a pool of its own, so the
+timeout never reaches a scheduler tick: lease fencing, which the profile turns
+on, opens one, and so does `database.schedulerMaxConns`. With
+`config.scheduler.leaseFencing: false` and no `schedulerMaxConns` nothing is
+rendered. Deleting a DAG, clearing its history and the XCom janitor lift the
+timeout for their own transaction. The `legacy` profile renders none.
+
+Without `database.agentMaxConns` the agent handlers share the main pool, so a
+heartbeat or an XCom push that waits on Postgres for more than 30 seconds now
+fails instead of waiting. Set `database.agentMaxConns` to keep them off it.
+
+| You want | Set |
+|---|---|
+| Another bound | `database.statementTimeoutMs: <milliseconds>` |
+| No bound, as before | `database.statementTimeoutMs: 0` |
+| PgBouncer in transaction mode | `0` here, and `statement_timeout` on the database role (a session `SET` does not stay on one server connection) |
+
+## Upgrading to 0.7.0: secret scoping is enforced
+
+With `auth.secret_scoping` unset, a cluster server now runs `enforce`
+([#3070](https://github.com/dexadata/dexaflow/issues/3070)). Until 0.6.x an
+install that already had DAGs when it reached 0.6.2 ran `permissive`
+instead, which migration 069 recorded, and under `permissive` a task whose
+DAG declares no Variables (or no Connections) receives every secret of that
+kind in its tenant. Under `enforce` a task receives only what its DAG or the
+task itself declares, and nothing when it declares nothing. Installs created
+on 0.6.2 or later already ran `enforce` and see no change. Dexaflow Local keeps
+`permissive`.
+
+Before you upgrade an install that had DAGs before 0.6.2:
+
+1. List the tasks that declare nothing, against the running server:
+
+   ```shell
+   dexaflow admin dags undeclared-secrets --server https://dexaflow.example.com
+   ```
+
+   It prints, per DAG and kind, the tasks that receive no secret of that kind
+   under `enforce`. A task that reads no secret of a kind loses nothing; the
+   `secret.scope_warning` events of the [audit log](/operate/audit-log/)
+   (`declared=0`) name the DAGs that did read the vault while `permissive` ran.
+2. Declare what each of those DAGs reads in its `dexaflow.yaml`
+   ([Variables and Connections](/author-dags/variables-connections/#declare-what-a-task-consumes))
+   and deploy it, then run the command again.
+3. If a DAG cannot be declared before the upgrade, set
+   `auth.secretScoping: permissive` (`DEXAFLOW_AUTH_SECRET_SCOPING`) in your
+   values to keep the old delivery, and remove it once every DAG declares.
+
+A server on such an install logs one warning at boot that names the command
+above. A value you set, `permissive`, `enforce` or `off`, is kept as before.
+
+## Upgrading to 0.7.0: the run state follows the leaf tasks
+
+A DAG run now ends as Airflow 3 ends it
+([#3097](https://github.com/dexadata/dexaflow/issues/3097)): once every task
+has ended, the run is `failed` when a **leaf** task, one that no other task
+depends on, is `failed` or `upstream_failed`, and `success` otherwise. A
+`removed` leaf is not counted. Until 0.6.x any `failed` or `upstream_failed`
+task failed the run.
+
+Most DAGs end the same way: with the default `all_success` trigger rule a
+failure in the middle reaches the leaves as `upstream_failed`. A run changes
+from `failed` to `success` only when a task in the middle failed and every
+leaf still ended well, which happens in DAGs like these:
+
+- a cleanup or notification leaf with `trigger_rule="all_done"` or
+  `"one_failed"` after the failed task;
+- a join with `none_failed_min_one_success`, `one_success` or `all_done` past
+  a failed or `upstream_failed` branch, followed by leaves that succeeded.
+
+What reads the run state follows it from the first run on 0.7.0: on-failure
+alerts and the DAG's `on_failure_callback` no longer fire for such a run (its
+`on_success_callback` does), `depends_on_past` and `wait_for_downstream` read
+the task states as before, an `ExternalTaskSensor` or `TriggerDagRunOperator`
+waiting on the run with `failed_states` or `allowed_states` sees `success`,
+and the grid shows it green. Runs that ended before the upgrade keep their
+state.
+
+If such a DAG must fail its run when the middle task fails, make that failure
+reach a leaf: give the leaf the default `all_success` rule, or add a leaf with
+`trigger_rule="one_failed"` that raises. There is no setting that restores the
+old rule.
+
+## Upgrading to 0.7.0: the chart refuses placeholder and missing secrets
+
+The render now fails, with the value to set, when:
+
+- neither `auth.jwtSecret` nor `auth.existingSecret` is set. Such an install
+  never started: every control-plane pod stayed in
+  `CreateContainerConfigError` on the missing `jwtSecret` key;
+- an inline secret still holds a `CHANGEME` placeholder of the example values:
+  `secretKey`, `auth.jwtSecret`, `auth.serviceToken`,
+  `auth.oidc.clientSecret`, `bootstrap.password`, or a `database.url`,
+  `database.readUrl` or `redis.url` with `CHANGEME` in it. The `secretKey` of
+  `values-ha.yaml` is 32 characters and passed the length check, so an install
+  copied verbatim encrypted every Connection with a key printed in the
+  repository. If yours did, treat the Connections and Variables stored under
+  it as readable by anyone who can read the database.
+
+A value read from an existing Secret is not checked. The NOTES now also warn
+when no `secretKey` is set: without it the Connections and Variables API
+answers `503`.
+
+Two migrate Job fixes need nothing from you: the Job now carries
+`imagePullSecrets`, so a private registry mirror no longer leaves the
+pre-install hook in `ImagePullBackOff`, and its name goes through the same
+63-character limit as the other migrate objects. Releases with names under 47
+characters keep the Job name `<fullname>-migrate`.
+
+The migrate Job also follows `image.tag` now. With only `image.tag` set, it
+used to run the migrate image of the chart's `appVersion`, so a newer server
+could start over an older schema. Set `migrations.image.tag` to run another
+migrate image on purpose.
+
+The render also refuses a control-plane `resources.requests` above its
+`resources.limits`, which the apiserver refused with only the two numbers.
+Values that set `resources.requests` alone keep the chart's default limits
+(cpu 1, memory 512Mi), so a memory request of `1Gi` needs
+`resources.limits.memory` too.
+
+## Upgrading to 0.7.0: the chart needs Kubernetes 1.33 and Helm 4
+
+`Chart.yaml` declares `kubeVersion: ">=1.33.0-0"`, so `helm install` and
+`helm upgrade` refuse a cluster older than 1.33 before they change anything:
+
+```text
+Error: chart requires kubeVersion: >=1.33.0-0 which is incompatible with Kubernetes v1.31.0
+```
+
+Check the control plane version first with `kubectl version`, and upgrade the
+cluster before the chart. Managed versions such as `v1.33.5-gke.1200` pass.
+Every Kubernetes the chart supported before 1.33 is out of upstream support.
+There is no value that brings the old floor back: stay on 0.6.x until the
+cluster is on 1.33.
+
+The floor lets the chart drop two version gates:
+
+- `deployment.preStopSleepSeconds` above 0 always renders the `sleep`
+  preStop hook. Before, the hook was left out below 1.30 and the install
+  notes said so.
+- The migrate Job always carries its `podFailurePolicy`, so a failure a retry
+  cannot fix fails the Job on the first pod. Before, the policy was left out
+  below 1.31.
+
+`helm template` without `--kube-version` still renders, because Helm 4
+assumes a recent version. Pass `--kube-version` with your cluster's version
+when you render offline, so the check runs.
+
+Helm 4 is the supported client. Helm 3 (3.8 or later) still installs the
+chart, but it is best effort: no CI job runs it and a bug that only Helm 3
+shows does not block a release. Upstream Helm 3 stopped taking security fixes
+in November 2026. Argo CD and Flux render with their own Helm library, so
+check which major they embed. See [compatibility](/reference/compatibility/).
+
+## Upgrading to 0.7.0: the schema lists the words a value takes
+
+Thirteen values now take only a fixed list of words, and `helm install` and
+`helm upgrade` refuse any other before rendering: `profile`, `tenancy.mode`,
+`datastore`, `deployment.strategy`, `logs.persistence.accessMode`,
+`logs.sink.provider`, `auth.agentTokenTransport`, `auth.secretLivenessMode`,
+`auth.secretScoping`, `auth.oidc.logout`, `deploy.requireDigest`,
+`executor.unit.enforce` and `service.type`. The lists are in
+[the Helm chart page](/operate/helm-chart/#values-are-checked-before-anything-renders).
+
+Almost every value refused here was already refused by the template or by
+the server at boot, so a release that starts on 0.6.x passes. Three cases did
+pass before and are refused now:
+
+- a value with spaces around it, such as `deployment.strategy: "Recreate "`,
+  which the template used to trim;
+- a `logs.persistence.accessMode` that is not a PVC access mode while
+  `logs.persistence.enabled` is false, which nothing read;
+- `service.type: ExternalName`, which renders a Service no client can reach
+  the control plane through.
+
+Fix the value. `helm upgrade --skip-schema-validation` renders without the
+schema as a last resort, and the template and server checks still apply.
+
+## Upgrading to 0.7.0: the chart warns about images not pinned by digest
+
+`deploy.requireDigest` defaults to `warn` in the chart, so the control plane
+gets `DEXAFLOW_DEPLOY_REQUIRE_DIGEST=warn`. A DAG version whose image is a
+tag still registers, and the answer carries a warning that `dexaflow push`,
+`dexaflow deploy` and `dexaflow rollback` print, with a log line and a count
+in `dexaflow_unpinned_image_total`. `dexaflow deploy` and `dexaflow push`
+already register by digest, so most pipelines see nothing. A pipeline that
+registers a tag on its own now shows up: pin it before moving to `enforce`.
+See [what each value does](/operate/cicd-deploy/workflows/).
+
+To keep the old behavior, set `deploy.requireDigest: "off"`. The server
+default stays `off`, so an install without the chart sees no change.
+
+## Upgrading to 0.7.0: the chart drops the leoflow names it still rendered
+
+Two names that the chart rendered under the old spelling change:
+
+| What | Before | From 0.7.0 | Keep the old one |
+|---|---|---|---|
+| Metric families on `/metrics` | `dexaflow_*` and `leoflow_*` | `dexaflow_*` only | `metrics.dropLegacyNames: false` |
+| Control-plane container | `leoflow-server` | `dexaflow-server` | none |
+
+Before upgrading, search your dashboards, alerts and recording rules for
+`leoflow_` and change each to the `dexaflow_` name, which carries the same
+labels and values. Search them, and your scripts, for `leoflow-server` too:
+`kubectl logs -c leoflow-server` and a PromQL selector on
+`container="leoflow-server"` (cAdvisor and kube-state-metrics series) find
+nothing after the upgrade. The container name has no value to restore it.
+
+The task ServiceAccount `leoflow-task`, the `leoflow.io/*` labels on task
+pods and the task NetworkPolicy selectors on them keep their names for good,
+since bindings and policies outside the chart point at them. See
+[names from before the rename](/reference/configuration/#names-from-before-the-rename).
+
+## Upgrading to 0.7.0: the production profile runs on Postgres alone
+
+Nothing changes in a running install: a values file that sets `redis.*`
+keeps Redis on upgrade, as since 0.6.3. What changes is the recommendation.
+The [production profile](/operate/production-profile/), the configuration
+each release's reliability checks and failover drill run on, now has no Redis:
+XCom, the live log tail and the sign-in limits live in Postgres.
+`values-ha.yaml` and `poc.yaml` no longer set `redis.url`, and an install on
+Redis is best effort, though it stays tested in CI.
+
+An install that copied `values-ha.yaml` and still points at a Redis keeps
+it. To move it to Postgres, follow
+[moving an install off Redis](/operate/datastore/#moving-an-install-off-redis).
+
+## Upgrading to 0.7.0: warm workers run a task only with its own limits
+
+Nothing changes with `executor.unit` set, or without warm pools
+(`execution.warmPoolsEnabled`). With warm pools on and no unit, a task now
+runs on a warm worker only when it would get there exactly the CPU, memory and
+ephemeral storage limits it gets on a dedicated pod. These tasks move from
+warm workers to dedicated pods:
+
+- a task whose declared limit is below the warm pod's (it ran under the larger
+  one);
+- a task that declares an ephemeral storage limit the warm pod does not have
+  (it ran without it);
+- a task that declares only requests, when `executor.defaults.limits` differs
+  from `executor.defaults.resources`;
+- with neither `executor.defaults.resources` nor `executor.defaults.limits`
+  set, a task that declares any limit (it ran unbounded on a warm worker).
+
+Check: the register response of `dexaflow deploy` lists each task's
+execution mode; a task that moved shows `dedicated` with the reason. To keep a
+task warm, declare the same limits the warm pod has, or none. Warm pods that
+are already running keep their old spec until their lifetime or idle TTL
+ends them.
+
+## Upgrading to 0.7.0: task pods get a default ceiling
+
+The chart now sets a default limit and a default request for every task pod
+(`executor.defaults.limits`: 2 CPU and 4Gi, `executor.defaults.requests`:
+250m and 512Mi). Before, with the chart's empty defaults, a task that declared
+nothing ran with no limit, and a task that declared only a small request
+escaped every limit.
+
+Affects you when your values leave `executor.defaults.limits` unset and
+`executor.unit` is not set. Check:
+
+- A task that needs more than 2 CPU or 4Gi of memory and declares no limit of
+  its own is now throttled or OOM killed at that ceiling. Declare its
+  `resources`, or raise the defaults.
+- Each task pod now reserves 250m and 512Mi where it declares nothing. A
+  namespace `ResourceQuota` on `requests.*` counts that.
+- With warm pools on, each idle warm worker reserves the same 250m and 512Mi.
+
+To keep the old behaviour, set `executor.defaults.limits.cpu` and `.memory`
+to `""`; the chart then drops the default request of each dimension too.
+`executor.defaults.limits: {}` is not enough, because Helm merges a map with
+the chart's defaults. Outside Helm nothing changes: the server's own defaults
+stay empty.
+
+## Upgrading to 0.7.0: the runtime moves to the Airflow 3.4 Task SDK
+
+The task runtime image, its data variant and the Local venv install the
+Airflow Task SDK 1.4.1, which pairs with Airflow 3.4.1 (0.6.x shipped 1.3.1,
+for Airflow 3.3.1). The embedded UI bundle stays on 3.3.2: the two are pinned
+on their own ([ADR 0121](/project/adrs/0121-runtime-from-airflow-constraints/)).
+
+- **Rebuild your DAG images.** A DAG image is built `FROM` the runtime base,
+  so a DAG keeps the Task SDK it was built with until `dexaflow compile`
+  builds it again on 0.7.0. Both run on a 0.7.0 control plane.
+- **Python 3.11 or later.** The Task SDK 1.4 drops Python 3.10; every
+  runtime image already runs 3.11 or later.
+- **The data variant moves with it.** `py3.11-data-*` locks
+  `apache-airflow` and `apache-airflow-core` 3.4.1, `cadwyn` 9.2.2,
+  `fastapi` 0.170.4 and `pyyaml` 6.0.5. Every provider and dbt package
+  keeps the version of 0.6.x.
+- **Task code that catches `AirflowException` from
+  `airflow.utils.helpers.validate_key`** gets a `ValueError` in Airflow
+  3.4; catch both if the same code runs on either line.
+- **Task loops and the other names new in Airflow 3.4** are refused at
+  compile with a message, not compiled; see
+  [Not supported](/author-dags/dag-authoring/#not-supported-dexaflow-compile-rejects-these).
+- **The real-Airflow parser backend** (`LEOFLOW_PARSER_BACKEND=airflow`)
+  accepts `apache-airflow` up to 3.4.x.
+
+## Upgrading to 0.7.0: build.context and build.labels are refused
+
+Two `dexaflow.yaml` fields were accepted and did nothing
+([#1062](https://github.com/dexadata/dexaflow/issues/1062)): `build.context`,
+since every build reads the directory holding `dexaflow.yaml`, and
+`build.labels`, since no builder sets a label on the image. From 0.5.4 to
+0.6.x `validate`, `compile` and `deploy` warned about them. From 0.7.0 they
+stop with an error naming the field, so a project that still sets them fails
+in CI until the line is removed.
+
+Removing them changes nothing in the image: it was built without them
+already. A project that set `build.labels` gets a new version label once,
+since the label hashes `dexaflow.yaml`. `build.context: .` and an empty
+`build.labels` are still accepted.
+
+Before upgrading, search your projects for `context:` and `labels:` under
+`build:` and remove them. If a monorepo needed a parent directory as the
+context, keep `dexaflow.yaml` in the directory the build should read and list
+the shared files in `include_paths`.
+
+## Upgrading to 0.7.0: the server publishes dexaflow metrics only
+
+Since 0.7.0 `observability.metrics.drop_legacy_names` defaults to `true`
+([#3058](https://github.com/dexadata/dexaflow/issues/3058)): `/metrics` serves
+each family once, under its `dexaflow_*` name, and stops the `leoflow_*` twin
+that every family had since the rename. The chart's `metrics.dropLegacyNames`
+already defaulted to `true`; this change makes `dexaflow local`, a server run
+from a config file and every other install behave the same.
+
+- **Check** dashboards, alerts and recording rules for `leoflow_`. Each
+  `leoflow_<name>` has a `dexaflow_<name>` with the same labels and values.
+- **To keep both names** while they move, set
+  `observability.metrics.drop_legacy_names: false`, or
+  `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES=false`. On the chart,
+  `metrics.dropLegacyNames: false` now renders that explicit `false`; before
+  0.7.0 it rendered nothing.
+
+## Upgrading to 0.7.0: tracing needs an endpoint
+
+`observability.otel.endpoint` has no default anymore
+([#3052](https://github.com/dexadata/dexaflow/issues/3052)). Before, tracing
+turned on without an endpoint exported to `localhost:4317` and boot logged a
+warning; with no collector in the pod the exporter kept retrying and every span
+was lost. From 0.7.0 the same setup fails: the chart refuses to render with
+`observability.otel.enabled=true needs observability.otel.endpoint`, and the
+server, run without the chart, refuses to boot with
+`observability.otel.enabled=true but observability.otel.endpoint is empty`.
+
+Installs with tracing off, or with an endpoint set, see no change. Before
+upgrading, check for the 0.6.5 boot warning that names
+`observability.otel.endpoint`: an install that logs it needs the collector
+address in `observability.otel.endpoint`, or `localhost:4317` if a collector
+really runs in the same pod, or tracing turned off.
+
+## Upgrading to 0.7.0: traces report dexaflow-server
+
+The server's spans carry `service.name=dexaflow-server` instead of
+`leoflow-server`, and the instrumentation scope `dexaflow` instead of `leoflow`
+([#3057](https://github.com/dexadata/dexaflow/issues/3057)). Only the names
+change: the spans, their attributes and the sampling stay the same.
+
+A tracing backend lists the server as a new service from the upgrade on, so a
+saved query, dashboard or alert that filters on `service.name="leoflow-server"`
+stops matching new spans. Before upgrading, change those filters to
+`dexaflow-server`, or to both names while the old traces age out.
+
+The server now honors the standard `OTEL_SERVICE_NAME` variable. To keep the
+old name for a while, set `OTEL_SERVICE_NAME=leoflow-server` on the control
+plane (with the chart, in `extraEnv`) and remove it once the
+queries are moved. The scope is `dexaflow` either way.
+
+## Upgrading to 0.7.0: downstream tasks start without waiting for the next tick
+
+`scheduler.eager_promotion` is on by default
+([#3094](https://github.com/dexadata/dexaflow/issues/3094)). It shipped off, as
+every new gate does, and nothing has come up against it since. With it off the
+scheduler promotes one step of a DAG per tick, so a chain of short dependent
+tasks spends most of its wall time waiting for the next tick: on Local, a chain
+of ten bash tasks took 21.9 s off and 2.8 s on.
+
+Two things change. Within one tick, a task that becomes ready is queued at
+once, and skips and upstream failures cascade down the DAG, in a bounded number
+of passes per run. And a task's final state report starts an early tick on the
+replica that receives it, no sooner than 100 ms, and no sooner than twice the
+previous tick's duration, after the previous tick began. The loop interval stays
+the upper bound, and max active tasks and pool limits apply across the extra
+passes.
+
+Database load grows with the task completion rate, one early tick per
+completion at most, rate limited as above. Idle cost does not change.
+`dexaflow_scheduler_woken_ticks_total` counts the early ticks. With a standby
+scheduler, a report that lands on the standby runs an empty tick there and the
+leader promotes on its next regular tick, as before.
+
+To keep the old pace, set `scheduler.eager_promotion: false`, or
+`DEXAFLOW_SCHEDULER_EAGER_PROMOTION=false` (with the chart, in `extraEnv`).
+
+## Upgrading to 0.7.0: the agent dials with TLS unless told otherwise
+
+The task agent dials the control plane with TLS when `LEOFLOW_AGENT_INSECURE`
+(or `DEXAFLOW_AGENT_INSECURE`) is unset
+([#2810](https://github.com/dexadata/dexaflow/issues/2810)). Before, unset
+meant plaintext, and since 0.6.3 the agent warned about it. Only `true` dials in
+plaintext now, and the warning is gone.
+
+Every built-in executor states the mode, so installs that only use them see no
+change. Task pods and warm workers get `false` with the CA when
+`executor.agent_tls_ca_configmap` is set, and `true` without it, which is what
+they dialed before. Dexaflow Local sets `true`.
+
+Only an agent you start yourself, from a custom executor, a script or an image
+entrypoint, can reach the default. If it logged the 0.6.3 warning, it was
+dialing in plaintext: set `LEOFLOW_AGENT_INSECURE=true` to keep that, or give
+it the CA in `LEOFLOW_AGENT_TLS_CA` against a control plane with a gRPC
+certificate.
+
+## Upgrading to 0.7.0: the session cookie is host-only
+
+With `auth.session_cookie_name` unset, the browser session cookie is
+`__Host-_token` instead of `_token` when the cookie is `Secure` and
+`server.base_path` is empty, which is the default setup
+([#2809](https://github.com/dexadata/dexaflow/issues/2809)). A browser accepts
+a `__Host-` cookie only when it is `Secure`, has `Path=/` and no `Domain`, so a
+page on a sibling host under the same parent domain can no longer plant or
+shadow a session here.
+
+Nobody is signed out by the upgrade. The server still reads a session from
+`_token`, writes only `__Host-_token`, and expires `_token` on the next sign-in,
+renewal or sign-out. The old name stays readable for at least one minor
+release.
+
+Installs that serve plain http with `auth.session_cookie_insecure`, installs
+under a `server.base_path`, and installs that set `auth.session_cookie_name`
+keep the name they have. Something outside the server that reads the cookie by
+name, such as a proxy rule or a test script, should match both names during
+the change; the bundled UI never reads it from a script.

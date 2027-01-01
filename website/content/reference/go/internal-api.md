@@ -55,6 +55,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type CrossRunTaskInstanceLister](<#CrossRunTaskInstanceLister>)
 - [type DagCallbackReader](<#DagCallbackReader>)
 - [type DagLatestRunsReader](<#DagLatestRunsReader>)
+- [type DagListCountsReader](<#DagListCountsReader>)
 - [type DagRepository](<#DagRepository>)
 - [type DagRunPageReader](<#DagRunPageReader>)
 - [type DagRunRepository](<#DagRunRepository>)
@@ -120,6 +121,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type UIPluginImportError](<#UIPluginImportError>)
 - [type UIPlugins](<#UIPlugins>)
   - [func LoadUIPlugins\(dir string\) \(\*UIPlugins, error\)](<#LoadUIPlugins>)
+  - [func \(p \*UIPlugins\) BaseBundleURLs\(\) \[\]string](<#UIPlugins.BaseBundleURLs>)
   - [func \(p \*UIPlugins\) ImportErrors\(\) \[\]UIPluginImportError](<#UIPlugins.ImportErrors>)
   - [func \(p \*UIPlugins\) Len\(\) int](<#UIPlugins.Len>)
 - [type UIServer](<#UIServer>)
@@ -324,7 +326,7 @@ Roles that do not serve the full API \(the ADR 0049 scheduler role\) still need 
 This handler is intentionally unauthenticated \(probes carry no token\) and does not run the API middleware chain; it is the same trust level as scraping /metrics, which is already public.
 
 <a name="Observe"></a>
-## func [Observe](<https://github.com/dexadata/dexaflow/blob/main/internal/api/observe.go#L22>)
+## func [Observe](<https://github.com/dexadata/dexaflow/blob/main/internal/api/observe.go#L24>)
 
 ```go
 func Observe(metrics Metrics, tracer trace.Tracer) gin.HandlerFunc
@@ -344,7 +346,7 @@ PrimaryReadsAfterWrites sends to the primary the reads of a request that writes 
 insecure is auth.session\_cookie\_insecure.
 
 <a name="RejectEncodedPathSeparators"></a>
-## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L640>)
+## func [RejectEncodedPathSeparators](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L642>)
 
 ```go
 func RejectEncodedPathSeparators() gin.HandlerFunc
@@ -362,7 +364,7 @@ func RequestID() gin.HandlerFunc
 RequestID assigns a request id \(honoring an inbound X\-Request\-Id of a safe shape, see validRequestID\) and echoes it.
 
 <a name="RequireDeployPermission"></a>
-## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L489>)
+## func [RequireDeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L491>)
 
 ```go
 func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -371,7 +373,7 @@ func RequireDeployPermission(viaIssuer bool) gin.HandlerFunc
 RequireDeployPermission guards the routes that deploy a DAG: registering a version and setting the current version \(ADR 0074\). deploy:dag, the deployer role's grant, allows them, and so does write:dag, so a role that deployed before deploy:dag existed, a custom one included, still does. A scoped token also needs dexaflow:deploy. With viaIssuer \(auth.trusted\_issuer.deploy\_audience, \#1773\) the principal must also be a trusted\-issuer bearer of the deploy audience: a session, a password login token, an API token or a bearer of another audience is refused with 403, whatever its roles and scopes.
 
 <a name="RequireDeployRead"></a>
-## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L522>)
+## func [RequireDeployRead](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L524>)
 
 ```go
 func RequireDeployRead() gin.HandlerFunc
@@ -380,7 +382,7 @@ func RequireDeployRead() gin.HandlerFunc
 RequireDeployRead guards a DAG read that a deploy needs: the DAG list, a DAG, its details and its versions \(ADR 0074\). It needs read:dag, and a scoped token needs dexaflow:read or dexaflow:deploy, so a deploy token reads what it deploys and none of the other reads its owner may have.
 
 <a name="RequirePermission"></a>
-## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L457>)
+## func [RequirePermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L459>)
 
 ```go
 func RequirePermission(action, resource string) gin.HandlerFunc
@@ -389,7 +391,7 @@ func RequirePermission(action, resource string) gin.HandlerFunc
 RequirePermission enforces an RBAC permission on a route. For a principal whose token carries scopes \(ADR 0067\), a read route also needs dexaflow:read, and any other route is refused: a write a scoped token may call names its scope with RequireScopedPermission, so a write nobody mapped fails closed.
 
 <a name="RequireScope"></a>
-## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L476>)
+## func [RequireScope](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L478>)
 
 ```go
 func RequireScope(scope string) gin.HandlerFunc
@@ -398,7 +400,7 @@ func RequireScope(scope string) gin.HandlerFunc
 RequireScope is the scope check alone, for a protected route that checks no role permission \(any signed\-in user may call it\) and that a scoped token may reach when it carries scope. Without it, jwtAuth refuses a scoped token on the route.
 
 <a name="RequireScopedPermission"></a>
-## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L468>)
+## func [RequireScopedPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L470>)
 
 ```go
 func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
@@ -407,7 +409,7 @@ func RequireScopedPermission(action, resource, scope string) gin.HandlerFunc
 RequireScopedPermission is RequirePermission for a write route that a scoped token may call when it carries scope \(ADR 0067\). The role check still runs first: a scope narrows what roles allow and never widens it.
 
 <a name="RequireUndeployPermission"></a>
-## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L499>)
+## func [RequireUndeployPermission](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L501>)
 
 ```go
 func RequireUndeployPermission(viaIssuer bool) gin.HandlerFunc
@@ -434,7 +436,7 @@ func StructuredLogger(logger *slog.Logger) gin.HandlerFunc
 StructuredLogger logs one structured line per request \(ADR 0010\).
 
 <a name="UserFromContext"></a>
-## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L443>)
+## func [UserFromContext](<https://github.com/dexadata/dexaflow/blob/main/internal/api/middleware.go#L445>)
 
 ```go
 func UserFromContext(c *gin.Context) (*auth.User, bool)
@@ -499,7 +501,7 @@ type AuthAuditWriter interface {
 ```
 
 <a name="AuthDeps"></a>
-## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L102-L180>)
+## type [AuthDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L102-L184>)
 
 AuthDeps are the user sign\-in: the request authenticator, the password and OIDC login flows, and the session cookie.
 
@@ -542,6 +544,10 @@ type AuthDeps struct {
     // SessionCookieName is the session cookie's name (auth.session_cookie_name,
     // #1405). Empty is _token, the name every earlier release used.
     SessionCookieName string
+    // SessionCookieLegacyName is a second session cookie name that is read
+    // and expired but never written: _token while the default moves to
+    // __Host-_token (#2809). Empty reads only SessionCookieName.
+    SessionCookieLegacyName string
 
     // OIDC wiring (registered only when OIDCFlow is non-nil, provider: oidc).
     // The JWT authenticator above stays the request-path verifier in both modes.
@@ -646,7 +652,7 @@ type CalendarReader interface {
 ```
 
 <a name="ConnectionStore"></a>
-## type [ConnectionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_connections.go#L76-L82>)
+## type [ConnectionStore](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_connections.go#L79-L85>)
 
 ConnectionStore reads and writes Airflow\-style Connections for the Admin UI. Password is encrypted at rest by the store \(ADR 0019\) and never returned.
 
@@ -715,6 +721,20 @@ DagLatestRunsReader fetches the most\-recent runs for a set of DAGs in one query
 ```go
 type DagLatestRunsReader interface {
     LatestRunsForDags(ctx context.Context, tenant string, dagIDs []string, perDag int) (map[string][]domain.DagRun, error)
+}
+```
+
+<a name="DagListCountsReader"></a>
+## type [DagListCountsReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dag_list_counts.go#L28-L33>)
+
+DagListCountsReader serves the counters of the Airflow 3.4 Dags list: runs per state of each DAG, and the task states of each DAG's recent runs.
+
+```go
+type DagListCountsReader interface {
+    DagRunStateCounts(ctx context.Context, tenant string, dagIDs []string, limit int) (map[string]map[string]int, error)
+    LatestRunPerDag(ctx context.Context, tenant string) (map[string]string, error)
+    RecentRunTaskStates(ctx context.Context, tenant string, dagIDs, runKeys []string) ([]domain.RunTaskStateCount, error)
+    ListDagTimetableTypes(ctx context.Context, tenant string) ([]string, error)
 }
 ```
 
@@ -863,7 +883,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L413>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L421>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -872,7 +892,7 @@ func (d Dependencies) Validate() error
 Validate reports the dependencies d leaves out that the server cannot run without: the ones every server needs \(a logger, an authenticator, a login rate limiter\), and the ones a feature that is turned on reads on every request it serves. It names each missing one by its field path, such as Auth.Authenticator. A nil error means NewServer can build the server.
 
 <a name="ExecutionDeps"></a>
-## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L293-L356>)
+## type [ExecutionDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L297-L360>)
 
 ExecutionDeps are the checks a DAG registration runs against the execution and deploy settings, and what its answer reports about them.
 
@@ -1076,7 +1096,7 @@ type ImportErrorStore interface {
 ```
 
 <a name="IssuerDeps"></a>
-## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L185-L229>)
+## type [IssuerDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L189-L233>)
 
 IssuerDeps are the callers whose credentials come from outside the login flow: the trusted issuer, the CI OIDC issuers and the operator service token.
 
@@ -1183,7 +1203,7 @@ type MarkerRunFinder interface {
 ```
 
 <a name="Metrics"></a>
-## type [Metrics](<https://github.com/dexadata/dexaflow/blob/main/internal/api/observe.go#L15-L17>)
+## type [Metrics](<https://github.com/dexadata/dexaflow/blob/main/internal/api/observe.go#L17-L19>)
 
 Metrics records HTTP request metrics. observability.Metrics implements it.
 
@@ -1505,7 +1525,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L360-L402>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L364-L410>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1528,8 +1548,12 @@ type StoreDeps struct {
     Specs         DagSpecReader
     // DagSources reads one version of a DAG with its spec, for the Code view
     // (GET /api/v2/dagSources/{dag_id}). Nil leaves that route unregistered.
-    DagSources     DagSourceReader
-    LatestRuns     DagLatestRunsReader
+    DagSources DagSourceReader
+    LatestRuns DagLatestRunsReader
+    // DagListCounts serves the Dags list counters and filters of the
+    // Airflow 3.4 UI (run states, recent task states, timetable types).
+    // Nil leaves those routes unregistered.
+    DagListCounts  DagListCountsReader
     TaskSummary    TaskSummaryReader
     DagVersions    DagVersionLister
     DashboardStats DashboardStatsReader
@@ -1731,7 +1755,7 @@ type TrustedIssuerUserStore interface {
 ```
 
 <a name="UIDeps"></a>
-## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L232-L289>)
+## type [UIDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L236-L293>)
 
 UIDeps are the embedded web UI and the Lite editor.
 
@@ -1797,7 +1821,7 @@ type UIDeps struct {
 ```
 
 <a name="UIPluginImportError"></a>
-## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L156>)
+## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L178>)
 
 UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
 
@@ -1825,8 +1849,17 @@ func LoadUIPlugins(dir string) (*UIPlugins, error)
 
 LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir that cannot be read is an error, so a typo in ui.plugins\_dir fails boot instead of serving no plugins in silence; a single plugin that does not validate only becomes an import error.
 
+<a name="UIPlugins.BaseBundleURLs"></a>
+### func \(\*UIPlugins\) [BaseBundleURLs](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L154>)
+
+```go
+func (p *UIPlugins) BaseBundleURLs() []string
+```
+
+BaseBundleURLs are the bundle URLs of the react\_apps whose destination is "base": the apps that render on every page, which the UI shell preloads \(Airflow 3.4 base\_react\_app\_bundle\_urls\).
+
 <a name="UIPlugins.ImportErrors"></a>
-### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L159>)
+### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L181>)
 
 ```go
 func (p *UIPlugins) ImportErrors() []UIPluginImportError
@@ -1835,7 +1868,7 @@ func (p *UIPlugins) ImportErrors() []UIPluginImportError
 ImportErrors are the plugins that did not load.
 
 <a name="UIPlugins.Len"></a>
-### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L152>)
+### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L174>)
 
 ```go
 func (p *UIPlugins) Len() int

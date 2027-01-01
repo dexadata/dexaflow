@@ -178,7 +178,7 @@ var serverDefaults = map[string]any{
 	"scheduler.pools.enabled": nil,
 	// Off by default (ADR 0062 feature gate): promotion keeps its one-step-per-
 	// tick cadence until an operator opts in.
-	"scheduler.eager_promotion":              false,
+	"scheduler.eager_promotion":              true,
 	"scheduler.max_runs_per_tenant_per_tick": 0, // #2327
 	// Leader write fencing by lease term (ADR 0106, #2329): off by default
 	// for one minor, on under the chart's cluster profile.
@@ -255,6 +255,10 @@ var serverDefaults = map[string]any{
 	// _MEMORY (#537). Empty sets no default task limit.
 	"executor.defaults.limits_cpu":    "",
 	"executor.defaults.limits_memory": "",
+	// Registered so AutomaticEnv binds LEOFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU /
+	// _MEMORY (#3121). Empty keeps request = limit.
+	"executor.defaults.requests_cpu":    "",
+	"executor.defaults.requests_memory": "",
 	// Registered so AutomaticEnv binds LEOFLOW_EXECUTOR_UNIT_CPU / _MEMORY. Empty
 	// (both) means no resource unit (ADR 0066).
 	"executor.unit.cpu":                                "",
@@ -295,7 +299,7 @@ var serverDefaults = map[string]any{
 	"lineage.namespace":                  "dexaflow",
 	"lineage.timeout":                    "5s",
 	"observability.otel.enabled":         false,
-	"observability.otel.endpoint":        DefaultOTelEndpoint,
+	"observability.otel.endpoint":        "",
 	"observability.log_level":            "info",
 	"observability.log_format":           "json",
 	"ui.instance_name":                   "Dexaflow",
@@ -350,7 +354,7 @@ var serverDefaults = map[string]any{
 	// hardened posture is what a config that never mentions it gets.
 	"auth.session_cookie_insecure": false,
 	// _token is the name every earlier release used (#1405).
-	"auth.session_cookie_name":     DefaultSessionCookieName,
+	"auth.session_cookie_name":     "",
 	"secret_key":                   "",
 	"secret_key_reencrypt_on_boot": true,
 	"secret_ciphertext_format":     "v2",
@@ -381,7 +385,7 @@ var serverDefaults = map[string]any{
 	"observability.otel.sample_ratio":     1.0,
 	"observability.otel.skip_probe_spans": false,
 	// Gate (ADR 0062): false keeps the leoflow_ twin of every metric family.
-	"observability.metrics.drop_legacy_names": false,
+	"observability.metrics.drop_legacy_names": true,
 	// Per-tenant usage counters from the usage events (ADR 0096); one series
 	// per tenant, so off by default.
 	"observability.usage_metrics": false,
