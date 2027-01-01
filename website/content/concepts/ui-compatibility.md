@@ -365,10 +365,15 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
 
 The bundle is the `airflow/ui/dist` directory of the pinned Airflow release.
 `make fetch-airflow-ui` extracts it from the `apache/airflow:<version>` image
-(the same files ship in the `apache-airflow-core` wheel on PyPI), writes the
-`VERSION` marker and rebrands the Docs and GitHub nav links. The bundle is
-unverified until the contract sweep (`test/ui-contract/run.sh`) and the UI smoke
-(`test/e2e/ui-smoke.js`) pass against it.
+(the same files ship in the `apache-airflow-core` wheel on PyPI), copies the
+matching OpenAPI documents (`v2-rest-api-generated.yaml` and `_private_ui.yaml`)
+into `internal/api/testdata/airflow-openapi/`, writes both `VERSION` markers,
+and rebrands the Docs and GitHub nav links. `TestEmbeddedBundleOpenAPIContract`
+validates every GET response and write request body called by the embedded
+bundle against those pinned OpenAPI specs (failing on any unlisted gap or stale
+entry in `known-gaps.yaml`). The bundle is unverified until the OpenAPI
+contract test, the browser contract sweep (`test/ui-contract/run.sh`), and the
+UI smoke (`test/e2e/ui-smoke.js`) pass against it.
 
 ### 3.2.1 to 3.3.2 (v0.5.4)
 
