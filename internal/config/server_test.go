@@ -1125,3 +1125,28 @@ func TestLoadServerTailReplayBudget(t *testing.T) {
 
 // strongTestSecret passes the length check a server that is not Lite applies.
 const strongTestSecret = "0123456789abcdef0123456789abcdef" // gitleaks:allow: test fixture, not a credential
+
+// TestLoadServerLogLimits pins #3076: the per attempt cap and the per stream
+// rate have generous defaults, bind from both prefixes, and refuse a negative
+// value at boot.
+func TestLoadServerLogLimits(t *testing.T) {
+	c, err := LoadServer("", nil)
+	if err != nil || c.Logs.MaxBytesPerAttempt != 512<<20 || c.Logs.MaxBytesPerSecond != 8<<20 {
+		t.Fatalf("defaults = %d bytes, %d B/s (%v); want 512 MiB and 8 MiB/s", c.Logs.MaxBytesPerAttempt, c.Logs.MaxBytesPerSecond, err)
+	}
+	t.Setenv("LEOFLOW_LOGS_MAX_BYTES_PER_ATTEMPT", "1024")
+	t.Setenv("DEXAFLOW_LOGS_MAX_BYTES_PER_SECOND", "0")
+	if c, err = LoadServer("", nil); err != nil || c.Logs.MaxBytesPerAttempt != 1024 || c.Logs.MaxBytesPerSecond != 0 {
+		t.Fatalf("env = %d bytes, %d B/s (%v); want 1024 and 0", c.Logs.MaxBytesPerAttempt, c.Logs.MaxBytesPerSecond, err)
+	}
+	c.Auth.JWT.Secret = testJWTSecret
+	for _, set := range []func(){
+		func() { c.Logs.MaxBytesPerAttempt = -1 },
+		func() { c.Logs.MaxBytesPerAttempt, c.Logs.MaxBytesPerSecond = 0, -1 },
+	} {
+		set()
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "logs.max_bytes_per_") {
+			t.Errorf("Validate() = %v with a negative log limit, want an error naming it", err)
+		}
+	}
+}

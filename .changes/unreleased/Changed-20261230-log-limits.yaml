@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+  **A task's log has a size cap and a rate limit** (#3076). One attempt's log stream stores at most 512 MiB (`logs.max_bytes_per_attempt`) at up to 8 MiB per second (`logs.max_bytes_per_second`). Past the cap the rest of the attempt's output is not stored, and over the rate lines are dropped rather than queued; a marker line in the log says which limit cut it and how much, and `dexaflow_log_limited_total` and `dexaflow_log_limited_bytes_total` count the cuts. Before, a task that printed in a loop could fill the control plane's disk or the log bucket for every tenant. Set either to `0` for the old behavior.
+time: 2026-12-30T22:00:00.000000Z

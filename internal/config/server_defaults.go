@@ -282,8 +282,10 @@ var serverDefaults = map[string]any{
 	"logs.dir":                           DefaultLogsDir,
 	"logs.backend":                       "disk",
 	"logs.persistence_enabled":           true,
-	"logs.tail.publish":                  "",              // #2356: on_demand with a shared tail (Redis, or Postgres in a Cluster server, #2733), always in Lite (LogTailSection.OnDemand); always until 0.6.0
-	"logs.tail.replay_budget_bytes":      int64(64 << 20), // #2356: 0 (no budget) until 0.6.0 (#1621)
+	"logs.tail.publish":                  "",               // #2356: on_demand with a shared tail (Redis, or Postgres in a Cluster server, #2733), always in Lite (LogTailSection.OnDemand); always until 0.6.0
+	"logs.tail.replay_budget_bytes":      int64(64 << 20),  // #2356: 0 (no budget) until 0.6.0 (#1621)
+	"logs.max_bytes_per_attempt":         int64(512 << 20), // #3076: no cap until 0.6.x
+	"logs.max_bytes_per_second":          int64(8 << 20),   // #3076: no rate limit until 0.6.x
 	"logs.sink.bucket":                   "",
 	"logs.sink.prefix":                   "",
 	"logs.sink.region":                   "",
