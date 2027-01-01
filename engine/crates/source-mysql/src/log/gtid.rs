@@ -112,7 +112,7 @@ impl GtidSet {
     }
 
     /// Reads MySQL's text form, as `@@gtid_executed` prints it or as
-    /// [`GtidSet::to_string`] wrote it. Whitespace and newlines between
+    /// its `Display` wrote it. Whitespace and newlines between
     /// entries are ignored, UUIDs and tags in any case.
     ///
     /// # Errors

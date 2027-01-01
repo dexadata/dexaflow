@@ -1,15 +1,16 @@
-//! Which captured table a statement of the binlog removes rows of.
+//! What a statement of the binlog does to a captured table that no row
+//! event shows.
 //!
 //! The reader takes every shape from the table maps and never from DDL
-//! (rule R3). But some statements remove rows and log no row events for
-//! them: `DROP TABLE`, `TRUNCATE`, `RENAME TABLE` (the rows leave under the
-//! old name), `DROP DATABASE`, and the `ALTER TABLE` forms that drop,
-//! truncate or exchange partitions, discard or import a tablespace or
-//! rename the table. A capture that went on past one of them would keep rows the
-//! source no longer has. This module reads such a statement only for the
-//! names it touches, and errs on the side of naming a table: a false match
-//! stops a stream, a missed one loses deletes.
-
+//! (rule R3). But some statements change rows and log no row events for
+//! them: `TRUNCATE` empties a table, `DROP TABLE` and `DROP DATABASE` end
+//! it, `RENAME TABLE` (or `ALTER TABLE ... RENAME`) moves it away or puts
+//! another table under a captured name, and the `ALTER TABLE` forms that
+//! drop, truncate or exchange partitions or discard or import a tablespace
+//! remove rows unlogged. The reader reports a truncate to the driver and
+//! holds the table for the rest. This module reads such a statement only
+//! for the names it touches, and errs on the side of naming a table: a
+//! false match holds a table, a missed one loses deletes.
 use std::collections::HashSet;
 
 /// One piece of a statement.
@@ -153,18 +154,58 @@ fn captured<'a>(name: &str, tables: &'a HashSet<String>) -> Option<&'a String> {
     tables.iter().find(|t| t.eq_ignore_ascii_case(name))
 }
 
-/// The captured table whose rows `text`, run in the default schema
-/// `schema`, removes without row events; `None` when it removes none.
+/// What a statement does to a captured table that its row events do not
+/// show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Effect {
+    /// Every row is gone and the table is still there.
+    Truncated,
+    /// Capture of the table cannot go on; the text says why.
+    Held(String),
+}
+
+/// The reasons the capture driver shows for a held table.
+pub(crate) const GONE: &str = "gone";
+/// A table renamed into a captured name: another table under that name,
+/// as the online schema change tools swap one in.
+pub(crate) const REPLACED: &str = "replaced";
+/// Rows removed with no log record of them.
+pub(crate) const ROWS_REMOVED: &str = "rows removed without a log record";
+
+/// What `text`, run in the default schema `schema`, does to the captured
+/// `tables`, one entry per table in statement order; empty when it touches
+/// none of them.
 #[must_use]
-pub(crate) fn removes(schema: &str, text: &str, tables: &HashSet<String>) -> Option<String> {
+pub(crate) fn effects(schema: &str, text: &str, tables: &HashSet<String>) -> Vec<(String, Effect)> {
     let t = tokens(text);
-    let first = t.first()?.keyword()?;
-    let hit = |names: Vec<String>| names.iter().find_map(|n| captured(n, tables)).cloned();
+    let Some(first) = t.first().and_then(Token::keyword) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, Effect)> = Vec::new();
+    let mut put = |name: &str, effect: Effect| {
+        if let Some(table) = captured(name, tables) {
+            // A later effect on the same table wins: a swap renames the
+            // table away, then another one in.
+            out.retain(|(t, _)| t != table);
+            out.push((table.clone(), effect));
+        }
+    };
     match first.as_str() {
         "DROP" => {
-            let what = t.iter().skip(1).find(|x| !x.is("TEMPORARY"))?.keyword()?;
+            let Some(what) = t
+                .iter()
+                .skip(1)
+                .find(|x| !x.is("TEMPORARY"))
+                .and_then(Token::keyword)
+            else {
+                return out;
+            };
             match what.as_str() {
-                "TABLE" | "TABLES" => hit(names(&t[1..], schema)),
+                "TABLE" | "TABLES" => {
+                    for n in names(&t[1..], schema) {
+                        put(&n, Effect::Held(GONE.into()));
+                    }
+                }
                 "DATABASE" | "SCHEMA" => {
                     let db = t[2..]
                         .iter()
@@ -172,30 +213,48 @@ pub(crate) fn removes(schema: &str, text: &str, tables: &HashSet<String>) -> Opt
                         .find_map(|x| match x {
                             Token::Word { text, .. } => Some(text.clone()),
                             _ => None,
-                        })?;
-                    let prefix = format!("{db}.");
-                    tables
-                        .iter()
-                        .find(|t| {
-                            t.get(..prefix.len())
-                                .is_some_and(|p| p.eq_ignore_ascii_case(&prefix))
-                        })
-                        .cloned()
+                        });
+                    if let Some(db) = db {
+                        let prefix = format!("{db}.");
+                        let mut gone: Vec<&String> = tables
+                            .iter()
+                            .filter(|t| {
+                                t.get(..prefix.len())
+                                    .is_some_and(|p| p.eq_ignore_ascii_case(&prefix))
+                            })
+                            .collect();
+                        gone.sort();
+                        for g in gone {
+                            put(g, Effect::Held(GONE.into()));
+                        }
+                    }
                 }
-                _ => None,
+                _ => {}
             }
         }
-        "TRUNCATE" | "RENAME" => {
-            if first == "RENAME" && !t.get(1).is_some_and(|x| x.is("TABLE") || x.is("TABLES")) {
-                return None;
+        "TRUNCATE" => {
+            for n in names(&t[1..], schema) {
+                put(&n, Effect::Truncated);
             }
-            hit(names(&t[1..], schema))
+        }
+        "RENAME" if t.get(1).is_some_and(|x| x.is("TABLE") || x.is("TABLES")) => {
+            for pair in names(&t[2..], schema).chunks(2) {
+                if let [from, to] = pair {
+                    put(from, Effect::Held(format!("{GONE}: renamed to {to}")));
+                    put(to, Effect::Held(REPLACED.into()));
+                }
+            }
         }
         "ALTER" => {
-            let at = t.iter().position(|x| x.is("TABLE"))?;
-            let table = names(&t[at..], schema).into_iter().next()?;
-            let captured_name = captured(&table, tables)?.clone();
-            let removes = t.windows(2).any(|w| {
+            let Some(at) = t.iter().position(|x| x.is("TABLE")) else {
+                return out;
+            };
+            let Some(table) = names(&t[at..], schema).into_iter().next() else {
+                return out;
+            };
+            let mut rows_removed = false;
+            let mut renamed_to = None;
+            for (i, w) in t.windows(2).enumerate() {
                 let (a, b) = (&w[0], &w[1]);
                 let partition =
                     (a.is("DROP") || a.is("TRUNCATE") || a.is("EXCHANGE")) && b.is("PARTITION");
@@ -203,13 +262,22 @@ pub(crate) fn removes(schema: &str, text: &str, tables: &HashSet<String>) -> Opt
                 // no row events too.
                 let tablespace = (a.is("DISCARD") || a.is("IMPORT"))
                     && (b.is("TABLESPACE") || b.is("PARTITION"));
-                let rename = a.is("RENAME") && !(b.is("COLUMN") || b.is("INDEX") || b.is("KEY"));
-                partition || tablespace || rename
-            });
-            removes.then_some(captured_name)
+                rows_removed |= partition || tablespace;
+                if a.is("RENAME") && !(b.is("COLUMN") || b.is("INDEX") || b.is("KEY")) {
+                    renamed_to = names(&t[i + 1..], schema).into_iter().next();
+                }
+            }
+            if rows_removed {
+                put(&table, Effect::Held(ROWS_REMOVED.into()));
+            }
+            if let Some(to) = renamed_to {
+                put(&table, Effect::Held(format!("{GONE}: renamed to {to}")));
+                put(&to, Effect::Held(REPLACED.into()));
+            }
         }
-        _ => None,
+        _ => {}
     }
+    out
 }
 
 #[cfg(test)]
@@ -221,7 +289,95 @@ mod tests {
     }
 
     fn check(schema: &str, sql: &str) -> Option<String> {
-        removes(schema, sql, &set())
+        effects(schema, sql, &set())
+            .into_iter()
+            .next()
+            .map(|(t, _)| t)
+    }
+
+    fn effect(schema: &str, sql: &str) -> Vec<(String, Effect)> {
+        effects(schema, sql, &set())
+    }
+
+    fn held(table: &str, reason: &str) -> (String, Effect) {
+        (table.to_string(), Effect::Held(reason.to_string()))
+    }
+
+    #[test]
+    fn each_statement_says_what_it_does_to_each_table() {
+        let truncated = |t: &str| (t.to_string(), Effect::Truncated);
+        for (schema, sql, want) in [
+            (
+                "app",
+                "TRUNCATE TABLE orders",
+                vec![truncated("app.orders")],
+            ),
+            ("app", "truncate users", vec![truncated("app.Users")]),
+            (
+                "app",
+                "DROP TABLE orders, x, users",
+                vec![held("app.orders", GONE), held("app.Users", GONE)],
+            ),
+            (
+                "x",
+                "DROP DATABASE app",
+                vec![held("app.Users", GONE), held("app.orders", GONE)],
+            ),
+            (
+                "app",
+                "RENAME TABLE orders TO orders_old",
+                vec![held("app.orders", "gone: renamed to app.orders_old")],
+            ),
+            (
+                "app",
+                "RENAME TABLE other TO orders",
+                vec![held("app.orders", REPLACED)],
+            ),
+            // The swap of the online schema change tools.
+            (
+                "app",
+                "RENAME TABLE `orders` TO `_orders_del`, `_orders_gho` TO `orders`",
+                vec![held("app.orders", REPLACED)],
+            ),
+            (
+                "app",
+                "RENAME TABLE users TO x.users, orders TO o2",
+                vec![
+                    held("app.Users", "gone: renamed to x.users"),
+                    held("app.orders", "gone: renamed to app.o2"),
+                ],
+            ),
+            (
+                "app",
+                "ALTER TABLE orders RENAME TO o2",
+                vec![held("app.orders", "gone: renamed to app.o2")],
+            ),
+            (
+                "app",
+                "ALTER TABLE other RENAME AS orders",
+                vec![held("app.orders", REPLACED)],
+            ),
+            (
+                "app",
+                "ALTER TABLE orders DROP PARTITION p0",
+                vec![held("app.orders", ROWS_REMOVED)],
+            ),
+            (
+                "app",
+                "ALTER TABLE orders IMPORT TABLESPACE",
+                vec![held("app.orders", ROWS_REMOVED)],
+            ),
+            (
+                "app",
+                "ALTER TABLE orders TRUNCATE PARTITION p0, RENAME TO o3",
+                vec![held("app.orders", "gone: renamed to app.o3")],
+            ),
+            ("app", "DROP", vec![]),
+            ("app", "ALTER TABLE", vec![]),
+            ("app", "DROP DATABASE", vec![]),
+        ] {
+            assert_eq!(effect(schema, sql), want, "{sql}");
+        }
     }
 
     #[test]
@@ -277,6 +433,8 @@ mod tests {
             ("app", "CREATE TABLE orders2 (id int)"),
             ("app", "DROP INDEX i ON orders"),
             ("app", "ALTER TABLE other RENAME TO orders_x"),
+            ("app", "RENAME USER a TO orders"),
+            ("app", "RENAME TABLE other TO orders_x"),
             ("app", "DROP TABLE `orders2` -- orders"),
             ("app", "DROP TABLE t /* orders */"),
             ("app", "INSERT INTO t VALUES ('DROP TABLE orders')"),
@@ -340,8 +498,8 @@ mod tests {
     #[test]
     fn quoted_names_keep_their_backticks_and_dots() {
         let t: HashSet<String> = ["a.b`c".to_string(), "x.table".to_string()].into();
-        assert!(removes("a", "DROP TABLE `b``c`", &t).is_some());
-        assert!(removes("x", "DROP TABLE `table`", &t).is_some());
-        assert!(removes("x", "DROP TABLE `x.table`", &t).is_none());
+        assert_eq!(effects("a", "DROP TABLE `b``c`", &t).len(), 1);
+        assert_eq!(effects("x", "DROP TABLE `table`", &t).len(), 1);
+        assert_eq!(effects("x", "DROP TABLE `x.table`", &t).len(), 0);
     }
 }

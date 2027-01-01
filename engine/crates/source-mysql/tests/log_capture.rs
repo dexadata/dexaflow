@@ -166,6 +166,7 @@ async fn next_tx(reader: &mut Timed) -> Tx {
                 return tx;
             }
             LogEvent::Idle { .. } => assert!(begun.is_none(), "idle inside a transaction"),
+            other => panic!("not expected here: {other:?}"),
         }
     }
 }
@@ -799,23 +800,44 @@ async fn a_non_transactional_table_commits_too() {
     db.drop().await;
 }
 
-/// Statements that remove rows of a captured table without row events
-/// stop the capture as a schema change, which needs a new snapshot; the
-/// same statements on another table do not.
+/// Statements that change rows of a captured table without row events
+/// are named to the driver: a truncate inside its transaction, the rest
+/// as a hold of that table alone. The capture goes on for the others; a
+/// table under a held name again is announced anew and its rows follow,
+/// and the same statements on a table that is not captured do nothing.
 #[tokio::test(flavor = "multi_thread")]
-async fn dropping_truncating_or_renaming_a_captured_table_stops_capture() {
+async fn dropping_truncating_or_renaming_a_captured_table_is_named() {
     let _g = server_lock().await;
     let Some(mut db) = Db::new().await else {
         return;
     };
     let other = format!("{}_x", db.name);
-    for (n, statement) in [
-        "DROP TABLE c0",
-        "TRUNCATE TABLE c1",
-        "RENAME TABLE c2 TO c2_old",
-        "ALTER TABLE c3 RENAME TO c3_old",
-        "ALTER TABLE c4 TRUNCATE PARTITION p0",
-        "DROP DATABASE {other}",
+    // The statement, whether the table is still there to write to, and
+    // what the reader says.
+    for (n, (statement, there, want)) in [
+        ("DROP TABLE c0", false, "held gone"),
+        ("TRUNCATE TABLE c1", true, "truncated"),
+        (
+            "RENAME TABLE c2 TO c2_old",
+            false,
+            "held gone: renamed to {schema}.c2_old",
+        ),
+        (
+            "ALTER TABLE c3 RENAME TO c3_old",
+            false,
+            "held gone: renamed to {schema}.c3_old",
+        ),
+        (
+            "ALTER TABLE c4 TRUNCATE PARTITION p0",
+            true,
+            "held rows removed without a log record",
+        ),
+        ("DROP DATABASE {other}", false, "held gone"),
+        (
+            "CREATE TABLE c6_gho LIKE c6;\nRENAME TABLE c6 TO c6_del, c6_gho TO c6",
+            true,
+            "held replaced",
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -825,10 +847,13 @@ async fn dropping_truncating_or_renaming_a_captured_table_stops_capture() {
         } else {
             (db.name.clone(), statement.to_string())
         };
+        let want = want.replace("{schema}", &schema);
         let table = format!("{schema}.c{n}");
+        let keep = format!("{}.keep{n}", db.name);
         db.exec(&format!(
             "CREATE DATABASE IF NOT EXISTS {other};
              CREATE TABLE {table} (id int PRIMARY KEY) PARTITION BY HASH (id) PARTITIONS 2;
+             CREATE TABLE {keep} (id int PRIMARY KEY);
              CREATE TABLE {schema}.free{n} (id int PRIMARY KEY)"
         ))
         .await;
@@ -838,12 +863,18 @@ async fn dropping_truncating_or_renaming_a_captured_table_stops_capture() {
             "INSERT INTO {table} VALUES (1);
              DROP TABLE {schema}.free{n};
              INSERT INTO {table} VALUES (2);
-             {ddl}"
+             {ddl};
+             {}
+             INSERT INTO {keep} VALUES (1)",
+            if there {
+                format!("INSERT INTO {table} VALUES (3);")
+            } else {
+                String::new()
+            }
         ))
         .await;
-        let mut reader = open(&src, &from, std::slice::from_ref(&table))
-            .await
-            .unwrap();
+        let tables = [table.clone(), keep.clone()];
+        let mut reader = open(&src, &from, &tables).await.unwrap();
         assert_eq!(
             next_tx(&mut reader).await.ops(),
             vec![format!("{table}:insert")]
@@ -851,21 +882,64 @@ async fn dropping_truncating_or_renaming_a_captured_table_stops_capture() {
         assert_eq!(
             next_tx(&mut reader).await.ops(),
             vec![format!("{table}:insert")],
-            "dropping another table does not stop it"
+            "dropping another table does nothing"
         );
-        let err = loop {
+        let mut said = Vec::new();
+        loop {
             match tokio::time::timeout(Duration::from_secs(20), reader.next())
                 .await
                 .expect("the reader sent nothing for 20 s")
+                .unwrap_or_else(|e| panic!("{ddl}: {e}"))
             {
-                Ok(LogEvent::Idle { .. }) => {}
-                Ok(other) => panic!("{ddl}: expected the capture to stop, got {other:?}"),
-                Err(e) => break e,
+                LogEvent::Idle { .. } => {}
+                // After a hold, a table under the name again is announced
+                // anew before its rows.
+                LogEvent::Table(t) => {
+                    if t.table == table && said.iter().any(|s: &String| s.starts_with("held")) {
+                        said.push(format!("table {}", t.table));
+                    }
+                }
+                LogEvent::Begin { .. } => said.push("begin".to_string()),
+                LogEvent::Truncated { table: t } => said.push(format!("truncated {t}")),
+                LogEvent::Held { table: t, reason } => said.push(format!("held {t} {reason}")),
+                LogEvent::Rows { table: t, .. } => said.push(format!("rows {t}")),
+                LogEvent::Commit { .. } => {
+                    said.push("commit".to_string());
+                    if said.iter().any(|s| *s == format!("rows {keep}")) {
+                        break;
+                    }
+                }
             }
+        }
+        let after = [
+            "begin".to_string(),
+            format!("rows {keep}"),
+            "commit".to_string(),
+        ];
+        let mut expected = if want == "truncated" {
+            vec![
+                "begin".to_string(),
+                format!("truncated {table}"),
+                "commit".to_string(),
+                "begin".to_string(),
+                format!("rows {table}"),
+                "commit".to_string(),
+            ]
+        } else {
+            let (_, reason) = want.split_once(' ').unwrap();
+            let mut held = vec![format!("held {table} {reason}")];
+            if there {
+                held.extend([
+                    format!("table {table}"),
+                    "begin".to_string(),
+                    format!("rows {table}"),
+                    "commit".to_string(),
+                ]);
+            }
+            held
         };
-        assert!(matches!(err, CoreError::SchemaMismatch(_)), "{ddl}: {err}");
-        assert!(err.to_string().contains(&table), "{err}");
-        assert!(!err.is_retryable());
+        expected.extend(after);
+        assert_eq!(said, expected, "{ddl}");
     }
     db.drop().await;
 }

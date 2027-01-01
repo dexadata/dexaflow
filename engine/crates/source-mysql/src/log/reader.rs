@@ -28,24 +28,33 @@
 //! - a server error 1236 on the dump (purged binlogs, a set the server
 //!   cannot serve) is [`CoreError::LogGap`]; the one for a transaction
 //!   without a GTID (the source left `gtid_mode=ON`) is refused as invalid.
-//! - `DROP`, `RENAME` or `TRUNCATE` of a captured table, `DROP DATABASE`
-//!   of its schema, or an `ALTER TABLE` that drops, truncates, exchanges,
-//!   discards or imports its data: the rows it changes are not in the log,
-//!   so capture stops with [`CoreError::SchemaMismatch`] and the stream needs
-//!   a new snapshot. The statement is only read for the names it touches;
-//!   a new shape always comes from the next table map (rule R3).
+//!
+//! Statements that change a captured table's rows with no row events are
+//! named to the driver instead of stopping the stream, and the statement
+//! is only read for the names it touches; a new shape always comes from
+//! the next table map (rule R3):
+//!
+//! - `TRUNCATE` is [`LogEvent::Truncated`] inside its own transaction.
+//! - `DROP TABLE`, `DROP DATABASE` of its schema, a rename away, a rename
+//!   into its name, and an `ALTER TABLE` that drops, truncates, exchanges,
+//!   discards or imports its data are [`LogEvent::Held`] for that table.
+//!   A table under that name again is announced anew and its rows follow:
+//!   the driver drops them while the hold stands.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dexaflow_engine_core::{Error as CoreError, LogEvent, LogReader, LogSource, Op, PositionOrder};
+use dexaflow_engine_core::{
+    Error as CoreError, LogChunk, LogEvent, LogReader, LogSource, LogTable, Op, PositionOrder,
+};
 use mysql_common::binlog::consts::EventType;
 use mysql_common::binlog::events::{Event, GtidEvent, QueryEvent, RowsEventData, TableMapEvent};
 
 use crate::BatchLimits;
 use crate::error::Error;
 use crate::log::binlog::{BinlogStream, DumpRequest};
+use crate::log::ddl::Effect;
 use crate::log::gtid::{Gtid, GtidSet, MySqlPositions, Sid};
 use crate::log::preflight;
 use crate::log::table::{Changes, Collations, TableShape};
@@ -164,6 +173,28 @@ impl LogSource for MySqlLogSource {
         let (conn, log) = self.control().await?;
         let _ = conn.quit().await;
         Ok(GtidSet::parse(&log.executed)?.to_string())
+    }
+
+    fn table(
+        &self,
+        table: &str,
+    ) -> impl std::future::Future<Output = Result<LogTable, CoreError>> + Send {
+        std::future::ready(Err(CoreError::Invalid(format!(
+            "{table}: the MySQL reader takes a table's shape from the binlog only; an initial \
+             load of a MySQL table is not there yet"
+        ))))
+    }
+
+    fn chunk(
+        &self,
+        table: &LogTable,
+        _after: Option<&str>,
+        _rows: u64,
+    ) -> impl std::future::Future<Output = Result<LogChunk, CoreError>> + Send {
+        std::future::ready(Err(CoreError::Invalid(format!(
+            "{}: an initial load of a MySQL table is not there yet",
+            table.table
+        ))))
     }
 
     async fn open(&self, from: &str, tables: &[String]) -> Result<MySqlLogReader, CoreError> {
@@ -399,30 +430,50 @@ impl MySqlLogReader {
                 }
             }
             "SAVEPOINT" | "ROLLBACK" | "RELEASE" => {}
-            _ if self.tx.as_ref().is_none_or(|t| !t.began)
-                && let Some(table) = crate::log::ddl::removes(schema, text, &self.tables) =>
-            {
-                return Err(CoreError::SchemaMismatch(format!(
-                    "{} changes rows of the captured table {table} with no row events in the \
-                     binlog ({}); capture stops, take a new snapshot",
-                    word,
+            _ if self.tx.as_ref().is_some_and(|t| t.began) => {
+                return Err(invalid(format!(
+                    "a statement logged as SQL inside a transaction ({}): its rows are not in \
+                     the binlog; no session may set binlog_format=STATEMENT",
                     head()
                 )));
             }
+            // DDL is a transaction of its own; the next row event brings
+            // the new shape in its table map.
             _ => {
-                if self.tx.as_ref().is_some_and(|t| t.began) {
-                    return Err(invalid(format!(
-                        "a statement logged as SQL inside a transaction ({}): its rows are not \
-                         in the binlog; no session may set binlog_format=STATEMENT",
-                        head()
-                    )));
-                }
-                // DDL is a transaction of its own; the next row event
-                // brings the new shape in its table map.
-                self.commit()?;
+                let effects = crate::log::ddl::effects(schema, text, &self.tables);
+                self.ddl(effects)?;
             }
         }
         Ok(())
+    }
+
+    /// Ends a DDL transaction with what it did to the captured tables: a
+    /// truncate inside the transaction, a hold before its end.
+    fn ddl(&mut self, effects: Vec<(String, Effect)>) -> Result<(), CoreError> {
+        for (table, effect) in effects {
+            match effect {
+                Effect::Truncated => {
+                    let tx = self.tx.as_mut().ok_or_else(|| {
+                        invalid(format!("a TRUNCATE of {table} outside a transaction"))
+                    })?;
+                    if let Some(begin) = begin(&self.position, tx) {
+                        self.queue.push_back(begin);
+                    }
+                    self.queue.push_back(LogEvent::Truncated { table });
+                }
+                Effect::Held(reason) => {
+                    // The name stays captured: a table under it again
+                    // (replaced, or created again) is announced with its
+                    // shape at its next table map, and its rows follow, so
+                    // a load that lifts the hold finds every change after
+                    // its chunks. Every rows event follows its own table
+                    // map, so forgetting what was announced is enough.
+                    self.announced.remove(&table);
+                    self.queue.push_back(LogEvent::Held { table, reason });
+                }
+            }
+        }
+        self.commit()
     }
 
     /// Before the first rows of `shape` in the transaction: its shape when
@@ -449,15 +500,8 @@ impl MySqlLogReader {
             self.announced.insert(shape.name.clone(), Arc::clone(shape));
             self.queue.push_back(LogEvent::Table(shape.table.clone()));
         }
-        if !tx.touched {
-            tx.touched = true;
-            let mut position = self.position.clone();
-            position.add(&tx.gtid);
-            self.queue.push_back(LogEvent::Begin {
-                position: position.to_string(),
-                commit_micros: tx.commit_micros,
-                xid: Some(tx.gtid.to_string()),
-            });
+        if let Some(begin) = begin(&self.position, tx) {
+            self.queue.push_back(begin);
         }
         Ok(())
     }
@@ -565,6 +609,22 @@ impl MySqlLogReader {
         });
         Ok(())
     }
+}
+
+/// The [`LogEvent::Begin`] of `tx` the first time it touches a captured
+/// table, from `position` before it.
+fn begin(position: &GtidSet, tx: &mut Tx) -> Option<LogEvent> {
+    if tx.touched {
+        return None;
+    }
+    tx.touched = true;
+    let mut position = position.clone();
+    position.add(&tx.gtid);
+    Some(LogEvent::Begin {
+        position: position.to_string(),
+        commit_micros: tx.commit_micros,
+        xid: Some(tx.gtid.to_string()),
+    })
 }
 
 /// Hands out the rows built so far as one [`LogEvent::Rows`].

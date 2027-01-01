@@ -24,7 +24,9 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::Int64Type;
 use arrow_array::{Array, RecordBatch};
 use common::Db;
-use dexaflow_engine_commit::{AssumeLive, CaptureTask, TableSinks, run_capture};
+use dexaflow_engine_commit::{
+    AssumeLive, CaptureTask, OnSchemaChange, OnTableError, OnTruncate, TableSinks, run_capture,
+};
 use dexaflow_engine_core::{
     Attempt, Error, LogTable, NoObserver, OP, SEQ, Sink, StreamHeadStore, StreamRef, TableHead,
 };
@@ -61,6 +63,11 @@ fn task(epoch: u64, tables: &[String], flush_rows: u64) -> CaptureTask {
         tables: tables.to_vec(),
         flush_rows,
         flush_every: Duration::from_millis(15),
+        snapshot_rows: 0,
+        loads: None,
+        on_truncate: OnTruncate::Keep,
+        on_schema_change: OnSchemaChange::AppendNewColumns,
+        on_table_error: OnTableError::HoldTable,
     }
 }
 
@@ -364,5 +371,97 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
     let head = TableHead::decode(&cursor).unwrap();
     assert_eq!(head.next_seq, i64::try_from(changes).unwrap());
     assert!(heads.read().await.unwrap().is_some());
+    db.drop().await;
+}
+
+/// A captured table renamed away is held alone: its changes up to the
+/// rename are published, the stream head names it held, and the other
+/// table goes on to the end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renamed_table_is_held_and_the_others_go_on() {
+    let _g = server_lock().await;
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    for t in ["orders", "items"] {
+        db.exec(&format!(
+            "CREATE TABLE {t} (id bigint PRIMARY KEY, name varchar(40) NOT NULL, qty bigint)"
+        ))
+        .await;
+    }
+    let source = MySqlLogSource::new(db.config.clone(), &format!("{}_held", db.name))
+        .with_heartbeat(Duration::from_millis(50));
+    let orders = format!("{}.orders", db.name);
+    let items = format!("{}.items", db.name);
+    let lake = Lake(Arc::new(InMemory::new()));
+    let heads = lake.head();
+    let mut statements = Vec::new();
+    for i in 1..=20 {
+        statements.push(format!("INSERT INTO orders VALUES ({i}, 'o{i}', {i})"));
+        statements.push(format!("INSERT INTO items VALUES ({i}, 'i{i}', {i})"));
+        if i == 10 {
+            statements.push("UPDATE items SET qty = NULL WHERE id = 3".into());
+            statements.push("RENAME TABLE items TO items_old".into());
+            statements.push("CREATE TABLE items LIKE items_old".into());
+        }
+    }
+    statements.push("INSERT INTO orders VALUES (0, 'last', 0)".into());
+    let tables = [orders.clone(), items.clone()];
+    begin(&source, &lake, &heads, &tables).await;
+    let mut writer = db.other().await;
+    let writing = tokio::spawn(async move {
+        for w in statements {
+            writer.exec(&w).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+    });
+    let deadline = std::time::Instant::now() + DRIVE_FOR;
+    for epoch in 2..=200u64 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the capture is not whole after {DRIVE_FOR:?}"
+        );
+        let task = task(epoch, &tables, 7);
+        let stop = tokio::time::sleep(Duration::from_millis(60));
+        run_capture(
+            &source,
+            &lake,
+            &heads,
+            &task,
+            &AssumeLive,
+            stop,
+            &NoObserver,
+        )
+        .await
+        .unwrap();
+        if writing.is_finished() && replay(&lake.changes(&orders).await).contains_key(&0) {
+            break;
+        }
+    }
+    writing.await.unwrap();
+    let read = |rows: Vec<Vec<Option<String>>>| -> BTreeMap<i64, (String, Option<i64>)> {
+        rows.into_iter()
+            .map(|r| {
+                (
+                    r[0].as_deref().unwrap().parse().unwrap(),
+                    (
+                        r[1].clone().unwrap(),
+                        r[2].as_deref().map(|q| q.parse().unwrap()),
+                    ),
+                )
+            })
+            .collect()
+    };
+    let all_orders = read(db.query("SELECT id, name, qty FROM orders").await);
+    let old_items = read(db.query("SELECT id, name, qty FROM items_old").await);
+    assert_eq!(replay(&lake.changes(&orders).await), all_orders);
+    assert_eq!(replay(&lake.changes(&items).await), old_items);
+    let (stream, _) = heads.read().await.unwrap().unwrap();
+    let hold = stream.held.get(&items).expect("items is held");
+    assert_eq!(
+        hold.reason,
+        format!("gone: renamed to {}.items_old", db.name)
+    );
+    assert!(!stream.held.contains_key(&orders));
     db.drop().await;
 }
