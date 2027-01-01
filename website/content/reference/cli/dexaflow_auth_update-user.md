@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_auth_update-user/
 title: "dexaflow auth update-user"
 linkTitle: "auth update-user"
-weight: 21
+weight: 22
 ---
 
 Change a user's roles, password or active state (admin only).

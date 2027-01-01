@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_target_remove/
 title: "dexaflow target remove"
 linkTitle: "target remove"
-weight: 74
+weight: 75
 ---
 
 Remove a target (from the workspace file, or your config with --global).

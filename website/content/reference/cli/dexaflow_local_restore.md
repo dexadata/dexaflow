@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite_restore/
 title: "dexaflow local restore"
 linkTitle: "local restore"
-weight: 55
+weight: 56
 ---
 
 Restore a Local install from an archive produced by `dexaflow local backup`.

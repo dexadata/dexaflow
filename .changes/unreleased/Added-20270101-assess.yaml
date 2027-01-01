@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  **`dexaflow assess` reports which existing Airflow DAGs compile on Dexaflow.** Point it at an Airflow DAGs folder and it lists the DAGs that compile as they are, the edits others need (an Airflow 2 import or argument), every construct Dexaflow does not support, and the tasks that move data or wait on a warehouse. `--output json` prints the same report for a script. It runs the top level of each DAG file, as Airflow does, and no task code ([Airflow compatibility](https://dexaflow.dexadata.ai/author-dags/airflow-compatibility/#assess-the-dags-you-already-have)).
+time: 2027-01-01T18:00:00.000000+00:00

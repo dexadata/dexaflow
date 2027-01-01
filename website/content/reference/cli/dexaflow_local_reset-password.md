@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite_reset-password/
 title: "dexaflow local reset-password"
 linkTitle: "local reset-password"
-weight: 54
+weight: 55
 ---
 
 Reset the Dexaflow Local admin password.

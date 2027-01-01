@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_db/
 title: "dexaflow db"
 linkTitle: "db"
-weight: 41
+weight: 42
 ---
 
 Manage the Local database (schema name leoflow_dev for upgrade safety).

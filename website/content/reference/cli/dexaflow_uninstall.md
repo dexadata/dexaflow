@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_uninstall/
 title: "dexaflow uninstall"
 linkTitle: "uninstall"
-weight: 76
+weight: 77
 ---
 
 Remove the Dexaflow installation (~/.dexaflow).

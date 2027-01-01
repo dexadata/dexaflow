@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_db_migrate/
 title: "dexaflow db migrate"
 linkTitle: "db migrate"
-weight: 42
+weight: 43
 ---
 
 Create (if needed) and migrate the Local database to the latest schema.

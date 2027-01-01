@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite_forget/
 title: "dexaflow local forget"
 linkTitle: "local forget"
-weight: 49
+weight: 50
 ---
 
 Remove a DAG (and all its history) from the Local registry without touching the source files.

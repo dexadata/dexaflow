@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_rollback/
 title: "dexaflow rollback"
 linkTitle: "rollback"
-weight: 61
+weight: 62
 ---
 
 Make an earlier registered version of a DAG current again.
