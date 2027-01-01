@@ -323,13 +323,13 @@ async fn captured(stored: i64) {
 
     let mut stopped = 0;
     let mut cut = 0;
-    let mut settled = false;
-    let began = std::time::Instant::now();
+    // An attempt must open the slot and publish within its life to move
+    // the stream head. On a machine too slow for the lives below no
+    // attempt would: a life doubles while the head stands still, and
+    // halves when it moves.
+    let mut slower = 1u64;
+    let mut reached = String::new();
     for epoch in 1..=2000u64 {
-        assert!(
-            began.elapsed() < Duration::from_secs(40),
-            "the capture did not get there"
-        );
         let task = CaptureTask {
             run_id: "run".to_owned(),
             attempt: Attempt::new("capture", 1, epoch).unwrap(),
@@ -342,13 +342,7 @@ async fn captured(stored: i64) {
             on_schema_change: OnSchemaChange::AppendNewColumns,
             on_table_error: OnTableError::HoldTable,
         };
-        // Once the writer is done and the load is over, what is left is
-        // the log behind them: longer lives read it in fewer attempts.
-        let life = if settled {
-            Duration::from_millis(400)
-        } else {
-            Duration::from_millis(20 + (epoch * 37) % 90)
-        };
+        let life = Duration::from_millis((20 + (epoch * 37) % 90) * slower);
         if epoch % 2 == 0 {
             // A stop: the attempt publishes what it holds and ends.
             let stop = tokio::time::sleep(life);
@@ -379,9 +373,17 @@ async fn captured(stored: i64) {
             assert!(tokio::time::timeout(life, attempt).await.is_err());
             cut += 1;
         }
-        settled = stored > 0
-            && writing.is_finished()
-            && lake.table_head(&table).await.snapshot == Snapshot::Done;
+        let now = heads
+            .read()
+            .await
+            .unwrap()
+            .map_or_else(String::new, |(head, _)| head.position);
+        slower = if now == reached {
+            (slower * 2).min(64)
+        } else {
+            (slower / 2).max(1)
+        };
+        reached = now;
         if writing.is_finished()
             && replay(&lake.changes(&table).await, stored > 0).contains_key(&0)
             && (stored == 0 || whole(&lake, &table).await)

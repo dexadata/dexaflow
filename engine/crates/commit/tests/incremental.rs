@@ -129,6 +129,7 @@ fn plan_task(run: &str, mode: LoadMode, incremental: bool) -> PlanTask {
         generation: generation(run),
         mode,
         cursor_column: incremental.then(|| "at".to_owned()),
+        unique_key: Vec::new(),
     }
 }
 
@@ -428,6 +429,45 @@ async fn an_incremental_replace_is_refused() {
     .await
     .err();
     assert!(matches!(err, Some(Error::Invalid(_))), "{err:?}");
+}
+
+/// Merge needs a key, a key needs merge, and only a sink that changes the
+/// table and its head in one transaction merges (ADR 0127 amendment of
+/// 2026-12-31): the Parquet sink is idempotent, so it refuses a merge at
+/// plan time, before any row is read.
+#[tokio::test]
+async fn a_merge_is_planned_only_with_a_key_on_a_transactional_sink() {
+    let (_, sink) = fixture();
+    let cases = [
+        (LoadMode::Merge, vec![], "needs unique_key"),
+        (LoadMode::Merge, vec!["id".to_owned()], "cannot merge"),
+        (
+            LoadMode::Append,
+            vec!["id".to_owned()],
+            "unique_key is for mode merge",
+        ),
+        (
+            LoadMode::Replace,
+            vec!["id".to_owned()],
+            "this stream's mode is replace",
+        ),
+    ];
+    for (mode, key, want) in cases {
+        let mut task = plan_task("r1", mode, mode != LoadMode::Replace);
+        task.unique_key = key.clone();
+        let mut read = false;
+        let err = run_plan_task(&sink, &MemoryCopy::default(), &task, |_| {
+            read = true;
+            async { Ok(IdPlan { ids: vec![] }) }
+        })
+        .await
+        .err();
+        assert!(
+            matches!(&err, Some(Error::Invalid(m)) if m.contains(want)),
+            "{mode:?} {key:?}: {err:?}"
+        );
+        assert!(!read, "{mode:?} {key:?}: the source was planned");
+    }
 }
 
 #[tokio::test]

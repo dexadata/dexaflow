@@ -6,8 +6,6 @@
 //! (`SchemaChanged`), the plan not fitting the snapshot budget
 //! (`SnapshotTooLong`), or the server and the network (`Postgres`, `Protocol`).
 
-use std::fmt;
-
 /// Result of every fallible call of this crate.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -92,32 +90,31 @@ pub enum Error {
     },
 }
 
-/// A difference between two schemas of the same relation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SchemaChange {
-    /// A column is in the old schema and not in the new one.
-    Dropped(String),
-    /// A column is in the new schema and not in the old one.
-    Added(String),
-    /// A column kept its name and changed its type.
-    Retyped {
-        /// Column name.
-        column: String,
-        /// Old type as Postgres names it.
-        from: String,
-        /// New type as Postgres names it.
-        to: String,
-    },
-}
+pub use dexaflow_source_contract::SchemaChange;
 
-impl fmt::Display for SchemaChange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Error {
+    /// A fixed, low cardinality name of the failure, for telemetry: never
+    /// the message, which can carry row values.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
         match self {
-            Self::Dropped(c) => write!(f, "column {c:?} was dropped"),
-            Self::Added(c) => write!(f, "column {c:?} was added"),
-            Self::Retyped { column, from, to } => {
-                write!(f, "column {column:?} changed type from {from} to {to}")
-            }
+            Self::Postgres(_) => "postgres",
+            Self::Protocol(_) => "protocol",
+            Self::Refused { .. } => "refused_type",
+            Self::Value { .. } => "invalid_value",
+            Self::SchemaChanged { .. } => "schema_changed",
+            Self::SnapshotTooLong { .. } => "snapshot_too_long",
+            Self::InvalidRequest(_) => "invalid_request",
+            Self::OpenTransactions { .. } => "open_transactions",
+        }
+    }
+
+    /// The SQLSTATE the server sent, if it sent one.
+    #[must_use]
+    pub fn sqlstate(&self) -> Option<&str> {
+        match self {
+            Self::Postgres(e) => e.as_db_error().map(|db| db.code().code()),
+            _ => None,
         }
     }
 }
@@ -160,6 +157,53 @@ mod tests {
             .to_string(),
             "column \"c\" changed type from integer to bigint"
         );
+    }
+
+    #[test]
+    fn every_error_has_a_fixed_kind_and_no_sqlstate_unless_the_server_sent_one() {
+        let value = Error::Value {
+            column: "c".into(),
+            row: 1,
+            reason: "secretvalue".into(),
+        };
+        let cases = [
+            (Error::Protocol("x".into()), "protocol"),
+            (
+                Error::Refused {
+                    column: "c".into(),
+                    source_type: "t".into(),
+                    reason: "r".into(),
+                },
+                "refused_type",
+            ),
+            (value, "invalid_value"),
+            (
+                Error::SchemaChanged {
+                    table: "t".into(),
+                    change: SchemaChange::Added("c".into()),
+                },
+                "schema_changed",
+            ),
+            (
+                Error::SnapshotTooLong {
+                    estimate_seconds: 2,
+                    max_seconds: 1,
+                },
+                "snapshot_too_long",
+            ),
+            (Error::InvalidRequest("x".into()), "invalid_request"),
+            (
+                Error::OpenTransactions {
+                    count: 1,
+                    waited_seconds: 1,
+                },
+                "open_transactions",
+            ),
+        ];
+        for (e, kind) in cases {
+            assert_eq!(e.kind(), kind, "{e}");
+            assert_eq!(e.sqlstate(), None, "{e}");
+        }
     }
 
     #[test]

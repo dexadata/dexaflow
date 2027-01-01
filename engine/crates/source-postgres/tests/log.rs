@@ -35,6 +35,24 @@ use dexaflow_source_postgres::{LogOptions, PostgresLogReader, PostgresLogSource,
 struct Capture {
     db: Db,
     source: PostgresLogSource,
+    /// Ends the test process when the test still runs after a minute.
+    _watch: std::sync::mpsc::Sender<()>,
+}
+
+/// Ends the test process when the test that holds the answer still runs
+/// after a minute: longer than any wait of these tests. A reader that
+/// spins without waiting cannot be stopped from inside its test, and would
+/// hang the suite instead of failing it.
+fn watch() -> std::sync::mpsc::Sender<()> {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let waited = rx.recv_timeout(Duration::from_secs(60));
+        if waited == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            eprintln!("a test of the log ran for over 60 s");
+            std::process::abort();
+        }
+    });
+    tx
 }
 
 impl Capture {
@@ -76,7 +94,11 @@ impl Capture {
         ))
         .await;
         let source = source(&db, &name, &name, tune);
-        Some(Self { db, source })
+        Some(Self {
+            db,
+            source,
+            _watch: watch(),
+        })
     }
 
     /// Runs each of `statements` as a transaction of its own.
@@ -187,11 +209,17 @@ fn source(
     )
 }
 
+/// The next event, waited for 20 s: every reader of the server is silent
+/// while the server decodes the large transaction one of these tests
+/// writes. A reader silent for longer ends the whole test process, so a
+/// reader that never sends fails the suite once, and not once for each
+/// test one after the other.
 async fn next(reader: &mut PostgresLogReader) -> Result<LogEvent, Error> {
-    // Short, so a reader that sends nothing fails its tests soon.
-    tokio::time::timeout(Duration::from_secs(5), reader.next())
-        .await
-        .expect("the log sent nothing for 5 s")
+    let Ok(event) = tokio::time::timeout(Duration::from_secs(20), reader.next()).await else {
+        eprintln!("the log sent nothing for 20 s");
+        std::process::abort();
+    };
+    event
 }
 
 /// One transaction as the reader sent it.

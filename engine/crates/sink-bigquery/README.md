@@ -46,6 +46,46 @@ on the staging prefix.
   reached its commit, is deleted by the commit task's maintenance once it
   is older than the retention (a week).
 
+## Quotas
+
+Each commit runs one load job, with every staged file of the commit, into
+a stage table of its own, then one publish transaction of DML statements
+into the target. A commit with no files runs no load. BigQuery's fixed
+system limits that matter (no increase can be asked for):
+
+- 100,000 load jobs a day per project that runs the jobs (the connection's
+  project, not the dataset's), refilled over a rolling 24 hours. Failed
+  loads count: a load refused for a transient reason (such as
+  `rateLimitExceeded` or `backendError`) is tried up to four times, each
+  try a job; one refused with `quotaExceeded` fails the commit at once,
+  with no retry, and the stream's next run tries again.
+- 1,500 load, copy and query jobs a day per table. Every load goes to a
+  new stage table, and DML is not counted, so the target never reaches it.
+- 10,000 source URIs and 15 TB per load job: a commit with more staged
+  files than that fails.
+
+A stream that commits every 15 minutes runs 96 loads a day. The project
+limit is reached near 1,040 such streams; plan for about 500 per project
+to leave room for retries, backfills and other loads in the project.
+Above that, run the jobs from more than one project (one connection per
+project), and spread the schedules so that the streams do not all start
+in the same minute.
+
+## Job ids and table expiration
+
+Every load and publish job id ends with a token drawn when the sink is
+built, after the commit id, try, epoch and run. The commit, try and epoch
+repeat across two installs writing to one project, and after a reset of
+the Dexaflow database, while BigQuery keeps job ids for months. Without
+the token, a reused id would be answered by another sink's job. A lost
+reply is asked again under the same id by the same sink.
+
+The target never takes the stage's seven day expiration. It does take the
+dataset's default table expiration, when the dataset has one, as every
+table created in that dataset does. A dataset of the BigQuery sandbox
+(no billing account) has a 60 day default, so a target there expires
+unless that default is removed.
+
 ## Types
 
 The sink stages the Parquet the Parquet sink writes (see the sink type
@@ -57,8 +97,9 @@ staging writes loads.
 
 The plan compares the stream's columns with the target's before any row is
 read: the same names, and for each column the type the load gives it. A
-zoneless timestamp is taken as `DATETIME` or `TIMESTAMP` until a live run
-pins which one the load picks. A widening the load would accept, such as
+zoneless timestamp loads as `TIMESTAMP`, its value read as UTC, as does a
+timestamp with a zone; a target column of type `DATETIME` is refused. A
+widening the load would accept, such as
 `INT64` into a `NUMERIC` column, is refused for now.
 
 ## Live suite

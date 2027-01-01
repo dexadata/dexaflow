@@ -73,9 +73,14 @@ fn a_failed_task_exports_its_span_in_the_agents_trace_with_the_error() {
     ] {
         assert!(contains(&body, key.as_bytes()), "attribute {key}");
     }
+    assert!(contains(&body, b"error.type"), "the failure is classed");
     assert!(
-        contains(&body, b"no sink connector for conn_type wasb"),
-        "the error is the span's status message"
+        contains(&body, b"unsupported"),
+        "the class is the span's status message"
+    );
+    assert!(
+        !contains(&body, b"no sink connector for conn_type wasb"),
+        "the error text stays in the task log"
     );
     assert!(contains(&body, b"dexaflow-engine"), "service.name");
     assert!(!contains(&body, b"hunter2"), "no credential in a span");

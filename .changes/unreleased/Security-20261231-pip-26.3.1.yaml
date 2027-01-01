@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+  **The runtime images ship pip 26.3.1.** pip 26.2.2 vendored urllib3 2.7.0 (CVE-2026-97687, CVE-2026-97688, CVE-2026-97689) and msgpack 1.1.2 (CVE-2026-114613, GHSA-6v7p-g79w-8964), reached only while pip installs a DAG image's `requirements:`. 26.3.1 vendors urllib3 2.8.0 and msgpack 1.2.4, so those findings are gone instead of accepted. The setuptools 70.3.0 that pip still vendors for `pkg_resources` stays accepted in `.trivyignore.yaml`, since no pip release vendors a fixed one.
+time: 2026-12-31T16:40:00.000000+00:00

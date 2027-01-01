@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -33,11 +34,39 @@ func TestStreamConfigAcceptsABigQuerySink(t *testing.T) {
 	}
 }
 
+// dbt's names are accepted beside ours (ADR 0134): unique_key for key, and
+// on_schema_change ignore for ignore_new.
+func TestStreamConfigAcceptsDbtNames(t *testing.T) {
+	s := validStream()
+	s.Mode = StreamModeMerge
+	s.UniqueKey = []string{"id"}
+	s.OnSchemaChange = StreamSchemaIgnore
+	if err := streamsConfig(s).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.MergeKey(); !slices.Equal(got, []string{"id"}) {
+		t.Fatalf("MergeKey() = %v", got)
+	}
+	s.UniqueKey, s.Key = nil, []string{"k"}
+	if got := s.MergeKey(); !slices.Equal(got, []string{"k"}) {
+		t.Fatalf("MergeKey() = %v", got)
+	}
+}
+
 func TestStreamConfigAcceptsABigQueryLayout(t *testing.T) {
 	s := validStream()
 	s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
 	s.Sink.PartitionBy = &StreamPartitionBy{Field: "created_at", Granularity: "hour"}
 	s.Sink.ClusterBy = []string{"customer_id", "status", "region", "id"}
+	if err := streamsConfig(s).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStreamConfigAcceptsAPostgresTable(t *testing.T) {
+	s := validStream()
+	s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "analytics.orders"
+	s.Mode, s.Key = StreamModeMerge, []string{"id"}
 	if err := streamsConfig(s).Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -107,10 +136,10 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 		{"sql_file absolute", func(s *StreamConfig) {
 			s.Transform = &StreamTransformConfig{SQLFile: "/etc/t.sql"}
 		}, "streams.orders.transform.sql_file"},
-		{"merge without key", func(s *StreamConfig) { s.Mode = StreamModeMerge }, "streams.orders.key is required"},
+		{"merge without key", func(s *StreamConfig) { s.Mode = StreamModeMerge }, "streams.orders.unique_key is required"},
 		{"key without merge", func(s *StreamConfig) { s.Mode = StreamModeAppend; s.Key = []string{"id"} }, "streams.orders.key applies only"},
 		{"key with default mode", func(s *StreamConfig) { s.Key = []string{"id"} }, "streams.orders.key applies only"},
-		{"no sink path", func(s *StreamConfig) { s.Sink.Path = "" }, "/streams/orders/sink"},
+		{"no sink path", func(s *StreamConfig) { s.Sink.Path = "" }, "streams.orders.sink.path is required"},
 		{"catalog without table", func(s *StreamConfig) {
 			s.Sink.Catalog = &StreamCatalogConfig{Connection: "c", Namespace: "sales"}
 		}, "/streams/orders/sink/catalog"},
@@ -120,6 +149,15 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 		{"catalog without connection", func(s *StreamConfig) {
 			s.Sink.Catalog = &StreamCatalogConfig{Namespace: "sales", Table: "t"}
 		}, "/streams/orders/sink/catalog"},
+		{"postgres without table", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Path = StreamFormatPostgres, ""
+		}, "streams.orders.sink.table is required"},
+		{"postgres with a path", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Table = StreamFormatPostgres, "public.orders"
+		}, "streams.orders.sink.path applies only"},
+		{"postgres table without schema", func(s *StreamConfig) {
+			s.Sink.Format, s.Sink.Path, s.Sink.Table = StreamFormatPostgres, "", "orders"
+		}, "/streams/orders/sink/table"},
 		{"lag too large", func(s *StreamConfig) {
 			s.Mode = StreamModeAppend
 			s.CursorColumn = "u"
@@ -146,6 +184,10 @@ func TestStreamConfigRefusalsNameTheField(t *testing.T) {
 			s.Sink.Format, s.Sink.Table = StreamFormatBigQuery, "lake.orders"
 			s.Sink.ClusterBy = []string{"a", "b", "c", "d", "e"}
 		}, "/streams/orders/sink/cluster_by"},
+		{"key and unique_key", func(s *StreamConfig) {
+			s.Mode, s.Key, s.UniqueKey = StreamModeMerge, []string{"id"}, []string{"id"}
+		}, "streams.orders sets both key and unique_key"},
+		{"unique_key without merge", func(s *StreamConfig) { s.UniqueKey = []string{"id"} }, "streams.orders.unique_key applies only to mode merge"},
 		{"negative data tasks", func(s *StreamConfig) { s.DataTasks = -1 }, "/streams/orders/data_tasks"},
 		{"too many data tasks", func(s *StreamConfig) { s.DataTasks = MaxStreamDataTasks + 1 }, "/streams/orders/data_tasks"},
 	}

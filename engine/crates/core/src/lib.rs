@@ -5,17 +5,20 @@
 //! crate implements [`Source`], and the drivers of the data and commit tasks
 //! are written against the two traits only.
 
+mod cancel;
 mod change;
 mod error;
 mod ids;
 mod log_head;
 mod log_shape;
 mod log_source;
+mod names;
 mod observer;
 mod records;
 mod sink;
 mod source;
 
+pub use cancel::{CancelReport, Registered, RemoteWork, StopReason, WorkRegistry};
 pub use change::{COMMIT_TS, OP, Op, POSITION, SEQ, UNCHANGED, XID, changelog_schema};
 pub use error::{BoxError, Error};
 
@@ -30,6 +33,7 @@ pub use log_head::{
 };
 pub use log_shape::{HeadColumn, columns_schema, fit, head_columns, widens};
 pub use log_source::{LogChunk, LogEvent, LogReader, LogSource, LogTable};
+pub use names::NameFold;
 pub use observer::{NoObserver, Step, StepObserver};
 pub use records::{
     Capture, ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest,

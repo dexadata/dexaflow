@@ -1,10 +1,10 @@
 """Reads a table the Parquet sink published through an Iceberg REST
 catalog with two independent readers, DuckDB and PyIceberg, both going
 through the catalog the way a query engine does, and prints the ids each
-one sees as JSON.
+one sees as JSON: the values of one column, sorted with nulls last.
 
 Usage: iceberg_rest_readers.py <catalog uri> <warehouse> <namespace>
-       <table> <s3 endpoint> <id column>
+       <table> <s3 endpoint> <column>
 
 The S3 key pair comes from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
 The REST catalog tests of the sink run it when DEXAFLOW_ICEBERG_READERS
@@ -40,7 +40,9 @@ def pyiceberg_ids(uri, warehouse, namespace, table, endpoint, key, secret, colum
     from pyiceberg.io.pyarrow import PyArrowFileIO
 
     t.io = PyArrowFileIO(dict(catalog.properties))
-    return sorted(t.scan().to_arrow().column(column).to_pylist())
+    # Nulls last, the way DuckDB orders them.
+    values = t.scan().to_arrow().column(column).to_pylist()
+    return sorted(values, key=lambda v: (v is None, v))
 
 
 def duckdb_ids(uri, warehouse, namespace, table, endpoint, key, secret, column):

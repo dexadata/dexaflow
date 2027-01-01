@@ -54,6 +54,10 @@ pub struct PlanOutput {
     /// The cursor column, which the commit records with the sink's head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_column: Option<String>,
+    /// The key a merge matches rows on, which the commit records in the
+    /// stream identity. Empty for every other mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unique_key: Vec<String>,
     /// Whether the generation publishes. An incremental run with nothing
     /// past the stored cursor publishes nothing, so its data and commit
     /// tasks skip. Absent in a value of an older engine: it published.
@@ -75,6 +79,12 @@ pub struct PlanOutput {
     /// has no type for them (ADR 0128 item 6), as `name (source type)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_columns: Vec<String>,
+    /// The Iceberg table schema every data task of the generation writes
+    /// under (field ids by name, the next ids for new columns), fixed here
+    /// so no data task reads the table head. Absent in a value of an older
+    /// engine: the files take ids by position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_schema: Option<String>,
 }
 
 /// A data task's value.
@@ -214,6 +224,7 @@ mod tests {
             },
             mode: LoadMode::Replace,
             cursor_column: None,
+            unique_key: Vec::new(),
             expected: Expected::Replaces(None),
             cursor_to: None,
             publish: true,
@@ -223,6 +234,7 @@ mod tests {
             rows_estimate: 0,
             bytes_estimate: 0,
             text_columns: Vec::new(),
+            table_schema: None,
         }
     }
 

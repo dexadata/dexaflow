@@ -21,7 +21,13 @@
 //!   they expire). AWS Glue and S3 Tables sign every request with AWS
 //!   `SigV4` instead: the login and password are the access key pair, with
 //!   `aws_session_token`, or the pod's keys apply; `region_name` sets the
-//!   region when the host does not name it. Any
+//!   region when the host does not name it. `unreferenced_days` is the age
+//!   past which the catalog removes a file no snapshot names, for a table
+//!   configured otherwise than the profile's default; the sink publishes
+//!   nothing older than half of it. A catalog that gets a credential is
+//!   reached over `https`, or plain `http` to a loopback emulator only,
+//!   and its token endpoint too. A `catalog` extra may name the profile of
+//!   a host the URI does not tell, never contradict the one it does. Any
 //!   other extra is refused, so a typo never changes what a load does
 //!   quietly.
 //!
@@ -58,6 +64,7 @@ const KNOWN_EXTRAS: &[&str] = &[
     "credentials",
     "region_name",
     "aws_session_token",
+    "unreferenced_days",
 ];
 
 fn text<'a>(conn: &'a Connection, name: &str) -> Option<&'a str> {
@@ -126,6 +133,11 @@ pub fn config(catalog: &SinkCatalog, conn: &Connection) -> Result<CatalogConfig,
     } else {
         bearer(id, conn)?
     };
+    // A token, a client secret or a session token goes to the catalog with
+    // every request.
+    if !matches!(c.auth, CatalogAuth::None) {
+        super::endpoint::check_tls(id, "host", &uri)?;
+    }
     c.timeout = Duration::from_secs(30);
     Ok(c)
 }
@@ -150,6 +162,7 @@ fn bearer(id: &str, conn: &Connection) -> Result<CatalogAuth, RunError> {
                 // of each grant, so that endpoint follows the rule too.
                 if let Some(u) = text(conn, "oauth2_server_uri") {
                     super::endpoint::check(id, "oauth2_server_uri", u, Credentials::Static)?;
+                    super::endpoint::check_tls(id, "oauth2_server_uri extra", u)?;
                 }
                 CatalogAuth::ClientCredentials {
                     client_id: user.to_owned(),
@@ -232,8 +245,9 @@ fn sigv4(id: &str, conn: &Connection, uri: &str, service: &str) -> Result<Catalo
 /// where a new table goes, whose keys write the files, and the headers the
 /// catalog asks for.
 fn profile(id: &str, conn: &Connection, uri: &str, c: &mut CatalogConfig) -> Result<(), RunError> {
+    let detected = CatalogKind::detect(uri);
     c.profile = match text(conn, "catalog") {
-        None => CatalogKind::detect(uri),
+        None => detected,
         Some(name) => CatalogKind::parse(name).ok_or_else(|| {
             let known: Vec<&str> = CatalogKind::ALL.iter().map(|k| k.name()).collect();
             RunError::Contract(format!(
@@ -241,6 +255,25 @@ fn profile(id: &str, conn: &Connection, uri: &str, c: &mut CatalogConfig) -> Res
                 known.join(", ")
             ))
         })?,
+    };
+    // The extra names a catalog the URI does not tell; it never turns off
+    // the rules of the one the URI does.
+    if detected != CatalogKind::Generic && c.profile != detected {
+        return Err(RunError::Contract(format!(
+            "connection {id}: catalog {} contradicts the host, a {detected} catalog",
+            c.profile
+        )));
+    }
+    c.unreferenced_after = match text(conn, "unreferenced_days") {
+        None => c.profile.profile().removes_unreferenced_after,
+        Some(v) => match v.parse::<u64>() {
+            Ok(n @ 1..=3650) => Some(Duration::from_hours(n * 24)),
+            _ => {
+                return Err(RunError::Contract(format!(
+                    "connection {id}: unreferenced_days {v:?} is not a whole number of days from 1 to 3650"
+                )));
+            }
+        },
     };
     let asked = match text(conn, "maintenance") {
         None => None,
@@ -475,6 +508,115 @@ mod tests {
             };
             assert!(m.contains("oauth2_server_uri"), "{m}");
             assert!(!m.contains("s3cret"), "{m}");
+        }
+    }
+
+    #[test]
+    fn a_credential_goes_to_the_catalog_and_its_token_endpoint_over_tls() {
+        let with = |host: &str, extras: serde_json::Value| {
+            config(
+                &catalog(),
+                &conn(
+                    json!({"conn_type": "iceberg_rest", "host": host, "user": "id",
+                    "secret": "s3cret", "extras": extras}),
+                ),
+            )
+        };
+        for host in [
+            "https://polaris.example.com/api",
+            "http://127.0.0.1:8181/catalog",
+            "polaris",
+        ] {
+            with(host, json!({})).unwrap_or_else(|e| unreachable!("{host}: {e}"));
+        }
+        let Err(RunError::Contract(m)) = with("http://polaris.example.com/api", json!({})) else {
+            unreachable!("a plain http catalog got the client secret")
+        };
+        assert!(m.contains("the host must be an https URL"), "{m}");
+        assert!(!m.contains("s3cret"), "{m}");
+        let token = config(
+            &catalog(),
+            &conn(
+                json!({"conn_type": "iceberg_rest", "host": "http://polaris.example.com",
+                "extras": {"token": "t0k"}}),
+            ),
+        );
+        assert!(matches!(token, Err(RunError::Contract(_))));
+        // A catalog that gets no credential may be plain http.
+        config(
+            &catalog(),
+            &conn(json!({"conn_type": "iceberg_rest", "host": "http://lk:8181/catalog"})),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let Err(RunError::Contract(m)) = with(
+            "https://polaris.example.com",
+            json!({"oauth2_server_uri": "http://idp.example.com/token"}),
+        ) else {
+            unreachable!("a plain http token endpoint got the client secret")
+        };
+        assert!(
+            m.contains("oauth2_server_uri extra must be an https URL"),
+            "{m}"
+        );
+        with(
+            "https://polaris.example.com",
+            json!({"oauth2_server_uri": "http://localhost:8080/token"}),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    }
+
+    #[test]
+    fn a_catalog_extra_never_contradicts_the_host() {
+        use dexaflow_sink_parquet::CatalogKind;
+        let unity = "https://dbc-1.cloud.databricks.com/api/2.1/unity-catalog/iceberg-rest";
+        let with = |name: &str| {
+            config(
+                &catalog(),
+                &conn(json!({"conn_type": "iceberg_rest", "host": unity,
+                    "extras": {"catalog": name}})),
+            )
+        };
+        let Err(RunError::Contract(m)) = with("generic") else {
+            unreachable!("generic dropped the rules of a Unity host")
+        };
+        assert!(
+            m.contains("catalog generic contradicts the host, a unity catalog"),
+            "{m}"
+        );
+        assert!(matches!(with("biglake"), Err(RunError::Contract(_))));
+        assert_eq!(
+            with("unity")
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .profile,
+            CatalogKind::Unity
+        );
+    }
+
+    #[test]
+    fn the_age_of_unnamed_file_removal_comes_from_the_profile_or_the_connection() {
+        let day = std::time::Duration::from_hours(24);
+        let with = |host: &str, extras: serde_json::Value| {
+            config(
+                &catalog(),
+                &conn(json!({"conn_type": "iceberg_rest", "host": host, "extras": extras})),
+            )
+        };
+        let tables = "https://s3tables.us-east-2.amazonaws.com/iceberg";
+        let c = with(tables, json!({})).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(c.unreferenced_after, Some(3 * day));
+        let c =
+            with(tables, json!({"unreferenced_days": "1"})).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(c.unreferenced_after, Some(day));
+        let c = with("http://lk:8181", json!({})).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(c.unreferenced_after, None);
+        let c = with("http://lk:8181", json!({"unreferenced_days": "3650"}))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(c.unreferenced_after, Some(3650 * day));
+        for bad in ["0", "3651", "-1", "1.5", "two"] {
+            let Err(RunError::Contract(m)) = with(tables, json!({"unreferenced_days": bad})) else {
+                unreachable!("{bad} was taken")
+            };
+            assert!(m.contains("unreferenced_days"), "{m}");
         }
     }
 

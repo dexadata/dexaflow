@@ -28,16 +28,14 @@ use dexaflow_engine_commit::{
     AssumeLive, DataTask, NoCopy, PlanTask, run_commit_task, run_data_task, run_plan_task,
 };
 use dexaflow_engine_core::{
-    Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NoObserver, Sink,
-    Source, SourcePlan, StreamRef,
+    Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NameFold, NoObserver,
+    Session, Sink, SourceCost, SourcePlan, StopReason, StreamRef, WorkRegistry,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
+use dexaflow_source_mysql::MySqlSource;
+use dexaflow_source_object_store::ObjectStoreSource;
+use dexaflow_source_postgres::PostgresSource;
 use dexaflow_source_postgres::decode::RESCUED_DATA;
-use dexaflow_source_postgres::{
-    ConnectionLimits, CursorValue, Error as PgError, OnBadValue as PgOnBadValue, OnSchemaChange,
-    Plan as PgPlan, PlanRequest, PostgresSession, PostgresSource, UnknownTypes as PgUnknownTypes,
-    contract::Mode as PgMode, contract::Split, sql::TableRef,
-};
 use futures::{StreamExt, TryFutureExt};
 use opentelemetry::trace::{SpanKind, TraceContextExt};
 use opentelemetry::{Context, KeyValue};
@@ -46,8 +44,8 @@ use serde_json::json;
 use crate::fanout::{self, Assignment, View, Work};
 use crate::telemetry;
 
-use super::bigquery;
 use super::budget::{self, Budget};
+use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned, is_file_source};
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
@@ -55,6 +53,7 @@ use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALU
 use super::{
     Connection, Format, Invocation, Mode, OnBadValue, Role, SchemaChange, StreamSpec, UnknownTypes,
 };
+use super::{bigquery, postgres};
 
 /// Why a stream task failed after its contract was read.
 #[derive(Debug)]
@@ -77,6 +76,23 @@ impl std::fmt::Display for RunError {
     }
 }
 
+impl telemetry::ErrorClass for RunError {
+    fn error_type(&self) -> String {
+        match self {
+            Self::Unsupported(_) => "unsupported".to_owned(),
+            Self::Contract(_) => "contract".to_owned(),
+            Self::Failed(e) => e.error_type(),
+        }
+    }
+
+    fn status_code(&self) -> Option<String> {
+        match self {
+            Self::Failed(e) => e.status_code(),
+            _ => None,
+        }
+    }
+}
+
 impl From<Error> for RunError {
     /// An error a retry gets again (a broken record, a schema mismatch,
     /// another generation published first, a generation that can no longer
@@ -92,9 +108,6 @@ impl From<Error> for RunError {
         }
     }
 }
-
-/// The connection types of the Postgres source.
-const POSTGRES_TYPES: &[&str] = &["postgres", "postgresql"];
 
 /// How a task that did not fail ended.
 pub enum Ended {
@@ -112,12 +125,69 @@ pub struct Finished {
     pub counts: Counts,
 }
 
-/// Runs one stream task to its end. `stop` completes on SIGTERM.
+/// How long a stop waits for the servers to accept the cancels of the
+/// task's remote work: well inside the agent's default stop grace of 10 s
+/// (ADR 0123), so the task still exits before it is killed.
+const CANCEL_WITHIN: Duration = Duration::from_secs(3);
+
+/// `stop`, then the cancels of the work in `work`, bounded by
+/// [`CANCEL_WITHIN`], recorded on the task's span. The agent does not say
+/// yet why it stops a task, so work a retry could pick up is kept.
+async fn stopping(
+    stop: impl std::future::Future<Output = ()> + Send,
+    work: Arc<WorkRegistry>,
+    cx: Context,
+) {
+    stop.await;
+    let report = tokio::time::timeout(CANCEL_WITHIN, work.cancel_all(StopReason::Unknown)).await;
+    let mut attrs = vec![KeyValue::new("dexaflow.timed_out", report.is_err())];
+    if let Ok(r) = report {
+        attrs.push(KeyValue::new("dexaflow.cancelled", i64::from(r.cancelled)));
+        attrs.push(KeyValue::new("dexaflow.kept", i64::from(r.kept)));
+        attrs.push(KeyValue::new("dexaflow.failed", i64::from(r.failed)));
+    }
+    cx.span().add_event("remote_work.cancel", attrs);
+}
+
+/// Runs one stream task to its end. `stop` completes on SIGTERM; then the
+/// task cancels the remote work it owns (the source's running queries) and
+/// a plan or data task ends as stopped. A commit task runs on: its publish
+/// is short and fenced (ADR 0127), and ending it early only delays the run.
 ///
 /// # Errors
 ///
 /// Why the task failed.
 pub async fn run(
+    inv: &Invocation,
+    log: &mut Log<'_>,
+    stop: impl std::future::Future<Output = ()> + Send,
+    cx: &Context,
+) -> Result<Ended, RunError> {
+    let conn_type = inv.source_connection().conn_type.as_str();
+    if POSTGRES_TYPES.contains(&conn_type) {
+        run_with::<PostgresSource>(inv, log, stop, cx).await
+    } else if MYSQL_TYPES.contains(&conn_type) {
+        run_with::<MySqlSource>(inv, log, stop, cx).await
+    } else if is_file_source(conn_type) {
+        run_with::<ObjectStoreSource>(inv, log, stop, cx).await
+    } else {
+        Err(RunError::Unsupported(format!(
+            "no source connector for conn_type {conn_type} in this build (supported: {})",
+            POSTGRES_TYPES
+                .iter()
+                .chain(MYSQL_TYPES)
+                .chain(super::store::FILE_TYPES)
+                .chain(super::store::GCS_TYPES)
+                .chain(super::store::S3_TYPES)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ")
+        )))
+    }
+}
+
+/// Runs one stream task on the source connector `C`.
+async fn run_with<C: Connector>(
     inv: &Invocation,
     log: &mut Log<'_>,
     stop: impl std::future::Future<Output = ()> + Send,
@@ -133,7 +203,9 @@ pub async fn run(
             .map_err(|e| RunError::Contract(format!("stream {}: {e}", spec.name)))?,
         Role::Plan | Role::Commit => Budget::unlimited(),
     };
-    let source = postgres_source(spec, inv.source_connection())?.with_batch_limits(budget.batch);
+    let work = WorkRegistry::new();
+    let source = C::build(spec, inv.source_connection(), budget.batch, &work)?;
+    let stop = stopping(stop, work, cx.clone());
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     let conn = inv.sink_connection();
@@ -149,9 +221,17 @@ pub async fn run(
             };
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
+        Format::Bigquery if mode == LoadMode::Merge => Err(RunError::Unsupported(
+            "mode merge has no BigQuery sink in this build; use format postgres, or mode append or replace"
+                .into(),
+        )),
         Format::Bigquery => {
             let attempt = (inv.task.try_number, inv.task.attempt_epoch);
             let sink = bigquery::sink(spec, conn, attempt, budget.writer.clone())?;
+            dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
+        }
+        Format::Postgres => {
+            let sink = postgres::sink(spec, conn)?;
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
     }
@@ -162,9 +242,9 @@ pub async fn run(
     clippy::too_many_arguments,
     reason = "the parts of one task invocation, passed through to its role"
 )]
-async fn dispatch<S: PlanSink>(
+async fn dispatch<C: Connector, S: PlanSink>(
     inv: &Invocation,
-    source: &PostgresSource,
+    source: &C,
     sink: &S,
     stream: StreamRef,
     mode: LoadMode,
@@ -175,35 +255,13 @@ async fn dispatch<S: PlanSink>(
 ) -> Result<Ended, RunError> {
     let spec = &inv.stream;
     match spec.role {
-        Role::Plan => plan(inv, source, sink, stream, mode, log, cx)
-            .await
-            .map(|f| Ended::Finished(Box::new(f))),
+        Role::Plan => tokio::select! {
+            r = plan(inv, source, sink, stream, mode, log, cx) => r.map(|f| Ended::Finished(Box::new(f))),
+            () = stop => Err(RunError::Failed(Error::Stopped)),
+        },
         Role::Data => data(inv, source, sink, stream, budget, log, stop, cx).await,
         Role::Commit => commit(inv, sink, stream, log, cx).await,
     }
-}
-
-/// The client attributes of a span to the source database, by the stable
-/// database and server semantic conventions. No credential.
-fn db_attributes(conn: &Connection, operation: &'static str) -> Vec<KeyValue> {
-    let mut attrs = vec![
-        KeyValue::new("db.system.name", "postgresql"),
-        KeyValue::new("db.operation.name", operation),
-        KeyValue::new(
-            "db.namespace",
-            conn.database
-                .clone()
-                .unwrap_or_else(|| "postgres".to_owned()),
-        ),
-    ];
-    if let Some(host) = &conn.host {
-        attrs.push(KeyValue::new("server.address", host.clone()));
-    }
-    attrs.push(KeyValue::new(
-        "server.port",
-        i64::from(conn.port.unwrap_or(5432)),
-    ));
-    attrs
 }
 
 /// A count as a span attribute value.
@@ -213,7 +271,7 @@ fn count(n: u64) -> i64 {
 
 /// Runs `f` inside the span `name`, a child of `cx`, and ends the span with
 /// its result.
-async fn traced<T, E: std::fmt::Display>(
+async fn traced<T, E: telemetry::ErrorClass>(
     cx: &Context,
     name: &'static str,
     kind: SpanKind,
@@ -241,6 +299,15 @@ fn tenant(id: &str) -> String {
 /// (ADR 0128 item 3).
 pub const DEFAULT_SAFETY_LAG: Duration = Duration::from_secs(60);
 
+/// The key a merge matches rows on; empty for every other mode.
+fn merge_key(spec: &StreamSpec, mode: LoadMode) -> Vec<String> {
+    if mode == LoadMode::Merge {
+        spec.key.clone()
+    } else {
+        Vec::new()
+    }
+}
+
 fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
     match (spec.mode(), spec.cursor_column.is_some()) {
         // Only the rows past the stored cursor: every row once (ADR 0127).
@@ -255,76 +322,80 @@ fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
              set cursor_column, or use mode replace"
                 .into(),
         )),
-        (Mode::Merge, _) => Err(RunError::Unsupported(
-            "mode merge has no sink in this build".into(),
-        )),
+        // Upsert by `key`; the plan refuses a sink that cannot merge in
+        // one transaction (ADR 0127 amendment of 2026-12-31, item 1).
+        (Mode::Merge, _) => Ok(LoadMode::Merge),
     }
-}
-
-/// The source's read mode: past the sink's cursor `from` for an
-/// incremental stream, everything otherwise.
-fn read_mode(spec: &StreamSpec, from: Option<&Cursor>) -> Result<PgMode, Error> {
-    let Some(cursor) = &spec.cursor_column else {
-        return Ok(PgMode::FullRefresh);
-    };
-    let previous_bound = from
-        .map(CursorValue::from_cursor)
-        .transpose()
-        .map_err(|e| Error::Invalid(e.to_string()))?;
-    Ok(PgMode::Incremental {
-        cursor: cursor.clone(),
-        safety_lag: spec
-            .safety_lag_seconds
-            .map_or(DEFAULT_SAFETY_LAG, Duration::from_secs),
-        previous_bound,
-    })
-}
-
-fn postgres_source(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSource, RunError> {
-    if !POSTGRES_TYPES.contains(&conn.conn_type.as_str()) {
-        return Err(RunError::Unsupported(format!(
-            "no source connector for conn_type {} in this build (supported: {})",
-            conn.conn_type,
-            POSTGRES_TYPES.join(", ")
-        )));
-    }
-    let config = dexaflow_source_postgres::config(
-        conn.host.as_deref(),
-        conn.port,
-        conn.database.as_deref().unwrap_or("postgres"),
-        conn.user.as_deref().unwrap_or("postgres"),
-        conn.secret.as_ref().map(super::Secret::expose),
-        &conn.extras,
-    )
-    .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.source.conn_id)))?;
-    let tls = dexaflow_source_postgres::tls(&conn.extras)
-        .map_err(|e| RunError::Contract(format!("connection {}: {e}", spec.source.conn_id)))?;
-    Ok(PostgresSource::new(config, ConnectionLimits::default()).with_tls(tls))
 }
 
 /// What a plan asks of a sink beyond the core contract before any data
-/// task writes. A Parquet sink that publishes through a catalog creates
-/// the catalog table there, before any data task writes under its
-/// location, and proves its commit path before a row is read; a warehouse
-/// sink has nothing to prepare.
-trait PlanSink: Sink {
+/// task writes, and what a data task asks before it writes. A Parquet sink
+/// that publishes through a catalog creates the catalog table there,
+/// before any data task writes under its location, and proves its commit
+/// path before a row is read; every Parquet sink fixes the field ids of
+/// the generation at plan, and its data tasks write under them. A
+/// warehouse sink has nothing to prepare or pin.
+trait PlanSink: Sink + Sized {
+    /// Prepares the table for the stream's `written` schema and answers
+    /// with the table schema the data tasks pin, when the sink fixes one.
     fn prepare(
         &self,
         _written: &arrow_schema::SchemaRef,
-    ) -> impl std::future::Future<Output = Result<(), RunError>> + Send {
-        std::future::ready(Ok(()))
+        _cursor_to: Option<&Cursor>,
+    ) -> impl std::future::Future<Output = Result<Option<String>, RunError>> + Send {
+        std::future::ready(Ok(None))
     }
+
+    /// The sink a data task writes with under the table schema its plan
+    /// fixed, or none when the sink fixes none and writes as it is.
+    fn pinned(&self, _table_schema: Option<&str>) -> Result<Option<Self>, RunError> {
+        Ok(None)
+    }
+
+    /// Warns about a sink setting that is allowed but may be a mistake.
+    fn warn_plan(&self, _log: &mut Log<'_>) {}
 }
 
 impl PlanSink for ParquetSink {
-    async fn prepare(&self, written: &arrow_schema::SchemaRef) -> Result<(), RunError> {
+    async fn prepare(
+        &self,
+        written: &arrow_schema::SchemaRef,
+        cursor_to: Option<&Cursor>,
+    ) -> Result<Option<String>, RunError> {
+        // A cursor the sink cannot keep fails here, before any data task.
+        self.check_cursor(cursor_to)?;
         self.ensure_table(written).await?;
         self.check_catalog().await?;
-        Ok(())
+        Ok(Some(self.table_schema(written).await?))
+    }
+
+    fn pinned(&self, table_schema: Option<&str>) -> Result<Option<Self>, RunError> {
+        Ok(Some(self.clone().with_table_schema(table_schema)?))
+    }
+
+    fn warn_plan(&self, log: &mut Log<'_>) {
+        if let Some((set, default)) = self.unreferenced_age_raised() {
+            let _ = log.warn(
+                "unreferenced_days is above the catalog's default",
+                &[
+                    ("days", json!(set.as_secs() / 86_400)),
+                    ("default_days", json!(default.as_secs() / 86_400)),
+                    (
+                        "why",
+                        json!(
+                            "the commit publishes files up to half this age; if the table \
+                             removes unreferenced files sooner, a late commit names removed files"
+                        ),
+                    ),
+                ],
+            );
+        }
     }
 }
 
 impl<W: dexaflow_sink_bigquery::Warehouse> PlanSink for dexaflow_sink_bigquery::BigQuerySink<W> {}
+
+impl PlanSink for dexaflow_sink_postgres::PostgresSink {}
 
 /// The sink of `spec` on its connection's store. A file system connection
 /// roots the sink at its `path` extra (or its host) joined with the
@@ -379,12 +450,12 @@ fn store_sink(
 
 /// The extra of a sink connection that sets how long the sink keeps what
 /// no snapshot names any more, in whole hours.
-const RETENTION_EXTRA: &str = "retention_hours";
+pub(super) const RETENTION_EXTRA: &str = "retention_hours";
 
 /// The retention the sink connection asks for: `retention_hours`, a whole
 /// number of hours as a number or a string. `None` keeps the sink's
 /// default.
-fn retention(conn: &Connection) -> Result<Option<Duration>, String> {
+pub(super) fn retention(conn: &Connection) -> Result<Option<Duration>, String> {
     let hours = match conn.extras.get(RETENTION_EXTRA) {
         None | Some(serde_json::Value::Null) => return Ok(None),
         Some(serde_json::Value::Number(n)) => n.as_u64(),
@@ -428,18 +499,6 @@ async fn sweep<S: Sink>(sink: &S, log: &mut Log<'_>, cx: &Context) {
     };
 }
 
-fn table_of(spec: &StreamSpec) -> Result<TableRef, RunError> {
-    let Some(table) = spec.source.table.as_deref() else {
-        return Err(RunError::Unsupported(
-            "source.query is not read by this build; read a view that holds the query".into(),
-        ));
-    };
-    Ok(match table.split_once('.') {
-        Some((schema, name)) => TableRef::new(schema, name),
-        None => TableRef::new("public", table),
-    })
-}
-
 /// The fields of `schema` that `sink` cannot write, by name.
 fn unwritable_fields(sink: &impl Sink, schema: &arrow_schema::Schema) -> Vec<String> {
     schema
@@ -451,14 +510,6 @@ fn unwritable_fields(sink: &impl Sink, schema: &arrow_schema::Schema) -> Vec<Str
         })
         .map(|f| f.name().clone())
         .collect()
-}
-
-fn schema_policy(spec: &StreamSpec) -> OnSchemaChange {
-    match spec.on_schema_change() {
-        SchemaChange::Fail => OnSchemaChange::Fail,
-        SchemaChange::AddColumns => OnSchemaChange::AddColumns,
-        SchemaChange::IgnoreNew => OnSchemaChange::IgnoreNew,
-    }
 }
 
 /// The published table's column names for the stream's schema policy.
@@ -481,12 +532,14 @@ async fn published_columns<S: Sink>(
 fn with_rescue(
     spec: &StreamSpec,
     published: Option<Vec<String>>,
+    fold: NameFold,
 ) -> Result<Option<Vec<String>>, Error> {
     let Some(mut columns) = published else {
         return Ok(None);
     };
     let rescue = matches!(spec.on_bad_value, Some(OnBadValue::Rescue));
-    match (rescue, columns.iter().any(|c| c == RESCUED_DATA)) {
+    let stored = fold.apply(RESCUED_DATA);
+    match (rescue, columns.iter().any(|c| *c == stored)) {
         (true, false) => Err(Error::SchemaMismatch(format!(
             "on_bad_value: rescue adds the column {RESCUED_DATA}, which the table published at \
              this sink path does not have; write the stream to a new sink path to rescue values"
@@ -496,20 +549,9 @@ fn with_rescue(
              on_bad_value: rescue; keep on_bad_value: rescue, or write the stream to a new sink path"
         ))),
         _ => {
-            columns.retain(|c| c != RESCUED_DATA);
+            columns.retain(|c| *c != stored);
             Ok(Some(columns))
         }
-    }
-}
-
-/// A source's plan error as the core's: a schema change the policy refused
-/// is a mismatch, since a retry reads the same schema.
-fn plan_error(e: dexaflow_source_postgres::Error) -> Error {
-    match e {
-        dexaflow_source_postgres::Error::SchemaChanged { .. } => Error::SchemaMismatch(format!(
-            "{e}; on_schema_change decides what a new column does"
-        )),
-        e => Error::store(e),
     }
 }
 
@@ -530,9 +572,31 @@ async fn check_output<S: Sink>(
     };
     sink.check_writable(&output)
         .map_err(|e| RunError::Contract(e.to_string()))?;
+    // The source applied the policy to its own columns; a transform's
+    // SELECT list can still name a column the table lacks, and only
+    // add_columns lets one in.
+    if spec.transform.is_some()
+        && spec.on_schema_change() != SchemaChange::AddColumns
+        && let Some(published) = sink.published_columns().await?
+    {
+        let new: Vec<&str> = output
+            .fields()
+            .iter()
+            .map(|f| f.name().as_str())
+            .filter(|n| !published.iter().any(|p| p == n))
+            .collect();
+        if !new.is_empty() {
+            return Err(Error::SchemaMismatch(format!(
+                "the transform writes columns the table lacks (new: {}); \
+                 set on_schema_change: add_columns to add them",
+                new.join(", ")
+            ))
+            .into());
+        }
+    }
     sink.accepts(&output).await.map_err(|e| match e {
         Error::SchemaMismatch(m) => Error::SchemaMismatch(format!(
-            "{m}; set on_schema_change: ignore_new to load without new columns, or write the stream to a new sink path"
+            "{m}; a dropped, retyped or newly nullable column needs a new sink path"
         )),
         e => e,
     })?;
@@ -544,74 +608,54 @@ async fn check_output<S: Sink>(
 /// stream is strict (ADR 0128 item 6, amendment of 2026-12-30): the plan
 /// asks again with those columns cast to text, and the sink check after it
 /// refuses them by name in the strict mode.
-async fn plan_source<S: Sink>(
+async fn plan_source<C: Connector, S: Sink>(
     inv: &Invocation,
-    source: &PostgresSource,
+    source: &C,
     sink: &S,
-    table: TableRef,
     from: Option<Cursor>,
     published: Option<Vec<String>>,
     cx: &Context,
-) -> Result<PgPlan, Error> {
+) -> Result<C::Plan, Error> {
     let spec = &inv.stream;
-    let mut request = PlanRequest {
-        table,
-        columns: None,
-        casts: std::collections::BTreeMap::new(),
-        mode: read_mode(spec, from.as_ref())?,
-        on_schema_change: schema_policy(spec),
-        previous_schema: None,
-        previous_columns: published,
-        split_key: None,
-        query: spec.source.query.clone(),
-        spread: spec.data_tasks() > 1,
-        unknown_types: match spec.unknown_types() {
-            UnknownTypes::Text => PgUnknownTypes::Text,
-            UnknownTypes::Fail => PgUnknownTypes::Fail,
+    let conn = inv.source_connection();
+    let mut request = C::request(spec, conn, from.as_ref(), published, sink.name_fold()).map_err(
+        |e| match e {
+            RunError::Failed(e) => e,
+            other => Error::Invalid(other.to_string()),
         },
-        text_columns: std::collections::BTreeSet::new(),
-        // Postgres yields such a value only for infinities, NaN and values
-        // out of the Arrow range, so its default is to fail: its streams
-        // keep their schema unless they ask for the rescue column.
-        on_bad_value: match spec.on_bad_value {
-            Some(OnBadValue::Rescue) => PgOnBadValue::Rescue,
-            Some(OnBadValue::Fail) | None => PgOnBadValue::Fail,
-        },
-    };
-    let plan_once = |request: PlanRequest| async move {
-        traced(
-            cx,
-            "source.plan",
-            SpanKind::Client,
-            db_attributes(inv.source_connection(), "plan"),
-            source.plan(&request),
-        )
-        .await
-        .map_err(plan_error)
-    };
-    let planned = plan_once(request.clone()).await?;
+    )?;
+    let planned = traced(
+        cx,
+        "source.plan",
+        SpanKind::Client,
+        C::client_attributes(conn, "plan"),
+        source.plan(&request),
+    )
+    .await
+    .map_err(C::plan_error)?;
     let to_text = match spec.unknown_types() {
-        UnknownTypes::Text => unwritable_fields(sink, &planned.schema.arrow_schema()),
+        UnknownTypes::Text => unwritable_fields(sink, &planned.arrow_schema()),
         UnknownTypes::Fail => Vec::new(),
     };
-    if to_text.is_empty() {
+    if to_text.is_empty() || !C::read_as_text(&mut request, to_text) {
         return Ok(planned);
     }
-    request.text_columns.extend(to_text);
-    plan_once(request).await
+    traced(
+        cx,
+        "source.plan",
+        SpanKind::Client,
+        C::client_attributes(conn, "plan"),
+        source.plan(&request),
+    )
+    .await
+    .map_err(C::plan_error)
 }
 
 /// The columns `planned` reads as text, as `name (source type)`, said once,
 /// loudly: an unconstrained numeric, common in Postgres, lands as text
 /// rather than as a number. One warning line and a span attribute.
-fn say_text_columns(planned: &PgPlan, log: &mut Log<'_>, cx: &Context) -> Vec<String> {
-    let text_columns: Vec<String> = planned
-        .schema
-        .columns
-        .iter()
-        .filter(|c| c.as_text)
-        .map(|c| format!("{} ({})", c.name, c.source_type))
-        .collect();
+fn say_text_columns(planned: &impl Planned, log: &mut Log<'_>, cx: &Context) -> Vec<String> {
+    let text_columns = planned.text_columns();
     if !text_columns.is_empty() {
         cx.span().set_attribute(KeyValue::new(
             "dexaflow.text_columns",
@@ -634,9 +678,9 @@ fn say_text_columns(planned: &PgPlan, log: &mut Log<'_>, cx: &Context) -> Vec<St
     text_columns
 }
 
-async fn plan<S: PlanSink>(
+async fn plan<C: Connector, S: PlanSink>(
     inv: &Invocation,
-    source: &PostgresSource,
+    source: &C,
     sink: &S,
     stream: StreamRef,
     mode: LoadMode,
@@ -654,24 +698,28 @@ async fn plan<S: PlanSink>(
         generation,
         mode,
         cursor_column: spec.cursor_column.clone(),
+        unique_key: merge_key(spec, mode),
     };
-    let table = table_of(spec)?;
+    // A request the source cannot make fails before the sink is read.
+    C::request(spec, inv.source_connection(), None, None, sink.name_fold())?;
     // A store that would let two commits both publish fails the plan
     // before any read (issue #3156).
     sink.check_publish(&task.generation).await?;
     // The sink's head is the truth every plan starts from (ADR 0127 item
     // 8): the driver reads it and plans past its cursor. Dexaflow keeps no
     // copy of the cursor yet, so there is none to repair.
-    let published = with_rescue(spec, published_columns(spec, sink).await?)?;
+    let published = with_rescue(spec, published_columns(spec, sink).await?, sink.name_fold())?;
     let generated = run_plan_task(sink, &NoCopy, &task, |from| {
-        plan_source(inv, source, sink, table, from, published, cx)
+        plan_source(inv, source, sink, from, published, cx)
     })
     .await?;
     let planned = &generated.plan;
-    let written = check_output(spec, planned.schema.arrow_schema(), sink).await?;
+    let written = check_output(spec, planned.arrow_schema(), sink).await?;
     // A catalog table is created here, before any data task writes under
-    // its location, and its commit path is proven before a row is read.
-    sink.prepare(&written).await?;
+    // its location, and its commit path is proven before a row is read;
+    // the plan fixes the field ids every data task writes.
+    let table_schema = sink.prepare(&written, generated.cursor_to.as_ref()).await?;
+    sink.warn_plan(log);
     let text_columns = say_text_columns(planned, log, cx);
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;
@@ -693,7 +741,7 @@ async fn plan<S: PlanSink>(
             ("view", json!(planned.view())),
             ("rows_estimate", json!(estimate.rows)),
             ("bytes_estimate", json!(estimate.bytes)),
-            ("split_reason", json!(planned.split_reason)),
+            ("split_reason", json!(planned.split_reason())),
             ("incremental", json!(generated.incremental())),
             ("cursor_from", json!(generated.from.as_ref().map(|c| &c.0))),
             (
@@ -716,12 +764,14 @@ async fn plan<S: PlanSink>(
         expected: generated.expected(),
         cursor_to: generated.cursor_to.clone(),
         cursor_column: generated.cursor_column.clone(),
+        unique_key: generated.unique_key.clone(),
         publish: generated.publish,
         splits: planned.splits().len(),
         assignment: assignment.shares().to_vec(),
         rows_estimate: estimate.rows,
         bytes_estimate: estimate.bytes,
         text_columns: text_columns.clone(),
+        table_schema,
         source: serde_json::to_value(planned)
             .map_err(|e| RunError::Failed(Error::Invalid(format!("encoding the plan: {e}"))))?,
     };
@@ -735,7 +785,7 @@ async fn plan<S: PlanSink>(
 /// no size, so they count as equal and spread by count; the plan's
 /// connection count is the most tasks that read, so their shares of it
 /// ([`Assignment::connection_share`]) never add up past what the plan chose.
-fn assign_splits(spec: &StreamSpec, planned: &PgPlan) -> Result<Assignment, RunError> {
+fn assign_splits(spec: &StreamSpec, planned: &impl SourcePlan) -> Result<Assignment, RunError> {
     let view = match planned.view() {
         dexaflow_engine_core::ViewKind::SessionSnapshot => View::Session,
         dexaflow_engine_core::ViewKind::BoundedWindow => View::BoundedWindow,
@@ -782,7 +832,11 @@ enum Share {
 
 /// This data task's share of the plan's splits, and its share of the plan's
 /// connection count, from the assignment the plan value carries.
-fn data_share(inv: &Invocation, up: &Upstream, planned: &PgPlan) -> Result<Share, RunError> {
+fn data_share(
+    inv: &Invocation,
+    up: &Upstream,
+    planned: &impl SourcePlan,
+) -> Result<Share, RunError> {
     let spec = &inv.stream;
     if planned.splits().len() != up.plan.splits {
         return Err(RunError::Contract(format!(
@@ -832,18 +886,18 @@ fn upstream(inv: &Invocation) -> Result<Upstream, RunError> {
 /// the data task stages: the transform's, or the read's without one.
 fn data_transform(
     inv: &Invocation,
-    planned: &PgPlan,
+    planned: &impl Planned,
 ) -> Result<(Option<Transform>, arrow_schema::SchemaRef), RunError> {
     let transform = inv
         .stream
         .transform
         .as_ref()
-        .map(|t| Transform::plan(&t.sql, planned.schema.arrow_schema()))
+        .map(|t| Transform::plan(&t.sql, planned.arrow_schema()))
         .transpose()
         .map_err(RunError::Contract)?;
     let schema = transform
         .as_ref()
-        .map_or_else(|| planned.schema.arrow_schema(), Transform::schema);
+        .map_or_else(|| planned.arrow_schema(), Transform::schema);
     Ok((transform, schema))
 }
 
@@ -851,9 +905,9 @@ fn data_transform(
     clippy::too_many_arguments,
     reason = "the parts of one task invocation and the budget it reads within"
 )]
-async fn data<S: Sink>(
+async fn data<C: Connector, S: PlanSink>(
     inv: &Invocation,
-    source: &PostgresSource,
+    source: &C,
     sink: &S,
     stream: StreamRef,
     budget: &Budget,
@@ -862,7 +916,7 @@ async fn data<S: Sink>(
     cx: &Context,
 ) -> Result<Ended, RunError> {
     let up = upstream(inv)?;
-    let planned: PgPlan = serde_json::from_value(up.plan.source.clone())
+    let planned: C::Plan = serde_json::from_value(up.plan.source.clone())
         .map_err(|e| RunError::Contract(format!("the plan value does not decode: {e}")))?;
     let index = inv.stream.index();
     if !up.plan.publish {
@@ -880,12 +934,14 @@ async fn data<S: Sink>(
     let (transform, schema) = data_transform(inv, &planned)?;
     let shaping = Arc::new(Shaping::new(transform));
     let task = data_task(inv, &up, stream, schema)?;
+    let pinned = sink.pinned(up.plan.table_schema.as_deref())?;
+    let sink = pinned.as_ref().unwrap_or(sink);
     let conn = inv.source_connection();
     let session = traced(
         cx,
         "source.open",
         SpanKind::Client,
-        db_attributes(conn, "open"),
+        C::client_attributes(conn, "open"),
         source.open(&planned),
     )
     .await
@@ -901,7 +957,9 @@ async fn data<S: Sink>(
             // connections. Each read decodes and transforms on a task of
             // its own, and this future is left with the Parquet encode.
             .map(|(i, split)| {
-                Box::pin(read_split(session, split, i, conn, stage, &shaping).try_flatten_stream())
+                Box::pin(
+                    read_split::<C>(session, split, i, conn, stage, &shaping).try_flatten_stream(),
+                )
             })
             .flatten_unordered(width);
         let r = run_data_task(sink, &task, batches, stop, &NoObserver).await;
@@ -989,6 +1047,7 @@ async fn commit<S: Sink>(
         cursor_to: up.plan.cursor_to.clone(),
         cursor_column: up.plan.cursor_column.clone(),
         capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: up.plan.unique_key.clone(),
     };
     let report = traced(
         cx,
@@ -1053,7 +1112,7 @@ fn nothing_past(up: &Upstream) -> String {
 fn staged_fields<E: std::fmt::Display>(
     [rows, read, files, written, splits]: [u64; 5],
     marker: &str,
-    cost: &Result<dexaflow_source_postgres::SourceCost, E>,
+    cost: &Result<SourceCost, E>,
 ) -> Vec<(&'static str, serde_json::Value)> {
     let mut fields = vec![
         ("rows", json!(rows)),
@@ -1076,8 +1135,6 @@ fn staged_fields<E: std::fmt::Display>(
     fields
 }
 
-/// Starts reading split `i` in a client span, a child of `stage`, open from
-/// the COPY's start to its last batch.
 /// What every split's read does to a batch before the writer takes it: the
 /// stream's transform, and the counts of the task. Shared by the read tasks.
 struct Shaping {
@@ -1135,27 +1192,30 @@ impl Shaping {
     }
 }
 
-async fn read_split<'a>(
-    session: &'a PostgresSession,
-    split: &'a Split,
+/// Starts reading split `i` in a client span, a child of `stage`, open from
+/// the read's start to its last batch.
+async fn read_split<'a, C: Connector>(
+    session: &'a C::Session,
+    split: &'a <C::Plan as SourcePlan>::Split,
     i: usize,
     conn: &Connection,
     stage: &Context,
     shaping: &Arc<Shaping>,
 ) -> Result<futures::stream::BoxStream<'a, Result<RecordBatch, Error>>, Error> {
-    let mut attrs = db_attributes(conn, "copy");
+    let mut attrs = C::client_attributes(conn, C::READ_OPERATION);
     attrs.push(KeyValue::new("dexaflow.split", count(i as u64)));
     let span = telemetry::start(stage, "source.read", SpanKind::Client, attrs);
     match session.read(split).await {
         Ok(reader) => {
             let shaping = Arc::clone(shaping);
-            let shaped = split_stream(reader, span).map(move |b| b.and_then(|b| shaping.apply(b)));
+            let shaped = split_stream(reader, span, C::read_error)
+                .map(move |b| b.and_then(|b| shaping.apply(b)));
             Ok(super::offload::on_its_own_task(shaped).boxed())
         }
         Err(e) => {
             telemetry::fail(&span, &e);
             span.span().end();
-            Err(Error::store(e))
+            Err(C::read_error(e))
         }
     }
 }
@@ -1211,27 +1271,16 @@ fn count_rescued(
     }
 }
 
-/// A read error as the core sees it: a value or a schema the plan cannot
-/// take fails every retry the same way, so it is invalid (exit 3); the
-/// rest, a lost connection or a server error, may pass on a retry.
-fn read_error(e: PgError) -> Error {
-    match e {
-        PgError::Value { .. }
-        | PgError::Refused { .. }
-        | PgError::SchemaChanged { .. }
-        | PgError::InvalidRequest(_) => Error::Invalid(e.to_string()),
-        e => Error::store(e),
-    }
-}
-
 /// The batches of one split, as [`Error`]s, with the split's span: the rows
 /// it read on success, the error otherwise, ended at the stream's end.
-fn split_stream<'a, S>(
+fn split_stream<'a, S, E>(
     reader: S,
     span: Context,
+    read_error: fn(E) -> Error,
 ) -> futures::stream::BoxStream<'a, Result<RecordBatch, Error>>
 where
-    S: futures::Stream<Item = Result<RecordBatch, PgError>> + Send + 'a,
+    S: futures::Stream<Item = Result<RecordBatch, E>> + Send + 'a,
+    E: std::fmt::Display + telemetry::ErrorClass + Send + 'a,
 {
     let rows = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let done = Arc::clone(&rows);
@@ -1249,10 +1298,9 @@ where
         .chain(
             futures::stream::once(async move {
                 let s = at_end.span();
-                s.set_attribute(KeyValue::new(
-                    "dexaflow.rows",
-                    count(done.load(std::sync::atomic::Ordering::Relaxed)),
-                ));
+                let n = count(done.load(std::sync::atomic::Ordering::Relaxed));
+                s.set_attribute(KeyValue::new("dexaflow.rows", n));
+                s.set_attribute(KeyValue::new("db.response.returned_rows", n));
                 s.end();
             })
             .filter_map(|()| async { None }),
