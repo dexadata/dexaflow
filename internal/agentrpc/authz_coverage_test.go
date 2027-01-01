@@ -87,6 +87,10 @@ var rpcCallers = map[string]rpcCaller{
 		_, err := c.FetchXComBatch(ctx, &agentv1.FetchXComBatchRequest{})
 		return err
 	},
+	agentv1.AgentService_ListXComKeys_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
+		_, err := c.ListXComKeys(ctx, &agentv1.ListXComKeysRequest{})
+		return err
+	},
 	agentv1.AgentService_GetTaskState_FullMethodName: func(ctx context.Context, c agentv1.AgentServiceClient) error {
 		_, err := c.GetTaskState(ctx, &agentv1.GetTaskStateRequest{Key: "k"})
 		return err

@@ -59,7 +59,39 @@ type fakeClient struct {
 	fetchCalls int
 	// serverTime is the server time Register answers with; nil sends none.
 	serverTime *timestamppb.Timestamp
+	// keys answers ListXComKeys by upstream task id; nil answers Unimplemented,
+	// as a control plane older than #3110 does. keyed holds the values of the
+	// keys other than return_value by task id, then key. keysCalls counts the
+	// ListXComKeys calls.
+	keys      map[string]*agentv1.XComKeys
+	keyed     map[string]map[string][]byte
+	keysCalls int
 }
+
+func (f *fakeClient) ListXComKeys(_ context.Context, in *agentv1.ListXComKeysRequest, _ ...grpc.CallOption) (*agentv1.ListXComKeysResponse, error) {
+	f.keysCalls++
+	if f.keys == nil {
+		return nil, status.Error(codes.Unimplemented, "listing xcom keys is not supported")
+	}
+	resp := &agentv1.ListXComKeysResponse{}
+	for _, id := range in.GetUpstreamTaskIds() {
+		k, ok := f.keys[id]
+		if !ok {
+			k = &agentv1.XComKeys{UpstreamTaskId: id}
+		}
+		resp.Tasks = append(resp.Tasks, k)
+	}
+	return resp, nil
+}
+
+// keyedValue is the value of a key other than return_value, ok false when the
+// fake holds none.
+func (f *fakeClient) keyedValue(taskID, key string) ([]byte, bool) {
+	v, ok := f.keyed[taskID][key]
+	return v, ok
+}
+
+func isReturnKey(key string) bool { return key == "" || key == "return_value" }
 
 func (f *fakeClient) GetVariables(context.Context, *agentv1.GetVariablesRequest, ...grpc.CallOption) (*agentv1.GetVariablesResponse, error) {
 	if f.getVarsErr != nil {
@@ -121,6 +153,12 @@ func (f *fakeClient) FetchXCom(_ context.Context, in *agentv1.FetchXComRequest, 
 	if f.fetchXComErr != nil {
 		return nil, f.fetchXComErr
 	}
+	if !isReturnKey(in.GetKey()) {
+		if v, ok := f.keyedValue(in.GetUpstreamTaskId(), in.GetKey()); ok {
+			return &agentv1.FetchXComResponse{Value: v}, nil
+		}
+		return nil, status.Error(codes.NotFound, "no xcom for "+in.GetUpstreamTaskId())
+	}
 	if resp, ok := f.xcom[in.GetUpstreamTaskId()]; ok {
 		return resp, nil
 	}
@@ -142,6 +180,13 @@ func (f *fakeClient) FetchXComBatch(_ context.Context, in *agentv1.FetchXComBatc
 	resp := &agentv1.FetchXComBatchResponse{}
 	for _, it := range in.GetItems() {
 		item := &agentv1.FetchXComBatchItem{UpstreamTaskId: it.GetUpstreamTaskId(), Key: it.GetKey()}
+		if !isReturnKey(it.GetKey()) {
+			if v, ok := f.keyedValue(it.GetUpstreamTaskId(), it.GetKey()); ok {
+				item.Found, item.Value = true, v
+			}
+			resp.Items = append(resp.Items, item)
+			continue
+		}
 		if v, ok := f.xcom[it.GetUpstreamTaskId()]; ok {
 			item.Found = true
 			if f.deferred[it.GetUpstreamTaskId()] {
