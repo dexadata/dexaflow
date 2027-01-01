@@ -194,6 +194,9 @@ func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec, domain.StreamSpe
 		dataIDs = append(dataIDs, dataID)
 	}
 	commit := task(id+"."+string(domain.StreamRoleCommit), domain.StreamRoleCommit, 0, dataIDs)
+	// The commit task names the load mode, so a merge shows as one in the
+	// grid and the graph without a task of its own (its id is unchanged).
+	commit.DisplayName = string(domain.StreamRoleCommit) + " · " + string(def.Mode)
 	if n > 1 {
 		commit.TriggerRule = domain.TriggerRuleNoneFailedMinOneSuccess
 	}
