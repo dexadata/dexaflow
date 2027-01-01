@@ -1036,21 +1036,6 @@ def test_is_task_bash_ignores_other_decorators():
 
 _MULTIPLE_OUTPUTS_TASK = (
     "class _TaskDecorator:\n"
-<<<<<<< HEAD
-    "    def __init__(self, fn, multiple_outputs):\n"
-    "        self.function, self.multiple_outputs, self.kwargs = fn, multiple_outputs, {}\n"
-    "def _split():\n"
-    "    return RESULT\n"
-    "task = _TaskDecorator(_split, MULTIPLE)\n"
-)
-
-
-def _run_multiple_outputs(tmp_path, monkeypatch, result: str, multiple: bool):
-    rv, pushes = tmp_path / "rv.json", tmp_path / "pushes.json"
-    monkeypatch.setenv("LEOFLOW_RETURN_VALUE_PATH", str(rv))
-    monkeypatch.setenv("LEOFLOW_PUSHES_PATH", str(pushes))
-    body = _MULTIPLE_OUTPUTS_TASK.replace("RESULT", result).replace("MULTIPLE", str(multiple))
-=======
     "    def __init__(self, fn, multiple_outputs, **kwargs):\n"
     "        self.function, self.multiple_outputs, self.kwargs = fn, multiple_outputs, kwargs\n"
     "def _split():\n"
@@ -1065,7 +1050,6 @@ def _run_multiple_outputs(tmp_path, monkeypatch, result: str, multiple: bool, kw
     monkeypatch.setenv("LEOFLOW_PUSHES_PATH", str(pushes))
     body = (_MULTIPLE_OUTPUTS_TASK.replace("RESULT", result)
             .replace("MULTIPLE KWARGS", str(multiple) + kwargs))
->>>>>>> origin/v1-next
     runner.run(f"{_write_module(tmp_path, monkeypatch, body)}:task")
     return rv, pushes
 
@@ -1097,8 +1081,6 @@ def test_multiple_outputs_refuses_what_airflow_refuses(tmp_path, monkeypatch, re
     # Airflow fails the task when the result is not a dict or a key is not a string.
     with pytest.raises(TypeError, match=message):
         _run_multiple_outputs(tmp_path, monkeypatch, result, True)
-<<<<<<< HEAD
-=======
 
 
 def test_multiple_outputs_without_xcom_push_pushes_no_item(tmp_path, monkeypatch):
@@ -1112,4 +1094,10 @@ def test_multiple_outputs_without_xcom_push_pushes_no_item(tmp_path, monkeypatch
 def test_pushes_xcom_of_an_operator():
     assert runner._pushes_xcom(types.SimpleNamespace(do_xcom_push=False)) is False
     assert runner._pushes_xcom(types.SimpleNamespace()) is True
->>>>>>> origin/v1-next
+
+
+def test_pushes_xcom_follows_the_compiled_flag(monkeypatch):
+    # do_xcom_push=False from the DAG's default_args is on neither the decorator
+    # nor its kwargs; the agent passes the compiled flag.
+    monkeypatch.setenv("LEOFLOW_NO_XCOM_PUSH", "1")
+    assert runner._pushes_xcom(types.SimpleNamespace(kwargs={})) is False

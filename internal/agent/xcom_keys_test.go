@@ -150,3 +150,21 @@ func TestBuildEnvSkipsKeysForBash(t *testing.T) {
 		t.Errorf("a bash task listed keys (%d calls)", client.keysCalls)
 	}
 }
+
+// TestBuildEnvTellsTheRuntimeNoXComPush pins that the compiled
+// do_xcom_push=False reaches the runtime, default_args included (#3110).
+func TestBuildEnvTellsTheRuntimeNoXComPush(t *testing.T) {
+	client := &fakeClient{spec: &agentv1.TaskSpec{Operator: "python", Entrypoint: "dag:f", NoXcomPush: true}}
+	r := newRunner(client, &fakeCmd{}, &recordingSink{})
+	env, err := r.buildEnv(context.Background(), client.spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if envValue(env, noXComPushEnv) != "1" {
+		t.Errorf("env lacks %s=1: %v", noXComPushEnv, env)
+	}
+	client.spec.NoXcomPush = false
+	if env, _ = r.buildEnv(context.Background(), client.spec); envValue(env, noXComPushEnv) != "" {
+		t.Errorf("%s set for a task that pushes", noXComPushEnv)
+	}
+}

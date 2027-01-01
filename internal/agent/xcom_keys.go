@@ -87,12 +87,21 @@ func xcomKeysEnv(ctx context.Context, client xcomKeysClient, spec *agentv1.TaskS
 	return []string{upstreamXComKeysFileEnv + "=" + path}, nil
 }
 
-// upstreamPullEnv is what ti.xcom_pull reads: the return value map
-// (xcomByTaskEnv) and the keys file (xcomKeysEnv).
+// noXComPushEnv tells the runtime the task's compiled do_xcom_push=False,
+// which also comes from the DAG's default_args, so a multiple_outputs task
+// pushes no item either (#3110). The agent already holds back its return value.
+const noXComPushEnv = "LEOFLOW_NO_XCOM_PUSH"
+
+// upstreamPullEnv is the XCom env of the task: the return value map
+// (xcomByTaskEnv) and the keys file (xcomKeysEnv) ti.xcom_pull reads, and
+// noXComPushEnv.
 func (r *Runner) upstreamPullEnv(ctx context.Context, fetcher xcomFetcher, spec *agentv1.TaskSpec) ([]string, error) {
 	env, err := xcomByTaskEnv(ctx, fetcher, spec, r.XComDir)
 	if err != nil {
 		return nil, err
+	}
+	if spec.GetNoXcomPush() {
+		env = append(env, noXComPushEnv+"=1")
 	}
 	keys, err := xcomKeysEnv(ctx, r.Client, spec, r.XComDir)
 	if err != nil {
