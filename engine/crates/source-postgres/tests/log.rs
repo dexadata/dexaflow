@@ -1400,3 +1400,86 @@ async fn a_table_is_read_in_chunks_by_key_each_row_once() {
     );
     c.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_renamed_inside_a_transaction_hands_over_its_rows_and_sends_no_more() {
+    let Some(c) = Capture::new(ORDERS, &["orders", "items"]).await else {
+        return;
+    };
+    let (_, mut reader) = c.open(&["orders", "items"]).await;
+    c.run(&[
+        "INSERT INTO orders VALUES (1, 'a', 1)",
+        "INSERT INTO items VALUES (1, 1, 'x')",
+    ])
+    .await;
+    assert_eq!(tx(&mut reader).await.rows.len(), 1);
+    assert_eq!(tx(&mut reader).await.rows.len(), 1);
+
+    c.run(&["BEGIN; INSERT INTO orders VALUES (2, 'b', 1); \
+             ALTER TABLE orders RENAME TO orders_old; \
+             INSERT INTO orders_old VALUES (3, 'c', 1); \
+             INSERT INTO items VALUES (1, 2, 'y'); COMMIT"])
+        .await;
+    let mut events = Vec::new();
+    loop {
+        match next(&mut reader).await.unwrap() {
+            LogEvent::Held { table, reason } => events.push(format!("held {table}: {reason}")),
+            LogEvent::Rows { table, batch } => {
+                let key = if table == c.table("items") {
+                    "line"
+                } else {
+                    "id"
+                };
+                events.push(format!("rows {table} {:?}", longs(&batch, key)));
+            }
+            LogEvent::Commit { .. } => break,
+            _ => {}
+        }
+    }
+    let (orders, items) = (c.table("orders"), c.table("items"));
+    assert_eq!(
+        events,
+        [
+            format!("rows {orders} [Some(2)]"),
+            format!("held {orders}: gone: renamed to {}", c.table("orders_old")),
+            format!("rows {items} [Some(2)]"),
+        ]
+    );
+    drop(reader);
+    c.db.exec("DROP TABLE IF EXISTS orders_old").await;
+    c.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_position_is_sent_once_and_no_more_often_than_the_idle_interval() {
+    let tune = |o: &mut LogOptions| {
+        o.status_every = Duration::from_millis(100);
+        o.idle_every = Duration::from_secs(1);
+    };
+    let Some(c) = Capture::with(ORDERS, &["orders"], tune).await else {
+        return;
+    };
+    let (from, mut reader) = c.open(&["orders"]).await;
+    c.db.exec("CREATE TABLE elsewhere AS SELECT g FROM generate_series(1, 100) g")
+        .await;
+    // The server answers ten times a second for five seconds.
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut idle: Vec<String> = Vec::new();
+    while let Ok(event) = tokio::time::timeout_at(until, reader.next()).await {
+        if let LogEvent::Idle { position } = event.unwrap() {
+            idle.push(position);
+        }
+    }
+    assert!(!idle.is_empty() && idle.len() <= 5, "{idle:?}");
+    let mut before = from;
+    for position in idle {
+        assert_eq!(
+            c.source.compare(&position, &before).unwrap(),
+            Ordering::Greater,
+            "{position} after {before}"
+        );
+        before = position;
+    }
+    drop(reader);
+    c.drop().await;
+}
