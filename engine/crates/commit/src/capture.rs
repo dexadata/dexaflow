@@ -110,8 +110,11 @@ pub trait TableSinks: Send + Sync {
     /// The sink that writes rows of `schema` into the table of `sink`,
     /// for a sink that must know the columns of its table before it
     /// writes, as one that gives each column of a table its own id does.
-    /// None when `sink` writes every schema it accepts. Asked when a
-    /// table opens and each time its columns change.
+    /// Asked when a table opens and each time its columns change.
+    ///
+    /// None means the table keeps the sink it has: that sink writes
+    /// every schema it accepts, and a change it does not accept holds
+    /// the table.
     ///
     /// # Errors
     ///
