@@ -16,7 +16,7 @@ mod common;
 
 use common::{Change, Pg, changes, commit, generation, stage};
 use dexaflow_engine_core::{
-    Capture, CommitOutcome, CommitPlan, Cursor, Error, Expected, Generation, LoadMode,
+    Capture, CommitOutcome, CommitPlan, Cursor, Error, Expected, Generation, LoadMode, Sink,
 };
 
 fn plan(g: &Generation, from: Option<&str>, to: &str) -> CommitPlan {
@@ -343,5 +343,31 @@ async fn a_delete_and_insert_of_one_key_ends_by_the_last_change() {
     ];
     run(&pg, "r2", Some("2"), "12", &commit).await.unwrap();
     assert_eq!(target(&pg).await, vec![row(1, "new", 6), row(3, "new", 10)]);
+    pg.drop().await;
+}
+
+#[tokio::test]
+async fn a_publish_with_no_changes_moves_only_the_cursor_of_a_merged_table() {
+    // The capture driver publishes a commit with no staged files to store a
+    // position alone (a truncate kept, an idle table): the rows stay and the
+    // next commit expects the new cursor.
+    let Some(pg) = Pg::new().await else { return };
+    let first = [(1, Some("a"), "insert", 1, &[][..])];
+    run(&pg, "r1", None, "1", &first).await.unwrap();
+    let sink = pg.sink();
+    let g = generation("r2");
+    let r = commit(&sink, plan(&g, Some("1"), "2"), &[]).await.unwrap();
+    assert_eq!(r.outcome, CommitOutcome::Applied);
+    assert_eq!(target(&pg).await, vec![row(1, "a", 1)]);
+    assert_eq!(
+        sink.read_cursor().await.unwrap().and_then(|h| h.cursor),
+        Some(Cursor("2".into()))
+    );
+    let next = [(2, Some("b"), "insert", 2, &[][..])];
+    assert_eq!(
+        run(&pg, "r3", Some("2"), "3", &next).await.unwrap(),
+        CommitOutcome::Applied
+    );
+    assert_eq!(target(&pg).await, vec![row(1, "a", 1), row(2, "b", 2)]);
     pg.drop().await;
 }
