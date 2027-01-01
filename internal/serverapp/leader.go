@@ -252,7 +252,7 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 	} else if cfg.Server.PoolsReadOnly {
 		logger.Warn("server.pools_read_only has no effect: pools are off (scheduler.pools.enabled, which follows the edition when unset)")
 	}
-	// Off by default (ADR 0062): see config.SchedulerSection.EagerPromotion.
+	// On by default since 0.7.0: see config.SchedulerSection.EagerPromotion.
 	if cfg.Scheduler.EagerPromotion {
 		sched.EnableEagerPromotion()
 		logger.Info("scheduler eager promotion enabled: same-tick promotion and early ticks on task completion")

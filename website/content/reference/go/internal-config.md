@@ -29,6 +29,7 @@ Package config loads Dexaflow configuration from defaults, an optional config fi
 - [type AgentSection](<#AgentSection>)
 - [type AlertsSection](<#AlertsSection>)
 - [type AuthSection](<#AuthSection>)
+  - [func \(a AuthSection\) SessionCookieNames\(basePath string\) \(name, legacy string\)](<#AuthSection.SessionCookieNames>)
 - [type BootstrapSection](<#BootstrapSection>)
   - [func \(b BootstrapSection\) Enabled\(\) bool](<#BootstrapSection.Enabled>)
   - [func \(b BootstrapSection\) GoString\(\) string](<#BootstrapSection.GoString>)
@@ -325,13 +326,7 @@ const (
 )
 ```
 
-<a name="DefaultOTelEndpoint"></a>DefaultOTelEndpoint is the default of observability.otel.endpoint, the OTLP/gRPC port of a collector in the same pod. An empty value from the environment does not override it, so tracing turned on with no endpoint exports here; boot warns about it \(\#3051\).
-
-```go
-const DefaultOTelEndpoint = "localhost:4317"
-```
-
-<a name="DefaultSessionCookieName"></a>DefaultSessionCookieName is the browser session cookie's name when auth.session\_cookie\_name is unset: the name every earlier release used.
+<a name="DefaultSessionCookieName"></a>DefaultSessionCookieName is the name every release before 0.7.0 gave the browser session cookie. It is still the name when auth.session\_cookie\_name is unset and the cookie cannot carry the \_\_Host\- prefix.
 
 ```go
 const DefaultSessionCookieName = "_token"
@@ -428,7 +423,7 @@ func UpdateUserStore(path string, update func(*UserStore) error) error
 UpdateUserStore reads the store at path, lets update change it, and writes the managed keys back \(the per\-server sessions, the targets, the selections and the single\-server server\_url/token pair\). Every other key, the order of the keys and their comments are kept. The file is created when absent and replaced atomically at 0600, whatever its mode was, because it holds tokens.
 
 <a name="ValidOrigins"></a>
-## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L797>)
+## func [ValidOrigins](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L791>)
 
 ```go
 func ValidOrigins(list []string) bool
@@ -437,7 +432,7 @@ func ValidOrigins(list []string) bool
 ValidOrigins reports whether list holds at least one origin and every entry is an http or https scheme://host\[:port\] with nothing after it: the rule auth.trusted\_issuer.allowed\_origins follows, for origins that come from elsewhere than the configuration.
 
 <a name="APITokensSection"></a>
-## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L206-L221>)
+## type [APITokensSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L207-L222>)
 
 APITokensSection configures the API tokens of ADR 0074 \(\#2056\).
 
@@ -547,7 +542,7 @@ type AlertsSection struct {
 ```
 
 <a name="AuthSection"></a>
-## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L203>)
+## type [AuthSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L80-L204>)
 
 AuthSection configures authentication.
 
@@ -665,18 +660,28 @@ type AuthSection struct {
     // WARN when it is on. Bind via LEOFLOW_AUTH_SESSION_COOKIE_INSECURE.
     SessionCookieInsecure bool `mapstructure:"session_cookie_insecure"`
     // SessionCookieName is the name of the browser session cookie (#1405).
-    // The default, _token, is what every earlier release used, so an existing
-    // install keeps its sessions. A name starting with __Host- makes the
+    // Unset, SessionCookieNames picks it: __Host-_token for a Secure cookie at
+    // the root, _token otherwise, the name every release before 0.7.0 used
+    // (#2809). A name starting with __Host- makes the
     // browser refuse the cookie unless it is Secure, has Path=/ and no Domain,
     // which is how the session cookie is always set: a page on a sibling host
     // under the same parent domain can then no longer plant a session here.
     // Recommended for any deployment that serves several hosts under one
     // parent domain. A __Host- or __Secure- name with SessionCookieInsecure
     // fails boot, because the browser would drop every session cookie.
-    // Empty means _token. Bind via LEOFLOW_AUTH_SESSION_COOKIE_NAME.
+    // Bind via LEOFLOW_AUTH_SESSION_COOKIE_NAME.
     SessionCookieName string `mapstructure:"session_cookie_name"`
 }
 ```
+
+<a name="AuthSection.SessionCookieNames"></a>
+### func \(AuthSection\) [SessionCookieNames](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L610>)
+
+```go
+func (a AuthSection) SessionCookieNames(basePath string) (name, legacy string)
+```
+
+SessionCookieNames returns the browser session cookie's name and the older name still read beside it, empty when there is none. A name the operator set is used as is. Unset, the name is \_\_Host\-\_token when the cookie is Secure and basePath is empty, because \_\_Host\- needs Secure and Path=/ and an install under a base path sets the cookie on that path; \_token is then still read, so a session from before the upgrade keeps working, and the next login or sign\-out expires it. Otherwise the name stays \_token \(\#2809\).
 
 <a name="BootstrapSection"></a>
 ## type [BootstrapSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_bootstrap.go#L21-L33>)
@@ -1474,7 +1479,7 @@ type IAPSection struct {
 ```
 
 <a name="JWTSection"></a>
-## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L224-L249>)
+## type [JWTSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L225-L250>)
 
 JWTSection configures JWT issuance and validation.
 
@@ -1672,7 +1677,7 @@ type MetricsSection struct {
 ```
 
 <a name="OIDCSection"></a>
-## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L260-L369>)
+## type [OIDCSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server_auth.go#L261-L370>)
 
 OIDCSection configures the OIDC/SSO login flow \(Authorization Code \+ PKCE\). It is read only when auth.provider is "oidc", which is Pro\-gated and fails boot closed unless Issuer, ClientID, and RedirectURL are all set.
 
@@ -1792,7 +1797,7 @@ type OIDCSection struct {
 ```
 
 <a name="OTelSection"></a>
-## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L490-L501>)
+## type [OTelSection](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L484-L495>)
 
 OTelSection configures OpenTelemetry export.
 
@@ -2207,8 +2212,8 @@ type SchedulerSection struct {
     // after its own state changes (a newly scheduled task is queued at once, a
     // skip cascades), a bounded number of times; and a task's terminal report
     // triggers an early tick instead of waiting for the next interval, which
-    // stays the upper bound. Off by default (ADR 0062): the tick then promotes
-    // one step per interval, as it always has.
+    // stays the upper bound. On by default since 0.7.0 (#3094); off, the tick
+    // promotes one step per interval, as it did before.
     EagerPromotion bool `mapstructure:"eager_promotion"`
     // LeaseFencing fences the leader's writes by its lease term (ADR 0106,
     // #2329): the scheduler's writers run on a dedicated pool whose sessions
@@ -2369,7 +2374,7 @@ type ServerConfig struct {
 ```
 
 <a name="LoadServer"></a>
-### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L505>)
+### func [LoadServer](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L499>)
 
 ```go
 func LoadServer(configFile string, flags *pflag.FlagSet) (*ServerConfig, error)
@@ -2473,7 +2478,7 @@ func (c *ServerConfig) SourcePackagesOn() bool
 SourcePackagesOn reports whether this server runs source packages: the packages setting is on \(PackagesOn\) and tasks run in pods. The subprocess executor of a local install runs the agent on the host, in the project directory, which never reads a package, so it neither advertises nor takes one \(ADR 0125\).
 
 <a name="ServerConfig.Validate"></a>
-### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L709>)
+### func \(\*ServerConfig\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/config/server.go#L703>)
 
 ```go
 func (c *ServerConfig) Validate() error

@@ -653,11 +653,12 @@ func mountAgentTLSCA(pod *corev1.Pod, configMap string) {
 	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: agentCAVolumeName, MountPath: agentCADir, ReadOnly: true})
 }
 
-// agentTLSCAEnv tells the agent to dial with TLS and where mountAgentTLSCA put
-// the CA, when one is configured.
+// agentTLSCAEnv states the agent's transport: TLS and where mountAgentTLSCA
+// put the CA when one is configured, plaintext otherwise. The plaintext case
+// is explicit because the agent's own default is TLS since 0.7.0 (#2810).
 func agentTLSCAEnv(configMap string) []corev1.EnvVar {
 	if configMap == "" {
-		return nil
+		return []corev1.EnvVar{{Name: "LEOFLOW_AGENT_INSECURE", Value: "true"}}
 	}
 	return []corev1.EnvVar{
 		{Name: "LEOFLOW_AGENT_INSECURE", Value: "false"},

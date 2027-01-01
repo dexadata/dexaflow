@@ -528,7 +528,7 @@ auth:
   externalSigninUrl: ""
   # -- Where sign-out lands after clearing the Dexaflow session (#1288), so your platform can end its own session too. Absolute `http(s)` URL; empty (the default) returns to Dexaflow's sign-in page.
   externalSignoutUrl: ""
-  # -- Name of the browser session cookie (#1405). Empty (the default) keeps `_token`. Set a `__Host-` name such as `__Host-dexaflow` whenever several hosts share one parent domain (for example one host per tenant under `example.com`): the browser then refuses a session cookie planted from a sibling host. Changing it signs every browser out once.
+  # -- Name of the browser session cookie (#1405). Empty (the default) lets the server choose: `__Host-_token` when the cookie is Secure and `config.basePath` is empty, `_token` otherwise (since 0.7.0), still reading a `_token` session from before the upgrade. A `__Host-` name makes the browser refuse a session cookie planted from a sibling host under the same parent domain. A set name is used as is, and changing it signs every browser out once.
   sessionCookieName: ""
   # How the in-pod agent obtains its control-plane credential, whether secret
   # delivery is bound to task-instance liveness, and what a task is allowed to
@@ -907,7 +907,7 @@ observability:
   otel:
     # -- Export OpenTelemetry traces. When false, internal spans are no-ops.
     enabled: false
-    # -- OTLP/gRPC endpoint of the collector, e.g. `otel-collector.monitoring:4317`. Set it whenever `otel.enabled: true`: left empty, the server keeps its default `localhost:4317` (a collector in the same pod) and warns at boot. The exporter speaks plaintext gRPC, so point it at a collector inside the cluster.
+    # -- OTLP/gRPC endpoint of the collector, e.g. `otel-collector.monitoring:4317`. Required when `otel.enabled: true`: left empty, the render fails (since 0.7.0; before, the server exported to `localhost:4317`). For a collector in the same pod, set `localhost:4317`. The exporter speaks plaintext gRPC, so point it at a collector inside the cluster.
     endpoint: ""
     # -- (float) Share of new request traces kept, from 0 to 1 (`observability.otel.sample_ratio`). Null (default) renders nothing: the server keeps every trace.
     sampleRatio: null

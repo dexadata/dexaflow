@@ -343,6 +343,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 	}
 
 	// CI OIDC (ADR 0092): unchanged deps unless auth.ci_oidc lists an issuer.
+	sessionCookieName, sessionCookieLegacy := cfg.Auth.SessionCookieNames(cfg.Server.BasePath)
 	handler, err := api.NewServer(withCIOIDC(withAPITokens(api.Dependencies{
 		Observability: api.ObservabilityDeps{
 			Logger:          tel.Logger,
@@ -396,8 +397,9 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			// sign-ins in the database, shared by every replica.
 			CLIDevices: repo,
 
-			SessionCookieInsecure: cfg.Auth.SessionCookieInsecure,
-			SessionCookieName:     cfg.Auth.SessionCookieName,
+			SessionCookieInsecure:   cfg.Auth.SessionCookieInsecure,
+			SessionCookieName:       sessionCookieName,
+			SessionCookieLegacyName: sessionCookieLegacy,
 		},
 		Issuers: api.IssuerDeps{
 			// Trusted-issuer handoff (#1284): nil unless auth.trusted_issuer is set,

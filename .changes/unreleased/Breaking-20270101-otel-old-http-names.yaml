@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **Request spans carry only the stable HTTP attribute names.** `http.method` and `http.status_code`, kept since 0.6.5 beside `http.request.method` and `http.response.status_code`, are gone; a trace query that filters on them must use the stable names ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-request-spans-carry-only-the-stable-http-names)).
+time: 2027-01-01T00:45:00.000000+00:00

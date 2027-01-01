@@ -137,6 +137,10 @@ type AuthDeps struct {
 	// SessionCookieName is the session cookie's name (auth.session_cookie_name,
 	// #1405). Empty is _token, the name every earlier release used.
 	SessionCookieName string
+	// SessionCookieLegacyName is a second session cookie name that is read
+	// and expired but never written: _token while the default moves to
+	// __Host-_token (#2809). Empty reads only SessionCookieName.
+	SessionCookieLegacyName string
 
 	// OIDC wiring (registered only when OIDCFlow is non-nil, provider: oidc).
 	// The JWT authenticator above stays the request-path verifier in both modes.

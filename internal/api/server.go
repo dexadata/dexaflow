@@ -22,7 +22,7 @@ type UIServer interface {
 // sessionCookie returns the session cookie every handler and the auth
 // middleware share, so setting, clearing and reading it agree on its name.
 func (d Dependencies) sessionCookie() sessionCookieSpec {
-	return sessionCookieSpec{name: d.Auth.SessionCookieName, insecure: d.Auth.SessionCookieInsecure}
+	return sessionCookieSpec{name: d.Auth.SessionCookieName, legacy: d.Auth.SessionCookieLegacyName, insecure: d.Auth.SessionCookieInsecure}
 }
 
 // newIssuerBearerAuth wires the trusted-issuer bearer from deps, or returns nil

@@ -1042,12 +1042,12 @@ func TestServerConfigValidateRefusesNegativeMaxPageLimit(t *testing.T) {
 }
 
 // TestLoadServerReadsSessionCookieName locks auth.session_cookie_name (#1405):
-// _token by default, so an existing install keeps its sessions, and bound from
-// both env prefixes.
+// unset by default, so SessionCookieNames picks the name (#2809), and bound
+// from both env prefixes.
 func TestLoadServerReadsSessionCookieName(t *testing.T) {
 	c, err := LoadServer("", nil)
-	if err != nil || c.Auth.SessionCookieName != "_token" {
-		t.Fatalf("default session cookie name = %q (%v), want _token", c.Auth.SessionCookieName, err)
+	if err != nil || c.Auth.SessionCookieName != "" {
+		t.Fatalf("default session cookie name = %q (%v), want unset", c.Auth.SessionCookieName, err)
 	}
 	for _, env := range []string{"DEXAFLOW_AUTH_SESSION_COOKIE_NAME", "LEOFLOW_AUTH_SESSION_COOKIE_NAME"} {
 		t.Run(env, func(t *testing.T) {

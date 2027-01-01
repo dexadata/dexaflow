@@ -119,7 +119,7 @@ func TestShellSessionRejectsATenantlessPrincipal(t *testing.T) {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", http.NoBody)
 		c.Request.Header.Set("Authorization", "Bearer "+token)
-		if got := shellSession(c, mixedAuthn{}, authTokenCookie, nil); got != want {
+		if got := shellSession(c, mixedAuthn{}, sessionCookieSpec{}, nil); got != want {
 			t.Errorf("token %s: shellSession = %v, want %v", token, got, want)
 		}
 	}

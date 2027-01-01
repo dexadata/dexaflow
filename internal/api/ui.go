@@ -209,7 +209,7 @@ func uiTokenHandler(m uiTokenMinter, session sessionCookieSpec) gin.HandlerFunc 
 			return
 		}
 		var token string
-		for _, cand := range candidateTokens(c, session.cookieName()) {
+		for _, cand := range candidateTokens(c, session.readNames()...) {
 			if cand != "" {
 				token = cand
 				break
@@ -353,7 +353,7 @@ func uiNoRoute(uiSrv UIServer, authn auth.Authenticator, devNoAuth bool, session
 			// static outage page instead of the login redirect (#1099), since the
 			// login cannot work during the outage either.
 			if !devNoAuth {
-				if verdict := shellSession(c, authn, session.cookieName(), hosts); verdict != shellVerified {
+				if verdict := shellSession(c, authn, session, hosts); verdict != shellVerified {
 					refuseShell(c, verdict, session, hosts, path)
 					return
 				}
@@ -404,13 +404,13 @@ func refuseShell(c *gin.Context, verdict shellVerdict, session sessionCookieSpec
 // session cookie of another tenant than the host's does not count. And, like
 // JWTAuth, a candidate that could not be checked decides the answer only when
 // no other candidate authenticates.
-func shellSession(c *gin.Context, authn auth.Authenticator, cookieName string, hosts *hostBinding) shellVerdict {
+func shellSession(c *gin.Context, authn auth.Authenticator, session sessionCookieSpec, hosts *hostBinding) shellVerdict {
 	if authn == nil {
 		return shellNoSession
 	}
 	verdict := shellNoSession
 	fromHeader := bearerToken(c.GetHeader("Authorization")) != ""
-	for i, token := range candidateTokens(c, cookieName) {
+	for i, token := range candidateTokens(c, session.readNames()...) {
 		u, err := authn.Authenticate(c.Request.Context(), token)
 		if err != nil {
 			if authUnavailable(err) {
