@@ -1926,14 +1926,7 @@ fn a_stopped_data_task_cancels_its_query_on_the_server() {
     assert!(killed.success());
     let status = child.wait().unwrap();
     assert!(!status.success(), "a stopped task does not succeed");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while running(&conn, &marker) > 0 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the query still runs on the server after the task stopped"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    ends_on_the_server(&conn, &marker);
 }
 
 /// Holds an exclusive lock on `table` from a session of its own until it is
@@ -1979,6 +1972,19 @@ impl Drop for TableLock {
     }
 }
 
+/// Waits for the queries that name `marker` to end: a server acts on a
+/// cancel a moment after it took the request.
+fn ends_on_the_server(conn: &str, marker: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while running(conn, marker) > 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the query still runs on the server after the task stopped"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Sends SIGTERM to `child` once a query that names `marker` runs.
 fn stop_once_running(conn: &str, marker: &str, child: &std::process::Child) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -2009,11 +2015,7 @@ fn a_stop_while_the_snapshot_waits_on_a_lock_cancels_the_wait() {
     stop_once_running(&conn, &fx.schema, &child);
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(1), "the task ends as stopped: {status}");
-    assert_eq!(
-        running(&conn, &fx.schema),
-        0,
-        "the wait for the lock is still on the server after the task stopped"
-    );
+    ends_on_the_server(&conn, &fx.schema);
 }
 
 #[test]
