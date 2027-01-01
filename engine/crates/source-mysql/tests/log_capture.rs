@@ -40,6 +40,12 @@ struct ServerLock {
 }
 
 async fn server_lock() -> ServerLock {
+    // Once a reader went silent the rest fail before they wait for the
+    // server, which a silent reader of another process may hold.
+    assert!(
+        !SILENT.load(std::sync::atomic::Ordering::Relaxed),
+        "an earlier reader went silent"
+    );
     let local = SERVER.lock().await;
     let path = std::env::temp_dir().join("dexaflow-mysql-log-capture.lock");
     let file = tokio::task::spawn_blocking(move || {
@@ -53,6 +59,44 @@ async fn server_lock() -> ServerLock {
         _local: local,
         _file: file,
     }
+}
+
+/// How long one reader of a test may take for all it reads.
+const READ_FOR: Duration = Duration::from_secs(10);
+
+/// Set once a reader of this binary went silent past its deadline: the
+/// tests after it fail at once, so a change that silences the reader
+/// fails the suite in one deadline, not one per test.
+static SILENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A reader whose reads end by a deadline, idle reports included.
+#[derive(Debug)]
+struct Timed {
+    reader: MySqlLogReader,
+    until: tokio::time::Instant,
+}
+
+impl Timed {
+    async fn next(&mut self) -> Result<LogEvent, CoreError> {
+        use std::sync::atomic::Ordering;
+        assert!(
+            !SILENT.load(Ordering::Relaxed),
+            "an earlier reader went silent"
+        );
+        if let Ok(e) = tokio::time::timeout_at(self.until, self.reader.next()).await {
+            e
+        } else {
+            SILENT.store(true, Ordering::Relaxed);
+            panic!("the reader gave nothing that ends the test in {READ_FOR:?}")
+        }
+    }
+}
+
+async fn open(src: &MySqlLogSource, from: &str, tables: &[String]) -> Result<Timed, CoreError> {
+    Ok(Timed {
+        reader: src.open(from, tables).await?,
+        until: tokio::time::Instant::now() + READ_FOR,
+    })
 }
 
 fn concat(batches: &[RecordBatch]) -> RecordBatch {
@@ -88,7 +132,7 @@ impl Tx {
     }
 }
 
-async fn next_tx(reader: &mut MySqlLogReader) -> Tx {
+async fn next_tx(reader: &mut Timed) -> Tx {
     let mut tx = Tx::default();
     let mut begun = None;
     loop {
@@ -127,7 +171,7 @@ async fn next_tx(reader: &mut MySqlLogReader) -> Tx {
 }
 
 /// Reads idle reports until one is at or past `position`.
-async fn idle_past(reader: &mut MySqlLogReader, src: &MySqlLogSource, position: &str) -> String {
+async fn idle_past(reader: &mut Timed, src: &MySqlLogSource, position: &str) -> String {
     loop {
         let e = tokio::time::timeout(Duration::from_secs(20), reader.next())
             .await
@@ -194,7 +238,9 @@ async fn the_log_gives_the_arrow_of_the_scheduled_read() {
     let from = src.start_position().await.unwrap();
     db.exec(ROWS).await;
     let table = format!("{}.t", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let mut log = Vec::new();
     for _ in 0..3 {
         let tx = next_tx(&mut reader).await;
@@ -270,7 +316,9 @@ async fn updates_deletes_and_key_changes_keep_their_order() {
     )
     .await;
     let table = format!("{}.k", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let first = next_tx(&mut reader).await;
     assert_eq!(first.tables, vec![table.clone()]);
     assert_eq!(
@@ -338,7 +386,7 @@ async fn a_reader_resumes_after_a_commit_and_repeats_nothing() {
     .await;
     let tables = [format!("{}.a", db.name), format!("{}.b", db.name)];
     let (ta, tb) = (&tables[0], &tables[1]);
-    let mut reader = src.open(&from, &tables).await.unwrap();
+    let mut reader = open(&src, &from, &tables).await.unwrap();
     let first = next_tx(&mut reader).await;
     assert_eq!(
         first.ops(),
@@ -352,7 +400,7 @@ async fn a_reader_resumes_after_a_commit_and_repeats_nothing() {
     assert_eq!(second.ops(), vec![format!("{tb}:insert")]);
     drop(reader);
 
-    let mut again = src.open(&first.position, &tables).await.unwrap();
+    let mut again = open(&src, &first.position, &tables).await.unwrap();
     let resumed = next_tx(&mut again).await;
     assert_eq!(resumed.ops(), second.ops());
     assert_eq!(resumed.position, second.position);
@@ -374,8 +422,7 @@ async fn other_tables_move_the_position_as_idle() {
     db.exec("INSERT INTO busy VALUES (1);\nINSERT INTO busy VALUES (2)")
         .await;
     let after = src.start_position().await.unwrap();
-    let mut reader = src
-        .open(&from, &[format!("{}.quiet", db.name)])
+    let mut reader = open(&src, &from, &[format!("{}.quiet", db.name)])
         .await
         .unwrap();
     let reached = idle_past(&mut reader, &src, &after).await;
@@ -408,7 +455,9 @@ async fn a_new_column_arrives_as_a_new_shape() {
     )
     .await;
     let table = format!("{}.s", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let first = next_tx(&mut reader).await;
     assert_eq!(first.rows[0].1.num_columns(), 2 + 2);
     let second = next_tx(&mut reader).await;
@@ -463,7 +512,9 @@ async fn compressed_transactions_read_the_same() {
     )
     .await;
     let table = format!("{}.z", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let tx = next_tx(&mut reader).await;
     let total: usize = tx.rows.iter().map(|(_, b)| b.num_rows()).sum();
     assert_eq!(total, 3000);
@@ -486,7 +537,9 @@ async fn a_checksum_change_while_streaming_is_read() {
     let src = source(&db, "crc");
     let from = src.start_position().await.unwrap();
     let table = format!("{}.c", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     db.exec("INSERT INTO c VALUES (1)").await;
     assert_eq!(next_tx(&mut reader).await.ops().len(), 1);
     db.exec("SET GLOBAL binlog_checksum = NONE;\nINSERT INTO c VALUES (2)")
@@ -516,8 +569,7 @@ async fn purged_binlogs_are_a_log_gap() {
         .clone()
         .unwrap();
     db.exec(&format!("PURGE BINARY LOGS TO '{file}'")).await;
-    let err = src
-        .open(&from, &[format!("{}.p", db.name)])
+    let err = open(&src, &from, &[format!("{}.p", db.name)])
         .await
         .unwrap_err();
     assert!(matches!(err, CoreError::LogGap(_)), "{err}");
@@ -537,7 +589,7 @@ async fn a_position_from_another_server_is_a_log_gap() {
     let src = source(&db, "errant");
     let from = src.start_position().await.unwrap();
     let errant = format!("{from},00000000-0000-0000-0000-0000000000ab:1-3");
-    let err = src.open(&errant, &[]).await.unwrap_err();
+    let err = open(&src, &errant, &[]).await.unwrap_err();
     assert!(matches!(err, CoreError::LogGap(_)), "{err}");
     assert!(err.to_string().contains("failover"), "{err}");
     db.drop().await;
@@ -576,7 +628,9 @@ async fn an_xa_transaction_stops_the_reader() {
     )
     .await;
     let table = format!("{}.x", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     assert_eq!(
         next_tx(&mut reader).await.ops(),
         vec![format!("{table}:insert")]
@@ -614,7 +668,9 @@ async fn a_statement_logged_as_sql_stops_the_reader() {
          SET SESSION binlog_format = 'ROW'",
     )
     .await;
-    let mut reader = src.open(&from, &[format!("{}.q", db.name)]).await.unwrap();
+    let mut reader = open(&src, &from, &[format!("{}.q", db.name)])
+        .await
+        .unwrap();
     let err = loop {
         match tokio::time::timeout(Duration::from_secs(20), reader.next())
             .await
@@ -662,7 +718,9 @@ async fn a_zero_date_fails_as_in_the_scheduled_read() {
          INSERT INTO zd VALUES (1, '0000-00-00')",
     )
     .await;
-    let mut reader = src.open(&from, &[format!("{}.zd", db.name)]).await.unwrap();
+    let mut reader = open(&src, &from, &[format!("{}.zd", db.name)])
+        .await
+        .unwrap();
     let err = loop {
         match tokio::time::timeout(Duration::from_secs(20), reader.next())
             .await
@@ -697,7 +755,9 @@ async fn tagged_transactions_are_captured() {
          SET gtid_next = 'AUTOMATIC'",
     )
     .await;
-    let mut reader = src.open(&from, &[format!("{}.g", db.name)]).await.unwrap();
+    let mut reader = open(&src, &from, &[format!("{}.g", db.name)])
+        .await
+        .unwrap();
     let tx = next_tx(&mut reader).await;
     assert!(
         tx.xid.as_deref().unwrap().contains(":dexa_test:"),
@@ -728,7 +788,9 @@ async fn a_non_transactional_table_commits_too() {
     db.exec("INSERT INTO my VALUES (1);\nINSERT INTO my VALUES (2)")
         .await;
     let table = format!("{}.my", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let first = next_tx(&mut reader).await;
     let second = next_tx(&mut reader).await;
     assert_eq!(first.ops(), vec![format!("{table}:insert")]);
@@ -779,7 +841,9 @@ async fn dropping_truncating_or_renaming_a_captured_table_stops_capture() {
              {ddl}"
         ))
         .await;
-        let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+        let mut reader = open(&src, &from, std::slice::from_ref(&table))
+            .await
+            .unwrap();
         assert_eq!(
             next_tx(&mut reader).await.ops(),
             vec![format!("{table}:insert")]
@@ -825,7 +889,9 @@ async fn timestamps_read_in_utc_from_any_session_time_zone() {
     )
     .await;
     let table = format!("{}.tz", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let tx = next_tx(&mut reader).await;
     let log = &tx.rows[0].1;
     let batch_source = db.source(one_conn());
@@ -866,7 +932,9 @@ async fn a_compressed_transaction_over_the_budget_is_refused() {
     )
     .await;
     let table = format!("{}.zb", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let err = loop {
         match tokio::time::timeout(Duration::from_secs(20), reader.next())
             .await
@@ -910,7 +978,9 @@ async fn the_documented_grants_are_enough() {
     let from = src.start_position().await.unwrap();
     db.exec("INSERT INTO g VALUES (1)").await;
     let table = format!("{}.g", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     assert_eq!(
         next_tx(&mut reader).await.ops(),
         vec![format!("{table}:insert")]
@@ -1015,7 +1085,9 @@ async fn json_prints_as_the_server_prints_it() {
     )
     .await;
     let table = format!("{}.j", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let tx = next_tx(&mut reader).await;
     let log = concat(&tx.rows.into_iter().map(|(_, b)| b).collect::<Vec<_>>());
     let batch_source = db.source(one_conn());
@@ -1076,7 +1148,9 @@ async fn a_transaction_without_a_gtid_stops_the_reader() {
     let src = source(&db, "anon");
     let from = src.start_position().await.unwrap();
     let table = format!("{}.an", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     db.exec(
         "SET GLOBAL gtid_mode = ON_PERMISSIVE;
          SET SESSION gtid_next = 'ANONYMOUS';
@@ -1124,7 +1198,9 @@ async fn savepoints_pass_and_rolled_back_rows_are_not_sent() {
     )
     .await;
     let table = format!("{}.sp", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let tx = next_tx(&mut reader).await;
     let ids = concat(&tx.rows.into_iter().map(|(_, b)| b).collect::<Vec<_>>());
     assert_eq!(
@@ -1189,7 +1265,9 @@ async fn batches_close_at_the_limit_for_every_kind_of_row() {
     )
     .await;
     let table = format!("{}.bl", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     // Statements of one shape fill a batch together, and a batch closes
     // after the event that fills it: a key change is two rows.
     let mut tx = Tx::default();
@@ -1225,7 +1303,9 @@ async fn enum_and_set_columns_of_several_character_sets() {
     db.exec("INSERT INTO es VALUES (1, 'à', 'à', 'y', 'é,f', 'é')")
         .await;
     let table = format!("{}.es", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let tx = next_tx(&mut reader).await;
     let log = &tx.rows[0].1;
     let batch_source = db.source(one_conn());
@@ -1258,9 +1338,11 @@ async fn idle_reports_are_spaced_when_other_tables_are_busy() {
     let src = source(&db, "busy").with_heartbeat(Duration::from_secs(30));
     let from = src.start_position().await.unwrap();
     let table = format!("{}.mine", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let started = std::time::Instant::now();
-    for n in 0..30 {
+    for n in 0..20 {
         let inserts: Vec<String> = (0..20)
             .map(|i| format!("INSERT INTO busy VALUES ({})", n * 20 + i))
             .collect();
@@ -1311,7 +1393,9 @@ async fn a_key_on_a_column_prefix_is_the_key() {
     )
     .await;
     let table = format!("{}.pk", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let mut key = None;
     let mut ops = Vec::new();
     for _ in 0..3 {
@@ -1349,7 +1433,9 @@ async fn a_heartbeat_reports_the_position_at_once() {
     let src = source(&db, "beat").with_heartbeat(Duration::from_millis(100));
     let from = src.start_position().await.unwrap();
     let table = format!("{}.mine", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let opened = std::time::Instant::now();
     db.exec("INSERT INTO busy VALUES (1)").await;
     let moved = src.start_position().await.unwrap();
@@ -1388,7 +1474,9 @@ async fn a_value_over_the_size_budget_is_refused() {
     db.exec("INSERT INTO big VALUES (1, 'abcd');\n INSERT INTO big VALUES (2, 'abcdefghij')")
         .await;
     let table = format!("{}.big", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
     let tx = next_tx(&mut reader).await;
     assert_eq!(tx.rows.len(), 1);
     let err = loop {
@@ -1441,8 +1529,10 @@ async fn a_dropped_read_loses_nothing() {
     )
     .await;
     let table = format!("{}.cut", db.name);
-    let mut reader = src.open(&from, std::slice::from_ref(&table)).await.unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(120);
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
+    let deadline = std::time::Instant::now() + READ_FOR;
     let (mut rows, mut commits, mut longest, mut cut) = (0, 0, 0, 0u64);
     while commits < 301 {
         assert!(
@@ -1466,5 +1556,40 @@ async fn a_dropped_read_loses_nothing() {
     }
     assert_eq!(rows, 601);
     assert_eq!(longest, 20 << 20);
+    db.drop().await;
+}
+
+/// A session that turns partial JSON updates on writes a diff in place of
+/// the value: the reader refuses it instead of losing the value.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_partial_json_update_of_one_session_is_refused() {
+    let _g = server_lock().await;
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.exec("CREATE TABLE pj (id int PRIMARY KEY, doc json)")
+        .await;
+    db.exec(r#"INSERT INTO pj VALUES (1, '{"a": 1, "b": "long enough to update in place"}')"#)
+        .await;
+    let src = source(&db, "pj");
+    let from = src.start_position().await.unwrap();
+    db.exec(
+        "SET SESSION binlog_row_value_options = 'PARTIAL_JSON';
+         UPDATE pj SET doc = JSON_SET(doc, '$.a', 2) WHERE id = 1;
+         SET SESSION binlog_row_value_options = ''",
+    )
+    .await;
+    let table = format!("{}.pj", db.name);
+    let mut reader = open(&src, &from, std::slice::from_ref(&table))
+        .await
+        .unwrap();
+    let err = loop {
+        match reader.next().await {
+            Ok(LogEvent::Commit { .. }) => panic!("the partial update was read"),
+            Ok(_) => {}
+            Err(e) => break e,
+        }
+    };
+    assert!(err.to_string().contains("partial JSON"), "{err}");
     db.drop().await;
 }

@@ -123,7 +123,7 @@ mod tests {
             return;
         };
         let mut config = crate::wire::Config::from_url(&url).unwrap();
-        config.read_timeout = std::time::Duration::from_secs(20);
+        config.read_timeout = std::time::Duration::from_secs(3);
         let mut c = Conn::connect(&config).await.unwrap();
         // The server ends the connection: the next read fails with I/O.
         let _ = c.exec("KILL CONNECTION_ID()").await;

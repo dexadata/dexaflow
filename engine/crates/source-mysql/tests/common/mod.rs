@@ -49,8 +49,9 @@ impl Db {
             return None;
         };
         let mut config = Config::from_url(&url).expect("server URL");
-        // A read that hangs fails the test instead.
-        config.read_timeout = std::time::Duration::from_secs(60);
+        // A read that hangs fails the test instead, well inside the
+        // mutation limit of 60 s per mutant.
+        config.read_timeout = std::time::Duration::from_secs(10);
         let mut conn = Conn::connect(&config)
             .await
             .expect("connect to the test server");

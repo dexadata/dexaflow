@@ -48,6 +48,39 @@ async fn server_lock() -> std::fs::File {
     .unwrap()
 }
 
+/// How long a capture may take to hold the last change: a change that
+/// silences the reader fails the test in this time, well inside the
+/// mutation limit.
+const DRIVE_FOR: Duration = Duration::from_secs(20);
+
+/// The task of attempt `epoch` over `tables`.
+fn task(epoch: u64, tables: &[String], flush_rows: u64) -> CaptureTask {
+    CaptureTask {
+        run_id: "run".to_owned(),
+        attempt: Attempt::new("capture", 1, epoch).unwrap(),
+        tables: tables.to_vec(),
+        flush_rows,
+        flush_every: Duration::from_millis(15),
+    }
+}
+
+/// Attempt 1 stops at once: it only fixes where the stream starts, so the
+/// writer that starts after it is captured from its first change.
+async fn begin(source: &MySqlLogSource, lake: &Lake, heads: &ObjectStreamHead, tables: &[String]) {
+    run_capture(
+        source,
+        lake,
+        heads,
+        &task(1, tables, 1),
+        &AssumeLive,
+        std::future::ready(()),
+        &NoObserver,
+    )
+    .await
+    .unwrap();
+    assert!(heads.read().await.unwrap().is_some());
+}
+
 /// One Parquet changelog per table under one root.
 struct Lake(Arc<dyn ObjectStore>);
 
@@ -226,6 +259,7 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
     let table = format!("{}.orders", db.name);
     let lake = Lake(Arc::new(InMemory::new()));
     let heads = lake.head();
+    begin(&source, &lake, &heads, std::slice::from_ref(&table)).await;
 
     let mut writer = db.other().await;
     let writing = tokio::spawn(async move {
@@ -249,14 +283,13 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
     });
 
     let (mut stopped, mut cut) = (0, 0);
-    for epoch in 1..=2000u64 {
-        let task = CaptureTask {
-            run_id: "run".to_owned(),
-            attempt: Attempt::new("capture", 1, epoch).unwrap(),
-            tables: vec![table.clone()],
-            flush_rows: 40,
-            flush_every: Duration::from_millis(15),
-        };
+    let deadline = std::time::Instant::now() + DRIVE_FOR;
+    for epoch in 2..=2000u64 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the capture is not whole after {DRIVE_FOR:?}"
+        );
+        let task = task(epoch, std::slice::from_ref(&table), 40);
         let life = Duration::from_millis(30 + (epoch * 37) % 120);
         if epoch % 2 == 0 {
             // A stop: the attempt publishes what it holds and ends.

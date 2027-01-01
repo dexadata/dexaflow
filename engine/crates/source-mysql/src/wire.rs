@@ -1113,7 +1113,9 @@ mod tests {
     fn server() -> Option<Config> {
         std::env::var("DEXAFLOW_ENGINE_TEST_MYSQL").ok().map(|u| {
             let mut c = Config::from_url(&u).unwrap();
-            c.read_timeout = Duration::from_secs(20);
+            // The server answers in milliseconds; a read that hangs fails
+            // the test well inside the mutation limit.
+            c.read_timeout = Duration::from_secs(3);
             c
         })
     }
@@ -1799,6 +1801,7 @@ mod tests {
     #[tokio::test]
     async fn arbitrary_server_replies_fail_cleanly() {
         let mut g = Bytes(0xD1B5_4A32_D192_ED03);
+        let mut logged_in = 0;
         for case in 0..300 {
             // Either the greeting is noise, or a good login is followed by
             // noise in reply to a query, a prepare or an execute.
@@ -1813,10 +1816,13 @@ mod tests {
                 s
             };
             let (mut config, _server) = scripted(steps).await;
-            config.read_timeout = Duration::from_millis(300);
+            // The script answers at once: a short limit keeps the 300
+            // cases within seconds even when every read waits it out.
+            config.read_timeout = Duration::from_millis(30);
             let Ok(mut c) = Conn::connect(&config).await else {
                 continue;
             };
+            logged_in += 1;
             let r = match case % 3 {
                 0 => c.query("SELECT 1").await.map(|_| ()),
                 1 => c.prepare("SELECT 1").await.map(|_| ()),
@@ -1832,6 +1838,8 @@ mod tests {
                 }
             }
         }
+        // The good logins get through: the noise, not the client, fails.
+        assert!(logged_in > 100, "{logged_in} of 300 logins");
     }
 
     #[tokio::test]
