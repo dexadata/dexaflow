@@ -508,7 +508,15 @@ impl MySqlLogReader {
                     return Err(invalid("a partial JSON update"));
                 }
             };
-            for r in rows.rows(tme) {
+            // Each row takes at least one byte of the event; a corrupt event
+            // whose rows take none would never end.
+            let most = event.data().len();
+            for (n, r) in rows.rows(tme).enumerate() {
+                if n == most {
+                    return Err(CoreError::store(Error::Protocol(format!(
+                        "a rows event of {most} bytes with more rows than bytes"
+                    ))));
+                }
                 let (before, after) = r.map_err(parse)?;
                 let missing = || CoreError::store(Error::Protocol("a row image is missing".into()));
                 match row_kind {
@@ -676,7 +684,12 @@ mod tests {
                         return Err("rows before their table map".into());
                     };
                     let mut changes = shape.changes(crate::BatchLimits::default());
-                    for r in data.rows(tme) {
+                    // As the reader: rows that take no bytes never end.
+                    let most = event.data().len();
+                    for (n, r) in data.rows(tme).enumerate() {
+                        if n == most {
+                            return Err("more rows than bytes".into());
+                        }
                         let (before, after) = r.map_err(|e| e.to_string())?;
                         for image in [before, after].into_iter().flatten() {
                             changes
