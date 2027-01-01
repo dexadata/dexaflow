@@ -374,6 +374,11 @@
           "type": "string",
           "description": "The id of the innermost task group the task belongs to (#2338). A UI construct only: the task runs like any other."
         },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the grid, the graph and the task detail show for the task, as Airflow's task_display_name; without it they show the task id. A stream's commit task names its load mode (commit · merge)."
+        },
         "type": {
           "type": "string",
           "enum": [

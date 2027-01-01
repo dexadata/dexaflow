@@ -29,7 +29,7 @@ use dexaflow_engine_commit::{
 };
 use dexaflow_engine_core::{
     Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NameFold, NoObserver,
-    Session, Sink, SourceCost, SourcePlan, StreamRef,
+    Session, Sink, SourceCost, SourcePlan, StopReason, StreamRef, WorkRegistry,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_mysql::MySqlSource;
@@ -50,7 +50,9 @@ use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
-use super::{Connection, Format, Invocation, Mode, OnBadValue, Role, StreamSpec, UnknownTypes};
+use super::{
+    Connection, Format, Invocation, Mode, OnBadValue, Role, SchemaChange, StreamSpec, UnknownTypes,
+};
 use super::{bigquery, postgres};
 
 /// Why a stream task failed after its contract was read.
@@ -70,6 +72,23 @@ impl std::fmt::Display for RunError {
         match self {
             Self::Unsupported(why) | Self::Contract(why) => f.write_str(why),
             Self::Failed(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl telemetry::ErrorClass for RunError {
+    fn error_type(&self) -> String {
+        match self {
+            Self::Unsupported(_) => "unsupported".to_owned(),
+            Self::Contract(_) => "contract".to_owned(),
+            Self::Failed(e) => e.error_type(),
+        }
+    }
+
+    fn status_code(&self) -> Option<String> {
+        match self {
+            Self::Failed(e) => e.status_code(),
+            _ => None,
         }
     }
 }
@@ -106,7 +125,34 @@ pub struct Finished {
     pub counts: Counts,
 }
 
-/// Runs one stream task to its end. `stop` completes on SIGTERM.
+/// How long a stop waits for the servers to accept the cancels of the
+/// task's remote work: well inside the agent's default stop grace of 10 s
+/// (ADR 0123), so the task still exits before it is killed.
+const CANCEL_WITHIN: Duration = Duration::from_secs(3);
+
+/// `stop`, then the cancels of the work in `work`, bounded by
+/// [`CANCEL_WITHIN`], recorded on the task's span. The agent does not say
+/// yet why it stops a task, so work a retry could pick up is kept.
+async fn stopping(
+    stop: impl std::future::Future<Output = ()> + Send,
+    work: Arc<WorkRegistry>,
+    cx: Context,
+) {
+    stop.await;
+    let report = tokio::time::timeout(CANCEL_WITHIN, work.cancel_all(StopReason::Unknown)).await;
+    let mut attrs = vec![KeyValue::new("dexaflow.timed_out", report.is_err())];
+    if let Ok(r) = report {
+        attrs.push(KeyValue::new("dexaflow.cancelled", i64::from(r.cancelled)));
+        attrs.push(KeyValue::new("dexaflow.kept", i64::from(r.kept)));
+        attrs.push(KeyValue::new("dexaflow.failed", i64::from(r.failed)));
+    }
+    cx.span().add_event("remote_work.cancel", attrs);
+}
+
+/// Runs one stream task to its end. `stop` completes on SIGTERM; then the
+/// task cancels the remote work it owns (the source's running queries) and
+/// a plan or data task ends as stopped. A commit task runs on: its publish
+/// is short and fenced (ADR 0127), and ending it early only delays the run.
 ///
 /// # Errors
 ///
@@ -157,7 +203,9 @@ async fn run_with<C: Connector>(
             .map_err(|e| RunError::Contract(format!("stream {}: {e}", spec.name)))?,
         Role::Plan | Role::Commit => Budget::unlimited(),
     };
-    let source = C::build(spec, inv.source_connection(), budget.batch)?;
+    let work = WorkRegistry::new();
+    let source = C::build(spec, inv.source_connection(), budget.batch, &work)?;
+    let stop = stopping(stop, work, cx.clone());
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     let conn = inv.sink_connection();
@@ -207,9 +255,10 @@ async fn dispatch<C: Connector, S: PlanSink>(
 ) -> Result<Ended, RunError> {
     let spec = &inv.stream;
     match spec.role {
-        Role::Plan => plan(inv, source, sink, stream, mode, log, cx)
-            .await
-            .map(|f| Ended::Finished(Box::new(f))),
+        Role::Plan => tokio::select! {
+            r = plan(inv, source, sink, stream, mode, log, cx) => r.map(|f| Ended::Finished(Box::new(f))),
+            () = stop => Err(RunError::Failed(Error::Stopped)),
+        },
         Role::Data => data(inv, source, sink, stream, budget, log, stop, cx).await,
         Role::Commit => commit(inv, sink, stream, log, cx).await,
     }
@@ -222,7 +271,7 @@ fn count(n: u64) -> i64 {
 
 /// Runs `f` inside the span `name`, a child of `cx`, and ends the span with
 /// its result.
-async fn traced<T, E: std::fmt::Display>(
+async fn traced<T, E: telemetry::ErrorClass>(
     cx: &Context,
     name: &'static str,
     kind: SpanKind,
@@ -280,24 +329,67 @@ fn load_mode(spec: &StreamSpec) -> Result<LoadMode, RunError> {
 }
 
 /// What a plan asks of a sink beyond the core contract before any data
-/// task writes. A Parquet sink that publishes through a catalog creates
-/// the catalog table there, before any data task writes under its
-/// location, and proves its commit path before a row is read; a warehouse
-/// sink has nothing to prepare.
-trait PlanSink: Sink {
+/// task writes, and what a data task asks before it writes. A Parquet sink
+/// that publishes through a catalog creates the catalog table there,
+/// before any data task writes under its location, and proves its commit
+/// path before a row is read; every Parquet sink fixes the field ids of
+/// the generation at plan, and its data tasks write under them. A
+/// warehouse sink has nothing to prepare or pin.
+trait PlanSink: Sink + Sized {
+    /// Prepares the table for the stream's `written` schema and answers
+    /// with the table schema the data tasks pin, when the sink fixes one.
     fn prepare(
         &self,
         _written: &arrow_schema::SchemaRef,
-    ) -> impl std::future::Future<Output = Result<(), RunError>> + Send {
-        std::future::ready(Ok(()))
+        _cursor_to: Option<&Cursor>,
+    ) -> impl std::future::Future<Output = Result<Option<String>, RunError>> + Send {
+        std::future::ready(Ok(None))
     }
+
+    /// The sink a data task writes with under the table schema its plan
+    /// fixed, or none when the sink fixes none and writes as it is.
+    fn pinned(&self, _table_schema: Option<&str>) -> Result<Option<Self>, RunError> {
+        Ok(None)
+    }
+
+    /// Warns about a sink setting that is allowed but may be a mistake.
+    fn warn_plan(&self, _log: &mut Log<'_>) {}
 }
 
 impl PlanSink for ParquetSink {
-    async fn prepare(&self, written: &arrow_schema::SchemaRef) -> Result<(), RunError> {
+    async fn prepare(
+        &self,
+        written: &arrow_schema::SchemaRef,
+        cursor_to: Option<&Cursor>,
+    ) -> Result<Option<String>, RunError> {
+        // A cursor the sink cannot keep fails here, before any data task.
+        self.check_cursor(cursor_to)?;
         self.ensure_table(written).await?;
         self.check_catalog().await?;
-        Ok(())
+        Ok(Some(self.table_schema(written).await?))
+    }
+
+    fn pinned(&self, table_schema: Option<&str>) -> Result<Option<Self>, RunError> {
+        Ok(Some(self.clone().with_table_schema(table_schema)?))
+    }
+
+    fn warn_plan(&self, log: &mut Log<'_>) {
+        if let Some((set, default)) = self.unreferenced_age_raised() {
+            let _ = log.warn(
+                "unreferenced_days is above the catalog's default",
+                &[
+                    ("days", json!(set.as_secs() / 86_400)),
+                    ("default_days", json!(default.as_secs() / 86_400)),
+                    (
+                        "why",
+                        json!(
+                            "the commit publishes files up to half this age; if the table \
+                             removes unreferenced files sooner, a late commit names removed files"
+                        ),
+                    ),
+                ],
+            );
+        }
     }
 }
 
@@ -480,9 +572,31 @@ async fn check_output<S: Sink>(
     };
     sink.check_writable(&output)
         .map_err(|e| RunError::Contract(e.to_string()))?;
+    // The source applied the policy to its own columns; a transform's
+    // SELECT list can still name a column the table lacks, and only
+    // add_columns lets one in.
+    if spec.transform.is_some()
+        && spec.on_schema_change() != SchemaChange::AddColumns
+        && let Some(published) = sink.published_columns().await?
+    {
+        let new: Vec<&str> = output
+            .fields()
+            .iter()
+            .map(|f| f.name().as_str())
+            .filter(|n| !published.iter().any(|p| p == n))
+            .collect();
+        if !new.is_empty() {
+            return Err(Error::SchemaMismatch(format!(
+                "the transform writes columns the table lacks (new: {}); \
+                 set on_schema_change: add_columns to add them",
+                new.join(", ")
+            ))
+            .into());
+        }
+    }
     sink.accepts(&output).await.map_err(|e| match e {
         Error::SchemaMismatch(m) => Error::SchemaMismatch(format!(
-            "{m}; set on_schema_change: ignore to load without new columns, or write the stream to a new sink path"
+            "{m}; a dropped, retyped or newly nullable column needs a new sink path"
         )),
         e => e,
     })?;
@@ -602,8 +716,10 @@ async fn plan<C: Connector, S: PlanSink>(
     let planned = &generated.plan;
     let written = check_output(spec, planned.arrow_schema(), sink).await?;
     // A catalog table is created here, before any data task writes under
-    // its location, and its commit path is proven before a row is read.
-    sink.prepare(&written).await?;
+    // its location, and its commit path is proven before a row is read;
+    // the plan fixes the field ids every data task writes.
+    let table_schema = sink.prepare(&written, generated.cursor_to.as_ref()).await?;
+    sink.warn_plan(log);
     let text_columns = say_text_columns(planned, log, cx);
     let estimate = planned.estimate();
     let assignment = assign_splits(spec, planned)?;
@@ -655,6 +771,7 @@ async fn plan<C: Connector, S: PlanSink>(
         rows_estimate: estimate.rows,
         bytes_estimate: estimate.bytes,
         text_columns: text_columns.clone(),
+        table_schema,
         source: serde_json::to_value(planned)
             .map_err(|e| RunError::Failed(Error::Invalid(format!("encoding the plan: {e}"))))?,
     };
@@ -788,7 +905,7 @@ fn data_transform(
     clippy::too_many_arguments,
     reason = "the parts of one task invocation and the budget it reads within"
 )]
-async fn data<C: Connector, S: Sink>(
+async fn data<C: Connector, S: PlanSink>(
     inv: &Invocation,
     source: &C,
     sink: &S,
@@ -817,6 +934,8 @@ async fn data<C: Connector, S: Sink>(
     let (transform, schema) = data_transform(inv, &planned)?;
     let shaping = Arc::new(Shaping::new(transform));
     let task = data_task(inv, &up, stream, schema)?;
+    let pinned = sink.pinned(up.plan.table_schema.as_deref())?;
+    let sink = pinned.as_ref().unwrap_or(sink);
     let conn = inv.source_connection();
     let session = traced(
         cx,
@@ -1161,7 +1280,7 @@ fn split_stream<'a, S, E>(
 ) -> futures::stream::BoxStream<'a, Result<RecordBatch, Error>>
 where
     S: futures::Stream<Item = Result<RecordBatch, E>> + Send + 'a,
-    E: std::fmt::Display + Send + 'a,
+    E: std::fmt::Display + telemetry::ErrorClass + Send + 'a,
 {
     let rows = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let done = Arc::clone(&rows);
@@ -1179,10 +1298,9 @@ where
         .chain(
             futures::stream::once(async move {
                 let s = at_end.span();
-                s.set_attribute(KeyValue::new(
-                    "dexaflow.rows",
-                    count(done.load(std::sync::atomic::Ordering::Relaxed)),
-                ));
+                let n = count(done.load(std::sync::atomic::Ordering::Relaxed));
+                s.set_attribute(KeyValue::new("dexaflow.rows", n));
+                s.set_attribute(KeyValue::new("db.response.returned_rows", n));
                 s.end();
             })
             .filter_map(|()| async { None }),

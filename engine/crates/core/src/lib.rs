@@ -5,6 +5,7 @@
 //! crate implements [`Source`], and the drivers of the data and commit tasks
 //! are written against the two traits only.
 
+mod cancel;
 mod change;
 mod error;
 mod ids;
@@ -16,6 +17,7 @@ mod records;
 mod sink;
 mod source;
 
+pub use cancel::{CancelReport, Registered, RemoteWork, StopReason, WorkRegistry};
 pub use change::{COMMIT_TS, OP, Op, POSITION, SEQ, UNCHANGED, XID, changelog_schema};
 pub use error::{BoxError, Error};
 

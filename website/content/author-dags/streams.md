@@ -38,6 +38,9 @@ has `orders.data_0`, `orders.data_1` and so on) ([ADR 0127](/project/adrs/0127-s
 Only the commit task changes what a reader of the sink sees. The graph and
 the grid show the group as one node that expands to the three tasks, and
 `tasks:` overrides address them by these ids (for example `orders.data`).
+The commit task shows as `commit · merge`, `commit · append` or
+`commit · replace`, after the stream's mode: a merge runs inside it, with no
+task of its own.
 
 ## Fields
 
@@ -52,12 +55,12 @@ the grid show the group as one node that expands to the three tasks, and
 | `sink.table` | with `bigquery` and `postgres` | The BigQuery table, `dataset.table` or `project.dataset.table`, or the Postgres table, `schema.table`. Refused by `parquet`. |
 | `sink.partition_by` | no | `{field, granularity}`: partitions the BigQuery table by a date or timestamp column, by `hour`, `day` (default), `month` or `year`. Only with `bigquery`. |
 | `sink.cluster_by` | no | Up to four columns that cluster the BigQuery table. Only with `bigquery`. |
-| `sink.catalog` | no | An Iceberg REST catalog that publishes the table: `connection`, `namespace` (levels separated by dots) and `table`. See [publishing through a catalog](#publishing-through-an-iceberg-rest-catalog). Only with `parquet`. |
+| `sink.catalog` | no | An Iceberg REST catalog that publishes the table: `connection`, `namespace` (levels separated by dots, so a level cannot itself hold a dot) and `table`. See [publishing through a catalog](#publishing-through-an-iceberg-rest-catalog). Only with `parquet`. |
 | `mode` | no | `replace` (default), `append` or `merge` (Postgres only). The engine runs `append` only with `cursor_column`: an append without a cursor would add the whole table on every run. |
 | `unique_key` | with `merge` | Columns a merge matches rows on, dbt's name ([ADR 0134](/project/adrs/0134-stream-configs-use-dbt-names/)). Refused by the other modes. `key`, its earlier name, is still accepted; set one of the two. |
 | `cursor_column` | no | Makes the stream incremental: each run reads past the cursor the sink stored when the previous run published. An integer, `timestamp` or `timestamptz` column. A run with nothing past the cursor publishes nothing: its data and commit tasks show as skipped. Only with `append` or `merge`. |
 | `safety_lag_seconds` | no | Longest time a source transaction may stay open, so a row whose transaction is still open is read by the next run instead of skipped ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). A time cursor's window ends this long before the source's clock; an integer cursor waits up to this long for the transactions writing to the table to end, and the plan fails past it. Default `60`. Only with `cursor_column`. |
-| `on_schema_change` | no | What a new plan does when the source schema changed: `fail` (default), `add_columns` or `ignore` (dbt's name; `ignore_new` is still accepted). |
+| `on_schema_change` | no | What a new plan does when the source schema changed: `fail` (default), `add_columns` or `ignore` (dbt's name; `ignore_new` is still accepted). `add_columns` adds each new column to the Iceberg table as a nullable column at the end; rows published before read it as null. A dropped or retyped column, or a required one that became nullable, fails the plan under every setting. |
 | `unknown_types` | no | What a plan does with a column whose type has no mapping in the source's or the sink's type table: `text` (default) reads it as the source's own text, with the source type recorded in the column's metadata, and `fail` refuses the column at plan time, naming it and a cast ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). |
 | `on_bad_value` | no | What a read does with a value its column cannot hold, such as a Postgres `'infinity'` date or a `NaN` in a `numeric(p,s)` column: `fail` stops the data task naming the column and the row, and a retry fails the same way; `rescue` keeps the row, leaves the column null and puts the value's text in the `_rescued_data` column, a JSON object of column name to text, counted in the task's `values_rescued` metric and in one warning line. The default is the source's: `fail` for Postgres. `rescue` adds `_rescued_data` to the sink's schema, so set it before a stream's first load: turning it on or off for a table already published fails the plan, and a new sink path is the way out; a transform that wants the rescued values selects that column ([ADR 0128](/project/adrs/0128-stream-read-consistency-and-types/)). |
 | `data_tasks` | no | How many data tasks read the stream in parallel pods, `1` (default) to `64`. See [parallel data tasks](#parallel-data-tasks). |
@@ -190,7 +193,14 @@ OAuth2 client id and secret, or its `token` extra is a bearer token. Other
 extras: `warehouse`, `scope`, `oauth2_server_uri`, `sslrootcert` (the PEM
 text of a private CA), `maintenance` (`engine` or `catalog`), `catalog`
 (the catalog's profile, see below), `billing_project` (BigLake only, sent
-as `x-goog-user-project`), `location` and `credentials` (both below).
+as `x-goog-user-project`), `location` and `credentials` (both below), and
+`unreferenced_days` (below).
+
+A catalog that gets a credential (a token, a client id and secret, AWS
+keys) is reached over `https` only, and so is its `oauth2_server_uri`;
+plain `http` is allowed to a loopback address (`127.0.0.0/8`, `::1`,
+`localhost`) for an emulator. The same holds for the storage endpoint a
+catalog vends keys for.
 
 With a catalog, the catalog is the only pointer to the table. The plan task
 creates the table in the catalog when it does not exist, at the location the
@@ -251,7 +261,9 @@ elsewhere.
 Each catalog refuses different things, so the plan task checks the stream
 against the catalog's profile and fails before any data is written. The
 profile comes from the catalog's URI, or from the `catalog` extra when the
-URI is not the vendor's own (a private endpoint, a proxy):
+URI is not the vendor's own (a private endpoint, a proxy). A `catalog`
+extra that contradicts the profile the URI shows (`generic` on a Unity
+Catalog URI, say) is refused:
 
 | `catalog` | Found from | Maintenance | Names | Namespace levels | Refused types | Row level deletes | Sign in |
 |---|---|---|---|---|---|---|---|
@@ -271,10 +283,20 @@ Limits of this build, which the plan names when a stream meets them:
 - Vended keys are read for S3 only; a table on Google Cloud Storage or Azure
   needs `credentials: connection` for now. `s3tables` vends none.
 
-A catalog that removes unreferenced files on its own schedule (S3 Tables
-after 3 days by default, Unity Catalog's predictive optimization, Snowflake)
-must keep them longer than the longest run of the stream, from the first
-data task to its commit.
+A catalog that removes unreferenced files on its own schedule may remove a
+data task's files before the commit names them. For those catalogs the
+commit publishes no file older than half that age, and fails the attempt
+instead (a rerun writes the files again), so the catalog never removes a
+file the table names. The age is the documented default: 3 days for
+`s3tables`, 7 days for `unity` (`delta.deletedFileRetentionDuration`), 14
+days for `horizon` (the lowest minimum file age of its orphan file
+deletion). Set `unreferenced_days` on the connection when the table is
+configured otherwise, or for another catalog that removes such files. A
+cursor longer than 4 KiB is kept in a sink record that no snapshot names,
+so the plan refuses it on those catalogs before any data task runs. A
+table that already holds such a cursor, from a build before this check,
+fails the next plan once the catalog removed that record: reset the
+stream's cursor (a replace, or a new table).
 
 ## Source connections
 

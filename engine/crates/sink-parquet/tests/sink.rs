@@ -135,7 +135,12 @@ async fn visible_ids(f: &Fixture) -> Vec<i64> {
         {
             let b = b.unwrap();
             rows += b.num_rows() as u64;
-            let col = b.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            let col = b
+                .column_by_name("id")
+                .unwrap()
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
             ids.extend(col.values().iter().copied());
         }
         assert_eq!(rows, file.rows, "{}", file.path);
@@ -2286,6 +2291,12 @@ async fn a_table_with_other_columns_refuses_the_publish() {
     publish(&f, "r1", LoadMode::Append, 0..3).await;
     let other: SchemaRef = Arc::new(Schema::new(vec![Field::new("id", DataType::Int32, false)]));
     let g = generation("r2");
+    // Refused by the plan's check, and by the commit for files written
+    // without it.
+    assert!(matches!(
+        f.sink.accepts(&other).await,
+        Err(Error::SchemaMismatch(_))
+    ));
     let mut w = f
         .sink
         .open(&stream(), &g, &attempt("a", 1), Arc::clone(&other))
@@ -2314,6 +2325,365 @@ async fn a_table_with_other_columns_refuses_the_publish() {
     ));
     assert_eq!(visible_ids(&f).await, [0, 1, 2]);
     assert_eq!(metadata_versions(&f.store, "lake/orders").await, 1);
+}
+
+/// A batch of `ids` with a new `note` column first.
+fn noted(ids: std::ops::Range<i64>) -> (SchemaRef, RecordBatch) {
+    let schema: SchemaRef = Arc::new(Schema::new(vec![
+        Field::new("note", DataType::Utf8, false),
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+    ]));
+    let notes: Vec<String> = ids.clone().map(|i| format!("note {i}")).collect();
+    let names: Vec<String> = ids.clone().map(|i| format!("row {i}")).collect();
+    let b = RecordBatch::try_new(
+        Arc::clone(&schema),
+        vec![
+            Arc::new(StringArray::from(notes)),
+            Arc::new(Int64Array::from_iter_values(ids)),
+            Arc::new(StringArray::from(names)),
+        ],
+    )
+    .unwrap();
+    (schema, b)
+}
+
+#[tokio::test]
+async fn a_new_column_is_added_to_the_table_with_the_next_field_id() {
+    let f = fixture(WriterOptions::default());
+    publish(&f, "r1", LoadMode::Append, 0..3).await;
+    let (schema, b) = noted(10..12);
+    f.sink.accepts(&schema).await.unwrap();
+    let g = generation("r2");
+    let mut w = data_sink(&f, &schema)
+        .await
+        .open(&stream(), &g, &attempt("a", 1), Arc::clone(&schema))
+        .await
+        .unwrap();
+    w.write(&b).await.unwrap();
+    let loc = w.prepare().await.unwrap();
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g,
+            LoadMode::Append,
+            Expected::Cursor(head.cursor),
+            Some("r2"),
+        ),
+        &[loc],
+    )
+    .await;
+    assert_eq!(f.sink.commit(&m).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(visible_ids(&f).await, [0, 1, 2, 10, 11]);
+    // The table has both schemas, the new one current, with the new column
+    // appended as optional under the next field id.
+    let uri = f.sink.metadata_location().await.unwrap().unwrap();
+    let rel = uri.strip_prefix("mem://").unwrap();
+    let md: serde_json::Value = serde_json::from_slice(
+        &f.store
+            .get(&Path::from(rel))
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(md["current-schema-id"], 1, "{md}");
+    assert_eq!(md["last-column-id"], 3, "{md}");
+    assert_eq!(md["schemas"].as_array().unwrap().len(), 2, "{md}");
+    let current = &md["schemas"][1]["fields"];
+    assert_eq!(current[2]["name"], "note");
+    assert_eq!(current[2]["id"], 3);
+    assert_eq!(current[2]["required"], false);
+    let snaps = md["snapshots"].as_array().unwrap();
+    assert_eq!(snaps.last().unwrap()["schema-id"], 1);
+    assert_eq!(snaps[0]["schema-id"], 0);
+    // The new file carries the table's ids by name, not by position.
+    let file = f
+        .sink
+        .visible_files()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|t| t.rows == 2)
+        .unwrap();
+    let bytes = f
+        .store
+        .get(&f.sink.location(&file.path).unwrap())
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    let reader = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
+    let ids: Vec<(String, String)> = reader
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| {
+            (
+                f.name().clone(),
+                f.metadata()
+                    .get("PARQUET:field_id")
+                    .cloned()
+                    .unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("note".to_owned(), "3".to_owned()),
+            ("id".to_owned(), "1".to_owned()),
+            ("name".to_owned(), "2".to_owned())
+        ]
+    );
+    // A later generation with the old columns only is refused: the sink
+    // never drops a column.
+    publish_refused_without_note(&f).await;
+}
+
+async fn publish_refused_without_note(f: &Fixture) {
+    let e = f.sink.table_schema(&schema()).await;
+    assert!(
+        matches!(&e, Err(Error::SchemaMismatch(m)) if m.contains("no longer there: note")),
+        "{e:?}"
+    );
+    assert!(matches!(
+        f.sink.accepts(&schema()).await,
+        Err(Error::SchemaMismatch(_))
+    ));
+}
+
+/// The sink a data task gets: on the fixture's store, writing under the
+/// table schema the plan fixes for `schema` now.
+async fn data_sink(f: &Fixture, schema: &Schema) -> ParquetSink {
+    let planned = f.sink.table_schema(schema).await.unwrap();
+    ParquetSink::new(
+        Arc::clone(&f.store),
+        Path::from("lake/orders"),
+        "mem://lake/orders",
+        WriterOptions::default(),
+    )
+    .with_table_schema(Some(&planned))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_data_task_stamps_the_ids_its_plan_fixed_and_the_commit_refuses_them_once_taken() {
+    let f = fixture(WriterOptions::default());
+    publish(&f, "r1", LoadMode::Append, 0..3).await;
+    let (schema, b) = noted(10..12);
+    // The plan fixes `note` as field 3; another generation then gives
+    // field 3 to a column of its own before this one's data task runs.
+    let ours = data_sink(&f, &schema).await;
+    let other: SchemaRef = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+        Field::new("other", DataType::Int64, true),
+    ]));
+    let theirs = data_sink(&f, &other).await;
+    let g2 = generation("r2");
+    let mut w = theirs
+        .open(&stream(), &g2, &attempt("a", 1), Arc::clone(&other))
+        .await
+        .unwrap();
+    w.write(
+        &RecordBatch::try_new(
+            Arc::clone(&other),
+            vec![
+                Arc::new(Int64Array::from(vec![5])),
+                Arc::new(StringArray::from(vec!["x"])),
+                Arc::new(Int64Array::from(vec![1])),
+            ],
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let loc = w.prepare().await.unwrap();
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g2,
+            LoadMode::Append,
+            Expected::Cursor(head.cursor),
+            Some("r2"),
+        ),
+        &[loc],
+    )
+    .await;
+    assert_eq!(f.sink.commit(&m).await.unwrap(), CommitOutcome::Applied);
+    // The data task does not read the moved head: it stamps note as 3,
+    // as its plan fixed, and the commit refuses files whose id 3 now
+    // names another column.
+    let g3 = generation("r3");
+    let mut w = ours
+        .open(&stream(), &g3, &attempt("a", 1), Arc::clone(&schema))
+        .await
+        .unwrap();
+    w.write(&b).await.unwrap();
+    let loc = w.prepare().await.unwrap();
+    let marker = f.sink.read_marker(&loc).await.unwrap();
+    assert!(
+        marker.table_schema.contains("\"note\""),
+        "{}",
+        marker.table_schema
+    );
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g3,
+            LoadMode::Append,
+            Expected::Cursor(head.cursor),
+            Some("r3"),
+        ),
+        &[loc],
+    )
+    .await;
+    assert!(matches!(
+        f.sink.commit(&m).await,
+        Err(Error::SchemaMismatch(_))
+    ));
+    assert_eq!(visible_ids(&f).await, [0, 1, 2, 5]);
+    // A data task whose columns differ from its plan's is refused before
+    // it writes a file.
+    let e = ours
+        .open(&stream(), &generation("r4"), &attempt("a", 1), other)
+        .await;
+    assert!(matches!(e, Err(Error::SchemaMismatch(_))));
+}
+
+/// One row of `width` Int64 columns named c0.., each holding its index.
+fn wide(width: usize) -> (SchemaRef, RecordBatch) {
+    let schema: SchemaRef = Arc::new(Schema::new(
+        (0..width)
+            .map(|i| Field::new(format!("c{i}"), DataType::Int64, true))
+            .collect::<Vec<_>>(),
+    ));
+    let columns: Vec<arrow_array::ArrayRef> = (0..width)
+        .map(|i| {
+            Arc::new(Int64Array::from(vec![i64::try_from(i).unwrap()])) as arrow_array::ArrayRef
+        })
+        .collect();
+    let b = RecordBatch::try_new(Arc::clone(&schema), columns).unwrap();
+    (schema, b)
+}
+
+#[tokio::test]
+async fn a_two_thousand_column_table_takes_a_new_column_through_the_plan_value() {
+    let f = fixture(WriterOptions::default());
+    let mut runs = Vec::new();
+    for (run, width) in [("r1", 2_000), ("r2", 2_001)] {
+        let (schema, b) = wide(width);
+        f.sink.accepts(&schema).await.unwrap();
+        let planned = f.sink.table_schema(&schema).await.unwrap();
+        runs.push(planned.len());
+        let g = generation(run);
+        let sink = data_sink(&f, &schema).await;
+        let mut w = sink
+            .open(&stream(), &g, &attempt("a", 1), Arc::clone(&schema))
+            .await
+            .unwrap();
+        w.write(&b).await.unwrap();
+        let loc = w.prepare().await.unwrap();
+        let head = f.sink.read_cursor().await.unwrap();
+        let m = manifest(
+            &f.sink,
+            plan(
+                &g,
+                LoadMode::Append,
+                Expected::Cursor(head.and_then(|h| h.cursor)),
+                Some(run),
+            ),
+            &[loc],
+        )
+        .await;
+        assert_eq!(f.sink.commit(&m).await.unwrap(), CommitOutcome::Applied);
+    }
+    // The value the plan hands its data tasks grows with the columns, so
+    // a plan value that carries it must be able to spill (ADR 0136).
+    assert!(runs[1] > 64 * 1024, "{runs:?}");
+    let uri = f.sink.metadata_location().await.unwrap().unwrap();
+    let md: serde_json::Value = serde_json::from_slice(
+        &f.store
+            .get(&Path::from(uri.strip_prefix("mem://").unwrap()))
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(md["last-column-id"], 2_001);
+    assert_eq!(md["current-schema-id"], 1);
+    assert_eq!(md["schemas"][1]["fields"][2_000]["name"], "c2000");
+}
+
+#[tokio::test]
+async fn the_commit_refuses_files_under_a_schema_that_drops_a_table_column() {
+    let f = fixture(WriterOptions::default());
+    publish(&f, "r1", LoadMode::Append, 0..3).await;
+    // Files stamped under a schema of their own that lacks `name`, as a
+    // plan of another engine could hand a data task.
+    let only_id: SchemaRef = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
+    let pinned = r#"{"type":"struct","schema-id":5,"fields":[{"id":1,"name":"id","required":true,"type":"long"}]}"#;
+    let sink = ParquetSink::new(
+        Arc::clone(&f.store),
+        Path::from("lake/orders"),
+        "mem://lake/orders",
+        WriterOptions::default(),
+    )
+    .with_table_schema(Some(pinned))
+    .unwrap();
+    let g = generation("r2");
+    let mut w = sink
+        .open(&stream(), &g, &attempt("a", 1), Arc::clone(&only_id))
+        .await
+        .unwrap();
+    w.write(&RecordBatch::try_new(only_id, vec![Arc::new(Int64Array::from(vec![9]))]).unwrap())
+        .await
+        .unwrap();
+    let loc = w.prepare().await.unwrap();
+    let head = f.sink.read_cursor().await.unwrap().unwrap();
+    let m = manifest(
+        &f.sink,
+        plan(
+            &g,
+            LoadMode::Append,
+            Expected::Cursor(head.cursor),
+            Some("r2"),
+        ),
+        &[loc],
+    )
+    .await;
+    let e = f.sink.commit(&m).await;
+    assert!(
+        matches!(&e, Err(Error::SchemaMismatch(m)) if m.contains("no longer there: name")),
+        "{e:?}"
+    );
+    assert_eq!(visible_ids(&f).await, [0, 1, 2]);
+}
+
+#[tokio::test]
+async fn a_nullable_column_is_refused_where_the_table_requires_values() {
+    let f = fixture(WriterOptions::default());
+    publish(&f, "r1", LoadMode::Append, 0..3).await;
+    // `id` is required in the table; files that may hold a null are not.
+    let loose: SchemaRef = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, true),
+        Field::new("name", DataType::Utf8, true),
+    ]));
+    let e = f.sink.accepts(&loose).await;
+    assert!(
+        matches!(&e, Err(Error::SchemaMismatch(m)) if m.contains("of another type: id")),
+        "{e:?}"
+    );
+    assert!(f.sink.table_schema(&loose).await.is_err());
 }
 
 #[tokio::test]
@@ -2665,7 +3035,7 @@ async fn unsigned_and_small_decimal_columns_widen_without_loss() {
     ];
     for ((t, doc), (wt, wsrc)) in got.iter().zip(want) {
         assert_eq!(t, wt);
-        assert_eq!(doc, &format!("widened from the source's Arrow type {wsrc}"));
+        assert_eq!(doc, &format!("dexaflow: arrow_type={wsrc}"));
     }
 
     a_retype_under_the_same_widened_type_is_refused(&sink).await;
@@ -2816,17 +3186,78 @@ async fn a_plan_reads_the_published_columns_and_asks_whether_a_schema_fits() {
     };
     let id = || Field::new("id", DataType::Int64, false);
     let name = || Field::new("name", DataType::Utf8, true);
-    let m = refused(vec![
-        id(),
-        name(),
-        Field::new("extra", DataType::Int32, true),
-    ])
-    .await;
-    assert!(m.contains("(new: extra)"), "{m}");
+    // A new column fits, nullable or not: the table takes it as an
+    // optional column of its next schema.
+    for nullable in [true, false] {
+        f.sink
+            .accepts(&Schema::new(vec![
+                id(),
+                name(),
+                Field::new("extra", DataType::Int32, nullable),
+            ]))
+            .await
+            .unwrap();
+    }
     let m = refused(vec![id()]).await;
     assert!(m.contains("(no longer there: name)"), "{m}");
     let m = refused(vec![id(), Field::new("name", DataType::Int64, true)]).await;
     assert!(m.contains("(of another type: name)"), "{m}");
-    let m = refused(vec![name(), id()]).await;
-    assert!(m.contains("(the same columns in another order)"), "{m}");
+    // Files match the table by name, so another order fits too.
+    f.sink
+        .accepts(&Schema::new(vec![name(), id()]))
+        .await
+        .unwrap();
+}
+
+#[test]
+fn an_unreferenced_age_above_the_profiles_default_is_reported_as_raised() {
+    let day = Duration::from_hours(24);
+    let at = |days: Option<u32>| {
+        let mut c = dexaflow_sink_parquet::CatalogConfig::new(
+            "https://dbc-1.cloud.databricks.com/api/2.1/unity-catalog/iceberg-rest",
+            vec!["sales".into()],
+            "orders",
+        );
+        c.auth = dexaflow_sink_parquet::CatalogAuth::Token("t0k".into());
+        c.maintenance = dexaflow_sink_parquet::Maintenance::Catalog;
+        c.unreferenced_after = days.map(|d| day * d);
+        ParquetSink::new(
+            Arc::new(object_store::memory::InMemory::new()),
+            Path::from("t"),
+            "memory:///t",
+            WriterOptions::default(),
+        )
+        .with_catalog(c)
+        .unwrap()
+        .unreferenced_age_raised()
+    };
+    assert_eq!(at(Some(8)), Some((8 * day, 7 * day)));
+    let removing = |days: Option<u32>| {
+        let mut c = dexaflow_sink_parquet::CatalogConfig::new(
+            "http://127.0.0.1:9/catalog",
+            vec!["sales".into()],
+            "orders",
+        );
+        c.unreferenced_after = days.map(|d| day * d);
+        ParquetSink::new(
+            Arc::new(object_store::memory::InMemory::new()),
+            Path::from("t"),
+            "memory:///t",
+            WriterOptions::default(),
+        )
+        .with_catalog(c)
+        .unwrap()
+    };
+    let long = dexaflow_engine_core::Cursor("x".repeat(4097));
+    let short = dexaflow_engine_core::Cursor("x".repeat(4096));
+    assert!(matches!(
+        removing(Some(3)).check_cursor(Some(&long)),
+        Err(Error::Invalid(e)) if e.contains("longer than 4096 bytes")
+    ));
+    removing(Some(3)).check_cursor(Some(&short)).unwrap();
+    removing(Some(3)).check_cursor(None).unwrap();
+    removing(None).check_cursor(Some(&long)).unwrap();
+    for not_raised in [Some(7), Some(1), None] {
+        assert_eq!(at(not_raised), None, "{not_raised:?}");
+    }
 }

@@ -840,7 +840,7 @@ fn execute(
     cx: &Context,
 ) -> std::io::Result<u8> {
     let fail = |log: &mut report::Log<'_>, msg: String| -> std::io::Result<u8> {
-        crate::telemetry::fail(cx, &msg);
+        crate::telemetry::fail_as(cx, "internal".to_owned(), None);
         log.error("stream task failed", &msg)?;
         Ok(EXIT_FAILED)
     };
@@ -882,7 +882,7 @@ fn execute(
                 Err(why) => {
                     // The agent named no usable skip file: its contract,
                     // which a retry does not change.
-                    crate::telemetry::fail(cx, &why);
+                    crate::telemetry::fail_as(cx, "contract".to_owned(), None);
                     log.error("stream task failed", &why)?;
                     mark_final(env, log, &why)?;
                     Ok(EXIT_CONTRACT)
