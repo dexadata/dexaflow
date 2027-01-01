@@ -31,9 +31,19 @@
 //! the stream head is past [`TableHead::whole_at`], the rows whose last
 //! change is older than that `_seq`.
 //!
+//! A table that changes its columns is fitted to the table its sink
+//! holds ([`fit`]): the sink keeps a column the source dropped, with
+//! nulls from then on, and a narrower type is cast to the one it has, so
+//! neither changes the sink. A new column, a wider type or another key
+//! does: the rows of the shape before are published, and the sink is
+//! asked whether it takes the new one. The table head records the
+//! source columns of the sink's table, so an attempt that never saw the
+//! shape before fits the same way.
+//!
 //! A table the stream cannot go on with is held alone ([`Hold`]): a
 //! reader says so ([`LogEvent::Held`]), or a `TRUNCATE` does under
-//! [`OnTruncate::Hold`]. Its rows of whole transactions are published,
+//! [`OnTruncate::Hold`], or a change of its columns that loses values or
+//! that its sink refuses. Its rows of whole transactions are published,
 //! no later row of it is staged, and the stream head, which lists the
 //! held tables, moves on with the others. The source is told positions
 //! past a held table, so its changes from the hold on are gone from the
@@ -66,13 +76,16 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
+use arrow_array::{
+    ArrayRef, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray, new_null_array,
+};
+use arrow_cast::cast;
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{
     Attempt, COMMIT_TS, Capture, CommitPlan, Cursor, Error, Expected, Generation, HeadVersion,
     Hold, LoadMode, LogChunk, LogEvent, LogReader, LogSource, LogTable, POSITION, SEQ, Sink,
     Snapshot, StagedWriter, Step, StepObserver, StreamHead, StreamHeadStore, StreamIdentity,
-    StreamRef, TableHead, XID, changelog_schema,
+    StreamRef, TableHead, XID, changelog_schema, columns_schema, fit, head_columns,
 };
 use futures::future::{Either, select};
 
@@ -139,6 +152,18 @@ pub enum OnTruncate {
     Hold,
 }
 
+/// What a stream does when a captured table changes its columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OnSchemaChange {
+    /// The sink's table takes new columns and wider types, and keeps a
+    /// column the source dropped. Only a change that loses values, or one
+    /// the sink cannot make, holds the table.
+    #[default]
+    AppendNewColumns,
+    /// Any change holds the table.
+    Fail,
+}
+
 /// What a stream does with a table it cannot go on with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OnTableError {
@@ -170,6 +195,8 @@ pub struct CaptureTask {
     pub loads: Option<Arc<dyn LoadRequests>>,
     /// What a `TRUNCATE` at the source does.
     pub on_truncate: OnTruncate,
+    /// What a change of a table's columns does.
+    pub on_schema_change: OnSchemaChange,
     /// What happens to a table the stream cannot go on with.
     pub on_table_error: OnTableError,
 }
@@ -198,8 +225,16 @@ struct Open {
 struct Table<S: Sink> {
     sink: S,
     stream: StreamRef,
+    /// The changelog schema the sink's table has.
     schema: SchemaRef,
+    /// The source columns of that schema: those the source had at any
+    /// time, which are not always those it has now.
+    target: SchemaRef,
+    /// The table as the source has it now.
     shape: LogTable,
+    /// Whether the shape is to be fitted again.
+    refit: bool,
+    schema_version: u32,
     head: TableHead,
     /// The cursor the sink holds now: the precondition of the next publish.
     stored: Option<Cursor>,
@@ -363,6 +398,7 @@ where
         let mut stop = pin!(stop);
         loop {
             self.requests();
+            self.refit(reader).await?;
             let wake = {
                 let source = self.source;
                 let wanted = self.wanted();
@@ -528,6 +564,7 @@ where
                 self.dirty = true;
                 table.load_request = request.number;
                 table.truncated_at = None;
+                table.refit = true;
                 if !loadable {
                     table.snapshot = Snapshot::Stopped;
                     table.dirty = table.stored.is_some();
@@ -605,33 +642,80 @@ where
         self.stage(name, &chunk.batch, &at).await
     }
 
+    /// Takes the shape of a table: the first one of this attempt opens
+    /// the table's sink, and a changed one is fitted to the table the
+    /// sink holds ([`fit`]). A change the sink's table does not see (a
+    /// dropped column, a narrower type) changes nothing there. One it
+    /// does (a new column, a wider type, another key) is asked of the
+    /// sink, after the rows of the shape before are published. A table
+    /// that no longer fits, or that the sink cannot change, is held.
     async fn table(&mut self, reader: &mut Src::Reader, shape: LogTable) -> Result<(), Error> {
-        if let Some(known) = self.tables.get(&shape.table) {
-            if known.shape == shape {
-                return Ok(());
-            }
-            if self.open.is_some() {
-                if known.touched {
-                    return Err(Error::Invalid(format!(
-                        "table {} changed shape inside a transaction that already changed its rows",
-                        shape.table
-                    )));
-                }
-                // A source may learn a shape only inside a transaction.
-                // The table's staged rows are of earlier transactions:
-                // they are published alone, in the old shape, and the
-                // table is then ahead of the stream head.
-                let to = self.last.clone();
-                self.publish_table(&shape.table, &to).await?;
-            } else {
-                // Rows of the old shape are published before the new one.
-                let to = self.last.clone();
-                self.publish(reader, &to).await?;
-            }
+        let name = shape.table.clone();
+        if !self.tables.contains_key(&name) {
+            self.open_table(&shape).await?;
         }
-        let key: Vec<&str> = shape.key.iter().map(String::as_str).collect();
-        let schema = Arc::new(changelog_schema(&shape.schema, &key)?);
-        let (sink, stream) = self.sinks.open(&shape).await?;
+        let Some(table) = self.tables.get_mut(&name) else {
+            return Ok(());
+        };
+        if table.shape == shape && !table.refit {
+            return Ok(());
+        }
+        table.refit = false;
+        table.shape = shape;
+        let strict = self.task.on_schema_change == OnSchemaChange::Fail;
+        let key: Vec<&str> = table.shape.key.iter().map(String::as_str).collect();
+        let fitted = fit(&table.target, &table.shape.schema, strict).and_then(|target| {
+            changelog_schema(&target, &key)
+                .map(|schema| (target, Arc::new(schema)))
+                .map_err(|e| e.to_string())
+        });
+        let (target, schema) = match fitted {
+            Ok(fitted) => fitted,
+            Err(reason) => return self.hold(&name, &reason).await,
+        };
+        if schema == table.schema {
+            return Ok(());
+        }
+        if self.open.is_some() && table.touched {
+            // The rows the transaction staged are in the shape before,
+            // and a transaction is published whole.
+            let reason = "its shape changed inside a transaction that already changed its rows";
+            return self.hold(&name, reason).await;
+        }
+        if self.is_held(&name) {
+            return Ok(());
+        }
+        // Rows of the shape before are published before the new one. A
+        // source may learn a shape only inside a transaction: the staged
+        // rows are then of earlier transactions, the table publishes
+        // alone and is ahead of the stream head.
+        let to = self.last.clone();
+        if self.open.is_some() {
+            self.publish_table(&name, &to).await?;
+        } else {
+            self.publish(reader, &to).await?;
+        }
+        let Some(table) = self.tables.get_mut(&name) else {
+            return Ok(());
+        };
+        if table.stored.is_some() {
+            match table.sink.accepts(&schema).await {
+                Ok(()) => {}
+                Err(Error::SchemaMismatch(reason)) => return self.hold(&name, &reason).await,
+                Err(e) => return Err(e),
+            }
+            table.schema_version = table.schema_version.saturating_add(1);
+        }
+        table.target = Arc::new(target);
+        table.schema = schema;
+        Ok(())
+    }
+
+    /// Opens the sink of a table and reads its head: the table the sink
+    /// holds is the one its head records, or, with no head, the table as
+    /// the source has it.
+    async fn open_table(&mut self, shape: &LogTable) -> Result<(), Error> {
+        let (sink, stream) = self.sinks.open(shape).await?;
         let identity = StreamIdentity {
             stream: stream.clone(),
             mode: LoadMode::Append,
@@ -648,13 +732,29 @@ where
             }
             None => (TableHead::first(&self.stream.position), None),
         };
+        let target = if head.columns.is_empty() {
+            shape.schema.clone()
+        } else {
+            Arc::new(columns_schema(&head.columns)?)
+        };
+        // The key columns the sink's table has: a key over a new column
+        // is a change, fitted with the shape.
+        let key: Vec<&str> = shape
+            .key
+            .iter()
+            .map(String::as_str)
+            .filter(|k| target.field_with_name(k).is_ok())
+            .collect();
+        let schema = Arc::new(changelog_schema(&target, &key)?);
         self.tables.insert(
             shape.table.clone(),
             Table {
                 sink,
                 stream,
                 schema,
-                shape,
+                target,
+                shape: shape.clone(),
+                refit: !head.columns.is_empty(),
                 stored,
                 writer: None,
                 pending: 0,
@@ -664,13 +764,13 @@ where
                 load_request: head.load_request,
                 loaded_from_seq: head.loaded_from_seq,
                 truncated_at: head.truncated_at.clone(),
+                schema_version: head.schema_version,
                 dirty: false,
                 head,
             },
         );
         Ok(())
     }
-
     /// Stages rows of the open transaction, unless the table holds them.
     async fn rows(&mut self, name: &str, batch: &RecordBatch) -> Result<(), Error> {
         let Some(open) = &self.open else {
@@ -700,6 +800,21 @@ where
         self.stage(name, batch, &open).await?;
         if let Some(table) = self.tables.get_mut(name) {
             table.touched = true;
+        }
+        Ok(())
+    }
+
+    /// Fits again the tables a request brought back: a table held for its
+    /// shape is held again unless the sink can take it now.
+    async fn refit(&mut self, reader: &mut Src::Reader) -> Result<(), Error> {
+        let again: Vec<LogTable> = self
+            .tables
+            .values()
+            .filter(|t| t.refit)
+            .map(|t| t.shape.clone())
+            .collect();
+        for shape in again {
+            self.table(reader, shape).await?;
         }
         Ok(())
     }
@@ -895,6 +1010,8 @@ where
         next.load_request = table.load_request;
         next.loaded_from_seq = table.loaded_from_seq;
         next.truncated_at.clone_from(&table.truncated_at);
+        next.schema_version = table.schema_version;
+        next.columns = head_columns(&table.target);
         let cursor = next.encode()?;
         let plan = CommitPlan {
             stream: table.stream.clone(),
@@ -971,9 +1088,20 @@ fn with_change_columns(
                 TimestampMicrosecondArray::from(vec![open.commit_micros; rows])
                     .with_timezone("UTC"),
             ),
-            name => batch.column_by_name(name).cloned().ok_or_else(|| {
-                Error::SchemaMismatch(format!("the reader's rows lack column {name}"))
-            })?,
+            // A column the source no longer has is null from then on,
+            // and a narrower type is cast to the one the table has.
+            _ => match batch.column_by_name(field.name()) {
+                None if field.is_nullable() => new_null_array(field.data_type(), rows),
+                None => {
+                    return Err(Error::SchemaMismatch(format!(
+                        "the reader's rows lack column {}",
+                        field.name()
+                    )));
+                }
+                Some(column) if column.data_type() == field.data_type() => column.clone(),
+                Some(column) => cast(column, field.data_type())
+                    .map_err(|e| Error::SchemaMismatch(e.to_string()))?,
+            },
         };
         columns.push(column);
     }
