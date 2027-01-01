@@ -314,3 +314,29 @@ func TestDagDetailsDefaultArgs(t *testing.T) {
 		})
 	}
 }
+
+// TestDagDetailsDefaultArgsMaskSecrets: a value under a sensitive key in
+// default_args, at any depth, reads as the mask, as a connection's extra does,
+// so a token left in default_args is not echoed by the API (#3112 review).
+func TestDagDetailsDefaultArgsMaskSecrets(t *testing.T) {
+	spec := domain.DAGSpec{DagID: "etl", AirflowDefaultArgs: json.RawMessage(
+		`{"owner":"data","api_token":"t0k","env":{"DB_PASSWORD":"pw","REGION":"eu"},"retries":1}`)}
+	srv := uiDagsServerWithSpecs([]domain.DAG{{DagID: "etl"}}, &fakeLatestRuns{}, &fakeSpecReader{spec: spec})
+	rec := authGet(srv, http.MethodGet, "/api/v2/dags/etl/details", "")
+	var d struct {
+		DefaultArgs map[string]any `json:"default_args"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("decode %s: %v", rec.Body.String(), err)
+	}
+	env, _ := d.DefaultArgs["env"].(map[string]any)
+	if d.DefaultArgs["api_token"] != secretMask || env["DB_PASSWORD"] != secretMask {
+		t.Errorf("default_args = %v, want the token and the password masked", d.DefaultArgs)
+	}
+	if d.DefaultArgs["owner"] != "data" || env["REGION"] != "eu" || d.DefaultArgs["retries"] != float64(1) {
+		t.Errorf("default_args = %v, want the other values as declared", d.DefaultArgs)
+	}
+	if strings.Contains(rec.Body.String(), "t0k") || strings.Contains(rec.Body.String(), `"pw"`) {
+		t.Errorf("body echoes a secret: %s", rec.Body.String())
+	}
+}
