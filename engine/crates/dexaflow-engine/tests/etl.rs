@@ -834,6 +834,7 @@ fn a_traced_data_task_exports_a_client_span_per_split_under_its_own() {
         "postgresql",
         "server.address",
         "dexaflow.rows",
+        "db.response.returned_rows",
         "dexaflow.split",
     ] {
         assert!(
@@ -1867,4 +1868,70 @@ fn a_stream_task_runs_with_the_allocator_setting_its_budget_counts_on() {
         .unwrap_or_else(|| panic!("{log}"));
     let line: Value = serde_json::from_str(line).unwrap();
     assert_eq!(line["malloc_mmap_threshold"], "1048576", "{line}");
+}
+
+/// How many backends of the test server run a query that contains `text`.
+fn running(conn: &str, text: &str) -> i64 {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let (client, connection) = tokio_postgres::connect(conn, tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        let row = client
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE state = 'active' AND pid <> pg_backend_pid() AND query LIKE '%' || $1 || '%'",
+                &[&text],
+            )
+            .await
+            .unwrap();
+        row.get::<_, i64>(0)
+    })
+}
+
+#[test]
+fn a_stopped_data_task_cancels_its_query_on_the_server() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    // The read waits a minute on the server before its first row, the
+    // shape of a long scan that sends nothing yet.
+    psql(
+        &conn,
+        &format!(
+            "ALTER TABLE {s}.orders RENAME TO orders_base;
+             CREATE VIEW {s}.orders AS SELECT * FROM {s}.orders_base
+               WHERE (SELECT true FROM pg_sleep(60));",
+            s = fx.schema
+        ),
+    );
+    let plan = attempt(&fx, "r1", "plan", "replace").ok();
+    let mut data = attempt(&fx, "r1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    let (mut cmd, _, _) = data.command();
+    let mut child = cmd.spawn().unwrap();
+    let marker = fx.schema.clone();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while running(&conn, &marker) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the read never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let killed = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let status = child.wait().unwrap();
+    assert!(!status.success(), "a stopped task does not succeed");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while running(&conn, &marker) > 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the query still runs on the server after the task stopped"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }

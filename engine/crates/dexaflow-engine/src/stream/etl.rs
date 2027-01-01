@@ -29,7 +29,7 @@ use dexaflow_engine_commit::{
 };
 use dexaflow_engine_core::{
     Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NameFold, NoObserver,
-    Session, Sink, SourceCost, SourcePlan, StreamRef,
+    Session, Sink, SourceCost, SourcePlan, StopReason, StreamRef, WorkRegistry,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_mysql::MySqlSource;
@@ -76,6 +76,23 @@ impl std::fmt::Display for RunError {
     }
 }
 
+impl telemetry::ErrorClass for RunError {
+    fn error_type(&self) -> String {
+        match self {
+            Self::Unsupported(_) => "unsupported".to_owned(),
+            Self::Contract(_) => "contract".to_owned(),
+            Self::Failed(e) => e.error_type(),
+        }
+    }
+
+    fn status_code(&self) -> Option<String> {
+        match self {
+            Self::Failed(e) => e.status_code(),
+            _ => None,
+        }
+    }
+}
+
 impl From<Error> for RunError {
     /// An error a retry gets again (a broken record, a schema mismatch,
     /// another generation published first, a generation that can no longer
@@ -108,7 +125,34 @@ pub struct Finished {
     pub counts: Counts,
 }
 
-/// Runs one stream task to its end. `stop` completes on SIGTERM.
+/// How long a stop waits for the servers to accept the cancels of the
+/// task's remote work: well inside the agent's default stop grace of 10 s
+/// (ADR 0123), so the task still exits before it is killed.
+const CANCEL_WITHIN: Duration = Duration::from_secs(3);
+
+/// `stop`, then the cancels of the work in `work`, bounded by
+/// [`CANCEL_WITHIN`], recorded on the task's span. The agent does not say
+/// yet why it stops a task, so work a retry could pick up is kept.
+async fn stopping(
+    stop: impl std::future::Future<Output = ()> + Send,
+    work: Arc<WorkRegistry>,
+    cx: Context,
+) {
+    stop.await;
+    let report = tokio::time::timeout(CANCEL_WITHIN, work.cancel_all(StopReason::Unknown)).await;
+    let mut attrs = vec![KeyValue::new("dexaflow.timed_out", report.is_err())];
+    if let Ok(r) = report {
+        attrs.push(KeyValue::new("dexaflow.cancelled", i64::from(r.cancelled)));
+        attrs.push(KeyValue::new("dexaflow.kept", i64::from(r.kept)));
+        attrs.push(KeyValue::new("dexaflow.failed", i64::from(r.failed)));
+    }
+    cx.span().add_event("remote_work.cancel", attrs);
+}
+
+/// Runs one stream task to its end. `stop` completes on SIGTERM; then the
+/// task cancels the remote work it owns (the source's running queries) and
+/// a plan or data task ends as stopped. A commit task runs on: its publish
+/// is short and fenced (ADR 0127), and ending it early only delays the run.
 ///
 /// # Errors
 ///
@@ -159,7 +203,9 @@ async fn run_with<C: Connector>(
             .map_err(|e| RunError::Contract(format!("stream {}: {e}", spec.name)))?,
         Role::Plan | Role::Commit => Budget::unlimited(),
     };
-    let source = C::build(spec, inv.source_connection(), budget.batch)?;
+    let work = WorkRegistry::new();
+    let source = C::build(spec, inv.source_connection(), budget.batch, &work)?;
+    let stop = stopping(stop, work, cx.clone());
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     let conn = inv.sink_connection();
@@ -209,9 +255,10 @@ async fn dispatch<C: Connector, S: PlanSink>(
 ) -> Result<Ended, RunError> {
     let spec = &inv.stream;
     match spec.role {
-        Role::Plan => plan(inv, source, sink, stream, mode, log, cx)
-            .await
-            .map(|f| Ended::Finished(Box::new(f))),
+        Role::Plan => tokio::select! {
+            r = plan(inv, source, sink, stream, mode, log, cx) => r.map(|f| Ended::Finished(Box::new(f))),
+            () = stop => Err(RunError::Failed(Error::Stopped)),
+        },
         Role::Data => data(inv, source, sink, stream, budget, log, stop, cx).await,
         Role::Commit => commit(inv, sink, stream, log, cx).await,
     }
@@ -224,7 +271,7 @@ fn count(n: u64) -> i64 {
 
 /// Runs `f` inside the span `name`, a child of `cx`, and ends the span with
 /// its result.
-async fn traced<T, E: std::fmt::Display>(
+async fn traced<T, E: telemetry::ErrorClass>(
     cx: &Context,
     name: &'static str,
     kind: SpanKind,
@@ -1233,7 +1280,7 @@ fn split_stream<'a, S, E>(
 ) -> futures::stream::BoxStream<'a, Result<RecordBatch, Error>>
 where
     S: futures::Stream<Item = Result<RecordBatch, E>> + Send + 'a,
-    E: std::fmt::Display + Send + 'a,
+    E: std::fmt::Display + telemetry::ErrorClass + Send + 'a,
 {
     let rows = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let done = Arc::clone(&rows);
@@ -1251,10 +1298,9 @@ where
         .chain(
             futures::stream::once(async move {
                 let s = at_end.span();
-                s.set_attribute(KeyValue::new(
-                    "dexaflow.rows",
-                    count(done.load(std::sync::atomic::Ordering::Relaxed)),
-                ));
+                let n = count(done.load(std::sync::atomic::Ordering::Relaxed));
+                s.set_attribute(KeyValue::new("dexaflow.rows", n));
+                s.set_attribute(KeyValue::new("db.response.returned_rows", n));
                 s.end();
             })
             .filter_map(|()| async { None }),

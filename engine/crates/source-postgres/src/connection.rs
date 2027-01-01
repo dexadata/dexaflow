@@ -5,7 +5,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use dexaflow_engine_core::{BoxError, Registered, RemoteWork, WorkRegistry};
 use futures_util::StreamExt;
+use futures_util::future::BoxFuture;
 use futures_util::stream;
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -18,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::tls::MakeTlsConnect;
-use tokio_postgres::{AsyncMessage, Client, Config, NoTls, Socket};
+use tokio_postgres::{AsyncMessage, CancelToken, Client, Config, NoTls, Socket};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::contract::SourceCost;
@@ -376,14 +378,17 @@ fn with_keepalives(config: &Config) -> Config {
 /// A connected client with the settings every session of the engine gets:
 /// TLS as `tls` says, TCP keepalives, UTF-8, UTC and the text formats the
 /// source reads with. For a sink, which measures no cost; the connection
-/// runs on a task of its own until the client is dropped.
+/// runs on a task of its own until the client is dropped. It registers
+/// no cancel: a sink commit runs on through a stop (ADR 0123).
 ///
 /// # Errors
 ///
 /// [`Error::Postgres`] when the server refuses or cannot be reached;
 /// [`Error::InvalidRequest`] when TLS cannot be set up.
 pub async fn connect(config: &Config, tls: &Tls) -> Result<Client> {
-    Ok(Session::connect(config, tls, CostMode::Off).await?.client)
+    Ok(Session::connect(config, tls, CostMode::Off, None)
+        .await?
+        .client)
 }
 
 /// Whether turning the statistics on failed because the role may not set
@@ -396,11 +401,42 @@ fn may_not_measure(code: Option<&SqlState>) -> bool {
 pub(crate) struct Session {
     pub(crate) client: Client,
     cost: Arc<Mutex<SourceCost>>,
+    /// The session in the task's registry of remote work, while it lives.
+    _registered: Option<Registered>,
+}
+
+/// A query running on a session, cancelled through the server's cancel
+/// request. A retry runs the query again, so it is never reattachable.
+struct RunningQuery {
+    token: CancelToken,
+    tls: Tls,
+}
+
+impl RemoteWork for RunningQuery {
+    fn reattachable(&self) -> bool {
+        false
+    }
+
+    fn cancel(&self) -> BoxFuture<'_, std::result::Result<(), BoxError>> {
+        Box::pin(async move {
+            match self.tls.connector()? {
+                Some(make) => self.token.cancel_query(make).await?,
+                None => self.token.cancel_query(NoTls).await?,
+            }
+            Ok(())
+        })
+    }
 }
 
 impl Session {
-    /// Connects and sets the session up.
-    pub(crate) async fn connect(config: &Config, tls: &Tls, mode: CostMode) -> Result<Self> {
+    /// Connects and sets the session up. With a registry, the session's
+    /// running query can be cancelled through it until the session drops.
+    pub(crate) async fn connect(
+        config: &Config,
+        tls: &Tls,
+        mode: CostMode,
+        work: Option<&Arc<WorkRegistry>>,
+    ) -> Result<Self> {
         let mut config = with_keepalives(config);
         let (client, cost) = match tls.connector()? {
             // Required, so a server that declines TLS ends the connection
@@ -408,8 +444,18 @@ impl Session {
             Some(make) => Self::start(config.ssl_mode(SslMode::Require), make).await?,
             None => Self::start(config.ssl_mode(SslMode::Disable), NoTls).await?,
         };
+        let registered = work.map(|w| {
+            w.register(Arc::new(RunningQuery {
+                token: client.cancel_token(),
+                tls: tls.clone(),
+            }))
+        });
         client.batch_execute(SESSION_SETUP).await?;
-        let session = Self { client, cost };
+        let session = Self {
+            client,
+            cost,
+            _registered: registered,
+        };
         if mode == CostMode::Measure {
             session.measure().await?;
         } else {
