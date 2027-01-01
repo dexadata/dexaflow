@@ -92,8 +92,8 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 /// stream read out of step.
 const MAX_MESSAGE: usize = 0x3fff_ffff + 4;
 
-/// The most room made ahead for one message.
-const ROOM: usize = 1 << 20;
+/// The most room made ahead for one message: 1 MiB.
+const ROOM: usize = 1_048_576;
 
 /// A connection that reads whole protocol messages.
 pub(crate) struct Conn {
