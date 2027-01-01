@@ -1548,6 +1548,10 @@ def _reject_provider_subclass(task) -> None:
 # instead (or None).
 _ALERTS_ADVICE = "Use an alerts: block in dexaflow.yaml."
 _SIZE_ADVICE = "Set size: or resources: for the task in dexaflow.yaml."
+# The alerts: block fires on failure only: Dexaflow has no run deadline, so
+# a time guard of Airflow is refused with the per-task timeout as the advice.
+_DEADLINE_ADVICE = ("Dexaflow has no run deadline yet; set execution_timeout "
+                    "on the tasks to bound how long they run.")
 _ASSETS_ADVICE = ("Assets are not supported yet "
                   "(https://github.com/dexadata/dexaflow/issues/2352).")
 _UNHONORED_TASK_ARGS = {
@@ -1559,8 +1563,7 @@ _UNHONORED_TASK_ARGS = {
     "weight_rule": ((None, "downstream"), None, None),
     "retry_policy": ((None,), None, "Retries follow retries and retry_delay."),
     "email": ((None, "", ()), None, _ALERTS_ADVICE),
-    "sla": ((None,), None, "Airflow 3 removed it; use execution_timeout or an "
-            "alerts: block in dexaflow.yaml."),
+    "sla": ((None,), "#3137", "Airflow 3 removed it. " + _DEADLINE_ADVICE),
     "end_date": ((None,), None, "Pause the DAG, or check the date in the task."),
     "executor_config": ((None, {}), None, _SIZE_ADVICE),
     "resources": ((None,), None, _SIZE_ADVICE),
@@ -1606,14 +1609,13 @@ _REFUSED_TASK_CALLBACKS = (
 # #2449). Same shape as the task table.
 _TEMPLATE_ADVICE = "Templates render with Airflow's default Jinja environment."
 _UNHONORED_DAG_ARGS = {
-    "dagrun_timeout": ((None,), None, None),
+    "dagrun_timeout": ((None,), "#3137", _DEADLINE_ADVICE),
     "max_consecutive_failed_dag_runs": ((0,), None, None),
     "end_date": ((None,), None, "Pause the DAG when it should stop."),
-    "sla_miss_callback": ((None,), None, "Airflow 3 removed SLAs; use an alerts: "
-                          "block in dexaflow.yaml."),
+    "sla_miss_callback": ((None,), "#3137", "Airflow 3 removed SLAs. " + _DEADLINE_ADVICE),
     "fail_fast": ((False,), None, "Every task runs to its own end state."),
     "fail_stop": ((False,), None, "Every task runs to its own end state."),
-    "deadline": ((None,), None, _ALERTS_ADVICE),
+    "deadline": ((None,), "#3137", _DEADLINE_ADVICE),
     "render_template_as_native_obj": ((False,), None, _TEMPLATE_ADVICE),
     "user_defined_macros": ((None,), None, _TEMPLATE_ADVICE),
     "user_defined_filters": ((None,), None, _TEMPLATE_ADVICE),

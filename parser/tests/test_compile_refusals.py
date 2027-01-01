@@ -808,3 +808,26 @@ def test_templates_dict_is_carried_in_call_args(monkeypatch, tmp_path):
                            templates_dict={"day": "{{ ds }}"})
     """)
     assert _task(spec, "t")["call_args"] == {"templates_dict": {"day": "{{ ds }}"}}
+
+
+# The alerts: block only fires on failure, so the advice for a time guard
+# must not send the author there; it names the per-task timeout instead.
+@pytest.mark.parametrize("dag_kwarg,task_kwarg", [
+    ("deadline=object()", ""),
+    ("sla_miss_callback=notify", ""),
+    ("dagrun_timeout=timedelta(hours=1)", ""),
+    ("", "sla=timedelta(hours=1)"),
+])
+def test_time_guard_refusal_does_not_point_to_alerts(monkeypatch, tmp_path, dag_kwarg,
+                                                     task_kwarg):
+    message = _refusal(monkeypatch, tmp_path, f"""
+        from datetime import timedelta
+        from airflow.sdk import DAG
+        from airflow.providers.standard.operators.bash import BashOperator
+        def notify(*args): ...
+        with DAG("g", {dag_kwarg}):
+            BashOperator(task_id="b", bash_command="true", {task_kwarg})
+    """)
+    assert "alerts:" not in message
+    assert "no run deadline" in message
+    assert "execution_timeout" in message

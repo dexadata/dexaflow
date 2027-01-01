@@ -1,0 +1,8 @@
+kind: Fixed
+body: >-
+  **The compile error for a run time guard no longer points to `alerts:`.**
+  `deadline=`, `sla_miss_callback`, `dagrun_timeout` and a task's `sla` are
+  still refused, but the message now says Dexaflow has no run deadline yet and
+  names `execution_timeout`, instead of the `alerts:` block, which fires only
+  on failure. Run deadlines are tracked in #3137.
+time: 2026-12-30T13:30:00Z
