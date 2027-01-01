@@ -55,6 +55,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type CrossRunTaskInstanceLister](<#CrossRunTaskInstanceLister>)
 - [type DagCallbackReader](<#DagCallbackReader>)
 - [type DagLatestRunsReader](<#DagLatestRunsReader>)
+- [type DagListCountsReader](<#DagListCountsReader>)
 - [type DagRepository](<#DagRepository>)
 - [type DagRunPageReader](<#DagRunPageReader>)
 - [type DagRunRepository](<#DagRunRepository>)
@@ -120,6 +121,7 @@ Package api implements the Airflow\-compatible HTTP control plane \(ADR 0007\).
 - [type UIPluginImportError](<#UIPluginImportError>)
 - [type UIPlugins](<#UIPlugins>)
   - [func LoadUIPlugins\(dir string\) \(\*UIPlugins, error\)](<#LoadUIPlugins>)
+  - [func \(p \*UIPlugins\) BaseBundleURLs\(\) \[\]string](<#UIPlugins.BaseBundleURLs>)
   - [func \(p \*UIPlugins\) ImportErrors\(\) \[\]UIPluginImportError](<#UIPlugins.ImportErrors>)
   - [func \(p \*UIPlugins\) Len\(\) int](<#UIPlugins.Len>)
 - [type UIServer](<#UIServer>)
@@ -718,6 +720,20 @@ type DagLatestRunsReader interface {
 }
 ```
 
+<a name="DagListCountsReader"></a>
+## type [DagListCountsReader](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_dag_list_counts.go#L28-L33>)
+
+DagListCountsReader serves the counters of the Airflow 3.4 Dags list: runs per state of each DAG, and the task states of each DAG's recent runs.
+
+```go
+type DagListCountsReader interface {
+    DagRunStateCounts(ctx context.Context, tenant string, dagIDs []string, limit int) (map[string]map[string]int, error)
+    LatestRunPerDag(ctx context.Context, tenant string) (map[string]string, error)
+    RecentRunTaskStates(ctx context.Context, tenant string, dagIDs, runKeys []string) ([]domain.RunTaskStateCount, error)
+    ListDagTimetableTypes(ctx context.Context, tenant string) ([]string, error)
+}
+```
+
 <a name="DagRepository"></a>
 ## type [DagRepository](<https://github.com/dexadata/dexaflow/blob/main/internal/api/resources.go#L26-L37>)
 
@@ -863,7 +879,7 @@ type Dependencies struct {
 ```
 
 <a name="Dependencies.Validate"></a>
-### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L413>)
+### func \(Dependencies\) [Validate](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L417>)
 
 ```go
 func (d Dependencies) Validate() error
@@ -1505,7 +1521,7 @@ type ServiceTenantStore interface {
 ```
 
 <a name="StoreDeps"></a>
-## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L360-L402>)
+## type [StoreDeps](<https://github.com/dexadata/dexaflow/blob/main/internal/api/dependencies.go#L360-L406>)
 
 StoreDeps are the resource repositories. Routes for nil repositories are not registered.
 
@@ -1528,8 +1544,12 @@ type StoreDeps struct {
     Specs         DagSpecReader
     // DagSources reads one version of a DAG with its spec, for the Code view
     // (GET /api/v2/dagSources/{dag_id}). Nil leaves that route unregistered.
-    DagSources     DagSourceReader
-    LatestRuns     DagLatestRunsReader
+    DagSources DagSourceReader
+    LatestRuns DagLatestRunsReader
+    // DagListCounts serves the Dags list counters and filters of the
+    // Airflow 3.4 UI (run states, recent task states, timetable types).
+    // Nil leaves those routes unregistered.
+    DagListCounts  DagListCountsReader
     TaskSummary    TaskSummaryReader
     DagVersions    DagVersionLister
     DashboardStats DashboardStatsReader
@@ -1797,7 +1817,7 @@ type UIDeps struct {
 ```
 
 <a name="UIPluginImportError"></a>
-## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L156>)
+## type [UIPluginImportError](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L178>)
 
 UIPluginImportError is a plugin that did not load: its plugin.yaml, relative to ui.plugins\_dir, and why.
 
@@ -1825,8 +1845,17 @@ func LoadUIPlugins(dir string) (*UIPlugins, error)
 
 LoadUIPlugins reads every plugin under dir. An empty dir loads none. A dir that cannot be read is an error, so a typo in ui.plugins\_dir fails boot instead of serving no plugins in silence; a single plugin that does not validate only becomes an import error.
 
+<a name="UIPlugins.BaseBundleURLs"></a>
+### func \(\*UIPlugins\) [BaseBundleURLs](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L154>)
+
+```go
+func (p *UIPlugins) BaseBundleURLs() []string
+```
+
+BaseBundleURLs are the bundle URLs of the react\_apps whose destination is "base": the apps that render on every page, which the UI shell preloads \(Airflow 3.4 base\_react\_app\_bundle\_urls\).
+
 <a name="UIPlugins.ImportErrors"></a>
-### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L159>)
+### func \(\*UIPlugins\) [ImportErrors](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L181>)
 
 ```go
 func (p *UIPlugins) ImportErrors() []UIPluginImportError
@@ -1835,7 +1864,7 @@ func (p *UIPlugins) ImportErrors() []UIPluginImportError
 ImportErrors are the plugins that did not load.
 
 <a name="UIPlugins.Len"></a>
-### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L152>)
+### func \(\*UIPlugins\) [Len](<https://github.com/dexadata/dexaflow/blob/main/internal/api/ui_plugins.go#L174>)
 
 ```go
 func (p *UIPlugins) Len() int

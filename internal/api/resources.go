@@ -246,16 +246,25 @@ func handleRepoError(c *gin.Context, err error) {
 func listDagsHandler(repo DagRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		limit, offset := pagination(c)
+		paused, none, ok := schedulingStateFilter(c, pausedFilter(c))
+		if !ok {
+			return
+		}
+		if none {
+			c.JSON(http.StatusOK, dagCollectionDTO{Dags: []dagDTO{}})
+			return
+		}
 		filter := domain.DagFilter{
 			DagIDPattern:                c.Query("dag_id_pattern"),
 			DagIDPrefixPattern:          c.Query("dag_id_prefix_pattern"),
 			DagDisplayNamePattern:       c.Query("dag_display_name_pattern"),
 			DagDisplayNamePrefixPattern: c.Query("dag_display_name_prefix_pattern"),
 			LastDagRunState:             c.Query("last_dag_run_state"),
-			Paused:                      pausedFilter(c),
+			Paused:                      paused,
 			Tags:                        parseQueryStrings(c, "tags"),
 			TagsMatchMode:               c.Query("tags_match_mode"),
 			Owners:                      parseQueryStrings(c, "owners"),
+			TimetableTypes:              parseQueryStrings(c, "timetable_type"),
 			OrderBy:                     c.Query("order_by"),
 			Limit:                       limit,
 			Offset:                      offset,
@@ -322,21 +331,17 @@ func getDagHandler(repo DagRepository) gin.HandlerFunc {
 
 func patchDagHandler(repo DagRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var body struct {
-			IsPaused *bool `json:"is_paused"`
-		}
+		var body dagPauseBody
 		if err := c.ShouldBindJSON(&body); err != nil {
 			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
-		// is_paused is all this route sets. A body without it must not read as
-		// false, which would unpause the DAG for a request that asked for
-		// something else.
-		if body.IsPaused == nil {
-			AbortProblem(c, http.StatusBadRequest, "bad request", "is_paused (true or false) is required")
+		paused, err := body.paused()
+		if err != nil {
+			AbortProblem(c, http.StatusBadRequest, "bad request", err.Error())
 			return
 		}
-		d, err := repo.SetPausedBy(c.Request.Context(), tenantOf(c), actorOf(c), c.Param("dag_id"), *body.IsPaused)
+		d, err := repo.SetPausedBy(c.Request.Context(), tenantOf(c), actorOf(c), c.Param("dag_id"), paused)
 		if err != nil {
 			handleRepoError(c, err)
 			return
@@ -1417,10 +1422,13 @@ func registerResources(r gin.IRouter, deps Dependencies) {
 		g := r.Group("/api/v2/dags")
 		g.GET("", RequireDeployRead(), listDagsHandler(deps.Stores.Dags))
 		g.GET("/:dag_id", RequireDeployRead(), getDagHandler(deps.Stores.Dags))
-		g.GET("/:dag_id/details", RequireDeployRead(), dagDetailsHandler(deps.Stores.Dags, deps.Stores.DagVersions, deps.Stores.Specs, deps.Stores.Favorites))
+		g.GET("/:dag_id/details", RequireDeployRead(), dagDetailsHandler(deps.Stores.Dags, deps.Stores.DagVersions, deps.Stores.Specs, deps.Stores.Favorites, deps.Stores.DagListCounts))
 		// Pause and unpause are run control (ADR 0067). A change that lets this
 		// route set more than is_paused must revisit its scope.
 		g.PATCH("/:dag_id", RequireScopedPermission("write", "dag", auth.ScopeRun), patchDagHandler(deps.Stores.Dags))
+		// The Airflow 3.4 Dags list pauses and resumes the selected DAGs here;
+		// the static segment wins over :dag_id.
+		g.PATCH("/bulk", RequireScopedPermission("write", "dag", auth.ScopeRun), bulkDagsHandler(deps.Stores.Dags))
 		g.DELETE("/:dag_id", RequireUndeployPermission(deps.Issuers.DeployViaIssuer), deleteDagHandler(deps.Stores.Dags, deps.Stores.Audit))
 	}
 	if deps.Stores.DagRuns != nil {

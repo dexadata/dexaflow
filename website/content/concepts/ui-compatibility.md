@@ -11,13 +11,14 @@ description: "What the Airflow-compatible UI supports, and where it intentionall
 {{% alert title="Status update: superseded by the implementation" color="success" %}}
 This began as a **Phase 5 investigation (2026-05-22)** arguing the *naive* goal
 (unmodified Airflow UI on `/api/v2` alone) was not viable. **That realistic path
-was taken and it works:** Dexaflow serves the unmodified Apache Airflow 3.3.2
+was taken and it works:** Dexaflow serves the unmodified Apache Airflow 3.4.1
 React SPA **and** implements the internal `/ui/*` API (ADR 0017 / ADR 0018). The
 grid, graph, dashboard, and run views run against Dexaflow today (Demo + Local,
 browser-verified). The standing risk below is real and accepted: `/ui/*` is
 internal/unstable (AIP-84), so a new Airflow UI version can break a screen: we
-pin to 3.3.2 (3.2.1 until v0.5.4) and guard with a browser contract sweep. See
-[Upgrading the bundle](#upgrading-the-bundle) for what the 3.3 move changed.
+pin to 3.4.1 (3.3.2 until v0.7.0, 3.2.1 until v0.5.4) and guard with a browser
+contract sweep. See [Upgrading the bundle](#upgrading-the-bundle) for what each
+move changed.
 {{% /alert %}}
 
 **Original investigation (historical):** why the *naive* goal, run the unmodified
@@ -94,7 +95,7 @@ Dexaflow exposes today aligns well on shape:
 ## Decision: path 2, serve the unmodified Airflow UI and implement a pinned `/ui/*`
 
 We pursue **path 2**: serve the **unmodified** Apache Airflow React UI assets
-(pinned to **3.3.2** since v0.5.4, **3.2.1** before) and implement, in the
+(pinned to **3.4.1** since v0.7.0, **3.3.2** from v0.5.4, **3.2.1** before) and implement, in the
 Dexaflow control plane, the `/ui/*` (and the few extra `/api/v2/*`) endpoints
 that exact version calls. We
 accept the version-lock and the re-chase-on-upgrade cost; in return we get the
@@ -132,7 +133,7 @@ backend, in three tiers:
 
 ## The `/ui/*` surface (from `_private_ui.yaml`)
 
-22 operations in 3.2.1, 24 in 3.3.2. Tiers map to the degradation strategy above.
+22 operations in 3.2.1, 24 in 3.3.2, 36 in 3.4.1. Tiers map to the degradation strategy above.
 
 | Tier | Endpoint | Response schema (authoritative) |
 |---|---|---|
@@ -149,14 +150,21 @@ backend, in three tiers:
 | Degrade | `GET /ui/dashboard/historical_metrics_data` | empty stats |
 | Degrade | `GET /ui/dashboard/dag_stats` | empty stats |
 | **Core** | `GET /ui/calendar/{dag_id}` | `CalendarTimeRangeCollectionResponse`: the DAG's runs counted by state per day (`granularity=daily`) or hour (`hourly`) of their logical date in UTC, within the `logical_date_*` bounds ([#1929](https://github.com/dexadata/dexaflow/issues/1929)). Planned future runs are not counted |
-| **Core** | `GET /ui/gantt/{dag_id}/{run_id}` | `GanttResponse`: every attempt of every task of the run (3.3 adds `scheduled_dttm`, `queued_dttm`) |
+| **Core** | `GET /ui/gantt/{dag_id}/{run_id}` | `GanttResponse`: every attempt of every task of the run (3.3 adds `scheduled_dttm`, `queued_dttm`; 3.4 adds the attempt's `id` and `map_index`) |
+| **Core** | `GET /ui/dags/run_state_counts` (3.4) | each listed DAG's runs per state, every count capped at 1000 (`state_count_limit`), as Airflow counts them |
+| **Core** | `GET /ui/dags/recent_task_instance_state_counts` (3.4) | the task states of each listed DAG's running runs, or of its latest run when none runs, newest try of each task; the ids the UI sends are the `latest_dag_runs` ids of `/ui/dags` |
+| **Core** | `GET /ui/dags/timetable_types` (3.4) | the timetable classes the DAGs use: no schedule is `NullTimetable`, `@once` `OnceTimetable`, `@continuous` `ContinuousTimetable`, a cron or preset `CronTriggerTimetable`; `/ui/dags` and `/api/v2/dags` filter on them (`timetable_type`) |
+| Degrade | `GET /ui/dags/folders` (3.4) | the bundle root alone: every DAG is its own `<dag_id>/dag.py`, so the UI keeps the folder panel closed |
+| Degrade | `GET /ui/dagBundles/count` (3.4) | `0`, as `GET /api/v2/dagBundles` lists none: the UI labels a DAG by its bundle only above one |
+| Degrade | `GET /ui/assets`, `/ui/assets/{asset_id}/partitions`, `/ui/calendar/{dag_id}/deadlines`, `/ui/dags/{dag_id}/dagRuns/{dag_run_id}/execution`, `.../callbacks/{callback_id}/logs`, `/ui/grid/loop-history/{dag_id}/{group_id}` (3.4) | the empty value of each schema |
+| Degrade | `GET /ui/grid/loop/{dag_id}/{run_id}/{group_id}` (3.4) | `404`: task loops are refused at compile time, so no group is a loop |
 | **Core** | `GET /ui/dependencies` | `BaseGraphResponse` (`nodes`, `edges`): the DAGs of the tenant tied by `ExternalTaskSensor` (`sensor:` nodes) and `TriggerDagRunOperator` (`trigger:` nodes), with Airflow's node ids; `node_id` narrows it to the part connected to that node (404 when nothing is), `dependency_type=data` is empty (no asset edges) ([#2344](https://github.com/dexadata/dexaflow/issues/2344)) |
-| Degrade | `GET /ui/backfills` | empty list |
+| Degrade | `GET /ui/backfills` | empty list (backfills: [#3136](https://github.com/dexadata/dexaflow/issues/3136)) |
 | Degrade | `GET /ui/next_run_assets/{dag_id}` | empty |
 | Degrade | `GET /ui/partitioned_dag_runs` | empty (`partitioned_dag_runs: []`, `total: 0`) |
 | Degrade | `GET /ui/pending_partitioned_dag_run/{dag_id}` | `501` (no empty form for a single run) |
-| Degrade | `GET /ui/dags/{dag_id}/dagRuns/{dag_run_id}/deadlines` | empty |
-| Degrade | `GET /ui/dags/{dag_id}/deadlineAlerts` (3.3) | empty |
+| Degrade | `GET /ui/dags/{dag_id}/dagRuns/{dag_run_id}/deadlines` | empty (deadline alerts: [#3137](https://github.com/dexadata/dexaflow/issues/3137)) |
+| Degrade | `GET /ui/dags/{dag_id}/deadlineAlerts` (3.3) | empty ([#3137](https://github.com/dexadata/dexaflow/issues/3137)) |
 | Degrade | `GET /ui/dags/{dag_id}/dagRuns/{dag_run_id}/stats` (3.3) | `duration: null` (the stats panel stays hidden) |
 | Degrade | `GET /ui/teams` | empty |
 | Degrade | `GET /ui/connections/hook_meta` | empty |
@@ -194,7 +202,7 @@ same reason is served in full as `failure_reason` on the task-instance API.
 ## Serving & auth architecture
 
 ```
-browser ──▶ static SPA assets (Airflow 3.3.2, unmodified)
+browser ──▶ static SPA assets (Airflow 3.4.1, unmodified)
         ──▶ /ui/*    ─┐
         ──▶ /api/v2/* ─┼─▶ dexaflow-server   (reverse proxy serves assets + routes API)
                        ─┘
@@ -425,6 +433,50 @@ apache/airflow#67212, which 3.3.0 carries), and the page stays responsive with
 one grid re-stream per mark (apache/airflow#67884 did not reproduce). After a
 Clear, the log view shows one attempt tab per try and each tab loads its own
 attempt (the #241 flow).
+
+### 3.3.2 to 3.4.1 (v0.7.0)
+
+What the 3.4 UI reads that the 3.3 UI did not, and what Dexaflow serves for it:
+
+- **The Dags list counters.** Each DAG card shows its runs per state and the
+  task states of its recent runs, from `/ui/dags/run_state_counts` and
+  `/ui/dags/recent_task_instance_state_counts` (see the table above). Without
+  them the pills stayed loading skeletons.
+- **Pausing by scheduling state.** The pause toggle sends
+  `{"scheduling_state": "paused"}` or `"active"` instead of `is_paused`, and
+  the Dags list pauses or resumes its selection with
+  `PATCH /api/v2/dags/bulk`. Both are served. While a DAG has unfinished
+  runs (`has_unfinished_runs` on `/ui/dags`), the UI asks first: Airflow
+  offers "Drain then pause" (`draining`: no new run starts and the running
+  ones finish) and "Pause now" (`paused`: the running runs' remaining tasks
+  wait for the unpause). A paused Dexaflow DAG lets its running runs finish
+  ([what "paused" means](/concepts/core-concepts/#what-paused-means-and-what-it-does-not-mean)), which is the
+  drain, so the prompt offers the drain alone and `draining` pauses the DAG.
+  A Dexaflow DAG never reads `draining`: it reads `paused` from the moment
+  it is paused.
+- **Comparing two versions.** The Versions tab compares two versions through
+  `GET /api/v2/dags/{dag_id}/dagVersions/diff`: each path where the two
+  `dag.json` differ, under `/dag` with tasks keyed by task id, with its
+  category, impact, digests and values. The route needs read on DAGs, as the
+  Code view does, and leaves the `dag.py` text to the Code view.
+- **New required fields.** `/ui/auth/me` carries `display_name` (the user
+  menu showed "undefined" without it), the event log `owner_display_name`,
+  task instances `in_loop` (always `false`), the Gantt chart each attempt's
+  `id` and `map_index`, and the health of each component its
+  `detailed_status` (`healthy` or `down`, never `degraded`: Dexaflow does not
+  count the instances behind a component).
+- **The shell.** `index.html` lists the plugin bundles to preload in a
+  Jinja loop (`preload_bundle_urls`), which the server fills with the
+  `react_apps` of the UI plugins whose destination is `base`, and the UI reads
+  its language list from `/static/i18n/languages.json`, served as an empty
+  list so it keeps the languages it ships.
+
+Hidden or empty, as with the 3.3 gaps below: the Dag Bundles page of the
+Browse menu is not advertised (`GET /api/v2/dagBundles` answers an empty list,
+a bundle or its files `501`), and assets, asset partitions, calendar
+deadlines, execution regions, callback logs and task loops answer empty or
+`404`. Backfill reads stay unrouted: the UI reaches them only from a backfill,
+which Dexaflow cannot create.
 
 ### Parity with Airflow 3.3.2 (v0.6.2)
 
