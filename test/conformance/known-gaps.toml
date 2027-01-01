@@ -77,12 +77,6 @@ reason = "rendered_fields does not carry the rendered template fields of the try
 paths = ["*/task_instances/*/rendered_fields*"]
 
 [[gap]]
-id = "operator-class-name"
-issue = 3112
-reason = "operator holds the decorator name (@task, @task.branch) that operator_name already holds; Airflow puts the operator class there (_PythonDecoratedOperator)."
-paths = ["*/task_instances/*/operator"]
-
-[[gap]]
 id = "priority-weight"
 issue = 3112
 reason = "priority_weight is always 1; Airflow computes it from the weight rule (downstream by default)."

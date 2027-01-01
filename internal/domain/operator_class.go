@@ -131,3 +131,15 @@ func LegacyOperatorName(stored string) string {
 		return stored
 	}
 }
+
+// OperatorClassName is the operator field of a task instance as Airflow serves
+// it (#3112): the class of the operator the instance ran, where the stored
+// operator is the name the UI shows (OperatorName). A TaskFlow decorator's name
+// gives the decorated operator's class, a type stored before #2847 the class it
+// stands for, and any other class stays as stored.
+func OperatorClassName(stored string) string {
+	if c, ok := operatorDisplayClasses[stored]; ok {
+		return c.class
+	}
+	return LegacyOperatorName(stored)
+}
