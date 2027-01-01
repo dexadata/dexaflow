@@ -86,6 +86,13 @@ fn protocol(text: &str) -> Error {
 pub(crate) trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 
+/// The longest message the server sends: 1 GiB, the most its memory
+/// allocator gives one value. A longer one is a stream read out of step.
+const MAX_MESSAGE: usize = 0x4000_0000;
+
+/// The most room made ahead for one message.
+const ROOM: usize = 1 << 20;
+
 /// A connection that reads whole protocol messages.
 pub(crate) struct Conn {
     io: Box<dyn Io>,
@@ -112,15 +119,23 @@ impl Conn {
         let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]);
         let len = usize::try_from(len)
             .ok()
-            .filter(|len| *len >= 4)
+            .filter(|len| (4..=MAX_MESSAGE).contains(len))
             .ok_or_else(|| protocol("a message with an impossible length"))?;
         if self.buf.len() <= len {
-            self.buf.reserve(len + 1 - self.buf.len());
+            self.room(len);
             return Ok(None);
         }
         let mut message = self.buf.split_to(len + 1);
         message.advance(5);
         Ok(Some((tag, message.freeze())))
+    }
+
+    /// Makes room for a message of length `len`, its tag apart, that is
+    /// not all read yet, up to [`ROOM`] at a time. Only a hint: a read
+    /// grows the buffer by itself, in more steps.
+    fn room(&mut self, len: usize) {
+        let missing = (len + 1).saturating_sub(self.buf.len());
+        self.buf.reserve(missing.min(ROOM));
     }
 
     /// Reads more bytes. Safe to drop unfinished: nothing read is lost.

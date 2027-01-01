@@ -63,4 +63,9 @@ exclude_re = [
   # Looking a split key up for a single split or a view gives the same
   # plan at the cost of one query (see the function's comment).
   'wants_split_key',
+  # `Conn::room` reserves buffer space ahead of a message not all read
+  # yet. It is a hint: a read grows the buffer by itself, so another
+  # size, or none, reads the same messages in another number of steps.
+  'in Conn::room',
+  'replace Conn::room with \(\)',
 ]
