@@ -2926,3 +2926,13 @@ under a `server.base_path`, and installs that set `auth.session_cookie_name`
 keep the name they have. Something outside the server that reads the cookie by
 name, such as a proxy rule or a test script, should match both names during
 the change; the bundled UI never reads it from a script.
+
+## Upgrading to 0.7.0: request spans carry only the stable HTTP names
+
+The API request span carries `http.request.method` and
+`http.response.status_code` only. The older `http.method` and
+`http.status_code`, kept beside them since 0.6.5
+([#3054](https://github.com/dexadata/dexaflow/issues/3054)) as the 0.6.5
+notes said, are gone. Before upgrading, change any trace query, dashboard or
+alert that filters on the old names to the stable ones, which carry the same
+values.
