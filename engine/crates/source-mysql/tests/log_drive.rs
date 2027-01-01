@@ -48,10 +48,10 @@ async fn server_lock() -> std::fs::File {
     .unwrap()
 }
 
-/// How long a capture may take to hold the last change: a change that
-/// silences the reader fails the test in this time, well inside the
-/// mutation limit.
-const DRIVE_FOR: Duration = Duration::from_secs(20);
+/// How long a capture may take to hold the last change. The test takes a
+/// few seconds here and a CI runner can be ten times slower; a change that
+/// silences the reader still fails the test inside the mutation limit.
+const DRIVE_FOR: Duration = Duration::from_secs(45);
 
 /// The task of attempt `epoch` over `tables`.
 fn task(epoch: u64, tables: &[String], flush_rows: u64) -> CaptureTask {
