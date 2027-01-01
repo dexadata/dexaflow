@@ -479,7 +479,9 @@ these differences:
   `queue` is `default` and its `ui_color` is its operator class's. Details
   serve the DAG's `default_args` as Airflow does, with a `timedelta` as an
   ISO 8601 duration (`PT5M`) and a callback as a `has_<name>` flag, for a DAG
-  compiled with a 1.0 CLI; one compiled before reads `{}`. What
+  compiled with a 1.0 CLI; one compiled before reads `{}`. A value under a
+  key that looks sensitive (`token`, `password`, `secret` and the like) reads
+  as the mask, as in a connection's extra, where Airflow shows it. What
   still differs: `max_active_tasks` and
   `concurrency` are `null` when the DAG sets no cap (Dexaflow has no server
   default to report), `last_parse_duration` is `null`, and the public routes
