@@ -16,11 +16,12 @@ bytes = "1.12.2"
 dexaflow-engine-core = { path = "../core", version = "0.0.0" }
 dexaflow-source-contract = { path = "../source-contract", version = "0.0.0" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+postgres-protocol = "0.6.13"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["rt", "sync", "macros", "time"] }
+tokio = { version = "1.55.0", features = ["rt", "sync", "macros", "time", "net", "io-util"] }
 tokio-postgres = { version = "0.7.19", default-features = false, features = ["runtime", "with-serde_json-1"] }
 tokio-postgres-rustls = "0.14.0"
 webpki-roots = "1.0.12"

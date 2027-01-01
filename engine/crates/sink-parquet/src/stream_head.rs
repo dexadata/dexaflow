@@ -11,6 +11,14 @@
 //! so that stale object is never read as the head, not even between its
 //! creation and its removal.
 //!
+//! The check errs on one side only. A second writer that reads version
+//! N + 1 and creates N + 2 before the writer of N + 1 has listed makes
+//! that first writer answer [`Error::Conflict`] and remove its object,
+//! although its head was the one the other built on. A write is never
+//! reported stored when it is not, and N + 2 stays the head. The attempt
+//! that lost had published its tables already; it does not tell the
+//! source, and the attempt that goes on does, from the head it reads.
+//!
 //! This relies on a listing that shows every object written before it
 //! (list after write consistency), which Google Cloud Storage and Amazon
 //! S3 give. An S3 compatible store must give it too, as it must honor the

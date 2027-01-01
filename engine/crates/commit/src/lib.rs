@@ -24,7 +24,10 @@ mod capture;
 mod copy;
 mod plan;
 
-pub use capture::{CaptureReport, CaptureTask, TableSinks, run_capture};
+pub use capture::{
+    CaptureReport, CaptureTask, LoadRequest, LoadRequests, OnSchemaChange, OnTableError,
+    OnTruncate, TableSinks, run_capture,
+};
 pub use copy::{CursorCopy, FileCursorCopy, NoCopy};
 pub use plan::{PlanTask, PlannedGeneration, run_plan_task};
 

@@ -66,9 +66,47 @@ pub enum LogEvent {
         /// The position reached.
         position: String,
     },
+    /// Every row of `table` was removed at the source at once
+    /// (`TRUNCATE`), inside the open transaction. Rows of the table
+    /// before this event in the transaction were removed by it; rows
+    /// after it were written to the empty table.
+    Truncated {
+        /// The table.
+        table: String,
+    },
+    /// The log can no longer give the changes of `table`: it was renamed,
+    /// dropped or replaced, or rows left it without being logged. The
+    /// reader sends no more rows of it. The other tables go on.
+    Held {
+        /// The table.
+        table: String,
+        /// Why, in a few words an operator reads: `gone`, `replaced`,
+        /// `rows removed without a log record`.
+        reason: String,
+    },
+}
+
+/// One chunk of a table's initial load.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogChunk {
+    /// Rows of the table in key order, in the layout of
+    /// [`LogEvent::Rows`], every one with the operation
+    /// [`crate::Op::Read`].
+    pub batch: RecordBatch,
+    /// The key the next chunk starts after, as the source writes it;
+    /// `None` when this chunk reached the end of the table.
+    pub next: Option<String>,
+    /// A log position the chunk was read before: every transaction the
+    /// rows show committed before it.
+    pub as_of: String,
 }
 
 /// An open read of the log.
+///
+/// The driver drops a [`LogReader::next`] it is still waiting on when it
+/// is told to stop, and calls [`LogReader::consumed`] after that. A reader
+/// therefore loses nothing when `next` is dropped unfinished: an event is
+/// either returned or still to come from the next call.
 pub trait LogReader: Send {
     /// The next event. It waits while the log has nothing new, and
     /// answers [`LogEvent::Idle`] from time to time while it waits.
@@ -119,4 +157,34 @@ pub trait LogSource: PositionOrder + Send + Sync {
         from: &str,
         tables: &[String],
     ) -> impl Future<Output = Result<Self::Reader, Error>> + Send;
+
+    /// The shape of `table` now, as a reader would send it: the driver
+    /// asks before an initial load, when the log may not have named the
+    /// table yet.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when the table cannot be captured;
+    /// [`Error::Store`] when the connection fails.
+    fn table(&self, table: &str) -> impl Future<Output = Result<LogTable, Error>> + Send;
+
+    /// Reads up to `rows` rows of `table` in key order, after the key
+    /// `after` (from the start without it), as the table is now: a plain
+    /// read, with no lock and no write on the source. The driver calls it
+    /// only between transactions and stages the rows before any change it
+    /// reads afterwards, so the log replayed over the chunks gives the
+    /// table. Only a table with a key is read in chunks.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `after` is not a key of the table;
+    /// [`Error::Store`] when the connection fails, or when the table
+    /// changed shape since `table` was taken: the next attempt asks for
+    /// its shape again.
+    fn chunk(
+        &self,
+        table: &LogTable,
+        after: Option<&str>,
+        rows: u64,
+    ) -> impl Future<Output = Result<LogChunk, Error>> + Send;
 }

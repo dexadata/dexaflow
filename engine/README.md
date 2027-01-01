@@ -257,6 +257,11 @@ same server as `localhost` and needs `DEXAFLOW_ENGINE_TEST_PG_TLS_ROOT`, the
 path of the PEM root that signed the server's certificate for `localhost`;
 CI makes both, as the first step of the check job shows.
 
+The log capture tests of the Postgres source (`tests/log.rs`,
+`tests/log_capture.rs`) read a replication slot, so the same server must run
+with `wal_level = logical`; on a server without it they skip locally and
+fail under CI.
+
 The BigQuery sink runs its protocol and kill suites against a file backed
 fake of the warehouse and its REST client against a fake of the jobs API,
 so they need nothing. Its live suite needs a project, a dataset and a

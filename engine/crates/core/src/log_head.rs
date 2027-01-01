@@ -18,12 +18,12 @@
 //! [`LOG_HEAD_MAX_BYTES`] is refused.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Cursor, Error};
+use crate::{Cursor, Error, HeadColumn};
 
 /// The version of both records.
 const VERSION: u32 = 1;
@@ -73,8 +73,12 @@ pub enum Snapshot {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next_key: Option<String>,
     },
-    /// Every chunk is published; the table follows the log only.
+    /// Every chunk is published; the table follows the log only. See
+    /// [`TableHead::whole_at`] for when the table holds every row.
     Done,
+    /// The load was stopped on request before its end: the table follows
+    /// the log only and does not hold every row.
+    Stopped,
 }
 
 /// The head of one captured table, stored as its sink's cursor.
@@ -90,6 +94,10 @@ pub struct TableHead {
     pub position: String,
     /// The version of the table's schema the published rows have.
     pub schema_version: u32,
+    /// The source columns the sink's table has, in its order. Empty in a
+    /// head written before they were recorded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<HeadColumn>,
     /// The table's initial load.
     #[serde(default)]
     pub snapshot: Snapshot,
@@ -98,6 +106,55 @@ pub struct TableHead {
     /// repeat across attempts.
     #[serde(default)]
     pub next_seq: i64,
+    /// Set when the initial load ends: the log position its last chunk was
+    /// read before. Chunks are read while the log moves, so until the
+    /// stream head reaches this position a row of the load may be newer
+    /// than a change published after it. From there on, the table replayed
+    /// by `_seq` is the source table at the stream head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole_at: Option<String>,
+    /// The number of the last request to load the table again, or to stop
+    /// its load, that this head took; zero when there was none. A request
+    /// with a higher number is new.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub load_request: u32,
+    /// The `_seq` of the first row of the last load started on request.
+    /// A row of the table whose last change is below it was not seen by
+    /// that load: once the stream head is past [`TableHead::whole_at`],
+    /// such a row is no longer in the source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaded_from_seq: Option<i64>,
+    /// Set when the source emptied the table (`TRUNCATE`) and the stream
+    /// keeps the rows the sink had: the position of that transaction.
+    /// From there the table is not the source table, until it is loaded
+    /// again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncated_at: Option<String>,
+}
+
+/// Why a table of a stream is held: its changes are no longer applied,
+/// while the other tables go on. The source is told positions past a held
+/// table, so its changes from [`Hold::at`] on are gone from the log and
+/// only a new load brings the table back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hold {
+    /// The position the table holds everything up to.
+    pub at: String,
+    /// Why, in words an operator reads.
+    pub reason: String,
+    /// The table's [`TableHead::load_request`] when it was held. A table
+    /// whose head took a later request is held no more.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub request: u32,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature serde calls"
+)]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl TableHead {
@@ -109,8 +166,13 @@ impl TableHead {
             version: VERSION,
             position: position.to_owned(),
             schema_version: 1,
+            columns: Vec::new(),
             snapshot: Snapshot::Pending,
             next_seq: 0,
+            whole_at: None,
+            load_request: 0,
+            loaded_from_seq: None,
+            truncated_at: None,
         }
     }
 
@@ -202,6 +264,10 @@ pub struct StreamHead {
     /// The captured tables, by the source's qualified name.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub tables: BTreeSet<String>,
+    /// The held tables, by name. The position and the watermark of this
+    /// head say nothing about them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub held: BTreeMap<String, Hold>,
 }
 
 impl StreamHead {
@@ -215,6 +281,7 @@ impl StreamHead {
             epoch,
             complete_to_micros: None,
             tables: BTreeSet::new(),
+            held: BTreeMap::new(),
         }
     }
 
@@ -354,6 +421,26 @@ mod tests {
             ..TableHead::first("100")
         };
         assert_eq!(TableHead::decode(&h.encode()?)?, h);
+        Ok(())
+    }
+
+    #[test]
+    fn a_table_head_stores_a_load_request_only_when_it_took_one() -> Result<(), Error> {
+        let plain = TableHead::first("100");
+        let text = plain.encode()?.0;
+        assert!(!text.contains("load_request"), "{text}");
+        assert!(!text.contains("loaded_from_seq") && !text.contains("whole_at"));
+        let asked = TableHead {
+            snapshot: Snapshot::Stopped,
+            load_request: 3,
+            loaded_from_seq: Some(17),
+            whole_at: Some("120".to_owned()),
+            ..plain
+        };
+        let text = asked.encode()?.0;
+        assert!(text.contains(r#""load_request":3"#), "{text}");
+        assert!(text.contains(r#""snapshot":"stopped""#), "{text}");
+        assert_eq!(TableHead::decode(&asked.encode()?)?, asked);
         Ok(())
     }
 

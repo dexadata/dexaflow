@@ -1112,6 +1112,7 @@ name = "dexaflow-engine-commit"
 version = "0.0.0"
 dependencies = [
  "arrow-array",
+ "arrow-cast",
  "arrow-schema",
  "dexaflow-engine-core",
  "dexaflow-sink-parquet",
@@ -1256,6 +1257,7 @@ dependencies = [
  "futures-util",
  "object_store",
  "parquet",
+ "postgres-protocol",
  "rustls",
  "serde",
  "serde_json",

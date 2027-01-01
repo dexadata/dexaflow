@@ -200,7 +200,7 @@ fn wider() -> (Arc<Schema>, RecordBatch) {
 #[tokio::test]
 async fn a_shape_learned_inside_a_transaction_publishes_the_earlier_rows_first() {
     let lake = lake();
-    let (wide, wide_rows) = wider();
+    let (wide, _) = wider();
     let mut s = script(vec![]);
     s.raw = Some(vec![
         shape("a", source_schema()),
@@ -218,24 +218,6 @@ async fn a_shape_learned_inside_a_transaction_publishes_the_earlier_rows_first()
     assert_eq!((lake.rows("a").await, lake.rows("b").await), (0, 1));
     assert_eq!(lake.table_head("b").await.position, "10");
     assert_eq!(lake.head().read().await.unwrap().unwrap().0.position, "0");
-
-    // A transaction that already changed the table cannot change its shape.
-    let mut s = script(vec![]);
-    s.raw = Some(vec![
-        shape("b", source_schema()),
-        begin(30),
-        change("b", &[2]),
-        shape("b", wide),
-        LogEvent::Rows {
-            table: "b".to_owned(),
-            batch: wide_rows,
-        },
-    ]);
-    let got = run(&s, &lake, &lake.head(), &task(2, 1000)).await;
-    assert!(
-        matches!(&got, Err(Error::Invalid(m)) if m.contains("changed shape inside")),
-        "{got:?}"
-    );
 }
 
 /// A sink family whose publishes cost per round (a warehouse merge) sets

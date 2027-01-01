@@ -48,6 +48,7 @@ pub mod contract;
 mod cost;
 pub mod decode;
 pub mod error;
+pub mod log;
 mod numeric;
 mod plan;
 pub mod source;
@@ -62,5 +63,6 @@ pub use contract::{
 /// The connector contract of the engine core, which this crate implements.
 pub use dexaflow_engine_core::{Session, Source, SourcePlan};
 pub use error::{Error, Result};
+pub use log::{Connect, LogOptions, PostgresLogReader, PostgresLogSource};
 pub use source::{PostgresSession, PostgresSource, SplitReader};
 pub use sql::TableRef;
