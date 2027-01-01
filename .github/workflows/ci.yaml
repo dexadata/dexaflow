@@ -4,19 +4,17 @@ name: CI
 # cherry-pick PR to it gets the same CI as a PR to main, and so does the push
 # that merges it, because cut-release.sh tags only a merge commit that is green.
 #
-# A push to main runs every job too: main merges pull requests directly, with
-# no merge queue since 2026-12-12 (one maintainer, so the queue only made each
-# merge wait for a second full run). The push run tests the merged tree, and
-# cut-release.sh tags only a main commit whose run is green. A pull request
-# waits on one run instead of two; the run on main comes after the merge.
+# A change reaches main through the merge queue, which tests the merged tree.
+# The heavy jobs decide by path on a pull request and in the queue
+# (scripts/ci-heavy-gate.sh). A push to main runs every job whatever changed,
+# because cut-release.sh tags only a main commit whose run is green.
 on:
   push:
     branches: [main, "release-*"]
   pull_request:
     branches: [main, "release-*"]
-  # Kept so the merge queue (#1569) can be switched back on in the ruleset
-  # without a workflow change: a required check has to report on merge_group
-  # too. No job reads the pull_request payload unguarded.
+  # A required check has to report in the merge queue (#1569) too. No job
+  # reads the pull_request payload unguarded.
   merge_group:
     types: [checks_requested]
 
@@ -449,17 +447,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Prose-only changes skip the rest and still report this check.
+      - name: Gate heavy jobs on code changes
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
+        run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.gate.outputs.run == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
 
       - name: Apply migrations
+        if: steps.gate.outputs.run == 'true'
         run: |
           bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
           migrate -path migrations -database "$DATABASE_URL" up
 
       - name: Wait for the S3 store
+        if: steps.gate.outputs.run == 'true'
         run: |
           for _ in $(seq 60); do
             curl -sf http://localhost:4566/_localstack/health | grep -q '"s3": "\(running\|available\)"' && exit 0
@@ -472,6 +481,7 @@ jobs:
       # Redis Cluster (#2358): steps, since a sentinel needs its config file,
       # the replica its master's address and the cluster a create call.
       - name: Start a Redis Sentinel pair and a Redis Cluster
+        if: steps.gate.outputs.run == 'true'
         run: |
           scripts/redis-sentinel-up.sh
           scripts/redis-cluster-up.sh
@@ -480,6 +490,7 @@ jobs:
       # (#526 bucket A). A step, not a service: fake-gcs-server takes its scheme
       # and host as flags, and a service container cannot be given arguments.
       - name: Start the GCS emulator
+        if: steps.gate.outputs.run == 'true'
         run: |
           # mirror.gcr.io answers 429 when its quota runs out: retry with a
           # backoff, then fall back to Docker Hub for the same tag.
@@ -508,6 +519,7 @@ jobs:
       # the whole step; on the storage package alone it costs nothing
       # measurable.
       - name: Run integration tests
+        if: steps.gate.outputs.run == 'true'
         run: |
           set -uo pipefail
           storage=github.com/dexadata/dexaflow/internal/storage
@@ -527,6 +539,7 @@ jobs:
           [ "$rc" -eq 0 ] && [ "$src" -eq 0 ]
 
       - name: Enforce the storage coverage floor
+        if: steps.gate.outputs.run == 'true'
         run: scripts/coverage-gate.sh --storage storage-integration.out
 
   # ─────────────────────────────────────────────────────────────────────
@@ -561,13 +574,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Prose-only changes skip the rest and still report this check.
+      - name: Gate heavy jobs on code changes
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
+        run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.gate.outputs.run == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - name: Install golang-migrate
+        if: steps.gate.outputs.run == 'true'
         run: bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
       - name: Database outage behaviour
+        if: steps.gate.outputs.run == 'true'
         run: bash test/e2e/lite-db-outage.sh
 
   # ─────────────────────────────────────────────────────────────────────
@@ -597,11 +621,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Prose-only changes skip the rest and still report this check.
+      - name: Gate heavy jobs on code changes
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
+        run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.gate.outputs.run == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - name: Lite happy path (setup → login)
+        if: steps.gate.outputs.run == 'true'
         run: bash test/e2e/lite-login.sh
 
   # ─────────────────────────────────────────────────────────────────────
@@ -668,42 +702,52 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Prose-only changes skip the rest and still report this check.
+      - name: Gate heavy jobs on code changes
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
+        run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.gate.outputs.run == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.gate.outputs.run == 'true'
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Multi-DAG materialization contract
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-multidag.sh
       - name: Lite boot self-heal (#404)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-selfheal.sh
       - name: Native on-failure alerting (#424)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-alerts.sh
       - name: Airflow on_failure_callback (#424)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-callback.sh
       - name: ExternalTaskSensor without a pod (#2342)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-external-wait.sh
       - name: Branching and short-circuit (#2347)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-branch.sh
       - name: BashOperator return value and arguments (#2996)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-bash-operator.sh
       - name: Task groups built by a helper (#2338)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-task-groups.sh
       - name: Admission webhook (#2177)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-admission.sh
       - name: Lite dbt (duckdb) e2e (#573)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.run == 'true' }}
         run: bash test/e2e/lite-dbt.sh
 
   # ─────────────────────────────────────────────────────────────────────
@@ -754,23 +798,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Prose-only changes skip the rest and still report this check.
+      - name: Gate heavy jobs on code changes
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
+        run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.gate.outputs.run == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.gate.outputs.run == 'true'
         with:
           node-version: "20"
       - name: Build binaries
+        if: steps.gate.outputs.run == 'true'
         run: make build
       - name: Install golang-migrate
+        if: steps.gate.outputs.run == 'true'
         run: bash scripts/ci-retry.sh go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
       - name: Cache the Playwright browser
+        if: steps.gate.outputs.run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
       - name: Install Playwright + Chromium
+        if: steps.gate.outputs.run == 'true'
         timeout-minutes: 6
         run: |
           npm init -y >/dev/null 2>&1
@@ -780,6 +838,7 @@ jobs:
       # than running the job out of budget into a `cancelled` that says nothing
       # about why (#975).
       - name: Run the SSO login-page e2e
+        if: steps.gate.outputs.run == 'true'
         timeout-minutes: 6
         run: timeout --kill-after=30 300 bash test/e2e/sso-login-page.sh
 
@@ -796,17 +855,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Prose-only changes skip the rest and still report this check.
+      - name: Gate heavy jobs on code changes
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
+        run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.gate.outputs.run == 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.gate.outputs.run == 'true'
         with:
           python-version: "3.11"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.gate.outputs.run == 'true'
         with:
           node-version: "20"
       - name: Build binaries
+        if: steps.gate.outputs.run == 'true'
         run: make build
       # Cache the browser so the common path stops depending on a download at
       # all, and give the step its own ceiling. A STEP timeout marks the step
@@ -828,6 +899,7 @@ jobs:
       # step installed whatever `latest` resolved to: a package whose
       # postinstall downloads a browser binary.
       - name: Cache the Playwright browser
+        if: steps.gate.outputs.run == 'true'
         id: pw-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -839,12 +911,14 @@ jobs:
       # only fonts the tests never render, and a stalled mirror download of
       # those fonts ran this step into its 6 minute ceiling).
       - name: Install Playwright + Chromium
+        if: steps.gate.outputs.run == 'true'
         timeout-minutes: 6
         run: |
           npm init -y >/dev/null 2>&1
           npm i --no-save playwright-core@"$PLAYWRIGHT_VERSION" playwright@"$PLAYWRIGHT_VERSION"
           bash scripts/ci-install-playwright-deps.sh
       - name: Boot Lite and run the UI smoke
+        if: steps.gate.outputs.run == 'true'
         run: |
           set -euo pipefail
           export PATH="$PWD/bin:$PATH"
@@ -1001,7 +1075,7 @@ jobs:
           # ${{ }} is substituted before the shell sees it, and git refnames
           # permit ';', '$(' and backticks.
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
         uses: ./.github/actions/k3d-e2e
@@ -1094,7 +1168,7 @@ jobs:
           # ${{ }} is substituted before the shell sees it, and git refnames
           # permit ';', '$(' and backticks.
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
         uses: ./.github/actions/k3d-e2e
@@ -1157,7 +1231,7 @@ jobs:
           # ${{ }} is substituted before the shell sees it, and git refnames
           # permit ';', '$(' and backticks.
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
         run: bash scripts/ci-heavy-gate.sh "$EVENT_NAME" "$BASE_REF"
       - if: steps.gate.outputs.run == 'true'
         uses: ./.github/actions/k3d-e2e
@@ -1287,7 +1361,7 @@ jobs:
           # ${{ }} is substituted before the shell sees it, and git refnames
           # permit ';', '$(' and backticks.
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_sha }}
           # The warm pools leg decides by path outside pull requests too: the
           # merge queue's base commit, or the commit before a push.
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.before }}
