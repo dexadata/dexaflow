@@ -157,6 +157,7 @@ async fn appends_conflicts_and_replace_against_bigquery() {
         cursor_to: to.map(|c| Cursor(c.into())),
         cursor_column: to.map(|_| "id".to_owned()),
         capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: Vec::new(),
     };
 
     let first = generation("r1");
@@ -267,6 +268,7 @@ async fn appends_conflicts_and_replace_against_bigquery() {
             mode: LoadMode::Append,
             cursor_column: None,
             capture: dexaflow_engine_core::Capture::Cursor,
+            unique_key: Vec::new(),
         },
         stream: "t/d/live".into(),
         generation: g3.key(),
@@ -362,6 +364,7 @@ async fn the_type_table_holds_against_bigquery() {
             cursor_to: None,
             cursor_column: None,
             capture: dexaflow_engine_core::Capture::Cursor,
+            unique_key: Vec::new(),
         },
         &[m],
         &AssumeLive,
@@ -380,7 +383,7 @@ async fn the_type_table_holds_against_bigquery() {
         ("by", "BYTES"),
         ("d", "DATE"),
         ("t", "TIME"),
-        ("ts", "DATETIME"),
+        ("ts", "TIMESTAMP"),
         ("tz", "TIMESTAMP"),
     ];
     let got: Vec<(&str, &str)> = types

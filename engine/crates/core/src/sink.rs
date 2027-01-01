@@ -181,6 +181,13 @@ pub trait Sink: Send + Sync {
         Vec::new()
     }
 
+    /// How the sink spells the column names it stores. A plan compares the
+    /// names of [`Sink::published_columns`] with the source's through it.
+    /// The default stores names as the stream spells them.
+    fn name_fold(&self) -> crate::NameFold {
+        crate::NameFold::Exact
+    }
+
     /// The column names of the table the sink has published, in order, or
     /// `None` when it has published nothing. A plan reads them to apply the
     /// stream's schema policy before any row is read (ADR 0128 item 7).

@@ -35,4 +35,32 @@ exclude_re = [
   # so no test can hold such a value; the guard keeps the cast below it
   # checked.
   'replace match guard i32::try_from\(v.len\(\)\).is_err\(\) with false in Buffer::push',
+  # The Postgres sink's writer sends its buffered COPY data at 1 MiB; a
+  # mutant that sends at another size sends the same bytes in other
+  # pieces, which only the buffer's memory tells apart.
+  'replace >= with < in <impl StagedWriter for PostgresWriter>::write',
+  # `create` runs a `CREATE ... IF NOT EXISTS` again only when it lost a
+  # race on the catalog. Without a race (every deterministic test) the
+  # guard never sees those codes; always retrying a permanent error returns
+  # the same error three statements later. The codes are tested in
+  # `catalog_race`, and the race itself in the sink's racing kill test.
+  'replace match guard e.code\(\).is_some_and\(\|code\| catalog_race\(code.code\(\)\)\) with (true|false) in create',
+  # The count inside the publish transaction maps a missing stage
+  # (42P01) to stale; any other error there needs the server to fail
+  # that one statement and no other (a lost session fails BEGIN first), so
+  # no test reaches it. The missing stage itself is tested.
+  'replace match guard e.code\(\).is_some_and\(\|c\| c.code\(\) == "42P01"\) with true in recount',
+  # The MySQL client never flushes or shuts its transport down: tokio-rustls
+  # writes each record out in poll_write, and a connection ends by drop.
+  'replace <impl AsyncWrite for Transport>::poll_flush',
+  'replace <impl AsyncWrite for Transport>::poll_shutdown',
+  # A plan reads no column as text unless its source says so: the default
+  # is the empty list, which is what this mutant returns.
+  'replace Planned::text_columns -> Vec<String> with vec!\[\]',
+  # The default fold of `Sink::name_fold` is `NameFold::Exact`, the
+  # default value of the enum.
+  'replace Sink::name_fold -> crate::NameFold with Default::default\(\)',
+  # Looking a split key up for a single split or a view gives the same
+  # plan at the cost of one query (see the function's comment).
+  'wants_split_key',
 ]

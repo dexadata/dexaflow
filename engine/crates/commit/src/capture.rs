@@ -340,6 +340,7 @@ where
             mode: LoadMode::Append,
             cursor_column: None,
             capture: Capture::Log,
+            unique_key: Vec::new(),
         };
         let (head, stored) = match sink.read_cursor().await? {
             Some(found) => {
@@ -464,6 +465,7 @@ where
             cursor_to: Some(cursor.clone()),
             cursor_column: None,
             capture: Capture::Log,
+            unique_key: Vec::new(),
         };
         run_commit_task(&table.sink, plan, &[marker], self.liveness, self.observer).await?;
         self.report.rows += table.pending;

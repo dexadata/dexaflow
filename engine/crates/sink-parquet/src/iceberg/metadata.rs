@@ -311,7 +311,8 @@ impl TableMetadata {
         next.last_updated_ms = ts;
         let mut summary = BTreeMap::new();
         let operation = match p.mode {
-            LoadMode::Append => "append",
+            // The sink's commit refuses a merge before it gets here.
+            LoadMode::Append | LoadMode::Merge => "append",
             LoadMode::Replace => "overwrite",
         };
         summary.insert("operation".to_owned(), operation.to_owned());
@@ -454,6 +455,7 @@ mod tests {
                 mode: LoadMode::Append,
                 cursor_column: cursor.map(|_| "at".to_owned()),
                 capture: dexaflow_engine_core::Capture::Cursor,
+                unique_key: Vec::new(),
             },
             mode: LoadMode::Append,
             manifest_list: format!("s3://b/t/metadata/{run}.avro"),

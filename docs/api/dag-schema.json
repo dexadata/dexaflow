@@ -265,13 +265,13 @@
         },
         "sink": {
           "type": "object",
-          "required": ["conn_id", "path"],
+          "required": ["conn_id"],
           "additionalProperties": false,
           "properties": {
             "conn_id": { "type": "string", "minLength": 1, "maxLength": 250 },
-            "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
-            "format": { "type": "string", "enum": ["parquet", "bigquery"], "description": "Default parquet. bigquery loads sink.table from Parquet files staged under path." },
-            "table": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){1,2}$", "maxLength": 1024, "description": "The BigQuery table, dataset.table or project.dataset.table; only with format bigquery." },
+            "path": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "Required with formats parquet and bigquery; a postgres sink has none." },
+            "format": { "type": "string", "enum": ["parquet", "bigquery", "postgres"], "description": "Default parquet. bigquery loads sink.table from Parquet files staged under path. postgres copies into sink.table on the connection's database." },
+            "table": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){1,2}$", "maxLength": 1024, "description": "The BigQuery table (dataset.table or project.dataset.table) with format bigquery, the Postgres table (schema.table) with format postgres; refused with format parquet." },
             "partition_by": { "type": "object", "additionalProperties": false, "required": ["field"], "properties": { "field": { "type": "string", "minLength": 1, "maxLength": 300 }, "granularity": { "type": "string", "enum": ["hour", "day", "month", "year"] } }, "description": "The BigQuery table's time partitioning, as dbt names it; only with format bigquery." },
             "cluster_by": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 300 }, "description": "The BigQuery table's clustering columns, as dbt names them; only with format bigquery." },
             "catalog": {
@@ -291,7 +291,7 @@
         "key": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 250 }, "description": "The merge key; required with mode merge and only with it." },
         "cursor_column": { "type": "string", "maxLength": 250, "description": "Makes the stream incremental (ADR 0128 item 3); needs mode append or merge." },
         "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "The longest time a source transaction may stay open (ADR 0128 item 3); only with cursor_column." },
-        "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "description": "Default fail (ADR 0128 item 7)." },
+        "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore", "ignore_new"], "description": "Default fail (ADR 0128 item 7); ignore_new is the earlier name of ignore (ADR 0134)." },
         "unknown_types": { "type": "string", "enum": ["text", "fail"], "description": "Default text: a column type with no mapping is read as text; fail refuses it (ADR 0128 item 6)." },
         "on_bad_value": { "type": "string", "enum": ["rescue", "fail"], "description": "Default is the source's: fail for Postgres. rescue keeps a row whose value its column cannot hold and puts the value's text in _rescued_data (ADR 0128 item 6)." },
         "data_tasks": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Number of data tasks, fixed at compile time (static fan out, ADR 0126 item 11). Default 1." }

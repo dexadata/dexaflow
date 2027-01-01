@@ -127,6 +127,7 @@ impl Table {
                 cursor_to: Some(Cursor(run.into())),
                 cursor_column: None,
                 capture: dexaflow_engine_core::Capture::Cursor,
+                unique_key: Vec::new(),
             },
             vec![marker],
         )

@@ -336,3 +336,124 @@ stores the identity in its own atomic step: the Parquet sink in the table
 properties and snapshot summary (`dexaflow.stream`), the BigQuery sink in
 its head table.
 
+## Amendment (2026-12-31): merge by key
+
+Streams load with `replace` or `append` only. A table that mirrors its
+source by key (a batch stream that updates rows, a log capture stream that
+applies its changes) needs a third mode, `merge`, with `unique_key` (the
+names of ADR 0134, dbt's `incremental_strategy: merge`). It is one mode in
+core for both kinds of stream, `LoadMode::Merge`, and the key columns are
+part of the stream's identity (amendment of 2026-12-30): a stream whose
+key changes is another stream, and its head is refused like a change of
+mode.
+
+1. **Class.** Merge is offered only by a sink that changes the target and
+   moves its head in one atomic step: the *transactional* sinks of item 7
+   (BigQuery, Postgres). An *idempotent* or *at least once* sink refuses it
+   at plan time. The table format family gets merge later, as one snapshot
+   commit carrying its delete files (position deletes or deletion vectors,
+   never equality deletes; log capture ADR item 17).
+2. **Replay is a no op.** The merge runs inside the publish transaction of
+   item 6, after the commit id check: a commit whose id the log already
+   records answers `already_applied` and changes nothing, so a commit task
+   retried after a lost reply, or a commit rerun by clearing only the
+   commit task, merges nothing twice. A new generation (item 11, a plan
+   cleared after its commit) merges its rows again to the same values:
+   merge is idempotent by key for batch streams; a log capture stream
+   plans from its head, so a new generation never holds changes already
+   published.
+3. **Precondition.** The same compare and set as append (item 6): the
+   head's cursor (a log capture table head, or the cursor of an
+   incremental stream) equals the one the plan read. A batch merge without
+   a cursor compares the last commit id, as a full refresh does, so an
+   older generation never overwrites rows a newer one merged.
+4. **Two rows of one key in one commit.**
+   - Log capture: the change with the highest `_seq` wins. `_seq` alone
+     orders the changes of a table, across generations and attempts. The
+     merge also applies a change to a row only when its `_seq` is greater
+     than the `_seq` the row holds, so a row never moves backwards even if
+     the precondition had a hole.
+   - A change of the key itself is a delete of the old key and an insert
+     of the new one, at one position and so in one commit. The old key
+     comes from the source's log: on Postgres the replica identity (the
+     primary key by default, the whole row with `REPLICA IDENTITY FULL`),
+     on MySQL the before image of the row event.
+   - Initial snapshot rows (`_op = read`) are emitted at the end of their
+     chunk's window, after every log change up to the window's high
+     watermark, so they carry a `_seq` below every later change, and a key
+     changed inside the window has its snapshot row dropped (the window
+     rule of the log capture ADR). A delete during the snapshot is
+     therefore never resurrected; the `_seq` guard covers updates, not
+     deleted keys, since a hard delete keeps no tombstone.
+   - Batch: the publish checks the stage for duplicate keys before it
+     changes the target and fails as a contract error (no retry) naming
+     the key and a sample value, since the data tasks cannot know it
+     before reading every row. The target is untouched. A setting that
+     picks the last row per key by an order (`merge_order_by`) is later
+     work; no schema or document offers it yet.
+5. **Deletes.** Only log capture deletes, and deletes are hard: when the
+   winning change of a key is `_op = delete`, the target row goes. A soft
+   delete column is later work. A batch merge never deletes; a row missing
+   from a batch stays. Columns named in `_unchanged` keep the value the
+   target holds; a change with `_unchanged` columns for a key the target
+   does not hold fails the publish as a contract error, since the value is
+   unknown, and never writes a null.
+   A `TRUNCATE` in the source log stops the stream as a contract error
+   (exit 3) naming the table; a setting to apply it may come later.
+6. **What the target holds.** A log capture merge target has the source
+   columns plus `_seq` and `_commit_ts` of the change that wrote the row;
+   `_op`, `_position`, `_xid` and `_unchanged` stay in the stage. A stream
+   that wants both the history and the mirror runs two streams.
+7. **Keys.** Key columns are not null in the stage; a null key fails the
+   publish as a contract error. Postgres needs a unique index on the key:
+   the sink creates it with the target, and refuses a target it finds
+   without one. BigQuery has no unique constraint; a merge keeps one row
+   per key only if the target starts with one, which holds for a target
+   the sink created. A target the stream did not create is checked once,
+   before its first merge, for duplicate keys (one grouped query), and
+   refused naming a duplicated key.
+8. **Cost.** A merge reads the target, so:
+   - a partitioned target (`partition_by`) is merged with a predicate on
+     its partition column bounded by the stage's minimum and maximum,
+     computed first in the same script, only when no row can change
+     partition: every partition column is in `unique_key`, or the stream
+     declares it immutable (`partition_by.immutable: true`). Otherwise the
+     merge reads the whole target and the plan logs why. A test moves a
+     row to another partition and checks that its key stays single; the
+     live suite checks the bytes billed of a pruned merge;
+   - the minimum interval between merges of ADR 0135 item 6 applies to the
+     rounds of a log capture stream, with a default per sink (BigQuery: 15
+     minutes, Postgres: none); a scheduled batch stream merges on its
+     schedule;
+   - every publish reports its bytes billed on the commit span
+     (`dexaflow.sink.bytes_billed`), the log row records them, and the plan
+     logs what the previous publish billed.
+   - For the stream's return values (ADR 0136), the rows of a merge
+     generation are the rows it inserted, updated and deleted, together.
+9. **Proof.** The kill injection suite of item 13 runs merge on each sink
+   with a kill at every step: the target equals the source replayed by key
+   (log capture) or the last row per key (batch), with no lost or doubled
+   key, and a replayed commit changes nothing.
+
+## Amendment (2026-12-31): BigQuery job ids belong to one sink instance
+
+Item 7 named a load job "whose id is derived from the commit id and the
+try" as an idempotent publish. The first run against BigQuery showed the
+id is not unique: the commit id, the try and the attempt epoch repeat
+across two installs writing to one project and after a reset of the
+Dexaflow database, and BigQuery keeps a job id for months, so a load was
+answered by an old job that had loaded another table.
+
+Every BigQuery job id now ends with a token the sink draws when it is
+built. The id lets one sink ask for its own job again after a lost reply,
+and nothing more. Exactly once rests on the commit id, as for every sink:
+
+- the target changes only in the publish transaction, which checks the
+  head first (item 6) and records the commit id with the rows. A commit
+  attempt killed after BigQuery accepted its publish is retried under a
+  new try, a new sink and new job ids; the retry finds the commit id in
+  the head and publishes nothing (the kill injection suite of the sink);
+- a load job writes only the stage table of its commit, never the target.
+  Every attempt of a commit loads that stage from the same manifest files
+  with `WRITE_TRUNCATE`, so a load of a dead attempt that finishes late
+  leaves the same rows there.
