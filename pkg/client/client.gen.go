@@ -534,12 +534,15 @@ type DAGRunClearRequest struct {
 type DAGRunCollection struct {
 	DagRuns *[]DAGRun `json:"dag_runs,omitempty"`
 
-	// NextCursor Cursor of the next page. Present only when the request carried cursor and a next page exists.
+	// NextCursor Cursor of the next page. Set only when the request carried cursor and a next page exists; null otherwise.
 	NextCursor *string `json:"next_cursor,omitempty"`
 
-	// PreviousCursor Cursor of the previous page. Present only when the request carried cursor and the page is not the first.
+	// PreviousCursor Cursor of the previous page. Set only when the request carried cursor and the page is not the first; null otherwise.
 	PreviousCursor *string `json:"previous_cursor,omitempty"`
 	TotalEntries   *int    `json:"total_entries,omitempty"`
+
+	// TotalEntriesLimit Always null: total_entries is an exact count on every page.
+	TotalEntriesLimit *int `json:"total_entries_limit,omitempty"`
 }
 
 // DAGRunCreate defines model for DAGRunCreate.
@@ -749,16 +752,19 @@ type TaskInstanceState string
 
 // TaskInstanceCollection defines model for TaskInstanceCollection.
 type TaskInstanceCollection struct {
-	// NextCursor Cursor of the next page. Present only when the request carried cursor and a next page exists.
+	// NextCursor Cursor of the next page. Set only when the request carried cursor and a next page exists; null otherwise.
 	NextCursor *string `json:"next_cursor,omitempty"`
 
-	// PreviousCursor Cursor of the previous page. Present only when the request carried cursor and the page is not the first.
+	// PreviousCursor Cursor of the previous page. Set only when the request carried cursor and the page is not the first; null otherwise.
 	PreviousCursor *string `json:"previous_cursor,omitempty"`
 
 	// RunOnLatestVersionNotApplied Dexaflow-only. The runs a clear with run_on_latest_version keeps on their own version, each with the reason (ADR 0086): only a finished run with no task instance queued or running moves to the current version. The clear still applies to these runs, on their version. Left out when every run moved or the option was not asked, and on every response other than the two clear routes.
 	RunOnLatestVersionNotApplied *ClearVersionNotApplied `json:"run_on_latest_version_not_applied,omitempty"`
 	TaskInstances                *[]TaskInstance         `json:"task_instances,omitempty"`
 	TotalEntries                 *int                    `json:"total_entries,omitempty"`
+
+	// TotalEntriesLimit Always null: total_entries is an exact count on every page.
+	TotalEntriesLimit *int `json:"total_entries_limit,omitempty"`
 }
 
 // TaskInstanceStateUpdate defines model for TaskInstanceStateUpdate.
@@ -994,7 +1000,7 @@ type ListDagRunsParams struct {
 	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// Cursor Opaque cursor, as Apache Airflow 3.3 pages its lists. Send it empty for the first page, then the next_cursor or previous_cursor the previous body named. Whenever the request carries cursor, the body names next_cursor (absent on the last page) and previous_cursor (absent on the first page); a request without cursor gets the body without those fields. A cursor that is not one this server issued is refused with 400. Dexaflow also accepts the keyset cursor of the Dexaflow-Next-Cursor response header on the DAG run list: the page then holds the runs after the cursor in the same order, at the cost of the first page whatever the depth. With a state filter, offset paging filters the newest 10000 runs and counts total_entries within them, while keyset paging filters and counts every run of the DAG, so the two modes can report different totals for a DAG with more runs than that.
+	// Cursor Opaque cursor, as Apache Airflow 3.3 pages its lists. Send it empty for the first page, then the next_cursor or previous_cursor the previous body named. Whenever the request carries cursor, the body sets next_cursor (null on the last page) and previous_cursor (null on the first page); a request without cursor gets both as null. A cursor that is not one this server issued is refused with 400. Dexaflow also accepts the keyset cursor of the Dexaflow-Next-Cursor response header on the DAG run list: the page then holds the runs after the cursor in the same order, at the cost of the first page whatever the depth. With a state filter, offset paging filters the newest 10000 runs and counts total_entries within them, while keyset paging filters and counts every run of the DAG, so the two modes can report different totals for a DAG with more runs than that.
 	Cursor *Cursor                   `form:"cursor,omitempty" json:"cursor,omitempty"`
 	State  *[]ListDagRunsParamsState `form:"state,omitempty" json:"state,omitempty"`
 
