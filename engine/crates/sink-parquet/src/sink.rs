@@ -92,6 +92,7 @@ struct Read {
 }
 
 /// The Parquet sink of one stream, rooted at a prefix of an object store.
+#[derive(Clone)]
 pub struct ParquetSink {
     store: Arc<dyn ObjectStore>,
     pub(crate) layout: Layout,
@@ -102,6 +103,9 @@ pub struct ParquetSink {
     pointer: Arc<dyn TablePointer>,
     catalog: Option<Arc<RestPointer>>,
     endpoint_check: Arc<EndpointCheck>,
+    /// The table schema the plan fixed for this generation's files: their
+    /// field ids by name and the next ids for new columns.
+    table: Option<TableSchema>,
 }
 
 /// Decides whether the storage endpoint a catalog vends keys for may take
@@ -148,6 +152,7 @@ impl ParquetSink {
             pointer,
             catalog: None,
             endpoint_check: Arc::new(|_| Ok(())),
+            table: None,
         }
     }
 
@@ -289,6 +294,37 @@ impl ParquetSink {
     /// [`Error::Invalid`] for one elsewhere or a refused create,
     /// [`Error::Store`] when the catalog cannot be reached.
     pub async fn ensure_table(&self, schema: &SchemaRef) -> Result<(), Error> {
+        self.ensure_catalog_table(schema).await
+    }
+
+    /// The table schema files of `schema` are written under, as JSON: the
+    /// published table's field ids by name and the next ids for new
+    /// columns, or ids by position for the first publish. The plan reads
+    /// it once and hands it to every data task of the generation through
+    /// [`ParquetSink::with_table_schema`], so a data task never reads the
+    /// head, which may move before one of them retries.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the table cannot take the columns,
+    /// [`Error::Store`] when the head cannot be read.
+    pub async fn table_schema(&self, schema: &arrow_schema::Schema) -> Result<String, Error> {
+        let head = self.pointer.current().await?;
+        Self::table_for(head.as_ref(), schema)?.0.to_json()
+    }
+
+    /// Writes files under `table`, the JSON [`ParquetSink::table_schema`]
+    /// gave the plan. Without one the files take field ids by position.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `table` does not decode.
+    pub fn with_table_schema(mut self, table: Option<&str>) -> Result<Self, Error> {
+        self.table = table.map(TableSchema::from_json).transpose()?;
+        Ok(self)
+    }
+
+    async fn ensure_catalog_table(&self, schema: &SchemaRef) -> Result<(), Error> {
         let Some(c) = &self.catalog else {
             return Ok(());
         };
@@ -792,16 +828,16 @@ impl ParquetSink {
         manifest_list: String,
         list: &[ManifestFile],
         (deleted_files, deleted_rows): (u64, u64),
-    ) -> TableMetadata {
+    ) -> Result<TableMetadata, Error> {
         let now = millis(self.now());
         let base = match head {
-            Some(h) => h.metadata.clone(),
+            Some(h) => h.metadata.clone().with_schema(schema)?,
             None => TableMetadata::new(self.layout.location(), schema.clone(), now),
         };
         let sum = |f: fn(&ManifestFile) -> i64| -> u64 {
             list.iter().map(|m| u64::try_from(f(m)).unwrap_or(0)).sum()
         };
-        base.publish(
+        Ok(base.publish(
             head.map(|h| h.uri.as_str()),
             &Publish {
                 commit_id: m.commit_id.clone(),
@@ -818,19 +854,49 @@ impl ParquetSink {
                 total_files: sum(|f| i64::from(f.added_files) + i64::from(f.existing_files)),
                 total_rows: sum(|f| f.added_rows + f.existing_rows),
             },
-        )
+        ))
     }
 
-    /// Fails unless the table at `head` can take files of `schema`.
+    /// The table schema files of `arrow` are written under, and `arrow`
+    /// with its field ids: the table's ids by name and the next ones for
+    /// new columns, or ids by position for the first publish.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the table cannot take the columns.
+    fn table_for(
+        head: Option<&Head>,
+        arrow: &arrow_schema::Schema,
+    ) -> Result<(TableSchema, SchemaRef), Error> {
+        let (file, stamped) = TableSchema::of(arrow)?;
+        match head.and_then(|h| Some((h, h.metadata.schema()?))) {
+            Some((h, current)) => {
+                let table = current
+                    .extend(&file, h.metadata.next_schema_id())
+                    .map_err(|_| {
+                        Error::SchemaMismatch(format!(
+                            "the table has other columns ({}); the sink only adds nullable columns",
+                            current.difference(&file)
+                        ))
+                    })?;
+                let stamped = table.stamp(arrow)?;
+                Ok((table, stamped))
+            }
+            None => Ok((file, stamped)),
+        }
+    }
+
+    /// Fails unless the table at `head` can take files of `schema`: the
+    /// same columns, or the same with new optional columns appended.
     fn check_schema(head: Option<&Head>, schema: &TableSchema) -> Result<(), Error> {
         match head.and_then(|h| h.metadata.schema()) {
-            Some(current) if !current.same_columns(schema) => {
+            Some(current) if !current.same_columns(schema) && !current.evolves_to(schema) => {
                 let difference = match current.difference(schema) {
                     d if d.is_empty() => "the same columns in another order".to_owned(),
                     d => d,
                 };
                 Err(Error::SchemaMismatch(format!(
-                    "the table has other columns ({difference}); the sink does not evolve a table schema yet"
+                    "the table has other columns ({difference}); the sink only adds nullable columns"
                 )))
             }
             _ => Ok(()),
@@ -988,6 +1054,51 @@ impl ParquetSink {
     }
 }
 
+impl ParquetSink {
+    /// The writer of one data task attempt, under the table schema its plan
+    /// fixed, or with ids by position when it fixed none.
+    fn writer(
+        &self,
+        stream: &StreamRef,
+        generation: &Generation,
+        attempt: &Attempt,
+        schema: SchemaRef,
+    ) -> Result<ParquetWriter, Error> {
+        // The files take the ids the plan fixed, so every data task of a
+        // generation stamps the same ones; the commit refuses files whose
+        // ids the table no longer has.
+        let table = match &self.table {
+            Some(t) => {
+                let (file, _) = TableSchema::of(&schema)?;
+                let takes = t
+                    .extend(&file, t.schema_id.saturating_add(1))
+                    .is_ok_and(|e| e.same_columns(t));
+                if !takes {
+                    return Err(Error::SchemaMismatch(format!(
+                        "the data task writes other columns than its plan fixed ({})",
+                        t.difference(&file)
+                    )));
+                }
+                (t.clone(), t.stamp(&schema)?)
+            }
+            None => TableSchema::of(&schema)?,
+        };
+        ParquetWriter::new(
+            WriterParts {
+                store: Arc::clone(&self.store),
+                layout: self.layout.clone(),
+                options: self.options.clone(),
+                observer: Arc::clone(&self.observer),
+            },
+            stream,
+            generation,
+            attempt,
+            schema,
+            table,
+        )
+    }
+}
+
 impl Sink for ParquetSink {
     type Writer = ParquetWriter;
 
@@ -1027,18 +1138,7 @@ impl Sink for ParquetSink {
         attempt: &Attempt,
         schema: SchemaRef,
     ) -> impl std::future::Future<Output = Result<ParquetWriter, Error>> + Send {
-        std::future::ready(ParquetWriter::new(
-            WriterParts {
-                store: Arc::clone(&self.store),
-                layout: self.layout.clone(),
-                options: self.options.clone(),
-                observer: Arc::clone(&self.observer),
-            },
-            stream,
-            generation,
-            attempt,
-            schema,
-        ))
+        std::future::ready(self.writer(stream, generation, attempt, schema))
     }
 
     async fn read_marker(&self, location: &str) -> Result<DoneMarker, Error> {
@@ -1156,7 +1256,7 @@ impl Sink for ParquetSink {
                 list_uri,
                 &list,
                 (deleted_files, deleted_rows),
-            );
+            )?;
             self.observer.reached(Step::SnapshotWritten);
             if let Some(new) = self.pointer.swap(head.as_ref(), &next).await? {
                 self.observer.reached(Step::Published);
@@ -1207,8 +1307,9 @@ impl Sink for ParquetSink {
     }
 
     async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
-        let (table, _) = TableSchema::of(schema)?;
-        Self::check_schema(self.pointer.current().await?.as_ref(), &table)
+        let head = self.pointer.current().await?;
+        let (table, _) = Self::table_for(head.as_ref(), schema)?;
+        Self::check_schema(head.as_ref(), &table)
     }
 
     async fn cleanup(&self, generation: &Generation, commit_id: &CommitId) -> Result<u64, Error> {

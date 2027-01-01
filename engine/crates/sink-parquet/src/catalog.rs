@@ -649,17 +649,22 @@ impl RestPointer {
         ))
     }
 
-    /// Fails unless `head` holds files of `schema` at the sink's location.
+    /// Fails unless `head` can take files of `schema` at the sink's
+    /// location: the same columns, or the same with new nullable ones.
     fn check_created(&self, head: Head, schema: &TableSchema) -> Result<Head, Error> {
-        if head
-            .metadata
-            .schema()
-            .is_none_or(|c| !c.same_columns(schema))
-        {
+        let Some(current) = head.metadata.schema() else {
             return Err(Error::SchemaMismatch(
-                "the catalog table has other columns or field ids than the stream writes".into(),
+                "the catalog table has no current schema".into(),
             ));
-        }
+        };
+        current
+            .extend(schema, head.metadata.next_schema_id())
+            .map_err(|e| match e {
+                Error::SchemaMismatch(m) => {
+                    Error::SchemaMismatch(format!("the catalog table cannot take the stream: {m}"))
+                }
+                other => other,
+            })?;
         let at = head.metadata.location.trim_end_matches('/');
         match (self.config.location, self.config.vended_credentials) {
             (TableLocation::Sink, _) if at != self.location => {
@@ -722,6 +727,33 @@ impl RestPointer {
     /// The requirements and updates that turn `base` into `next`.
     fn commit_body(&self, base: &TableMetadata, next: &TableMetadata) -> Result<Value, Error> {
         let mut updates: Vec<Value> = Vec::new();
+        let mut requirements = vec![
+            json!({ "type": "assert-table-uuid", "uuid": base.table_uuid }),
+            json!({ "type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": base.current_snapshot_id }),
+        ];
+        // A new column: the schema goes in before the snapshot that names
+        // it, and only over the schema the files were stamped against.
+        if next.current_schema_id != base.current_schema_id {
+            let schema = next.schema().ok_or_else(|| {
+                Error::Invalid("the next table metadata has no current schema".into())
+            })?;
+            // A catalog assigns the id of an added schema itself; -1 names
+            // the one this commit adds. The requirements make it the id
+            // the files and the snapshot carry.
+            let id = if base.schema_by_id(schema.schema_id).is_none() {
+                updates.push(json!({
+                    "action": "add-schema",
+                    "schema": schema,
+                    "last-column-id": next.last_column_id,
+                }));
+                -1
+            } else {
+                schema.schema_id
+            };
+            updates.push(json!({ "action": "set-current-schema", "schema-id": id }));
+            requirements.push(json!({ "type": "assert-current-schema-id", "current-schema-id": base.current_schema_id }));
+            requirements.push(json!({ "type": "assert-last-assigned-field-id", "last-assigned-field-id": base.last_column_id }));
+        }
         let known: std::collections::HashSet<i64> =
             base.snapshots.iter().map(|s| s.snapshot_id).collect();
         for s in next
@@ -777,10 +809,7 @@ impl RestPointer {
             return Err(Error::Invalid("the catalog table has no uuid".into()));
         }
         Ok(json!({
-            "requirements": [
-                { "type": "assert-table-uuid", "uuid": base.table_uuid },
-                { "type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": base.current_snapshot_id },
-            ],
+            "requirements": requirements,
             "updates": updates,
         }))
     }
@@ -1470,6 +1499,59 @@ mod tests {
         .with_catalog(CatalogConfig::new(&f.uri, vec!["ns".into()], "t"))
         .unwrap_or_else(|e| unreachable!("{e}"));
         assert!(s.check_catalog().await.is_err());
+    }
+
+    #[test]
+    fn a_schema_the_table_holds_already_is_made_current_without_adding_it() {
+        let p = pointer(Maintenance::Engine);
+        let base = TableMetadata::new(
+            "s3://b/t",
+            TableSchema::of(&Schema::new(vec![Field::new("a", DataType::Int64, false)]))
+                .unwrap_or_else(|e| unreachable!("{e}"))
+                .0,
+            1,
+        );
+        let current = base.schema().cloned().unwrap_or_else(|| unreachable!());
+        let (file, _) = TableSchema::of(&Schema::new(vec![
+            Field::new("a", DataType::Int64, false),
+            Field::new("b", DataType::Int64, true),
+        ]))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let added = current
+            .extend(&file, base.next_schema_id())
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let next = base
+            .clone()
+            .with_schema(&added)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let actions = |body: &Value| -> Vec<String> {
+            body["updates"].as_array().map_or_else(Vec::new, |u| {
+                u.iter().map(|x| x["action"].to_string()).collect()
+            })
+        };
+        let fresh = p
+            .commit_body(&base, &next)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(
+            actions(&fresh).contains(&"\"add-schema\"".to_owned()),
+            "{fresh}"
+        );
+        // A table that holds the schema but another current one.
+        let mut held = next.clone();
+        held.current_schema_id = 0;
+        let again = p
+            .commit_body(&held, &next)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(
+            !actions(&again).contains(&"\"add-schema\"".to_owned()),
+            "{again}"
+        );
+        let set = again["updates"]
+            .as_array()
+            .and_then(|u| u.iter().find(|x| x["action"] == "set-current-schema"))
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(set["schema-id"], 1, "{again}");
     }
 
     #[test]

@@ -180,21 +180,26 @@ fn table(l: &Live) -> Table {
 /// A sink of `t` through the catalog at `uri`, with the table created the
 /// way the plan creates it.
 async fn sink(l: &Live, t: &Table, uri: &str, maintenance: Maintenance) -> ParquetSink {
+    let s = catalog_sink(l, t, uri, maintenance);
+    s.ensure_table(&schema()).await.unwrap();
+    s
+}
+
+/// The same sink without the plan's create, the way a data task opens it.
+fn catalog_sink(l: &Live, t: &Table, uri: &str, maintenance: Maintenance) -> ParquetSink {
     let mut c = CatalogConfig::new(uri, vec![t.namespace.clone()], &t.name);
     c.warehouse.clone_from(&l.warehouse);
     c.auth = l.auth.clone();
     c.maintenance = maintenance;
     c.timeout = Duration::from_secs(5);
-    let s = ParquetSink::new(
+    ParquetSink::new(
         Arc::clone(&l.store),
         Path::from(t.root.as_str()),
         &t.location,
         WriterOptions::default(),
     )
     .with_catalog(c)
-    .unwrap();
-    s.ensure_table(&schema()).await.unwrap();
-    s
+    .unwrap()
 }
 
 async fn staged(s: &ParquetSink, run: &str, rows: std::ops::Range<i64>) -> String {
@@ -249,7 +254,12 @@ async fn visible_ids(l: &Live, s: &ParquetSink) -> Vec<i64> {
             .unwrap()
         {
             let b = b.unwrap();
-            let col = b.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            let col = b
+                .column_by_name("id")
+                .unwrap()
+                .as_any()
+                .downcast_ref::<Int64Array>()
+                .unwrap();
             ids.extend(col.values().iter().copied());
         }
     }
@@ -261,6 +271,12 @@ async fn visible_ids(l: &Live, s: &ParquetSink) -> Vec<i64> {
 /// the table through the catalog, see exactly `expected`. Runs when
 /// `DEXAFLOW_ICEBERG_READERS` names a Python interpreter with both.
 fn assert_readers_agree(l: &Live, t: &Table, expected: &[i64]) {
+    let expected: Vec<Value> = expected.iter().map(|i| Value::from(*i)).collect();
+    assert_readers_see(l, t, "id", &expected);
+}
+
+/// The same for the values of `column`, sorted with nulls last.
+fn assert_readers_see(l: &Live, t: &Table, column: &str, expected: &[Value]) {
     let Some(python) = env("DEXAFLOW_ICEBERG_READERS") else {
         eprintln!("DEXAFLOW_ICEBERG_READERS is not set: the catalog reader check is skipped");
         return;
@@ -275,7 +291,7 @@ fn assert_readers_agree(l: &Live, t: &Table, expected: &[i64]) {
         .arg(&t.namespace)
         .arg(&t.name)
         .arg(&l.endpoint)
-        .arg("id")
+        .arg(column)
         .env("AWS_ACCESS_KEY_ID", &l.key)
         .env("AWS_SECRET_ACCESS_KEY", &l.secret)
         .output()
@@ -287,18 +303,19 @@ fn assert_readers_agree(l: &Live, t: &Table, expected: &[i64]) {
     );
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     for reader in ["pyiceberg", "duckdb"] {
-        let ids: Vec<i64> = v[reader]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|i| i.as_i64().unwrap())
-            .collect();
-        assert_eq!(ids, expected, "{reader}");
+        assert_eq!(v[reader].as_array().unwrap(), expected, "{reader}");
     }
 }
 
 /// The table as the catalog serves it.
 async fn load(l: &Live, t: &Table) -> Value {
+    let client = reqwest::Client::new();
+    let url = table_url(l, t).await;
+    serde_json::from_slice(&client.get(url).send().await.unwrap().bytes().await.unwrap()).unwrap()
+}
+
+/// The catalog address of the table.
+async fn table_url(l: &Live, t: &Table) -> String {
     let client = reqwest::Client::new();
     let mut url = format!("{}/v1/config", l.uri);
     if let Some(w) = &l.warehouse {
@@ -311,11 +328,87 @@ async fn load(l: &Live, t: &Table) -> Value {
         .as_str()
         .or_else(|| config["defaults"]["prefix"].as_str())
         .map_or_else(String::new, |p| format!("/{p}"));
-    let url = format!(
+    format!(
         "{}/v1{prefix}/namespaces/{}/tables/{}",
         l.uri, t.namespace, t.name
-    );
-    serde_json::from_slice(&client.get(url).send().await.unwrap().bytes().await.unwrap()).unwrap()
+    )
+}
+
+/// The test schema with a new `note` column first.
+fn noted_schema() -> SchemaRef {
+    Arc::new(Schema::new(vec![
+        Field::new("note", DataType::Utf8, false),
+        Field::new("id", DataType::Int64, false),
+        Field::new("name", DataType::Utf8, true),
+    ]))
+}
+
+fn noted(ids: std::ops::Range<i64>) -> RecordBatch {
+    let notes: Vec<String> = ids.clone().map(|i| format!("note {i}")).collect();
+    let names: Vec<String> = ids.clone().map(|i| format!("row {i}")).collect();
+    RecordBatch::try_new(
+        noted_schema(),
+        vec![
+            Arc::new(StringArray::from(notes)),
+            Arc::new(Int64Array::from_iter_values(ids)),
+            Arc::new(StringArray::from(names)),
+        ],
+    )
+    .unwrap()
+}
+
+/// An append of `ids` with the `note` column, planned the way the engine
+/// plans it: the table check first, then the data task.
+async fn noted_manifest(
+    at: (&Live, &Table, &str),
+    s: &ParquetSink,
+    run: &str,
+    ids: std::ops::Range<i64>,
+) -> Manifest {
+    planned_manifest(at, s, run, &noted(ids)).await
+}
+
+/// An append of `batch`, planned the way the engine plans it.
+async fn planned_manifest(
+    (l, t, uri): (&Live, &Table, &str),
+    s: &ParquetSink,
+    run: &str,
+    batch: &RecordBatch,
+) -> Manifest {
+    let schema = batch.schema();
+    s.accepts(&schema).await.unwrap();
+    s.ensure_table(&schema).await.unwrap();
+    let planned = s.table_schema(&schema).await.unwrap();
+    let data = catalog_sink(l, t, uri, Maintenance::Engine)
+        .with_table_schema(Some(&planned))
+        .unwrap();
+    let mut writer = data
+        .open(
+            &stream(),
+            &generation(run),
+            &Attempt::new("a", 1, 1).unwrap(),
+            Arc::clone(&schema),
+        )
+        .await
+        .unwrap();
+    writer.write(batch).await.unwrap();
+    let marker = writer.prepare().await.unwrap();
+    let done = data.read_marker(&marker).await.unwrap();
+    let head = s.read_cursor().await.unwrap();
+    Manifest::build(
+        CommitPlan {
+            stream: stream(),
+            generation: generation(run),
+            mode: LoadMode::Append,
+            expected: Expected::Cursor(head.and_then(|h| h.cursor)),
+            cursor_to: None,
+            cursor_column: None,
+            capture: dexaflow_engine_core::Capture::Cursor,
+            unique_key: Vec::new(),
+        },
+        vec![done],
+    )
+    .unwrap()
 }
 
 /// What the fault proxy does to the next table commit it sees.
@@ -639,6 +732,137 @@ async fn a_table_published_through_the_catalog_is_listed_and_readable() {
         load(&l, &t).await["metadata"]["current-snapshot-id"]
     );
     assert_eq!(after["metadata"]["snapshots"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_new_column_is_added_through_the_catalog_with_the_next_field_id() {
+    let Some(l) = live() else { return };
+    let t = table(&l);
+    let s = sink(&l, &t, &l.uri, Maintenance::Engine).await;
+    let m1 = manifest(&s, "r1", LoadMode::Append, Expected::Cursor(None), 0..3).await;
+    assert_eq!(s.commit(&m1).await.unwrap(), CommitOutcome::Applied);
+    let m2 = noted_manifest((&l, &t, &l.uri), &s, "r2", 10..12).await;
+    assert_eq!(s.commit(&m2).await.unwrap(), CommitOutcome::Applied);
+    let md = &load(&l, &t).await["metadata"];
+    assert_eq!(md["current-schema-id"], 1, "{md}");
+    assert_eq!(md["last-column-id"], 3, "{md}");
+    let schemas = md["schemas"].as_array().unwrap();
+    assert_eq!(schemas.len(), 2, "{md}");
+    let current = schemas.iter().find(|s| s["schema-id"] == 1).unwrap();
+    let note = &current["fields"][2];
+    assert_eq!(
+        (&note["name"], &note["id"], &note["required"]),
+        (&Value::from("note"), &Value::from(3), &Value::from(false)),
+        "{md}"
+    );
+    // The catalog does not keep the snapshot list in time order.
+    let current = md["snapshots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["snapshot-id"] == md["current-snapshot-id"])
+        .unwrap();
+    assert_eq!(current["schema-id"], 1, "{md}");
+    // A replay of the evolving commit changes nothing.
+    assert_eq!(s.commit(&m2).await.unwrap(), CommitOutcome::AlreadyApplied);
+    assert_eq!(
+        load(&l, &t).await["metadata"]["schemas"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    // A later generation with the same columns adds no schema.
+    let m3 = noted_manifest((&l, &t, &l.uri), &s, "r3", 20..21).await;
+    assert_eq!(s.commit(&m3).await.unwrap(), CommitOutcome::Applied);
+    assert_eq!(
+        load(&l, &t).await["metadata"]["schemas"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    // A second new column becomes schema 2, the current one.
+    let mut fields = noted_schema().fields().to_vec();
+    fields.push(Arc::new(Field::new("tag", DataType::Int64, true)));
+    let tagged = noted(30..31);
+    let mut columns = tagged.columns().to_vec();
+    columns.push(Arc::new(Int64Array::from(vec![Some(9)])));
+    let tagged = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
+    let m4 = planned_manifest((&l, &t, &l.uri), &s, "r4", &tagged).await;
+    assert_eq!(s.commit(&m4).await.unwrap(), CommitOutcome::Applied);
+    let md = &load(&l, &t).await["metadata"];
+    assert_eq!(md["current-schema-id"], 2, "{md}");
+    assert_eq!(md["last-column-id"], 4, "{md}");
+    assert_eq!(md["schemas"].as_array().unwrap().len(), 3, "{md}");
+    assert_eq!(visible_ids(&l, &s).await, [0, 1, 2, 10, 11, 20, 30]);
+    assert_readers_agree(&l, &t, &[0, 1, 2, 10, 11, 20, 30]);
+    // Rows written before the column was added read it as null.
+    let notes: Vec<Value> = ["note 10", "note 11", "note 20", "note 30"]
+        .into_iter()
+        .map(Value::from)
+        .chain(std::iter::repeat_n(Value::Null, 3))
+        .collect();
+    assert_readers_see(&l, &t, "note", &notes);
+    // Dropping the column is refused at plan.
+    assert!(matches!(
+        s.ensure_table(&schema()).await,
+        Err(Error::SchemaMismatch(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_schema_another_writer_set_after_the_plan_refuses_the_commit() {
+    let Some(l) = live() else { return };
+    let t = table(&l);
+    let p = proxy(&l.uri).await;
+    let s = sink(&l, &t, &p.uri, Maintenance::Engine).await;
+    let m1 = manifest(&s, "r1", LoadMode::Append, Expected::Cursor(None), 0..3).await;
+    assert_eq!(s.commit(&m1).await.unwrap(), CommitOutcome::Applied);
+    let m2 = noted_manifest((&l, &t, &p.uri), &s, "r2", 10..12).await;
+    // The sink reads the head and sends its commit; another writer adds
+    // its own column under the same ids before the commit arrives.
+    *p.fault.lock().await = Fault::Hold;
+    let held = tokio::spawn(async move { s.commit(&m2).await });
+    arrived(&p).await;
+    let other = serde_json::json!({
+        "requirements": [],
+        "updates": [
+            { "action": "add-schema", "last-column-id": 3, "schema": {
+                "type": "struct", "schema-id": 1, "fields": [
+                    { "id": 1, "name": "id", "required": true, "type": "long" },
+                    { "id": 2, "name": "name", "required": false, "type": "string" },
+                    { "id": 3, "name": "other", "required": false, "type": "int" },
+                ]}},
+            { "action": "set-current-schema", "schema-id": -1 },
+        ],
+    });
+    let answer = reqwest::Client::new()
+        .post(table_url(&l, &t).await)
+        .header("content-type", "application/json")
+        .body(other.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        answer.status().is_success(),
+        "{}",
+        answer.text().await.unwrap()
+    );
+    p.n.release.notify_one();
+    // The requirement refuses the commit, and the reloaded head no longer
+    // takes the files: their ids name another column now.
+    let refused = tokio::time::timeout(Duration::from_secs(60), held)
+        .await
+        .expect("the held commit never ended")
+        .unwrap();
+    assert!(
+        matches!(&refused, Err(Error::SchemaMismatch(_))),
+        "{refused:?}"
+    );
+    assert_eq!(p.n.conflicts.load(Ordering::SeqCst), 1);
+    let md = &load(&l, &t).await["metadata"];
+    assert_eq!(md["snapshots"].as_array().unwrap().len(), 1, "{md}");
 }
 
 #[tokio::test]

@@ -248,6 +248,44 @@ impl TableMetadata {
         serde_json::to_vec(self).map_err(|e| Error::Invalid(e.to_string()))
     }
 
+    /// The id a schema added to this table takes.
+    pub(crate) fn next_schema_id(&self) -> i32 {
+        self.schemas.iter().map(|s| s.schema_id).max().unwrap_or(-1) + 1
+    }
+
+    /// This table with `schema` current: added when it is new, with the
+    /// last column id moved past its columns.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the table holds another schema under
+    /// that id: someone changed the table since the plan stamped the files.
+    pub(crate) fn with_schema(mut self, schema: &TableSchema) -> Result<Self, Error> {
+        match self
+            .schemas
+            .iter()
+            .find(|s| s.schema_id == schema.schema_id)
+        {
+            Some(s) if !s.same_columns(schema) => {
+                return Err(Error::SchemaMismatch(format!(
+                    "the table took another schema {} since the files were written ({})",
+                    schema.schema_id,
+                    s.difference(schema)
+                )));
+            }
+            Some(_) => {}
+            None => self.schemas.push(schema.clone()),
+        }
+        self.current_schema_id = schema.schema_id;
+        self.last_column_id = self.last_column_id.max(schema.last_column_id());
+        Ok(self)
+    }
+
+    /// The schema stored under `id`.
+    pub(crate) fn schema_by_id(&self, id: i32) -> Option<&TableSchema> {
+        self.schemas.iter().find(|s| s.schema_id == id)
+    }
+
     /// The schema readers use.
     pub(crate) fn schema(&self) -> Option<&TableSchema> {
         self.schemas
@@ -436,6 +474,52 @@ mod tests {
             bad.identity(),
             Err(dexaflow_engine_core::Error::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn a_table_without_schemas_gives_the_first_id() {
+        let mut t = table();
+        assert_eq!(t.next_schema_id(), 1);
+        t.schemas.clear();
+        assert_eq!(t.next_schema_id(), 0);
+    }
+
+    #[test]
+    fn a_schema_is_added_once_and_never_over_another_under_its_id() {
+        let t = table();
+        let base = t.schema().cloned().unwrap_or_else(|| unreachable!());
+        let file = |name: &str| {
+            TableSchema::of(&Schema::new(vec![
+                Field::new("a", DataType::Int64, false),
+                Field::new(name, DataType::Utf8, true),
+            ]))
+            .unwrap_or_else(|e| unreachable!("{e}"))
+            .0
+        };
+        let ours = base
+            .extend(&file("b"), t.next_schema_id())
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        let next = t
+            .clone()
+            .with_schema(&ours)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(
+            (
+                next.schemas.len(),
+                next.current_schema_id,
+                next.last_column_id
+            ),
+            (2, 1, 2)
+        );
+        let again = next
+            .clone()
+            .with_schema(&ours)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(again.schemas.len(), 2);
+        let theirs = base
+            .extend(&file("c"), t.next_schema_id())
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(next.with_schema(&theirs).is_err());
     }
 
     fn table() -> TableMetadata {
