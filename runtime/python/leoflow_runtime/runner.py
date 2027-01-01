@@ -244,7 +244,9 @@ def run(entrypoint: str) -> None:
     bash_task = _is_task_bash(fn)
     # The Task SDK's decorator and operator both keep multiple_outputs, the
     # decorator's inferred from a Mapping return annotation when not given.
-    multiple_outputs = bool(getattr(fn, "multiple_outputs", False))
+    # A task with do_xcom_push=False pushes no item either, as the SDK's
+    # _push_xcom_if_needed returns before unrolling the result.
+    multiple_outputs = bool(getattr(fn, "multiple_outputs", False)) and _pushes_xcom(fn)
     # Airflow TaskFlow @task decorators are not executed when called directly:
     # calling them returns an XComArg (a task reference), not the function's
     # result. Unwrap to the underlying Python function so we run the user's code
@@ -402,6 +404,15 @@ def _exec_task_bash(fn_name: str, command) -> None:
     sys.stdout.flush()
     sys.stderr.flush()
     run_bash(command)
+
+
+def _pushes_xcom(obj) -> bool:
+    """Report whether a loaded task pushes its result: do_xcom_push, kept in
+    ``.kwargs`` by a TaskFlow decorator and as an attribute by an operator."""
+    kwargs = getattr(obj, "kwargs", None)
+    if isinstance(kwargs, dict) and "do_xcom_push" in kwargs:
+        return bool(kwargs["do_xcom_push"])
+    return bool(getattr(obj, "do_xcom_push", True))
 
 
 def _push_multiple_outputs(result, ti) -> None:
