@@ -44,3 +44,20 @@ fn wipe_empties_every_string_at_any_depth() {
     wipe(&mut v);
     assert_eq!(v, json!({"a": "", "b": ["", {"c": ""}], "n": 1}));
 }
+
+#[test]
+fn the_text_of_the_plain_extras_is_wiped() {
+    let mut extras = Extras(map(json!({"password": "x", "port": 1})));
+    extras.zeroize();
+    assert_eq!(*extras, map(json!({"password": "", "port": 1})));
+}
+
+#[test]
+fn a_credential_is_known_by_its_name_with_or_without_the_prefix() {
+    for name in ["token", "extra__aws__aws_session_token", "keyfile_dict"] {
+        assert!(is_secret(name), "{name}");
+    }
+    for name in ["token_url", "extra__aws__region_name", "key_path"] {
+        assert!(!is_secret(name), "{name}");
+    }
+}

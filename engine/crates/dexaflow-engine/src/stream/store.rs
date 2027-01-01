@@ -130,6 +130,7 @@ pub fn open_at(place: &Place<'_>, conn: &Connection, role: &str) -> Result<Opene
 
 /// A string extra, under its name or Airflow's prefixed form.
 pub(super) fn extra<'a>(conn: &'a Connection, prefix: &str, name: &str) -> Option<&'a str> {
+    debug_assert!(!super::secret::is_secret(name), "{name} is a credential");
     conn.extras
         .get(name)
         .or_else(|| conn.extras.get(&format!("extra__{prefix}__{name}")))

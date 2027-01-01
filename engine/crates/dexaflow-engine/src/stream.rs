@@ -88,7 +88,7 @@ pub struct Connection {
     pub secret: Option<Secret>,
     /// The connection's extra, as a JSON object. A credential among them is
     /// null here and read with [`Connection::secret_extra`].
-    pub extras: Map<String, Value>,
+    pub extras: Zeroizing<secret::Extras>,
     secret_extras: BTreeMap<String, Secret>,
 }
 
@@ -121,7 +121,7 @@ impl From<ConnectionFields> for Connection {
             database: f.database,
             user: f.user,
             secret: f.secret,
-            extras: f.extras,
+            extras: Zeroizing::new(secret::Extras(f.extras)),
             secret_extras,
         }
     }
@@ -132,12 +132,6 @@ impl Connection {
     #[must_use]
     pub fn secret_extra(&self, name: &str) -> Option<&Secret> {
         self.secret_extras.get(name)
-    }
-}
-
-impl Drop for Connection {
-    fn drop(&mut self) {
-        self.extras.values_mut().for_each(secret::wipe);
     }
 }
 

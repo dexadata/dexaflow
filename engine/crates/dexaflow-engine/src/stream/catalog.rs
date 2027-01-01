@@ -68,6 +68,7 @@ const KNOWN_EXTRAS: &[&str] = &[
 ];
 
 fn text<'a>(conn: &'a Connection, name: &str) -> Option<&'a str> {
+    debug_assert!(!super::secret::is_secret(name), "{name} is a credential");
     conn.extras
         .get(name)
         .and_then(Value::as_str)

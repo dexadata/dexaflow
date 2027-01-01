@@ -46,18 +46,42 @@ const SECRET_EXTRAS: &[&str] = &["token", "aws_session_token", KEYFILE_EXTRA];
 /// A service account key, as a JSON string or a JSON object.
 const KEYFILE_EXTRA: &str = "keyfile_dict";
 
+/// Whether the extra `name` is a credential, so that it is a [`Secret`] and
+/// null among the plain extras. Every reader of a plain extra asserts it is
+/// not: the null would read as an extra nobody set.
+pub(super) fn is_secret(name: &str) -> bool {
+    SECRET_EXTRAS.contains(&name.rsplit("__").next().unwrap_or(name))
+}
+
+/// The extras of a connection that are not credentials. Their text is wiped
+/// too, since one the engine does not know may be a credential.
+pub struct Extras(pub(super) Map<String, Value>);
+
+impl std::ops::Deref for Extras {
+    type Target = Map<String, Value>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Zeroize for Extras {
+    fn zeroize(&mut self) {
+        self.0.values_mut().for_each(wipe);
+    }
+}
+
 /// Moves the credentials out of `extras`. Each leaves its name behind with a
 /// null, so a connector that refuses an extra it does not read still sees it.
 pub(super) fn lift(extras: &mut Map<String, Value>) -> BTreeMap<String, Secret> {
     let mut out = BTreeMap::new();
     for (name, value) in extras.iter_mut() {
-        let base = name.rsplit("__").next().unwrap_or(name);
-        if !SECRET_EXTRAS.contains(&base) {
+        if !is_secret(name) {
             continue;
         }
         let secret = if let Value::String(s) = value {
             std::mem::take(s)
-        } else if base == KEYFILE_EXTRA {
+        } else if name.ends_with(KEYFILE_EXTRA) {
             value.to_string()
         } else {
             continue;

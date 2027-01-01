@@ -39,7 +39,7 @@ pub fn sink(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSink, RunErr
     let id = &spec.sink.conn_id;
     let contract = |e: &dyn std::fmt::Display| RunError::Contract(format!("connection {id}: {e}"));
     // The driver reads the connection's extras less the sink's own.
-    let mut extras = conn.extras.clone();
+    let mut extras = serde_json::Map::clone(&conn.extras);
     extras.remove(RETENTION_EXTRA);
     let stage_schema = match extras.remove(STAGE_SCHEMA_EXTRA) {
         None | Some(serde_json::Value::Null) => None,

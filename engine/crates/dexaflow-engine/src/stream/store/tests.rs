@@ -273,3 +273,15 @@ fn a_source_path_that_leaves_its_connection_names_source_table() {
         "{e}"
     );
 }
+
+/// A reader that asks the plain extras for a credential gets a null, as if
+/// nobody had set it; it fails here instead of running without it.
+#[test]
+#[should_panic(expected = "keyfile_dict is a credential")]
+fn a_credential_read_as_a_plain_extra_fails_the_test() {
+    let conn: Connection = serde_json::from_value(serde_json::json!({
+        "conn_type": "gcs", "extras": {"keyfile_dict": "{}"}
+    }))
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let _ = extra(&conn, "google_cloud_platform", "keyfile_dict");
+}
