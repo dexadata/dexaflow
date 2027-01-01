@@ -1,7 +1,8 @@
 name: Engine test environment
 description: >-
   The servers, toolchain, cargo tools and readers the engine tests and the
-  mutation shards need: a Postgres with TLS for the conformance kit, the S3
+  mutation shards need: a Postgres and a MySQL with TLS for the conformance
+  kits, the S3
   bucket of the stream tests (the job declares the LocalStack service), the
   pinned Rust toolchain, the cached cargo tools and build, and the Iceberg
   readers of the kill injection suite. Run after checkout.
@@ -41,6 +42,35 @@ runs:
           sleep 2
         done
         docker logs engine-pg
+        exit 1
+
+    - name: Start a MySQL server with TLS for the conformance kit
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        # As for Postgres: a service container cannot take server options.
+        # The kit connects in plain text; its TLS test reaches the same
+        # server as localhost, with a certificate a throwaway root signs.
+        # MySQL 8.4 is the long term release; the kit also passed on 9.7.
+        mkdir mysql-tls && cd mysql-tls
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+          -keyout root.key -out root.pem -days 1 -subj "/CN=engine CI root"
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+          -keyout server.key -out server.csr -subj "/CN=localhost"
+        printf 'subjectAltName=DNS:localhost\n' > san.cnf
+        openssl x509 -req -in server.csr -CA root.pem -CAkey root.key -CAcreateserial \
+          -out server.crt -days 1 -extfile san.cnf
+        chmod 644 server.key
+        docker run -d --name engine-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root \
+          -v "$PWD:/certs:ro" \
+          mirror.gcr.io/library/mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea \
+          --ssl-ca=/certs/root.pem --ssl-cert=/certs/server.crt --ssl-key=/certs/server.key
+        echo "DEXAFLOW_ENGINE_TEST_MYSQL_TLS_ROOT=$PWD/root.pem" >> "$GITHUB_ENV"
+        for _ in $(seq 1 60); do
+          if docker exec engine-mysql mysqladmin ping -h 127.0.0.1 -proot --silent; then exit 0; fi
+          sleep 2
+        done
+        docker logs engine-mysql
         exit 1
 
     - name: Create the S3 bucket of the stream tests

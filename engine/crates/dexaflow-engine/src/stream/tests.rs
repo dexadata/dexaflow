@@ -157,6 +157,7 @@ fn every_mode_and_schema_setting_reads() {
         for (setting, want_change) in [
             ("fail", SchemaChange::Fail),
             ("add_columns", SchemaChange::AddColumns),
+            ("ignore", SchemaChange::IgnoreNew),
             ("ignore_new", SchemaChange::IgnoreNew),
         ] {
             let scratch = Scratch::new();
@@ -287,6 +288,66 @@ fn accepts_a_bigquery_sink_at_its_limits() {
         }))
         .unwrap_or_else(|e| panic!("{table}: {e}"));
         assert_eq!(sink.validate(), Ok(()), "{table}");
+    }
+}
+
+/// A Postgres sink is a `schema.table` on its connection and stages
+/// nothing, so it names no path.
+#[test]
+fn accepts_a_postgres_sink_with_a_table_and_no_path() {
+    let sink: super::Sink = serde_json::from_value(serde_json::json!({
+        "conn_id": "b",
+        "format": "postgres",
+        "table": "analytics.orders",
+    }))
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(sink.validate(), Ok(()));
+    assert_eq!(sink.format(), super::Format::Postgres);
+}
+
+#[test]
+fn refuses_a_postgres_sink_that_does_not_name_one_table() {
+    let bad = [
+        (
+            r#"{"conn_id":"b","format":"postgres"}"#,
+            "sink.table is required",
+        ),
+        (
+            r#"{"conn_id":"b","format":"postgres","table":"orders"}"#,
+            "schema.table",
+        ),
+        (
+            r#"{"conn_id":"b","format":"postgres","table":"db.s.orders"}"#,
+            "schema.table",
+        ),
+        (
+            r#"{"conn_id":"b","format":"postgres","table":".orders"}"#,
+            "schema.table",
+        ),
+        (
+            r#"{"conn_id":"b","format":"postgres","table":"s.t","path":"p"}"#,
+            "sink.path",
+        ),
+        (
+            r#"{"conn_id":"b","format":"postgres","table":"s.t","cluster_by":["id"]}"#,
+            "only for format bigquery",
+        ),
+        (
+            r#"{"conn_id":"b","format":"parquet"}"#,
+            "sink.path is empty",
+        ),
+        (
+            r#"{"conn_id":"b","format":"bigquery","table":"d.t"}"#,
+            "sink.path is empty",
+        ),
+    ];
+    for (sink, want) in bad {
+        let sink: super::Sink =
+            serde_json::from_str(sink).unwrap_or_else(|e| panic!("{sink}: {e}"));
+        let Err(text) = sink.validate() else {
+            panic!("{sink:?} was accepted");
+        };
+        assert!(text.contains(want), "{sink:?}: {text} does not name {want}");
     }
 }
 

@@ -39,7 +39,9 @@ use serde::Deserialize;
 
 use crate::catalog::{CatalogConfig, Maintenance, RestPointer, TableLocation};
 use crate::iceberg::avro::{self, DataFile, Entry, ManifestFile, Status};
-use crate::iceberg::metadata::{Publish, StoredCursor, TableMetadata, sha256_hex, snapshot_id};
+use crate::iceberg::metadata::{
+    CURSOR_INLINE_MAX, Publish, StoredCursor, TableMetadata, sha256_hex, snapshot_id,
+};
 use crate::iceberg::schema::TableSchema;
 use crate::layout::Layout;
 use crate::pointer::{Head, MetadataFiles, TablePointer};
@@ -92,6 +94,7 @@ struct Read {
 }
 
 /// The Parquet sink of one stream, rooted at a prefix of an object store.
+#[derive(Clone)]
 pub struct ParquetSink {
     store: Arc<dyn ObjectStore>,
     pub(crate) layout: Layout,
@@ -102,6 +105,9 @@ pub struct ParquetSink {
     pointer: Arc<dyn TablePointer>,
     catalog: Option<Arc<RestPointer>>,
     endpoint_check: Arc<EndpointCheck>,
+    /// The table schema the plan fixed for this generation's files: their
+    /// field ids by name and the next ids for new columns.
+    table: Option<TableSchema>,
 }
 
 /// Decides whether the storage endpoint a catalog vends keys for may take
@@ -148,6 +154,7 @@ impl ParquetSink {
             pointer,
             catalog: None,
             endpoint_check: Arc::new(|_| Ok(())),
+            table: None,
         }
     }
 
@@ -259,6 +266,40 @@ impl ParquetSink {
         })
     }
 
+    /// Checks at plan, before any data task runs, that this sink can keep
+    /// `cursor`, the cursor a generation publishes. A cursor longer than
+    /// the table properties take lives in the engine manifest, which no
+    /// snapshot names, so a catalog that removes such files would take the
+    /// table's cursor with it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a long cursor on such a catalog.
+    pub fn check_cursor(&self, cursor: Option<&Cursor>) -> Result<(), Error> {
+        if self.unreferenced_after().is_some()
+            && matches!(cursor.map(StoredCursor::of), Some(StoredCursor::Digest(_)))
+        {
+            return Err(Error::Invalid(format!(
+                "the cursor is longer than {CURSOR_INLINE_MAX} bytes, and this catalog removes \
+                 the files no snapshot names, where a longer cursor is kept; use a shorter \
+                 cursor column"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The age past which the catalog removes a file no snapshot names, and
+    /// its profile's default, when the connection set an age above that
+    /// default: a table configured so is safe, a mistyped age is not.
+    #[must_use]
+    pub fn unreferenced_age_raised(&self) -> Option<(Duration, Duration)> {
+        let c = self.catalog.as_ref()?.config();
+        let default = c.profile.profile().removes_unreferenced_after?;
+        c.unreferenced_after
+            .filter(|set| *set > default)
+            .map(|set| (set, default))
+    }
+
     /// Proves the catalog's commit path before any data is written: the
     /// configuration answers, the commit endpoint is listed when the
     /// catalog lists endpoints, and, for a table that exists, a commit
@@ -289,6 +330,37 @@ impl ParquetSink {
     /// [`Error::Invalid`] for one elsewhere or a refused create,
     /// [`Error::Store`] when the catalog cannot be reached.
     pub async fn ensure_table(&self, schema: &SchemaRef) -> Result<(), Error> {
+        self.ensure_catalog_table(schema).await
+    }
+
+    /// The table schema files of `schema` are written under, as JSON: the
+    /// published table's field ids by name and the next ids for new
+    /// columns, or ids by position for the first publish. The plan reads
+    /// it once and hands it to every data task of the generation through
+    /// [`ParquetSink::with_table_schema`], so a data task never reads the
+    /// head, which may move before one of them retries.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the table cannot take the columns,
+    /// [`Error::Store`] when the head cannot be read.
+    pub async fn table_schema(&self, schema: &arrow_schema::Schema) -> Result<String, Error> {
+        let head = self.pointer.current().await?;
+        Self::table_for(head.as_ref(), schema)?.0.to_json()
+    }
+
+    /// Writes files under `table`, the JSON [`ParquetSink::table_schema`]
+    /// gave the plan. Without one the files take field ids by position.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `table` does not decode.
+    pub fn with_table_schema(mut self, table: Option<&str>) -> Result<Self, Error> {
+        self.table = table.map(TableSchema::from_json).transpose()?;
+        Ok(self)
+    }
+
+    async fn ensure_catalog_table(&self, schema: &SchemaRef) -> Result<(), Error> {
         let Some(c) = &self.catalog else {
             return Ok(());
         };
@@ -338,9 +410,22 @@ impl ParquetSink {
         (self.clock)()
     }
 
-    /// The oldest a file or a manifest may be for a commit to publish it.
+    /// The oldest a file or a manifest may be for a commit to publish it:
+    /// half the retention, or half the age past which the catalog removes
+    /// a file no snapshot names when that is shorter, so the catalog never
+    /// removes a file this commit is about to name.
     fn publish_window(&self) -> Duration {
-        self.retention / 2
+        self.unreferenced_after()
+            .map_or(self.retention, |after| after.min(self.retention))
+            / 2
+    }
+
+    /// The age past which the catalog removes a file under the table that
+    /// no snapshot names, when it does.
+    fn unreferenced_after(&self) -> Option<Duration> {
+        self.catalog
+            .as_ref()
+            .and_then(|c| c.config().unreferenced_after)
     }
 
     fn older_than(&self, at: SystemTime, age: Duration) -> bool {
@@ -792,16 +877,16 @@ impl ParquetSink {
         manifest_list: String,
         list: &[ManifestFile],
         (deleted_files, deleted_rows): (u64, u64),
-    ) -> TableMetadata {
+    ) -> Result<TableMetadata, Error> {
         let now = millis(self.now());
         let base = match head {
-            Some(h) => h.metadata.clone(),
+            Some(h) => h.metadata.clone().with_schema(schema)?,
             None => TableMetadata::new(self.layout.location(), schema.clone(), now),
         };
         let sum = |f: fn(&ManifestFile) -> i64| -> u64 {
             list.iter().map(|m| u64::try_from(f(m)).unwrap_or(0)).sum()
         };
-        base.publish(
+        Ok(base.publish(
             head.map(|h| h.uri.as_str()),
             &Publish {
                 commit_id: m.commit_id.clone(),
@@ -818,19 +903,49 @@ impl ParquetSink {
                 total_files: sum(|f| i64::from(f.added_files) + i64::from(f.existing_files)),
                 total_rows: sum(|f| f.added_rows + f.existing_rows),
             },
-        )
+        ))
     }
 
-    /// Fails unless the table at `head` can take files of `schema`.
+    /// The table schema files of `arrow` are written under, and `arrow`
+    /// with its field ids: the table's ids by name and the next ones for
+    /// new columns, or ids by position for the first publish.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SchemaMismatch`] when the table cannot take the columns.
+    fn table_for(
+        head: Option<&Head>,
+        arrow: &arrow_schema::Schema,
+    ) -> Result<(TableSchema, SchemaRef), Error> {
+        let (file, stamped) = TableSchema::of(arrow)?;
+        match head.and_then(|h| Some((h, h.metadata.schema()?))) {
+            Some((h, current)) => {
+                let table = current
+                    .extend(&file, h.metadata.next_schema_id())
+                    .map_err(|_| {
+                        Error::SchemaMismatch(format!(
+                            "the table has other columns ({}); the sink only adds nullable columns",
+                            current.difference(&file)
+                        ))
+                    })?;
+                let stamped = table.stamp(arrow)?;
+                Ok((table, stamped))
+            }
+            None => Ok((file, stamped)),
+        }
+    }
+
+    /// Fails unless the table at `head` can take files of `schema`: the
+    /// same columns, or the same with new optional columns appended.
     fn check_schema(head: Option<&Head>, schema: &TableSchema) -> Result<(), Error> {
         match head.and_then(|h| h.metadata.schema()) {
-            Some(current) if !current.same_columns(schema) => {
+            Some(current) if !current.same_columns(schema) && !current.evolves_to(schema) => {
                 let difference = match current.difference(schema) {
                     d if d.is_empty() => "the same columns in another order".to_owned(),
                     d => d,
                 };
                 Err(Error::SchemaMismatch(format!(
-                    "the table has other columns ({difference}); the sink does not evolve a table schema yet"
+                    "the table has other columns ({difference}); the sink only adds nullable columns"
                 )))
             }
             _ => Ok(()),
@@ -842,9 +957,15 @@ impl ParquetSink {
     async fn long_cursor(&self, id: &CommitId, digest: &str) -> Result<Cursor, Error> {
         let rel = Layout::manifest(id);
         let m: Manifest = self.get_json(&rel).await?.ok_or_else(|| {
-            Error::Invalid(format!(
-                "manifest {rel} holds the cursor of the table and is missing"
-            ))
+            Error::Invalid(if self.unreferenced_after().is_some() {
+                format!(
+                    "manifest {rel} holds the cursor of the table and is missing: this catalog \
+                     removes files no snapshot names, so reset the stream's cursor (a new sink \
+                     table or a replace) and use a cursor of at most {CURSOR_INLINE_MAX} bytes"
+                )
+            } else {
+                format!("manifest {rel} holds the cursor of the table and is missing")
+            })
         })?;
         match m.cursor_to {
             Some(c) if sha256_hex(c.0.as_bytes()) == digest => Ok(c),
@@ -988,6 +1109,51 @@ impl ParquetSink {
     }
 }
 
+impl ParquetSink {
+    /// The writer of one data task attempt, under the table schema its plan
+    /// fixed, or with ids by position when it fixed none.
+    fn writer(
+        &self,
+        stream: &StreamRef,
+        generation: &Generation,
+        attempt: &Attempt,
+        schema: SchemaRef,
+    ) -> Result<ParquetWriter, Error> {
+        // The files take the ids the plan fixed, so every data task of a
+        // generation stamps the same ones; the commit refuses files whose
+        // ids the table no longer has.
+        let table = match &self.table {
+            Some(t) => {
+                let (file, _) = TableSchema::of(&schema)?;
+                let takes = t
+                    .extend(&file, t.schema_id.saturating_add(1))
+                    .is_ok_and(|e| e.same_columns(t));
+                if !takes {
+                    return Err(Error::SchemaMismatch(format!(
+                        "the data task writes other columns than its plan fixed ({})",
+                        t.difference(&file)
+                    )));
+                }
+                (t.clone(), t.stamp(&schema)?)
+            }
+            None => TableSchema::of(&schema)?,
+        };
+        ParquetWriter::new(
+            WriterParts {
+                store: Arc::clone(&self.store),
+                layout: self.layout.clone(),
+                options: self.options.clone(),
+                observer: Arc::clone(&self.observer),
+            },
+            stream,
+            generation,
+            attempt,
+            schema,
+            table,
+        )
+    }
+}
+
 impl Sink for ParquetSink {
     type Writer = ParquetWriter;
 
@@ -1027,18 +1193,7 @@ impl Sink for ParquetSink {
         attempt: &Attempt,
         schema: SchemaRef,
     ) -> impl std::future::Future<Output = Result<ParquetWriter, Error>> + Send {
-        std::future::ready(ParquetWriter::new(
-            WriterParts {
-                store: Arc::clone(&self.store),
-                layout: self.layout.clone(),
-                options: self.options.clone(),
-                observer: Arc::clone(&self.observer),
-            },
-            stream,
-            generation,
-            attempt,
-            schema,
-        ))
+        std::future::ready(self.writer(stream, generation, attempt, schema))
     }
 
     async fn read_marker(&self, location: &str) -> Result<DoneMarker, Error> {
@@ -1097,10 +1252,19 @@ impl Sink for ParquetSink {
                 "manifest commit id does not match its generation".into(),
             ));
         }
+        if manifest.mode == LoadMode::Merge {
+            // A merge needs the delete files of a later slice (ADR 0127
+            // amendment of 2026-12-31); the plan refuses it before this.
+            return Err(Error::Invalid(
+                "the Parquet sink does not merge yet; use append or replace".into(),
+            ));
+        }
         let mut head = self.pointer.current().await?;
         if let Some(outcome) = self.decided(head.as_ref(), manifest).await? {
             return Ok(outcome);
         }
+        // The plan refused it already; a commit of an older plan may not.
+        self.check_cursor(manifest.cursor_to.as_ref())?;
         // The engine manifest goes first, so the sweep sees what this commit
         // is about to publish; the files are checked after it.
         let published = self.write_manifest(manifest).await?;
@@ -1149,7 +1313,7 @@ impl Sink for ParquetSink {
                 list_uri,
                 &list,
                 (deleted_files, deleted_rows),
-            );
+            )?;
             self.observer.reached(Step::SnapshotWritten);
             if let Some(new) = self.pointer.swap(head.as_ref(), &next).await? {
                 self.observer.reached(Step::Published);
@@ -1200,8 +1364,9 @@ impl Sink for ParquetSink {
     }
 
     async fn accepts(&self, schema: &arrow_schema::Schema) -> Result<(), Error> {
-        let (table, _) = TableSchema::of(schema)?;
-        Self::check_schema(self.pointer.current().await?.as_ref(), &table)
+        let head = self.pointer.current().await?;
+        let (table, _) = Self::table_for(head.as_ref(), schema)?;
+        Self::check_schema(head.as_ref(), &table)
     }
 
     async fn cleanup(&self, generation: &Generation, commit_id: &CommitId) -> Result<u64, Error> {

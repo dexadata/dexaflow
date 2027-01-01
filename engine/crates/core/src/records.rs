@@ -111,6 +111,33 @@ pub enum LoadMode {
     Replace,
     /// The generation's files are added to what was published before.
     Append,
+    /// The generation's rows are merged into what was published before by
+    /// the stream's unique key (ADR 0127 amendment of 2026-12-31): a key
+    /// the target holds is updated, a new one inserted, and with log
+    /// capture a key whose last change is a delete is removed. Only a
+    /// transactional sink offers it.
+    Merge,
+}
+
+impl LoadMode {
+    /// The name a stream gives it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Replace => "replace",
+            Self::Append => "append",
+            Self::Merge => "merge",
+        }
+    }
+}
+
+/// Whether a list is empty, which is not written.
+#[allow(
+    clippy::ptr_arg,
+    reason = "serde calls it with a reference to the field"
+)]
+fn no_key(key: &Vec<String>) -> bool {
+    key.is_empty()
 }
 
 /// A position in the source, opaque to the engine. A source writes and
@@ -185,14 +212,15 @@ pub struct StreamIdentity {
     /// a scheduled stream.
     #[serde(default, skip_serializing_if = "Capture::is_cursor")]
     pub capture: Capture,
+    /// The columns a merge matches rows by, in order; empty for the other
+    /// modes. A stream whose key changes is another stream.
+    #[serde(default, skip_serializing_if = "no_key")]
+    pub unique_key: Vec<String>,
 }
 
 impl fmt::Display for StreamIdentity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mode = match self.mode {
-            LoadMode::Replace => "replace",
-            LoadMode::Append => "append",
-        };
+        let mode = self.mode.name();
         write!(
             f,
             "stream {} of DAG {} (tenant {}), mode {mode}",
@@ -204,6 +232,11 @@ impl fmt::Display for StreamIdentity {
             (_, Capture::Log) => f.write_str(", log capture"),
             (Some(c), Capture::Cursor) => write!(f, ", cursor column {c}"),
             (None, Capture::Cursor) => f.write_str(", no cursor"),
+        }?;
+        if self.unique_key.is_empty() {
+            Ok(())
+        } else {
+            write!(f, ", unique key {}", self.unique_key.join(", "))
         }
     }
 }
@@ -288,6 +321,9 @@ pub struct Manifest {
     /// How the stream reads its source, recorded with the head.
     #[serde(default, skip_serializing_if = "Capture::is_cursor")]
     pub capture: Capture,
+    /// The unique key of a merge, recorded with the head.
+    #[serde(default, skip_serializing_if = "no_key")]
+    pub unique_key: Vec<String>,
     /// Fingerprint of the schema of every file.
     pub schema: String,
     /// The sink's description of that schema, from the markers.
@@ -321,6 +357,9 @@ pub struct CommitPlan {
     /// How the stream reads its source.
     #[serde(default, skip_serializing_if = "Capture::is_cursor")]
     pub capture: Capture,
+    /// The unique key of a merge; empty for the other modes.
+    #[serde(default, skip_serializing_if = "no_key")]
+    pub unique_key: Vec<String>,
 }
 
 impl Manifest {
@@ -332,6 +371,7 @@ impl Manifest {
             mode: self.mode,
             cursor_column: self.cursor_column.clone(),
             capture: self.capture,
+            unique_key: self.unique_key.clone(),
         }
     }
 
@@ -408,6 +448,7 @@ impl Manifest {
             cursor_to: plan.cursor_to,
             cursor_column: plan.cursor_column,
             capture: plan.capture,
+            unique_key: plan.unique_key.clone(),
             schema: schema.unwrap_or_default(),
             table_schema,
             rows,
@@ -466,6 +507,7 @@ mod tests {
             cursor_to: Some(Cursor("10".into())),
             cursor_column: None,
             capture: crate::Capture::Cursor,
+            unique_key: Vec::new(),
         }
     }
 
@@ -595,12 +637,14 @@ mod tests {
             mode,
             cursor_column: cursor_column.map(str::to_owned),
             capture: Capture::Cursor,
+            unique_key: Vec::new(),
         }
     }
 
     fn log_identity() -> StreamIdentity {
         StreamIdentity {
             capture: Capture::Log,
+            unique_key: Vec::new(),
             ..identity(LoadMode::Append, None)
         }
     }
@@ -885,5 +929,46 @@ mod tests {
         let json = serde_json::to_vec(&m).unwrap_or_default();
         let back: Manifest = serde_json::from_slice(&json).unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(back, m);
+    }
+
+    /// The key of a merge is part of who published: a stream whose key
+    /// changed is another stream, and the key is written only for merge.
+    #[test]
+    fn a_merge_identity_names_its_key_and_another_key_is_another_stream()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let merge = StreamIdentity {
+            mode: LoadMode::Merge,
+            unique_key: vec!["tenant".into(), "id".into()],
+            ..identity(LoadMode::Merge, Some("at"))
+        };
+        let text = serde_json::to_string(&merge)?;
+        assert!(text.contains(r#""mode":"merge""#), "{text}");
+        assert!(text.contains(r#""unique_key":["tenant","id"]"#), "{text}");
+        let back: StreamIdentity = serde_json::from_str(&text)?;
+        assert_eq!(back, merge);
+        assert!(
+            merge.to_string().ends_with(", unique key tenant, id"),
+            "{merge}"
+        );
+        let plain = serde_json::to_string(&identity(LoadMode::Append, Some("at")))?;
+        assert!(!plain.contains("unique_key"), "{plain}");
+
+        let head = head_of(Some("5"), Some(merge.clone()));
+        head.check_identity(&merge)?;
+        let rekeyed = StreamIdentity {
+            unique_key: vec!["id".into()],
+            ..merge.clone()
+        };
+        let err = head.check_identity(&rekeyed).err().map(|e| e.to_string());
+        assert!(
+            err.as_deref()
+                .is_some_and(|e| e.contains("unique key tenant, id")),
+            "{err:?}"
+        );
+        assert_eq!(
+            [LoadMode::Replace, LoadMode::Append, LoadMode::Merge].map(LoadMode::name),
+            ["replace", "append", "merge"]
+        );
+        Ok(())
     }
 }

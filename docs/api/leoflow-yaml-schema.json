@@ -343,13 +343,13 @@
           },
           "sink": {
             "type": "object",
-            "required": ["connection", "path"],
+            "required": ["connection"],
             "additionalProperties": false,
             "properties": {
               "connection": { "type": "string", "minLength": 1, "description": "Managed connection id the stream loads into." },
-              "path": { "type": "string", "minLength": 1, "description": "Location inside the sink, such as a prefix of an object store bucket. With format bigquery, where the files stage before the load." },
-              "format": { "type": "string", "enum": ["parquet", "bigquery"], "default": "parquet", "description": "parquet writes a table of Parquet files at path; bigquery loads table from Parquet files staged at path in the connection's Cloud Storage bucket." },
-              "table": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){1,2}$", "description": "The BigQuery table, dataset.table or project.dataset.table. Required with format bigquery, refused otherwise." },
+              "path": { "type": "string", "minLength": 1, "description": "Location inside the sink, such as a prefix of an object store bucket. With format bigquery, where the files stage before the load. Required with formats parquet and bigquery, refused with format postgres." },
+              "format": { "type": "string", "enum": ["parquet", "bigquery", "postgres"], "default": "parquet", "description": "parquet writes a table of Parquet files at path; bigquery loads table from Parquet files staged at path in the connection's Cloud Storage bucket; postgres copies into table on the connection's database and publishes in one transaction." },
+              "table": { "type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){1,2}$", "description": "The BigQuery table (dataset.table or project.dataset.table) with format bigquery, or the Postgres table (schema.table) with format postgres. Required with those formats, refused with parquet." },
               "partition_by": { "type": "object", "additionalProperties": false, "required": ["field"], "properties": { "field": { "type": "string", "minLength": 1, "description": "A date or timestamp column of the rows loaded." }, "granularity": { "type": "string", "enum": ["hour", "day", "month", "year"], "default": "day", "description": "The partition unit; a date column has no hour partitions." } }, "description": "Partitions the BigQuery table when the first load creates it, as dbt's partition_by does (the column type comes from the rows, so there is no data_type). Only with format bigquery. A table found partitioned otherwise fails the load." },
               "cluster_by": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "Clusters the BigQuery table by up to four columns when the first load creates it, as dbt's cluster_by does. Only with format bigquery. A table found clustered otherwise fails the load." },
               "path": { "type": "string", "minLength": 1, "description": "Location inside the sink, such as a prefix of an object store bucket." },
@@ -367,10 +367,11 @@
             }
           },
           "mode": { "type": "string", "enum": ["replace", "append", "merge"], "default": "replace", "description": "Load mode (ADR 0127 item 11). merge needs key." },
-          "key": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "Columns a merge matches rows on. Only with mode merge." },
+          "unique_key": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "Columns a merge matches rows on, as dbt names them (ADR 0134). Only with mode merge." },
+          "key": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "The earlier name of unique_key, still accepted. Set one of the two." },
           "cursor_column": { "type": "string", "minLength": 1, "description": "Makes the stream incremental (ADR 0128 item 3). Only with mode append or merge." },
           "safety_lag_seconds": { "type": "integer", "minimum": 0, "maximum": 315360000, "description": "Longest time a source transaction may stay open (ADR 0128 item 3). Only with cursor_column." },
-          "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore_new"], "default": "fail", "description": "What a new plan does with a changed source schema (ADR 0128 item 7)." },
+          "on_schema_change": { "type": "string", "enum": ["fail", "add_columns", "ignore", "ignore_new"], "default": "fail", "description": "What a new plan does with a changed source schema (ADR 0128 item 7). ignore is dbt's name (ADR 0134); ignore_new is its earlier name, still accepted." },
           "unknown_types": { "type": "string", "enum": ["text", "fail"], "default": "text", "description": "What a plan does with a column type that has no mapping in the source's or the sink's type table (ADR 0128 item 6): text reads it as the source's own text, with the source type in the field metadata; fail refuses the column and names a cast." },
           "on_bad_value": { "type": "string", "enum": ["rescue", "fail"], "description": "What a read does with a value its column cannot hold (ADR 0128 item 6): rescue keeps the row, leaves the column null and puts the value's text in the _rescued_data column; fail stops the read naming the column and the row. Absent is the source's default, fail for Postgres." },
           "data_tasks": { "type": "integer", "minimum": 1, "maximum": 64, "default": 1, "description": "Number of data tasks that read the stream in parallel pods, fixed at compile time (ADR 0126 item 11). The plan spreads its splits over them; one with no split is skipped. A source view that cannot cross pods (a Postgres full refresh) reads on the first one only (ADR 0128)." }

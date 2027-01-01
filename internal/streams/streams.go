@@ -194,6 +194,9 @@ func Render(in Input) ([]domain.TaskSpec, domain.TaskGroupSpec, domain.StreamSpe
 		dataIDs = append(dataIDs, dataID)
 	}
 	commit := task(id+"."+string(domain.StreamRoleCommit), domain.StreamRoleCommit, 0, dataIDs)
+	// The commit task names the load mode, so a merge shows as one in the
+	// grid and the graph without a task of its own (its id is unchanged).
+	commit.DisplayName = string(domain.StreamRoleCommit) + " · " + string(def.Mode)
 	if n > 1 {
 		commit.TriggerRule = domain.TriggerRuleNoneFailedMinOneSuccess
 	}
@@ -226,9 +229,9 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 			Table:  s.Sink.Table,
 		},
 		Mode:             orDefault(s.Mode, domain.StreamModeReplace),
-		Key:              slices.Clone(s.Key),
+		Key:              slices.Clone(s.MergeKey()),
 		CursorColumn:     s.CursorColumn,
-		OnSchemaChange:   orDefault(s.OnSchemaChange, domain.StreamSchemaFail),
+		OnSchemaChange:   schemaChange(s.OnSchemaChange),
 		UnknownTypes:     s.UnknownTypes,
 		OnBadValue:       s.OnBadValue,
 		SafetyLagSeconds: cloneInt(s.SafetyLagSeconds),
@@ -251,6 +254,19 @@ func spec(s *domain.StreamConfig, sql string) domain.StreamSpec {
 		out.Transform = &domain.StreamTransform{SQL: sql}
 	}
 	return out
+}
+
+// schemaChange is the setting the engine gets: fail when unset, and dbt's
+// ignore for its earlier name ignore_new.
+func schemaChange(c domain.StreamSchemaChange) domain.StreamSchemaChange {
+	switch c {
+	case "":
+		return domain.StreamSchemaFail
+	case domain.StreamSchemaIgnoreNew:
+		return domain.StreamSchemaIgnore
+	default:
+		return c
+	}
 }
 
 func orDefault[T ~string](v, def T) T {

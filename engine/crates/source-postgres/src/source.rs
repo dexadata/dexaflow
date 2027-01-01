@@ -32,6 +32,7 @@ use std::time::Duration;
 
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
+use dexaflow_engine_core::WorkRegistry;
 use futures_util::{Stream, StreamExt};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 use tokio_postgres::config::SslMode;
@@ -59,6 +60,7 @@ pub struct PostgresSource {
     limits: ConnectionLimits,
     batch: BatchLimits,
     cost: CostMode,
+    work: Option<Arc<WorkRegistry>>,
 }
 
 /// A column as the server describes a query's output.
@@ -85,7 +87,16 @@ impl PostgresSource {
             limits,
             batch: BatchLimits::default(),
             cost: CostMode::default(),
+            work: None,
         }
+    }
+
+    /// Registers every connection's running query in `work`, the task's
+    /// registry, so a stop can cancel it on the server.
+    #[must_use]
+    pub fn with_work_registry(mut self, work: Arc<WorkRegistry>) -> Self {
+        self.work = Some(work);
+        self
     }
 
     /// Sets the batch limits of every read.
@@ -123,7 +134,7 @@ impl PostgresSource {
     }
 
     async fn connect(&self) -> Result<Session> {
-        Session::connect(&self.config, &self.tls, self.cost).await
+        Session::connect(&self.config, &self.tls, self.cost, self.work.as_ref()).await
     }
 
     async fn discover_all(&self) -> Result<Vec<Relation>> {
@@ -279,6 +290,7 @@ impl PostgresSource {
             config: self.config.clone(),
             tls: self.tls.clone(),
             cost_mode: self.cost,
+            work: self.work.clone(),
             batch: self.batch,
             select: select_columns(plan)?,
             holder: None,
@@ -356,6 +368,7 @@ pub struct PostgresSession {
     config: Config,
     tls: Tls,
     cost_mode: CostMode,
+    work: Option<Arc<WorkRegistry>>,
     batch: BatchLimits,
     select: Vec<SelectColumn>,
     holder: Option<Arc<AsyncMutex<Session>>>,
@@ -398,7 +411,9 @@ impl PostgresSession {
         let conn = match (&self.holder, &self.snapshot) {
             (Some(holder), None) => ReaderConn::Holder(Arc::clone(holder).lock_owned().await),
             (_, Some(snapshot)) => {
-                let s = Session::connect(&self.config, &self.tls, self.cost_mode).await?;
+                let s =
+                    Session::connect(&self.config, &self.tls, self.cost_mode, self.work.as_ref())
+                        .await?;
                 s.client
                     .batch_execute(&format!(
                         "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY; \
@@ -408,7 +423,9 @@ impl PostgresSession {
                 ReaderConn::Own(s)
             }
             (None, None) => {
-                let s = Session::connect(&self.config, &self.tls, self.cost_mode).await?;
+                let s =
+                    Session::connect(&self.config, &self.tls, self.cost_mode, self.work.as_ref())
+                        .await?;
                 s.client
                     .batch_execute(&format!(
                         "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY; \
@@ -696,9 +713,22 @@ async fn plan_schema(
         }
         columns.push(column);
     }
+    // Two columns the sink would store as one name fail every load, the
+    // first included, whatever the policy.
+    dexaflow_source_contract::check_fold(&columns, req.name_fold).map_err(|change| {
+        Error::SchemaChanged {
+            table: req.table.sql(),
+            change,
+        }
+    })?;
     let reconciled = match (&req.previous_schema, &req.previous_columns) {
         (Some(prev), _) => Some(plan::reconcile_schema(prev, &columns, req.on_schema_change)),
-        (None, Some(names)) => Some(plan::reconcile_names(names, &columns, req.on_schema_change)),
+        (None, Some(names)) => Some(dexaflow_source_contract::reconcile_names(
+            names,
+            &columns,
+            req.on_schema_change,
+            req.name_fold,
+        )),
         (None, None) => None,
     };
     if let Some(reconciled) = reconciled {
@@ -708,7 +738,12 @@ async fn plan_schema(
         })?;
     }
     let rescue = req.on_bad_value == OnBadValue::Rescue;
-    if rescue && columns.iter().any(|c| c.name == RESCUED_DATA) {
+    let rescue_name = req.name_fold.apply(RESCUED_DATA);
+    if rescue
+        && columns
+            .iter()
+            .any(|c| req.name_fold.apply(&c.name) == rescue_name)
+    {
         return Err(Error::InvalidRequest(format!(
             "the stream reads a column named {RESCUED_DATA}, the name of the column that \
              rescues bad values; rename it in a view, or set on_bad_value: fail"

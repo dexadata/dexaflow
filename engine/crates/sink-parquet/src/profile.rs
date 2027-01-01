@@ -13,6 +13,7 @@
 //! reading and says so.
 
 use std::fmt;
+use std::time::Duration;
 
 use dexaflow_engine_core::Error;
 
@@ -192,13 +193,19 @@ pub struct Profile {
     /// Whether it vends storage credentials
     /// (`X-Iceberg-Access-Delegation: vended-credentials`).
     pub vends_credentials: bool,
-    /// Whether the catalog removes files no snapshot names on its own
-    /// schedule: files a data task wrote before the commit, and the sink's
-    /// own records under the table, are then at risk once older than the
-    /// catalog's retention.
-    pub removes_unreferenced: bool,
+    /// The age past which the catalog may remove, on its own schedule, a
+    /// file under the table that no snapshot names, at its documented
+    /// default (`None`: it never does). A data task's files before the
+    /// commit, and the sink's records under the table, are such files: the
+    /// sink publishes nothing older than half of it, and keeps no record
+    /// the table needs past it.
+    pub removes_unreferenced_after: Option<Duration>,
     /// Notes the docs page shows for this catalog.
     pub notes: &'static [&'static str],
+}
+
+const fn days(n: u64) -> Duration {
+    Duration::from_hours(n * 24)
 }
 
 const ALL_DELETES: &[DeleteKind] = &[
@@ -220,7 +227,7 @@ static GENERIC: Profile = Profile {
     nested_namespaces: true,
     auth: &[AuthKind::None, AuthKind::Token, AuthKind::ClientCredentials],
     vends_credentials: true,
-    removes_unreferenced: false,
+    removes_unreferenced_after: None,
     notes: &[],
 };
 
@@ -229,7 +236,9 @@ static GENERIC: Profile = Profile {
 /// location in the create. The warehouse is the database, the namespace
 /// its schema. Snowflake runs maintenance on its managed tables; the docs
 /// do not say an outside writer may expire their snapshots, so the strict
-/// reading leaves it to Snowflake.
+/// reading leaves it to Snowflake. Its orphan file deletion, once turned
+/// on, removes any unreferenced file under the table location, an outside
+/// engine's included, at least 14 days old (the lowest minimum file age).
 static HORIZON: Profile = Profile {
     kind: CatalogKind::Horizon,
     deletes: &[DeleteKind::Position, DeleteKind::DeletionVector],
@@ -242,7 +251,7 @@ static HORIZON: Profile = Profile {
     nested_namespaces: false,
     auth: &[AuthKind::Token, AuthKind::ClientCredentials],
     vends_credentials: true,
-    removes_unreferenced: true,
+    removes_unreferenced_after: Some(days(14)),
     notes: &[
         "the warehouse is the database name; the namespace is one schema",
         "an OAuth scope names the role: session:role:<ROLE>",
@@ -253,7 +262,9 @@ static HORIZON: Profile = Profile {
 /// Databricks Unity Catalog, managed Iceberg tables: outside clients may
 /// not expire snapshots or remove orphan files (predictive optimization
 /// does), may not create UUID, fixed or time columns, and record row level
-/// deletes only as deletion vectors on format version 3.
+/// deletes only as deletion vectors on format version 3. Its `VACUUM`
+/// removes files the table no longer names after
+/// `delta.deletedFileRetentionDuration`, 7 days by default.
 static UNITY: Profile = Profile {
     kind: CatalogKind::Unity,
     deletes: &[DeleteKind::DeletionVector],
@@ -266,7 +277,7 @@ static UNITY: Profile = Profile {
     nested_namespaces: false,
     auth: &[AuthKind::Token, AuthKind::ClientCredentials],
     vends_credentials: true,
-    removes_unreferenced: true,
+    removes_unreferenced_after: Some(days(7)),
     notes: &[
         "the warehouse is the Unity Catalog catalog name; the namespace is one schema",
         "credential vending is off on workspaces that use default storage",
@@ -287,7 +298,7 @@ static GLUE: Profile = Profile {
     nested_namespaces: false,
     auth: &[AuthKind::SigV4],
     vends_credentials: true,
-    removes_unreferenced: false,
+    removes_unreferenced_after: None,
     notes: &["the warehouse is the account id"],
 };
 
@@ -306,7 +317,7 @@ static S3_TABLES: Profile = Profile {
     nested_namespaces: false,
     auth: &[AuthKind::SigV4],
     vends_credentials: false,
-    removes_unreferenced: true,
+    removes_unreferenced_after: Some(days(3)),
     notes: &[
         "the warehouse is the table bucket ARN",
         "unreferenced file removal must keep files longer than the longest run",
@@ -328,7 +339,7 @@ static BIGLAKE: Profile = Profile {
     nested_namespaces: false,
     auth: &[AuthKind::Token],
     vends_credentials: true,
-    removes_unreferenced: false,
+    removes_unreferenced_after: None,
     notes: &[
         "the warehouse is gs://<bucket> or bl://projects/<project>/catalogs/<catalog>",
         "a Google access token lasts one hour",
@@ -525,6 +536,25 @@ mod tests {
             .maintenance(None)
             .unwrap_or_else(|e| unreachable!("{e}"));
         c
+    }
+
+    #[test]
+    fn the_catalogs_that_remove_unnamed_files_name_their_documented_age() {
+        let hours = |k: CatalogKind| {
+            k.profile()
+                .removes_unreferenced_after
+                .map(|d| d.as_secs() / 3600)
+        };
+        assert_eq!(hours(CatalogKind::S3Tables), Some(72));
+        assert_eq!(hours(CatalogKind::Unity), Some(7 * 24));
+        assert_eq!(hours(CatalogKind::Horizon), Some(14 * 24));
+        for k in [
+            CatalogKind::Generic,
+            CatalogKind::Glue,
+            CatalogKind::BigLake,
+        ] {
+            assert_eq!(hours(k), None, "{k}");
+        }
     }
 
     #[test]

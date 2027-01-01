@@ -26,12 +26,17 @@
 //! - [`Credentials::Vended`]: storage credentials that a catalog issued
 //!   together with this endpoint, in the same response (an Iceberg REST
 //!   `loadTable` or credentials answer). They were issued for that store, so
-//!   any `http` or `https` host is allowed. The caller passes this kind only
+//!   any host is allowed, over `https`, or over `http` to a loopback
+//!   address only ([`check_tls`]): the keys sign requests whose data would
+//!   cross the network in clear. The caller passes this kind only
 //!   when both come from one catalog response; an endpoint from the
 //!   connection's extras, or the pod's own session, is [`Credentials::Session`].
 //!
 //! Every client the engine builds from a connection that takes an endpoint
-//! from it calls [`check`] with the kind of credentials it sends.
+//! from it calls [`check`] with the kind of credentials it sends. A service
+//! that a connection names as its host and that gets a secret or a token
+//! as is (an Iceberg REST catalog and its token endpoint) calls
+//! [`check_tls`] instead.
 //!
 //! Loopback is decided from the endpoint text alone, never by a name
 //! lookup: an IPv4 address in 127.0.0.0/8 or `::1`, as the URL parser the
@@ -91,7 +96,8 @@ pub fn check(
         )));
     };
     match credentials {
-        Credentials::None | Credentials::Static | Credentials::Vended => return Ok(()),
+        Credentials::None | Credentials::Static => return Ok(()),
+        Credentials::Vended => return tls(conn_id, name, &parsed, &host),
         Credentials::Bearer if is_loopback(&host) => return Ok(()),
         Credentials::Bearer => {}
         Credentials::Session => {
@@ -107,6 +113,40 @@ pub fn check(
          anonymous connection (\"anonymous\": true); with credentials it must be a \
          loopback address (127.0.0.0/8, ::1 or localhost), for an emulator"
     )))
+}
+
+/// Checks that `url`, which the `name` field of connection `conn_id` sets
+/// and which a client sends a secret, a token or signed data to, is an
+/// `https` URL, or an `http` one to a loopback address (an emulator).
+///
+/// # Errors
+///
+/// [`RunError::Contract`] when `url` is not a URL with a host, or is plain
+/// `http` to another host. The message never holds a credential.
+pub fn check_tls(conn_id: &str, name: &str, url: &str) -> Result<(), RunError> {
+    let parsed = Url::parse(url.trim()).map_err(|e| {
+        RunError::Contract(format!(
+            "connection {conn_id}: the {name} is not a URL: {e}"
+        ))
+    })?;
+    let Some(host) = parsed.host() else {
+        return Err(RunError::Contract(format!(
+            "connection {conn_id}: the {name} names no host"
+        )));
+    };
+    tls(conn_id, name, &parsed, &host)
+}
+
+fn tls(conn_id: &str, name: &str, url: &Url, host: &Host<&str>) -> Result<(), RunError> {
+    match url.scheme() {
+        "https" => Ok(()),
+        "http" if is_loopback(host) => Ok(()),
+        _ => Err(RunError::Contract(format!(
+            "connection {conn_id}: the {name} must be an https URL; plain http is \
+             allowed to a loopback address (127.0.0.0/8, ::1 or localhost) only, for \
+             an emulator, since credentials or data would cross the network in clear"
+        ))),
+    }
 }
 
 fn is_loopback(host: &Host<&str>) -> bool {
@@ -203,17 +243,53 @@ mod tests {
     fn credentials_a_catalog_vended_with_its_endpoint_go_to_that_endpoint() {
         for url in [
             "https://minio.example.com:9000",
-            "http://lakekeeper-minio:9000",
             "http://127.0.0.1:9000",
+            "http://localhost:9000",
+            "http://[::1]:9000",
         ] {
             check("catalog", "s3.endpoint", url, Credentials::Vended)
                 .unwrap_or_else(|e| panic!("{url}: {e}"));
+        }
+        // Signed requests and their data cross the network in clear.
+        for url in ["http://lakekeeper-minio:9000", "http://10.0.0.5:9000"] {
+            assert!(refused(url, Credentials::Vended).contains("https"), "{url}");
         }
         assert!(
             check("catalog", "s3.endpoint", "ftp://minio", Credentials::Vended)
                 .unwrap_err()
                 .to_string()
                 .contains("http or https")
+        );
+    }
+
+    #[test]
+    fn a_secret_goes_over_tls_unless_to_a_loopback_emulator() {
+        for url in [
+            "https://catalog.example.com/api",
+            "http://127.0.0.1:8181/catalog",
+            "http://localhost:8181",
+            "http://[::1]:8181",
+        ] {
+            check_tls("cat", "host", url).unwrap_or_else(|e| panic!("{url}: {e}"));
+        }
+        for url in [
+            "http://catalog.example.com/api",
+            "http://127.0.0.1.example.com",
+        ] {
+            let e = check_tls("cat", "host", url).unwrap_err().to_string();
+            assert!(
+                e.contains("connection cat: the host must be an https URL"),
+                "{e}"
+            );
+        }
+        for url in ["ftp://catalog.example.com", "file:///tmp/x"] {
+            assert!(check_tls("cat", "host", url).is_err(), "{url}");
+        }
+        assert!(
+            check_tls("cat", "host", "not a url")
+                .unwrap_err()
+                .to_string()
+                .contains("is not a URL")
         );
     }
 

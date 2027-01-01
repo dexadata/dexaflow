@@ -86,6 +86,15 @@ fn protocol(text: &str) -> Error {
 pub(crate) trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 
+/// The longest message the server sends. It builds a message in one
+/// buffer, which its memory allocator keeps under 1 GiB (`0x3fff_ffff`
+/// bytes), and the length counts its own 4 bytes. A longer one is a
+/// stream read out of step.
+const MAX_MESSAGE: usize = 0x3fff_ffff + 4;
+
+/// The most room made ahead for one message: 1 MiB.
+const ROOM: usize = 1_048_576;
+
 /// A connection that reads whole protocol messages.
 pub(crate) struct Conn {
     io: Box<dyn Io>,
@@ -112,15 +121,23 @@ impl Conn {
         let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]);
         let len = usize::try_from(len)
             .ok()
-            .filter(|len| *len >= 4)
+            .filter(|len| (4..=MAX_MESSAGE).contains(len))
             .ok_or_else(|| protocol("a message with an impossible length"))?;
         if self.buf.len() <= len {
-            self.buf.reserve(len + 1 - self.buf.len());
+            self.room(len);
             return Ok(None);
         }
         let mut message = self.buf.split_to(len + 1);
         message.advance(5);
         Ok(Some((tag, message.freeze())))
+    }
+
+    /// Makes room for a message of length `len`, its tag apart, that is
+    /// not all read yet, up to [`ROOM`] at a time. Only a hint: a read
+    /// grows the buffer by itself, in more steps.
+    fn room(&mut self, len: usize) {
+        let missing = (len + 1).saturating_sub(self.buf.len());
+        self.buf.reserve(missing.min(ROOM));
     }
 
     /// Reads more bytes. Safe to drop unfinished: nothing read is lost.
@@ -580,6 +597,21 @@ mod tests {
         Conn, Frame, Options, Stream, copy_data, format_lsn, handshake, start_replication, status,
     };
 
+    /// Ends the test process when the test that holds the answer still
+    /// runs after ten seconds. A connection that spins without waiting
+    /// cannot be stopped from inside its test, and would hang the suite
+    /// instead of failing it.
+    fn watch() -> std::sync::mpsc::Sender<()> {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let waited = rx.recv_timeout(Duration::from_secs(10));
+            if waited == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                std::process::abort();
+            }
+        });
+        tx
+    }
+
     fn options() -> Options {
         Options {
             slot: "s".into(),
@@ -716,6 +748,7 @@ mod tests {
 
     #[tokio::test]
     async fn messages_are_read_whole_across_reads() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(64);
         let mut conn = Conn::new(Box::new(client));
         let whole = message(b'N', b"note");
@@ -741,6 +774,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_message_with_an_impossible_length_is_refused() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(64);
         let mut conn = Conn::new(Box::new(client));
         server.write_all(&[b'N', 0, 0, 0, 3, 0]).await.unwrap();
@@ -748,7 +782,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_message_longer_than_the_server_sends_is_refused_before_it_is_waited_for() {
+        let _watch = watch();
+        // The server builds a message in one buffer of at most 1 GiB, and
+        // the length counts its own 4 bytes. A longer one is
+        // a stream read out of step: it is refused at its first bytes,
+        // and no room is made for it.
+        for (len, fits) in [(0x4000_0003_u32, true), (0x4000_0004, false)] {
+            let (client, mut server) = tokio::io::duplex(64);
+            let mut conn = Conn::new(Box::new(client));
+            let mut head = vec![b'd'];
+            head.extend_from_slice(&len.to_be_bytes());
+            server.write_all(&head).await.unwrap();
+            drop(server);
+            let got = conn.message().await.unwrap_err();
+            assert_eq!(
+                matches!(&got, Error::Store(e) if e.to_string().contains("closed")),
+                fits,
+                "{got:?}"
+            );
+            assert_eq!(matches!(got, Error::Invalid(_)), !fits);
+        }
+    }
+
+    #[test]
+    fn messages_already_read_come_out_one_by_one_and_whole() {
+        let (client, _server) = tokio::io::duplex(64);
+        let mut conn = Conn::new(Box::new(client));
+        conn.buf.extend_from_slice(&message(b'N', b"note"));
+        conn.buf.extend_from_slice(&message(b'Z', b"I"));
+        conn.buf.extend_from_slice(&message(b'C', b"")[..4]);
+        assert_eq!(
+            conn.buffered().unwrap(),
+            Some((b'N', Bytes::from_static(b"note")))
+        );
+        assert_eq!(
+            conn.buffered().unwrap(),
+            Some((b'Z', Bytes::from_static(b"I")))
+        );
+        assert_eq!(conn.buffered().unwrap(), None);
+    }
+
+    #[tokio::test]
     async fn startup_asks_for_logical_replication_and_answers_a_password_request() {
+        let _watch = watch();
         for (code, extra, want) in [
             (3, &b""[..], "secret".to_owned()),
             // md5(md5(password + user) + salt), as the server computes it.
@@ -799,6 +876,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scram_exchange_answers_each_step_and_checks_the_servers_proof() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(4096);
         let cfg = config("host=h user=ana password=secret");
         let task = tokio::spawn(async move { handshake(Box::new(client), &cfg).await.map(|_| ()) });
@@ -842,6 +920,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scram_step_out_of_turn_or_another_mechanism_is_refused() {
+        let _watch = watch();
         for (code, extra) in [(11, &b"r=x"[..]), (10, &b"SCRAM-SHA-1\0\0"[..])] {
             let (client, mut server) = tokio::io::duplex(4096);
             let cfg = config("host=h user=ana password=secret");
@@ -861,6 +940,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_server_that_refuses_tls_is_not_spoken_to_in_plain_text() {
+        let _watch = watch();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tokio::spawn(async move {
@@ -888,6 +968,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_servers_process_id_is_kept_when_it_is_whole() {
+        let _watch = watch();
         for (key, want) in [
             (&[0, 0, 1, 2, 9, 9, 9, 9][..], Some(258)),
             // Cut short: no id, and no fault.
@@ -909,6 +990,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_database_defaults_to_the_user() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(4096);
         let cfg = config("host=h user=ana application_name=mine");
         let task = tokio::spawn(async move { handshake(Box::new(client), &cfg).await.map(|_| ()) });
@@ -933,6 +1015,7 @@ mod tests {
 
     #[tokio::test]
     async fn startup_failures_say_what_to_change() {
+        let _watch = watch();
         // (connection, what the server sends, the error's kind and text)
         let cases: Vec<(&str, Vec<u8>, bool, &str)> = vec![
             (
@@ -1031,6 +1114,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_start_is_the_servers_error() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(4096);
         let task = tokio::spawn(Stream::over(Conn::new(Box::new(client)), options()));
         read_message(&mut server).await;
@@ -1046,6 +1130,7 @@ mod tests {
 
     #[tokio::test]
     async fn data_and_keepalives_arrive_in_order_and_a_keepalive_is_answered() {
+        let _watch = watch();
         let (mut stream, mut server) = started(options()).await;
         // The first tick of the timer.
         assert_eq!(read_status(&mut server).await, (0x10, 0x10, 1));
@@ -1070,6 +1155,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_server_is_told_what_the_head_holds_and_never_less() {
+        let _watch = watch();
         let (stream, mut server) = started(options()).await;
         assert_eq!(read_status(&mut server).await, (0x10, 0x10, 1));
         stream.flushed(0x80).unwrap();
@@ -1080,6 +1166,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_status_keeps_going_while_the_reader_is_busy() {
+        let _watch = watch();
         let (mut stream, mut server) = started(Options {
             status_every: Duration::from_millis(20),
             queue: 1,
@@ -1103,6 +1190,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_way_the_stream_ends_is_an_error_and_stays_one() {
+        let _watch = watch();
         // A server error.
         let (mut stream, mut server) = started(options()).await;
         server
@@ -1136,6 +1224,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_silent_server_is_told_to_the_reader_once_for_each_limit() {
+        let _watch = watch();
         let (mut stream, mut server) = started(Options {
             status_every: Duration::from_millis(10),
             silence: Duration::from_millis(40),
@@ -1156,6 +1245,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reader_that_is_slow_is_not_a_silent_server() {
+        let _watch = watch();
         let (mut stream, mut server) = started(Options {
             status_every: Duration::from_millis(10),
             silence: Duration::from_millis(60),
@@ -1176,6 +1266,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_the_stream_closes_the_connection() {
+        let _watch = watch();
         let (stream, mut server) = started(options()).await;
         drop(stream);
         let mut rest = BytesMut::new();

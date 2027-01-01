@@ -35,6 +35,24 @@ use dexaflow_source_postgres::{LogOptions, PostgresLogReader, PostgresLogSource,
 struct Capture {
     db: Db,
     source: PostgresLogSource,
+    /// Ends the test process when the test still runs after a minute.
+    _watch: std::sync::mpsc::Sender<()>,
+}
+
+/// Ends the test process when the test that holds the answer still runs
+/// after a minute: longer than any wait of these tests. A reader that
+/// spins without waiting cannot be stopped from inside its test, and would
+/// hang the suite instead of failing it.
+fn watch() -> std::sync::mpsc::Sender<()> {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let waited = rx.recv_timeout(Duration::from_secs(60));
+        if waited == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            eprintln!("a test of the log ran for over 60 s");
+            std::process::abort();
+        }
+    });
+    tx
 }
 
 impl Capture {
@@ -76,7 +94,11 @@ impl Capture {
         ))
         .await;
         let source = source(&db, &name, &name, tune);
-        Some(Self { db, source })
+        Some(Self {
+            db,
+            source,
+            _watch: watch(),
+        })
     }
 
     /// Runs each of `statements` as a transaction of its own.
@@ -187,10 +209,17 @@ fn source(
     )
 }
 
+/// The next event, waited for 20 s: every reader of the server is silent
+/// while the server decodes the large transaction one of these tests
+/// writes. A reader silent for longer ends the whole test process, so a
+/// reader that never sends fails the suite once, and not once for each
+/// test one after the other.
 async fn next(reader: &mut PostgresLogReader) -> Result<LogEvent, Error> {
-    tokio::time::timeout(Duration::from_secs(20), reader.next())
-        .await
-        .expect("the log sent nothing for 20 s")
+    let Ok(event) = tokio::time::timeout(Duration::from_secs(20), reader.next()).await else {
+        eprintln!("the log sent nothing for 20 s");
+        std::process::abort();
+    };
+    event
 }
 
 /// One transaction as the reader sent it.
@@ -884,13 +913,14 @@ async fn a_next_dropped_while_it_waits_loses_nothing() {
     // it, at the socket and in the catalog lookups of the table's shape.
     let mut events = Vec::new();
     let mut patience = Duration::ZERO;
+    let began = std::time::Instant::now();
     while events.len() < 7 {
         match tokio::time::timeout(patience, reader.next()).await {
             Ok(Ok(LogEvent::Idle { .. })) => {}
             Ok(event) => events.push(event.unwrap()),
             Err(_) => patience += Duration::from_micros(200),
         }
-        assert!(patience < Duration::from_secs(20));
+        assert!(began.elapsed() < Duration::from_secs(20));
     }
     let ids: Vec<Option<i64>> = events
         .iter()
@@ -997,10 +1027,11 @@ async fn a_server_silent_over_a_large_uncaptured_transaction_is_waited_for() {
     .await;
     c.db.exec("INSERT INTO orders VALUES (1, 'a', 1)").await;
     let wrote = began.elapsed();
+    let until = tokio::time::Instant::now() + Duration::from_secs(30);
     let tx = loop {
-        let event = tokio::time::timeout(Duration::from_secs(120), reader.next())
+        let event = tokio::time::timeout_at(until, reader.next())
             .await
-            .expect("the log sent nothing for 120 s");
+            .expect("the change after the large transaction did not come in 30 s");
         match event.unwrap() {
             LogEvent::Rows { batch, .. } => break batch,
             LogEvent::Table(_)

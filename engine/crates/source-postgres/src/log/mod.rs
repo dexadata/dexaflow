@@ -218,7 +218,9 @@ impl PostgresLogSource {
 
     async fn session(&self) -> Result<(Config, Tls, Session), Error> {
         let (config, tls) = (self.connect)()?;
-        let session = Session::connect(&config, &tls, CostMode::Off)
+        // No registry: the session asks the catalog short questions, and a
+        // stop ends the reader and the session with it.
+        let session = Session::connect(&config, &tls, CostMode::Off, None)
             .await
             .map_err(from_source)?;
         Ok((config, tls, session))
