@@ -119,11 +119,13 @@ func TestDagRunsCursorWalksEveryRunOnce(t *testing.T) {
 		if total != 5 {
 			t.Errorf("page %d total_entries = %d, want 5", page, total)
 		}
-		// A cursor page may also name Airflow 3.3's next_cursor and
-		// previous_cursor; the 3.2 fields are unchanged.
+		// Every page also names Airflow 3.3's cursor fields (null where they
+		// do not apply); the 3.2 fields are unchanged.
 		for _, k := range keys {
-			if k != "dag_runs" && k != "total_entries" && (page == 0 || k != "next_cursor" && k != "previous_cursor") {
-				t.Errorf("page %d body keys = %v, want dag_runs and total_entries (plus the cursor fields on cursor pages)", page, keys)
+			switch k {
+			case "dag_runs", "total_entries", "next_cursor", "previous_cursor", "total_entries_limit":
+			default:
+				t.Errorf("page %d body keys = %v, want dag_runs, total_entries and the cursor fields", page, keys)
 			}
 		}
 		seen = append(seen, ids...)
