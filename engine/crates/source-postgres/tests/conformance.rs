@@ -1912,3 +1912,68 @@ async fn a_spread_incremental_read_plans_a_bounded_window_a_snapshot_would_fit()
     );
     db.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_error_is_classed_by_its_sqlstate_without_its_text() {
+    let Some(db) = Db::new().await else { return };
+    let raw = db
+        .client
+        .query("SELECT 'secretvalue'::int", &[])
+        .await
+        .expect_err("the cast fails");
+    let err = Error::Postgres(raw);
+    assert!(
+        err.to_string().contains("secretvalue"),
+        "the log keeps the text"
+    );
+    assert_eq!(err.sqlstate(), Some("22P02"));
+    assert_eq!(err.kind(), "postgres");
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_cancels_the_running_read_on_the_server() {
+    use dexaflow_engine_core::{StopReason, WorkRegistry};
+    let Some(db) = Db::new().await else { return };
+    db.exec(
+        "CREATE TABLE one (id int8); INSERT INTO one VALUES (1);
+         CREATE VIEW slow AS SELECT id FROM one WHERE (SELECT true FROM pg_sleep(60));",
+    )
+    .await;
+    let work = WorkRegistry::new();
+    let source = db
+        .source(one_conn())
+        .with_work_registry(std::sync::Arc::clone(&work));
+    let plan = source.plan(&full(db.table("slow"))).await.unwrap();
+    assert!(
+        work.is_empty(),
+        "the plan's connections leave with the plan"
+    );
+    let session = source.open(&plan).await.unwrap();
+    assert!(!work.is_empty(), "the session's connections are registered");
+    let started = std::time::Instant::now();
+    let (read, report) = tokio::join!(
+        // Bounded well below the server's wait, so a read the stop does not
+        // cancel fails the test at once instead of after the minute.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let mut r = session.read(&plan.splits[0]).await?;
+            r.next_batch().await.map(|_| ())
+        }),
+        async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            work.cancel_all(StopReason::Unknown).await
+        }
+    );
+    assert!(report.cancelled >= 1, "{report:?}");
+    let err = read
+        .expect("the stop cancels the read before the bound")
+        .expect_err("the cancelled read fails");
+    assert!(err.to_string().contains("SQLSTATE 57014"), "{err}");
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "the server stopped at once"
+    );
+    drop(session);
+    assert!(work.is_empty(), "closed connections leave the registry");
+    db.drop().await;
+}

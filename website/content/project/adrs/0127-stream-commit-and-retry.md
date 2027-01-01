@@ -266,7 +266,22 @@ whether the catalog applied it.
    the next step (#3194): until then the data files are written with the
    sink store's own credentials, which must reach the location the
    catalog records.
-9. **Proof.** The kill injection suite runs against a REST catalog in CI
+9. **A catalog that removes unnamed files.** S3 Tables, Unity Catalog
+   and Snowflake remove, on their own schedule, files under the table
+   that no snapshot names, past an age (3, 7 and 14 days at their
+   documented defaults; the connection's `unreferenced_days` for a table
+   configured otherwise). A data task's files and the engine manifest are
+   such files until the commit. A commit publishes no file or manifest
+   older than half the retention of the decision's item 9; for these
+   catalogs the limit is half the shorter of that age and the retention,
+   so the commit names no file the catalog may already have removed and
+   fails the attempt as stale instead. A cursor longer than the inline limit
+   lives only in the engine manifest, so these catalogs refuse it at
+   plan, before any data task, and again at commit. A secret, a token or vended keys go to the catalog, its token
+   endpoint or the vended store over `https`, or plain `http` to a
+   loopback emulator; a `catalog` extra may name the profile of a host
+   the URI does not tell, never contradict the one it does.
+10. **Proof.** The kill injection suite runs against a REST catalog in CI
    (Lakekeeper with an S3 compatible store), with a process kill before
    and after the commit request, two commits racing, and a fault proxy
    that answers 500, 502 and 504 after forwarding the commit, so "commit
@@ -281,6 +296,54 @@ in its own change right after this one, for both pointers at once;
 catalog capability profiles (#3194) decide per catalog which delete kinds,
 format versions and types are allowed and refuse a stream at compile
 time.
+
+## Amendment (2026-12-31): a new column
+
+The only schema change the sink makes is adding a nullable column, for
+both pointers, when the stream's `on_schema_change` is `add_columns`
+(ADR 0128 item 7). Everything else still fails the plan.
+
+1. **The plan fixes the ids, the data tasks stamp them.** The plan checks
+   that the published table can take the new schema: every table column
+   is still there with its type, and each new column comes after the
+   existing ones. Nullability goes one way only: a required or optional
+   source column fits an optional table column, but an optional source
+   column never fits a required one. The plan then puts the table schema
+   the files are written under in its return value (`table_schema`): the
+   table's field ids by name and, for each new column, the next id past
+   `last-column-id`. A data task stamps its files from that value and
+   never reads the head itself, because the head can move between the
+   plan and the retry of one data task, and two tasks of a generation
+   would then stamp different ids. A data task whose columns differ from
+   the ones its plan fixed fails before it writes a file. A new column is
+   optional in the table even when the source says it is never null, so
+   rows written before it read as null.
+2. **The commit adds the schema before the snapshot.** The next metadata
+   holds the new schema as current and the snapshot names its id. Through
+   a catalog the commit sends `add-schema` and `set-current-schema` (with
+   `-1`, the schema it adds) before `add-snapshot`, and adds the
+   requirements `assert-current-schema-id` and
+   `assert-last-assigned-field-id` to the two it always sends. A writer
+   that changed the schema between the plan and the commit makes the
+   catalog answer 409; the sink reloads, and since the files' ids now name
+   another column, the commit fails with a schema mismatch and publishes
+   nothing. The metadata file pointer refuses the same way: a table that
+   holds another schema under the id the files were written for refuses
+   the commit.
+3. **A transform's new column follows the same policy.** A SELECT list
+   that names a column the table lacks fails the plan unless the policy
+   is `add_columns`. Once added, a column is a published column: under
+   `ignore_new` the source reads it like any other, and nothing drops it.
+   A source that drops it fails the plan under every policy.
+4. **Proof.** The sink tests add a column through both pointers and check
+   the metadata (two schemas, the new one current, the next field id,
+   optional) and the field ids in the new files; a fault proxy holds the
+   commit while another writer adds its own column, and the commit must
+   fail; another generation takes the next id between a plan and its
+   data task, and the data task still stamps its plan's ids and the
+   commit refuses them. DuckDB and PyIceberg read the evolved table through the catalog
+   and see null in the new column for the old rows. The stream tests run
+   `add_columns` end to end on a file table and on a catalog table.
 
 ## Alternatives considered
 

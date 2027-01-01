@@ -27,9 +27,13 @@ type uiTreeNode struct {
 	children []*uiTreeNode
 }
 
-// taskLabel is the task's id without its group's prefix, as Airflow labels a
-// task in a group (sales.load shows as load).
+// taskLabel is the task's display name when it has one, and otherwise its
+// id without its group's prefix, as Airflow labels a task in a group
+// (sales.load shows as load).
 func taskLabel(t domain.TaskSpec) string {
+	if t.DisplayName != "" {
+		return t.DisplayName
+	}
 	if t.TaskGroup != "" {
 		if rest, ok := strings.CutPrefix(t.TaskID, t.TaskGroup+"."); ok && rest != "" {
 			return rest

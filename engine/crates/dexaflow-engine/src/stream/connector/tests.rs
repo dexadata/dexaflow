@@ -152,6 +152,7 @@ fn connections_build_their_sources_or_say_why_not() {
             &s,
             &conn(json!({"conn_type": "mysql", "host": "h", "extras": {"ssl-mode": "DISABLED"}})),
             BatchLimits::default(),
+            &dexaflow_engine_core::WorkRegistry::new(),
         )
         .is_ok()
     );
@@ -160,6 +161,7 @@ fn connections_build_their_sources_or_say_why_not() {
             &s,
             &conn(json!({"conn_type": "postgres", "host": "h"})),
             BatchLimits::default(),
+            &dexaflow_engine_core::WorkRegistry::new(),
         )
         .is_ok()
     );
@@ -172,9 +174,21 @@ fn connections_build_their_sources_or_say_why_not() {
         (json!({"conn_type": "postgres"}), "no host"),
     ] {
         let r = if c["conn_type"] == "mysql" {
-            MySqlSource::build(&s, &conn(c), BatchLimits::default()).map(|_| ())
+            MySqlSource::build(
+                &s,
+                &conn(c),
+                BatchLimits::default(),
+                &dexaflow_engine_core::WorkRegistry::new(),
+            )
+            .map(|_| ())
         } else {
-            PostgresSource::build(&s, &conn(c), BatchLimits::default()).map(|_| ())
+            PostgresSource::build(
+                &s,
+                &conn(c),
+                BatchLimits::default(),
+                &dexaflow_engine_core::WorkRegistry::new(),
+            )
+            .map(|_| ())
         };
         let Err(RunError::Contract(why)) = r else {
             panic!("{r:?}");
@@ -468,11 +482,20 @@ fn a_file_request_refuses_what_files_cannot_be_read_by() {
 #[test]
 fn a_file_source_opens_its_store_as_the_sink_does() {
     let dir = conn(json!({"conn_type": "fs", "extras": {"path": "/data/lake"}}));
-    assert!(ObjectStoreSource::build(&file_spec(&json!({})), &dir, BatchLimits::default()).is_ok());
+    assert!(
+        ObjectStoreSource::build(
+            &file_spec(&json!({})),
+            &dir,
+            BatchLimits::default(),
+            &dexaflow_engine_core::WorkRegistry::new()
+        )
+        .is_ok()
+    );
     let e = ObjectStoreSource::build(
         &file_spec(&json!({})),
         &conn(json!({"conn_type": "ftp"})),
         BatchLimits::default(),
+        &dexaflow_engine_core::WorkRegistry::new(),
     )
     .unwrap_err();
     assert!(
@@ -490,6 +513,7 @@ fn a_file_source_opens_its_store_as_the_sink_does() {
                 &file_spec(&json!({})),
                 &conn(c.clone()),
                 BatchLimits::default(),
+                &dexaflow_engine_core::WorkRegistry::new(),
             )
             .unwrap_err(),
             file_request(&file_spec(&json!({})), &conn(c), None).unwrap_err(),

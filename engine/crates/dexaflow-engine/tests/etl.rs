@@ -834,6 +834,7 @@ fn a_traced_data_task_exports_a_client_span_per_split_under_its_own() {
         "postgresql",
         "server.address",
         "dexaflow.rows",
+        "db.response.returned_rows",
         "dexaflow.split",
     ] {
         assert!(
@@ -960,17 +961,101 @@ fn a_stream_publishes_once_where_the_catalog_places_it_in_the_sink_bucket() {
 
 fn rest_catalog_kill_retry_rerun(catalog_env: &str, more: &[(&str, &str)]) {
     let Some(conn) = pg() else { return };
-    let Some(url) = bucket_env("DEXAFLOW_ENGINE_TEST_S3") else {
+    let Some((fx, uri, query)) = rest_fixture(&conn, catalog_env, more) else {
         return;
     };
-    let Some(cat) = bucket_env(catalog_env) else {
+    kill_retry_rerun_on(&fx);
+    // The catalog lists the table and serves one snapshot: the kill, the
+    // retried data task and the rerun commit published once.
+    let listed = catalog_get(&uri, &query, &format!("namespaces/{}/tables", fx.schema));
+    assert_eq!(listed["identifiers"][0]["name"], "orders", "{listed}");
+    let table = catalog_get(
+        &uri,
+        &query,
+        &format!("namespaces/{}/tables/orders", fx.schema),
+    );
+    assert_eq!(
+        table["metadata"]["snapshots"].as_array().unwrap().len(),
+        1,
+        "{table}"
+    );
+    // Every file the snapshot names is under the location the catalog
+    // records, wherever that location came from.
+    let location = table["metadata"]["location"].as_str().unwrap();
+    let list = table["metadata"]["snapshots"][0]["manifest-list"]
+        .as_str()
+        .unwrap();
+    assert!(
+        list.starts_with(&format!("{}/", location.trim_end_matches('/'))),
+        "{list} is outside {location}"
+    );
+}
+
+#[test]
+fn add_columns_adds_a_new_source_column_to_the_catalog_table() {
+    let Some(conn) = pg() else { return };
+    let Some((mut fx, uri, query)) = rest_fixture(&conn, "DEXAFLOW_ENGINE_TEST_ICEBERG_REST", &[])
+    else {
         return;
     };
+    fx.policy = Some("add_columns");
+    assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    fx.add_orders(ROWS + 1, ROWS + 10);
+    let done = replace_run(&fx, "run2");
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
+    let md = &catalog_get(
+        &uri,
+        &query,
+        &format!("namespaces/{}/tables/orders", fx.schema),
+    )["metadata"];
+    assert_eq!(md["current-schema-id"], 1, "{md}");
+    let current = md["schemas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["schema-id"] == 1)
+        .unwrap();
+    let names: Vec<&str> = current["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["id", "amount", "note", "at", "extra"], "{md}");
+}
+
+/// The JSON the catalog at `uri` answers for `path` under its prefix.
+fn catalog_get(uri: &str, query: &BTreeMap<String, String>, path: &str) -> Value {
+    let config = reqwest_blocking_get(&format!(
+        "{uri}/v1/config{}",
+        query
+            .get("warehouse")
+            .map_or_else(String::new, |w| format!("?warehouse={w}"))
+    ));
+    let prefix = config["overrides"]["prefix"]
+        .as_str()
+        .or_else(|| config["defaults"]["prefix"].as_str())
+        .map_or_else(String::new, |p| format!("/{p}"));
+    reqwest_blocking_get(&format!("{uri}/v1{prefix}/{path}"))
+}
+
+/// A fixture whose sink publishes through the catalog of `catalog_env`
+/// into the bucket of `DEXAFLOW_ENGINE_TEST_S3`, with the catalog URI and
+/// the query of `catalog_env`; `None` when either is unset.
+fn rest_fixture(
+    conn: &str,
+    catalog_env: &str,
+    more: &[(&str, &str)],
+) -> Option<(Fixture, String, BTreeMap<String, String>)> {
+    let url = bucket_env("DEXAFLOW_ENGINE_TEST_S3")?;
+    let cat = bucket_env(catalog_env)?;
     let query: BTreeMap<String, String> = cat.query_pairs().into_owned().collect();
     let mut base = cat.clone();
     base.set_query(None);
     let uri = base.as_str().trim_end_matches('/').to_owned();
-    let mut fx = Fixture::new(&conn);
+    let mut fx = Fixture::new(conn);
     let bucket = url.path().trim_matches('/').to_owned();
     let endpoint = format!("{}://{}", url.scheme(), url.host_str().unwrap())
         + &url.port().map_or_else(String::new, |p| format!(":{p}"));
@@ -1014,43 +1099,7 @@ fn rest_catalog_kill_retry_rerun(catalog_env: &str, more: &[(&str, &str)]) {
         fx.schema.clone(),
         "orders".to_owned(),
     ));
-    kill_retry_rerun_on(&fx);
-    // The catalog lists the table and serves one snapshot: the kill, the
-    // retried data task and the rerun commit published once.
-    let client = reqwest_blocking_get(&format!(
-        "{uri}/v1/config{}",
-        query
-            .get("warehouse")
-            .map_or_else(String::new, |w| format!("?warehouse={w}"))
-    ));
-    let prefix_path = client["overrides"]["prefix"]
-        .as_str()
-        .or_else(|| client["defaults"]["prefix"].as_str())
-        .map_or_else(String::new, |p| format!("/{p}"));
-    let listed = reqwest_blocking_get(&format!(
-        "{uri}/v1{prefix_path}/namespaces/{}/tables",
-        fx.schema
-    ));
-    assert_eq!(listed["identifiers"][0]["name"], "orders", "{listed}");
-    let table = reqwest_blocking_get(&format!(
-        "{uri}/v1{prefix_path}/namespaces/{}/tables/orders",
-        fx.schema
-    ));
-    assert_eq!(
-        table["metadata"]["snapshots"].as_array().unwrap().len(),
-        1,
-        "{table}"
-    );
-    // Every file the snapshot names is under the location the catalog
-    // records, wherever that location came from.
-    let location = table["metadata"]["location"].as_str().unwrap();
-    let list = table["metadata"]["snapshots"][0]["manifest-list"]
-        .as_str()
-        .unwrap();
-    assert!(
-        list.starts_with(&format!("{}/", location.trim_end_matches('/'))),
-        "{list} is outside {location}"
-    );
+    Some((fx, uri, query))
 }
 
 /// The JSON a GET of `url` answers, with no credential.
@@ -1309,7 +1358,7 @@ fn types_with_no_mapping_load_as_the_sources_own_text() {
     ] {
         assert_eq!(
             docs.get(column).map(String::as_str),
-            Some(format!("the source's {ty}, read as text").as_str()),
+            Some(format!("dexaflow: source_type={ty}").as_str()),
             "{column}: {docs:?}"
         );
     }
@@ -1716,19 +1765,46 @@ fn ignore_new_loads_the_published_columns_and_leaves_the_new_one_out() {
 }
 
 #[test]
-fn add_columns_fails_the_plan_while_the_sink_cannot_evolve_its_table() {
+fn add_columns_adds_a_new_source_column_to_the_table() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.policy = Some("add_columns");
+    fx.cursor = Some(("id", Some(0)));
+    assert_eq!(append_run(&fx, "run1").1["outcome"], "applied");
+    fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
+    fx.add_orders(ROWS + 1, ROWS + 10);
+
+    let (_, done) = append_run(&fx, "run2");
+    assert_eq!(done["outcome"], "applied", "{done}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let columns = rt
+        .block_on(dexaflow_engine_core::Sink::published_columns(&fx.sink()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(columns, ["id", "amount", "note", "at", "extra"]);
+}
+
+#[test]
+fn ignore_new_after_add_columns_keeps_the_added_column() {
     let Some(conn) = pg() else { return };
     let mut fx = Fixture::new(&conn);
     fx.policy = Some("add_columns");
     assert_eq!(replace_run(&fx, "run1")["outcome"], "applied");
     fx.alter_orders("ADD COLUMN extra int DEFAULT 7");
-    let before = objects(&fx);
-
-    let (code, log) = failed(&attempt(&fx, "run2", "plan", "replace"));
-    assert_eq!(code, Some(3), "{log}");
-    assert!(log.contains("new: extra"), "{log}");
-    assert!(log.contains("on_schema_change: ignore to load"), "{log}");
-    assert_eq!(objects(&fx), before, "the plan wrote nothing");
+    assert_eq!(replace_run(&fx, "run2")["outcome"], "applied");
+    // The column is in the table now, so it is not new: ignore_new reads
+    // it like any published column, and nothing drops it.
+    fx.policy = Some("ignore_new");
+    fx.add_orders(ROWS + 1, ROWS + 10);
+    assert_eq!(replace_run(&fx, "run3")["outcome"], "applied");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let columns = rt
+        .block_on(dexaflow_engine_core::Sink::published_columns(&fx.sink()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(columns, ["id", "amount", "note", "at", "extra"]);
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 10);
 }
 
 #[test]
@@ -1766,6 +1842,10 @@ fn a_transform_whose_columns_changed_fails_the_plan_not_the_commit() {
     let (code, log) = failed(&attempt(&fx, "run3", "plan", "replace"));
     assert_eq!(code, Some(3), "{log}");
     assert!(log.contains("new: extra"), "{log}");
+    assert!(log.contains("add_columns"), "{log}");
+    // add_columns lets the column the SELECT list names in.
+    fx.policy = Some("add_columns");
+    assert_eq!(replace_run(&fx, "run4")["outcome"], "applied");
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -1788,4 +1868,70 @@ fn a_stream_task_runs_with_the_allocator_setting_its_budget_counts_on() {
         .unwrap_or_else(|| panic!("{log}"));
     let line: Value = serde_json::from_str(line).unwrap();
     assert_eq!(line["malloc_mmap_threshold"], "1048576", "{line}");
+}
+
+/// How many backends of the test server run a query that contains `text`.
+fn running(conn: &str, text: &str) -> i64 {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let (client, connection) = tokio_postgres::connect(conn, tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        let row = client
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE state = 'active' AND pid <> pg_backend_pid() AND query LIKE '%' || $1 || '%'",
+                &[&text],
+            )
+            .await
+            .unwrap();
+        row.get::<_, i64>(0)
+    })
+}
+
+#[test]
+fn a_stopped_data_task_cancels_its_query_on_the_server() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    // The read waits a minute on the server before its first row, the
+    // shape of a long scan that sends nothing yet.
+    psql(
+        &conn,
+        &format!(
+            "ALTER TABLE {s}.orders RENAME TO orders_base;
+             CREATE VIEW {s}.orders AS SELECT * FROM {s}.orders_base
+               WHERE (SELECT true FROM pg_sleep(60));",
+            s = fx.schema
+        ),
+    );
+    let plan = attempt(&fx, "r1", "plan", "replace").ok();
+    let mut data = attempt(&fx, "r1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    let (mut cmd, _, _) = data.command();
+    let mut child = cmd.spawn().unwrap();
+    let marker = fx.schema.clone();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while running(&conn, &marker) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the read never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let killed = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let status = child.wait().unwrap();
+    assert!(!status.success(), "a stopped task does not succeed");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while running(&conn, &marker) > 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the query still runs on the server after the task stopped"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }

@@ -4,10 +4,11 @@
 //! through the core contract ([`dexaflow_engine_core::Source`]).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use arrow_schema::SchemaRef;
-use dexaflow_engine_core::{Cursor, Error, NameFold, Source};
+use dexaflow_engine_core::{Cursor, Error, NameFold, Source, WorkRegistry};
 use dexaflow_source_contract::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange};
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_object_store::{Format, ObjectStoreSource};
@@ -31,7 +32,9 @@ pub trait Planned {
 }
 
 /// A source connector of the stream dispatch.
-pub trait Connector: Source<Plan: Planned> + Sized + 'static {
+pub trait Connector:
+    Source<Plan: Planned, Error: crate::telemetry::ErrorClass> + Sized + 'static
+{
     /// The operation name of a split's read.
     const READ_OPERATION: &'static str;
 
@@ -44,7 +47,15 @@ pub trait Connector: Source<Plan: Planned> + Sized + 'static {
     /// # Errors
     ///
     /// [`RunError::Contract`] when the connection is not usable.
-    fn build(spec: &StreamSpec, conn: &Connection, limits: BatchLimits) -> Result<Self, RunError>;
+    /// The source of `conn`, with the batch `limits`. A source that can
+    /// cancel its running queries registers them in `work`, the task's
+    /// registry, so a stop cancels them on the server (ADR 0123).
+    fn build(
+        spec: &StreamSpec,
+        conn: &Connection,
+        limits: BatchLimits,
+        work: &Arc<WorkRegistry>,
+    ) -> Result<Self, RunError>;
 
     /// The plan request of a stream, past the sink's cursor `from`, with
     /// the column names of the table the sink has published (`None` with a
@@ -207,7 +218,12 @@ impl Connector for PostgresSource {
         database_attributes(conn, operation, "postgresql", 5432, "postgres")
     }
 
-    fn build(spec: &StreamSpec, conn: &Connection, limits: BatchLimits) -> Result<Self, RunError> {
+    fn build(
+        spec: &StreamSpec,
+        conn: &Connection,
+        limits: BatchLimits,
+        work: &Arc<WorkRegistry>,
+    ) -> Result<Self, RunError> {
         let config = dexaflow_source_postgres::config(
             conn.host.as_deref(),
             conn.port,
@@ -220,7 +236,8 @@ impl Connector for PostgresSource {
         let tls = dexaflow_source_postgres::tls(&conn.extras).map_err(|e| contract(spec, e))?;
         Ok(Self::new(config, ConnectionLimits::default())
             .with_tls(tls)
-            .with_batch_limits(limits))
+            .with_batch_limits(limits)
+            .with_work_registry(Arc::clone(work)))
     }
 
     fn request(
@@ -309,7 +326,14 @@ impl Connector for MySqlSource {
         database_attributes(conn, operation, "mysql", 3306, "")
     }
 
-    fn build(spec: &StreamSpec, conn: &Connection, limits: BatchLimits) -> Result<Self, RunError> {
+    /// The MySQL source does not register its queries yet: a stop ends
+    /// the task, and a query the server runs on ends with its connection.
+    fn build(
+        spec: &StreamSpec,
+        conn: &Connection,
+        limits: BatchLimits,
+        _work: &Arc<WorkRegistry>,
+    ) -> Result<Self, RunError> {
         let config = dexaflow_source_mysql::Config::from_connection(
             conn.host.as_deref(),
             conn.port,
@@ -427,7 +451,14 @@ impl Connector for ObjectStoreSource {
 
     /// The store the connection names, opened as the sink opens it: the
     /// same credentials and the same endpoint rule.
-    fn build(spec: &StreamSpec, conn: &Connection, limits: BatchLimits) -> Result<Self, RunError> {
+    ///
+    /// An object read needs no cancel on the server: a stop drops it.
+    fn build(
+        spec: &StreamSpec,
+        conn: &Connection,
+        limits: BatchLimits,
+        _work: &Arc<WorkRegistry>,
+    ) -> Result<Self, RunError> {
         let opened = super::store::open_at(&file_place(spec)?, conn, "source")?;
         Ok(Self::new(opened.store, ConnectionLimits::default()).with_batch_limits(limits))
     }

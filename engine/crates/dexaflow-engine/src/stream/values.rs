@@ -79,6 +79,12 @@ pub struct PlanOutput {
     /// has no type for them (ADR 0128 item 6), as `name (source type)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_columns: Vec<String>,
+    /// The Iceberg table schema every data task of the generation writes
+    /// under (field ids by name, the next ids for new columns), fixed here
+    /// so no data task reads the table head. Absent in a value of an older
+    /// engine: the files take ids by position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_schema: Option<String>,
 }
 
 /// A data task's value.
@@ -228,6 +234,7 @@ mod tests {
             rows_estimate: 0,
             bytes_estimate: 0,
             text_columns: Vec::new(),
+            table_schema: None,
         }
     }
 

@@ -182,6 +182,12 @@ func TestRenderTasks(t *testing.T) {
 	s.Sink.Format = ""
 	tasks, group, def := Render(Input{Name: "orders", Config: s, SQL: "select 1", Upstream: []string{"extract"}})
 
+	// Only the commit task names the load mode; plan and data keep their id.
+	for i, want := range []string{"", "", "commit · merge"} {
+		if tasks[i].DisplayName != want {
+			t.Errorf("%s display name = %q, want %q", tasks[i].TaskID, tasks[i].DisplayName, want)
+		}
+	}
 	if !reflect.DeepEqual(group, domain.TaskGroupSpec{GroupID: "orders"}) {
 		t.Fatalf("group = %+v", group)
 	}
@@ -236,6 +242,9 @@ func TestRenderDefaults(t *testing.T) {
 	}
 	if def.Transform != nil {
 		t.Error("no SQL must render no transform")
+	}
+	if got := tasks[len(tasks)-1].DisplayName; got != "commit · replace" {
+		t.Errorf("commit display name = %q", got)
 	}
 	if def.Mode != domain.StreamModeReplace || def.OnSchemaChange != "fail" || def.Sink.Format != "parquet" {
 		t.Errorf("defaults not applied: %+v", def)

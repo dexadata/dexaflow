@@ -128,6 +128,94 @@ fn a_sink_retention_below_the_floor_is_a_contract_error_naming_the_connection() 
     assert!(store_sink(&spec, &conn(24), WriterOptions::default()).is_ok());
 }
 
+/// A sink of a catalog that removes files no snapshot names, at an address
+/// nothing answers on: any request it sent would fail as a store error.
+fn removing_sink(unreferenced: Duration) -> ParquetSink {
+    let mut c = dexaflow_sink_parquet::CatalogConfig::new(
+        "http://127.0.0.1:9/catalog",
+        vec!["sales".into()],
+        "orders",
+    );
+    c.unreferenced_after = Some(unreferenced);
+    c.timeout = Duration::from_secs(1);
+    ParquetSink::new(
+        Arc::new(object_store::memory::InMemory::new()),
+        object_store::path::Path::from("t"),
+        "memory:///t",
+        WriterOptions::default(),
+    )
+    .with_catalog(c)
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_cursor_the_catalog_would_remove_fails_the_plan_before_any_request() {
+    let sink = removing_sink(Duration::from_hours(72));
+    let written = Arc::new(arrow_schema::Schema::new(vec![arrow_schema::Field::new(
+        "id",
+        arrow_schema::DataType::Int64,
+        false,
+    )]));
+    let long = Cursor("x".repeat(4097));
+    let Err(RunError::Contract(m)) = sink.prepare(&written, Some(&long)).await else {
+        panic!("a long cursor passed the plan")
+    };
+    assert!(m.contains("longer than 4096 bytes"), "{m}");
+    // A cursor the table properties hold goes on to the catalog, which is
+    // not there.
+    let short = Cursor("x".repeat(4096));
+    assert!(matches!(
+        sink.prepare(&written, Some(&short)).await,
+        Err(RunError::Failed(_))
+    ));
+}
+
+#[test]
+fn an_age_above_the_profiles_default_is_warned_once_at_plan() {
+    let warned = |sink: &ParquetSink| {
+        let mut out = Vec::new();
+        let task = super::super::Identity::default();
+        sink.warn_plan(&mut Log::new(
+            &mut out,
+            &task,
+            "orders",
+            super::super::Role::Plan,
+        ));
+        String::from_utf8(out).unwrap()
+    };
+    let mut c = dexaflow_sink_parquet::CatalogConfig::new(
+        "https://dbc-1.cloud.databricks.com/api/2.1/unity-catalog/iceberg-rest",
+        vec!["sales".into()],
+        "orders",
+    );
+    c.auth = dexaflow_sink_parquet::CatalogAuth::Token("t0k".into());
+    c.maintenance = dexaflow_sink_parquet::Maintenance::Catalog;
+    let sink = |c: dexaflow_sink_parquet::CatalogConfig| {
+        ParquetSink::new(
+            Arc::new(object_store::memory::InMemory::new()),
+            object_store::path::Path::from("t"),
+            "memory:///t",
+            WriterOptions::default(),
+        )
+        .with_catalog(c)
+        .unwrap()
+    };
+    c.unreferenced_after = Some(Duration::from_hours(8 * 24));
+    let line = warned(&sink(c.clone()));
+    assert!(
+        line.contains("unreferenced_days is above the catalog's default"),
+        "{line}"
+    );
+    assert!(
+        line.contains("\"days\":8") && line.contains("\"default_days\":7"),
+        "{line}"
+    );
+    for same_or_lower in [7, 1] {
+        c.unreferenced_after = Some(Duration::from_hours(same_or_lower * 24));
+        assert_eq!(warned(&sink(c.clone())), "", "{same_or_lower}");
+    }
+}
+
 #[test]
 fn a_span_names_the_database_only_when_the_connection_has_one() {
     let names = |conn: serde_json::Value| -> Vec<String> {
