@@ -77,12 +77,6 @@ reason = "rendered_fields does not carry the rendered template fields of the try
 paths = ["*/task_instances/*/rendered_fields*"]
 
 [[gap]]
-id = "operator-class-name"
-issue = 3112
-reason = "operator holds the decorator name (@task, @task.branch) that operator_name already holds; Airflow puts the operator class there (_PythonDecoratedOperator)."
-paths = ["*/task_instances/*/operator"]
-
-[[gap]]
 id = "priority-weight"
 issue = 3112
 reason = "priority_weight is always 1; Airflow computes it from the weight rule (downstream by default)."
@@ -95,12 +89,6 @@ reason = "A task a branch or a short circuit skipped reports a duration of 0; Ai
 paths = ["*/task_instances/*/duration"]
 
 # ---------------------------------------------------------------- DAG and run reads
-
-[[gap]]
-id = "cursor-pagination-fields"
-issue = 3112
-reason = "Collection answers lack next_cursor, previous_cursor and total_entries_limit of the Airflow 3.3 cursor pagination."
-paths = ["*/next_cursor", "*/previous_cursor", "*/total_entries_limit"]
 
 [[gap]]
 id = "dag-read-fields"

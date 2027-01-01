@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **A task instance's `operator` is the operator class, as on Airflow.** For a TaskFlow task, `operator` now reads the class behind the decorator (`_PythonDecoratedOperator`, `_BranchPythonDecoratedOperator`) and `operator_name` keeps the decorator the UI shows (`@task`). Both held the decorator before.
+time: 2027-01-01T14:40:00.000000+00:00

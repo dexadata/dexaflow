@@ -98,9 +98,12 @@ type dagRunCollectionDTO struct {
 	DagRuns      []dagRunDTO `json:"dag_runs"`
 	TotalEntries int         `json:"total_entries"`
 	// NextCursor and PreviousCursor are Airflow 3.3's cursor paging fields,
-	// set only when the request pages by cursor (see cursorMode).
-	NextCursor     *string `json:"next_cursor,omitempty"`
-	PreviousCursor *string `json:"previous_cursor,omitempty"`
+	// set only when the request pages by cursor (see cursorMode) and null
+	// otherwise, as Airflow answers (#3112). TotalEntriesLimit is always
+	// null: total_entries is an exact count on either kind of page.
+	NextCursor        *string `json:"next_cursor"`
+	PreviousCursor    *string `json:"previous_cursor"`
+	TotalEntriesLimit *int    `json:"total_entries_limit"`
 }
 
 func toDagRunDTO(r domain.DagRun) dagRunDTO {
@@ -206,9 +209,12 @@ type taskInstanceCollectionDTO struct {
 	TaskInstances []taskInstanceDTO `json:"task_instances"`
 	TotalEntries  int               `json:"total_entries"`
 	// NextCursor and PreviousCursor are Airflow 3.3's cursor paging fields,
-	// set only when the request pages by cursor (see cursorMode).
-	NextCursor     *string `json:"next_cursor,omitempty"`
-	PreviousCursor *string `json:"previous_cursor,omitempty"`
+	// set only when the request pages by cursor (see cursorMode) and null
+	// otherwise, as Airflow answers (#3112). TotalEntriesLimit is always
+	// null: total_entries is an exact count on either kind of page.
+	NextCursor        *string `json:"next_cursor"`
+	PreviousCursor    *string `json:"previous_cursor"`
+	TotalEntriesLimit *int    `json:"total_entries_limit"`
 }
 
 func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
@@ -219,7 +225,9 @@ func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
 		state = &s
 	}
 	// Instances recorded before #2847 stored the task type; show the class
-	// the type stands for where there is one.
+	// the type stands for where there is one. operator is the class itself, as
+	// Airflow serves it, where operator_name is the decorator a TaskFlow task
+	// shows (#3112).
 	op := strPtrOrNil(domain.LegacyOperatorName(ti.Operator))
 	// Defaults so the task panel never shows blank fields for values every task
 	// has (Airflow shows queue "default", priority_weight, the run user).
@@ -257,7 +265,7 @@ func toTaskInstanceDTO(ti domain.TaskInstance) taskInstanceDTO {
 		PoolSlots:        poolSlots,
 		Queue:            &queue,
 		PriorityWeight:   &prio,
-		Operator:         op,
+		Operator:         strPtrOrNil(domain.OperatorClassName(ti.Operator)),
 		OperatorName:     op,
 		ExecutorConfig:   "{}",
 		RenderedMapIndex: renderedMapIndex(ti.MapIndex),

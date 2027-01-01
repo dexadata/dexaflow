@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **Run and task instance lists always carry the cursor fields.** `next_cursor`, `previous_cursor` and `total_entries_limit` are now in every body of the run and task instance lists, as null where they do not apply, as on Airflow 3.3. Before, a request without `cursor` got a body without them.
+time: 2027-01-01T14:50:00.000000+00:00

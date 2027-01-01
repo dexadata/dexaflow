@@ -378,8 +378,11 @@ What the 3.3 UI reads that the 3.2 UI did not, and what Dexaflow serves for it:
 - **Cursor paging of the runs and task instance tables.** The 3.3 UI sends
   `cursor` (empty on the first page) and no `offset`, and moves with the
   `next_cursor` and `previous_cursor` the body names. `GET .../dagRuns` and
-  `GET .../dagRuns/{dag_run_id}/taskInstances` now name them whenever the request
-  carries `cursor`; a request without it gets the 3.2 body unchanged.
+  `GET .../dagRuns/{dag_run_id}/taskInstances` now set them whenever the request
+  carries `cursor`; a request without it gets every 3.2 field unchanged, with
+  `next_cursor`, `previous_cursor` and `total_entries_limit` as null, as
+  Airflow 3.3 answers (#3112). `total_entries` is always an exact count, so
+  `total_entries_limit` stays null.
 - **Mark as success or failed.** The dialog previews with
   `PATCH .../taskInstances/{task_id}/dry_run` and reads `task_instances` from the
   answer. Both the preview and the PATCH now answer the
@@ -457,7 +460,10 @@ these differences:
   0.6.3 CLI.
 - **Operator names.** A graph node and a task instance's `operator` and
   `operator_name` carry the operator class (`BigQueryInsertJobOperator`,
-  `ExternalTaskSensor`), not the Dexaflow task type (#2847).
+  `ExternalTaskSensor`), not the Dexaflow task type (#2847). For a TaskFlow
+  task, `operator_name` is the decorator (`@task`, `@task.branch`) and
+  `operator` the class behind it (`_PythonDecoratedOperator`), as on Airflow
+  (#3112).
 - **Notes.** `PATCH .../dagRuns/{dag_run_id}` with `{"note": ...}` and
   `PATCH .../taskInstances/{task_id}` with `{"note": ...}` store the note;
   `null` or an empty string clears it, and `update_mask` limits the write to
