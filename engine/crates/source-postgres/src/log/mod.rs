@@ -41,8 +41,19 @@
 //! is null and named in the unchanged list, unless the table logs whole
 //! old rows (`REPLICA IDENTITY FULL`), which also makes a delete carry
 //! every column. A type the engine has no mapping for stops the capture
-//! of its table with the column named. `TRUNCATE` of a captured table
-//! stops the stream; leave it out of the publication as above.
+//! of its table with the column named.
+//!
+//! # Tables that change
+//!
+//! A `TRUNCATE` of a captured table is an event of its transaction
+//! ([`LogEvent::Truncated`]); what the stream does with it is the
+//! driver's setting. A table renamed, dropped or replaced by another
+//! relation of the same name is held ([`LogEvent::Held`]) and the other
+//! tables go on. The log says nothing of a dropped table, and of a
+//! renamed one only at its next change, so the reader also asks the
+//! catalog for the captured names each time the log is idle. A reader
+//! knows a relation from its first change after it opened: a table
+//! replaced while no reader was open is read as a new shape.
 //!
 //! # Large transactions
 //!
@@ -144,6 +155,13 @@ const KEY_SQL: &str = "SELECT a.attname::text \
      WHERE i.indrelid = $1 AND k.ord <= i.indnkeyatts \
        AND CASE WHEN $2 THEN i.indisreplident ELSE i.indisprimary END \
      ORDER BY k.ord";
+
+/// The names of `$1` that are no table of the database now, each with a
+/// log position read after the catalog was.
+const GONE_SQL: &str = "SELECT t, pg_current_wal_insert_lsn()::text FROM unnest($1::text[]) AS t \
+     WHERE NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname::text || '.' || c.relname::text = t AND c.relkind = 'r') \
+     ORDER BY t";
 
 const SLOT_SQL: &str = "SELECT confirmed_flush_lsn::text, wal_status, active_pid, plugin::text, \
             database::text = current_database() \
@@ -336,7 +354,20 @@ impl LogSource for PostgresLogSource {
             .iter()
             .map(|row| row.try_get(0).map_err(failed))
             .collect::<Result<_, _>>()?;
-        if let Some(missing) = tables.iter().find(|t| !published.contains(*t)) {
+        let mut missing: Vec<&String> = tables.iter().filter(|t| !published.contains(*t)).collect();
+        missing.sort();
+        // A table that is gone left its publication with it. Its changes
+        // from before are still in the log, so it is held only once the
+        // log is read to its end. One that exists is to be published.
+        let gone: HashSet<String> = session
+            .client
+            .query(GONE_SQL, &[&missing])
+            .await
+            .map_err(failed)?
+            .iter()
+            .map(|row| row.try_get(0).map_err(failed))
+            .collect::<Result<_, _>>()?;
+        if let Some(missing) = missing.iter().find(|t| !gone.contains(**t)) {
             return Err(Error::Invalid(format!(
                 "table {missing} is not in publication {publication}"
             )));
@@ -373,6 +404,8 @@ impl LogSource for PostgresLogSource {
             touched: Vec::new(),
             last: start,
             idle_at: Instant::now(),
+            gone: HashSet::new(),
+            missing: None,
         })
     }
 }
@@ -487,6 +520,12 @@ pub struct PostgresLogReader {
     /// The last position given to the driver.
     last: u64,
     idle_at: Instant,
+    /// Captured tables the driver was told are gone.
+    gone: HashSet<String>,
+    /// Captured names the catalog no longer had, and a position read
+    /// after it was asked. The log before that position may still hold
+    /// their changes: the driver is told once the log is read up to it.
+    missing: Option<(Vec<String>, u64)>,
 }
 
 impl std::fmt::Debug for PostgresLogReader {
@@ -519,6 +558,14 @@ impl LogReader for PostgresLogReader {
             }
             if matches!(self.stash, Some(Step::Quiet)) {
                 self.sender_alive().await?;
+            }
+            if let Some(Step::KeepAlive(wal_end)) = self.stash
+                && self.open.is_none()
+                && (self.missing.is_some() || self.idle_moves(wal_end))
+            {
+                // A dropped table sends nothing: it is looked for when
+                // the log has nothing else to say.
+                self.tables_gone(wal_end).await?;
             }
             if let Some(Step::Message(Message::Relation(relation))) = &self.stash
                 && self.resolved.is_none()
@@ -615,6 +662,17 @@ fn table_name(relation: &Relation) -> String {
     format!("{}.{}", relation.namespace, relation.name)
 }
 
+/// The most bytes a page header puts between the end of one log record
+/// and the position the next one is written at.
+const PAGE_HEADER: u64 = 40;
+
+/// Whether a server that sent up to `wal_end` has sent every record
+/// before `position`, a position the next record is written at. No record
+/// of a row fits in the bytes of a page header.
+fn read_up_to(wal_end: u64, position: u64) -> bool {
+    wal_end.saturating_add(PAGE_HEADER) >= position
+}
+
 /// Whether the value of a key column differs between the old and the new
 /// row. A value the log left out of the new row did not change.
 fn differs(old: &Cell, new: &Cell) -> bool {
@@ -646,6 +704,80 @@ impl PostgresLogReader {
             .await
             .map_err(failed)?;
         running.map(|_| ()).ok_or_else(lost)
+    }
+
+    /// Whether a keepalive at `wal_end` is an idle position for the driver.
+    fn idle_moves(&self, wal_end: u64) -> bool {
+        let since = (self.idle_at.elapsed(), self.idle_every);
+        idle_moves(self.open.is_some(), self.last, wal_end, since)
+    }
+
+    /// Tells the driver, once, of each captured table that is no table of
+    /// the database: dropped, or renamed with no change after. The
+    /// catalog is read as it is now, which is later than the log read so
+    /// far, so a table is held only when the log is read up to a position
+    /// taken after the catalog said it is gone.
+    async fn tables_gone(&mut self, wal_end: u64) -> Result<(), Error> {
+        if self.missing.is_none() {
+            let mut names: Vec<&String> = self.tables.difference(&self.gone).collect();
+            if names.is_empty() {
+                return Ok(());
+            }
+            names.sort();
+            let rows = self
+                .session
+                .client
+                .query(GONE_SQL, &[&names])
+                .await
+                .map_err(failed)?;
+            let mut tables = Vec::with_capacity(rows.len());
+            let mut after = 0;
+            for row in rows {
+                tables.push(row.try_get(0).map_err(failed)?);
+                let at: String = row.try_get(1).map_err(failed)?;
+                after = parse_lsn(&at)?;
+            }
+            if tables.is_empty() {
+                return Ok(());
+            }
+            self.missing = Some((tables, after));
+        }
+        if self
+            .missing
+            .as_ref()
+            .is_some_and(|(_, after)| read_up_to(wal_end, *after))
+            && let Some((tables, _)) = self.missing.take()
+        {
+            for table in tables {
+                // A change read meanwhile may have said it first.
+                if self.gone.contains(&table) {
+                    continue;
+                }
+                self.forget(&table)?;
+                self.queue.push_back(LogEvent::Held {
+                    table: table.clone(),
+                    reason: "gone".to_owned(),
+                });
+                self.gone.insert(table);
+            }
+        }
+        Ok(())
+    }
+
+    /// Hands over the rows of `table` read so far and forgets how its
+    /// relations decode.
+    fn forget(&mut self, table: &str) -> Result<(), Error> {
+        let held: Vec<u32> = self
+            .relations
+            .iter()
+            .filter(|(_, c)| c.as_ref().is_some_and(|c| c.shape.table.table == table))
+            .map(|(oid, _)| *oid)
+            .collect();
+        for oid in held {
+            self.flush(oid)?;
+            self.relations.insert(oid, None);
+        }
+        Ok(())
     }
 
     /// Whether `relation` is a captured table in a shape not seen yet.
@@ -682,6 +814,20 @@ impl PostgresLogReader {
 
     fn relation(&mut self, relation: Relation) -> Result<(), Error> {
         let table = table_name(&relation);
+        let before = match self.relations.get(&relation.oid) {
+            Some(Some(c)) if c.shape.table.table != table => Some(c.shape.table.table.clone()),
+            _ => None,
+        };
+        if let Some(before) = before {
+            // The same relation under another name: the table the stream
+            // captures by name is there no more.
+            self.forget(&before)?;
+            self.queue.push_back(LogEvent::Held {
+                table: before.clone(),
+                reason: format!("gone: renamed to {table}"),
+            });
+            self.gone.insert(before);
+        }
         if !self.tables.contains(&table) {
             self.relations.insert(relation.oid, None);
             return Ok(());
@@ -693,15 +839,26 @@ impl PostgresLogReader {
             .resolved
             .take()
             .ok_or_else(|| broken("a table shape was not looked up"))?;
-        // Rows of the shape before go first, whichever relation held them.
-        let before: Vec<u32> = self
-            .relations
-            .iter()
-            .filter(|(_, c)| c.as_ref().is_some_and(|c| c.shape.table.table == table))
-            .map(|(oid, _)| *oid)
-            .collect();
-        for oid in before {
-            self.flush(oid)?;
+        // Rows of the shape before go first.
+        let replaced = self.relations.iter().any(|(oid, c)| {
+            *oid != relation.oid && c.as_ref().is_some_and(|c| c.shape.table.table == table)
+        });
+        if replaced {
+            // Another relation took the name: the rows it brought, or the
+            // rows that left with the old one, are in no log record.
+            self.forget(&table)?;
+            self.queue.push_back(LogEvent::Held {
+                table: table.clone(),
+                reason: "replaced".to_owned(),
+            });
+        } else {
+            self.flush(relation.oid)?;
+        }
+        self.gone.remove(&table);
+        if let Some((missing, _)) = &mut self.missing {
+            // A change of the table read after the catalog was asked:
+            // the name is a table again.
+            missing.retain(|t| t != &table);
         }
         self.queue.push_back(LogEvent::Table(shape.table.clone()));
         self.relations.insert(
@@ -773,8 +930,7 @@ impl PostgresLogReader {
     fn apply(&mut self, step: Step) -> Result<(), Error> {
         let message = match step {
             Step::KeepAlive(wal_end) => {
-                let since = (self.idle_at.elapsed(), self.idle_every);
-                if idle_moves(self.open.is_some(), self.last, wal_end, since) {
+                if self.idle_moves(wal_end) {
                     self.last = wal_end;
                     self.idle_at = Instant::now();
                     self.queue.push_back(LogEvent::Idle {
@@ -821,18 +977,17 @@ impl PostgresLogReader {
             Message::Update { relation, old, new } => self.update(relation, old, new)?,
             Message::Delete { relation, old } => self.row(relation, Op::Delete, &old.cells)?,
             Message::Truncate { relations } => {
-                let captured = relations
-                    .iter()
-                    .find_map(|oid| match self.relations.get(oid) {
-                        Some(Some(c)) => Some(c.shape.table.table.clone()),
-                        _ => None,
-                    });
-                if let Some(table) = captured {
-                    return Err(Error::Invalid(format!(
-                        "{table} was truncated, which a changelog cannot record; create the \
-                         publication WITH (publish = 'insert, update, delete') and load the \
-                         table again"
-                    )));
+                if self.open.is_none() {
+                    return Err(broken("a truncate outside a transaction"));
+                }
+                for oid in relations {
+                    let Some(Some(c)) = self.relations.get(&oid) else {
+                        continue;
+                    };
+                    let table = c.shape.table.table.clone();
+                    // The rows before it in the transaction go first.
+                    self.flush(oid)?;
+                    self.queue.push_back(LogEvent::Truncated { table });
                 }
             }
             Message::Other => {}
@@ -849,7 +1004,9 @@ mod tests {
 
     use dexaflow_engine_core::{Error, PositionOrder};
 
-    use super::{Cell, LogOptions, PostgresLogSource, differs, idle_moves, key_order, parse_lsn};
+    use super::{
+        Cell, LogOptions, PostgresLogSource, differs, idle_moves, key_order, parse_lsn, read_up_to,
+    };
     use crate::log::pgoutput::tests::binary;
     use crate::log::pgoutput::{Column, Relation};
 
@@ -910,6 +1067,15 @@ mod tests {
         assert!(!idle_moves(false, 10, 9, due));
         assert!(!idle_moves(true, 10, 11, due));
         assert!(!idle_moves(false, 10, 11, (s(9), s(10))));
+    }
+
+    #[test]
+    fn the_log_is_read_up_to_a_position_within_a_page_header_of_what_was_sent() {
+        assert!(read_up_to(1000, 1000));
+        assert!(read_up_to(1001, 1000));
+        assert!(read_up_to(960, 1000));
+        assert!(!read_up_to(959, 1000));
+        assert!(read_up_to(u64::MAX, u64::MAX));
     }
 
     #[test]

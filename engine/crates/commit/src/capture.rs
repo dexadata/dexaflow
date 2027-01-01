@@ -31,6 +31,16 @@
 //! the stream head is past [`TableHead::whole_at`], the rows whose last
 //! change is older than that `_seq`.
 //!
+//! A table the stream cannot go on with is held alone ([`Hold`]): a
+//! reader says so ([`LogEvent::Held`]), or a `TRUNCATE` does under
+//! [`OnTruncate::Hold`]. Its rows of whole transactions are published,
+//! no later row of it is staged, and the stream head, which lists the
+//! held tables, moves on with the others. The source is told positions
+//! past a held table, so its changes from the hold on are gone from the
+//! log: only a request ([`LoadRequests`]) brings the table back, with a
+//! new load where the stream loads tables. A strict stream
+//! ([`OnTableError::FailStream`]) fails instead.
+//!
 //! What the next attempt finds after a stop between those steps:
 //!
 //! - Between two table publishes, or after the last and before the stream
@@ -60,9 +70,9 @@ use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray, TimestampMicro
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{
     Attempt, COMMIT_TS, Capture, CommitPlan, Cursor, Error, Expected, Generation, HeadVersion,
-    LoadMode, LogChunk, LogEvent, LogReader, LogSource, LogTable, POSITION, SEQ, Sink, Snapshot,
-    StagedWriter, Step, StepObserver, StreamHead, StreamHeadStore, StreamIdentity, StreamRef,
-    TableHead, XID, changelog_schema,
+    Hold, LoadMode, LogChunk, LogEvent, LogReader, LogSource, LogTable, POSITION, SEQ, Sink,
+    Snapshot, StagedWriter, Step, StepObserver, StreamHead, StreamHeadStore, StreamIdentity,
+    StreamRef, TableHead, XID, changelog_schema,
 };
 use futures::future::{Either, select};
 
@@ -113,6 +123,32 @@ pub trait LoadRequests: std::fmt::Debug + Send + Sync {
     fn request(&self, table: &str) -> Option<LoadRequest>;
 }
 
+/// What a stream does when the source empties a captured table at once
+/// (`TRUNCATE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OnTruncate {
+    /// The sink keeps the rows it has. The table head says from where the
+    /// table is no longer the source table ([`TableHead::truncated_at`]).
+    #[default]
+    Keep,
+    /// The table is empty from that transaction on: the head takes
+    /// [`TableHead::loaded_from_seq`] and [`TableHead::whole_at`], so a
+    /// sink that keeps one row a key removes every row it had.
+    Apply,
+    /// The table is held.
+    Hold,
+}
+
+/// What a stream does with a table it cannot go on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OnTableError {
+    /// The table is held and the other tables go on.
+    #[default]
+    HoldTable,
+    /// The stream fails, with its position kept.
+    FailStream,
+}
+
 /// Who a capture task attempt is and when it publishes.
 #[derive(Debug, Clone)]
 pub struct CaptureTask {
@@ -132,6 +168,10 @@ pub struct CaptureTask {
     /// Where requests to load a table again or to stop its load come
     /// from. Read only by a stream that loads tables.
     pub loads: Option<Arc<dyn LoadRequests>>,
+    /// What a `TRUNCATE` at the source does.
+    pub on_truncate: OnTruncate,
+    /// What happens to a table the stream cannot go on with.
+    pub on_table_error: OnTableError,
 }
 
 /// What a capture task attempt did.
@@ -143,6 +183,8 @@ pub struct CaptureReport {
     pub rows: u64,
     /// The stream head's position at the end.
     pub position: String,
+    /// The tables held at the end, with the reason of each.
+    pub held: BTreeMap<String, String>,
 }
 
 /// The transaction being read.
@@ -171,6 +213,10 @@ struct Table<S: Sink> {
     whole_at: Option<String>,
     load_request: u32,
     loaded_from_seq: Option<i64>,
+    truncated_at: Option<String>,
+    /// Whether the head changed in a way that is published even with no
+    /// rows.
+    dirty: bool,
 }
 
 /// What the driver waits for between two steps.
@@ -200,6 +246,10 @@ struct Run<'a, Src: LogSource, T: TableSinks, H, L> {
     pending: u64,
     since: Instant,
     report: CaptureReport,
+    /// The held tables: those of the stream head, and those held since.
+    held: BTreeMap<String, Hold>,
+    /// Whether a hold changed since the stream head was stored.
+    dirty: bool,
 }
 
 /// Runs one capture task attempt until `stop` completes (SIGTERM or the
@@ -267,7 +317,15 @@ where
             publishes: 0,
             rows: 0,
             position: stream.position.clone(),
+            held: BTreeMap::new(),
         },
+        held: stream
+            .held
+            .iter()
+            .filter(|(name, _)| task.tables.contains(name))
+            .map(|(name, hold)| (name.clone(), hold.clone()))
+            .collect(),
+        dirty: false,
         stream,
         version,
         tables: BTreeMap::new(),
@@ -282,6 +340,12 @@ where
     if result.is_err() {
         run.abandon().await;
     }
+    run.report.held = run
+        .stream
+        .held
+        .iter()
+        .map(|(name, hold)| (name.clone(), hold.reason.clone()))
+        .collect();
     result.map(|()| run.report)
 }
 
@@ -366,6 +430,8 @@ where
                     });
                 }
                 LogEvent::Rows { table, batch } => self.rows(&table, &batch).await?,
+                LogEvent::Truncated { table } => self.truncated(&table).await?,
+                LogEvent::Held { table, reason } => self.hold(&table, &reason).await?,
                 LogEvent::Commit { position } => {
                     let open = self.open.take().filter(|o| o.position == position);
                     let Some(open) = open else {
@@ -417,8 +483,13 @@ where
             return Ok(());
         }
         for name in &self.task.tables {
-            let shape = self.source.table(name).await?;
-            self.table(reader, shape).await?;
+            match self.source.table(name).await {
+                Ok(shape) => self.table(reader, shape).await?,
+                // A table the source cannot describe, as one that is
+                // gone, is held: the others are captured.
+                Err(Error::Invalid(reason)) => self.hold(name, &reason).await?,
+                Err(e) => return Err(e),
+            }
         }
         Ok(())
     }
@@ -431,14 +502,38 @@ where
         let Some(loads) = &self.task.loads else {
             return;
         };
-        if self.task.snapshot_rows == 0 || self.open.is_some() {
+        if self.open.is_some() {
             return;
         }
+        let loads_tables = self.task.snapshot_rows != 0;
         for (name, table) in &mut self.tables {
             let Some(request) = loads.request(name) else {
                 continue;
             };
-            if request.number <= table.load_request || table.shape.key.is_empty() {
+            if request.number <= table.load_request {
+                continue;
+            }
+            let loadable = loads_tables && !table.shape.key.is_empty();
+            let held = self
+                .held
+                .get(name)
+                .is_some_and(|h| h.request >= table.load_request);
+            if held && request.stop {
+                continue;
+            }
+            if held {
+                // The table comes back: from here its changes are staged
+                // again. What it missed only a load can bring, so a table
+                // that cannot be loaded says it is not whole.
+                self.dirty = true;
+                table.load_request = request.number;
+                table.truncated_at = None;
+                if !loadable {
+                    table.snapshot = Snapshot::Stopped;
+                    table.dirty = table.stored.is_some();
+                    continue;
+                }
+            } else if !loadable {
                 continue;
             }
             table.load_request = request.number;
@@ -449,6 +544,7 @@ where
             } else {
                 table.snapshot = Snapshot::Pending;
                 table.whole_at = None;
+                table.truncated_at = None;
                 table.loaded_from_seq = i64::try_from(table.pending)
                     .ok()
                     .and_then(|p| table.head.next_seq.checked_add(p));
@@ -463,7 +559,10 @@ where
         if self.task.snapshot_rows == 0 || self.open.is_some() {
             return None;
         }
-        self.tables.values().find_map(|table| {
+        self.tables.iter().find_map(|(name, table)| {
+            if self.is_held(name) {
+                return None;
+            }
             let after = match &table.snapshot {
                 Snapshot::Pending => None,
                 Snapshot::Running { next_key, .. } => next_key.clone(),
@@ -564,6 +663,8 @@ where
                 whole_at: head.whole_at.clone(),
                 load_request: head.load_request,
                 loaded_from_seq: head.loaded_from_seq,
+                truncated_at: head.truncated_at.clone(),
+                dirty: false,
                 head,
             },
         );
@@ -577,7 +678,10 @@ where
                 "the reader sent rows of {name} outside a transaction"
             )));
         };
-        let Some(table) = self.tables.get_mut(name) else {
+        if self.is_held(name) {
+            return Ok(());
+        }
+        let Some(table) = self.tables.get(name) else {
             return Err(Error::Invalid(format!(
                 "the reader sent rows of {name} before its shape"
             )));
@@ -596,6 +700,109 @@ where
         self.stage(name, batch, &open).await?;
         if let Some(table) = self.tables.get_mut(name) {
             table.touched = true;
+        }
+        Ok(())
+    }
+
+    /// Whether the table is held: it has a hold that no later request of
+    /// the table lifted.
+    fn is_held(&self, name: &str) -> bool {
+        self.held.get(name).is_some_and(|hold| {
+            self.tables
+                .get(name)
+                .is_none_or(|t| t.load_request <= hold.request)
+        })
+    }
+
+    /// Holds a table: what it staged and did not publish is dropped, and
+    /// no row of it is staged until a request brings it back. The other
+    /// tables go on, and the stream head moves past this one.
+    async fn hold(&mut self, name: &str, reason: &str) -> Result<(), Error> {
+        if !self.task.tables.iter().any(|t| t == name) || self.is_held(name) {
+            return Ok(());
+        }
+        if self.task.on_table_error == OnTableError::FailStream {
+            return Err(Error::Invalid(format!(
+                "table {name} cannot go on: {reason}"
+            )));
+        }
+        // Rows of whole transactions are published first. Rows of the
+        // open transaction cannot be told from them once staged, so a
+        // table the transaction already changed drops what it staged.
+        if self.tables.get(name).is_some_and(|t| !t.touched) {
+            let to = self.last.clone();
+            self.publish_table(name, &to).await?;
+        }
+        let mut at = self.stream.position.clone();
+        let mut request = 0;
+        if let Some(table) = self.tables.get_mut(name) {
+            if let Some(writer) = table.writer.take() {
+                writer.abort().await;
+            }
+            self.pending = self.pending.saturating_sub(table.pending);
+            table.pending = 0;
+            table.touched = false;
+            table.snapshot = table.head.snapshot.clone();
+            table.whole_at.clone_from(&table.head.whole_at);
+            table.loaded_from_seq = table.head.loaded_from_seq;
+            table.truncated_at.clone_from(&table.head.truncated_at);
+            table.dirty = false;
+            if self.source.compare(&table.head.position, &at)?.is_gt() {
+                at.clone_from(&table.head.position);
+            }
+            request = table.load_request;
+        }
+        self.held.insert(
+            name.to_owned(),
+            Hold {
+                at,
+                reason: reason.to_owned(),
+                request,
+            },
+        );
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// The source emptied a table inside the open transaction.
+    async fn truncated(&mut self, name: &str) -> Result<(), Error> {
+        let Some(open) = &self.open else {
+            return Err(Error::Invalid(format!(
+                "the reader truncated {name} outside a transaction"
+            )));
+        };
+        let position = open.position.clone();
+        if self.is_held(name) {
+            return Ok(());
+        }
+        let Some(table) = self.tables.get_mut(name) else {
+            return Ok(());
+        };
+        if table.head.covers(&position, &self.stream, self.source)? {
+            return Ok(());
+        }
+        if table.stored.is_none() && table.writer.is_none() {
+            // The sink holds no row of the table: nothing to keep or to
+            // remove.
+            return Ok(());
+        }
+        match self.task.on_truncate {
+            OnTruncate::Keep => {
+                table.truncated_at = Some(position);
+                table.dirty = true;
+            }
+            OnTruncate::Apply => {
+                // The table is empty here and the log gives everything
+                // after: no chunk is left to read.
+                table.loaded_from_seq = i64::try_from(table.pending)
+                    .ok()
+                    .and_then(|p| table.head.next_seq.checked_add(p));
+                table.whole_at = Some(position);
+                table.truncated_at = None;
+                table.snapshot = Snapshot::Done;
+                table.dirty = true;
+            }
+            OnTruncate::Hold => self.hold(name, "truncated at the source").await?,
         }
         Ok(())
     }
@@ -636,7 +843,8 @@ where
     /// Publishes every table with staged rows, stores the stream head at
     /// `to`, then tells the source.
     async fn publish(&mut self, reader: &mut Src::Reader, to: &str) -> Result<(), Error> {
-        if self.pending == 0 && self.source.compare(to, &self.stream.position)?.is_le() {
+        let dirty = self.dirty || self.tables.values().any(|t| t.dirty);
+        if self.pending == 0 && !dirty && self.source.compare(to, &self.stream.position)?.is_le() {
             return Ok(());
         }
         let names: Vec<String> = self.tables.keys().cloned().collect();
@@ -647,12 +855,19 @@ where
         let mut next = self.stream.advance(attempt.epoch(), to, self.source)?;
         next.complete_to_micros = self.last_micros.or(next.complete_to_micros);
         next.tables.extend(self.tables.keys().cloned());
+        self.held.retain(|name, hold| {
+            self.tables
+                .get(name)
+                .is_none_or(|t| t.head.load_request <= hold.request)
+        });
+        next.held.clone_from(&self.held);
         if !self.liveness.confirm().await? {
             return Err(Error::NotLive);
         }
         self.version = self.heads.replace(Some(&self.version), &next).await?;
         self.observer.reached(Step::StreamHeadStored);
         self.stream = next;
+        self.dirty = false;
         // Only now: the source may drop its log up to here.
         reader.consumed(to).await?;
         self.observer.reached(Step::SourceAcknowledged);
@@ -669,15 +884,17 @@ where
         let Some(table) = self.tables.get_mut(name) else {
             return Ok(());
         };
-        let Some(writer) = table.writer.take() else {
-            return Ok(());
+        let markers = match table.writer.take() {
+            Some(writer) => vec![writer.prepare().await?],
+            None if table.dirty => Vec::new(),
+            None => return Ok(()),
         };
-        let marker = writer.prepare().await?;
         let mut next = table.head.advance(to, table.pending, self.source)?;
         next.snapshot = table.snapshot.clone();
         next.whole_at.clone_from(&table.whole_at);
         next.load_request = table.load_request;
         next.loaded_from_seq = table.loaded_from_seq;
+        next.truncated_at.clone_from(&table.truncated_at);
         let cursor = next.encode()?;
         let plan = CommitPlan {
             stream: table.stream.clone(),
@@ -688,7 +905,8 @@ where
             cursor_column: None,
             capture: Capture::Log,
         };
-        run_commit_task(&table.sink, plan, &[marker], self.liveness, self.observer).await?;
+        run_commit_task(&table.sink, plan, &markers, self.liveness, self.observer).await?;
+        table.dirty = false;
         self.report.rows += table.pending;
         self.pending = self.pending.saturating_sub(table.pending);
         table.head = next;
@@ -709,7 +927,11 @@ where
             table.whole_at.clone_from(&table.head.whole_at);
             table.load_request = table.head.load_request;
             table.loaded_from_seq = table.head.loaded_from_seq;
+            table.truncated_at.clone_from(&table.head.truncated_at);
+            table.dirty = false;
         }
+        self.held.clone_from(&self.stream.held);
+        self.dirty = false;
         self.pending = 0;
     }
 }
