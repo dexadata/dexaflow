@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **The task agent dials with TLS when `LEOFLOW_AGENT_INSECURE` is unset.** Only `true` dials in plaintext, and the 0.6.3 warning about the unset variable is gone. Task pods and warm workers now get `LEOFLOW_AGENT_INSECURE=true` explicitly when no `executor.agent_tls_ca_configmap` is set, so built-in executors dial as before; an agent started by hand or by a custom executor must set `true` to keep plaintext ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-agent-dials-with-tls-unless-told-otherwise)).
+time: 2026-12-31T23:20:00.000000+00:00

@@ -2886,3 +2886,22 @@ leader promotes on its next regular tick, as before.
 
 To keep the old pace, set `scheduler.eager_promotion: false`, or
 `DEXAFLOW_SCHEDULER_EAGER_PROMOTION=false` (with the chart, in `extraEnv`).
+
+## Upgrading to 0.7.0: the agent dials with TLS unless told otherwise
+
+The task agent dials the control plane with TLS when `LEOFLOW_AGENT_INSECURE`
+(or `DEXAFLOW_AGENT_INSECURE`) is unset
+([#2810](https://github.com/dexadata/dexaflow/issues/2810)). Before, unset
+meant plaintext, and since 0.6.3 the agent warned about it. Only `true` dials in
+plaintext now, and the warning is gone.
+
+Every built-in executor states the mode, so installs that only use them see no
+change. Task pods and warm workers get `false` with the CA when
+`executor.agent_tls_ca_configmap` is set, and `true` without it, which is what
+they dialed before. Dexaflow Local sets `true`.
+
+Only an agent you start yourself, from a custom executor, a script or an image
+entrypoint, can reach the default. If it logged the 0.6.3 warning, it was
+dialing in plaintext: set `LEOFLOW_AGENT_INSECURE=true` to keep that, or give
+it the CA in `LEOFLOW_AGENT_TLS_CA` against a control plane with a gRPC
+certificate.
