@@ -2905,3 +2905,24 @@ entrypoint, can reach the default. If it logged the 0.6.3 warning, it was
 dialing in plaintext: set `LEOFLOW_AGENT_INSECURE=true` to keep that, or give
 it the CA in `LEOFLOW_AGENT_TLS_CA` against a control plane with a gRPC
 certificate.
+
+## Upgrading to 0.7.0: the session cookie is host-only
+
+With `auth.session_cookie_name` unset, the browser session cookie is
+`__Host-_token` instead of `_token` when the cookie is `Secure` and
+`server.base_path` is empty, which is the default setup
+([#2809](https://github.com/dexadata/dexaflow/issues/2809)). A browser accepts
+a `__Host-` cookie only when it is `Secure`, has `Path=/` and no `Domain`, so a
+page on a sibling host under the same parent domain can no longer plant or
+shadow a session here.
+
+Nobody is signed out by the upgrade. The server still reads a session from
+`_token`, writes only `__Host-_token`, and expires `_token` on the next sign-in,
+renewal or sign-out. The old name stays readable for at least one minor
+release.
+
+Installs that serve plain http with `auth.session_cookie_insecure`, installs
+under a `server.base_path`, and installs that set `auth.session_cookie_name`
+keep the name they have. Something outside the server that reads the cookie by
+name, such as a proxy rule or a test script, should match both names during
+the change; the bundled UI never reads it from a script.

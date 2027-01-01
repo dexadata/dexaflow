@@ -886,13 +886,16 @@ settings:
   auth.session_cookie_name:
     edition: both
     description: >-
-      Name of the browser session cookie. Set it to a name starting with `__Host-`
-      (for example `__Host-dexaflow`) on any deployment that serves several hosts
-      under one parent domain, such as one host per tenant (`<tenant>.example.com`):
-      a browser then accepts the cookie only when it is `Secure`, has `Path=/` and
-      no `Domain`, so a page on a sibling host can no longer plant a session on
-      this one (session fixation). The session cookie is always set that way, so
-      the prefix needs nothing else. Boot fails on a name a browser would not accept,
+      Name of the browser session cookie. Unset (the default), it is
+      `__Host-_token` when the cookie is `Secure` and `server.base_path` is
+      empty, and `_token` otherwise (since 0.7.0; before, always `_token`).
+      Under `__Host-_token` a session in `_token` from before the upgrade is
+      still read, and the next sign-in or sign-out expires it. A `__Host-` name
+      makes a browser accept the cookie only when it is `Secure`, has `Path=/`
+      and no `Domain`, so a page on a sibling host under the same parent domain
+      can no longer plant a session on this one (session fixation). Set a name
+      to choose it, for example `__Host-dexaflow`; a set name is used as is.
+      Boot fails on a name a browser would not accept,
       and on a `__Host-` or `__Secure-` name together with `DEXAFLOW_AUTH_SESSION_COOKIE_INSECURE`.
       Changing the name signs every browser out once: sessions under the old name
       are no longer read, and that cookie expires on its own. The bundled UI never
