@@ -87,7 +87,7 @@ pub(crate) trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 
 /// The longest message the server sends. It builds a message in one
-/// buffer, which its memory allocator keeps under 1 GiB (0x3fff_ffff
+/// buffer, which its memory allocator keeps under 1 GiB (`0x3fff_ffff`
 /// bytes), and the length counts its own 4 bytes. A longer one is a
 /// stream read out of step.
 const MAX_MESSAGE: usize = 0x3fff_ffff + 4;
