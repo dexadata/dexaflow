@@ -3208,3 +3208,56 @@ async fn a_plan_reads_the_published_columns_and_asks_whether_a_schema_fits() {
         .await
         .unwrap();
 }
+
+#[test]
+fn an_unreferenced_age_above_the_profiles_default_is_reported_as_raised() {
+    let day = Duration::from_hours(24);
+    let at = |days: Option<u32>| {
+        let mut c = dexaflow_sink_parquet::CatalogConfig::new(
+            "https://dbc-1.cloud.databricks.com/api/2.1/unity-catalog/iceberg-rest",
+            vec!["sales".into()],
+            "orders",
+        );
+        c.auth = dexaflow_sink_parquet::CatalogAuth::Token("t0k".into());
+        c.maintenance = dexaflow_sink_parquet::Maintenance::Catalog;
+        c.unreferenced_after = days.map(|d| day * d);
+        ParquetSink::new(
+            Arc::new(object_store::memory::InMemory::new()),
+            Path::from("t"),
+            "memory:///t",
+            WriterOptions::default(),
+        )
+        .with_catalog(c)
+        .unwrap()
+        .unreferenced_age_raised()
+    };
+    assert_eq!(at(Some(8)), Some((8 * day, 7 * day)));
+    let removing = |days: Option<u32>| {
+        let mut c = dexaflow_sink_parquet::CatalogConfig::new(
+            "http://127.0.0.1:9/catalog",
+            vec!["sales".into()],
+            "orders",
+        );
+        c.unreferenced_after = days.map(|d| day * d);
+        ParquetSink::new(
+            Arc::new(object_store::memory::InMemory::new()),
+            Path::from("t"),
+            "memory:///t",
+            WriterOptions::default(),
+        )
+        .with_catalog(c)
+        .unwrap()
+    };
+    let long = dexaflow_engine_core::Cursor("x".repeat(4097));
+    let short = dexaflow_engine_core::Cursor("x".repeat(4096));
+    assert!(matches!(
+        removing(Some(3)).check_cursor(Some(&long)),
+        Err(Error::Invalid(e)) if e.contains("longer than 4096 bytes")
+    ));
+    removing(Some(3)).check_cursor(Some(&short)).unwrap();
+    removing(Some(3)).check_cursor(None).unwrap();
+    removing(None).check_cursor(Some(&long)).unwrap();
+    for not_raised in [Some(7), Some(1), None] {
+        assert_eq!(at(not_raised), None, "{not_raised:?}");
+    }
+}

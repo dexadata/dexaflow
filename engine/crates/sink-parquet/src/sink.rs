@@ -39,7 +39,9 @@ use serde::Deserialize;
 
 use crate::catalog::{CatalogConfig, Maintenance, RestPointer, TableLocation};
 use crate::iceberg::avro::{self, DataFile, Entry, ManifestFile, Status};
-use crate::iceberg::metadata::{Publish, StoredCursor, TableMetadata, sha256_hex, snapshot_id};
+use crate::iceberg::metadata::{
+    CURSOR_INLINE_MAX, Publish, StoredCursor, TableMetadata, sha256_hex, snapshot_id,
+};
 use crate::iceberg::schema::TableSchema;
 use crate::layout::Layout;
 use crate::pointer::{Head, MetadataFiles, TablePointer};
@@ -264,6 +266,40 @@ impl ParquetSink {
         })
     }
 
+    /// Checks at plan, before any data task runs, that this sink can keep
+    /// `cursor`, the cursor a generation publishes. A cursor longer than
+    /// the table properties take lives in the engine manifest, which no
+    /// snapshot names, so a catalog that removes such files would take the
+    /// table's cursor with it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] for a long cursor on such a catalog.
+    pub fn check_cursor(&self, cursor: Option<&Cursor>) -> Result<(), Error> {
+        if self.unreferenced_after().is_some()
+            && matches!(cursor.map(StoredCursor::of), Some(StoredCursor::Digest(_)))
+        {
+            return Err(Error::Invalid(format!(
+                "the cursor is longer than {CURSOR_INLINE_MAX} bytes, and this catalog removes \
+                 the files no snapshot names, where a longer cursor is kept; use a shorter \
+                 cursor column"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The age past which the catalog removes a file no snapshot names, and
+    /// its profile's default, when the connection set an age above that
+    /// default: a table configured so is safe, a mistyped age is not.
+    #[must_use]
+    pub fn unreferenced_age_raised(&self) -> Option<(Duration, Duration)> {
+        let c = self.catalog.as_ref()?.config();
+        let default = c.profile.profile().removes_unreferenced_after?;
+        c.unreferenced_after
+            .filter(|set| *set > default)
+            .map(|set| (set, default))
+    }
+
     /// Proves the catalog's commit path before any data is written: the
     /// configuration answers, the commit endpoint is listed when the
     /// catalog lists endpoints, and, for a table that exists, a commit
@@ -374,9 +410,22 @@ impl ParquetSink {
         (self.clock)()
     }
 
-    /// The oldest a file or a manifest may be for a commit to publish it.
+    /// The oldest a file or a manifest may be for a commit to publish it:
+    /// half the retention, or half the age past which the catalog removes
+    /// a file no snapshot names when that is shorter, so the catalog never
+    /// removes a file this commit is about to name.
     fn publish_window(&self) -> Duration {
-        self.retention / 2
+        self.unreferenced_after()
+            .map_or(self.retention, |after| after.min(self.retention))
+            / 2
+    }
+
+    /// The age past which the catalog removes a file under the table that
+    /// no snapshot names, when it does.
+    fn unreferenced_after(&self) -> Option<Duration> {
+        self.catalog
+            .as_ref()
+            .and_then(|c| c.config().unreferenced_after)
     }
 
     fn older_than(&self, at: SystemTime, age: Duration) -> bool {
@@ -908,9 +957,15 @@ impl ParquetSink {
     async fn long_cursor(&self, id: &CommitId, digest: &str) -> Result<Cursor, Error> {
         let rel = Layout::manifest(id);
         let m: Manifest = self.get_json(&rel).await?.ok_or_else(|| {
-            Error::Invalid(format!(
-                "manifest {rel} holds the cursor of the table and is missing"
-            ))
+            Error::Invalid(if self.unreferenced_after().is_some() {
+                format!(
+                    "manifest {rel} holds the cursor of the table and is missing: this catalog \
+                     removes files no snapshot names, so reset the stream's cursor (a new sink \
+                     table or a replace) and use a cursor of at most {CURSOR_INLINE_MAX} bytes"
+                )
+            } else {
+                format!("manifest {rel} holds the cursor of the table and is missing")
+            })
         })?;
         match m.cursor_to {
             Some(c) if sha256_hex(c.0.as_bytes()) == digest => Ok(c),
@@ -1208,6 +1263,8 @@ impl Sink for ParquetSink {
         if let Some(outcome) = self.decided(head.as_ref(), manifest).await? {
             return Ok(outcome);
         }
+        // The plan refused it already; a commit of an older plan may not.
+        self.check_cursor(manifest.cursor_to.as_ref())?;
         // The engine manifest goes first, so the sweep sees what this commit
         // is about to publish; the files are checked after it.
         let published = self.write_manifest(manifest).await?;

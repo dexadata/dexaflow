@@ -266,7 +266,22 @@ whether the catalog applied it.
    the next step (#3194): until then the data files are written with the
    sink store's own credentials, which must reach the location the
    catalog records.
-9. **Proof.** The kill injection suite runs against a REST catalog in CI
+9. **A catalog that removes unnamed files.** S3 Tables, Unity Catalog
+   and Snowflake remove, on their own schedule, files under the table
+   that no snapshot names, past an age (3, 7 and 14 days at their
+   documented defaults; the connection's `unreferenced_days` for a table
+   configured otherwise). A data task's files and the engine manifest are
+   such files until the commit. A commit publishes no file or manifest
+   older than half the retention of the decision's item 9; for these
+   catalogs the limit is half the shorter of that age and the retention,
+   so the commit names no file the catalog may already have removed and
+   fails the attempt as stale instead. A cursor longer than the inline limit
+   lives only in the engine manifest, so these catalogs refuse it at
+   plan, before any data task, and again at commit. A secret, a token or vended keys go to the catalog, its token
+   endpoint or the vended store over `https`, or plain `http` to a
+   loopback emulator; a `catalog` extra may name the profile of a host
+   the URI does not tell, never contradict the one it does.
+10. **Proof.** The kill injection suite runs against a REST catalog in CI
    (Lakekeeper with an S3 compatible store), with a process kill before
    and after the commit request, two commits racing, and a fault proxy
    that answers 500, 502 and 504 after forwarding the commit, so "commit

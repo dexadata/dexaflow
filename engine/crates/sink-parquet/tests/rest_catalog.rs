@@ -180,17 +180,40 @@ fn table(l: &Live) -> Table {
 /// A sink of `t` through the catalog at `uri`, with the table created the
 /// way the plan creates it.
 async fn sink(l: &Live, t: &Table, uri: &str, maintenance: Maintenance) -> ParquetSink {
-    let s = catalog_sink(l, t, uri, maintenance);
+    sink_removing(l, t, uri, maintenance, None).await
+}
+
+/// [`sink`], for a catalog that removes a file no snapshot names once it
+/// is `unreferenced_after` old.
+async fn sink_removing(
+    l: &Live,
+    t: &Table,
+    uri: &str,
+    maintenance: Maintenance,
+    unreferenced_after: Option<Duration>,
+) -> ParquetSink {
+    let s = catalog_sink_removing(l, t, uri, maintenance, unreferenced_after);
     s.ensure_table(&schema()).await.unwrap();
     s
 }
 
 /// The same sink without the plan's create, the way a data task opens it.
 fn catalog_sink(l: &Live, t: &Table, uri: &str, maintenance: Maintenance) -> ParquetSink {
+    catalog_sink_removing(l, t, uri, maintenance, None)
+}
+
+fn catalog_sink_removing(
+    l: &Live,
+    t: &Table,
+    uri: &str,
+    maintenance: Maintenance,
+    unreferenced_after: Option<Duration>,
+) -> ParquetSink {
     let mut c = CatalogConfig::new(uri, vec![t.namespace.clone()], &t.name);
     c.warehouse.clone_from(&l.warehouse);
     c.auth = l.auth.clone();
     c.maintenance = maintenance;
+    c.unreferenced_after = unreferenced_after;
     c.timeout = Duration::from_secs(5);
     ParquetSink::new(
         Arc::clone(&l.store),
@@ -1018,6 +1041,101 @@ async fn only_the_maintenance_owner_deletes_replaced_files() {
         );
         assert_eq!(visible_ids(&l, &s).await, (10..20).collect::<Vec<_>>());
     }
+}
+
+#[tokio::test]
+async fn a_catalog_that_removes_unnamed_files_gets_no_file_older_than_half_its_age() {
+    let Some(l) = live() else { return };
+    // Past half of a two day removal age, well within half the retention.
+    let later: dexaflow_sink_parquet::Clock =
+        Arc::new(|| SystemTime::now() + Duration::from_hours(30));
+    let t = table(&l);
+    let removing = sink_removing(
+        &l,
+        &t,
+        &l.uri,
+        Maintenance::Catalog,
+        Some(Duration::from_hours(48)),
+    )
+    .await;
+    let staged_m = manifest(
+        &removing,
+        "r1",
+        LoadMode::Append,
+        Expected::Cursor(None),
+        0..10,
+    )
+    .await;
+    let removing = removing.with_clock(Arc::clone(&later));
+    let result = removing.commit(&staged_m).await;
+    assert!(
+        matches!(&result, Err(Error::Stale(e)) if e.contains("publish window")),
+        "{result:?}"
+    );
+    assert_eq!(visible_ids(&l, &removing).await, Vec::<i64>::new());
+    // The same files are young enough for a catalog that keeps them.
+    let keeping = sink(&l, &t, &l.uri, Maintenance::Catalog).await;
+    let staged_m = manifest(
+        &keeping,
+        "r2",
+        LoadMode::Append,
+        Expected::Cursor(None),
+        10..20,
+    )
+    .await;
+    assert_eq!(
+        keeping.with_clock(later).commit(&staged_m).await.unwrap(),
+        CommitOutcome::Applied
+    );
+}
+
+#[tokio::test]
+async fn a_long_cursor_is_refused_where_the_catalog_removes_its_record() {
+    let Some(l) = live() else { return };
+    let t = table(&l);
+    let long = dexaflow_engine_core::Cursor("x".repeat(4097));
+    let plan = |run: &str| CommitPlan {
+        stream: stream(),
+        generation: generation(run),
+        mode: LoadMode::Append,
+        expected: Expected::Cursor(None),
+        cursor_to: Some(long.clone()),
+        cursor_column: Some("id".into()),
+        capture: dexaflow_engine_core::Capture::Cursor,
+        unique_key: Vec::new(),
+    };
+    let removing = sink_removing(
+        &l,
+        &t,
+        &l.uri,
+        Maintenance::Catalog,
+        Some(Duration::from_hours(72)),
+    )
+    .await;
+    let marker = staged(&removing, "r1", 0..10).await;
+    let staged_m = Manifest::build(
+        plan("r1"),
+        vec![removing.read_marker(&marker).await.unwrap()],
+    )
+    .unwrap();
+    let result = removing.commit(&staged_m).await;
+    assert!(
+        matches!(&result, Err(Error::Invalid(e)) if e.contains("longer than 4096 bytes")),
+        "{result:?}"
+    );
+    assert_eq!(visible_ids(&l, &removing).await, Vec::<i64>::new());
+    // A catalog that keeps every file takes it, in the engine manifest.
+    let keeping = sink(&l, &t, &l.uri, Maintenance::Catalog).await;
+    let marker = staged(&keeping, "r2", 0..10).await;
+    let staged_m = Manifest::build(
+        plan("r2"),
+        vec![keeping.read_marker(&marker).await.unwrap()],
+    )
+    .unwrap();
+    assert_eq!(
+        keeping.commit(&staged_m).await.unwrap(),
+        CommitOutcome::Applied
+    );
 }
 
 // ------------------------------------------------------ killed commits
