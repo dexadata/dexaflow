@@ -1935,3 +1935,111 @@ fn a_stopped_data_task_cancels_its_query_on_the_server() {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
+
+/// Holds an exclusive lock on `table` from a session of its own until it is
+/// dropped.
+struct TableLock {
+    free: Option<tokio::sync::oneshot::Sender<()>>,
+    session: Option<std::thread::JoinHandle<()>>,
+}
+
+impl TableLock {
+    fn take(conn: &str, table: &str) -> Self {
+        let (free, wait) = tokio::sync::oneshot::channel::<()>();
+        let (locked, ready) = std::sync::mpsc::channel::<()>();
+        let sql = format!("BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE");
+        let conn = conn.to_owned();
+        let session = std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(async {
+                let (client, connection) = tokio_postgres::connect(&conn, tokio_postgres::NoTls)
+                    .await
+                    .unwrap();
+                tokio::spawn(connection);
+                client.batch_execute(&sql).await.unwrap();
+                locked.send(()).unwrap();
+                let _ = wait.await;
+                client.batch_execute("ROLLBACK").await.unwrap();
+            });
+        });
+        ready.recv().unwrap();
+        Self {
+            free: Some(free),
+            session: Some(session),
+        }
+    }
+}
+
+impl Drop for TableLock {
+    fn drop(&mut self) {
+        drop(self.free.take());
+        if let Some(s) = self.session.take() {
+            let _ = s.join();
+        }
+    }
+}
+
+/// Sends SIGTERM to `child` once a query that names `marker` runs.
+fn stop_once_running(conn: &str, marker: &str, child: &std::process::Child) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while running(conn, marker) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the query never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let killed = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+}
+
+#[test]
+fn a_stop_while_the_snapshot_waits_on_a_lock_cancels_the_wait() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    let plan = attempt(&fx, "r1", "plan", "replace").ok();
+    let mut data = attempt(&fx, "r1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    let (mut cmd, _, _) = data.command();
+    let _lock = TableLock::take(&conn, &format!("{}.orders", fx.schema));
+    let mut child = cmd.spawn().unwrap();
+    stop_once_running(&conn, &fx.schema, &child);
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(1), "the task ends as stopped: {status}");
+    assert_eq!(
+        running(&conn, &fx.schema),
+        0,
+        "the wait for the lock is still on the server after the task stopped"
+    );
+}
+
+#[test]
+fn a_stopped_commit_task_runs_on_and_publishes() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.pg_sink = true;
+    let commit = |run: &'static str| {
+        let plan = attempt(&fx, run, "plan", "replace").ok();
+        let mut data = attempt(&fx, run, "data", "replace");
+        data.upstream = vec![("orders.plan", plan.clone())];
+        let marker = data.ok();
+        let mut commit = attempt(&fx, run, "commit", "replace");
+        commit.upstream = vec![("orders.plan", plan), ("orders.data", marker)];
+        commit
+    };
+    commit("r1").ok();
+    fx.add_orders(ROWS + 1, ROWS + 1);
+    let second = commit("r2");
+    let (mut cmd, _, _) = second.command();
+    let lock = TableLock::take(&conn, &format!("{}.orders_copy", fx.schema));
+    let mut child = cmd.spawn().unwrap();
+    stop_once_running(&conn, &fx.schema, &child);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    drop(lock);
+    let status = child.wait().unwrap();
+    assert!(status.success(), "a commit task runs on: {status}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 1);
+}
