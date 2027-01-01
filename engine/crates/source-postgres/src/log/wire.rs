@@ -765,6 +765,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_message_longer_than_the_server_sends_is_refused_before_it_is_waited_for() {
+        let _watch = watch();
+        // The largest message of the protocol is 1 GiB. A longer one is
+        // a stream read out of step: it is refused at its first bytes,
+        // and no room is made for it.
+        for (len, fits) in [(0x4000_0000_u32, true), (0x4000_0001, false)] {
+            let (client, mut server) = tokio::io::duplex(64);
+            let mut conn = Conn::new(Box::new(client));
+            let mut head = vec![b'd'];
+            head.extend_from_slice(&len.to_be_bytes());
+            server.write_all(&head).await.unwrap();
+            drop(server);
+            let got = conn.message().await.unwrap_err();
+            assert_eq!(
+                matches!(&got, Error::Store(e) if e.to_string().contains("closed")),
+                fits,
+                "{got:?}"
+            );
+            assert_eq!(matches!(got, Error::Invalid(_)), !fits);
+        }
+    }
+
+    #[test]
+    fn messages_already_read_come_out_one_by_one_and_whole() {
+        let (client, _server) = tokio::io::duplex(64);
+        let mut conn = Conn::new(Box::new(client));
+        conn.buf.extend_from_slice(&message(b'N', b"note"));
+        conn.buf.extend_from_slice(&message(b'Z', b"I"));
+        conn.buf.extend_from_slice(&message(b'C', b"")[..4]);
+        assert_eq!(
+            conn.buffered().unwrap(),
+            Some((b'N', Bytes::from_static(b"note")))
+        );
+        assert_eq!(
+            conn.buffered().unwrap(),
+            Some((b'Z', Bytes::from_static(b"I")))
+        );
+        assert_eq!(conn.buffered().unwrap(), None);
+    }
+
+    #[tokio::test]
     async fn startup_asks_for_logical_replication_and_answers_a_password_request() {
         let _watch = watch();
         for (code, extra, want) in [
