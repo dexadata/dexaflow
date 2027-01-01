@@ -111,6 +111,33 @@ pub enum LoadMode {
     Replace,
     /// The generation's files are added to what was published before.
     Append,
+    /// The generation's rows are merged into what was published before by
+    /// the stream's unique key (ADR 0127 amendment of 2026-12-31): a key
+    /// the target holds is updated, a new one inserted, and with log
+    /// capture a key whose last change is a delete is removed. Only a
+    /// transactional sink offers it.
+    Merge,
+}
+
+impl LoadMode {
+    /// The name a stream gives it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Replace => "replace",
+            Self::Append => "append",
+            Self::Merge => "merge",
+        }
+    }
+}
+
+/// Whether a list is empty, which is not written.
+#[allow(
+    clippy::ptr_arg,
+    reason = "serde calls it with a reference to the field"
+)]
+fn no_key(key: &Vec<String>) -> bool {
+    key.is_empty()
 }
 
 /// A position in the source, opaque to the engine. A source writes and
@@ -145,6 +172,30 @@ pub struct SinkHead {
     pub identity: Option<StreamIdentity>,
 }
 
+/// How a stream reads its source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Capture {
+    /// Scheduled loads that query the source, with or without a cursor
+    /// column.
+    #[default]
+    Cursor,
+    /// A continuous read of the source's transaction log. The head's
+    /// cursor is a [`crate::TableHead`].
+    Log,
+}
+
+impl Capture {
+    /// Whether this is the default, which is not written.
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde calls it with a reference"
+    )]
+    fn is_cursor(&self) -> bool {
+        *self == Self::Cursor
+    }
+}
+
 /// Who a sink head belongs to: the stream, its mode and its cursor column.
 /// A cursor means something only for the stream, mode and column that
 /// stored it, so a plan never starts from the head of another.
@@ -157,14 +208,19 @@ pub struct StreamIdentity {
     /// The cursor column of an incremental stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_column: Option<String>,
+    /// How the stream reads its source. An identity stored without it is
+    /// a scheduled stream.
+    #[serde(default, skip_serializing_if = "Capture::is_cursor")]
+    pub capture: Capture,
+    /// The columns a merge matches rows by, in order; empty for the other
+    /// modes. A stream whose key changes is another stream.
+    #[serde(default, skip_serializing_if = "no_key")]
+    pub unique_key: Vec<String>,
 }
 
 impl fmt::Display for StreamIdentity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mode = match self.mode {
-            LoadMode::Replace => "replace",
-            LoadMode::Append => "append",
-        };
+        let mode = self.mode.name();
         write!(
             f,
             "stream {} of DAG {} (tenant {}), mode {mode}",
@@ -172,9 +228,15 @@ impl fmt::Display for StreamIdentity {
             self.stream.dag(),
             self.stream.tenant()
         )?;
-        match &self.cursor_column {
-            Some(c) => write!(f, ", cursor column {c}"),
-            None => f.write_str(", no cursor"),
+        match (&self.cursor_column, self.capture) {
+            (_, Capture::Log) => f.write_str(", log capture"),
+            (Some(c), Capture::Cursor) => write!(f, ", cursor column {c}"),
+            (None, Capture::Cursor) => f.write_str(", no cursor"),
+        }?;
+        if self.unique_key.is_empty() {
+            Ok(())
+        } else {
+            write!(f, ", unique key {}", self.unique_key.join(", "))
         }
     }
 }
@@ -199,13 +261,19 @@ impl SinkHead {
             Some(id) if id == want => return Ok(()),
             Some(id)
                 if id.stream == want.stream
+                    && id.capture == Capture::Cursor
+                    && want.capture == Capture::Cursor
                     && want.mode == LoadMode::Replace
                     && want.cursor_column.is_none() =>
             {
                 return Ok(());
             }
             Some(id) => id.to_string(),
-            None if self.cursor.is_some() == want.cursor_column.is_some() => return Ok(()),
+            None if want.capture == Capture::Cursor
+                && self.cursor.is_some() == want.cursor_column.is_some() =>
+            {
+                return Ok(());
+            }
             None if self.cursor.is_some() => "a stream with a cursor".to_owned(),
             None => "a full refresh with no cursor".to_owned(),
         };
@@ -250,6 +318,12 @@ pub struct Manifest {
     /// The cursor column of an incremental stream, recorded with the head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_column: Option<String>,
+    /// How the stream reads its source, recorded with the head.
+    #[serde(default, skip_serializing_if = "Capture::is_cursor")]
+    pub capture: Capture,
+    /// The unique key of a merge, recorded with the head.
+    #[serde(default, skip_serializing_if = "no_key")]
+    pub unique_key: Vec<String>,
     /// Fingerprint of the schema of every file.
     pub schema: String,
     /// The sink's description of that schema, from the markers.
@@ -280,6 +354,12 @@ pub struct CommitPlan {
     /// The cursor column of an incremental stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_column: Option<String>,
+    /// How the stream reads its source.
+    #[serde(default, skip_serializing_if = "Capture::is_cursor")]
+    pub capture: Capture,
+    /// The unique key of a merge; empty for the other modes.
+    #[serde(default, skip_serializing_if = "no_key")]
+    pub unique_key: Vec<String>,
 }
 
 impl Manifest {
@@ -290,6 +370,8 @@ impl Manifest {
             stream: self.stream.clone(),
             mode: self.mode,
             cursor_column: self.cursor_column.clone(),
+            capture: self.capture,
+            unique_key: self.unique_key.clone(),
         }
     }
 
@@ -365,6 +447,8 @@ impl Manifest {
             expected: plan.expected,
             cursor_to: plan.cursor_to,
             cursor_column: plan.cursor_column,
+            capture: plan.capture,
+            unique_key: plan.unique_key.clone(),
             schema: schema.unwrap_or_default(),
             table_schema,
             rows,
@@ -397,7 +481,7 @@ mod tests {
     use arrow_schema::{DataType, Field, Schema};
 
     use super::{
-        ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest,
+        Capture, ColumnStats, CommitPlan, Cursor, DoneMarker, Expected, FORMAT, LoadMode, Manifest,
         SinkHead, StagedFile, StreamIdentity, schema_fingerprint,
     };
     use crate::{Attempt, CommitId, Error, Generation, StreamRef};
@@ -422,6 +506,8 @@ mod tests {
             expected: Expected::Cursor(None),
             cursor_to: Some(Cursor("10".into())),
             cursor_column: None,
+            capture: crate::Capture::Cursor,
+            unique_key: Vec::new(),
         }
     }
 
@@ -550,7 +636,68 @@ mod tests {
             stream: stream(),
             mode,
             cursor_column: cursor_column.map(str::to_owned),
+            capture: Capture::Cursor,
+            unique_key: Vec::new(),
         }
+    }
+
+    fn log_identity() -> StreamIdentity {
+        StreamIdentity {
+            capture: Capture::Log,
+            unique_key: Vec::new(),
+            ..identity(LoadMode::Append, None)
+        }
+    }
+
+    /// A head written by a log capture stream is read only by that stream,
+    /// and a log capture stream starts only from a head it wrote.
+    #[test]
+    fn a_log_capture_head_and_a_scheduled_stream_never_mix() {
+        let log_head = head_of(Some(r#"{"log_head":1}"#), Some(log_identity()));
+        assert!(log_head.check_identity(&log_identity()).is_ok());
+        let scheduled = identity(LoadMode::Append, Some("id"));
+        let err = log_head
+            .check_identity(&scheduled)
+            .map_or_else(|e| e.to_string(), |()| String::new());
+        assert!(err.contains("log capture"), "{err}");
+
+        for head in [
+            head_of(Some("5"), Some(scheduled)),
+            // Heads written before sinks recorded an identity belong to
+            // scheduled streams, whatever they hold.
+            head_of(Some("5"), None),
+            head_of(None, None),
+        ] {
+            let err = head
+                .check_identity(&log_identity())
+                .map_or_else(|e| e.to_string(), |()| String::new());
+            assert!(err.contains("log capture"), "{head:?}: {err}");
+        }
+    }
+
+    /// A full refresh may follow any mode of a scheduled stream, but it
+    /// does not take over the sink of a log capture stream.
+    #[test]
+    fn a_full_refresh_does_not_replace_a_log_capture_head() {
+        let log_head = head_of(Some(r#"{"log_head":1}"#), Some(log_identity()));
+        assert!(
+            log_head
+                .check_identity(&identity(LoadMode::Replace, None))
+                .is_err()
+        );
+    }
+
+    /// An identity stored before the field existed is a scheduled stream,
+    /// and a scheduled identity is stored as before.
+    #[test]
+    fn an_identity_without_capture_reads_as_a_scheduled_stream() {
+        let scheduled = identity(LoadMode::Append, Some("id"));
+        let text = serde_json::to_string(&scheduled).unwrap_or_default();
+        assert!(!text.contains("capture"), "{text}");
+        let back: Option<StreamIdentity> = serde_json::from_str(&text).ok();
+        assert_eq!(back, Some(scheduled));
+        let text = serde_json::to_string(&log_identity()).unwrap_or_default();
+        assert!(text.contains(r#""capture":"log""#), "{text}");
     }
 
     fn head_of(cursor: Option<&str>, identity: Option<StreamIdentity>) -> SinkHead {
@@ -782,5 +929,46 @@ mod tests {
         let json = serde_json::to_vec(&m).unwrap_or_default();
         let back: Manifest = serde_json::from_slice(&json).unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(back, m);
+    }
+
+    /// The key of a merge is part of who published: a stream whose key
+    /// changed is another stream, and the key is written only for merge.
+    #[test]
+    fn a_merge_identity_names_its_key_and_another_key_is_another_stream()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let merge = StreamIdentity {
+            mode: LoadMode::Merge,
+            unique_key: vec!["tenant".into(), "id".into()],
+            ..identity(LoadMode::Merge, Some("at"))
+        };
+        let text = serde_json::to_string(&merge)?;
+        assert!(text.contains(r#""mode":"merge""#), "{text}");
+        assert!(text.contains(r#""unique_key":["tenant","id"]"#), "{text}");
+        let back: StreamIdentity = serde_json::from_str(&text)?;
+        assert_eq!(back, merge);
+        assert!(
+            merge.to_string().ends_with(", unique key tenant, id"),
+            "{merge}"
+        );
+        let plain = serde_json::to_string(&identity(LoadMode::Append, Some("at")))?;
+        assert!(!plain.contains("unique_key"), "{plain}");
+
+        let head = head_of(Some("5"), Some(merge.clone()));
+        head.check_identity(&merge)?;
+        let rekeyed = StreamIdentity {
+            unique_key: vec!["id".into()],
+            ..merge.clone()
+        };
+        let err = head.check_identity(&rekeyed).err().map(|e| e.to_string());
+        assert!(
+            err.as_deref()
+                .is_some_and(|e| e.contains("unique key tenant, id")),
+            "{err:?}"
+        );
+        assert_eq!(
+            [LoadMode::Replace, LoadMode::Append, LoadMode::Merge].map(LoadMode::name),
+            ["replace", "append", "merge"]
+        );
+        Ok(())
     }
 }

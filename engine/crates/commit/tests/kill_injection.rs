@@ -176,6 +176,8 @@ async fn execute(spec: &Spec, observer: Arc<dyn StepObserver>) -> Outcome {
                 expected: expected.clone(),
                 cursor_to: cursor_to.clone(),
                 cursor_column: cursor_to.as_ref().map(|_| "at".to_owned()),
+                capture: dexaflow_engine_core::Capture::Cursor,
+                unique_key: Vec::new(),
             };
             let copy = FileCursorCopy::new(&spec.root.join("copy"));
             match run_commit_task_with_copy(
@@ -1050,6 +1052,7 @@ fn a_commit_killed_between_publish_and_copy_leaves_a_copy_the_next_plan_repairs(
                     generation: generation("r3", 1),
                     mode: LoadMode::Append,
                     cursor_column: Some("at".into()),
+                    unique_key: Vec::new(),
                 },
                 |from| async move {
                     // The window starts after the sink's cursor, not the copy's.

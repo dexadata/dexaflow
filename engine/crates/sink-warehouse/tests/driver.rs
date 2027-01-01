@@ -20,7 +20,7 @@ use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use dexaflow_engine_commit::{DataTask, run_data_task};
 use dexaflow_engine_core::{
-    Attempt, CommitId, CommitOutcome, CommitPlan, CommitStatus, Cursor, Error, Expected,
+    Attempt, Capture, CommitId, CommitOutcome, CommitPlan, CommitStatus, Cursor, Error, Expected,
     Generation, LoadMode, Manifest, NoObserver, Sink, SinkHead, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetStaging, WriterOptions};
@@ -285,6 +285,8 @@ async fn manifest(sink: &WarehouseSink<Mem>, g: &Generation, markers: &[String])
             expected: Expected::Cursor(None),
             cursor_to: Some(Cursor("9".into())),
             cursor_column: Some("id".into()),
+            capture: Capture::Cursor,
+            unique_key: Vec::new(),
         },
         read,
     )

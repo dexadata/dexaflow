@@ -2363,3 +2363,17 @@ measurements. The agent of a DAG image built before 1.1 sends no metrics,
 and a 1.0 server ignores the ones a newer agent sends. If the migration is
 interrupted, follow the 077 row of
 [An interrupted migration](#an-interrupted-migration).
+
+## Upgrading to 1.1: a stream's commit task names its load mode
+
+A 1.1 compile writes `display_name` on the commit task of every stream in
+`dag.json` (`commit · merge`, `commit · append` or `commit · replace`), and
+the grid, the graph and the task detail show it in place of the task id,
+as Airflow shows `task_display_name`. The task id, the plan and data tasks
+and every view built from task instances are unchanged. The field is
+optional and omitted on every other task, so a DAG without streams
+compiles to the same `dag.json` as before; a DAG with streams gets a new
+spec hash, so redeploying it creates a new DAG version. A registration
+before 1.1 refuses the unknown field, so deploy a DAG with streams compiled
+by a 1.1 CLI only once every replica runs 1.1, and before a rollback below
+1.1 redeploy such DAGs with the older CLI.

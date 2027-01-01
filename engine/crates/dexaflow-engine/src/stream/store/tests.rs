@@ -19,8 +19,32 @@ fn conn(v: serde_json::Value) -> Connection {
     serde_json::from_value(v).unwrap()
 }
 
+/// Opens `c` at `path` as the sink and as a file source. The two open
+/// stores through the same functions, so every case here holds for both:
+/// the same location, or the same error naming the setting of each.
 fn opened(path: &str, c: serde_json::Value) -> Result<Opened, RunError> {
-    open(&spec(path), &conn(c))
+    let as_sink = open(&spec(path), &conn(c.clone()));
+    let source = Place {
+        conn_id: "lake",
+        field: "source.table",
+        path,
+    };
+    let as_source = open_at(&source, &conn(c), "source");
+    match (&as_sink, &as_source) {
+        (Ok(a), Ok(b)) => assert_eq!(a.location, b.location),
+        (Err(a), Err(b)) => assert_eq!(
+            a.to_string()
+                .replace("sink.path", "source.table")
+                .replace("no sink connector", "no source connector"),
+            b.to_string()
+        ),
+        (a, b) => panic!(
+            "the sink opened {:?}, the source {:?}",
+            a.as_ref().map(|o| &o.location).map_err(ToString::to_string),
+            b.as_ref().map(|o| &o.location).map_err(ToString::to_string)
+        ),
+    }
+    as_sink
 }
 
 fn err(r: Result<Opened, RunError>) -> RunError {
@@ -219,4 +243,33 @@ fn an_s3_endpoint_takes_static_keys_or_anonymous_never_the_pod_credentials() {
     ] {
         opened("t", c).unwrap();
     }
+}
+
+#[test]
+fn a_store_is_named_by_any_type_of_the_three_stores_and_nothing_else() {
+    for t in FILE_TYPES.iter().chain(GCS_TYPES).chain(S3_TYPES) {
+        assert!(is_store(t), "{t}");
+    }
+    for t in ["postgres", "mysql", "bigquery", ""] {
+        assert!(!is_store(t), "{t}");
+    }
+}
+
+#[test]
+fn a_source_path_that_leaves_its_connection_names_source_table() {
+    let place = Place {
+        conn_id: "files",
+        field: "source.table",
+        path: "../other",
+    };
+    let e = err(open_at(
+        &place,
+        &conn(json!({"conn_type": "fs", "extras": {"path": "/lake"}})),
+        "source",
+    ));
+    assert!(matches!(e, RunError::Contract(_)), "{e}");
+    assert!(
+        e.to_string().starts_with("source.table \"../other\""),
+        "{e}"
+    );
 }

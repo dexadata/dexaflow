@@ -188,9 +188,9 @@ impl ParquetWriter {
         generation: &Generation,
         attempt: &Attempt,
         schema: SchemaRef,
+        (table, stamped): (TableSchema, SchemaRef),
     ) -> Result<Self, Error> {
         let properties = parts.options.properties()?;
-        let (table, stamped) = TableSchema::of(&schema)?;
         let table_json = table.to_json()?;
         Ok(Self {
             store: parts.store,

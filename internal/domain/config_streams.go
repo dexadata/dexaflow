@@ -30,8 +30,11 @@ type StreamConfig struct {
 	// Mode is the load mode (ADR 0127 item 11): replace (the default),
 	// append or merge.
 	Mode StreamMode `json:"mode,omitempty" yaml:"mode,omitempty"`
-	// Key lists the columns a merge matches rows on. Required by merge and
-	// refused by the other modes.
+	// UniqueKey lists the columns a merge matches rows on, as dbt names it
+	// (ADR 0134). Required by merge and refused by the other modes.
+	UniqueKey []string `json:"unique_key,omitempty" yaml:"unique_key,omitempty"`
+	// Key is the earlier name of UniqueKey, still accepted; a stream sets
+	// one of the two.
 	Key []string `json:"key,omitempty" yaml:"key,omitempty"`
 	// CursorColumn makes the stream incremental (ADR 0128 item 3): each run
 	// reads the rows past the cursor the previous run committed.
@@ -40,7 +43,8 @@ type StreamConfig struct {
 	// open (ADR 0128 item 3). Only with CursorColumn.
 	SafetyLagSeconds *int `json:"safety_lag_seconds,omitempty" yaml:"safety_lag_seconds,omitempty"`
 	// OnSchemaChange is what a new plan does with a changed source schema
-	// (ADR 0128 item 7): fail (the default), add_columns or ignore_new.
+	// (ADR 0128 item 7): fail (the default), add_columns or ignore (dbt's
+	// name, ADR 0134; ignore_new is still accepted).
 	OnSchemaChange StreamSchemaChange `json:"on_schema_change,omitempty" yaml:"on_schema_change,omitempty"`
 	// UnknownTypes is what a plan does with a column type that has no
 	// mapping in the source's or the sink's type table (ADR 0128 item 6):
@@ -99,6 +103,15 @@ type StreamCatalogConfig struct {
 	Table      string `json:"table" yaml:"table"`
 }
 
+// MergeKey is the stream's merge key, from unique_key or its earlier name
+// key.
+func (s *StreamConfig) MergeKey() []string {
+	if len(s.UniqueKey) > 0 {
+		return s.UniqueKey
+	}
+	return s.Key
+}
+
 // StreamNames returns the names of the declared streams in sorted order, so
 // every walk over the map, and every error it reports, is the same from one
 // compile to the next.
@@ -121,6 +134,40 @@ func (c *DexaflowConfig) validateStreams() error {
 		}
 	}
 	return nil
+}
+
+// validate checks the fields each format needs: a path for a format that
+// stages files, a table for a warehouse or database table.
+func (k *StreamSinkConfig) validate(field string) error {
+	switch k.Format {
+	case StreamFormatBigQuery:
+		if k.Table == "" {
+			return fmt.Errorf("%w: %s.sink.table is required with format bigquery (dataset.table or project.dataset.table)", ErrInvalidStream, field)
+		}
+	case StreamFormatPostgres:
+		if k.Table == "" {
+			return fmt.Errorf("%w: %s.sink.table is required with format postgres (schema.table)", ErrInvalidStream, field)
+		}
+		if k.Path != "" {
+			return fmt.Errorf("%w: %s.sink.path applies only to formats parquet and bigquery; a postgres sink is its table", ErrInvalidStream, field)
+		}
+		return nil
+	default:
+		if k.Table != "" {
+			return fmt.Errorf("%w: %s.sink.table applies only to formats bigquery and postgres", ErrInvalidStream, field)
+		}
+	}
+	if k.Path == "" {
+		return fmt.Errorf("%w: %s.sink.path is required with format %s", ErrInvalidStream, field, orParquet(k.Format))
+	}
+	return nil
+}
+
+func orParquet(f StreamFormat) StreamFormat {
+	if f == "" {
+		return StreamFormatParquet
+	}
+	return f
 }
 
 func (s *StreamConfig) validate(field string) error {
@@ -151,14 +198,11 @@ func (s *StreamConfig) validateTransform(field string) error {
 	return nil
 }
 
-// validateSink refuses a table without format bigquery, a BigQuery sink
-// without a table, and a layout the format cannot take.
+// validateSink refuses a sink without the fields its format needs, and a
+// layout the format cannot take.
 func (s *StreamConfig) validateSink(field string) error {
-	if s.Sink.Format == StreamFormatBigQuery && s.Sink.Table == "" {
-		return fmt.Errorf("%w: %s.sink.table is required with format bigquery (dataset.table or project.dataset.table)", ErrInvalidStream, field)
-	}
-	if s.Sink.Format != StreamFormatBigQuery && s.Sink.Table != "" {
-		return fmt.Errorf("%w: %s.sink.table applies only to format bigquery", ErrInvalidStream, field)
+	if err := s.Sink.validate(field); err != nil {
+		return err
 	}
 	if err := validateLayout(s.Sink.Format, s.Sink.PartitionBy, s.Sink.ClusterBy); err != nil {
 		return fmt.Errorf("%w: %s.%w", ErrInvalidStream, field, err)
@@ -169,12 +213,19 @@ func (s *StreamConfig) validateSink(field string) error {
 // validateMode refuses a key, cursor column or safety lag the stream's mode
 // does not use.
 func (s *StreamConfig) validateMode(field string) error {
-	merge := s.Mode == StreamModeMerge
-	if merge && len(s.Key) == 0 {
-		return fmt.Errorf("%w: %s.key is required when mode is merge", ErrInvalidStream, field)
+	if len(s.Key) > 0 && len(s.UniqueKey) > 0 {
+		return fmt.Errorf("%w: %s sets both key and unique_key; keep unique_key", ErrInvalidStream, field)
 	}
-	if !merge && len(s.Key) > 0 {
-		return fmt.Errorf("%w: %s.key applies only to mode merge", ErrInvalidStream, field)
+	keyName := "unique_key"
+	if len(s.Key) > 0 {
+		keyName = "key"
+	}
+	merge := s.Mode == StreamModeMerge
+	if merge && len(s.MergeKey()) == 0 {
+		return fmt.Errorf("%w: %s.unique_key is required when mode is merge", ErrInvalidStream, field)
+	}
+	if !merge && len(s.MergeKey()) > 0 {
+		return fmt.Errorf("%w: %s.%s applies only to mode merge", ErrInvalidStream, field, keyName)
 	}
 	if s.CursorColumn != "" && (s.Mode == "" || s.Mode == StreamModeReplace) {
 		return fmt.Errorf("%w: %s.cursor_column needs mode append or merge; a replace reads the whole source each run", ErrInvalidStream, field)

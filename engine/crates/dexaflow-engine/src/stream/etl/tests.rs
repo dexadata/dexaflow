@@ -2,6 +2,8 @@
 
 use serde_json::json;
 
+use dexaflow_source_contract::OnSchemaChange;
+
 use super::*;
 
 #[test]
@@ -22,6 +24,7 @@ fn the_schema_setting_maps_to_the_source_policy() {
         (None, OnSchemaChange::Fail),
         (Some("fail"), OnSchemaChange::Fail),
         (Some("add_columns"), OnSchemaChange::AddColumns),
+        (Some("ignore"), OnSchemaChange::IgnoreNew),
         (Some("ignore_new"), OnSchemaChange::IgnoreNew),
     ] {
         let mut v = json!({
@@ -34,13 +37,17 @@ fn the_schema_setting_maps_to_the_source_policy() {
             v["on_schema_change"] = json!(s);
         }
         let spec: StreamSpec = serde_json::from_value(v).unwrap();
-        assert_eq!(schema_policy(&spec), want, "{setting:?}");
+        assert_eq!(
+            super::super::connector::schema_policy(&spec),
+            want,
+            "{setting:?}"
+        );
     }
 }
 
 #[test]
 fn the_staged_event_carries_the_counts_the_marker_and_the_source_cost() {
-    let cost = Ok::<_, String>(dexaflow_source_postgres::SourceCost {
+    let cost = Ok::<_, String>(SourceCost {
         user_seconds: 1.5,
         system_seconds: 0.5,
         statements: 3,
@@ -56,11 +63,7 @@ fn the_staged_event_carries_the_counts_the_marker_and_the_source_cost() {
             "marker": "m/1", "source_cpu_seconds": 2.0, "source_statements": 3,
         })
     );
-    let failed = staged_fields(
-        [0; 5],
-        "m",
-        &Err::<dexaflow_source_postgres::SourceCost, _>("no counter"),
-    );
+    let failed = staged_fields([0; 5], "m", &Err::<SourceCost, _>("no counter"));
     assert!(failed.contains(&("source_cost_error", json!("no counter"))));
 }
 
@@ -211,4 +214,55 @@ fn an_age_above_the_profiles_default_is_warned_once_at_plan() {
         c.unreferenced_after = Some(Duration::from_hours(same_or_lower * 24));
         assert_eq!(warned(&sink(c.clone())), "", "{same_or_lower}");
     }
+}
+
+#[test]
+fn a_span_names_the_database_only_when_the_connection_has_one() {
+    let names = |conn: serde_json::Value| -> Vec<String> {
+        let conn: Connection = serde_json::from_value(conn).unwrap();
+        MySqlSource::client_attributes(&conn, "plan")
+            .iter()
+            .map(|kv| kv.key.to_string())
+            .collect()
+    };
+    assert!(!names(json!({"conn_type": "mysql"})).contains(&"db.namespace".to_owned()));
+    assert!(
+        names(json!({"conn_type": "mysql", "database": "shop"}))
+            .contains(&"db.namespace".to_owned())
+    );
+    let conn: Connection = serde_json::from_value(json!({"conn_type": "postgres"})).unwrap();
+    let attrs = PostgresSource::client_attributes(&conn, "copy");
+    assert!(
+        attrs
+            .iter()
+            .any(|kv| kv.key.as_str() == "db.namespace" && kv.value.to_string() == "postgres")
+    );
+}
+
+#[test]
+fn the_rescue_column_is_found_and_left_out_in_the_sinks_spelling() {
+    let spec = |rescue: bool| -> StreamSpec {
+        let mut v = json!({
+            "name": "orders",
+            "role": "plan",
+            "source": {"conn_id": "pg", "table": "t"},
+            "sink": {"conn_id": "lake", "path": "p"},
+        });
+        if rescue {
+            v["on_bad_value"] = json!("rescue");
+        }
+        serde_json::from_value(v).unwrap()
+    };
+    let upper = || Some(vec!["ID".to_owned(), "_RESCUED_DATA".to_owned()]);
+    assert_eq!(
+        with_rescue(&spec(true), upper(), NameFold::Upper).unwrap(),
+        Some(vec!["ID".to_owned()])
+    );
+    assert!(with_rescue(&spec(false), upper(), NameFold::Upper).is_err());
+    // Under the stream's own spelling the upper case column is another.
+    assert!(with_rescue(&spec(true), upper(), NameFold::Exact).is_err());
+    assert_eq!(
+        with_rescue(&spec(true), None, NameFold::Upper).unwrap(),
+        None
+    );
 }

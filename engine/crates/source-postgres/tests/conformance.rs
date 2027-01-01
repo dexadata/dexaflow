@@ -807,6 +807,66 @@ async fn on_schema_change_decides_the_next_plan() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_sink_that_folds_names_compares_them_folded_and_refuses_two_as_one() {
+    use dexaflow_engine_core::NameFold;
+    let Some(db) = Db::new().await else { return };
+    db.exec(r#"CREATE TABLE f (id int, "Amount" numeric(10,2), note text)"#)
+        .await;
+    let source = db.source(one_conn());
+    let folded = |previous: &[&str]| {
+        let mut r = full(db.table("f"));
+        r.previous_columns = Some(previous.iter().map(|&p| p.to_owned()).collect());
+        r.name_fold = NameFold::Upper;
+        r
+    };
+    // The sink's upper case names are the source's columns.
+    let plan = source
+        .plan(&folded(&["ID", "AMOUNT", "NOTE"]))
+        .await
+        .unwrap();
+    assert_eq!(plan.schema.columns.len(), 3);
+    // A new column is named as the source spells it.
+    match source.plan(&folded(&["ID", "NOTE"])).await {
+        Err(Error::SchemaChanged {
+            change: SchemaChange::Added(c),
+            ..
+        }) => assert_eq!(c, "Amount"),
+        other => panic!("{other:?}"),
+    }
+    // Two columns one name in the sink fail, on a first load as on later.
+    db.exec(r#"ALTER TABLE f ADD COLUMN "AMOUNT" int"#).await;
+    let mut first = full(db.table("f"));
+    first.name_fold = NameFold::Upper;
+    for request in [first, folded(&["ID", "AMOUNT", "NOTE"])] {
+        match source.plan(&request).await {
+            Err(
+                e @ Error::SchemaChanged {
+                    change: SchemaChange::FoldCollision { .. },
+                    ..
+                },
+            ) => assert!(
+                e.to_string()
+                    .contains(r#"columns "Amount" and "AMOUNT" are both stored as "AMOUNT""#),
+                "{e}"
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+    // A sink that keeps names as written holds both.
+    assert_eq!(
+        source
+            .plan(&full(db.table("f")))
+            .await
+            .unwrap()
+            .schema
+            .columns
+            .len(),
+        4
+    );
+    db.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_snapshot_budget_refuses_or_falls_back() {
     let Some(db) = Db::new().await else { return };
     db.exec(
