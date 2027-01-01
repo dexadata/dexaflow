@@ -77,7 +77,7 @@ func (l *logLimiter) off() bool {
 
 // wrap returns the writer and the publish function a stream uses in place of
 // w and publish. With no limit set they are returned unchanged.
-func (l *logLimiter) wrap(w logs.LogWriter, publish func(string)) (logs.LogWriter, func(string)) {
+func (l *logLimiter) wrap(w logs.LogWriter, publish func(string)) (out logs.LogWriter, pub func(string)) {
 	if l.off() {
 		return w, publish
 	}
@@ -131,11 +131,11 @@ func (l *logLimiter) admit(n int) decision {
 		}
 		l.tokens -= float64(size)
 	}
-	if max := l.limits.MaxBytesPerAttempt; max > 0 && l.written+size > max {
+	if limit := l.limits.MaxBytesPerAttempt; limit > 0 && l.written+size > limit {
 		l.truncated = true
 		d.markers = append(d.markers, fmt.Sprintf(
 			"[dexaflow] this attempt's log was truncated after %d bytes (logs.max_bytes_per_attempt is %d); the rest of its output is not stored",
-			l.written, max))
+			l.written, limit))
 		l.cutBytes += size
 		return d
 	}
