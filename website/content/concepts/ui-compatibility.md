@@ -466,6 +466,15 @@ these differences:
   `GET /ui/dags` and `GET /api/v2/dags/{dag_id}/details` all carry every field
   of Airflow 3.3's `DAGResponse`, with the same values. The public routes keep
   `is_active`, `schedule_interval` and `catchup` for older clients (#2756).
+- **DAG details and tasks.** `allowed_run_types` is `null`, as Airflow
+  answers for a DAG that allows every run type, details count the running
+  runs in `active_runs_count` and give each param its `source`. A task's
+  `params` are the DAG's (source `dag`) and its own (source `task`), its
+  `queue` is `default` and its `ui_color` is its operator class's. What
+  still differs: `default_args` reads `{}`, `max_active_tasks` and
+  `concurrency` are `null` when the DAG sets no cap (Dexaflow has no server
+  default to report), `last_parse_duration` is `null`, and the public routes
+  answer an empty `description` as `""` (#3112).
 - **Schedule.** `timetable_summary` is the schedule, `null` for a DAG with no
   schedule, and `timetable_description` reads "Never, external triggers only"
   for it, so the Trigger dialog no longer offers a data interval to an
