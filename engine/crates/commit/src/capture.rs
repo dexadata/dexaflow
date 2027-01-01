@@ -844,11 +844,18 @@ where
         // Rows of whole transactions are published first. Rows of the
         // open transaction cannot be told from them once staged, so a
         // table the transaction already changed drops what it staged.
-        if self.tables.get(name).is_some_and(|t| !t.touched) {
+        let whole = self.tables.get(name).is_none_or(|t| !t.touched);
+        if whole {
             let to = self.last.clone();
             self.publish_table(name, &to).await?;
         }
-        let mut at = self.stream.position.clone();
+        // The table holds every change up to the last whole transaction,
+        // or, when it dropped what it staged, up to what was published.
+        let mut at = if whole {
+            self.last.clone()
+        } else {
+            self.stream.position.clone()
+        };
         let mut request = 0;
         if let Some(table) = self.tables.get_mut(name) {
             if let Some(writer) = table.writer.take() {
