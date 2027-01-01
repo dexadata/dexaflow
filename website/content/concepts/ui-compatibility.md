@@ -11,8 +11,8 @@ description: "What the Airflow-compatible UI supports, and where it intentionall
 {{% alert title="Status update: superseded by the implementation" color="success" %}}
 This began as a **Phase 5 investigation (2026-05-22)** arguing the *naive* goal
 (unmodified Airflow UI on `/api/v2` alone) was not viable. **That realistic path
-was taken and it works:** Dexaflow serves the unmodified Apache Airflow 3.4.1
-React SPA **and** implements the internal `/ui/*` API (ADR 0017 / ADR 0018). The
+was taken and it works:** Dexaflow serves the Apache Airflow 3.4.1
+React SPA, with its navigation links and a few labels and dialogs adapted, **and** implements the internal `/ui/*` API (ADR 0017 / ADR 0018). The
 grid, graph, dashboard, and run views run against Dexaflow today (Demo + Local,
 browser-verified). The standing risk below is real and accepted: `/ui/*` is
 internal/unstable (AIP-84), so a new Airflow UI version can break a screen: we
@@ -202,7 +202,7 @@ same reason is served in full as `failure_reason` on the task-instance API.
 ## Serving & auth architecture
 
 ```
-browser ──▶ static SPA assets (Airflow 3.4.1, unmodified)
+browser ──▶ static SPA assets (Airflow 3.4.1, a few labels adapted)
         ──▶ /ui/*    ─┐
         ──▶ /api/v2/* ─┼─▶ dexaflow-server   (reverse proxy serves assets + routes API)
                        ─┘
