@@ -3,7 +3,6 @@
 use serde_json::{Value, json};
 
 use super::*;
-use dexaflow_source_contract::BatchLimits;
 
 fn spec(extra: &Value) -> StreamSpec {
     let mut v = json!({
@@ -148,22 +147,14 @@ fn an_incremental_request_starts_past_the_stored_cursor() {
 fn connections_build_their_sources_or_say_why_not() {
     let s = spec(&json!({}));
     assert!(
-        MySqlSource::build(
+        build::<MySqlSource>(
             &s,
             &conn(json!({"conn_type": "mysql", "host": "h", "extras": {"ssl-mode": "DISABLED"}})),
-            BatchLimits::default(),
-            &dexaflow_engine_core::WorkRegistry::new(),
         )
         .is_ok()
     );
     assert!(
-        PostgresSource::build(
-            &s,
-            &conn(json!({"conn_type": "postgres", "host": "h"})),
-            BatchLimits::default(),
-            &dexaflow_engine_core::WorkRegistry::new(),
-        )
-        .is_ok()
+        build::<PostgresSource>(&s, &conn(json!({"conn_type": "postgres", "host": "h"})),).is_ok()
     );
     for (c, says) in [
         (json!({"conn_type": "mysql"}), "no host"),
@@ -174,21 +165,9 @@ fn connections_build_their_sources_or_say_why_not() {
         (json!({"conn_type": "postgres"}), "no host"),
     ] {
         let r = if c["conn_type"] == "mysql" {
-            MySqlSource::build(
-                &s,
-                &conn(c),
-                BatchLimits::default(),
-                &dexaflow_engine_core::WorkRegistry::new(),
-            )
-            .map(|_| ())
+            build::<MySqlSource>(&s, &conn(c)).map(|_| ())
         } else {
-            PostgresSource::build(
-                &s,
-                &conn(c),
-                BatchLimits::default(),
-                &dexaflow_engine_core::WorkRegistry::new(),
-            )
-            .map(|_| ())
+            build::<PostgresSource>(&s, &conn(c)).map(|_| ())
         };
         let Err(RunError::Contract(why)) = r else {
             panic!("{r:?}");
@@ -482,22 +461,9 @@ fn a_file_request_refuses_what_files_cannot_be_read_by() {
 #[test]
 fn a_file_source_opens_its_store_as_the_sink_does() {
     let dir = conn(json!({"conn_type": "fs", "extras": {"path": "/data/lake"}}));
-    assert!(
-        ObjectStoreSource::build(
-            &file_spec(&json!({})),
-            &dir,
-            BatchLimits::default(),
-            &dexaflow_engine_core::WorkRegistry::new()
-        )
-        .is_ok()
-    );
-    let e = ObjectStoreSource::build(
-        &file_spec(&json!({})),
-        &conn(json!({"conn_type": "ftp"})),
-        BatchLimits::default(),
-        &dexaflow_engine_core::WorkRegistry::new(),
-    )
-    .unwrap_err();
+    assert!(build::<ObjectStoreSource>(&file_spec(&json!({})), &dir,).is_ok());
+    let e = build::<ObjectStoreSource>(&file_spec(&json!({})), &conn(json!({"conn_type": "ftp"})))
+        .unwrap_err();
     assert!(
         matches!(&e, RunError::Unsupported(w) if w.starts_with("no source connector")),
         "{e:?}"
@@ -509,13 +475,7 @@ fn a_file_source_opens_its_store_as_the_sink_does() {
         json!({"conn_type": "gcs", "extras": {"path": "gs://b/p", "endpoint_url": "https://storage.example.com"}}),
     ] {
         for e in [
-            ObjectStoreSource::build(
-                &file_spec(&json!({})),
-                &conn(c.clone()),
-                BatchLimits::default(),
-                &dexaflow_engine_core::WorkRegistry::new(),
-            )
-            .unwrap_err(),
+            build::<ObjectStoreSource>(&file_spec(&json!({})), &conn(c.clone())).unwrap_err(),
             file_request(&file_spec(&json!({})), &conn(c), None).unwrap_err(),
         ] {
             assert!(
@@ -608,4 +568,19 @@ fn a_file_error_that_every_retry_repeats_is_invalid_and_a_store_error_is_not() {
         ObjectStoreSource::read_error(store()),
         Error::Invalid(_)
     ));
+}
+
+/// Builds a source the way the dispatch does, with the default limits.
+fn build<C: Connector>(spec: &StreamSpec, conn: &Connection) -> Result<C, RunError> {
+    let budget = Budget::unlimited();
+    let work = dexaflow_engine_core::WorkRegistry::new();
+    C::build(
+        spec,
+        conn,
+        &BuildContext {
+            budget: &budget,
+            connections: ConnectionLimits::default(),
+            work: &work,
+        },
+    )
 }

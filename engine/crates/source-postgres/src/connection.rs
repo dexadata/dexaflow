@@ -245,7 +245,7 @@ impl Tls {
         self.roots.is_some()
     }
 
-    fn connector(&self) -> Result<Option<MakeRustlsConnect>> {
+    pub(crate) fn connector(&self) -> Result<Option<MakeRustlsConnect>> {
         let Some(roots) = &self.roots else {
             return Ok(None);
         };

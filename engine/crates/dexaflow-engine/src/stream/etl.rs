@@ -45,7 +45,10 @@ use crate::fanout::{self, Assignment, View, Work};
 use crate::telemetry;
 
 use super::budget::{self, Budget};
-use super::connector::{Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned, is_file_source};
+use super::connector::{
+    BuildContext, Connector, MYSQL_TYPES, POSTGRES_TYPES, Planned, connection_limits,
+    is_file_source,
+};
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
 use super::stop::Stop;
@@ -181,7 +184,15 @@ async fn run_with<C: Connector>(
         Role::Plan | Role::Commit => Budget::unlimited(),
     };
     let work = WorkRegistry::new();
-    let source = C::build(spec, inv.source_connection(), budget.batch, &work)?;
+    let source = C::build(
+        spec,
+        inv.source_connection(),
+        &BuildContext {
+            budget: &budget,
+            connections: connection_limits(inv.limits),
+            work: &work,
+        },
+    )?;
     let mut stop = Stop::new(stop, work, cx.clone());
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;

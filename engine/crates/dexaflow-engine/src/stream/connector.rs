@@ -9,14 +9,15 @@ use std::time::Duration;
 
 use arrow_schema::SchemaRef;
 use dexaflow_engine_core::{Cursor, Error, NameFold, Source, WorkRegistry};
-use dexaflow_source_contract::{BatchLimits, ConnectionLimits, CursorValue, Mode, OnSchemaChange};
+use dexaflow_source_contract::{ConnectionLimits, CursorValue, Mode, OnSchemaChange};
 use dexaflow_source_mysql::MySqlSource;
 use dexaflow_source_object_store::{Format, ObjectStoreSource};
 use dexaflow_source_postgres::PostgresSource;
 use opentelemetry::KeyValue;
 
+use super::budget::Budget;
 use super::etl::{DEFAULT_SAFETY_LAG, RunError};
-use super::{Connection, OnBadValue, SchemaChange, StreamSpec, UnknownTypes};
+use super::{Connection, Limits, OnBadValue, SchemaChange, StreamSpec, UnknownTypes};
 
 /// What the dispatch reads off a source's plan beside the core contract.
 pub trait Planned {
@@ -31,6 +32,37 @@ pub trait Planned {
     }
 }
 
+/// The source connector's limits under the operator's (the task file's
+/// `limits`): its connection count when the operator set one, the
+/// connector's defaults otherwise. Every role and every connector reads the
+/// same limit, so a plan sizes its reads and the data tasks' shares under it.
+#[must_use]
+pub fn connection_limits(limits: Limits) -> ConnectionLimits {
+    let defaults = ConnectionLimits::default();
+    ConnectionLimits {
+        max_connections: limits
+            .max_connections
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(defaults.max_connections),
+        ..defaults
+    }
+}
+
+/// What the task gives every source it builds, so a connector takes what it
+/// needs and a new field does not change [`Connector::build`].
+pub struct BuildContext<'a> {
+    /// The task's memory budget: a source reads in batches of
+    /// `budget.batch`.
+    pub budget: &'a Budget,
+    /// The most connections the source opens, under the operator's limit
+    /// ([`connection_limits`]).
+    pub connections: ConnectionLimits,
+    /// The task's registry of running work: a source that can cancel its
+    /// queries registers them there, so a stop cancels them on the server
+    /// (ADR 0123). A source that cannot ignores it.
+    pub work: &'a Arc<WorkRegistry>,
+}
+
 /// A source connector of the stream dispatch.
 pub trait Connector:
     Source<Plan: Planned, Error: crate::telemetry::ErrorClass> + Sized + 'static
@@ -42,20 +74,14 @@ pub trait Connector:
     /// the semantic conventions of its kind. No credential.
     fn client_attributes(conn: &Connection, operation: &'static str) -> Vec<KeyValue>;
 
-    /// The source of a stream's connection, reading in batches of `limits`.
+    /// The source of `conn`, built from what the task gives every source
+    /// (see [`BuildContext`]).
     ///
     /// # Errors
     ///
     /// [`RunError::Contract`] when the connection is not usable.
-    /// The source of `conn`, with the batch `limits`. A source that can
-    /// cancel its running queries registers them in `work`, the task's
-    /// registry, so a stop cancels them on the server (ADR 0123).
-    fn build(
-        spec: &StreamSpec,
-        conn: &Connection,
-        limits: BatchLimits,
-        work: &Arc<WorkRegistry>,
-    ) -> Result<Self, RunError>;
+    fn build(spec: &StreamSpec, conn: &Connection, cx: &BuildContext<'_>)
+    -> Result<Self, RunError>;
 
     /// The plan request of a stream, past the sink's cursor `from`, with
     /// the column names of the table the sink has published (`None` with a
@@ -221,8 +247,7 @@ impl Connector for PostgresSource {
     fn build(
         spec: &StreamSpec,
         conn: &Connection,
-        limits: BatchLimits,
-        work: &Arc<WorkRegistry>,
+        cx: &BuildContext<'_>,
     ) -> Result<Self, RunError> {
         let config = dexaflow_source_postgres::config(
             conn.host.as_deref(),
@@ -234,10 +259,10 @@ impl Connector for PostgresSource {
         )
         .map_err(|e| contract(spec, e))?;
         let tls = dexaflow_source_postgres::tls(&conn.extras).map_err(|e| contract(spec, e))?;
-        Ok(Self::new(config, ConnectionLimits::default())
+        Ok(Self::new(config, cx.connections)
             .with_tls(tls)
-            .with_batch_limits(limits)
-            .with_work_registry(Arc::clone(work)))
+            .with_batch_limits(cx.budget.batch)
+            .with_work_registry(Arc::clone(cx.work)))
     }
 
     fn request(
@@ -331,8 +356,7 @@ impl Connector for MySqlSource {
     fn build(
         spec: &StreamSpec,
         conn: &Connection,
-        limits: BatchLimits,
-        _work: &Arc<WorkRegistry>,
+        cx: &BuildContext<'_>,
     ) -> Result<Self, RunError> {
         let config = dexaflow_source_mysql::Config::from_connection(
             conn.host.as_deref(),
@@ -343,7 +367,7 @@ impl Connector for MySqlSource {
             &conn.extras,
         )
         .map_err(|e| contract(spec, e))?;
-        Ok(Self::new(config, ConnectionLimits::default()).with_batch_limits(limits))
+        Ok(Self::new(config, cx.connections).with_batch_limits(cx.budget.batch))
     }
 
     /// A table is `database.table`, or a table of the connection's
@@ -456,11 +480,10 @@ impl Connector for ObjectStoreSource {
     fn build(
         spec: &StreamSpec,
         conn: &Connection,
-        limits: BatchLimits,
-        _work: &Arc<WorkRegistry>,
+        cx: &BuildContext<'_>,
     ) -> Result<Self, RunError> {
         let opened = super::store::open_at(&file_place(spec)?, conn, "source")?;
-        Ok(Self::new(opened.store, ConnectionLimits::default()).with_batch_limits(limits))
+        Ok(Self::new(opened.store, cx.connections).with_batch_limits(cx.budget.batch))
     }
 
     /// `source.table` is the prefix of the files under the connection's
