@@ -319,29 +319,71 @@ func TestPostgresBackendSweepTruncatesExpiredSlotsIntegration(t *testing.T) {
 	table := fmt.Sprintf("xcom_values_s%02d", slot)
 	b.now = func() time.Time { return past }
 	expired := testPrefix(t, pool) + ":d:r:t:old"
-	if err := b.Push(ctx, expired, Entry{Value: []byte("x"), CreatedAt: past}, time.Minute); err != nil {
-		t.Fatalf("Push: %v", err)
+	// seed pushes the expired value and an expired xcom_store row, and
+	// returns the slot's filenode before the sweep.
+	seed := func() int64 {
+		t.Helper()
+		if err := b.Push(ctx, expired, Entry{Value: []byte("x"), CreatedAt: past}, time.Minute); err != nil {
+			t.Fatalf("Push: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO xcom_store (xcom_key, value, size_bytes, expires_at) VALUES ($1, 'x', 1, now() - interval '1 minute')`, expired+":legacy"); err != nil {
+			t.Fatalf("seeding xcom_store: %v", err)
+		}
+		var filenode int64
+		if err := pool.QueryRow(ctx, `SELECT pg_relation_filenode($1::regclass)::bigint`, table).Scan(&filenode); err != nil {
+			t.Fatalf("reading the filenode: %v", err)
+		}
+		return filenode
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO xcom_store (xcom_key, value, size_bytes, expires_at) VALUES ($1, 'x', 1, now() - interval '1 minute')`, expired+":legacy"); err != nil {
-		t.Fatalf("seeding xcom_store: %v", err)
+	// sweep runs DeleteExpired, checks that the slot and xcom_store hold no
+	// expired row afterwards, and returns the slot's filenode.
+	sweep := func() int64 {
+		t.Helper()
+		if _, err := b.DeleteExpired(ctx); err != nil {
+			t.Fatalf("DeleteExpired: %v", err)
+		}
+		var after int64
+		var rows, legacy int
+		if err := pool.QueryRow(ctx, `SELECT pg_relation_filenode($1::regclass)::bigint, (SELECT count(*) FROM `+table+`), (SELECT count(*) FROM xcom_store WHERE xcom_key = $2)`, table, expired+":legacy").Scan(&after, &rows, &legacy); err != nil {
+			t.Fatalf("reading the slot: %v", err)
+		}
+		if rows != 0 || legacy != 0 {
+			t.Fatalf("after the sweep %s holds %d rows and xcom_store %d expired ones, want 0 and 0", table, rows, legacy)
+		}
+		return after
 	}
-	var before int64
-	if err := pool.QueryRow(ctx, `SELECT pg_relation_filenode($1::regclass)::bigint`, table).Scan(&before); err != nil {
-		t.Fatalf("reading the filenode: %v", err)
+
+	// While another session holds a lock on the partitions (any XCom read
+	// through the parent table does), the sweep does not wait for it: it
+	// deletes the expired rows instead of truncating.
+	locker, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
 	}
-	if _, err := b.DeleteExpired(ctx); err != nil {
-		t.Fatalf("DeleteExpired: %v", err)
+	before := seed()
+	if _, err := locker.Exec(ctx, `SELECT count(*) FROM `+table); err != nil {
+		t.Fatalf("locking the slot: %v", err)
 	}
-	var after int64
-	var rows, legacy int
-	if err := pool.QueryRow(ctx, `SELECT pg_relation_filenode($1::regclass)::bigint, (SELECT count(*) FROM `+table+`), (SELECT count(*) FROM xcom_store WHERE xcom_key = $2)`, table, expired+":legacy").Scan(&after, &rows, &legacy); err != nil {
-		t.Fatalf("reading the slot: %v", err)
+	if after := sweep(); after != before {
+		t.Errorf("%s was truncated (filenode %d to %d) while another session held a lock on it: the sweep must not wait for the lock", table, before, after)
 	}
-	if rows != 0 || legacy != 0 {
-		t.Errorf("after the sweep %s holds %d rows and xcom_store %d expired ones, want 0 and 0", table, rows, legacy)
+	_ = locker.Rollback(ctx)
+
+	// With the lock free, an all-expired slot is truncated. The integration
+	// packages share one database and run in parallel, so an XCom read of
+	// another package can hold the same lock for a moment and send this
+	// sweep down the DELETE path above, which is correct behavior: try
+	// again on fresh rows until the sweep gets the lock, for a bounded time.
+	truncated := false
+	for deadline := time.Now().Add(10 * time.Second); !truncated && time.Now().Before(deadline); {
+		before = seed()
+		truncated = sweep() != before
+		if !truncated {
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
-	if after == before {
-		t.Errorf("%s was not truncated (same filenode %d): an all-expired slot was swept with DELETE", table, after)
+	if !truncated {
+		t.Errorf("%s was never truncated in 10 s: an all-expired slot with a free lock was swept with DELETE", table)
 	}
 
 	// A slot that holds a live value next to an expired one keeps the live
