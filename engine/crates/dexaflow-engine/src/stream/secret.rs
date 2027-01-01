@@ -1,0 +1,103 @@
+//! How a stream task holds its credentials: wiped from memory when they are
+//! dropped, never copied by a `clone`, and out of reach of a core dump or of
+//! another process of the same user.
+//!
+//! What a connector or a library copies out of a [`Secret`] is its own, and
+//! is not wiped here.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use zeroize::{Zeroize, Zeroizing};
+
+/// A credential. It is read from the connections file and handed to a
+/// connector; it is never displayed, its `Debug` is redacted, and its memory
+/// is wiped when it is dropped.
+#[derive(Deserialize)]
+#[serde(from = "String")]
+pub struct Secret(Zeroizing<String>);
+
+impl Secret {
+    /// The credential, for the connector that authenticates with it.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for Secret {
+    fn from(s: String) -> Self {
+        Self(Zeroizing::new(s))
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+/// The extras the engine reads that are credentials, by their name without
+/// Airflow's `extra__<type>__` prefix.
+const SECRET_EXTRAS: &[&str] = &["token", "aws_session_token", KEYFILE_EXTRA];
+
+/// A service account key, as a JSON string or a JSON object.
+const KEYFILE_EXTRA: &str = "keyfile_dict";
+
+/// Moves the credentials out of `extras`. Each leaves its name behind with a
+/// null, so a connector that refuses an extra it does not read still sees it.
+pub(super) fn lift(extras: &mut Map<String, Value>) -> BTreeMap<String, Secret> {
+    let mut out = BTreeMap::new();
+    for (name, value) in extras.iter_mut() {
+        let base = name.rsplit("__").next().unwrap_or(name);
+        if !SECRET_EXTRAS.contains(&base) {
+            continue;
+        }
+        let secret = if let Value::String(s) = value {
+            std::mem::take(s)
+        } else if base == KEYFILE_EXTRA {
+            value.to_string()
+        } else {
+            continue;
+        };
+        wipe(value);
+        *value = Value::Null;
+        out.insert(name.clone(), Secret::from(secret));
+    }
+    out
+}
+
+/// Wipes every string in `value`. Names stay: they are not credentials.
+pub(super) fn wipe(value: &mut Value) {
+    match value {
+        Value::String(s) => s.zeroize(),
+        Value::Array(items) => items.iter_mut().for_each(wipe),
+        Value::Object(fields) => fields.values_mut().for_each(wipe),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+/// Keeps this process's memory out of a core dump and, on Linux, away from
+/// other processes of the same user (`/proc/<pid>/mem`, ptrace).
+///
+/// # Errors
+///
+/// The error of the system call that was refused.
+pub(super) fn harden() -> std::io::Result<()> {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+    setrlimit(
+        Resource::Core,
+        Rlimit {
+            current: Some(0),
+            maximum: Some(0),
+        },
+    )?;
+    #[cfg(target_os = "linux")]
+    rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

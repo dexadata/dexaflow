@@ -691,3 +691,45 @@ fn a_catalog_namespace_with_an_empty_level_is_refused() {
         );
     }
 }
+
+#[test]
+fn the_connections_file_is_removed_once_it_is_read() {
+    for conns in [connections_json(), format!("{{\"connections\": {SECRET}")] {
+        let scratch = Scratch::new();
+        let env = env_of(&scratch, &task_json(STREAM), &conns);
+        let _ = load(&env);
+        assert!(!Path::new(&env[CONNECTIONS_FILE_ENV]).exists());
+        assert!(Path::new(&env[TASK_FILE_ENV]).exists());
+    }
+}
+
+#[test]
+fn a_credential_extra_is_read_as_a_secret_and_named_but_not_shown() {
+    let conns = connections_json().replace(r#""key":"#, r#""aws_session_token":"#);
+    let scratch = Scratch::new();
+    let inv = match load(&env_of(&scratch, &task_json(STREAM), &conns)) {
+        Ok(inv) => inv,
+        Err(e) => panic!("load: {e}"),
+    };
+    let lake = inv.sink_connection();
+    assert_eq!(
+        lake.secret_extra("aws_session_token")
+            .map(super::Secret::expose),
+        Some(SECRET)
+    );
+    assert!(lake.extras["aws_session_token"].is_null());
+    let shown = format!("{lake:?}");
+    assert!(shown.contains("aws_session_token") && !shown.contains(SECRET));
+}
+
+#[test]
+fn a_stream_task_runs_without_core_dumps() {
+    let _ = run_with(&HashMap::new());
+    let core = rustix::process::getrlimit(rustix::process::Resource::Core);
+    assert_eq!((core.current, core.maximum), (Some(0), Some(0)));
+    #[cfg(target_os = "linux")]
+    assert!(matches!(
+        rustix::process::dumpable_behavior(),
+        Ok(rustix::process::DumpableBehavior::NotDumpable)
+    ));
+}

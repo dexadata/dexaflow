@@ -92,7 +92,10 @@ file, the connections file and names the result file
 (`DEXAFLOW_STREAM_TASK_FILE`, `DEXAFLOW_STREAM_CONNECTIONS_FILE`,
 `DEXAFLOW_STREAM_RESULT_FILE`); the task file carries the return values of
 the task's upstream tasks, so plan, data and commit chain through return
-values only:
+values only. The engine removes the connections file once it has read it,
+turns core dumps off and, on Linux, keeps other processes of the same user
+out of its memory (`src/stream/secret.rs`); when one of these fails, the
+task log has a warning and the task runs on.
 
 - **plan** reads the sink's head, plans the source and returns the
   generation, the expected head, the source's plan with its splits and
