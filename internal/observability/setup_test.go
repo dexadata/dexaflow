@@ -53,7 +53,7 @@ func TestSetupEnabledOTelDoesNotBlock(t *testing.T) {
 // whatever state the process happens to be in: e.g. a stray OTEL_EXPORTER_*
 // env var auto-instantiating a real exporter, or test pollution from an
 // earlier Setup(enabled=true) call. The downstream effect is that
-// `otel.Tracer("leoflow")` in handler middleware (internal/api/observe.go)
+// `otel.Tracer(otelscope.Name)` in handler middleware (internal/api/observe.go)
 // returns a real, recording tracer that tries to flush spans to
 // localhost:4317, the spam #319 reports.
 func TestSetupOTelDisabledInstallsNoopProvider(t *testing.T) {

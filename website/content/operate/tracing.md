@@ -40,8 +40,12 @@ Alloy. The collector then forwards to your backend, with TLS and the API key a
 hosted backend asks for. Exporting straight to a hosted endpoint, and the
 standard `OTEL_EXPORTER_OTLP_*` variables, are tracked in #3061.
 
-Spans carry `service.name=leoflow-server`, the name from before the rename. It
-becomes `dexaflow-server` in 0.7.0 (#3057).
+Spans carry `service.name=dexaflow-server` and the instrumentation scope
+`dexaflow`. Set the standard `OTEL_SERVICE_NAME` variable on the control plane
+to report another service name, for example to tell several installs apart in
+one backend; the scope stays `dexaflow`. Before 0.7.0 the service name was
+`leoflow-server` and the scope `leoflow`
+([the 0.7.0 notes](/operate/upgrades/version-notes/#upgrading-to-070-traces-report-dexaflow-server)).
 
 ## What is traced
 

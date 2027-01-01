@@ -2843,3 +2843,20 @@ upgrading, check for the 0.6.5 boot warning that names
 `observability.otel.endpoint`: an install that logs it needs the collector
 address in `observability.otel.endpoint`, or `localhost:4317` if a collector
 really runs in the same pod, or tracing turned off.
+
+## Upgrading to 0.7.0: traces report dexaflow-server
+
+The server's spans carry `service.name=dexaflow-server` instead of
+`leoflow-server`, and the instrumentation scope `dexaflow` instead of `leoflow`
+([#3057](https://github.com/dexadata/dexaflow/issues/3057)). Only the names
+change: the spans, their attributes and the sampling stay the same.
+
+A tracing backend lists the server as a new service from the upgrade on, so a
+saved query, dashboard or alert that filters on `service.name="leoflow-server"`
+stops matching new spans. Before upgrading, change those filters to
+`dexaflow-server`, or to both names while the old traces age out.
+
+The server now honors the standard `OTEL_SERVICE_NAME` variable. To keep the
+old name for a while, set `OTEL_SERVICE_NAME=leoflow-server` on the control
+plane (with the chart, in `extraEnv`) and remove it once the
+queries are moved. The scope is `dexaflow` either way.
