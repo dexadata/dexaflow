@@ -85,3 +85,21 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "incrementalTick must be off, shadow or on"
+
+  - it: a bare off in values.yaml (read as false) renders off
+    template: deployment.yaml
+    set:
+      config.scheduler.incrementalTick: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK, value: "off"}
+
+  - it: a bare on in values.yaml (read as true) renders on
+    template: deployment.yaml
+    set:
+      config.scheduler.incrementalTick: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK, value: "on"}
