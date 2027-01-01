@@ -16,6 +16,48 @@ long as you need it. Upgrade from the latest 0.6.x patch
 This page is the checklist. The [version notes](/operate/upgrades/version-notes/)
 have the detail of each change.
 
+## Coming from 0.5.x or an earlier 0.6.x
+
+0.7.0 is tested from the latest 0.6.x patch. An install on 0.5.x, or on a
+0.6.x patch before the latest, gets there one minor at a time: the latest
+0.5.x patch, then the latest 0.6.x patch, then 0.7.0. A jump that skips a
+minor is not tested yet
+([#3078](https://github.com/dexadata/dexaflow/issues/3078)). For each hop:
+
+1. Take a backup of the database.
+2. Read the "Upgrading to" sections of the [version notes](/operate/upgrades/version-notes/)
+   for every release in that hop. An upgrade from 0.5.4 also has the note
+   on the retention janitor in 0.5.8.
+3. Render it with `helm upgrade ... --dry-run=server`: from 0.6.0 the chart
+   refuses values it does not know, so a values file written for 0.5.x may
+   need keys renamed or removed first.
+4. Upgrade, and wait until every replica runs the new version and its
+   migrations are done before the next hop.
+
+On the latest 0.6.x, the boot log names each old default still in effect
+and the value that ends it. Keep that list: it is the list of rows below
+that apply to you.
+
+### Values that pin the old defaults
+
+An install made before 0.5.10 often has `profile: legacy` and
+`auth.secretScoping: permissive` in its values. 0.7.0 keeps both: a value you
+set is never changed by the upgrade. So the 0.7.0 upgrade itself changes
+neither, and boot keeps one warning for each. Move off them afterwards, one
+at a time, each in an upgrade of its own:
+
+1. **Secret scoping first.** Run step 2 of [Before the upgrade](#before-the-upgrade)
+   until `dexaflow admin dags undeclared-secrets` lists no task that reads a
+   secret, then remove `auth.secretScoping` and upgrade. If a task fails
+   for a secret it did not declare, declare it, or set `permissive` again.
+2. **Then the profile.** Run step 1 of [Before the upgrade](#before-the-upgrade)
+   for the values that move, then remove `profile: legacy` and upgrade. A
+   value you want to keep can stay set on its own: the
+   [profile table](/operate/upgrades/version-notes/#upgrading-to-070-every-release-gets-the-cluster-profile)
+   names each one.
+
+The other rows below apply as for any install.
+
 ## Am I affected?
 
 | Change | Affects you when | Check | Keep the old behavior |
