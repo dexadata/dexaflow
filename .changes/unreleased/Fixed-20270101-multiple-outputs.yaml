@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **`multiple_outputs=True` stores one XCom per item, as on Airflow.** A task with `multiple_outputs=True`, or a `@task` whose return annotation is a `dict`, now stores each item of its result under its own key besides `return_value`, and fails with Airflow's `TypeError` when the result is not a dict with string keys. The flag was accepted and ignored before.
+time: 2027-01-01T01:00:00.000000+00:00
