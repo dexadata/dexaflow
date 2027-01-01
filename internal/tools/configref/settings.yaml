@@ -1198,7 +1198,8 @@ settings:
       twice the previous tick's duration, after the previous tick began; the loop
       interval stays the upper bound. `dexaflow_scheduler_woken_ticks_total` (also
       exported as `leoflow_scheduler_woken_ticks_total`) counts those early ticks. Max
-      active tasks and pool limits apply across the extra passes. Off by default.
+      active tasks and pool limits apply across the extra passes. On by default
+      since 0.7.0; set `false` to promote one step per loop interval, as before.
   scheduler.loop_interval_ms:
     edition: both
     description: >-
@@ -2122,9 +2123,10 @@ settings:
     edition: both
     description: >-
       OTLP/gRPC collector endpoint (when OTel is enabled). The exporter speaks
-      plaintext gRPC, so this is a collector inside the cluster. An empty
-      environment variable does not override the default, so with tracing on
-      and no endpoint set spans go to `localhost:4317` and boot logs a warning.
+      plaintext gRPC, so this is a collector inside the cluster. Required when
+      tracing is on: since 0.7.0 there is no default, and
+      `observability.otel.enabled: true` without an endpoint fails boot. A
+      collector in the same pod is `localhost:4317`, set explicitly.
       Helm: `observability.otel.endpoint`.
   observability.otel.sample_ratio:
     edition: both
@@ -2146,9 +2148,9 @@ settings:
     edition: both
     description: >-
       Stop publishing every `dexaflow_*` metric a second time under its pre-rename
-      `leoflow_*` name. The default keeps both, so dashboards and alerts on either
-      name work. An opt-in for operators who do not need the `leoflow_*` names;
-      it halves the scrape. Helm: `metrics.dropLegacyNames`.
+      `leoflow_*` name. On by default since 0.7.0, which halves the scrape; `false`
+      publishes both names again, for dashboards and alerts still written against
+      `leoflow_*`. Helm: `metrics.dropLegacyNames`.
   observability.usage_metrics:
     edition: both
     description: >-
@@ -2576,11 +2578,12 @@ environment:
   - name: AGENT_INSECURE
     group: task
     description: >-
-      `false` makes the agent dial the control plane over TLS. Any other value,
-      or unset, dials in plaintext. Set to `false` when the server has a gRPC
-      certificate. The Kubernetes executor sets `false` and Dexaflow Local's subprocess
-      executor sets `true`; an agent started with it unset logs a warning,
-      because the unset default becomes TLS in v1.0.0.
+      `true` makes the agent dial the control plane in plaintext. Unset, empty
+      or any other value dials over TLS (since 0.7.0; before, only `false` did).
+      Every built-in executor sets it: the Kubernetes executor sets `false`
+      with the CA from `executor.agent_tls_ca_configmap` and `true` without one,
+      and Dexaflow Local's subprocess executor sets `true`. Only an agent you
+      start yourself can reach the default.
   - name: AGENT_PARENT_PID
     group: task
     description: >-

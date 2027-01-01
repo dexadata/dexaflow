@@ -85,6 +85,18 @@ function paritySteps({ page, url, token }) {
     // The UI remembers open groups per DAG and disables the button once every
     // group is open.
     if (await expand.isEnabled()) await expand.click();
+    // Airflow 3.4 draws only the nodes inside the viewport, so zoom the
+    // canvas out until the whole DAG is on screen.
+    const pane = page.locator('.react-flow__pane').first();
+    await pane.waitFor({ timeout: 8000 });
+    const box = await pane.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      for (let i = 0; i < 5; i++) {
+        await page.mouse.wheel(0, 400);
+        await page.waitForTimeout(200);
+      }
+    }
   };
   const backToGrid = async () => {
     await page.getByRole('button', { name: /show grid/i }).first().click({ timeout: 8000 }).catch(() => {});

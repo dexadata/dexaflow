@@ -297,7 +297,8 @@ func uiMeHandler() gin.HandlerFunc {
 		if roles == nil {
 			roles = []string{}
 		}
-		c.JSON(http.StatusOK, gin.H{"id": user.ID, "username": user.Email, "roles": roles})
+		// display_name is the Airflow 3.4 user menu label.
+		c.JSON(http.StatusOK, gin.H{"id": user.ID, "username": user.Email, "display_name": user.Email, "roles": roles})
 	}
 }
 

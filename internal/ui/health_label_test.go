@@ -27,12 +27,16 @@ func TestTriggererBadgeNamesTheScheduler(t *testing.T) {
 			t.Fatal(err)
 		}
 		var d struct {
-			Health map[string]string `json:"health"`
+			// Values are strings or, since 3.4, nested objects such as
+			// degradedHint; only the two string labels are read.
+			Health map[string]json.RawMessage `json:"health"`
 		}
 		if err := json.Unmarshal(raw, &d); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
-		trig, sched := d.Health["triggerer"], d.Health["scheduler"]
+		var trig, sched string
+		_ = json.Unmarshal(d.Health["triggerer"], &trig)
+		_ = json.Unmarshal(d.Health["scheduler"], &sched)
 		if trig == "" || sched == "" {
 			t.Errorf("%s: health.triggerer or health.scheduler missing", f)
 			continue

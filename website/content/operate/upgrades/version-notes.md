@@ -274,6 +274,7 @@ holds, then re-run.
 | 074 (`task_state_store`) | 74 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 73; retry when `task_instances` is quiet |
 | 075 (`api_token_dag_ids`) | 75 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 74; retry when `api_tokens` is quiet |
 | 076 (`dag_schedule_watermark`) | 76 | nothing: one transaction with a 5 s `lock_timeout`, rolled back, and every statement can be repeated | 75; retry when `dags` is quiet |
+| 077 (index build) | 77 | `DROP INDEX CONCURRENTLY IF EXISTS idx_dag_runs_dag_state;` | 76 |
 
 **How to run `migrate force`.** The hook image is the `dexaflow-migrate`
 wrapper plus the SQL files at `/migrations`; it takes the golang-migrate CLI's
@@ -2808,6 +2809,102 @@ Before upgrading, search your projects for `context:` and `labels:` under
 `build:` and remove them. If a monorepo needed a parent directory as the
 context, keep `dexaflow.yaml` in the directory the build should read and list
 the shared files in `include_paths`.
+
+## Upgrading to 0.7.0: the server publishes dexaflow metrics only
+
+Since 0.7.0 `observability.metrics.drop_legacy_names` defaults to `true`
+([#3058](https://github.com/dexadata/dexaflow/issues/3058)): `/metrics` serves
+each family once, under its `dexaflow_*` name, and stops the `leoflow_*` twin
+that every family had since the rename. The chart's `metrics.dropLegacyNames`
+already defaulted to `true`; this change makes `dexaflow local`, a server run
+from a config file and every other install behave the same.
+
+- **Check** dashboards, alerts and recording rules for `leoflow_`. Each
+  `leoflow_<name>` has a `dexaflow_<name>` with the same labels and values.
+- **To keep both names** while they move, set
+  `observability.metrics.drop_legacy_names: false`, or
+  `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES=false`. On the chart,
+  `metrics.dropLegacyNames: false` now renders that explicit `false`; before
+  0.7.0 it rendered nothing.
+
+## Upgrading to 0.7.0: tracing needs an endpoint
+
+`observability.otel.endpoint` has no default anymore
+([#3052](https://github.com/dexadata/dexaflow/issues/3052)). Before, tracing
+turned on without an endpoint exported to `localhost:4317` and boot logged a
+warning; with no collector in the pod the exporter kept retrying and every span
+was lost. From 0.7.0 the same setup fails: the chart refuses to render with
+`observability.otel.enabled=true needs observability.otel.endpoint`, and the
+server, run without the chart, refuses to boot with
+`observability.otel.enabled=true but observability.otel.endpoint is empty`.
+
+Installs with tracing off, or with an endpoint set, see no change. Before
+upgrading, check for the 0.6.5 boot warning that names
+`observability.otel.endpoint`: an install that logs it needs the collector
+address in `observability.otel.endpoint`, or `localhost:4317` if a collector
+really runs in the same pod, or tracing turned off.
+
+## Upgrading to 0.7.0: traces report dexaflow-server
+
+The server's spans carry `service.name=dexaflow-server` instead of
+`leoflow-server`, and the instrumentation scope `dexaflow` instead of `leoflow`
+([#3057](https://github.com/dexadata/dexaflow/issues/3057)). Only the names
+change: the spans, their attributes and the sampling stay the same.
+
+A tracing backend lists the server as a new service from the upgrade on, so a
+saved query, dashboard or alert that filters on `service.name="leoflow-server"`
+stops matching new spans. Before upgrading, change those filters to
+`dexaflow-server`, or to both names while the old traces age out.
+
+The server now honors the standard `OTEL_SERVICE_NAME` variable. To keep the
+old name for a while, set `OTEL_SERVICE_NAME=leoflow-server` on the control
+plane (with the chart, in `extraEnv`) and remove it once the
+queries are moved. The scope is `dexaflow` either way.
+
+## Upgrading to 0.7.0: downstream tasks start without waiting for the next tick
+
+`scheduler.eager_promotion` is on by default
+([#3094](https://github.com/dexadata/dexaflow/issues/3094)). It shipped off, as
+every new gate does, and nothing has come up against it since. With it off the
+scheduler promotes one step of a DAG per tick, so a chain of short dependent
+tasks spends most of its wall time waiting for the next tick: on Local, a chain
+of ten bash tasks took 21.9 s off and 2.8 s on.
+
+Two things change. Within one tick, a task that becomes ready is queued at
+once, and skips and upstream failures cascade down the DAG, in a bounded number
+of passes per run. And a task's final state report starts an early tick on the
+replica that receives it, no sooner than 100 ms, and no sooner than twice the
+previous tick's duration, after the previous tick began. The loop interval stays
+the upper bound, and max active tasks and pool limits apply across the extra
+passes.
+
+Database load grows with the task completion rate, one early tick per
+completion at most, rate limited as above. Idle cost does not change.
+`dexaflow_scheduler_woken_ticks_total` counts the early ticks. With a standby
+scheduler, a report that lands on the standby runs an empty tick there and the
+leader promotes on its next regular tick, as before.
+
+To keep the old pace, set `scheduler.eager_promotion: false`, or
+`DEXAFLOW_SCHEDULER_EAGER_PROMOTION=false` (with the chart, in `extraEnv`).
+
+## Upgrading to 0.7.0: the agent dials with TLS unless told otherwise
+
+The task agent dials the control plane with TLS when `LEOFLOW_AGENT_INSECURE`
+(or `DEXAFLOW_AGENT_INSECURE`) is unset
+([#2810](https://github.com/dexadata/dexaflow/issues/2810)). Before, unset
+meant plaintext, and since 0.6.3 the agent warned about it. Only `true` dials in
+plaintext now, and the warning is gone.
+
+Every built-in executor states the mode, so installs that only use them see no
+change. Task pods and warm workers get `false` with the CA when
+`executor.agent_tls_ca_configmap` is set, and `true` without it, which is what
+they dialed before. Dexaflow Local sets `true`.
+
+Only an agent you start yourself, from a custom executor, a script or an image
+entrypoint, can reach the default. If it logged the 0.6.3 warning, it was
+dialing in plaintext: set `LEOFLOW_AGENT_INSECURE=true` to keep that, or give
+it the CA in `LEOFLOW_AGENT_TLS_CA` against a control plane with a gRPC
+certificate.
 
 ## Upgrading to 0.7.0: the session cookie is host-only
 

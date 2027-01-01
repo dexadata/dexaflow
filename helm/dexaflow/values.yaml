@@ -907,7 +907,7 @@ observability:
   otel:
     # -- Export OpenTelemetry traces. When false, internal spans are no-ops.
     enabled: false
-    # -- OTLP/gRPC endpoint of the collector, e.g. `otel-collector.monitoring:4317`. Set it whenever `otel.enabled: true`: left empty, the server keeps its default `localhost:4317` (a collector in the same pod) and warns at boot. The exporter speaks plaintext gRPC, so point it at a collector inside the cluster.
+    # -- OTLP/gRPC endpoint of the collector, e.g. `otel-collector.monitoring:4317`. Required when `otel.enabled: true`: left empty, the render fails (since 0.7.0; before, the server exported to `localhost:4317`). For a collector in the same pod, set `localhost:4317`. The exporter speaks plaintext gRPC, so point it at a collector inside the cluster.
     endpoint: ""
     # -- (float) Share of new request traces kept, from 0 to 1 (`observability.otel.sample_ratio`). Null (default) renders nothing: the server keeps every trace.
     sampleRatio: null
@@ -1090,7 +1090,7 @@ networkPolicy:
 # PrometheusRule (ADR 0090). Both require the monitoring.coreos.com CRDs
 # (kube-prometheus-stack).
 metrics:
-  # -- Publish each metric family once, under its `dexaflow_*` name only, and stop the `leoflow_*` twin of every family (`observability.metrics.drop_legacy_names`). Halves the scrape. True (the chart default since 0.7.0) renders `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES=true`. False renders nothing and the server keeps both names, for dashboards and alerts still written against `leoflow_*`.
+  # -- Publish each metric family once, under its `dexaflow_*` name only, and stop the `leoflow_*` twin of every family (`observability.metrics.drop_legacy_names`). Halves the scrape. The chart renders `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES` with the value set here; true is the default of both the chart and the server since 0.7.0. False keeps both names, for dashboards and alerts still written against `leoflow_*`.
   dropLegacyNames: true
   serviceMonitor:
     # -- Enable ServiceMonitor for Prometheus scraping. Requires kube-prometheus-stack CRDs.

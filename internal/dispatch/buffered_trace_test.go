@@ -104,6 +104,9 @@ func TestBuffered_WorkerKeepsTheCallersValuesNotItsCancellation(t *testing.T) {
 	if dispatchSpan == nil {
 		t.Fatalf("no scheduler.dispatch span among %d ended spans", len(rec.Ended()))
 	}
+	if got := dispatchSpan.InstrumentationScope().Name; got != "dexaflow" {
+		t.Errorf("dispatch span scope = %q, want dexaflow (#3057)", got)
+	}
 	if got, want := dispatchSpan.Parent().SpanID(), tick.SpanContext().SpanID(); got != want {
 		t.Errorf("dispatch span parent = %v, want the tick span %v", got, want)
 	}

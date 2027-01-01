@@ -51,7 +51,7 @@ func serveExtraLinks(c *gin.Context, reader XComReader) {
 			_ = json.Unmarshal(entry.Value, &links) //nolint:errcheck // best-effort; malformed -> empty object
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"extra_links": links})
+	c.JSON(http.StatusOK, gin.H{"extra_links": links, "total_entries": len(links)})
 }
 
 // serveXComValue writes a single XCom entry (with its value). Used by the legacy

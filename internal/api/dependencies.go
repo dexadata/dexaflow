@@ -379,8 +379,12 @@ type StoreDeps struct {
 	Specs         DagSpecReader
 	// DagSources reads one version of a DAG with its spec, for the Code view
 	// (GET /api/v2/dagSources/{dag_id}). Nil leaves that route unregistered.
-	DagSources     DagSourceReader
-	LatestRuns     DagLatestRunsReader
+	DagSources DagSourceReader
+	LatestRuns DagLatestRunsReader
+	// DagListCounts serves the Dags list counters and filters of the
+	// Airflow 3.4 UI (run states, recent task states, timetable types).
+	// Nil leaves those routes unregistered.
+	DagListCounts  DagListCountsReader
 	TaskSummary    TaskSummaryReader
 	DagVersions    DagVersionLister
 	DashboardStats DashboardStatsReader

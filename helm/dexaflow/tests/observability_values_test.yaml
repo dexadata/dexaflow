@@ -62,7 +62,16 @@ tests:
     set:
       metrics.dropLegacyNames: false
     asserts:
-      - notContains:
+      # The server drops the leoflow_ names by default since 0.7.0 (#3058), so
+      # false must reach it as an explicit false, not as a missing variable.
+      - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES}
-          any: true
+          content: {name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES, value: "false"}
+
+  - it: refuses tracing turned on without an endpoint
+    template: deployment.yaml
+    set:
+      observability.otel.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "observability.otel.enabled=true needs observability.otel.endpoint"

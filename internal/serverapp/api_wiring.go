@@ -338,6 +338,9 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 	if err != nil {
 		return nil, err
 	}
+	if embedded, ok := uiSrv.(*ui.Server); ok {
+		embedded.SetPreloadBundles(plugins.BaseBundleURLs())
+	}
 
 	// CI OIDC (ADR 0092): unchanged deps unless auth.ci_oidc lists an issuer.
 	sessionCookieName, sessionCookieLegacy := cfg.Auth.SessionCookieNames(cfg.Server.BasePath)
@@ -470,6 +473,7 @@ func buildAPIServer(cfg *config.ServerConfig, tel *observability.Telemetry, auth
 			Specs:          repo,
 			DagSources:     repo,
 			LatestRuns:     lists.LatestRuns,
+			DagListCounts:  repo,
 			TaskSummary:    lists.TaskSummary,
 			DagVersions:    repo,
 			DashboardStats: dashboardStats(cfg, lists.DashboardStats, extras.aggregates, tel),
