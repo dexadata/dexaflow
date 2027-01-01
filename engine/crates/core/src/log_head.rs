@@ -118,6 +118,10 @@ pub struct TableHead {
     /// A row of the table whose last change is below it was not seen by
     /// that load: once the stream head is past [`TableHead::whole_at`],
     /// such a row is no longer in the source.
+    ///
+    /// Only a capture from the log sets it. A sink that merges removes
+    /// such rows by their `_seq`, which means a scan of the whole
+    /// target where the target cannot be searched by `_seq`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loaded_from_seq: Option<i64>,
 }
