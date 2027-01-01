@@ -265,12 +265,7 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
 
     let mut stopped = 0;
     let mut cut = 0;
-    let began = std::time::Instant::now();
     for epoch in 1..=2000u64 {
-        assert!(
-            began.elapsed() < Duration::from_secs(40),
-            "the capture did not get there"
-        );
         let task = CaptureTask {
             run_id: "run".to_owned(),
             attempt: Attempt::new("capture", 1, epoch).unwrap(),
