@@ -218,7 +218,7 @@ func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagS
 				// default_args as the compiler kept them from the DAG; a
 				// DAG compiled before #3112 keeps {}.
 				if len(spec.AirflowDefaultArgs) > 0 {
-					raw := spec.AirflowDefaultArgs
+					raw := maskDefaultArgs(spec.AirflowDefaultArgs)
 					dto.DefaultArgs = &raw
 				}
 			}
@@ -252,4 +252,19 @@ func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagS
 		}
 		c.JSON(http.StatusOK, dto)
 	}
+}
+
+// maskDefaultArgs masks, as a connection's extra is masked, every value whose
+// key looks sensitive, at any depth, so a token left in a DAG's default_args
+// is not echoed by the API. Airflow serves them as declared; the DAG source
+// view still shows the text. Anything that is not a JSON object reads {}.
+func maskDefaultArgs(raw json.RawMessage) json.RawMessage {
+	n, err := parseOrderedJSON(string(raw))
+	if err != nil || n.kind != '{' {
+		return json.RawMessage("{}")
+	}
+	n.redact()
+	var b bytes.Buffer
+	n.writePython(&b)
+	return json.RawMessage(b.Bytes())
 }

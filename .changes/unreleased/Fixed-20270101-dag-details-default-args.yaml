@@ -1,4 +1,4 @@
 kind: Fixed
 body: |-
-  **DAG details serve the DAG's `default_args`, as on Airflow.** `GET /api/v2/dags/{dag_id}/details` read `{}` for every DAG. The CLI now keeps the DAG's `default_args` in `dag.json` (as `airflow_default_args`), with a `timedelta` as an ISO 8601 duration and a callback as a `has_<name>` flag, and details serve them. A DAG shows them once it is redeployed with a 1.0 CLI; a server before 1.0 refuses such a `dag.json`.
+  **DAG details serve the DAG's `default_args`, as on Airflow.** `GET /api/v2/dags/{dag_id}/details` read `{}` for every DAG. The CLI now keeps the DAG's `default_args` in `dag.json` (as `airflow_default_args`), with a `timedelta` as an ISO 8601 duration and a callback as a `has_<name>` flag, and details serve them, with a value under a sensitive key masked. A DAG shows them once it is redeployed with a 1.0 CLI; a server before 1.0 refuses such a `dag.json`.
 time: 2027-01-01T15:40:00.000000+00:00
