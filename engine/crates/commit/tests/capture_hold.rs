@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use dexaflow_engine_commit::{
-    CaptureTask, LoadRequest, LoadRequests, OnTableError, OnTruncate, run_capture,
+    CaptureReport, CaptureTask, LoadRequest, LoadRequests, OnTableError, OnTruncate, run_capture,
 };
 use dexaflow_engine_core::{Error, LogEvent, LogTable, Snapshot, StreamHeadStore};
 use support::{Script, lake, rows, run, script, source_schema, task};
@@ -473,4 +473,50 @@ async fn every_change_row_carries_the_commit_time_of_its_transaction() {
             None
         ]
     );
+}
+
+/// One attempt over `script` to its end, for its report.
+async fn report(script: &Script, lake: &support::Lake, task: &CaptureTask) -> CaptureReport {
+    let (tx, rx) = futures::channel::oneshot::channel();
+    *script.done.lock().unwrap() = Some(tx);
+    run_capture(
+        script,
+        lake,
+        &lake.head(),
+        task,
+        &dexaflow_engine_commit::AssumeLive,
+        async move {
+            let _ = rx.await;
+        },
+        lake.1.as_ref(),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn the_report_names_each_truncated_table_and_where_kept_or_applied() {
+    let both = BTreeMap::from([
+        ("a".to_owned(), "20".to_owned()),
+        ("b".to_owned(), "30".to_owned()),
+    ]);
+    let s = truncate_script();
+    let kept = lake();
+    assert_eq!(report(&s, &kept, &task(1, 1000)).await.truncated, both);
+    // Told once: the next attempt reads no truncate again.
+    let s = truncate_script();
+    assert!(report(&s, &kept, &task(2, 1000)).await.truncated.is_empty());
+
+    let s = truncate_script();
+    let mut apply = task(1, 1000);
+    apply.on_truncate = OnTruncate::Apply;
+    assert_eq!(report(&s, &lake(), &apply).await.truncated, both);
+
+    // A held table is named with the held ones.
+    let s = truncate_script();
+    let mut hold = task(1, 1000);
+    hold.on_truncate = OnTruncate::Hold;
+    let got = report(&s, &lake(), &hold).await;
+    assert!(got.truncated.is_empty(), "{:?}", got.truncated);
+    assert_eq!(got.held.len(), 2);
 }

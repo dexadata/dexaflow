@@ -238,8 +238,14 @@ async fn a_change_the_sink_cannot_make_holds_the_table_with_the_sinks_reason() {
     assert_eq!(ids(&lake.changes("b").await), [1, 2, 3]);
     let head = lake.head().read().await.unwrap().unwrap().0;
     assert_eq!(head.position, "30");
+    // The reason names the column and says it is the sink that cannot
+    // take it, not a fault at the source.
     let hold = &head.held["a"];
-    assert!(hold.reason.contains("does not evolve"), "{}", hold.reason);
+    assert!(
+        hold.reason.contains("w") && hold.reason.contains("the sink does not evolve"),
+        "{}",
+        hold.reason
+    );
     assert_eq!(hold.at, "10");
     assert_eq!(lake.table_head("a").await.schema_version, 1);
 }
