@@ -47,7 +47,7 @@
 | [HTTP API (Scalar)](https://dexaflow.dexadata.ai/api-reference.html) · [Go packages](https://dexaflow.dexadata.ai/reference/go/) · [MCP server](https://dexaflow.dexadata.ai/reference/mcp/) | API references & the LLM-agent surface |
 | [Concepts & glossary](https://dexaflow.dexadata.ai/concepts/core-concepts/) · [Architecture](https://dexaflow.dexadata.ai/concepts/architecture/) · [ADRs](https://dexaflow.dexadata.ai/project/adrs/) | the model, the *why*, and every major decision |
 | [Troubleshooting](https://dexaflow.dexadata.ai/operate/troubleshooting/) · [Security policy](SECURITY.md) | when things break; how to report a vulnerability |
-| [Roadmap](https://dexaflow.dexadata.ai/project/roadmap/) · [Project board](https://github.com/orgs/dexadata/projects/4) · [Milestones](https://github.com/dexadata/dexaflow/milestones) | what is planned next, by release |
+| [Roadmap](https://dexaflow.dexadata.ai/project/roadmap/) · [Project board](https://github.com/orgs/dexadata/projects/4) · [Milestones](https://github.com/dexadata/dexaflow/milestones) · [Adopters](ADOPTERS.md) | what is planned next, by release, and who runs Dexaflow |
 
 ---
 
@@ -415,7 +415,7 @@ If you contribute, read the [CONTRIBUTING guide](CONTRIBUTING.md) first.
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [TRADEMARKS.md](TRADEMARKS.md). Organizations running Dexaflow are listed in [ADOPTERS.md](ADOPTERS.md).
 
 ## The name 🇧🇷
 
