@@ -148,6 +148,28 @@ func loadUIPluginDir(dir, name string, routes map[string]string) (gin.H, error) 
 	return plugin, errors.Join(err, root.Close())
 }
 
+// BaseBundleURLs are the bundle URLs of the react_apps whose destination is
+// "base": the apps that render on every page, which the UI shell preloads
+// (Airflow 3.4 base_react_app_bundle_urls).
+func (p *UIPlugins) BaseBundleURLs() []string {
+	var out []string
+	for _, plugin := range p.plugins {
+		apps, ok := plugin["react_apps"].([]gin.H)
+		if !ok {
+			continue
+		}
+		for _, app := range apps {
+			if app["destination"] != "base" {
+				continue
+			}
+			if u, ok := app["bundle_url"].(string); ok {
+				out = append(out, u)
+			}
+		}
+	}
+	return out
+}
+
 // Len is the number of plugins that loaded.
 func (p *UIPlugins) Len() int { return len(p.plugins) }
 

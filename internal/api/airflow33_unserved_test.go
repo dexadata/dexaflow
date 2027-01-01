@@ -121,7 +121,6 @@ func TestAirflow33UnservedListsAnswerEmpty(t *testing.T) {
 		"/api/v2/dags/etl/dagRuns/r1/upstreamAssetEvents":               `{"asset_events":[],"total_entries":0}`,
 		"/api/v2/dags/etl/assets/queuedEvents":                          `{"queued_events":[],"total_entries":0}`,
 		"/api/v2/assets/1/queuedEvents":                                 `{"queued_events":[],"total_entries":0}`,
-		"/api/v2/dags/etl/assets/1/queuedEvents":                        `{"queued_events":[],"total_entries":0}`,
 	} {
 		rec := authGet(srv, http.MethodGet, path, "")
 		if rec.Code != http.StatusOK {
@@ -234,6 +233,7 @@ func TestEmbeddedBundleCallsAreRoutedOrExplicitlyUnreached(t *testing.T) {
 		{http.MethodPost, "/api/v2/backfills"}:                                             true,
 		{http.MethodPost, "/api/v2/backfills/dry_run"}:                                     true,
 		{http.MethodGet, "/api/v2/backfills/{backfill_id}"}:                                true,
+		{http.MethodGet, "/api/v2/backfills/{backfill_id}/dag_runs"}:                       true,
 		{http.MethodPut, "/api/v2/backfills/{backfill_id}/pause"}:                          true,
 		{http.MethodPut, "/api/v2/backfills/{backfill_id}/unpause"}:                        true,
 		{http.MethodPut, "/api/v2/backfills/{backfill_id}/cancel"}:                         true,

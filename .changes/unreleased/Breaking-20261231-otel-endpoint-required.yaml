@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **Tracing turned on without an endpoint fails instead of exporting to `localhost:4317`.** `observability.otel.endpoint` has no default: the chart refuses to render `observability.otel.enabled: true` without it, and the server refuses to boot. Set the collector address, or `localhost:4317` for a collector in the same pod ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-tracing-needs-an-endpoint)).
+time: 2026-12-31T23:00:00.000000+00:00

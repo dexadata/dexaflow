@@ -22,33 +22,40 @@ type AuditLogReader interface {
 // actions against resources; task/run/map fields are null (we audit at the DAG
 // and user level), and dag_id is set only for dag-scoped events.
 type eventLogDTO struct {
-	EventLogID      int64      `json:"event_log_id"`
-	When            time.Time  `json:"when"`
-	DagID           *string    `json:"dag_id"`
-	TaskID          *string    `json:"task_id"`
-	RunID           *string    `json:"run_id"`
-	MapIndex        *int       `json:"map_index"`
-	TryNumber       *int       `json:"try_number"`
-	Event           string     `json:"event"`
-	LogicalDate     *time.Time `json:"logical_date"`
-	Owner           *string    `json:"owner"`
-	Extra           *string    `json:"extra"`
-	DagDisplayName  *string    `json:"dag_display_name"`
-	TaskDisplayName *string    `json:"task_display_name"`
+	EventLogID  int64      `json:"event_log_id"`
+	When        time.Time  `json:"when"`
+	DagID       *string    `json:"dag_id"`
+	TaskID      *string    `json:"task_id"`
+	RunID       *string    `json:"run_id"`
+	MapIndex    *int       `json:"map_index"`
+	TryNumber   *int       `json:"try_number"`
+	Event       string     `json:"event"`
+	LogicalDate *time.Time `json:"logical_date"`
+	Owner       *string    `json:"owner"`
+	// OwnerDisplayName is the Airflow 3.4 name shown for owner.
+	OwnerDisplayName *string `json:"owner_display_name"`
+	Extra            *string `json:"extra"`
+	DagDisplayName   *string `json:"dag_display_name"`
+	TaskDisplayName  *string `json:"task_display_name"`
 }
 
 type eventLogCollectionDTO struct {
 	EventLogs    []eventLogDTO `json:"event_logs"`
 	TotalEntries int           `json:"total_entries"`
+	// NextCursor and PreviousCursor are the body cursors of a cursor page:
+	// the Airflow 3.4 Audit Log pages only with them.
+	NextCursor     *string `json:"next_cursor,omitempty"`
+	PreviousCursor *string `json:"previous_cursor,omitempty"`
 }
 
 // toEventLogDTO maps an audit entry onto the EventLogResponse shape.
 func toEventLogDTO(e domain.AuditLogEntry) eventLogDTO {
 	dto := eventLogDTO{
-		EventLogID: e.ID,
-		When:       e.When,
-		Event:      e.Action,
-		Owner:      strPtrOrNil(e.Owner),
+		EventLogID:       e.ID,
+		When:             e.When,
+		Event:            e.Action,
+		Owner:            strPtrOrNil(e.Owner),
+		OwnerDisplayName: strPtrOrNil(e.Owner),
 	}
 	if e.ResourceType == "dag" && e.ResourceID != "" {
 		dag := e.ResourceID
@@ -101,11 +108,17 @@ func eventLogsHandler(reader AuditLogReader) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if raw := c.Query("cursor"); raw != "" {
-			listAuditLogsByCursor(c, reader, raw, limit, filter)
-			return
-		}
 		offset := atoiOr(c.Query("offset"), 0)
+		if raw := c.Query("cursor"); raw != "" {
+			// A body cursor this handler issued carries only an offset; any
+			// other cursor is a keyset position from the response header.
+			lc, err := decodeListCursor(raw)
+			if err != nil || lc.Keyset != nil {
+				listAuditLogsByCursor(c, reader, raw, limit, filter)
+				return
+			}
+			offset = lc.Offset
+		}
 		var entries []domain.AuditLogEntry
 		var total int
 		var err error
@@ -124,6 +137,13 @@ func eventLogsHandler(reader AuditLogReader) gin.HandlerFunc {
 		}
 		if _, ok := reader.(AuditLogPageReader); ok && len(entries) > 0 && offset+len(entries) < total {
 			setNextCursor(c, auditCursor(entries[len(entries)-1], total), false)
+		}
+		if cursorMode(c) {
+			if len(entries) > 0 && offset+len(entries) < total {
+				next := encodeOffsetCursor(offset + len(entries))
+				out.NextCursor = &next
+			}
+			out.PreviousCursor = previousOffsetCursor(offset, limit)
 		}
 		c.JSON(http.StatusOK, out)
 	}

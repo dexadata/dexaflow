@@ -288,6 +288,23 @@ func TestRepositoryRunReadsStayInTheCallersTenantIntegration(t *testing.T) {
 		t.Errorf("ListDagRuns as %s = %d runs, total %d, %v; want none", other, len(runs), total, err)
 	}
 
+	// The Dags list counters (Airflow 3.4 UI) see only the caller's runs,
+	// though the other tenant holds a DAG of the same name.
+	if counts, cerr := repo.DagRunStateCounts(ctx, other, []string{f.dagIDTxt}, 1000); cerr != nil || sumCounts(counts[f.dagIDTxt]) != 0 {
+		t.Errorf("DagRunStateCounts as %s = %v, %v; want no runs", other, counts, cerr)
+	}
+	if latest, lerr := repo.LatestRunPerDag(ctx, other); lerr != nil || latest[f.dagIDTxt] != "" {
+		t.Errorf("LatestRunPerDag as %s = %v, %v; want no run", other, latest, lerr)
+	}
+	if rows, rerr := repo.RecentRunTaskStates(ctx, other, []string{f.dagIDTxt}, []string{f.dagIDTxt + "/" + f.runID}); rerr != nil || len(rows) != 0 {
+		t.Errorf("RecentRunTaskStates as %s = %v, %v; want none", other, rows, rerr)
+	}
+	if counts, cerr := repo.DagRunStateCounts(ctx, "default", []string{f.dagIDTxt}, 1000); cerr != nil || sumCounts(counts[f.dagIDTxt]) != 1 {
+		t.Errorf("DagRunStateCounts as the owner = %v, %v; want one run", counts, cerr)
+	}
+	if rows, rerr := repo.RecentRunTaskStates(ctx, "default", []string{f.dagIDTxt}, []string{f.dagIDTxt + "/" + f.runID}); rerr != nil || len(rows) != 1 {
+		t.Errorf("RecentRunTaskStates as the owner = %v, %v; want one row", rows, rerr)
+	}
 	if _, err = repo.GetDagRun(ctx, "default", f.dagIDTxt, f.runID); err != nil {
 		t.Errorf("GetDagRun as the owner: %v", err)
 	}
@@ -331,4 +348,12 @@ func TestDagRemovalQueriesNeedTheOwningTenantIntegration(t *testing.T) {
 	if keys, err := f.q.DeleteXComIndexOfDag(ctx, queries.DeleteXComIndexOfDagParams{TenantID: f.owner, DagID: f.dagUUID}); err != nil || len(keys) != 2 {
 		t.Errorf("DeleteXComIndexOfDag as the owner = %v, %v; want the fixture's key and the seeded one", keys, err)
 	}
+}
+
+func sumCounts(m map[string]int) int {
+	n := 0
+	for _, v := range m {
+		n += v
+	}
+	return n
 }

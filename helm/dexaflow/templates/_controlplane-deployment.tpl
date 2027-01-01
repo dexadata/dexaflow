@@ -22,6 +22,10 @@ serves no HTTP API).
 {{- if and $httpTLSValues.enabled (not $httpTLSValues.secretName) -}}
 {{- fail "httpTLS.enabled=true needs httpTLS.secretName: the name of a kubernetes.io/tls Secret (tls.crt, tls.key) for the API listener, typically a cert-manager Certificate." -}}
 {{- end -}}
+{{- /* Tracing on without a collector fails here rather than at boot (#3052). */ -}}
+{{- if and .ctx.Values.observability.otel.enabled (not .ctx.Values.observability.otel.endpoint) -}}
+{{- fail "observability.otel.enabled=true needs observability.otel.endpoint: the OTLP/gRPC address of a collector, e.g. otel-collector.monitoring:4317, or localhost:4317 for one in the same pod." -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

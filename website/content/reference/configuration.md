@@ -1170,7 +1170,7 @@ written stay. The chart has no value for this key; set it through `extraEnv`.
 | Variable | Key | Type | Default | Edition | Purpose |
 |---|---|---|---|---|---|
 | `DEXAFLOW_OBSERVABILITY_OTEL_ENABLED` | `observability.otel.enabled` | bool | `false` | both | Enable OpenTelemetry trace export. |
-| `DEXAFLOW_OBSERVABILITY_OTEL_ENDPOINT` | `observability.otel.endpoint` | string | `localhost:4317` | both | OTLP/gRPC collector endpoint (when OTel is enabled). The exporter speaks plaintext gRPC, so this is a collector inside the cluster. An empty environment variable does not override the default, so with tracing on and no endpoint set spans go to `localhost:4317` and boot logs a warning. Helm: `observability.otel.endpoint`. |
+| `DEXAFLOW_OBSERVABILITY_OTEL_ENDPOINT` | `observability.otel.endpoint` | string | _(empty)_ | both | OTLP/gRPC collector endpoint (when OTel is enabled). The exporter speaks plaintext gRPC, so this is a collector inside the cluster. Required when tracing is on: since 0.7.0 there is no default, and `observability.otel.enabled: true` without an endpoint fails boot. A collector in the same pod is `localhost:4317`, set explicitly. Helm: `observability.otel.endpoint`. |
 | `DEXAFLOW_OBSERVABILITY_OTEL_SAMPLE_RATIO` | `observability.otel.sample_ratio` | float | `1` | both | Share of request traces kept, from `0` to `1`. An incoming `traceparent` header is not propagated, so every request starts its own trace and is sampled at this ratio; spans within a request follow its decision. `1` traces every request; other values outside the range fail boot. The scheduler leader also starts a `scheduler.tick` trace for each tick that has active runs, sampled at the same ratio. With the buffered dispatcher, each task's dispatch is a `scheduler.dispatch` span under it; on Dexaflow Local the dispatch runs inside the tick span. Helm: `observability.otel.sampleRatio`. |
 | `DEXAFLOW_OBSERVABILITY_OTEL_SKIP_PROBE_SPANS` | `observability.otel.skip_probe_spans` | bool | `false` | both | When `true`, no spans are recorded for `/healthz`, `/readyz` and `/static/*`. Their HTTP metrics are still recorded. Helm: `observability.otel.skipProbeSpans`. |
 | `DEXAFLOW_OBSERVABILITY_LOG_LEVEL` | `observability.log_level` | string | `info` | both | Control-plane log verbosity: `debug`, `info`, `warn` (alias `warning`), or `error`. Unknown values fall back to `info`. |
@@ -1964,8 +1964,7 @@ would break running installations: the Postgres database names (`leoflow`,
 `leoflow_dev`), the Local cluster (`leoflow-dev`), the `leoflow.io/*` labels and
 annotations on task pods, the `LEOFLOW_*` variables the control plane passes
 to task pods (agents built before the rename only read those), and the
-OpenTelemetry service name `leoflow-server` (traces stay continuous across the
-upgrade), and the internal Python modules `leoflow_runtime` and `leoflow_parser`
+internal Python modules `leoflow_runtime` and `leoflow_parser`
 (task images built before the rename run the former, and existing `config.yaml`
 files name the latter in `parser_cmd`). Also kept, for the same reason:
 

@@ -2120,9 +2120,10 @@ settings:
     edition: both
     description: >-
       OTLP/gRPC collector endpoint (when OTel is enabled). The exporter speaks
-      plaintext gRPC, so this is a collector inside the cluster. An empty
-      environment variable does not override the default, so with tracing on
-      and no endpoint set spans go to `localhost:4317` and boot logs a warning.
+      plaintext gRPC, so this is a collector inside the cluster. Required when
+      tracing is on: since 0.7.0 there is no default, and
+      `observability.otel.enabled: true` without an endpoint fails boot. A
+      collector in the same pod is `localhost:4317`, set explicitly.
       Helm: `observability.otel.endpoint`.
   observability.otel.sample_ratio:
     edition: both

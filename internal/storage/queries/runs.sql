@@ -2845,3 +2845,62 @@ JOIN dag_runs dr ON dr.id = ti.dag_run_id AND dr.tenant_id = ti.tenant_id
 WHERE ti.tenant_id = sqlc.arg(tenant_id)
   AND ti.dag_run_id = sqlc.arg(dag_run_id)
   AND ti.task_id = sqlc.arg(task_id);
+
+-- name: DagRunStateCountsCapped :many
+-- Runs per DAG and state for the Dags list (Airflow 3.4 run_state_counts).
+-- Each (DAG, state) pair reads at most the cap's runs of that state through
+-- idx_dag_runs_dag_state (migration 077), so a DAG with a long history costs
+-- no full count; the UI shows "N+" once a count reaches the cap.
+SELECT d.dag_id AS dag_id_text, s.state::text AS state,
+       (SELECT count(*) FROM (
+           SELECT 1 FROM dag_runs dr
+           WHERE dr.dag_id = d.id AND dr.state = s.state
+           LIMIT sqlc.arg('cap')::int
+       ) capped)::int AS runs
+FROM dags d
+CROSS JOIN unnest(enum_range(NULL::dag_run_state)) AS s(state)
+WHERE d.tenant_id = sqlc.arg('tenant_id') AND d.dag_id = ANY(sqlc.arg('dag_ids')::text[]);
+
+-- name: LatestRunPerDag :many
+-- The newest run of every DAG of the tenant, in the order /ui/dags lists its
+-- latest runs. One index probe per DAG; DAGs without runs drop out.
+SELECT d.dag_id AS dag_id_text, r.run_id
+FROM dags d
+JOIN LATERAL (
+    SELECT dr.run_id FROM dag_runs dr
+    WHERE dr.dag_id = d.id
+    ORDER BY dr.logical_date DESC, dr.run_id DESC
+    LIMIT 1
+) r ON true
+WHERE d.tenant_id = $1;
+
+-- name: RecentRunTaskStateCounts :many
+-- Task instance states, newest try of each task, for the running runs of the
+-- given DAGs plus the named runs (run_keys holds "dag_id/run_id").
+-- A run without task instances still appears, with a NULL state and 0.
+-- The running runs come through idx_dag_runs_dag_state and each named run
+-- through dag_runs_unique, so a DAG's other runs are never read.
+WITH asked AS (
+    SELECT d.id, d.dag_id AS dag_id_text
+    FROM dags d
+    WHERE d.tenant_id = sqlc.arg('tenant_id') AND d.dag_id = ANY(sqlc.arg('dag_ids')::text[])
+), runs AS (
+    SELECT a.dag_id_text, dr.id, dr.run_id, dr.state::text AS run_state, dr.logical_date
+    FROM asked a
+    JOIN dag_runs dr ON dr.dag_id = a.id AND dr.state = 'running'
+    UNION
+    SELECT a.dag_id_text, dr.id, dr.run_id, dr.state::text AS run_state, dr.logical_date
+    FROM asked a
+    JOIN unnest(sqlc.arg('run_keys')::text[]) AS k(key) ON left(k.key, length(a.dag_id_text) + 1) = a.dag_id_text || '/'
+    JOIN dag_runs dr ON dr.dag_id = a.id AND dr.run_id = substr(k.key, length(a.dag_id_text) + 2)
+), newest AS (
+    SELECT DISTINCT ON (ti.dag_run_id, ti.task_id, ti.map_index) ti.dag_run_id, ti.state
+    FROM task_instances ti
+    WHERE ti.dag_run_id IN (SELECT id FROM runs) AND ti.tenant_id = sqlc.arg('tenant_id') AND ti.type = 'task'
+    ORDER BY ti.dag_run_id, ti.task_id, ti.map_index, ti.try_number DESC
+)
+SELECT r.dag_id_text, r.run_id, r.run_state, COALESCE(n.state::text, '')::text AS ti_state, count(n.dag_run_id)::int AS tis
+FROM runs r
+LEFT JOIN newest n ON n.dag_run_id = r.id
+GROUP BY r.dag_id_text, r.run_id, r.run_state, r.logical_date, n.state
+ORDER BY r.dag_id_text, r.logical_date, r.run_id;
