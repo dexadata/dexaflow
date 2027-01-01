@@ -216,6 +216,11 @@ pub struct CaptureReport {
     /// with the position of the transaction that did it. The rows are
     /// kept or counted as gone by `on_truncate`; either way it is told
     /// here, once. A table held for it is in `held`.
+    ///
+    /// The task that runs the capture writes one warning line for each:
+    /// the table, the position, and whether its rows were kept or count
+    /// as removed, which the task's `on_truncate` says. This crate has
+    /// no log of its own.
     pub truncated: BTreeMap<String, String>,
 }
 
