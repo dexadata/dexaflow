@@ -673,6 +673,12 @@ fn read_up_to(wal_end: u64, position: u64) -> bool {
     wal_end.saturating_add(PAGE_HEADER) >= position
 }
 
+/// Takes `table` off the tables the catalog no longer had: a change of
+/// it was read since, and only the others are still looked for.
+fn back(missing: &mut Vec<String>, table: &str) {
+    missing.retain(|t| t != table);
+}
+
 /// Whether the value of a key column differs between the old and the new
 /// row. A value the log left out of the new row did not change.
 fn differs(old: &Cell, new: &Cell) -> bool {
@@ -858,7 +864,7 @@ impl PostgresLogReader {
         if let Some((missing, _)) = &mut self.missing {
             // A change of the table read after the catalog was asked:
             // the name is a table again.
-            missing.retain(|t| t != &table);
+            back(missing, &table);
         }
         self.queue.push_back(LogEvent::Table(shape.table.clone()));
         self.relations.insert(
@@ -1005,7 +1011,8 @@ mod tests {
     use dexaflow_engine_core::{Error, PositionOrder};
 
     use super::{
-        Cell, LogOptions, PostgresLogSource, differs, idle_moves, key_order, parse_lsn, read_up_to,
+        Cell, LogOptions, PostgresLogSource, back, differs, idle_moves, key_order, parse_lsn,
+        read_up_to,
     };
     use crate::log::pgoutput::tests::binary;
     use crate::log::pgoutput::{Column, Relation};
@@ -1114,6 +1121,15 @@ mod tests {
         assert!(source.compare("x", "1/0").is_err());
         assert!(source.compare("1/0", "x").is_err());
         assert!(format!("{source:?}").contains("slot: \"s\""));
+    }
+
+    #[test]
+    fn a_table_read_again_is_the_only_one_no_longer_looked_for() {
+        let mut missing = vec!["s.a".to_owned(), "s.b".to_owned()];
+        back(&mut missing, "s.b");
+        assert_eq!(missing, ["s.a"]);
+        back(&mut missing, "s.c");
+        assert_eq!(missing, ["s.a"]);
     }
 
     #[test]
