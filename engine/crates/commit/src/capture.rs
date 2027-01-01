@@ -1114,3 +1114,38 @@ fn with_change_columns(
     }
     RecordBatch::try_new(schema.clone(), columns).map_err(|e| Error::SchemaMismatch(e.to_string()))
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "a test fails on the first unexpected result"
+)]
+mod tests {
+    use arrow_schema::{DataType, Field, Schema};
+
+    use super::*;
+
+    #[test]
+    fn rows_that_lack_a_required_column_are_refused_by_its_name() {
+        let rows = Schema::new(vec![Field::new("other", DataType::Int64, true)]);
+        let batch = RecordBatch::try_new(
+            Arc::new(rows),
+            vec![Arc::new(Int64Array::from(vec![1_i64]))],
+        )
+        .unwrap();
+        let table: SchemaRef = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int64, false),
+            Field::new("other", DataType::Int64, true),
+        ]));
+        let open = Open {
+            position: "10".to_owned(),
+            commit_micros: None,
+            xid: None,
+        };
+        let got = with_change_columns(&batch, &table, 0, &open);
+        assert!(
+            matches!(&got, Err(Error::SchemaMismatch(m)) if m == "the reader's rows lack column id"),
+            "{got:?}"
+        );
+    }
+}

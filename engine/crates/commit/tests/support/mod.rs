@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use arrow_array::{Int64Array, RecordBatch, StringArray};
+use arrow_array::{Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use dexaflow_engine_commit::{
     AssumeLive, CaptureTask, OnSchemaChange, OnTableError, OnTruncate, TableSinks, run_capture,
@@ -358,6 +358,32 @@ impl Lake {
                         .as_ref()
                         .and_then(|t| t.iter().nth(i).unwrap().map(str::to_owned));
                     out.push((seq.value(i), value));
+                }
+            }
+        }
+        out.sort();
+        out.into_iter().map(|(_, v)| v).collect()
+    }
+
+    /// The commit time of the table's change rows, in `_seq` order.
+    pub async fn commit_times(&self, table: &str) -> Vec<Option<i64>> {
+        let sink = self.sink(table);
+        let mut out = Vec::new();
+        for f in sink.visible_files().await.unwrap() {
+            let location = sink.location(&f.path).unwrap();
+            let bytes = self.0.get(&location).await.unwrap().bytes().await.unwrap();
+            let reader = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
+            for b in reader.build().unwrap() {
+                let b = b.unwrap();
+                let seq = b.column_by_name("_seq").unwrap();
+                let seq = seq.as_any().downcast_ref::<Int64Array>().unwrap();
+                let at = b.column_by_name("_commit_ts").unwrap();
+                let at = at
+                    .as_any()
+                    .downcast_ref::<TimestampMicrosecondArray>()
+                    .unwrap();
+                for i in 0..b.num_rows() {
+                    out.push((seq.value(i), at.iter().nth(i).unwrap()));
                 }
             }
         }

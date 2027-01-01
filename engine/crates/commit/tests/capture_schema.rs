@@ -376,3 +376,67 @@ async fn a_change_after_rows_in_one_transaction_follows_when_the_sink_table_stay
         "its shape changed inside a transaction that already changed its rows"
     );
 }
+
+#[tokio::test]
+async fn a_table_that_comes_back_in_a_shape_the_sink_cannot_take_is_held_again() {
+    let s = new_column_after_ten();
+    let lake = lake();
+    run(&s, &lake, &lake.head(), &task(1, 1000)).await.unwrap();
+    let asked = Arc::new(Asked::default());
+    asked.0.lock().unwrap().insert(
+        "a".to_owned(),
+        LoadRequest {
+            number: 4,
+            stop: false,
+        },
+    );
+    let mut again = task(2, 1000);
+    again.loads = Some(asked);
+    // The reader of this attempt knows the table only as it is now: no
+    // later shape comes to fit it again.
+    let s = raw(vec![
+        wider("a"),
+        first("b"),
+        begin(40),
+        wide_rows("a", 4),
+        commit(40),
+    ]);
+    run(&s, &lake, &lake.head(), &again).await.unwrap();
+    assert_eq!(ids(&lake.changes("a").await), [1]);
+    let head = lake.head().read().await.unwrap().unwrap().0;
+    let hold = &head.held["a"];
+    assert!(hold.reason.contains("does not evolve"), "{}", hold.reason);
+    assert_eq!(hold.request, 4);
+}
+
+#[tokio::test]
+async fn a_table_that_changed_between_attempts_is_fitted_to_what_the_sink_holds() {
+    let lake = lake();
+    let before = raw(vec![
+        first("a"),
+        first("b"),
+        begin(10),
+        change("a", &[1]),
+        commit(10),
+    ]);
+    run(&before, &lake, &lake.head(), &task(1, 1000))
+        .await
+        .unwrap();
+    // The next attempt sees only the shape the table has now.
+    let now = raw(vec![
+        shape("a", &[("id", DataType::Int64), ("v", DataType::Int64)]),
+        first("b"),
+        begin(20),
+        with("a", vec![("id", longs(&[2])), ("v", longs(&[5]))]),
+        commit(20),
+    ]);
+    run(&now, &lake, &lake.head(), &task(2, 1000))
+        .await
+        .unwrap();
+    assert_eq!(ids(&lake.changes("a").await), [1]);
+    let head = lake.head().read().await.unwrap().unwrap().0;
+    assert_eq!(
+        head.held["a"].reason,
+        "column v changed type from Utf8 to Int64"
+    );
+}

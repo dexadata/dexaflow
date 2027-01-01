@@ -412,3 +412,65 @@ async fn a_truncate_of_a_table_the_sink_holds_nothing_of_changes_nothing() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_hold_of_a_table_the_stream_does_not_capture_changes_nothing() {
+    let s = raw(vec![
+        begin(10),
+        change("a", &[1]),
+        commit(10),
+        held("elsewhere", "gone"),
+        begin(20),
+        change("a", &[2]),
+        commit(20),
+    ]);
+    let lake = lake();
+    run(&s, &lake, &lake.head(), &task(1, 1000)).await.unwrap();
+    let head = lake.head().read().await.unwrap().unwrap().0;
+    assert_eq!(head.position, "20");
+    assert!(head.held.is_empty(), "{:?}", head.held);
+}
+
+#[tokio::test]
+async fn a_hold_after_the_last_publish_is_stored_though_no_row_follows() {
+    let s = raw(vec![
+        begin(10),
+        change("a", &[1]),
+        change("b", &[1]),
+        commit(10),
+        held("b", "gone"),
+    ]);
+    let lake = lake();
+    // Every transaction is published at its commit: the hold comes with
+    // nothing staged and no position to move to.
+    run(&s, &lake, &lake.head(), &task(1, 1)).await.unwrap();
+    let head = lake.head().read().await.unwrap().unwrap().0;
+    assert_eq!(head.position, "10");
+    assert_eq!(head.held["b"].reason, "gone");
+}
+
+#[tokio::test]
+async fn every_change_row_carries_the_commit_time_of_its_transaction() {
+    let s = raw(vec![
+        LogEvent::Begin {
+            position: "10".to_owned(),
+            commit_micros: Some(1_700_000_000_000_000),
+            xid: None,
+        },
+        change("a", &[1, 2]),
+        commit(10),
+        begin(20),
+        change("a", &[3]),
+        commit(20),
+    ]);
+    let lake = lake();
+    run(&s, &lake, &lake.head(), &task(1, 1000)).await.unwrap();
+    assert_eq!(
+        lake.commit_times("a").await,
+        [
+            Some(1_700_000_000_000_000),
+            Some(1_700_000_000_000_000),
+            None
+        ]
+    );
+}
