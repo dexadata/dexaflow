@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_dags/
 title: "dexaflow dags"
 linkTitle: "dags"
-weight: 35
+weight: 36
 ---
 
 Manage registered DAGs.

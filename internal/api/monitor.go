@@ -75,11 +75,28 @@ func monitorHealthHandler(checks map[string]HealthChecker, sched Heartbeater, bu
 			"scheduler": gin.H{
 				"status":                     schedStatus,
 				"latest_scheduler_heartbeat": schedBeat,
+				"detailed_status":            detailedHealth(schedStatus),
 			},
 			"triggerer": gin.H{
 				"status":                     schedStatus,
 				"latest_triggerer_heartbeat": schedBeat,
+				"detailed_status":            detailedHealth(schedStatus),
 			},
 		})
+	}
+}
+
+// detailedHealth is the Airflow 3.4 DetailedHealthStatus of a component: down
+// when it is unhealthy, healthy when it is not, and null when its status is
+// unknown. Dexaflow does not count the instances covering a component, so it
+// never reports degraded.
+func detailedHealth(status string) any {
+	switch status {
+	case healthStatusHealthy:
+		return "healthy"
+	case healthStatusUnhealthy:
+		return "down"
+	default:
+		return nil
 	}
 }

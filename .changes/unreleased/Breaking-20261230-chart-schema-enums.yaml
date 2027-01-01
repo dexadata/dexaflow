@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **The chart's schema lists the words thirteen values take.** `profile`, `tenancy.mode`, `datastore`, `deployment.strategy`, `logs.persistence.accessMode`, `logs.sink.provider`, `auth.agentTokenTransport`, `auth.secretLivenessMode`, `auth.secretScoping`, `auth.oidc.logout`, `deploy.requireDigest`, `executor.unit.enforce` and `service.type` refuse a typo or a wrong case at `helm install` instead of failing at boot. Spaces around a `deployment.strategy`, a bogus access mode with logs persistence off and `service.type: ExternalName` passed before and are refused now ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-schema-lists-the-words-a-value-takes)).
+time: 2026-12-30T05:10:00.000000+00:00

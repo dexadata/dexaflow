@@ -306,6 +306,28 @@ SCOPING_SET=$(helm template dexaflow-test "$CHART" \
 refute_in "$RENDERED" 'name: DEXAFLOW_AUTH_SECRET_SCOPING' "no secret scoping env entry on a default render"
 expect_in "$SCOPING_SET" 'name: DEXAFLOW_AUTH_SECRET_SCOPING' "secret scoping env entry when auth.secretScoping is set"
 
+# 0.7.0: Chart.yaml declares kubeVersion >=1.33, so a client that knows the
+# cluster is older refuses the chart before rendering anything, and the floor
+# itself renders.
+kube_render() { # kube-version
+  helm template dexaflow-test "$CHART" --kube-version "$1" \
+    --set database.url='postgres://leoflow:p@db:5432/leoflow?sslmode=disable' \
+    --set auth.jwtSecret='helm-template-check-jwt-fixture' \
+    --set secretKey='leoflow-tmpl-check-secret-key-32' 2>&1
+}
+if OLD_KUBE=$(kube_render 1.32.9); then
+  echo "FAIL: the chart rendered for Kubernetes 1.32 although kubeVersion says >=1.33" >&2
+  fail=1
+else
+  expect_in "$OLD_KUBE" 'chart requires kubeVersion' "a 1.32 cluster is refused by kubeVersion"
+fi
+if kube_render 1.33.0 >/dev/null; then
+  echo "OK:   the chart renders for Kubernetes 1.33, the floor"
+else
+  echo "FAIL: the chart does not render for Kubernetes 1.33, the declared floor" >&2
+  fail=1
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo
   echo "helm-template-checks: one or more contracts unmet (see FAIL lines above)" >&2

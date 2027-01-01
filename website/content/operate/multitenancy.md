@@ -180,7 +180,7 @@ in a namespace of their own (`taskNamespace`): in the release namespace the
 chart keeps DAGs off the control plane's ServiceAccounts and selector labels,
 but a separate namespace keeps every other object of the control plane out of
 reach too. Within one
-install, keep `auth.secret_scoping: enforce` (the default of a new install)
+install, keep `auth.secret_scoping: enforce` (the default since 0.7.0)
 with `auth.secret_liveness_mode: enforce`, so a task receives only the secrets
 its DAG declared and only while its attempt runs
 ([ADR 0055](/project/adrs/0055-secret-scoping-and-token-liveness/)), and give

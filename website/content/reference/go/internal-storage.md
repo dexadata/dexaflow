@@ -198,6 +198,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) CrossDagDependencies\(ctx context.Context, tenant string\) \(\[\]domain.CrossDagDependency, error\)](<#Repository.CrossDagDependencies>)
   - [func \(r \*Repository\) DagRunCalendar\(ctx context.Context, tenant, dagID, granularity string, rng domain.CalendarRange\) \(\[\]domain.CalendarBucket, error\)](<#Repository.DagRunCalendar>)
   - [func \(r \*Repository\) DagRunIDsAtLogicalDate\(ctx context.Context, tenant, dagID string, logicalDate time.Time\) \(\[\]string, error\)](<#Repository.DagRunIDsAtLogicalDate>)
+  - [func \(r \*Repository\) DagRunStateCounts\(ctx context.Context, tenant string, dagIDs \[\]string, limit int\) \(map\[string\]map\[string\]int, error\)](<#Repository.DagRunStateCounts>)
   - [func \(r \*Repository\) DagRunVersionLabels\(ctx context.Context, tenant, dagID string, runIDs \[\]string\) \(map\[string\]string, error\)](<#Repository.DagRunVersionLabels>)
   - [func \(r \*Repository\) DagStats\(ctx context.Context, tenant string\) \(domain.DagStats, error\)](<#Repository.DagStats>)
   - [func \(r \*Repository\) DagsArePausedAtCreation\(\) bool](<#Repository.DagsArePausedAtCreation>)
@@ -229,6 +230,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) HasOtherTenants\(ctx context.Context\) \(bool, error\)](<#Repository.HasOtherTenants>)
   - [func \(r \*Repository\) HistoricalMetrics\(ctx context.Context, tenant string, since, until time.Time\) \(domain.HistoricalMetrics, error\)](<#Repository.HistoricalMetrics>)
   - [func \(r \*Repository\) InvalidateTenant\(name string\)](<#Repository.InvalidateTenant>)
+  - [func \(r \*Repository\) LatestRunPerDag\(ctx context.Context, tenant string\) \(map\[string\]string, error\)](<#Repository.LatestRunPerDag>)
   - [func \(r \*Repository\) LatestRunsForDags\(ctx context.Context, tenant string, dagIDs \[\]string, perDag int\) \(map\[string\]\[\]domain.DagRun, error\)](<#Repository.LatestRunsForDags>)
   - [func \(r \*Repository\) LinkOIDCIdentityByEmail\(ctx context.Context, tenant, email, provider, subject string\) \(auth.OIDCLinkResult, error\)](<#Repository.LinkOIDCIdentityByEmail>)
   - [func \(r \*Repository\) ListAPITokens\(ctx context.Context, tenant, ownerID string, limit, offset int\) \(\[\]auth.APIToken, int, error\)](<#Repository.ListAPITokens>)
@@ -245,6 +247,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) ListDagRunsWithFilter\(ctx context.Context, tenant, dagID string, filter domain.DagRunFilter\) \(runs \[\]domain.DagRun, total int, err error\)](<#Repository.ListDagRunsWithFilter>)
   - [func \(r \*Repository\) ListDagTags\(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int\) \(tags \[\]string, total int, err error\)](<#Repository.ListDagTags>)
   - [func \(r \*Repository\) ListDagTaskInstancesAcrossRuns\(ctx context.Context, tenant, dagID string, filter domain.TaskInstanceFilter\) \(\[\]domain.RunTaskInstance, int, error\)](<#Repository.ListDagTaskInstancesAcrossRuns>)
+  - [func \(r \*Repository\) ListDagTimetableTypes\(ctx context.Context, tenant string\) \(\[\]string, error\)](<#Repository.ListDagTimetableTypes>)
   - [func \(r \*Repository\) ListDagVersions\(ctx context.Context, tenant, dagID string\) \(\[\]domain.DagVersion, error\)](<#Repository.ListDagVersions>)
   - [func \(r \*Repository\) ListDags\(ctx context.Context, tenant string, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#Repository.ListDags>)
   - [func \(r \*Repository\) ListDagsFiltered\(ctx context.Context, tenant, runState string, paused \*bool, limit, offset int\) \(\[\]domain.DAG, int, error\)](<#Repository.ListDagsFiltered>)
@@ -265,6 +268,7 @@ Package storage wraps the Postgres and Redis connections used by the control pla
   - [func \(r \*Repository\) PollCLIDeviceAuthorization\(ctx context.Context, deviceCodeHash string\) \(auth.DevicePoll, error\)](<#Repository.PollCLIDeviceAuthorization>)
   - [func \(r \*Repository\) PoolSlotUsage\(ctx context.Context, tenant string\) \(map\[string\]domain.PoolUsage, error\)](<#Repository.PoolSlotUsage>)
   - [func \(r \*Repository\) PutDbtManifest\(ctx context.Context, tenant, dagID, version, group string, info domain.DbtManifestInfo, gz \[\]byte\) error](<#Repository.PutDbtManifest>)
+  - [func \(r \*Repository\) RecentRunTaskStates\(ctx context.Context, tenant string, dagIDs, runKeys \[\]string\) \(\[\]domain.RunTaskStateCount, error\)](<#Repository.RecentRunTaskStates>)
   - [func \(r \*Repository\) ReconcileUserRoles\(ctx context.Context, userID string, roleNames \[\]string\) error](<#Repository.ReconcileUserRoles>)
   - [func \(r \*Repository\) RecordAuthEvent\(ctx context.Context, tenant, actorUserID, action, email, outcome string, extra map\[string\]string\) error](<#Repository.RecordAuthEvent>)
   - [func \(r \*Repository\) RecordResourceAudit\(ctx context.Context, tenant, actorUserID, action, resourceType, resourceID string, metadata map\[string\]string\) error](<#Repository.RecordResourceAudit>)
@@ -2285,7 +2289,7 @@ func NewServerRepository(pg *Postgres, opts ...Option) (*Repository, error)
 NewServerRepository builds the control plane's Repository. Unlike NewRepository it refuses to build one whose missing options would silently change behavior: without an XCom backend a clear leaves the values of the cleared attempts behind, and without dags\_are\_paused\_at\_creation new DAGs start active where the server default pauses them, and without the tenancy mode any number of tenants can be created. The cipher, Variable encryption and external\-secret coverage stay optional, because running without each is a supported configuration the server already reports.
 
 <a name="Repository.AddFavorite"></a>
-### func \(\*Repository\) [AddFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L321>)
+### func \(\*Repository\) [AddFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L323>)
 
 ```go
 func (r *Repository) AddFavorite(ctx context.Context, tenant, userID, dagID string) error
@@ -2330,7 +2334,7 @@ func (r *Repository) BootstrapAdminHash(ctx context.Context, tenant, email, hash
 BootstrapAdminHash provisions the Lite admin from a precomputed bcrypt hash \(so the plaintext never reaches the control plane\). It RECONCILES: if the admin already exists, its password is reset to this hash. The Lite config \(admin\_password\_hash\) is the source of truth, so the password the setup printed always logs in, even against a pre\-existing or stale database, without anyone having to wipe Docker volumes. The only sanctioned way to change the password, \`reset\-password\`, also writes the config, so the two never drift. Every path also grants the admin role of the admin's own tenant, idempotently: a new admin is created and granted in one transaction, and an existing admin without the role \(left by a crash between the two steps in an older release, \#513\) gets it back. Returns true only when the admin was newly created \(false when an existing one was reconciled\). See internal/serverapp bootstrapAdmin.
 
 <a name="Repository.ClearDagHistory"></a>
-### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L357>)
+### func \(\*Repository\) [ClearDagHistory](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L359>)
 
 ```go
 func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, resetSchedule *bool) (kept bool, err error)
@@ -2455,6 +2459,15 @@ func (r *Repository) DagRunIDsAtLogicalDate(ctx context.Context, tenant, dagID s
 ```
 
 DagRunIDsAtLogicalDate lists the runs of dagID at logicalDate in the tenant, oldest first, at most 100: the runs a clear reaches through an ExternalTaskMarker \(ADR 0103 item 6, \#2344\). A DAG the tenant does not have is domain.ErrNotFound.
+
+<a name="Repository.DagRunStateCounts"></a>
+### func \(\*Repository\) [DagRunStateCounts](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L387>)
+
+```go
+func (r *Repository) DagRunStateCounts(ctx context.Context, tenant string, dagIDs []string, limit int) (map[string]map[string]int, error)
+```
+
+DagRunStateCounts counts each DAG's runs per state for the Dags list, reading at most limit runs per DAG and state \(Airflow 3.4 run\_state\_counts\). Every state of every DAG found is present, zero filled; a DAG id the tenant does not have is left out.
 
 <a name="Repository.DagRunVersionLabels"></a>
 ### func \(\*Repository\) [DagRunVersionLabels](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_runs.go#L161>)
@@ -2587,7 +2600,7 @@ EnsureTenant creates the tenant name with the built\-in roles, their permissions
 With WithSingleTenant, creating a second tenant is domain.ErrSingleTenant and changes nothing.
 
 <a name="Repository.FavoriteDagIDs"></a>
-### func \(\*Repository\) [FavoriteDagIDs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L337>)
+### func \(\*Repository\) [FavoriteDagIDs](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L339>)
 
 ```go
 func (r *Repository) FavoriteDagIDs(ctx context.Context, tenant, userID string) (map[string]bool, error)
@@ -2739,6 +2752,15 @@ func (r *Repository) InvalidateTenant(name string)
 
 InvalidateTenant evicts a tenant from the tenant ID cache, so the next lookup re\-queries the database. Code that deletes or recreates a tenant behind this process calls it; nothing in this repository deletes a tenant.
 
+<a name="Repository.LatestRunPerDag"></a>
+### func \(\*Repository\) [LatestRunPerDag](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L413>)
+
+```go
+func (r *Repository) LatestRunPerDag(ctx context.Context, tenant string) (map[string]string, error)
+```
+
+LatestRunPerDag maps every DAG of the tenant that has a run to its newest run\_id, ordered as /ui/dags orders latest\_dag\_runs.
+
 <a name="Repository.LatestRunsForDags"></a>
 ### func \(\*Repository\) [LatestRunsForDags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L114>)
 
@@ -2825,7 +2847,7 @@ func (r *Repository) ListConnectionsFiltered(ctx context.Context, tenant, patter
 ListConnectionsFiltered returns a page of connections \(no passwords\) matching patterns and the total.
 
 <a name="Repository.ListDagCallbackTries"></a>
-### func \(\*Repository\) [ListDagCallbackTries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/dag_callbacks.go#L254>)
+### func \(\*Repository\) [ListDagCallbackTries](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/dag_callbacks.go#L258>)
 
 ```go
 func (r *Repository) ListDagCallbackTries(ctx context.Context, tenant, dagID, runID string) ([]domain.DagCallbackTry, error)
@@ -2870,7 +2892,7 @@ func (r *Repository) ListDagRunsWithFilter(ctx context.Context, tenant, dagID st
 ListDagRunsWithFilter returns a page of runs for a DAG matching the given filter criteria, and the matching total count.
 
 <a name="Repository.ListDagTags"></a>
-### func \(\*Repository\) [ListDagTags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L294>)
+### func \(\*Repository\) [ListDagTags](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L296>)
 
 ```go
 func (r *Repository) ListDagTags(ctx context.Context, tenant, pattern, prefixPattern string, limit, offset int) (tags []string, total int, err error)
@@ -2886,6 +2908,15 @@ func (r *Repository) ListDagTaskInstancesAcrossRuns(ctx context.Context, tenant,
 ```
 
 ListDagTaskInstancesAcrossRuns lists one DAG's task instances over all its runs, newest run first, with the total, for GET /api/v2/dags/\{dag\_id\}/dagRuns/\~/taskInstances \(\#1929\).
+
+<a name="Repository.ListDagTimetableTypes"></a>
+### func \(\*Repository\) [ListDagTimetableTypes](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L459>)
+
+```go
+func (r *Repository) ListDagTimetableTypes(ctx context.Context, tenant string) ([]string, error)
+```
+
+ListDagTimetableTypes lists the timetable class names of the tenant's active DAGs, sorted \(Airflow 3.4 /ui/dags/timetable\_types\).
 
 <a name="Repository.ListDagVersions"></a>
 ### func \(\*Repository\) [ListDagVersions](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_registration.go#L21>)
@@ -3071,6 +3102,15 @@ func (r *Repository) PutDbtManifest(ctx context.Context, tenant, dagID, version,
 
 PutDbtManifest records the gzip\-compressed manifest of one dbt project \(group, empty for a dbt\-only DAG\) of a version of the tenant's DAG \(\#570\). info describes the uncompressed file. The file is stored once per tenant and content, so pushing an unchanged manifest with a new version adds no copy. A version is immutable: pushing the same manifest again is accepted, a different one is domain.ErrConflict. domain.ErrNotFound when the tenant has no such DAG or version.
 
+<a name="Repository.RecentRunTaskStates"></a>
+### func \(\*Repository\) [RecentRunTaskStates](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L433>)
+
+```go
+func (r *Repository) RecentRunTaskStates(ctx context.Context, tenant string, dagIDs, runKeys []string) ([]domain.RunTaskStateCount, error)
+```
+
+RecentRunTaskStates counts the task instances \(newest try of each task\) per state of the running runs of dagIDs and of the runs named in runKeys \("dag\_id/run\_id"\). A run without task instances has one row with an empty state and a zero count. Rows come per DAG, oldest run first.
+
 <a name="Repository.ReconcileUserRoles"></a>
 ### func \(\*Repository\) [ReconcileUserRoles](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_users.go#L248>)
 
@@ -3207,7 +3247,7 @@ func (r *Repository) RegisterDagVersionBy(ctx context.Context, tenant, actorUser
 RegisterDagVersionBy is RegisterDagVersion on behalf of the user actorUserID: the version's created\_by and its audit entry name that user. An actor that is not a user id \(empty, or Lite's dev principal\) leaves both without a user.
 
 <a name="Repository.RemoveFavorite"></a>
-### func \(\*Repository\) [RemoveFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L329>)
+### func \(\*Repository\) [RemoveFavorite](<https://github.com/dexadata/dexaflow/blob/main/internal/storage/repo_dags.go#L331>)
 
 ```go
 func (r *Repository) RemoveFavorite(ctx context.Context, tenant, userID, dagID string) error

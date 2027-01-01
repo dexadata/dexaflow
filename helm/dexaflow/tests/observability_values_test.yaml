@@ -1,7 +1,8 @@
 suite: OTel sampling, probe span skipping and legacy metric names
-# Each value renders only when set, so an install that sets none keeps the
-# server defaults (every trace kept, probe spans recorded, leoflow_* names
-# published). sampleRatio 0 is a real value and renders.
+# The OTel values render only when set, so an install that sets none keeps
+# the server defaults (every trace kept, probe spans recorded). sampleRatio 0
+# is a real value and renders. Since 0.7.0 the chart drops the leoflow_*
+# metric names by default; false renders nothing and the server keeps both.
 templates:
   - deployment.yaml
   - secret.yaml
@@ -12,7 +13,7 @@ set:
   database.url: postgres://h/d
   auth.jwtSecret: s
 tests:
-  - it: renders none of the three by default
+  - it: renders neither OTel value by default, and drops the legacy names
     template: deployment.yaml
     set:
       observability.otel.enabled: true
@@ -26,10 +27,9 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: DEXAFLOW_OBSERVABILITY_OTEL_SKIP_PROBE_SPANS}
           any: true
-      - notContains:
+      - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES}
-          any: true
+          content: {name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES, value: "true"}
 
   - it: renders the sampling values when tracing is on, 0 included
     template: deployment.yaml
@@ -57,11 +57,13 @@ tests:
           content: {name: DEXAFLOW_OBSERVABILITY_OTEL_SAMPLE_RATIO}
           any: true
 
-  - it: drops the legacy metric names when asked
+  - it: keeps both metric names when dropLegacyNames is false
     template: deployment.yaml
     set:
-      metrics.dropLegacyNames: true
+      metrics.dropLegacyNames: false
     asserts:
+      # The server drops the leoflow_ names by default since 0.7.0 (#3058), so
+      # false must reach it as an explicit false, not as a missing variable.
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES, value: "true"}
+          content: {name: DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES, value: "false"}

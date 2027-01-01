@@ -775,6 +775,54 @@ func (q *Queries) DagRunExistsByDagID(ctx context.Context, arg DagRunExistsByDag
 	return run_exists, err
 }
 
+const dagRunStateCountsCapped = `-- name: DagRunStateCountsCapped :many
+SELECT d.dag_id AS dag_id_text, s.state::text AS state,
+       (SELECT count(*) FROM (
+           SELECT 1 FROM dag_runs dr
+           WHERE dr.dag_id = d.id AND dr.state = s.state
+           LIMIT $1::int
+       ) capped)::int AS runs
+FROM dags d
+CROSS JOIN unnest(enum_range(NULL::dag_run_state)) AS s(state)
+WHERE d.tenant_id = $2 AND d.dag_id = ANY($3::text[])
+`
+
+type DagRunStateCountsCappedParams struct {
+	Cap      int32       `json:"cap"`
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagIds   []string    `json:"dag_ids"`
+}
+
+type DagRunStateCountsCappedRow struct {
+	DagIDText string `json:"dag_id_text"`
+	State     string `json:"state"`
+	Runs      int32  `json:"runs"`
+}
+
+// Runs per DAG and state for the Dags list (Airflow 3.4 run_state_counts).
+// Each (DAG, state) pair reads at most the cap's runs of that state through
+// idx_dag_runs_dag_state (migration 077), so a DAG with a long history costs
+// no full count; the UI shows "N+" once a count reaches the cap.
+func (q *Queries) DagRunStateCountsCapped(ctx context.Context, arg DagRunStateCountsCappedParams) ([]DagRunStateCountsCappedRow, error) {
+	rows, err := q.db.Query(ctx, dagRunStateCountsCapped, arg.Cap, arg.TenantID, arg.DagIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DagRunStateCountsCappedRow{}
+	for rows.Next() {
+		var i DagRunStateCountsCappedRow
+		if err := rows.Scan(&i.DagIDText, &i.State, &i.Runs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dagRunVersionLabels = `-- name: DagRunVersionLabels :many
 SELECT r.run_id, v.version AS dag_version_label
 FROM dag_runs r
@@ -1843,6 +1891,45 @@ func (q *Queries) IsTaskInstanceLive(ctx context.Context, arg IsTaskInstanceLive
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const latestRunPerDag = `-- name: LatestRunPerDag :many
+SELECT d.dag_id AS dag_id_text, r.run_id
+FROM dags d
+JOIN LATERAL (
+    SELECT dr.run_id FROM dag_runs dr
+    WHERE dr.dag_id = d.id
+    ORDER BY dr.logical_date DESC, dr.run_id DESC
+    LIMIT 1
+) r ON true
+WHERE d.tenant_id = $1
+`
+
+type LatestRunPerDagRow struct {
+	DagIDText string `json:"dag_id_text"`
+	RunID     string `json:"run_id"`
+}
+
+// The newest run of every DAG of the tenant, in the order /ui/dags lists its
+// latest runs. One index probe per DAG; DAGs without runs drop out.
+func (q *Queries) LatestRunPerDag(ctx context.Context, tenantID pgtype.UUID) ([]LatestRunPerDagRow, error) {
+	rows, err := q.db.Query(ctx, latestRunPerDag, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LatestRunPerDagRow{}
+	for rows.Next() {
+		var i LatestRunPerDagRow
+		if err := rows.Scan(&i.DagIDText, &i.RunID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const latestRunsForDags = `-- name: LatestRunsForDags :many
@@ -4380,6 +4467,78 @@ func (q *Queries) PollExternalWait(ctx context.Context, arg PollExternalWaitPara
 		arg.NextAts,
 	)
 	return err
+}
+
+const recentRunTaskStateCounts = `-- name: RecentRunTaskStateCounts :many
+WITH asked AS (
+    SELECT d.id, d.dag_id AS dag_id_text
+    FROM dags d
+    WHERE d.tenant_id = $1 AND d.dag_id = ANY($2::text[])
+), runs AS (
+    SELECT a.dag_id_text, dr.id, dr.run_id, dr.state::text AS run_state, dr.logical_date
+    FROM asked a
+    JOIN dag_runs dr ON dr.dag_id = a.id AND dr.state = 'running'
+    UNION
+    SELECT a.dag_id_text, dr.id, dr.run_id, dr.state::text AS run_state, dr.logical_date
+    FROM asked a
+    JOIN unnest($3::text[]) AS k(key) ON left(k.key, length(a.dag_id_text) + 1) = a.dag_id_text || '/'
+    JOIN dag_runs dr ON dr.dag_id = a.id AND dr.run_id = substr(k.key, length(a.dag_id_text) + 2)
+), newest AS (
+    SELECT DISTINCT ON (ti.dag_run_id, ti.task_id, ti.map_index) ti.dag_run_id, ti.state
+    FROM task_instances ti
+    WHERE ti.dag_run_id IN (SELECT id FROM runs) AND ti.tenant_id = $1 AND ti.type = 'task'
+    ORDER BY ti.dag_run_id, ti.task_id, ti.map_index, ti.try_number DESC
+)
+SELECT r.dag_id_text, r.run_id, r.run_state, COALESCE(n.state::text, '')::text AS ti_state, count(n.dag_run_id)::int AS tis
+FROM runs r
+LEFT JOIN newest n ON n.dag_run_id = r.id
+GROUP BY r.dag_id_text, r.run_id, r.run_state, r.logical_date, n.state
+ORDER BY r.dag_id_text, r.logical_date, r.run_id
+`
+
+type RecentRunTaskStateCountsParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagIds   []string    `json:"dag_ids"`
+	RunKeys  []string    `json:"run_keys"`
+}
+
+type RecentRunTaskStateCountsRow struct {
+	DagIDText string `json:"dag_id_text"`
+	RunID     string `json:"run_id"`
+	RunState  string `json:"run_state"`
+	TiState   string `json:"ti_state"`
+	Tis       int32  `json:"tis"`
+}
+
+// Task instance states, newest try of each task, for the running runs of the
+// given DAGs plus the named runs (run_keys holds "dag_id/run_id").
+// A run without task instances still appears, with a NULL state and 0.
+// The running runs come through idx_dag_runs_dag_state and each named run
+// through dag_runs_unique, so a DAG's other runs are never read.
+func (q *Queries) RecentRunTaskStateCounts(ctx context.Context, arg RecentRunTaskStateCountsParams) ([]RecentRunTaskStateCountsRow, error) {
+	rows, err := q.db.Query(ctx, recentRunTaskStateCounts, arg.TenantID, arg.DagIds, arg.RunKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RecentRunTaskStateCountsRow{}
+	for rows.Next() {
+		var i RecentRunTaskStateCountsRow
+		if err := rows.Scan(
+			&i.DagIDText,
+			&i.RunID,
+			&i.RunState,
+			&i.TiState,
+			&i.Tis,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordDispatchBackpressure = `-- name: RecordDispatchBackpressure :exec

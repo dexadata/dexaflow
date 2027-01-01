@@ -577,8 +577,14 @@ func infraReplaceJitter(runID, taskID string) time.Duration {
 // A failed task that still has retry budget (or an infra re-place budget) counts
 // as non-terminal, so the run keeps running until it resolves. The boolean is
 // false while any task is still non-terminal.
+//
+// The state follows the leaf tasks, those no other task depends on, as Airflow
+// 3 decides it (dagrun.py, _tis_for_dagrun_state; #3097): a leaf that failed or
+// is upstream_failed fails the run, and otherwise the run succeeded, even when
+// a task in the middle failed and a leaf with all_done, one_failed or a join
+// rule ran past it. A removed leaf is not counted. Before 0.7.0 any failed or
+// upstream_failed task failed the run (ADR 0064 named the difference).
 func FinalizeRun(run RunState) (domain.DagRunState, bool) {
-	anyFailed := false
 	for _, t := range run.Tasks {
 		st := run.States[t.TaskID]
 		if st == domain.TaskStateFailed {
@@ -597,14 +603,31 @@ func FinalizeRun(run RunState) (domain.DagRunState, bool) {
 		if !st.IsTerminal() {
 			return "", false
 		}
-		if st == domain.TaskStateFailed || st == domain.TaskStateUpstreamFailed {
-			anyFailed = true
-		}
 	}
-	if anyFailed {
+	if leafFailed(run) {
 		return domain.DagRunStateFailed, true
 	}
 	return domain.DagRunStateSuccess, true
+}
+
+// leafFailed reports whether a leaf task of run, one no other task of it
+// depends on, ended failed or upstream_failed.
+func leafFailed(run RunState) bool {
+	upstream := make(map[string]struct{}, len(run.Tasks))
+	for _, t := range run.Tasks {
+		for _, dep := range t.DependsOn {
+			upstream[dep] = struct{}{}
+		}
+	}
+	for _, t := range run.Tasks {
+		if _, isUpstream := upstream[t.TaskID]; isUpstream {
+			continue
+		}
+		if st := run.States[t.TaskID]; st == domain.TaskStateFailed || st == domain.TaskStateUpstreamFailed {
+			return true
+		}
+	}
+	return false
 }
 
 // withoutDispatch turns the scheduled of a task the scheduler evaluates itself

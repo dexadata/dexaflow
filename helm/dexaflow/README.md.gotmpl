@@ -32,7 +32,6 @@ pinned version without cloning the repo:
 kubectl create namespace dexaflow
 helm install lf oci://ghcr.io/dexadata/charts/dexaflow --version <x.y.z> -n dexaflow \
   --set database.url='postgres://user:pass@postgres:5432/dexaflow?sslmode=disable' \
-  --set redis.url='redis://redis:6379/0' \
   --set auth.jwtSecret="$(openssl rand -hex 32)" \
   --set bootstrap.password='admin'
 ```
@@ -48,10 +47,16 @@ Helm at the chart directory:
 ```bash
 helm install lf ./helm/dexaflow -n dexaflow \
   --set database.url='postgres://user:pass@postgres:5432/dexaflow?sslmode=disable' \
-  --set redis.url='redis://redis:6379/0' \
   --set auth.jwtSecret="$(openssl rand -hex 32)" \
   --set bootstrap.password='admin'
 ```
+
+With no `redis.*` set the install runs on the Postgres datastore, the
+[production profile](https://dexaflow.dexadata.ai/operate/production-profile/):
+XCom, the live log tail and the sign-in limits live in the same Postgres.
+Redis is optional; add `redis.url` when one of the
+[reasons on the datastore page](https://dexaflow.dexadata.ai/operate/datastore/#which-one-to-choose)
+is measured.
 
 Task pods are created in `taskNamespace`, which defaults to the release namespace
 (`-n`). The chart grants the executor Role there and tells the server the same
@@ -108,7 +113,7 @@ Instead of inline values, reference existing Secrets:
 
 ```bash
 --set database.existingSecret=my-db     # key: databaseUrl
---set redis.existingSecret=my-redis     # key: redisUrl
+--set redis.existingSecret=my-redis     # key: redisUrl (only with Redis)
 --set auth.existingSecret=my-jwt        # key: jwtSecret
 --set bootstrap.existingSecret=my-boot  # key: bootstrapPassword
 ```
@@ -206,10 +211,8 @@ no extra Go-side configuration is required.
 > connections; rolling the pod (`kubectl rollout restart deploy/<release>`)
 > guarantees a clean cutover.
 
-> **Redis sibling: coming next** (#312). The same pattern lands for Redis in
-> a follow-up PR: a `redis.caConfigMap` knob mounts the bundle and the Go
-> client overrides its `TLSConfig.RootCAs` from the file (go-redis does not
-> read CA paths from the URL the way pgx does).
+> **Redis.** An install on the Redis datastore pins its CA the same way with
+> `redis.caConfigMap`; see [Verified TLS to managed Redis](#verified-tls-to-managed-redis-312).
 
 ## Migrations
 
@@ -229,16 +232,17 @@ When the Job fails, its log names the cause and the value to change, for
 example `database "dexaflow" does not exist on postgres:5432. Dexaflow does
 not create the database ...`. A failure a retry cannot fix (a missing
 database, a refused password, an unusable `database.url`, a missing
-`sslrootcert` file, a dirty schema) exits with a code of its own, and on
-Kubernetes 1.31 or newer the Job's `podFailurePolicy` fails it on the first
-pod instead of retrying it `backoffLimit` times. Read the log with
+`sslrootcert` file, a dirty schema) exits with a code of its own, and the
+Job's `podFailurePolicy` fails it on the first pod instead of retrying it
+`backoffLimit` times. Read the log with
 `kubectl -n <namespace> logs -l app.kubernetes.io/component=migrate --tail=50`;
 each message is listed in
 [troubleshooting](https://dexaflow.dexadata.ai/operate/troubleshooting/#the-migration-job).
 
 ## Datastore compatibility
 
-The chart talks to external Postgres + Redis you provision. Dexaflow does
+The chart talks to an external Postgres you provision, and to Redis only
+when you add one. Dexaflow does
 not create the Postgres database: create it first (`CREATE DATABASE dexaflow;`,
 as a role allowed to) and name it in `database.url`; the migration Job creates
 the tables inside it. The versions tested in CI and the ones supported are
@@ -248,12 +252,12 @@ What the chart needs from each:
 | Datastore | Needs |
 |---|---|
 | **PostgreSQL** | Uses JSONB, `ON CONFLICT`, advisory locks, generated columns. |
-| **Redis** | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. Streams aren't used today but may be in the future. |
+| **Redis** (optional) | ACL is used for the per-tenant auth model; Redis 5 and below lack ACL. The live log tail uses Streams. |
 
-The PoC recipe ([`examples/poc.yaml`](examples/poc.yaml)) runs the official
-Postgres and Redis images at a tested version. When pointing at managed cloud
-datastores (RDS, ElastiCache, CloudSQL, Memorystore), check that the engine
-version is a supported one.
+The PoC recipe ([`examples/poc.yaml`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/poc.yaml)) runs the official
+Postgres image at a tested version, with no Redis. When pointing at managed
+cloud datastores (RDS, Cloud SQL, ElastiCache, Memorystore), check that the
+engine version is a supported one.
 
 If you need to run against an older engine, please file an issue with
 the version + symptoms: we don't bench-test older majors but will
@@ -475,18 +479,18 @@ the `checksum/secret` annotation's visibility, so rotating it needs a manual
 `checksum/oidc-config` annotation, because `LoadServer` parses the file once at
 boot and would otherwise leave an edited tenant map sitting on disk unread.
 
-## Evaluating without a managed Postgres + Redis
+## Evaluating without a managed Postgres
 
 For a one-cluster evaluation (kind, minikube, k3d, scratch namespace), the
-chart deliberately won't fall back to embedded datastores, that's Dexaflow Local's
-job, not Cluster's (see `templates/deployment.yaml:8-13`). The supported PoC
-path is to install Bitnami's Postgres + Redis charts alongside Dexaflow:
+chart deliberately won't fall back to an embedded database, that's Dexaflow
+Local's job, not Cluster's. The supported PoC path runs a plain Postgres pod
+alongside Dexaflow, and no Redis:
 
 - Recipe: [`helm/dexaflow/examples/README.md`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/README.md)
 - Matching values file: [`helm/dexaflow/examples/poc.yaml`](https://github.com/dexadata/dexaflow/tree/main/helm/dexaflow/examples/poc.yaml)
 
-Three `helm install`s in total. **Not for production**: see the recipe for
-the production-shaped command.
+One `kubectl apply` and one `helm install`. **Not for production**: see the
+recipe for the production-shaped command.
 
 ## Validate
 
@@ -494,7 +498,6 @@ the production-shaped command.
 helm lint ./helm/dexaflow
 helm template lf ./helm/dexaflow -n dexaflow \
   --set database.url=postgres://x \
-  --set redis.url=redis://r/0 \
   --set auth.jwtSecret=s \
   --set "secretKey=$(openssl rand -hex 32)"
 bash scripts/helm-template-checks.sh   # contract assertions (env wiring, Job hardening, fixture lengths)
@@ -515,3 +518,10 @@ repo root. CI fails (helm-ci.yaml lint job) if the regenerated README would
 differ from what's committed.
 
 {{ template "chart.valuesTable" . }}
+
+## Trademarks
+
+Apache Airflow®, Apache and Airflow are either registered trademarks or
+trademarks of the [Apache Software Foundation](https://www.apache.org/) in the
+United States and/or other countries. Dexaflow is an independent project, not
+affiliated with or endorsed by the ASF.

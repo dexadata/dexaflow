@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **A DAG run's final state follows its leaf tasks, as in Airflow.** A run whose tasks have all ended is `failed` when a leaf task (one no other task depends on) failed or is `upstream_failed`, and `success` otherwise. Before, any failed or `upstream_failed` task failed the run, so a DAG whose `all_done` cleanup leaf, `one_failed` notification leaf or join ran past a failure in the middle ended `failed` where Airflow reports `success`. Alerts, DAG `on_failure_callback`, `depends_on_past`, `ExternalTaskSensor` and run history read the new state ([#3097](https://github.com/dexadata/dexaflow/issues/3097)).
+time: 2026-12-30T01:30:00.000000+00:00

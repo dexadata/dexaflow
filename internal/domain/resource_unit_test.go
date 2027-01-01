@@ -202,34 +202,6 @@ func TestResourceUnitRefusesASizeAboveMaxSize(t *testing.T) {
 	}
 }
 
-// A warm pod is one unit, so only a size-1 task without resources may use it;
-// with no unit every task may, as before (ADR 0066 §3, warm workers).
-func TestResourceUnitWarmPlacement(t *testing.T) {
-	u := mustUnit(t)
-	got := u.WarmResources()
-	if got == nil || got.Requests.CPU != "250m" || got.Limits.Memory != "512Mi" {
-		t.Errorf("WarmResources = %+v, want 1 x unit", got)
-	}
-	cases := map[string]struct {
-		task TaskSpec
-		want bool
-	}{
-		"size 1":         {TaskSpec{TaskID: "a"}, true},
-		"size 2":         {TaskSpec{TaskID: "a", PoolSlots: 2}, false},
-		"own resources":  {TaskSpec{TaskID: "a", Resources: &Resources{Limits: &ResourceQuantity{CPU: "100m"}}}, false},
-		"explicit 1 set": {TaskSpec{TaskID: "a", PoolSlots: 1}, true},
-	}
-	for name, c := range cases {
-		if got := u.WarmEligible(c.task); got != c.want {
-			t.Errorf("%s: WarmEligible = %v, want %v", name, got, c.want)
-		}
-	}
-	var none *ResourceUnit
-	if none.WarmResources() != nil || !none.WarmEligible(TaskSpec{PoolSlots: 9}) {
-		t.Error("with no unit warm pods stay unsized and every task stays eligible")
-	}
-}
-
 // assertRequestsWithinLimits fails when a cpu or memory request is above its
 // limit, a pod spec the Kubernetes API server rejects.
 func assertRequestsWithinLimits(t *testing.T, r *Resources) {

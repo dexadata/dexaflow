@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **`helm upgrade` renders the `cluster` profile unless your values set `profile: legacy`.** A release installed before 0.5.10 inherited `legacy` on every upgrade, without lease fencing, buffered dispatch, raised Kubernetes client limits, a pending timeout, `GOMEMLIMIT`, the alert egress guard or the list page cap. The chart no longer reads the profile annotation of the live Deployment. Set `profile: legacy` to keep the old defaults; [the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-every-release-gets-the-cluster-profile) list every value that changes ([#3069](https://github.com/dexadata/dexaflow/issues/3069)).
+time: 2026-12-30T01:00:00.000000+00:00

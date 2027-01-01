@@ -255,6 +255,10 @@ var serverDefaults = map[string]any{
 	// _MEMORY (#537). Empty sets no default task limit.
 	"executor.defaults.limits_cpu":    "",
 	"executor.defaults.limits_memory": "",
+	// Registered so AutomaticEnv binds LEOFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU /
+	// _MEMORY (#3121). Empty keeps request = limit.
+	"executor.defaults.requests_cpu":    "",
+	"executor.defaults.requests_memory": "",
 	// Registered so AutomaticEnv binds LEOFLOW_EXECUTOR_UNIT_CPU / _MEMORY. Empty
 	// (both) means no resource unit (ADR 0066).
 	"executor.unit.cpu":                                "",
@@ -383,7 +387,7 @@ var serverDefaults = map[string]any{
 	"observability.otel.sample_ratio":     1.0,
 	"observability.otel.skip_probe_spans": false,
 	// Gate (ADR 0062): false keeps the leoflow_ twin of every metric family.
-	"observability.metrics.drop_legacy_names": false,
+	"observability.metrics.drop_legacy_names": true,
 	// Per-tenant usage counters from the usage events (ADR 0096); one series
 	// per tenant, so off by default.
 	"observability.usage_metrics": false,

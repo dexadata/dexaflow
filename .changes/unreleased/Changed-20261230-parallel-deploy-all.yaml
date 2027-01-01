@@ -1,0 +1,3 @@
+kind: Changed
+body: '`dexaflow deploy --all` deploys up to four projects at once (`--parallel N`, 1 for one at a time), printing each project''s output whole and in workspace order, and a deploy of content that is already current reads the DAG''s details once instead of twice. A workspace deployed over a slow link (a CI runner far from the cluster, a port-forward) no longer waits on each project''s round trips in turn (#3173).'
+time: 2026-12-30T23:30:00.000000+00:00

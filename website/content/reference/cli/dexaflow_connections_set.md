@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_connections_set/
 title: "dexaflow connections set"
 linkTitle: "connections set"
-weight: 34
+weight: 35
 ---
 
 Create or update a connection (upsert).

@@ -7,11 +7,13 @@ deploy/Dockerfile.migrate via `make migrate-image`) bundles the Dexaflow
 migrations at .Values.migrations.path. Override migrations.image to use your own,
 or set migrations.enabled=false to migrate out of band.
 */}}
-{{- $migrateTag := .Values.migrations.image.tag | default .Chart.AppVersion -}}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "dexaflow.fullname" . }}-migrate
+  {{- /* Through suffixRole, like the migrate ServiceAccount and Role: Kubernetes
+       copies a Job's name into its pods' job-name label, 63 characters at
+       most, and fullname alone may already be 63 (0.7.0 chart review, B2). */}}
+  name: {{ include "dexaflow.suffixRole" (dict "base" (include "dexaflow.fullname" .) "role" "migrate") }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "dexaflow.labels" . | nindent 4 }}
@@ -32,15 +34,9 @@ spec:
   one pod's log rather than after four ("failed: 4/1"). Transient failures
   (75: not reachable yet, lock held) and anything unrecognized (1) are retried
   as before. internal/migrator's TestChartFailsTheJobOnTheDeterministicCodes
-  keeps this list equal to migrator.DeterministicExitCodes.
-
-  podFailurePolicy is GA in Kubernetes 1.31, and Chart.yaml declares no
-  kubeVersion, so the field is rendered only where the apiserver serves it.
-  A `helm template` run without --kube-version renders against Helm's default
-  capabilities and may leave it out: that is the safe direction, the Job then
-  retries every failure as before.
+  keeps this list equal to migrator.DeterministicExitCodes. podFailurePolicy is GA
+  in 1.31, under the chart's kubeVersion floor, so it always renders.
   */}}
-  {{- if semverCompare ">=1.31.0-0" .Capabilities.KubeVersion.Version }}
   podFailurePolicy:
     rules:
       - action: FailJob
@@ -48,7 +44,6 @@ spec:
           containerName: migrate
           operator: In
           values: [2, 3, 4, 5, 6, 7, 8]
-  {{- end }}
   template:
     metadata:
       # NOT dexaflow.selectorLabels (#1055). A Service selector matches every pod
@@ -70,6 +65,12 @@ spec:
       # update that ConfigMap and nothing else, so the token is not the
       # namespace default account's credential #727 kept out of this pod.
       serviceAccountName: {{ include "dexaflow.migrateServiceAccountName" . }}
+      {{- /* The migrate image comes from the same registry as the server's, so
+           it needs the same pull secrets (0.7.0 chart review, B1). */}}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       automountServiceAccountToken: true
       securityContext:
         {{- toYaml .Values.migrations.podSecurityContext | nindent 8 }}
@@ -99,7 +100,7 @@ spec:
       {{- end }}
       containers:
         - name: migrate
-          image: "{{ .Values.migrations.image.repository }}:{{ $migrateTag }}"
+          image: {{ include "dexaflow.migrateImage" . | quote }}
           imagePullPolicy: {{ .Values.migrations.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.migrations.securityContext | nindent 12 }}

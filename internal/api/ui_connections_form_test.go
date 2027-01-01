@@ -59,24 +59,26 @@ func TestConnectionEditFormKeepsThePassword(t *testing.T) {
 	cases := map[string]struct {
 		path, body string
 	}{
+		// The host keeps its server (a new path), so the stored password may
+		// stay; a new server needs it again (ui_connections_reentry_test.go).
 		// What the form sent before the fix: the password field opened blank.
 		"blank password outside the mask": {
 			"/api/v2/connections/hook?update_mask=host",
-			`{"connection_id":"hook","conn_type":"http","host":"https://chat.example/v1/spaces/x","login":"bot","password":"","description":"on call"}`,
+			`{"connection_id":"hook","conn_type":"http","host":"https://old.example/v1/spaces/x","login":"bot","password":"","description":"on call"}`,
 		},
 		// What the form sends now that the read API masks the password.
 		"masked password outside the mask": {
 			"/api/v2/connections/hook?update_mask=host",
-			`{"connection_id":"hook","conn_type":"http","host":"https://chat.example/v1/spaces/x","login":"bot","password":"***","description":"on call"}`,
+			`{"connection_id":"hook","conn_type":"http","host":"https://old.example/v1/spaces/x","login":"bot","password":"***","description":"on call"}`,
 		},
 		// A blank password on an edit never wipes the stored one, mask or not.
 		"blank password without a mask": {
 			"/api/v2/connections/hook",
-			`{"conn_type":"http","host":"https://chat.example/v1/spaces/x","password":""}`,
+			`{"conn_type":"http","host":"https://old.example/v1/spaces/x","password":""}`,
 		},
 		"blank password inside the mask": {
 			"/api/v2/connections/hook?update_mask=host,password",
-			`{"conn_type":"http","host":"https://chat.example/v1/spaces/x","password":""}`,
+			`{"conn_type":"http","host":"https://old.example/v1/spaces/x","password":""}`,
 		},
 	}
 	for name, tc := range cases {
@@ -90,7 +92,7 @@ func TestConnectionEditFormKeepsThePassword(t *testing.T) {
 			if got.Password != "PW-REAL" {
 				t.Errorf("the edit wiped the stored password: %q", got.Password)
 			}
-			if got.Host != "https://chat.example/v1/spaces/x" {
+			if got.Host != "https://old.example/v1/spaces/x" {
 				t.Errorf("the host edit did not land: %q", got.Host)
 			}
 		})

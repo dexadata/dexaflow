@@ -17,7 +17,7 @@ sum by (path, status) (rate(dexaflow_http_requests_total{status=~"5.."}[5m]))
 ```
 
 ```bash
-kubectl -n <namespace> logs deploy/<release> -c leoflow-server --tail=500 | jq 'select(.status >= 500) | {path, status, cause}'
+kubectl -n <namespace> logs deploy/<release> -c dexaflow-server --tail=500 | jq 'select(.status >= 500) | {path, status, cause}'
 ```
 
 **Decide.**

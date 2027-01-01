@@ -532,3 +532,34 @@ func TestRegisterDeployedDAGWarnsWhenNothingNewWasRegistered(t *testing.T) {
 		t.Errorf("output %q, want the already-registered warning and no Deployed line", sb.String())
 	}
 }
+
+// TestDeployOfCurrentContentReadsTheDetailsOnce: a deploy that finds its
+// content already current prints its next step from the details the content
+// check read, instead of reading them again (#3173). With --paused it
+// changes is_paused, so it reads them after the change.
+func TestDeployOfCurrentContentReadsTheDetailsOnce(t *testing.T) {
+	dir, builder, _ := deployFixture(t)
+	label := labelOf(t, dir)
+	fake := &deployServer{current: label, registered: []string{label}, schedule: "0 6 * * *"}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+
+	out, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "x", "--yes", "--builder", builder)
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+	if fake.reads != 1 {
+		t.Errorf("details read %d times, want once", fake.reads)
+	}
+	if !strings.Contains(out, "next: ") {
+		t.Errorf("no next step line:\n%s", out)
+	}
+
+	fake.reads = 0
+	if _, _, err := run(t, "deploy", dir, "--server", srv.URL, "--token", "x", "--yes", "--builder", builder, "--paused"); err != nil {
+		t.Fatalf("deploy --paused: %v", err)
+	}
+	if fake.reads != 2 {
+		t.Errorf("deploy --paused read the details %d times, want twice (before and after the change)", fake.reads)
+	}
+}

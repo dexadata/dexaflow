@@ -256,6 +256,7 @@ func (r *Repository) ListDagsWithFilter(ctx context.Context, tenant string, filt
 		DagDisplayNamePattern:       strPtr(filter.DagDisplayNamePattern),
 		DagDisplayNamePrefixPattern: strPtr(filter.DagDisplayNamePrefixPattern),
 		Owners:                      filter.Owners,
+		TimetableTypes:              filter.TimetableTypes,
 		Tags:                        filter.Tags,
 		TagsMatchMode:               strPtr(filter.TagsMatchMode),
 		IsFavorite:                  filter.IsFavorite,
@@ -274,6 +275,7 @@ func (r *Repository) ListDagsWithFilter(ctx context.Context, tenant string, filt
 		DagDisplayNamePattern:       strPtr(filter.DagDisplayNamePattern),
 		DagDisplayNamePrefixPattern: strPtr(filter.DagDisplayNamePrefixPattern),
 		Owners:                      filter.Owners,
+		TimetableTypes:              filter.TimetableTypes,
 		Tags:                        filter.Tags,
 		TagsMatchMode:               strPtr(filter.TagsMatchMode),
 		IsFavorite:                  filter.IsFavorite,
@@ -376,4 +378,92 @@ func (r *Repository) ClearDagHistory(ctx context.Context, tenant, dagID string, 
 		return false, fmt.Errorf("clearing dag history: %w", err)
 	}
 	return keep, nil
+}
+
+// DagRunStateCounts counts each DAG's runs per state for the Dags list,
+// reading at most limit runs per DAG and state (Airflow 3.4 run_state_counts).
+// Every state of every DAG found is present, zero filled; a DAG id the tenant
+// does not have is left out.
+func (r *Repository) DagRunStateCounts(ctx context.Context, tenant string, dagIDs []string, limit int) (map[string]map[string]int, error) {
+	out := map[string]map[string]int{}
+	if len(dagIDs) == 0 {
+		return out, nil
+	}
+	tid, err := r.tenantID(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.DagRunStateCountsCapped(ctx, queries.DagRunStateCountsCappedParams{
+		Cap: toInt32(limit), TenantID: tid, DagIds: dagIDs,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dag run state counts: %w", err)
+	}
+	for _, row := range rows {
+		if out[row.DagIDText] == nil {
+			out[row.DagIDText] = map[string]int{}
+		}
+		out[row.DagIDText][row.State] = int(row.Runs)
+	}
+	return out, nil
+}
+
+// LatestRunPerDag maps every DAG of the tenant that has a run to its newest
+// run_id, ordered as /ui/dags orders latest_dag_runs.
+func (r *Repository) LatestRunPerDag(ctx context.Context, tenant string) (map[string]string, error) {
+	tid, err := r.tenantID(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.LatestRunPerDag(ctx, tid)
+	if err != nil {
+		return nil, fmt.Errorf("latest run per dag: %w", err)
+	}
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		out[row.DagIDText] = row.RunID
+	}
+	return out, nil
+}
+
+// RecentRunTaskStates counts the task instances (newest try of each task)
+// per state of the running runs of dagIDs and of the runs named in runKeys
+// ("dag_id/run_id"). A run without task instances has one row with an empty
+// state and a zero count. Rows come per DAG, oldest run first.
+func (r *Repository) RecentRunTaskStates(ctx context.Context, tenant string, dagIDs, runKeys []string) ([]domain.RunTaskStateCount, error) {
+	if len(dagIDs) == 0 {
+		return nil, nil
+	}
+	tid, err := r.tenantID(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.RecentRunTaskStateCounts(ctx, queries.RecentRunTaskStateCountsParams{
+		TenantID: tid, DagIds: dagIDs, RunKeys: runKeys,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("recent run task states: %w", err)
+	}
+	out := make([]domain.RunTaskStateCount, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.RunTaskStateCount{
+			DagID: row.DagIDText, RunID: row.RunID, RunState: domain.DagRunState(row.RunState),
+			TaskState: domain.TaskState(row.TiState), Count: int(row.Tis),
+		})
+	}
+	return out, nil
+}
+
+// ListDagTimetableTypes lists the timetable class names of the tenant's active
+// DAGs, sorted (Airflow 3.4 /ui/dags/timetable_types).
+func (r *Repository) ListDagTimetableTypes(ctx context.Context, tenant string) ([]string, error) {
+	tid, err := r.tenantID(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	types, err := r.q.ListDagTimetableTypes(ctx, tid)
+	if err != nil {
+		return nil, fmt.Errorf("dag timetable types: %w", err)
+	}
+	return types, nil
 }

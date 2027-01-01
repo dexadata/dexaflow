@@ -1,0 +1,93 @@
+suite: values that accept only a list of words (0.7.0 schema enums)
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: leoflow
+set:
+  nameOverride: leoflow
+  database.url: postgres://h/d
+  auth.jwtSecret: jwt
+  agentTLS.enabled: true
+  agentTLS.serverCertSecret: leoflow-tls
+  agentTLS.caConfigMap: leoflow-ca
+tests:
+  # The server compares these words exactly, so a wrong case used to render
+  # clean and stop the pod at boot. The schema refuses it at helm install.
+  - it: refuses a wrong case of auth.secretScoping
+    template: deployment.yaml
+    set:
+      auth.secretScoping: Enforce
+    asserts:
+      - failedTemplate:
+          errorPattern: "at ./auth/secretScoping.: value must be one of"
+
+  - it: accepts a bare off for auth.secretScoping, which Helm reads as false
+    template: deployment.yaml
+    set:
+      auth.secretScoping: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_AUTH_SECRET_SCOPING, value: "false"}
+          any: true
+
+  - it: refuses an unknown auth.agentTokenTransport
+    template: deployment.yaml
+    set:
+      auth.agentTokenTransport: projected
+    asserts:
+      - failedTemplate:
+          errorPattern: "at ./auth/agentTokenTransport.: value must be one of"
+
+  - it: refuses an unknown auth.secretLivenessMode
+    template: deployment.yaml
+    set:
+      auth.secretLivenessMode: audit
+    asserts:
+      - failedTemplate:
+          errorPattern: "at ./auth/secretLivenessMode.: value must be one of"
+
+  - it: refuses an unknown logs.sink.provider
+    template: deployment.yaml
+    set:
+      logs.sink.provider: azure
+    asserts:
+      - failedTemplate:
+          errorPattern: "at ./logs/sink/provider.: value must be one of"
+
+  - it: refuses a wrong case of executor.unit.enforce
+    template: deployment.yaml
+    set:
+      executor.unit.enforce: Warn
+    asserts:
+      - failedTemplate:
+          errorPattern: "at ./executor/unit/enforce.: value must be one of"
+
+  - it: refuses service.type ExternalName, which cannot serve the control plane
+    template: deployment.yaml
+    set:
+      service.type: ExternalName
+    asserts:
+      - failedTemplate:
+          errorPattern: "at ./service/type.: value must be one of"
+
+  - it: accepts NodePort for service.type
+    template: deployment.yaml
+    set:
+      service.type: NodePort
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  # Helm 4 drops a null key while loading values and Helm 3 keeps it (#3104);
+  # both must pass the schema, so every enum lists null.
+  - it: accepts null for an enum value
+    template: deployment.yaml
+    set:
+      profile: null
+      datastore: null
+      auth.secretScoping: null
+    asserts:
+      - hasDocuments:
+          count: 1

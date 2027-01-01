@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_auth/
 title: "dexaflow auth"
 linkTitle: "auth"
-weight: 12
+weight: 13
 ---
 
 Manage authentication tokens.

@@ -10,11 +10,12 @@ The control plane serves Prometheus metrics at `/metrics` on its metrics listene
 [Configuration](/reference/configuration/)). Every role serves it, so a
 scheduler-only pod in a split install is scraped like the API pod.
 
-Each `dexaflow_*` family below is also published under its name from before the
-rename, `leoflow_*`, with the same values, so dashboards and alerts written
-against either name keep working. Set
-`observability.metrics.drop_legacy_names: true` to publish each family once and
-halve the scrape.
+Since 0.7.0 each `dexaflow_*` family below is published once, under its
+`dexaflow_*` name. Dashboards and alerts still written against the names from
+before the rename can set `observability.metrics.drop_legacy_names: false`
+(Helm: `metrics.dropLegacyNames: false`) to have every family published a
+second time as `leoflow_*`, with the same values, at the cost of a scrape twice
+the size.
 
 Labels carry what the meaning names. `dag_id` and `task_id` grow with the DAGs
 you deploy; `path` on the HTTP families is the route template, not the raw URL,

@@ -203,6 +203,13 @@ type PlatformDefaultsSection struct {
 	// executor.unit, which always sets both limits.
 	LimitsCPU    string `mapstructure:"limits_cpu"`
 	LimitsMemory string `mapstructure:"limits_memory"`
+	// RequestsCPU/RequestsMemory are the default requests below those limits
+	// (#3121): a dimension a task leaves entirely empty reserves this request
+	// and may burst up to the default limit, instead of Kubernetes setting its
+	// request to the limit. Each needs the default limit of its dimension.
+	// Empty (the default) keeps request = limit.
+	RequestsCPU    string `mapstructure:"requests_cpu"`
+	RequestsMemory string `mapstructure:"requests_memory"`
 	// RunTasksAsNonRoot refuses to start a task container whose image resolves
 	// to UID 0, completing Pod Security Admission's `restricted` set. On by
 	// default now that the images this repo ships carry a numeric non-root UID:
@@ -624,12 +631,14 @@ func (c *ServerConfig) validateExecution() error {
 // size-1 tasks that declare no resources.
 //
 // It also checks the default task limits (executor.defaults.limits_*, #537),
-// the other operator-set bound on task resources: unset, or valid and positive.
+// the other operator-set bound on task resources, and the default requests
+// below them (#3121): unset, or valid and positive, each request with a limit
+// of its dimension at least as large.
 func (c *ServerConfig) validateExecutorUnit() error {
 	if _, err := domain.ParseResourceUnit(c.Executor.Unit.ResourceUnitConfig()); err != nil {
 		return err
 	}
-	_, err := domain.ParseDefaultLimits(c.Executor.Defaults.LimitsCPU, c.Executor.Defaults.LimitsMemory)
+	_, err := domain.ParseTaskDefaults(c.Executor.Defaults.TaskDefaultsConfig())
 	return err
 }
 
@@ -728,4 +737,13 @@ func (c *ServerConfig) validateIncrementalTick() error {
 		return fmt.Errorf("scheduler.incremental_tick=%q requires scheduler.lease_fencing: only a session tagged with the leader's term is fenced in SQL, and a deposed leader planning from its kept view must not write (ADR 0115)", c.Scheduler.IncrementalTick)
 	}
 	return nil
+}
+
+// TaskDefaultsConfig is the default task limits and requests as the domain
+// parses them (#537, #3121).
+func (c PlatformDefaultsSection) TaskDefaultsConfig() domain.TaskDefaultsConfig {
+	return domain.TaskDefaultsConfig{
+		LimitsCPU: c.LimitsCPU, LimitsMemory: c.LimitsMemory,
+		RequestsCPU: c.RequestsCPU, RequestsMemory: c.RequestsMemory,
+	}
 }
