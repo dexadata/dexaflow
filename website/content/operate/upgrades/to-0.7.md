@@ -33,6 +33,12 @@ have the detail of each change.
 | [The schema lists the words a value takes](/operate/upgrades/version-notes/#upgrading-to-070-the-schema-lists-the-words-a-value-takes) | A value has a typo, a wrong case or spaces around it | `helm upgrade --dry-run` with your values | `--skip-schema-validation` as a last resort |
 | [Images not pinned by digest get a warning](/operate/upgrades/version-notes/#upgrading-to-070-the-chart-warns-about-images-not-pinned-by-digest) | `deploy.requireDigest` is unset and a pipeline registers a tag | Warnings printed by `dexaflow push` or `dexaflow deploy` after the upgrade | `deploy.requireDigest: "off"` |
 | [The chart drops the `leoflow` names it still rendered](/operate/upgrades/version-notes/#upgrading-to-070-the-chart-drops-the-leoflow-names-it-still-rendered) | A dashboard, alert or rule reads a `leoflow_*` metric, or a script or selector names the container `leoflow-server` | Search them for `leoflow_` and `leoflow-server` | `metrics.dropLegacyNames: false` for the metrics; no setting for the container name |
+| [The server publishes `dexaflow_*` metrics only](/operate/upgrades/version-notes/#upgrading-to-070-the-server-publishes-dexaflow-metrics-only) | The server runs without the chart, and a dashboard, alert or rule reads a `leoflow_*` metric | Search them for `leoflow_` | `observability.metrics.drop_legacy_names: false` (on the chart, `metrics.dropLegacyNames: false`) |
+| [Traces report `dexaflow-server`](/operate/upgrades/version-notes/#upgrading-to-070-traces-report-dexaflow-server) | Tracing is on and a saved query, dashboard or alert filters on `service.name="leoflow-server"` | Search the tracing backend for `leoflow-server` | `OTEL_SERVICE_NAME=leoflow-server` on the control plane (on the chart, through `extraEnv`) |
+| [Tracing needs an endpoint](/operate/upgrades/version-notes/#upgrading-to-070-tracing-needs-an-endpoint) | `observability.otel.enabled` is true and `observability.otel.endpoint` is empty | The 0.6.5 boot warning that names `observability.otel.endpoint`, or `helm upgrade --dry-run` | No setting: set the collector address, or `localhost:4317` for a collector in the same pod |
+| [Downstream tasks start without waiting for the next tick](/operate/upgrades/version-notes/#upgrading-to-070-downstream-tasks-start-without-waiting-for-the-next-tick) | Every install: a task that settles starts an early tick, so database load follows the task completion rate | Database CPU and `dexaflow_scheduler_woken_ticks_total` after the upgrade | `scheduler.eager_promotion: false` (on the chart, `DEXAFLOW_SCHEDULER_EAGER_PROMOTION=false` through `extraEnv`) |
+| [The agent dials with TLS unless told otherwise](/operate/upgrades/version-notes/#upgrading-to-070-the-agent-dials-with-tls-unless-told-otherwise) | You start the task agent yourself (a custom executor, a script, an image entrypoint) without `LEOFLOW_AGENT_INSECURE` | The 0.6.3 warning `LEOFLOW_AGENT_INSECURE is unset` in those task logs | `LEOFLOW_AGENT_INSECURE=true` on that agent |
+| [The session cookie is host-only](/operate/upgrades/version-notes/#upgrading-to-070-the-session-cookie-is-host-only) | Something outside the server reads the session cookie by the name `_token`, such as a proxy rule or a test script | Search them for `_token` | `auth.session_cookie_name: _token` (on the chart, `auth.sessionCookieName: _token`) |
 | [The production profile runs on Postgres alone](/operate/upgrades/version-notes/#upgrading-to-070-the-production-profile-runs-on-postgres-alone) | You follow the production profile with Redis | Your values set `redis.*` | Nothing changes on upgrade: an install with `redis.*` keeps Redis |
 | [Task pods get a default ceiling](/operate/upgrades/version-notes/#upgrading-to-070-task-pods-get-a-default-ceiling) | Your values do not set `executor.defaults.limits` or `executor.defaults.requests`, and a task needs more than 2 CPU or 4Gi | The peak CPU and memory of your largest tasks | `executor.defaults.limits.cpu: ""` and `executor.defaults.limits.memory: ""` (`executor.defaults.limits: {}` is not enough, since Helm merges it with the chart defaults) |
 | [Warm workers run a task only with its own limits](/operate/upgrades/version-notes/#upgrading-to-070-warm-workers-run-a-task-only-with-its-own-limits) | A task declares resources that differ from the warm worker's | Tasks that start in a new pod instead of a warm worker after the upgrade | No setting: give the task the worker's limits, or none |
@@ -99,7 +105,14 @@ Run these against the 0.6.x install you are about to upgrade.
    `-c leoflow-server` and `container="leoflow-server"` to `dexaflow-server`.
    To move later, set `metrics.dropLegacyNames: false`.
 
-6. **Find slow requests.** If a list or a filter in the UI takes more than 30
+6. **Check tracing and self-started agents.** With tracing on, set
+   `observability.otel.endpoint` if the 0.6.5 boot log warns about it, and
+   move saved trace queries from `service.name="leoflow-server"` to
+   `dexaflow-server`. An agent you start outside the built-in executors that
+   logs `LEOFLOW_AGENT_INSECURE is unset` dials in plaintext today: set
+   `LEOFLOW_AGENT_INSECURE=true` on it to keep that.
+
+7. **Find slow requests.** If a list or a filter in the UI takes more than 30
    seconds today, it answers an error after the upgrade. Set
    `database.statementTimeoutMs` to a larger bound, or `0`, until the query
    is fixed, and report it.
