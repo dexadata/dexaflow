@@ -51,11 +51,10 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, func(), error) {
 		// Empty endpoint with enabled=true is a misconfig: the OTLP/gRPC
 		// exporter would silently fall back to localhost:4317 (the SDK
 		// default), producing the "dial tcp [::1]:4317" log spam #319
-		// reports. Fail loud at boot. The server config only reaches here
-		// empty from a config file or a flag: its default is
-		// config.DefaultOTelEndpoint and an empty environment variable (the
-		// chart's empty otel.endpoint) does not override it, so that case is
-		// a boot warning instead (#3051).
+		// reports. Fail loud at boot. Since 0.7.0 the server's own default
+		// is empty too, so tracing turned on without an endpoint lands here
+		// (#3052); a collector in the same pod is localhost:4317, set
+		// explicitly.
 		return nil, nil, errors.New(
 			"observability.otel.enabled=true but observability.otel.endpoint is empty: " +
 				"set the OTLP/gRPC endpoint explicitly (e.g. otel-collector:4317) " +

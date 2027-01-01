@@ -2826,3 +2826,20 @@ from a config file and every other install behave the same.
   `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES=false`. On the chart,
   `metrics.dropLegacyNames: false` now renders that explicit `false`; before
   0.7.0 it rendered nothing.
+
+## Upgrading to 0.7.0: tracing needs an endpoint
+
+`observability.otel.endpoint` has no default anymore
+([#3052](https://github.com/dexadata/dexaflow/issues/3052)). Before, tracing
+turned on without an endpoint exported to `localhost:4317` and boot logged a
+warning; with no collector in the pod the exporter kept retrying and every span
+was lost. From 0.7.0 the same setup fails: the chart refuses to render with
+`observability.otel.enabled=true needs observability.otel.endpoint`, and the
+server, run without the chart, refuses to boot with
+`observability.otel.enabled=true but observability.otel.endpoint is empty`.
+
+Installs with tracing off, or with an endpoint set, see no change. Before
+upgrading, check for the 0.6.5 boot warning that names
+`observability.otel.endpoint`: an install that logs it needs the collector
+address in `observability.otel.endpoint`, or `localhost:4317` if a collector
+really runs in the same pod, or tracing turned off.
