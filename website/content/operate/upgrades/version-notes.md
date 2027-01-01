@@ -2825,3 +2825,13 @@ from a config file and every other install behave the same.
   `DEXAFLOW_OBSERVABILITY_METRICS_DROP_LEGACY_NAMES=false`. On the chart,
   `metrics.dropLegacyNames: false` now renders that explicit `false`; before
   0.7.0 it rendered nothing.
+
+## Upgrading to 0.7.0: request spans carry only the stable HTTP names
+
+The API request span carries `http.request.method` and
+`http.response.status_code` only. The older `http.method` and
+`http.status_code`, kept beside them since 0.6.5
+([#3054](https://github.com/dexadata/dexaflow/issues/3054)) as the 0.6.5
+notes said, are gone. Before upgrading, change any trace query, dashboard or
+alert that filters on the old names to the stable ones, which carry the same
+values.

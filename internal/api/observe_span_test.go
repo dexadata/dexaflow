@@ -41,7 +41,8 @@ func spanAttr(s sdktrace.ReadOnlySpan, key attribute.Key) (attribute.Value, bool
 
 // The request span is a server span carrying the stable HTTP semantic
 // convention names, so a tracing backend builds its service map and error
-// rate from it. The names from before stay for one release.
+// rate from it. The names from before, http.method and http.status_code, are
+// gone since the 0.7.0 defaults release.
 func TestObserveSpanIsAServerSpanWithStableHTTPNames(t *testing.T) {
 	s := serveOneSpan(t, http.StatusOK)
 	if s.SpanKind() != trace.SpanKindServer {
@@ -54,8 +55,8 @@ func TestObserveSpanIsAServerSpanWithStableHTTPNames(t *testing.T) {
 		t.Errorf("http.response.status_code = %v (set %v), want 200", v.AsInt64(), ok)
 	}
 	for _, old := range []attribute.Key{"http.method", "http.status_code"} {
-		if _, ok := spanAttr(s, old); !ok {
-			t.Errorf("%s missing: it stays until the 0.7.0 defaults release", old)
+		if _, ok := spanAttr(s, old); ok {
+			t.Errorf("%s is set: 0.7.0 keeps only the stable name", old)
 		}
 	}
 	if s.Status().Code == codes.Error {

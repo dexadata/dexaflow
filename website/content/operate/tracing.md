@@ -46,7 +46,7 @@ becomes `dexaflow-server` in 0.7.0 (#3057).
 
 | Span | Kind | When | Attributes |
 |---|---|---|---|
-| `<METHOD> <route>` | server | Every API request | `http.request.method`, `http.route`, `http.response.status_code` (and the older `http.method`, `http.status_code` until 0.7.0). A 5xx marks the span failed. |
+| `<METHOD> <route>` | server | Every API request | `http.request.method`, `http.route`, `http.response.status_code`. The older `http.method` and `http.status_code` are gone since 0.7.0. A 5xx marks the span failed. |
 | `scheduler.tick` | internal | Each scheduler tick that has active runs | `dexaflow.active_runs`. An idle tick opens no span. |
 | `scheduler.dispatch` | internal | Each task dispatch of the buffered dispatcher, under the tick that decided it | `dexaflow.run_id`, `dexaflow.dag_id`, `dexaflow.task_id`, `dexaflow.disposition` on failure |
 
