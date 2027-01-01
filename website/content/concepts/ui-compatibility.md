@@ -177,6 +177,15 @@ instances of every DAG of the tenant, newest run first, for the Task Instances
 page and the task counts of the home view, with the same filters plus
 `dag_id_pattern`. All three page by offset.
 
+`GET /api/v2/dags/{dag_id}/dagRuns` sorts on `order_by` as Airflow does:
+`id`, `state`, `run_id` (or `dag_run_id`), `logical_date` (or `run_after`),
+`start_date` and `end_date`, with `-` in front for descending, ties broken on
+the run's id in the same direction. Without `order_by`, or with a name it does
+not sort on, the newest run comes first (Airflow's default is the oldest
+first, and it refuses an unknown name with 400). A run reports its `duration`
+once it has ended, `null` while it runs, and a connection's `extra` reads with
+its keys in the order they were stored, written as Airflow writes it.
+
 The Jobs and Providers pages stay hidden: `/ui/auth/menus` does not advertise
 them, and `GET /api/v2/jobs` and `GET /api/v2/providers` answer empty lists.
 Dexaflow has no Airflow jobs table (the scheduler and the agents report
@@ -457,6 +466,15 @@ these differences:
   `GET /ui/dags` and `GET /api/v2/dags/{dag_id}/details` all carry every field
   of Airflow 3.3's `DAGResponse`, with the same values. The public routes keep
   `is_active`, `schedule_interval` and `catchup` for older clients (#2756).
+- **DAG details and tasks.** `allowed_run_types` is `null`, as Airflow
+  answers for a DAG that allows every run type, details count the running
+  runs in `active_runs_count` and give each param its `source`. A task's
+  `params` are the DAG's (source `dag`) and its own (source `task`), its
+  `queue` is `default` and its `ui_color` is its operator class's. What
+  still differs: `default_args` reads `{}`, `max_active_tasks` and
+  `concurrency` are `null` when the DAG sets no cap (Dexaflow has no server
+  default to report), `last_parse_duration` is `null`, and the public routes
+  answer an empty `description` as `""` (#3112).
 - **Schedule.** `timetable_summary` is the schedule, `null` for a DAG with no
   schedule, and `timetable_description` reads "Never, external triggers only"
   for it, so the Trigger dialog no longer offers a data interval to an

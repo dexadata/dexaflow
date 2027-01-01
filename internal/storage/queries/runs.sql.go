@@ -2594,8 +2594,21 @@ WHERE r.tenant_id = $1 AND r.dag_id = $2
   AND ($8::timestamptz IS NULL OR r.started_at <= $8)
   AND ($9::timestamptz IS NULL OR r.ended_at >= $9)
   AND ($10::timestamptz IS NULL OR r.ended_at <= $10)
-ORDER BY r.logical_date DESC, r.run_id DESC
-LIMIT $12 OFFSET $11
+ORDER BY
+  CASE WHEN $11::text = 'logical_date' THEN r.logical_date END ASC,
+  CASE WHEN $11::text = '-logical_date' THEN r.logical_date END DESC,
+  CASE WHEN $11::text = 'run_id' THEN r.run_id END ASC,
+  CASE WHEN $11::text = '-run_id' THEN r.run_id END DESC,
+  CASE WHEN $11::text = 'state' THEN r.state::text END ASC,
+  CASE WHEN $11::text = '-state' THEN r.state::text END DESC,
+  CASE WHEN $11::text = 'start_date' THEN r.started_at END ASC,
+  CASE WHEN $11::text = '-start_date' THEN r.started_at END DESC,
+  CASE WHEN $11::text = 'end_date' THEN r.ended_at END ASC,
+  CASE WHEN $11::text = '-end_date' THEN r.ended_at END DESC,
+  CASE WHEN $11::text NOT LIKE '-%' THEN r.id END ASC,
+  CASE WHEN $11::text LIKE '-%' THEN r.id END DESC,
+  r.logical_date DESC, r.run_id DESC
+LIMIT $13 OFFSET $12
 `
 
 type ListDagRunsFilteredParams struct {
@@ -2609,6 +2622,7 @@ type ListDagRunsFilteredParams struct {
 	StartDateLte       pgtype.Timestamptz `json:"start_date_lte"`
 	EndDateGte         pgtype.Timestamptz `json:"end_date_gte"`
 	EndDateLte         pgtype.Timestamptz `json:"end_date_lte"`
+	OrderBy            *string            `json:"order_by"`
 	RowOffset          int32              `json:"row_offset"`
 	RowLimit           int32              `json:"row_limit"`
 }
@@ -2640,6 +2654,11 @@ type ListDagRunsFilteredRow struct {
 	DagVersionLabel    *string            `json:"dag_version_label"`
 }
 
+// order_by is the API's column name, "-" in front for descending; NULL keeps
+// the newest first. As in Airflow's SortParam, a column sorts with Postgres'
+// default NULL placement (last ascending, first descending), and ties break
+// on the id in the direction of the order: ids are time ordered (UUIDv7)
+// since migration 057, so that is the order the runs were created in.
 func (q *Queries) ListDagRunsFiltered(ctx context.Context, arg ListDagRunsFilteredParams) ([]ListDagRunsFilteredRow, error) {
 	rows, err := q.db.Query(ctx, listDagRunsFiltered,
 		arg.TenantID,
@@ -2652,6 +2671,7 @@ func (q *Queries) ListDagRunsFiltered(ctx context.Context, arg ListDagRunsFilter
 		arg.StartDateLte,
 		arg.EndDateGte,
 		arg.EndDateLte,
+		arg.OrderBy,
 		arg.RowOffset,
 		arg.RowLimit,
 	)

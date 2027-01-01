@@ -104,13 +104,11 @@ type dagRunCollectionDTO struct {
 }
 
 func toDagRunDTO(r domain.DagRun) dagRunDTO {
+	// A run reports its duration once it has ended, as Airflow's does: a
+	// running run reads null (#3112).
 	var dur *float64
-	if r.StartedAt != nil {
-		end := time.Now().UTC()
-		if r.EndedAt != nil {
-			end = *r.EndedAt
-		}
-		d := end.Sub(*r.StartedAt).Seconds()
+	if r.StartedAt != nil && r.EndedAt != nil {
+		d := r.EndedAt.Sub(*r.StartedAt).Seconds()
 		dur = &d
 	}
 	// Airflow sets the data interval to the window the run covers; for a manual /

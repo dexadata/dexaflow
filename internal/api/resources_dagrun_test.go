@@ -103,9 +103,10 @@ func TestToDagRunDTODuration(t *testing.T) {
 	if dto := toDagRunDTO(domain.DagRun{DagID: "etl", RunID: "r1", StartedAt: &start, EndedAt: &end}); dto.Duration == nil || *dto.Duration != 90 {
 		t.Errorf("finished run duration = %v, want 90", dto.Duration)
 	}
-	// Started but not ended: a positive (now-based) duration, not nil.
-	if dto := toDagRunDTO(domain.DagRun{DagID: "etl", RunID: "r1", StartedAt: &start}); dto.Duration == nil || *dto.Duration <= 0 {
-		t.Errorf("running run should have a positive duration, got %v", dto.Duration)
+	// Started but not ended: no duration, as Airflow reports a running run
+	// (#3112).
+	if dto := toDagRunDTO(domain.DagRun{DagID: "etl", RunID: "r1", StartedAt: &start}); dto.Duration != nil {
+		t.Errorf("a running run should have nil duration, got %v", *dto.Duration)
 	}
 	// The data interval is never null (a zero-width window at the logical date).
 	dto := toDagRunDTO(domain.DagRun{DagID: "etl", RunID: "r1"})

@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **A connection reads as on Airflow: `extra` keeps its key order and spacing, and `team_name` is there.** The API wrote the redacted `extra` back in Go's compact form with its keys sorted; it now writes it as Airflow does (Python's `json.dumps`: keys in their stored order, `", "` and `": "` between them). `team_name` is null, since Dexaflow has no teams.
+time: 2026-12-31T14:45:00.000000+00:00

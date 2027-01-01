@@ -54,6 +54,19 @@ issue = 3098
 reason = "LatestOnlyOperator is decided by the scheduler and stores no XCom; Airflow stores skipmixin_key (B4 of #3098)."
 paths = ["lo_manual/*/xcom/latest_only*"]
 
+<<<<<<< HEAD
+=======
+[[gap]]
+id = "xcom-other-keys"
+issue = 3110
+reason = "A task receives only the return value of its upstreams: xcom_pull with a key raises XComNotDeliveredError (a pushed custom key, a multiple_outputs item, a missing key that Airflow answers with None)."
+paths = [
+  "xc_pull/*/xcom/reader/return_value/key*",
+  "xc_pull/*/xcom/reader/return_value/left",
+  "xc_pull/*/xcom/reader/return_value/missing",
+]
+
+>>>>>>> origin/v1-next
 # ---------------------------------------------------------------- template context
 
 [[gap]]
@@ -91,16 +104,10 @@ paths = ["*/task_instances/*/priority_weight"]
 [[gap]]
 id = "duration-of-tasks-that-never-ran"
 issue = 3112
-reason = "A task the scheduler skips or marks upstream_failed without running reports a duration, and so does a run still running; Airflow reports none."
-paths = ["*/task_instances/*/duration", "rt_up_for_retry/waiting/run/duration"]
+reason = "A task a branch or a short circuit skipped reports a duration of 0; Airflow reports none for those (a task its trigger rule skipped reads 0 on both)."
+paths = ["*/task_instances/*/duration"]
 
 # ---------------------------------------------------------------- DAG and run reads
-
-[[gap]]
-id = "runs-order-by-logical-date"
-issue = 3112
-reason = "GET dagRuns?order_by=logical_date returns the newest first; Airflow returns the oldest first."
-paths = ["act_runs_order/asc/dag_runs/*"]
 
 [[gap]]
 id = "cursor-pagination-fields"
@@ -111,14 +118,8 @@ paths = ["*/next_cursor", "*/previous_cursor", "*/total_entries_limit"]
 [[gap]]
 id = "dag-read-fields"
 issue = 3112
-reason = "GET dags/{id} and dags/{id}/details differ: default_args empty, max_active_tasks and concurrency null, description empty instead of null, no last_parse_duration, allowed_run_types listed, no owner_links, active_runs_count, rerun_with_latest_version or param source."
+reason = "GET dags/{id} and dags/{id}/details differ: default_args empty, max_active_tasks and concurrency null (no server default), description empty instead of null on the public routes, no last_parse_duration."
 paths = ["ctx_python/dag/*", "ctx_python/dag_details/*"]
-
-[[gap]]
-id = "task-read-fields"
-issue = 3112
-reason = "GET dags/{id}/tasks has no params, queue null instead of the default queue, and the default ui_color instead of the operator's."
-paths = ["ctx_python/tasks/*"]
 
 # ---------------------------------------------------------------- variables, connections, pools
 
@@ -132,9 +133,3 @@ id = "variable-is-encrypted"
 issue = 3112
 reason = "A variable reads is_encrypted false on Local; Airflow encrypts it with its Fernet key and reads true."
 paths = ["api_variable/variable/is_encrypted"]
-
-[[gap]]
-id = "connection-read-fields"
-issue = 3112
-reason = "A connection's extra is re-serialized (spacing differs from what was sent), and team_name is missing."
-paths = ["conn_reader/connection/extra", "*/team_name"]

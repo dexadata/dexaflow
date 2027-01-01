@@ -64,8 +64,11 @@ type DagRunFilter struct {
 	DagIDPattern   string
 	LogicalDateGte *time.Time
 	LogicalDateLte *time.Time
-	Limit          int
-	Offset         int
+	// OrderBy is Airflow's order_by: a column name, "-" in front for
+	// descending. Empty keeps the newest first.
+	OrderBy string
+	Limit   int
+	Offset  int
 }
 
 // TaskInstanceFilter specifies filtering options for listing task instances.

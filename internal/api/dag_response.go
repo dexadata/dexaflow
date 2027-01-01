@@ -43,10 +43,12 @@ type dagResponseDTO struct {
 	NextDagrunDataIntervalStart *string     `json:"next_dagrun_data_interval_start"`
 	NextDagrunDataIntervalEnd   *string     `json:"next_dagrun_data_interval_end"`
 	NextDagrunRunAfter          *string     `json:"next_dagrun_run_after"`
-	AllowedRunTypes             []string    `json:"allowed_run_types"`
-	Owners                      []string    `json:"owners"`
-	IsBackfillable              bool        `json:"is_backfillable"`
-	FileToken                   string      `json:"file_token"`
+	// AllowedRunTypes is null, as Airflow answers for a DAG that does not
+	// restrict its run types: every run type is allowed (#3112).
+	AllowedRunTypes []string `json:"allowed_run_types"`
+	Owners          []string `json:"owners"`
+	IsBackfillable  bool     `json:"is_backfillable"`
+	FileToken       string   `json:"file_token"`
 }
 
 // toDagResponse maps a DAG onto the shared DAGResponse fields. now is the
@@ -94,7 +96,6 @@ func toDagResponse(d domain.DAG, now time.Time) dagResponseDTO {
 		NextDagrunDataIntervalStart: next,
 		NextDagrunDataIntervalEnd:   next,
 		NextDagrunRunAfter:          next,
-		AllowedRunTypes:             []string{"manual", "scheduled"},
 		Owners:                      []string{owner},
 		FileToken:                   synthID(d.DagID, "fileloc"),
 	}

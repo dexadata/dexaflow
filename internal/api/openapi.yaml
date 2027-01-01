@@ -1382,6 +1382,13 @@ paths:
             items: { type: string, enum: [queued, running, success, failed] }
           style: form
           explode: true
+        - name: order_by
+          in: query
+          description: >-
+            Sort column, "-" in front for descending: id, state, run_id
+            (or dag_run_id), logical_date (or run_after), start_date, end_date.
+            Without it, or with a name not listed, the newest run comes first.
+          schema: { type: string }
       responses:
         "200":
           description: A page of DAG runs
@@ -2295,6 +2302,10 @@ components:
             client that parses it as JSON still can. Reading the connection
             alone, or updating it, answers 500 with a message naming it, and the
             stored extra is kept.
+        team_name:
+          type: string
+          nullable: true
+          description: Airflow's team. Dexaflow has no teams, so it is null.
 
     ConnectionBody:
       type: object

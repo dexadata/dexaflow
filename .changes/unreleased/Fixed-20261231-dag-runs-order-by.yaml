@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **`GET /api/v2/dags/{dag_id}/dagRuns` honours `order_by`.** The list always returned the newest run first; it now sorts on `id`, `state`, `run_id` (`dag_run_id`), `logical_date` (`run_after`), `start_date` and `end_date`, ascending or with `-` descending, as Airflow does. Without `order_by`, or with a name it does not sort on, the newest run still comes first.
+time: 2026-12-31T13:20:00.000000+00:00

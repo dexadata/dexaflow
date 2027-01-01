@@ -347,6 +347,9 @@ type Connection struct {
 	Password *string `json:"password,omitempty"`
 	Port     *int    `json:"port,omitempty"`
 	Schema   *string `json:"schema,omitempty"`
+
+	// TeamName Airflow's team. Dexaflow has no teams, so it is null.
+	TeamName *string `json:"team_name,omitempty"`
 }
 
 // ConnectionBody Connection create/replace payload. connection_id is required on POST (taken from the path on PATCH). password and extra are write-only. Every optional field is tri-state: omit the key to preserve the stored value (a partial write never wipes a field it does not mention, so the unreadable password survives a `--host`-only edit), send an empty string to clear the field, or send a value to set it. A password equal to the mask `***`, and any key inside `extra` whose value is exactly `***`, is treated as "unchanged", so re-submitting a connection read back from GET (whose secrets are masked) never overwrites the real secret with the mask. On PATCH an empty password also keeps the stored one (the edit form sends a blank back for an untouched field); set the connection again with POST to clear it. PATCH honors the `update_mask` query parameter as Airflow does: a field the mask leaves out keeps its stored value.
@@ -994,6 +997,9 @@ type ListDagRunsParams struct {
 	// Cursor Opaque cursor, as Apache Airflow 3.3 pages its lists. Send it empty for the first page, then the next_cursor or previous_cursor the previous body named. Whenever the request carries cursor, the body names next_cursor (absent on the last page) and previous_cursor (absent on the first page); a request without cursor gets the body without those fields. A cursor that is not one this server issued is refused with 400. Dexaflow also accepts the keyset cursor of the Dexaflow-Next-Cursor response header on the DAG run list: the page then holds the runs after the cursor in the same order, at the cost of the first page whatever the depth. With a state filter, offset paging filters the newest 10000 runs and counts total_entries within them, while keyset paging filters and counts every run of the DAG, so the two modes can report different totals for a DAG with more runs than that.
 	Cursor *Cursor                   `form:"cursor,omitempty" json:"cursor,omitempty"`
 	State  *[]ListDagRunsParamsState `form:"state,omitempty" json:"state,omitempty"`
+
+	// OrderBy Sort column, "-" in front for descending: id, state, run_id (or dag_run_id), logical_date (or run_after), start_date, end_date. Without it, or with a name not listed, the newest run comes first.
+	OrderBy *string `form:"order_by,omitempty" json:"order_by,omitempty"`
 }
 
 // ListDagRunsParamsState defines parameters for ListDagRuns.
@@ -3658,6 +3664,18 @@ func NewListDagRunsRequest(server string, dagId DagID, params *ListDagRunsParams
 		if params.State != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "state", *params.State, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.OrderBy != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "order_by", *params.OrderBy, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

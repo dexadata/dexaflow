@@ -840,6 +840,11 @@ type Querier interface {
 	ListDagRunsByDagAfter(ctx context.Context, arg ListDagRunsByDagAfterParams) ([]ListDagRunsByDagAfterRow, error)
 	// See GetDagRunWithVersion. One join rather than a lookup per row.
 	ListDagRunsByDagWithVersion(ctx context.Context, arg ListDagRunsByDagWithVersionParams) ([]ListDagRunsByDagWithVersionRow, error)
+	// order_by is the API's column name, "-" in front for descending; NULL keeps
+	// the newest first. As in Airflow's SortParam, a column sorts with Postgres'
+	// default NULL placement (last ascending, first descending), and ties break
+	// on the id in the direction of the order: ids are time ordered (UUIDv7)
+	// since migration 057, so that is the order the runs were created in.
 	ListDagRunsFiltered(ctx context.Context, arg ListDagRunsFilteredParams) ([]ListDagRunsFilteredRow, error)
 	// One DAG's task instances across its runs, newest run first, for the
 	// overview's failed tasks: the same state, task id and pool filters as the
