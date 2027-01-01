@@ -19,6 +19,18 @@ func TestWarmPolicyIsTheDispatchers(t *testing.T) {
 		"warm pools on": func(c *config.ServerConfig) {
 			c.Execution.WarmPoolsEnabled = true
 		},
+		// Without a unit the warm size comes from the resources default
+		// (#3124): the register response must place a task where the
+		// dispatcher does.
+		"resources default only": func(c *config.ServerConfig) {
+			c.Execution.WarmPoolsEnabled = true
+			c.Executor.Defaults.ResourcesCPU, c.Executor.Defaults.ResourcesMemory = "500m", "512Mi"
+		},
+		"resources default and limits": func(c *config.ServerConfig) {
+			c.Execution.WarmPoolsEnabled = true
+			c.Executor.Defaults.ResourcesCPU = "500m"
+			c.Executor.Defaults.LimitsCPU, c.Executor.Defaults.LimitsMemory = "2", "4Gi"
+		},
 		"everything set": func(c *config.ServerConfig) {
 			c.Execution.WarmPoolsEnabled = true
 			c.Executor.TaskServiceAccount = "dexaflow-task"

@@ -348,7 +348,6 @@ func configNeeds(cfg *domain.DexaflowConfig) []string {
 		{len(cfg.SystemPackages) > 0, "system_packages in dexaflow.yaml (packages to install)"},
 		{cfg.BaseImage != "", "base_image in dexaflow.yaml (the image to build on)"},
 		{cfg.Build != nil && cfg.Build.Dockerfile != "", "build.dockerfile in dexaflow.yaml (a Dockerfile to build)"},
-		{cfg.Build != nil && cfg.Build.Context != "" && filepath.Clean(cfg.Build.Context) != ".", "build.context in dexaflow.yaml (a build context to copy from)"},
 		{cfg.Dbt != nil || len(cfg.DbtGroups) > 0, "a dbt project (dbt or dbt_groups in dexaflow.yaml)"},
 	}
 	for _, k := range keys {

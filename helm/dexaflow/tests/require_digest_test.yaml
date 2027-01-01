@@ -15,12 +15,17 @@ set:
   agentTLS.serverCertSecret: leoflow-tls
   agentTLS.caConfigMap: leoflow-ca
 tests:
-  # off is the server default: the install renders the env it had before.
-  - it: renders nothing by default
+  # 0.7.0: the chart defaults to warn, so an install learns which pipelines
+  # still register a tag before anything is refused. off stays the server
+  # default, and setting it renders nothing, as before.
+  - it: renders warn by default
     template: deployment.yaml
     asserts:
-      - notExists:
-          path: spec.template.spec.containers[0].env[?(@.name == "DEXAFLOW_DEPLOY_REQUIRE_DIGEST")]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: DEXAFLOW_DEPLOY_REQUIRE_DIGEST
+            value: warn
   - it: renders nothing for off
     template: deployment.yaml
     set:
@@ -68,11 +73,11 @@ tests:
       deploy.requireDigest: refuse
     asserts:
       - failedTemplate:
-          errorPattern: deploy.requireDigest must be off, warn or enforce
+          errorPattern: "at ./deploy/requireDigest.: value must be one of"
   - it: refuses true
     template: deployment.yaml
     set:
       deploy.requireDigest: true
     asserts:
       - failedTemplate:
-          errorPattern: deploy.requireDigest must be off, warn or enforce
+          errorPattern: "at ./deploy/requireDigest.: value must be one of"

@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_deploy/
 title: "dexaflow deploy"
 linkTitle: "deploy"
-weight: 43
+weight: 44
 ---
 
 Build, push, and register a DAG to a control plane (Cluster).
@@ -42,6 +42,7 @@ dexaflow deploy [path | dag_id] [flags]
   -h, --help                   help for deploy
       --no-source-mode         build and push an image even when a target, the workspace defaults or the cluster set source_mode_image
       --output string          output format: text, or json for one JSON document on stdout (human lines go to stderr) (default "text")
+      --parallel int           with --all, how many projects to deploy at once (1 deploys one at a time); each project's output is printed whole, in workspace order (default 4)
       --paused                 leave the DAG paused after this deploy, new or not (default: a new DAG follows is_paused_upon_creation, else the server's dags_are_paused_at_creation; a redeploy keeps is_paused)
       --plan                   say per DAG what would be built, pushed and registered, and why, without doing any of it
       --platform strings       image platform to build for, os/arch (repeatable or comma-separated), over build.platforms in dexaflow.yaml, the target and the workspace defaults (default linux/amd64)

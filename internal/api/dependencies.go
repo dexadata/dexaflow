@@ -137,6 +137,10 @@ type AuthDeps struct {
 	// SessionCookieName is the session cookie's name (auth.session_cookie_name,
 	// #1405). Empty is _token, the name every earlier release used.
 	SessionCookieName string
+	// SessionCookieLegacyName is a second session cookie name that is read
+	// and expired but never written: _token while the default moves to
+	// __Host-_token (#2809). Empty reads only SessionCookieName.
+	SessionCookieLegacyName string
 
 	// OIDC wiring (registered only when OIDCFlow is non-nil, provider: oidc).
 	// The JWT authenticator above stays the request-path verifier in both modes.
@@ -375,8 +379,12 @@ type StoreDeps struct {
 	Specs         DagSpecReader
 	// DagSources reads one version of a DAG with its spec, for the Code view
 	// (GET /api/v2/dagSources/{dag_id}). Nil leaves that route unregistered.
-	DagSources     DagSourceReader
-	LatestRuns     DagLatestRunsReader
+	DagSources DagSourceReader
+	LatestRuns DagLatestRunsReader
+	// DagListCounts serves the Dags list counters and filters of the
+	// Airflow 3.4 UI (run states, recent task states, timetable types).
+	// Nil leaves those routes unregistered.
+	DagListCounts  DagListCountsReader
 	TaskSummary    TaskSummaryReader
 	DagVersions    DagVersionLister
 	DashboardStats DashboardStatsReader

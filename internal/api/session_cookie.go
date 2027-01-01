@@ -89,7 +89,27 @@ func browserMaySetSession(c *gin.Context) bool {
 // disagree on the name.
 type sessionCookieSpec struct {
 	name     string
+	legacy   string
 	insecure bool
+}
+
+// readNames returns the cookie names a session is read from: the current
+// name first, then the legacy one while the default name changes (#2809).
+func (s sessionCookieSpec) readNames() []string {
+	if s.legacy == "" || s.legacy == s.cookieName() {
+		return []string{s.cookieName()}
+	}
+	return []string{s.cookieName(), s.legacy}
+}
+
+// expireLegacy expires the legacy session cookie, so a browser that held one
+// from before the change of name keeps a single session cookie.
+func expireLegacy(c *gin.Context, spec sessionCookieSpec) {
+	if spec.legacy == "" || spec.legacy == spec.cookieName() {
+		return
+	}
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(spec.legacy, "", -1, sessionCookiePath, "", cookieSecure(spec.insecure), true)
 }
 
 // cookieName returns the session cookie's name: authTokenCookie, the name
@@ -109,6 +129,7 @@ func (s sessionCookieSpec) cookieName() string {
 func setSessionCookie(c *gin.Context, token string, ttl time.Duration, spec sessionCookieSpec) {
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie(spec.cookieName(), token, int(ttl.Seconds()), sessionCookiePath, "", cookieSecure(spec.insecure), true)
+	expireLegacy(c, spec)
 }
 
 // clearSessionCookie expires the session cookie. Every attribute a browser
@@ -119,6 +140,7 @@ func setSessionCookie(c *gin.Context, token string, ttl time.Duration, spec sess
 func clearSessionCookie(c *gin.Context, spec sessionCookieSpec) {
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie(spec.cookieName(), "", -1, sessionCookiePath, "", cookieSecure(spec.insecure), true)
+	expireLegacy(c, spec)
 	// Under server.base_path the cookie above lands at the prefix; one set at
 	// "/" before the install moved under it would keep the browser signed in
 	// (#1145).

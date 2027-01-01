@@ -118,20 +118,81 @@ func TestGetTaskSpecAlwaysReadsTheStore(t *testing.T) {
 	}
 }
 
-// TestAttemptSpecCacheHoldsOnlyXComFields pins what may be cached: the XCom
-// authorization and validation fields, and the branch spec and DAG task ids a
-// success report is checked against (ADR 0064 D1). Environment, call and
-// operator args, params and the declared secret names are never kept.
-func TestAttemptSpecCacheHoldsOnlyXComFields(t *testing.T) {
+// TestAttemptSpecCacheHoldsOnlyVersionFields pins what may be cached: the
+// XCom authorization and validation fields, the branch spec and DAG task ids
+// a success report is checked against (ADR 0064 D1), and the secret
+// declaration the scoping policy delivers against (#3099), all read from the
+// attempt's immutable dag version. Environment, call and operator args,
+// params and secret values are never kept.
+func TestAttemptSpecCacheHoldsOnlyVersionFields(t *testing.T) {
 	typ := reflect.TypeOf(attemptSpec{})
 	var got []string
 	for i := 0; i < typ.NumField(); i++ {
 		got = append(got, typ.Field(i).Name)
 	}
 	sort.Strings(got)
-	want := []string{"Branch", "DagTaskIDs", "DependsOn", "XComAncestors", "XComInputMapping", "XComSchema"}
+	want := []string{
+		"Branch", "ConnectionsDeclaredOnly", "DagTaskIDs", "DeclaredConnections", "DeclaredVariables",
+		"DependsOn", "VariablesDeclaredOnly", "XComAncestors", "XComInputMapping", "XComSchema",
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("attemptSpec fields = %v, want exactly %v", got, want)
+	}
+}
+
+// TestSecretRPCsLoadTheSpecOncePerAttempt (#3099): an attempt's secret RPCs
+// read its declaration from the cached view, so under every policy the spec
+// is loaded at most once per attempt, by GetTaskSpec when it runs first, and
+// what each policy delivers is unchanged.
+func TestSecretRPCsLoadTheSpecOncePerAttempt(t *testing.T) {
+	for _, tc := range []struct {
+		policy      string
+		spec        TaskSpec
+		taskSpec    bool
+		wantVars    int
+		wantConns   int
+		wantLoads   int64
+		wantScopedV bool
+	}{
+		{policy: ScopingPermissive, taskSpec: true, wantVars: 2, wantConns: 2, wantLoads: 1},
+		{policy: ScopingPermissive, taskSpec: false, wantVars: 2, wantConns: 2, wantLoads: 1},
+		{policy: ScopingPermissive, spec: TaskSpec{DeclaredVariables: []string{"FOO"}}, taskSpec: true, wantVars: 1, wantConns: 2, wantLoads: 1, wantScopedV: true},
+		{policy: ScopingEnforce, spec: TaskSpec{DeclaredVariables: []string{"FOO"}, DeclaredConnections: []string{"pg"}}, taskSpec: true, wantVars: 1, wantConns: 1, wantLoads: 1, wantScopedV: true},
+		{policy: ScopingEnforce, spec: TaskSpec{DeclaredConnections: []string{"pg"}}, taskSpec: false, wantVars: 0, wantConns: 1, wantLoads: 1, wantScopedV: true},
+		{policy: ScopingOff, spec: TaskSpec{DeclaredVariables: []string{"FOO"}}, taskSpec: false, wantVars: 2, wantConns: 2, wantLoads: 0},
+	} {
+		store := &countingStore{fakeStore: fakeStore{spec: tc.spec}}
+		srv, a := newServer(store)
+		sec := &fakeSecrets{
+			vars:  map[string]string{"FOO": "bar", "BAR": "baz"},
+			conns: map[string]string{"pg": "postgres://u:p@h/db", "redis": "redis://h:6379"},
+		}
+		srv.SetSecrets(sec, true)
+		srv.SetSecretScoping(tc.policy)
+		ctx := ctxWithToken(t, a)
+		if tc.taskSpec {
+			if _, err := srv.GetTaskSpec(ctx, &agentv1.GetTaskSpecRequest{}); err != nil {
+				t.Fatalf("%s: GetTaskSpec: %v", tc.policy, err)
+			}
+		}
+		vresp, err := srv.GetVariables(ctx, &agentv1.GetVariablesRequest{})
+		if err != nil {
+			t.Fatalf("%s: GetVariables: %v", tc.policy, err)
+		}
+		cresp, err := srv.GetConnections(ctx, &agentv1.GetConnectionsRequest{})
+		if err != nil {
+			t.Fatalf("%s: GetConnections: %v", tc.policy, err)
+		}
+		if len(vresp.Variables) != tc.wantVars || len(cresp.ConnectionUris) != tc.wantConns {
+			t.Errorf("%s %+v: delivered %d variables and %d connections, want %d and %d",
+				tc.policy, tc.spec, len(vresp.Variables), len(cresp.ConnectionUris), tc.wantVars, tc.wantConns)
+		}
+		if sec.scopedVar != tc.wantScopedV {
+			t.Errorf("%s %+v: scoped variable path = %v, want %v", tc.policy, tc.spec, sec.scopedVar, tc.wantScopedV)
+		}
+		if got := store.loads.Load(); got != tc.wantLoads {
+			t.Errorf("%s %+v (GetTaskSpec first: %v): %d spec loads, want %d", tc.policy, tc.spec, tc.taskSpec, got, tc.wantLoads)
+		}
 	}
 }
 

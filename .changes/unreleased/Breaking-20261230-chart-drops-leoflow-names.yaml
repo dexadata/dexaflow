@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **The chart publishes `dexaflow_*` metrics only and names its container `dexaflow-server`.** `metrics.dropLegacyNames` defaults to `true`, which stops the `leoflow_*` twin of every metric family; set it to `false` to keep both. The control-plane container is `dexaflow-server` instead of `leoflow-server`, which `kubectl logs -c` and the `container` label in Prometheus see. The task ServiceAccount `leoflow-task` and the `leoflow.io/*` task labels and selectors keep their names for good ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-the-chart-drops-the-leoflow-names-it-still-rendered)).
+time: 2026-12-30T05:30:00.000000+00:00

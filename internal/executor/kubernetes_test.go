@@ -387,7 +387,8 @@ func TestBuildPodMountsStagingVolume(t *testing.T) {
 }
 
 func TestBuildPodMountsAgentTLSCA(t *testing.T) {
-	// No CA configmap -> agent stays insecure (no TLS env, no extra volume).
+	// No CA configmap -> the agent is told to dial in plaintext, explicitly,
+	// since its own default is TLS (#2810), and gets no CA.
 	base := BuildPod(sampleReq())
 	baseEnv := map[string]string{}
 	for _, e := range base.Spec.Containers[0].Env {
@@ -395,6 +396,9 @@ func TestBuildPodMountsAgentTLSCA(t *testing.T) {
 	}
 	if _, ok := baseEnv["LEOFLOW_AGENT_TLS_CA"]; ok {
 		t.Error("no CA configmap should not set LEOFLOW_AGENT_TLS_CA")
+	}
+	if baseEnv["LEOFLOW_AGENT_INSECURE"] != "true" {
+		t.Errorf("no CA configmap: LEOFLOW_AGENT_INSECURE = %q, want true", baseEnv["LEOFLOW_AGENT_INSECURE"])
 	}
 	// With a CA configmap, mount it and tell the agent to use TLS.
 	req := sampleReq()

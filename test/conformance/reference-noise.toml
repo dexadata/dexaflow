@@ -1,0 +1,12 @@
+# Differences between two recordings of the reference on the same Apache
+# Airflow release that come from Airflow's own timing, not from a change of
+# the DAG set or of the harness. The "Record the reference" job of
+# .github/workflows/airflow-conformance.yaml compares a live recording with
+# the committed one under this list. The format is that of known-gaps.toml;
+# every entry here is flaky, since a recording may or may not show it.
+
+[[gap]]
+id = "reschedule-sensor-try"
+flaky = true
+reason = "A reschedule-mode sensor that times out sometimes ends on try 2 instead of try 1 (its first reschedule is counted as a new try)."
+paths = ["rt_sensor_reschedule_timeout/*try_number"]

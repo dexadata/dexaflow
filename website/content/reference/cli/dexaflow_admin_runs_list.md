@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_admin_runs_list/
 title: "dexaflow admin runs list"
 linkTitle: "admin runs list"
-weight: 9
+weight: 10
 ---
 
 List DAG runs, filtered by --state, --older-than, and/or --dag.

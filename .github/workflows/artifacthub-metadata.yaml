@@ -1,0 +1,80 @@
+name: Artifact Hub metadata
+
+# Pushes helm/artifacthub-repo.yml to the chart's OCI repository under the
+# special `artifacthub.io` tag, where Artifact Hub reads it
+# (https://artifacthub.io/docs/topics/repositories/helm-charts/). The file
+# carries the repositoryID of the Artifact Hub listing, which grants the
+# verified publisher badge. Manual only: dispatch it once after the listing is
+# created in the Artifact Hub control panel, and again whenever the file
+# changes. It touches no chart version, so it is safe at any time.
+on:
+  workflow_dispatch:
+    inputs:
+      repository_id:
+        description: Repository ID shown on the listing card in the Artifact Hub control panel (a UUID).
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  ORAS_VERSION: 1.3.0
+  ORAS_SHA256: 6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64
+
+jobs:
+  push:
+    name: Push artifacthub-repo.yml (OCI)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write   # Push the metadata tag to the chart's GHCR package.
+    steps:
+      - name: Validate the repository ID
+        env:
+          REPOSITORY_ID: ${{ inputs.repository_id }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$REPOSITORY_ID" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; then
+            echo "::error::repository_id must be the lowercase UUID shown in the Artifact Hub control panel"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # oras, pinned by version and checksum (ADR 0014).
+      - name: Install oras
+        run: |
+          set -euo pipefail
+          url="https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 -o /tmp/oras.tgz "$url"
+          echo "${ORAS_SHA256}  /tmp/oras.tgz" | sha256sum -c -
+          tar xzf /tmp/oras.tgz -C /tmp oras
+          /tmp/oras version
+
+      - name: Write the metadata file with the repository ID
+        env:
+          REPOSITORY_ID: ${{ inputs.repository_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          { cat helm/artifacthub-repo.yml; printf 'repositoryID: %s\n' "$REPOSITORY_ID"; } > out/artifacthub-repo.yml
+          cat out/artifacthub-repo.yml
+
+      - name: Push to the chart repository
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET: ${{ env.REGISTRY }}/${{ github.repository_owner }}/charts/dexaflow:artifacthub.io
+        working-directory: out
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | /tmp/oras login "$REGISTRY" -u "$ACTOR" --password-stdin
+          /tmp/oras push "$TARGET" \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
+          echo "Pushed $TARGET" >>"$GITHUB_STEP_SUMMARY"

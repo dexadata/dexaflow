@@ -207,3 +207,75 @@ func TestOverridesMustNameValues(t *testing.T) {
 		}
 	}
 }
+
+// TestEnumsListTheAcceptedWords locks the enum overrides (0.7.0): a value named
+// under enums accepts a string from its list, and null, and nothing else, so a
+// typo such as `Enforce` fails at `helm install` instead of at boot.
+func TestEnumsListTheAcceptedWords(t *testing.T) {
+	s := schemaOf(t, `
+mode: single
+policy: ""
+`, `
+enums:
+  mode: [single, multi]
+  policy: ["", permissive, enforce]
+`)
+	mode := prop(t, s, "mode")
+	if got := types(t, mode); got != "string,null" {
+		t.Errorf("mode: type %q, want string,null", got)
+	}
+	got, err := json.Marshal(mode["enum"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `["single","multi",null]` {
+		t.Errorf("mode: enum %s, want single, multi and null", got)
+	}
+	got, err = json.Marshal(prop(t, s, "policy")["enum"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `["","permissive","enforce",null]` {
+		t.Errorf("policy: enum %s", got)
+	}
+}
+
+// TestEnumsRefuseADefaultTheyDoNotList keeps values.yaml and its enum in step:
+// a default outside the list, an enum on a section, or an enum naming no value
+// is a generator error, not a schema that refuses the chart's own defaults.
+func TestEnumsRefuseADefaultTheyDoNotList(t *testing.T) {
+	cases := map[string]struct{ values, overrides, want string }{
+		"default not listed": {"mode: single\n", "enums:\n  mode: [multi]\n", "mode: default"},
+		"enum on a section":  {"sec:\n  a: 1\n", "enums:\n  sec: [x]\n", "sec: an enum"},
+		"unknown path":       {"mode: single\n", "enums:\n  nope: [x]\n", "enums nope"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := generate([]byte(c.values), []byte(c.overrides))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v, want an error containing %q", err, c.want)
+			}
+		})
+	}
+}
+
+// TestEnumsMayAcceptABareOff covers deploy.requireDigest and auth.secretScoping:
+// Helm reads `off` without quotes as false, the templates take it for unset,
+// so the enum lists false and the type gains boolean, but never true.
+func TestEnumsMayAcceptABareOff(t *testing.T) {
+	s := schemaOf(t, "digest: \"off\"\n", "enums:\n  digest: [\"off\", false, warn]\n")
+	d := prop(t, s, "digest")
+	if got := types(t, d); got != "string,boolean,null" {
+		t.Errorf("digest: type %q", got)
+	}
+	got, err := json.Marshal(d["enum"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `["off",false,"warn",null]` {
+		t.Errorf("digest: enum %s", got)
+	}
+	if _, err := generate([]byte("digest: \"off\"\n"), []byte("enums:\n  digest: [\"off\", true]\n")); err == nil || !strings.Contains(err.Error(), "never true") {
+		t.Errorf("true in an enum: got %v", err)
+	}
+}

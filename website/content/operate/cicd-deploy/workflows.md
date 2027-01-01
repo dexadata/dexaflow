@@ -603,8 +603,8 @@ not pinned):
 
 | Value | Register of an unpinned image | Making such a version current again |
 |---|---|---|
-| `off` (default) | Registered, as every release before the setting did. | Allowed, as before. |
-| `warn` | Registered, with a warning in the answer's `warnings`, which `dexaflow push` and `dexaflow deploy` print on stderr. | Allowed, with a warning that `dexaflow rollback` prints on stderr. |
+| `off` (server default) | Registered, as every release before the setting did. | Allowed, as before. |
+| `warn` (Helm chart default since 0.7.0) | Registered, with a warning in the answer's `warnings`, which `dexaflow push` and `dexaflow deploy` print on stderr. | Allowed, with a warning that `dexaflow rollback` prints on stderr. |
 | `enforce` | Refused with a 400 that names the setting and how to pin. Nothing is registered. | Refused with a 400 that names the way out: redeploy the version's sources with `dexaflow deploy`, or set `warn`. |
 
 Under `warn` and `enforce` the server logs each image it warns about

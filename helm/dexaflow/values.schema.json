@@ -8,10 +8,13 @@
     "profile": {
       "type": [
         "string",
-        "number",
-        "integer",
-        "boolean",
         "null"
+      ],
+      "enum": [
+        "",
+        "cluster",
+        "legacy",
+        null
       ]
     },
     "tenancy": {
@@ -23,10 +26,13 @@
         "mode": {
           "type": [
             "string",
-            "number",
-            "integer",
-            "boolean",
             "null"
+          ],
+          "enum": [
+            "",
+            "single",
+            "multi",
+            null
           ]
         }
       },
@@ -124,10 +130,13 @@
         "strategy": {
           "type": [
             "string",
-            "number",
-            "integer",
-            "boolean",
             "null"
+          ],
+          "enum": [
+            "",
+            "RollingUpdate",
+            "Recreate",
+            null
           ]
         },
         "preStopSleepSeconds": {
@@ -387,6 +396,33 @@
               },
               "additionalProperties": false
             },
+            "requests": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cpu": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "memory": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
             "staging": {
               "type": [
                 "object",
@@ -504,10 +540,13 @@
             "enforce": {
               "type": [
                 "string",
-                "number",
-                "integer",
-                "boolean",
                 "null"
+              ],
+              "enum": [
+                "",
+                "refuse",
+                "warn",
+                null
               ]
             },
             "maxSize": {
@@ -581,10 +620,14 @@
         "type": {
           "type": [
             "string",
-            "number",
-            "integer",
-            "boolean",
             "null"
+          ],
+          "enum": [
+            "",
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer",
+            null
           ]
         },
         "annotations": {
@@ -924,10 +967,13 @@
             "accessMode": {
               "type": [
                 "string",
-                "number",
-                "integer",
-                "boolean",
                 "null"
+              ],
+              "enum": [
+                "ReadWriteOnce",
+                "ReadWriteMany",
+                "ReadWriteOncePod",
+                null
               ]
             }
           },
@@ -952,10 +998,14 @@
             "provider": {
               "type": [
                 "string",
-                "number",
-                "integer",
-                "boolean",
                 "null"
+              ],
+              "enum": [
+                "",
+                "disk",
+                "s3",
+                "gcs",
+                null
               ]
             },
             "bucket": {
@@ -1100,14 +1150,7 @@
           ],
           "pattern": "^-?[0-9]+$"
         },
-        "statementTimeoutMs": {
-          "type": [
-            "integer",
-            "string",
-            "null"
-          ],
-          "pattern": "^-?[0-9]+$"
-        },
+        "statementTimeoutMs": {},
         "connMaxLifetimeJitterMs": {
           "type": [
             "integer",
@@ -1141,10 +1184,13 @@
     "datastore": {
       "type": [
         "string",
-        "number",
-        "integer",
-        "boolean",
         "null"
+      ],
+      "enum": [
+        "",
+        "redis",
+        "postgres",
+        null
       ]
     },
     "redis": {
@@ -1540,28 +1586,40 @@
         "agentTokenTransport": {
           "type": [
             "string",
-            "number",
-            "integer",
-            "boolean",
             "null"
+          ],
+          "enum": [
+            "",
+            "envvar",
+            "exchange",
+            null
           ]
         },
         "secretLivenessMode": {
           "type": [
             "string",
-            "number",
-            "integer",
-            "boolean",
             "null"
+          ],
+          "enum": [
+            "",
+            "enforce",
+            "observe",
+            null
           ]
         },
         "secretScoping": {
           "type": [
             "string",
-            "number",
-            "integer",
             "boolean",
             "null"
+          ],
+          "enum": [
+            "",
+            "permissive",
+            "enforce",
+            "off",
+            false,
+            null
           ]
         },
         "maxAttemptCredentialLifetime": {
@@ -1724,10 +1782,13 @@
             "logout": {
               "type": [
                 "string",
-                "number",
-                "integer",
-                "boolean",
                 "null"
+              ],
+              "enum": [
+                "",
+                "idp",
+                "local",
+                null
               ]
             },
             "postLogoutRedirectUrl": {
@@ -2196,10 +2257,16 @@
         "requireDigest": {
           "type": [
             "string",
-            "number",
-            "integer",
             "boolean",
             "null"
+          ],
+          "enum": [
+            "",
+            "off",
+            false,
+            "warn",
+            "enforce",
+            null
           ]
         }
       },

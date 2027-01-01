@@ -16,9 +16,9 @@ import (
 func newAdminDagsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dags",
-		Short: "Pause or unpause registered DAGs.",
+		Short: "Pause or unpause registered DAGs, or list the ones that declare no secrets.",
 	}
-	cmd.AddCommand(newAdminSetPausedCommand(true), newAdminSetPausedCommand(false))
+	cmd.AddCommand(newAdminSetPausedCommand(true), newAdminSetPausedCommand(false), newAdminUndeclaredSecretsCommand())
 	return cmd
 }
 

@@ -46,7 +46,9 @@ yet: whoever runs `scripts/cut-release.sh` for the rc checks them by hand first.
    (`.github/workflows/e2e-daemonless-deploy.yaml`, #1888). The three run on
    rc tags only, so start them by hand (`workflow_dispatch`) on the
    candidate's commit, on its base branch, before the cut. The Chaos and E2E
-   Redis faults workflows run on the minor's rc tag; cite those runs too.
+   Redis faults workflows run on the minor's rc tag; cite those runs too, and
+   the Airflow conformance run on the tag (`airflow-conformance.yaml`,
+   `test/conformance/`).
 5. **UI with Playwright.** When the candidate changes anything the browser shows
    (embedded UI assets, `/api/v2/` responses the UI reads, sign-in, login or SSO),
    the Playwright flows ran against it, with screenshots of the changed screens.

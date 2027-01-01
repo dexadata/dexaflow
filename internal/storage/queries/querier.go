@@ -253,6 +253,11 @@ type Querier interface {
 	// #2344): every run of the DAG at the logical date, in the tenant only,
 	// oldest first, bounded.
 	DagRunIDsAtLogicalDate(ctx context.Context, arg DagRunIDsAtLogicalDateParams) ([]string, error)
+	// Runs per DAG and state for the Dags list (Airflow 3.4 run_state_counts).
+	// Each (DAG, state) pair reads at most the cap's runs of that state through
+	// idx_dag_runs_dag_state (migration 077), so a DAG with a long history costs
+	// no full count; the UI shows "N+" once a count reaches the cap.
+	DagRunStateCountsCapped(ctx context.Context, arg DagRunStateCountsCappedParams) ([]DagRunStateCountsCappedRow, error)
 	// The version label each listed run is pinned to, in one query. The grid's
 	// ti_summaries stream (polled every few seconds by every open grid) needs it
 	// for every run it shows; a GetDagRun per run made that one round trip per
@@ -682,6 +687,9 @@ type Querier interface {
 	// dispatch moves it, so the match names the attempt just handed out. A token
 	// without an epoch cannot be pinned that way and needs queued or running.
 	IsTaskInstanceLive(ctx context.Context, arg IsTaskInstanceLiveParams) (bool, error)
+	// The newest run of every DAG of the tenant, in the order /ui/dags lists its
+	// latest runs. One index probe per DAG; DAGs without runs drop out.
+	LatestRunPerDag(ctx context.Context, tenantID pgtype.UUID) ([]LatestRunPerDagRow, error)
 	LatestRunsForDags(ctx context.Context, arg LatestRunsForDagsParams) ([]LatestRunsForDagsRow, error)
 	// Records that one dbt project of a version of a DAG of the tenant was
 	// compiled from the manifest with this sha256. Zero rows: no such DAG or
@@ -843,6 +851,11 @@ type Querier interface {
 	// overview's failed tasks: the same state, task id and pool filters as the
 	// per-run list, plus the run's logical date range.
 	ListDagTaskInstancesAcrossRuns(ctx context.Context, arg ListDagTaskInstancesAcrossRunsParams) ([]ListDagTaskInstancesAcrossRunsRow, error)
+	// The timetable classes the tenant's active DAGs use, by the name Airflow
+	// gives each schedule (Airflow 3.4 /ui/dags/timetable_types): no schedule is
+	// NullTimetable, @once OnceTimetable, @continuous ContinuousTimetable and a
+	// cron or preset CronTriggerTimetable, Airflow 3's default for a cron string.
+	ListDagTimetableTypes(ctx context.Context, tenantID pgtype.UUID) ([]string, error)
 	// created_by is the registering user's id (empty when the register had no
 	// user), not their email: any reader of the DAG sees it. is_current marks the
 	// version new runs are created with. build_info is where the version was
@@ -1383,6 +1396,12 @@ type Querier interface {
 	// only marked dirty twice. The LEFT JOIN returns the snapshot when no row
 	// matches.
 	ReadPlanChanges(ctx context.Context, arg ReadPlanChangesParams) ([]ReadPlanChangesRow, error)
+	// Task instance states, newest try of each task, for the running runs of the
+	// given DAGs plus the named runs (run_keys holds "dag_id/run_id").
+	// A run without task instances still appears, with a NULL state and 0.
+	// The running runs come through idx_dag_runs_dag_state and each named run
+	// through dag_runs_unique, so a DAG's other runs are never read.
+	RecentRunTaskStateCounts(ctx context.Context, arg RecentRunTaskStateCountsParams) ([]RecentRunTaskStateCountsRow, error)
 	// A pod CREATE was refused by cluster backpressure — a ResourceQuota 403 or an
 	// API Priority & Fairness 429 (ADR 0053). Back off the next attempt to $3 WITHOUT
 	// touching dispatch_attempts: backpressure is a temporary "no room," retriable

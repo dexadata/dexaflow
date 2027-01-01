@@ -379,6 +379,10 @@ func dagVersionSpecHandler(sources DagSourceReader) gin.HandlerFunc {
 func registerUITasks(r gin.IRouter, specs DagSpecReader, sources DagSourceReader) {
 	if sources != nil {
 		r.GET("/api/v2/dagSources/:dag_id", RequirePermission("read", "dag"), dagSourceHandler(sources))
+		// The diff discloses the values of both versions, so it takes the
+		// permission of the Code view; the static segment wins over
+		// :version_number.
+		r.GET("/api/v2/dags/:dag_id/dagVersions/diff", RequirePermission("read", "dag"), dagVersionDiffHandler(sources))
 		r.GET("/api/v2/dags/:dag_id/dagVersions/:version_number/spec", RequirePermission("read", "dag"), dagVersionSpecHandler(sources))
 	}
 	if specs == nil {

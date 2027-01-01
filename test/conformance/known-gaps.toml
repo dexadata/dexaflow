@@ -1,0 +1,187 @@
+# Known gaps of Dexaflow, found by the conformance harness with Apache Airflow
+# as the reference (test/conformance/README.md).
+#
+# Each entry is one behaviour where Dexaflow does not do yet what Airflow does.
+# `paths` are globs over the differences the harness reports
+# (`<scenario>/<step>/<part>/...`, where `*` also matches `/`). A difference no
+# entry matches fails the run, and so does an entry that matched nothing, so
+# closing a gap means deleting its entry in the same pull request. `flaky`
+# marks an entry the reference itself does not always show; only those may
+# match nothing. `issue` is the GitHub issue that tracks the gap, when one
+# exists.
+
+# ---------------------------------------------------------------- run state
+
+[[gap]]
+id = "mark-success-resumes-run"
+issue = 3108
+reason = "Marking a failed task success does not reopen its run: Airflow requeues the run and runs the upstream_failed downstream, Dexaflow keeps the run failed and the downstream upstream_failed."
+paths = ["act_mark/task_marked/*", "act_mark/wait_*", "act_mark/run_marked/*"]
+
+# ---------------------------------------------------------------- tries
+
+[[gap]]
+id = "clear-counts-a-try-that-never-ran"
+issue = 3109
+reason = "Clearing a failed task with its downstream gives an upstream_failed child try 2 and max_tries 1 when it then runs; on Airflow a task that never ran keeps try 1 and max_tries 0."
+paths = ["act_clear_failed/cleared/task_instances/after/*", "act_clear_failed/cleared/tries/after/*"]
+
+[[gap]]
+id = "fail-fast-zeroes-max-tries"
+issue = 3109
+reason = "A task that fails at once (AirflowFailException, a sensor timeout) reports max_tries 0; Airflow keeps the task's retries in max_tries."
+paths = [
+  "rt_fail_exception/*/max_tries",
+  "rt_sensor_timeout/*/max_tries",
+  "rt_sensor_reschedule_timeout/*/max_tries",
+]
+
+[[gap]]
+id = "try-history-while-up-for-retry"
+issue = 3109
+reason = "While a task waits for its retry, its try history lists try 1 as up_for_retry; Airflow 3.3 lists it failed (Airflow 3.4 adds try 2 as up_for_retry and raises try_number before the next attempt, which this API, following 3.3, does not do)."
+paths = ["rt_up_for_retry/waiting/tries/*"]
+
+[[gap]]
+id = "reference-reschedule-sensor-try"
+flaky = true
+reason = "Not a gap of Dexaflow: on the reference, a reschedule-mode sensor that times out sometimes ends on try 2 instead of try 1 (its first reschedule is counted as a new try). Kept here until it is understood, and reported to Apache Airflow if it is a bug there."
+paths = ["rt_sensor_reschedule_timeout/*try_number"]
+
+[[gap]]
+id = "state-store-dropped-on-clear"
+reason = "A clear discards the task's state store, as Airflow 3.4 does; Airflow 3.3, the reference, keeps it, so the cleared task reads the value of its earlier run. Closes when the reference moves to 3.4."
+paths = ["st_clear/cleared/xcom/count/return_value/runs"]
+
+# ---------------------------------------------------------------- XCom
+
+[[gap]]
+id = "branch-pushes-return-value"
+issue = 3098
+reason = "Branch and short-circuit tasks always store their return value; Airflow stores it only when the decision skips nothing (B2 of #3098)."
+paths = [
+  "br_*/*/xcom/*/return_value*",
+  "sc_false*/*/xcom/gate/return_value",
+  "xc_from_skipped/*/xcom/br/return_value",
+  "xc_from_skipped/*/xcom/reader/return_value/br",
+]
+
+[[gap]]
+id = "skipmixin-content"
+issue = 3098
+reason = "The skipmixin_key XCom of a short circuit lists only the direct children it skipped; Airflow lists every task it skipped (B3 of #3098)."
+paths = ["sc_false/*/xcom/gate/skipmixin_key/*"]
+
+[[gap]]
+id = "scheduler-decided-xcom"
+issue = 3098
+reason = "LatestOnlyOperator is decided by the scheduler and stores no XCom; Airflow stores skipmixin_key (B4 of #3098)."
+paths = ["lo_manual/*/xcom/latest_only*"]
+
+[[gap]]
+id = "xcom-other-keys"
+issue = 3110
+reason = "A task receives only the return value of its upstreams: xcom_pull with a key raises XComNotDeliveredError (a pushed custom key, a missing key that Airflow answers with None), and multiple_outputs stores no key per item."
+paths = [
+  "xc_pull/*/xcom/reader/return_value/key*",
+  "xc_pull/*/xcom/reader/return_value/left",
+  "xc_pull/*/xcom/reader/return_value/missing",
+  "xc_pull/*/xcom/split/*",
+]
+
+# ---------------------------------------------------------------- template context
+
+[[gap]]
+id = "context-keys-and-attributes"
+issue = 3111
+reason = "The task context lacks keys Airflow provides (inlets, outlets and their events, prev_*_success, partition_*, map_index_template, task_reschedule_count, triggering_asset_events), adds try_number, and does not provide task.owner, task.retries, dag.owner and dag.tags (documented under the full run context)."
+paths = [
+  "ctx_python/*/return_value/keys/*",
+  "ctx_python/*/return_value/dag_owner",
+  "ctx_python/*/return_value/dag_tags*",
+  "ctx_python/*/return_value/task_owner",
+  "ctx_python/*/return_value/task_retries",
+]
+
+[[gap]]
+id = "context-ts-format"
+issue = 3111
+reason = "ts reads 2020-01-01T12:00:00Z; Airflow writes it with isoformat, 2020-01-01T12:00:00+00:00."
+paths = ["ctx_python/*/return_value/ts"]
+
+[[gap]]
+id = "run-conf-holds-params"
+issue = 3111
+reason = "The run's conf (in the API and in dag_run.conf) holds the DAG's param defaults; on Airflow it holds only what the trigger sent."
+paths = ["*/run/conf*", "ctx_python/*/return_value/dag_run_conf*"]
+
+# ---------------------------------------------------------------- task instance API
+
+[[gap]]
+id = "rendered-fields"
+issue = 2894
+reason = "rendered_fields does not carry the rendered template fields of the try."
+paths = ["*/task_instances/*/rendered_fields*"]
+
+[[gap]]
+id = "operator-class-name"
+issue = 3112
+reason = "operator holds the decorator name (@task, @task.branch) that operator_name already holds; Airflow puts the operator class there (_PythonDecoratedOperator)."
+paths = ["*/task_instances/*/operator"]
+
+[[gap]]
+id = "priority-weight"
+issue = 3112
+reason = "priority_weight is always 1; Airflow computes it from the weight rule (downstream by default)."
+paths = ["*/task_instances/*/priority_weight"]
+
+[[gap]]
+id = "duration-of-tasks-that-never-ran"
+issue = 3112
+reason = "A task the scheduler skips or marks upstream_failed without running reports a duration, and so does a run still running; Airflow reports none."
+paths = ["*/task_instances/*/duration", "rt_up_for_retry/waiting/run/duration"]
+
+# ---------------------------------------------------------------- DAG and run reads
+
+[[gap]]
+id = "runs-order-by-logical-date"
+issue = 3112
+reason = "GET dagRuns?order_by=logical_date returns the newest first; Airflow returns the oldest first."
+paths = ["act_runs_order/asc/dag_runs/*"]
+
+[[gap]]
+id = "cursor-pagination-fields"
+issue = 3112
+reason = "Collection answers lack next_cursor, previous_cursor and total_entries_limit of the Airflow 3.3 cursor pagination."
+paths = ["*/next_cursor", "*/previous_cursor", "*/total_entries_limit"]
+
+[[gap]]
+id = "dag-read-fields"
+issue = 3112
+reason = "GET dags/{id} and dags/{id}/details differ: default_args empty, max_active_tasks and concurrency null, description empty instead of null, no last_parse_duration, allowed_run_types listed, no owner_links, rerun_with_latest_version or param source."
+paths = ["ctx_python/dag/*", "ctx_python/dag_details/*"]
+
+[[gap]]
+id = "task-read-fields"
+issue = 3112
+reason = "GET dags/{id}/tasks has no params, queue null instead of the default queue, and the default ui_color instead of the operator's."
+paths = ["ctx_python/tasks/*"]
+
+# ---------------------------------------------------------------- variables, connections, pools
+
+[[gap]]
+id = "pools-on-local"
+reason = "By design (ADR 0053), Local has no pools API: pools are a feature of the cluster install, so creating a pool answers 404."
+paths = ["api_pool/*"]
+
+[[gap]]
+id = "variable-is-encrypted"
+issue = 3112
+reason = "A variable reads is_encrypted false on Local; Airflow encrypts it with its Fernet key and reads true."
+paths = ["api_variable/variable/is_encrypted"]
+
+[[gap]]
+id = "connection-read-fields"
+issue = 3112
+reason = "A connection's extra is re-serialized (spacing differs from what was sent), and team_name is missing."
+paths = ["conn_reader/connection/extra", "*/team_name"]

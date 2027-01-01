@@ -15,7 +15,9 @@
 //
 // overrides.yaml, next to this file, names the exceptions: objects handed to
 // Kubernetes as written (open) and values that accept a form their default
-// does not show (types). Every override must name a value values.yaml has.
+// does not show (types), and values that accept only the words of a list
+// (enums: a string from the list, or null). Every override must name a value
+// values.yaml has, and an enum must list that value's default.
 //
 // Usage, from the repository root:
 //
@@ -101,6 +103,7 @@ func generateFromRoot(root string) ([]byte, error) {
 type overrideFile struct {
 	Open  []string            `yaml:"open"`
 	Types map[string][]string `yaml:"types"`
+	Enums map[string][]any    `yaml:"enums"`
 }
 
 // node is one schema object; fields are written in a fixed order.
@@ -109,6 +112,7 @@ type node struct {
 	Title                string   `json:"title,omitempty"`
 	Type                 []string `json:"type,omitempty"`
 	Pattern              string   `json:"pattern,omitempty"`
+	Enum                 []any    `json:"enum,omitempty"`
 	Properties           *props   `json:"properties,omitempty"`
 	AdditionalProperties *bool    `json:"additionalProperties,omitempty"` //nolint:tagliatelle // JSON Schema keyword
 }
@@ -155,6 +159,7 @@ func (p *props) MarshalJSON() ([]byte, error) {
 type generator struct {
 	open  map[string]bool
 	types map[string][]string
+	enums map[string][]any
 	used  map[string]bool
 }
 
@@ -168,7 +173,7 @@ func generate(values, overrides []byte) ([]byte, error) {
 			return nil, fmt.Errorf("decoding overrides: %w", err)
 		}
 	}
-	g := &generator{open: map[string]bool{}, types: ov.Types, used: map[string]bool{}}
+	g := &generator{open: map[string]bool{}, types: ov.Types, enums: ov.Enums, used: map[string]bool{}}
 	for _, p := range ov.Open {
 		g.open[p] = true
 	}
@@ -211,6 +216,11 @@ func (g *generator) unused() error {
 			dead = append(dead, "types "+p)
 		}
 	}
+	for p := range g.enums {
+		if !g.used["enums:"+p] {
+			dead = append(dead, "enums "+p)
+		}
+	}
 	if len(dead) == 0 {
 		return nil
 	}
@@ -230,6 +240,10 @@ func (g *generator) walk(path string, v *yaml.Node) (*node, error) {
 	if t, ok := g.types[path]; ok {
 		g.used["types:"+path] = true
 		return &node{Type: append(append([]string{}, t...), "null")}, nil
+	}
+	if words, ok := g.enums[path]; ok {
+		g.used["enums:"+path] = true
+		return enum(path, v, words)
 	}
 	switch v.Kind {
 	case yaml.MappingNode:
@@ -264,6 +278,38 @@ func (g *generator) mapping(path string, v *yaml.Node) (*node, error) {
 		n.Properties.add(key, child)
 	}
 	return n, nil
+}
+
+// enum returns the schema of a value that accepts only the given words, and
+// null (Helm 4 drops a null key, Helm 3 keeps it). A word may be the boolean
+// false, for a value whose template reads a bare `off` (YAML 1.1 false) as
+// unset. The default must be one of the words, or values.yaml would fail its
+// own schema.
+func enum(path string, v *yaml.Node, words []any) (*node, error) {
+	if v.Kind != yaml.ScalarNode || v.Tag != "!!str" {
+		return nil, fmt.Errorf("%s: an enum needs a string default", path)
+	}
+	types := []string{"string", "null"}
+	listed := false
+	list := make([]any, 0, len(words)+1)
+	for _, w := range words {
+		switch w := w.(type) {
+		case string:
+			listed = listed || w == v.Value
+		case bool:
+			if w {
+				return nil, fmt.Errorf("%s: an enum may hold false, never true", path)
+			}
+			types = []string{"string", "boolean", "null"}
+		default:
+			return nil, fmt.Errorf("%s: enum word %v is neither a string nor false", path, w)
+		}
+		list = append(list, w)
+	}
+	if !listed {
+		return nil, fmt.Errorf("%s: default %q is not in its enum %v", path, v.Value, words)
+	}
+	return &node{Type: types, Enum: append(list, nil)}, nil
 }
 
 // leaf maps a scalar default to the forms the value accepts.

@@ -29,8 +29,8 @@ gives the gRPC port a workload identity check that the agent token alone does
 not (see [Who may dial the gRPC port](#who-may-dial-the-agent-grpc-port)).
 
 1. Enable sidecar injection (or ambient mode) in the release namespace and in
-   the task namespace (`taskNamespace`, `leoflow` by default), for example
-   `kubectl label namespace leoflow istio-injection=enabled`. Task pods are
+   the task namespace (`taskNamespace`, the release namespace by default), for
+   example `kubectl label namespace dexaflow istio-injection=enabled`. Task pods are
    created by the scheduler, so they get the mesh through their namespace.
 2. Require mTLS, for example an Istio `PeerAuthentication` with
    `mtls.mode: STRICT` in both namespaces, and include the Ingress controller in

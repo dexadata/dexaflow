@@ -351,3 +351,38 @@ func TestLoadServerRejectsInvalidDefaultLimits(t *testing.T) {
 		t.Fatalf("Validate() = %v; want an error naming executor.defaults.limits_memory", err)
 	}
 }
+
+// TestLoadServerBindsExecutorDefaultRequests (#3121): the default requests
+// below the limits bind from env under both prefixes, and a request without
+// the limit of its dimension fails the boot, since it would leave every task
+// that declares nothing without a ceiling.
+func TestLoadServerBindsExecutorDefaultRequests(t *testing.T) {
+	for _, prefix := range []string{"LEOFLOW", "DEXAFLOW"} {
+		t.Run(prefix, func(t *testing.T) {
+			t.Setenv(prefix+"_EXECUTOR_DEFAULTS_LIMITS_CPU", "2")
+			t.Setenv(prefix+"_EXECUTOR_DEFAULTS_LIMITS_MEMORY", "4Gi")
+			t.Setenv(prefix+"_EXECUTOR_DEFAULTS_REQUESTS_CPU", "250m")
+			t.Setenv(prefix+"_EXECUTOR_DEFAULTS_REQUESTS_MEMORY", "512Mi")
+			c, err := LoadServer("", nil)
+			if err != nil {
+				t.Fatalf("LoadServer() error = %v", err)
+			}
+			if c.Executor.Defaults.RequestsCPU != "250m" || c.Executor.Defaults.RequestsMemory != "512Mi" {
+				t.Errorf("requests = %q/%q, want 250m/512Mi", c.Executor.Defaults.RequestsCPU, c.Executor.Defaults.RequestsMemory)
+			}
+			if err := c.validateExecutorUnit(); err != nil {
+				t.Errorf("validateExecutorUnit() = %v, want nil", err)
+			}
+		})
+	}
+	t.Run("request without a limit", func(t *testing.T) {
+		t.Setenv("DEXAFLOW_EXECUTOR_DEFAULTS_REQUESTS_CPU", "250m")
+		c, err := LoadServer("", nil)
+		if err != nil {
+			t.Fatalf("LoadServer() error = %v", err)
+		}
+		if err := c.validateExecutorUnit(); err == nil || !strings.Contains(err.Error(), "executor.defaults.requests_cpu") {
+			t.Errorf("validateExecutorUnit() = %v, want a refusal naming executor.defaults.requests_cpu", err)
+		}
+	})
+}

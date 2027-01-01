@@ -1,0 +1,157 @@
+name: Airflow conformance
+
+# Conformance with Apache Airflow as the reference (#3072). The DAG set and
+# the scenarios of test/conformance run on Dexaflow Local and are compared with
+# the reference recorded on Apache Airflow (test/conformance/reference/). A
+# difference that test/conformance/known-gaps.toml lists is a known gap of
+# Dexaflow; any other difference fails the job, and so does a listed gap that
+# no longer shows up, so the list stays the true list of our gaps.
+#
+# The second job records the reference again on a live Apache Airflow and
+# compares it with the committed one. It runs on rc tags and by hand: it is
+# what catches a reference that went stale (a new Airflow patch, a DAG or a
+# scenario edited without recording again), and it costs an Airflow install.
+#
+# Nightly and on rc tags, not on pull requests: the job takes one runner for
+# about ten minutes. A red nightly on main is a change of behaviour nobody
+# listed (or a gap that closed while its entry stayed), and the Branch red
+# watch's daily sweep reports it in the "CI is red" issue like any red main.
+# The rc review cites the run on the tag (AGENTS.md, review 4).
+on:
+  schedule:
+    - cron: "37 5 * * *" # daily, 05:37 UTC
+  push:
+    tags: ["v*-rc.*"]
+  workflow_dispatch:
+    inputs:
+      record:
+        description: "Also record the reference on a live Apache Airflow"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# The concurrency pattern every workflow here uses (see e2e-gates.yaml). This
+# workflow has no pull_request trigger, so every run of it stands alone.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOPROXY: https://proxy.golang.org|direct
+  GO_VERSION: "1.26.12"
+  PYTHON_VERSION: "3.11"
+  # The Apache Airflow release the reference is recorded on, and the Python
+  # its constraints file is for.
+  AIRFLOW_VERSION: "3.3.2"
+  AIRFLOW_PYTHON: "3.12"
+
+jobs:
+  dexaflow:
+    name: Dexaflow Local and the recorded reference
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:18
+        env:
+          POSTGRES_USER: leoflow
+          POSTGRES_PASSWORD: leoflow
+          POSTGRES_DB: leoflow_dev
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      PYTHONPATH: parser
+      DEXAFLOW_CONFORMANCE_OUT: ${{ github.workspace }}/conformance-out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Harness self-test
+        run: python3 -I test/conformance/harness_test.py
+      # Local builds one venv per DAG (41) and installs into each with uv when
+      # uv is on PATH, from one cache shared by the run: about half a second per
+      # venv once the first is built, where pip took over 30 s each here.
+      - name: Install uv
+        run: python3 -m pip install --quiet "uv==0.14.0"
+      # Without uv (a local run), pip's wheel cache, kept between runs, saves
+      # the downloads.
+      - name: Keep pip's wheel cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: conformance-pip-${{ runner.os }}-${{ env.PYTHON_VERSION }}-${{ hashFiles('runtime/python/pyproject.toml') }}
+          restore-keys: conformance-pip-${{ runner.os }}-${{ env.PYTHON_VERSION }}-
+      - name: Run the DAG set on Dexaflow Local and compare
+        run: bash test/conformance/run-dexaflow.sh
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f conformance-out/report.md ]; then
+            cat conformance-out/report.md >>"$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the observations and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: airflow-conformance-dexaflow
+          path: conformance-out
+          retention-days: 14
+
+  reference:
+    name: Record the reference on Apache Airflow
+    if: ${{ github.event_name == 'push' || inputs.record }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:18
+        env:
+          POSTGRES_USER: airflow
+          POSTGRES_PASSWORD: airflow
+          POSTGRES_DB: airflow
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.AIRFLOW_PYTHON }}
+      - name: Install Apache Airflow with its constraints
+        run: |
+          python -m venv .venv-airflow
+          .venv-airflow/bin/pip install -q --upgrade pip
+          .venv-airflow/bin/pip install -q "apache-airflow[postgres]==${AIRFLOW_VERSION}" \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${AIRFLOW_PYTHON}.txt"
+      - name: Record the reference
+        run: bash test/conformance/run-airflow.sh conformance-out/airflow-live.json
+      - name: Compare it with the committed reference
+        run: |
+          python3 -I test/conformance/harness.py compare \
+            "test/conformance/reference/airflow-${AIRFLOW_VERSION}.json" conformance-out/airflow-live.json \
+            --gaps test/conformance/reference-noise.toml --report conformance-out/reference-drift.md
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f conformance-out/reference-drift.md ]; then
+            cat conformance-out/reference-drift.md >>"$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the recording
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: airflow-conformance-reference
+          path: conformance-out
+          retention-days: 30

@@ -42,11 +42,15 @@ type DagFilter struct {
 	Tags                        []string
 	TagsMatchMode               string // "any" or "all"
 	Owners                      []string
-	IsFavorite                  *bool
-	UserID                      string
-	OrderBy                     string
-	Limit                       int
-	Offset                      int
+	// TimetableTypes keeps the DAGs whose schedule maps to one of these
+	// Airflow timetable class names (NullTimetable, OnceTimetable,
+	// ContinuousTimetable, CronTriggerTimetable). Empty keeps all.
+	TimetableTypes []string
+	IsFavorite     *bool
+	UserID         string
+	OrderBy        string
+	Limit          int
+	Offset         int
 }
 
 // DagRunFilter specifies filtering options for listing DAG runs.

@@ -41,6 +41,9 @@ func TestLeaderTickDispatchesUnderTheTickSpan(t *testing.T) {
 	if len(ended) != 1 || ended[0].Name() != "scheduler.tick" {
 		t.Fatalf("ended spans = %d, want one scheduler.tick", len(ended))
 	}
+	if got := ended[0].InstrumentationScope().Name; got != "dexaflow" {
+		t.Errorf("scheduler.tick scope = %q, want dexaflow (#3057)", got)
+	}
 	if len(disp.spans) != 1 || disp.spans[0].SpanID() != ended[0].SpanContext().SpanID() {
 		t.Fatalf("dispatch spans = %v, want the tick span %v", disp.spans, ended[0].SpanContext().SpanID())
 	}

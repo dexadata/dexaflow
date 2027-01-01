@@ -233,3 +233,7 @@ test/gcp/runs/
 
 # Python wheels downloaded by a local tool install; never part of the tree.
 /*.whl
+
+# Conformance suite output and the Airflow venv it records the reference with
+/.conformance-out/
+/.venv-airflow/

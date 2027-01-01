@@ -59,7 +59,8 @@ const (
 	DagRunStateRunning DagRunState = "running"
 	// DagRunStateSuccess means every leaf task reached a successful terminal state.
 	DagRunStateSuccess DagRunState = "success"
-	// DagRunStateFailed means the run finished with at least one failure.
+	// DagRunStateFailed means the run finished with a leaf task failed or
+	// upstream_failed (scheduler.FinalizeRun, #3097).
 	DagRunStateFailed DagRunState = "failed"
 )
 
