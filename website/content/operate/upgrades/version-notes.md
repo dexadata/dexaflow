@@ -2808,3 +2808,19 @@ Before upgrading, search your projects for `context:` and `labels:` under
 `build:` and remove them. If a monorepo needed a parent directory as the
 context, keep `dexaflow.yaml` in the directory the build should read and list
 the shared files in `include_paths`.
+
+## Upgrading to 1.0.0: dag.json keeps the DAG's default_args for display
+
+The 1.0 CLI writes the DAG's `default_args` into `dag.json` as
+`airflow_default_args`, in the shape Airflow's DAG details serve them
+([#3112](https://github.com/dexadata/dexaflow/issues/3112)), and
+`GET /api/v2/dags/{dag_id}/details` serves them as `default_args`. They are
+display only: retries, retry delay and timeout still come from the typed
+`default_args` the scheduler reads.
+
+A registration before 1.0 refuses the unknown field, so deploy a DAG compiled
+with a 1.0 CLI only once every replica runs 1.0, and before a rollback below
+1.0 redeploy such DAGs with the older CLI. The field is part of the spec, so
+the first deploy of each DAG that sets `default_args` from the 1.0 CLI
+registers a new version. A DAG registered before keeps `{}` until it is
+redeployed.

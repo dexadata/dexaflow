@@ -95,6 +95,10 @@
       "type": "boolean",
       "description": "Airflow's is_paused_upon_creation: whether the DAG starts paused when it is registered for the first time. Overrides the server's dags_are_paused_at_creation; when absent, that setting decides. Ignored for a DAG that already exists."
     },
+    "airflow_default_args": {
+      "type": "object",
+      "description": "The DAG's default_args as Airflow's DAG details show them: JSON values as declared, a timedelta as an ISO 8601 duration, a datetime as an ISO string, a callback as a has_<name> flag. Display only; the scheduler reads default_args."
+    },
     "default_args": {
       "type": "object",
       "properties": {

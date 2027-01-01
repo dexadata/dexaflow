@@ -215,6 +215,12 @@ func dagDetailsHandler(repo DagRepository, versions DagVersionLister, specs DagS
 				}
 				dto.IsPausedUponCreation = spec.IsPausedUponCreation
 				dto.DocMd = strPtrOrNil(spec.DocMd)
+				// default_args as the compiler kept them from the DAG; a
+				// DAG compiled before #3112 keeps {}.
+				if len(spec.AirflowDefaultArgs) > 0 {
+					raw := spec.AirflowDefaultArgs
+					dto.DefaultArgs = &raw
+				}
 			}
 		}
 		if versions != nil {

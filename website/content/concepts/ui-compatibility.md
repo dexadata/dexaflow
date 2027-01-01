@@ -470,8 +470,11 @@ these differences:
   answers for a DAG that allows every run type, details count the running
   runs in `active_runs_count` and give each param its `source`. A task's
   `params` are the DAG's (source `dag`) and its own (source `task`), its
-  `queue` is `default` and its `ui_color` is its operator class's. What
-  still differs: `default_args` reads `{}`, `max_active_tasks` and
+  `queue` is `default` and its `ui_color` is its operator class's. Details
+  serve the DAG's `default_args` as Airflow does, with a `timedelta` as an
+  ISO 8601 duration (`PT5M`) and a callback as a `has_<name>` flag, for a DAG
+  compiled with a 1.0 CLI; one compiled before reads `{}`. What
+  still differs: `max_active_tasks` and
   `concurrency` are `null` when the DAG sets no cap (Dexaflow has no server
   default to report), `last_parse_duration` is `null`, and the public routes
   answer an empty `description` as `""` (#3112).
