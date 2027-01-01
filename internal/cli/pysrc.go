@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -135,12 +136,16 @@ func ensurePysrcIn(dir string, logf func(format string, args ...any)) error {
 // binary upgrade never leaves `dexaflow compile` on a stale parser. Best-effort: a
 // failure is logged and compile proceeds with whatever is on disk (its own error
 // surfaces if the parser truly cannot run), so this never blocks a working setup.
-func ensurePysrc(cmd *cobra.Command) {
+func ensurePysrc(cmd *cobra.Command) { ensurePysrcLogged(cmd.OutOrStdout()) }
+
+// ensurePysrcLogged is ensurePysrc with its notices on w, for a command whose
+// stdout is a document.
+func ensurePysrcLogged(w io.Writer) {
 	dir, err := pysrcRoot()
 	if err != nil {
 		return
 	}
-	logf := func(format string, args ...any) { termf(cmd.OutOrStdout(), format+"\n", args...) }
+	logf := func(format string, args ...any) { termf(w, format+"\n", args...) }
 	if err := ensurePysrcIn(dir, logf); err != nil {
 		logf("⚠ could not refresh bundled parser sources: %v (using what is on disk)", err)
 	}

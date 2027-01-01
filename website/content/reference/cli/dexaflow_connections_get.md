@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_connections_get/
 title: "dexaflow connections get"
 linkTitle: "connections get"
-weight: 33
+weight: 34
 ---
 
 Show a connection (password omitted, extra masked).

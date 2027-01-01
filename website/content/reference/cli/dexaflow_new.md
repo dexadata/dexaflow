@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_new/
 title: "dexaflow new"
 linkTitle: "new"
-weight: 56
+weight: 57
 ---
 
 Scaffold a new DAG under the workspace's dags/ folder.

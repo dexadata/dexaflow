@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_auth_login/
 title: "dexaflow auth login"
 linkTitle: "auth login"
-weight: 17
+weight: 18
 ---
 
 Authenticate to a control plane (Cluster) and store the token.

@@ -22,6 +22,7 @@ Dexaflow is a GitOps-first, container-native workflow orchestrator.
 ### SEE ALSO
 
 * [dexaflow admin](/reference/cli/dexaflow_admin/)	 - Operate a running control plane (health, pause, drain, runs).
+* [dexaflow assess](/reference/cli/dexaflow_assess/)	 - Report which existing Airflow DAGs compile on Dexaflow, and what the others need.
 * [dexaflow auth](/reference/cli/dexaflow_auth/)	 - Manage authentication tokens.
 * [dexaflow build](/reference/cli/dexaflow_build/)	 - Build the container image of every DAG project in a workspace.
 * [dexaflow ci](/reference/cli/dexaflow_ci/)	 - Set up a CI pipeline that deploys the workspace.

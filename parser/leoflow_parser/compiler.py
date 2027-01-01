@@ -67,6 +67,17 @@ def compile_dag(
     _PROJECT_IMPORTS.clear()
     dag = _load_dag(source, config.get("dag_id"))
     _warn_unshipped_imports(source, config)
+    return compile_loaded_dag(dag, source, config, image, dag_version)
+
+
+def compile_loaded_dag(
+    dag,
+    source: str,
+    config: dict[str, Any],
+    image: str,
+    dag_version: str,
+) -> dict[str, Any]:
+    """Compile a DAG already loaded from ``source`` into a dag.json dictionary."""
     _reject_unhonored_dag_args(dag)
     _reject_reserved_task_ids(dag)
 

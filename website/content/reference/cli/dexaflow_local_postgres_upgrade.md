@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite_postgres_upgrade/
 title: "dexaflow local postgres upgrade"
 linkTitle: "local postgres upgrade"
-weight: 52
+weight: 53
 ---
 
 Move this Local install's PostgreSQL 16 datastore to PostgreSQL 18.

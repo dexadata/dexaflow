@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_setup/
 title: "dexaflow setup"
 linkTitle: "setup"
-weight: 68
+weight: 69
 ---
 
 Bootstrap the managed Python environment (Python, parser, workspace).

@@ -7,7 +7,7 @@ aliases:
   - /reference/cli/dexaflow_lite_postgres/
 title: "dexaflow local postgres"
 linkTitle: "local postgres"
-weight: 51
+weight: 52
 ---
 
 Manage the PostgreSQL major of this Local install's datastore.

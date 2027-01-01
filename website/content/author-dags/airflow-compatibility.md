@@ -47,6 +47,20 @@ For the "big" reference a developer reaches for: the operator catalog, hook
 arguments, templating fields: the source of truth is **Airflow's own docs**, not
 this site. Dexaflow does not duplicate them.
 
+## Assess the DAGs you already have
+
+`dexaflow assess` reads an Airflow DAGs folder and reports which DAGs compile as
+they are, which need an edit, and what stops the others:
+
+```bash
+dexaflow assess ~/airflow/dags --python-path ~/airflow/plugins
+```
+
+Add `--output json` for a report a script can read. Like Airflow, the command
+runs the top level of each DAG file on your machine, so assess only code you
+trust. It does not run tasks: a DAG that compiles still needs a test run. See
+[the command reference](/reference/cli/dexaflow_assess/).
+
 ## What Dexaflow adds
 
 The Dexaflow-specific surface is small and worth learning once:
