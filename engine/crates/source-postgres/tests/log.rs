@@ -188,9 +188,10 @@ fn source(
 }
 
 async fn next(reader: &mut PostgresLogReader) -> Result<LogEvent, Error> {
-    tokio::time::timeout(Duration::from_secs(20), reader.next())
+    // Short, so a reader that sends nothing fails its tests soon.
+    tokio::time::timeout(Duration::from_secs(5), reader.next())
         .await
-        .expect("the log sent nothing for 20 s")
+        .expect("the log sent nothing for 5 s")
 }
 
 /// One transaction as the reader sent it.
