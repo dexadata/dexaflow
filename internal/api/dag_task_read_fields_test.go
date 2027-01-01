@@ -118,6 +118,7 @@ func TestTaskUIColorOfEachOperator(t *testing.T) {
 		{"empty", domain.TaskSpec{Type: domain.TaskTypeBash, OperatorDisplayName: "EmptyOperator"}, "#e8f7e4"},
 		{"sensor decorator", domain.TaskSpec{Type: domain.TaskTypePython, OperatorDisplayName: "@task.sensor"}, "#e6f1f2"},
 		{"external sensor", domain.TaskSpec{Type: domain.TaskTypeExternalWait}, "#4db7db"},
+		{"external marker", domain.TaskSpec{Type: domain.TaskTypeBash, ExternalTaskMarker: &domain.ExternalTaskMarkerSpec{}}, "#4db7db"},
 		{"trigger", domain.TaskSpec{Type: domain.TaskTypeTriggerDagRun}, "#ffefeb"},
 		{"latest only", domain.TaskSpec{Type: domain.TaskTypeLatestOnly}, "#e9ffdb"},
 		{"provider operator", domain.TaskSpec{Type: domain.TaskTypeAirflowOperator,
