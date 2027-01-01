@@ -206,8 +206,8 @@ async fn a_table_nothing_was_published_of_takes_the_shape_it_has_now() {
     assert_eq!(head.schema_version, 1);
 }
 
-/// The sink of these tests cannot add a column to a table it published.
-fn new_column_after_ten() -> Script {
+/// A table that gets a new column after its first rows were published.
+fn new_column_after_ten(wider: LogEvent) -> Script {
     raw(vec![
         first("a"),
         first("b"),
@@ -217,7 +217,7 @@ fn new_column_after_ten() -> Script {
         commit(10),
         begin(20),
         change("b", &[2]),
-        wider("a"),
+        wider,
         wide_rows("a", 2),
         commit(20),
         begin(30),
@@ -227,9 +227,55 @@ fn new_column_after_ten() -> Script {
     ])
 }
 
+/// The shape of a table with a number column `n` of the given type.
+fn numbered(table: &str, n: DataType) -> LogEvent {
+    shape(
+        table,
+        &[("id", DataType::Int64), ("v", DataType::Utf8), ("n", n)],
+    )
+}
+
+fn numbered_rows(table: &str, id: i64, n: ArrayRef) -> LogEvent {
+    with(
+        table,
+        vec![
+            ("id", longs(&[id])),
+            ("v", Arc::new(StringArray::from(vec![Some("x")]))),
+            ("n", n),
+        ],
+    )
+}
+
+fn long_rows(table: &str, id: i64) -> LogEvent {
+    numbered_rows(table, id, longs(&[7]))
+}
+
+/// A table whose column gets a wider type after its first rows were
+/// published. The sink of these tests adds columns to a table it
+/// published and changes no type.
+fn wider_type_after_ten() -> Script {
+    raw(vec![
+        numbered("a", DataType::Int32),
+        first("b"),
+        begin(10),
+        numbered_rows("a", 1, Arc::new(Int32Array::from(vec![7]))),
+        change("b", &[1]),
+        commit(10),
+        begin(20),
+        change("b", &[2]),
+        numbered("a", DataType::Int64),
+        long_rows("a", 2),
+        commit(20),
+        begin(30),
+        long_rows("a", 3),
+        change("b", &[3]),
+        commit(30),
+    ])
+}
+
 #[tokio::test]
 async fn a_change_the_sink_cannot_make_holds_the_table_with_the_sinks_reason() {
-    let s = new_column_after_ten();
+    let s = wider_type_after_ten();
     let lake = lake();
     run(&s, &lake, &lake.head(), &task(1, 1000)).await.unwrap();
     // The rows of the shape before are published, and the other table
@@ -242,7 +288,7 @@ async fn a_change_the_sink_cannot_make_holds_the_table_with_the_sinks_reason() {
     // take it, not a fault at the source.
     let hold = &head.held["a"];
     assert!(
-        hold.reason.contains('w') && hold.reason.contains("the sink does not evolve"),
+        hold.reason.contains("of another type: n") && hold.reason.contains("the sink only adds"),
         "{}",
         hold.reason
     );
@@ -251,8 +297,31 @@ async fn a_change_the_sink_cannot_make_holds_the_table_with_the_sinks_reason() {
 }
 
 #[tokio::test]
+async fn a_new_column_the_sink_can_add_is_added_to_its_table() {
+    let s = new_column_after_ten(wider("a"));
+    let lake = lake();
+    run(&s, &lake, &lake.head(), &task(1, 1000)).await.unwrap();
+    assert_eq!(ids(&lake.changes("a").await), [1, 2, 3]);
+    assert_eq!(ids(&lake.changes("b").await), [1, 2, 3]);
+    let head = lake.head().read().await.unwrap().unwrap().0;
+    assert_eq!(head.position, "30");
+    assert!(head.held.is_empty(), "{:?}", head.held);
+    let table = lake.table_head("a").await;
+    assert_eq!(table.schema_version, 2);
+    let names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["id", "v", "w"]);
+
+    // A later attempt knows the table only as it is now, and writes
+    // into the table the sink changed.
+    let s = raw(vec![wider("a"), begin(40), wide_rows("a", 4), commit(40)]);
+    run(&s, &lake, &lake.head(), &task(2, 1000)).await.unwrap();
+    assert_eq!(ids(&lake.changes("a").await), [1, 2, 3, 4]);
+    assert_eq!(lake.table_head("a").await.schema_version, 2);
+}
+
+#[tokio::test]
 async fn a_strict_stream_fails_on_a_change_the_sink_cannot_make() {
-    let s = new_column_after_ten();
+    let s = wider_type_after_ten();
     let lake = lake();
     let mut strict = task(1, 1000);
     strict.on_table_error = OnTableError::FailStream;
@@ -274,7 +343,7 @@ impl LoadRequests for Asked {
 
 #[tokio::test]
 async fn a_table_held_for_its_shape_is_held_again_while_the_sink_cannot_take_it() {
-    let s = new_column_after_ten();
+    let s = wider_type_after_ten();
     let lake = lake();
     run(&s, &lake, &lake.head(), &task(1, 1000)).await.unwrap();
     let asked = Arc::new(Asked::default());
@@ -288,14 +357,18 @@ async fn a_table_held_for_its_shape_is_held_again_while_the_sink_cannot_take_it(
     let mut again = task(2, 1000);
     again.loads = Some(asked);
     let mut events = s.raw.clone().unwrap();
-    events.extend([begin(40), wide_rows("a", 4), commit(40)]);
+    events.extend([begin(40), long_rows("a", 4), commit(40)]);
     let s = raw(events);
     run(&s, &lake, &lake.head(), &again).await.unwrap();
     assert_eq!(ids(&lake.changes("a").await), [1]);
     let head = lake.head().read().await.unwrap().unwrap().0;
     assert_eq!(head.position, "40");
     let hold = &head.held["a"];
-    assert!(hold.reason.contains("does not evolve"), "{}", hold.reason);
+    assert!(
+        hold.reason.contains("the sink only adds"),
+        "{}",
+        hold.reason
+    );
     // The request was taken: only a later one asks again.
     assert_eq!(hold.request, 4);
 }
@@ -385,7 +458,7 @@ async fn a_change_after_rows_in_one_transaction_follows_when_the_sink_table_stay
 
 #[tokio::test]
 async fn a_table_that_comes_back_in_a_shape_the_sink_cannot_take_is_held_again() {
-    let s = new_column_after_ten();
+    let s = wider_type_after_ten();
     let lake = lake();
     run(&s, &lake, &lake.head(), &task(1, 1000)).await.unwrap();
     let asked = Arc::new(Asked::default());
@@ -401,17 +474,21 @@ async fn a_table_that_comes_back_in_a_shape_the_sink_cannot_take_is_held_again()
     // The reader of this attempt knows the table only as it is now: no
     // later shape comes to fit it again.
     let s = raw(vec![
-        wider("a"),
+        numbered("a", DataType::Int64),
         first("b"),
         begin(40),
-        wide_rows("a", 4),
+        long_rows("a", 4),
         commit(40),
     ]);
     run(&s, &lake, &lake.head(), &again).await.unwrap();
     assert_eq!(ids(&lake.changes("a").await), [1]);
     let head = lake.head().read().await.unwrap().unwrap().0;
     let hold = &head.held["a"];
-    assert!(hold.reason.contains("does not evolve"), "{}", hold.reason);
+    assert!(
+        hold.reason.contains("the sink only adds"),
+        "{}",
+        hold.reason
+    );
     assert_eq!(hold.request, 4);
 }
 
