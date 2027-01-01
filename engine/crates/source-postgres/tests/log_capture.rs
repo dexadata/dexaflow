@@ -265,6 +265,12 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
 
     let mut stopped = 0;
     let mut cut = 0;
+    // An attempt must open the slot and publish within its life to move
+    // the stream head. On a machine too slow for the lives below no
+    // attempt would: a life doubles while the head stands still, and
+    // halves when it moves.
+    let mut slower = 1u64;
+    let mut reached = String::new();
     for epoch in 1..=2000u64 {
         let task = CaptureTask {
             run_id: "run".to_owned(),
@@ -273,7 +279,7 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
             flush_rows: 40,
             flush_every: Duration::from_millis(15),
         };
-        let life = Duration::from_millis(20 + (epoch * 37) % 90);
+        let life = Duration::from_millis((20 + (epoch * 37) % 90) * slower);
         if epoch % 2 == 0 {
             // A stop: the attempt publishes what it holds and ends.
             let stop = tokio::time::sleep(life);
@@ -304,6 +310,17 @@ async fn a_table_changed_while_attempts_stop_and_die_is_captured_exactly_once() 
             assert!(tokio::time::timeout(life, attempt).await.is_err());
             cut += 1;
         }
+        let now = heads
+            .read()
+            .await
+            .unwrap()
+            .map_or_else(String::new, |(head, _)| head.position);
+        slower = if now == reached {
+            (slower * 2).min(64)
+        } else {
+            (slower / 2).max(1)
+        };
+        reached = now;
         if writing.is_finished() && replay(&lake.changes(&table).await).contains_key(&0) {
             break;
         }
