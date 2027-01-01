@@ -12,6 +12,8 @@ Package dagspec validates a compiled dag.json with the rules the engine applies 
 
 It works on the dag.json bytes, the same document POST /api/v2/dags/\{dag\_id\}/dagVersions takes, and depends on no storage, server or API code. Validate covers what holds on every install: the JSON Schema, the task graph, params, execution metadata, placement, resource quantities and the cron schedule. CheckLimits adds the per\-tenant limits an operator may set \(min\_schedule\_interval\_seconds and max\_task\_pool\_slots\). What depends on the server's own configuration \(the resource unit, deploy.require\_digest, source mode and the execution allowlist\) and max\_dags, which needs the tenant's count, are checked only by the server.
 
+Everything exported here is Stable \(ADR 0133\): within the 1.x line it only gains things, and a removal waits for 2.0.0 after a deprecation of two minors. Before 1.0.0 the pkg/ rule of ADR 0099 applies.
+
 ## Index
 
 - [Variables](<#variables>)
@@ -31,7 +33,7 @@ var ErrLimitExceeded = domain.ErrLimitExceeded
 ```
 
 <a name="CheckLimits"></a>
-## func [CheckLimits](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L51>)
+## func [CheckLimits](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L55>)
 
 ```go
 func CheckLimits(dagJSON []byte, l Limits) error
@@ -40,7 +42,7 @@ func CheckLimits(dagJSON []byte, l Limits) error
 CheckLimits validates dagJSON as Validate does, then checks it against the tenant limits l. A limit the DAG goes past wraps ErrLimitExceeded, with the same message the server answers.
 
 <a name="MinScheduleInterval"></a>
-## func [MinScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L66>)
+## func [MinScheduleInterval](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L70>)
 
 ```go
 func MinScheduleInterval(schedule string) (gap time.Duration, ok bool)
@@ -49,7 +51,7 @@ func MinScheduleInterval(schedule string) (gap time.Duration, ok bool)
 MinScheduleInterval returns the shortest gap a schedule leaves between two runs, the figure min\_schedule\_interval\_seconds is compared with. ok is false when the schedule never fires on a cron \(empty, @once, @continuous, a date that does not exist\) or does not parse.
 
 <a name="Schema"></a>
-## func [Schema](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L72>)
+## func [Schema](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L76>)
 
 ```go
 func Schema() []byte
@@ -58,7 +60,7 @@ func Schema() []byte
 Schema returns the JSON Schema of dag.json that Validate applies, for a caller that validates in another language or shows it to an author.
 
 <a name="Validate"></a>
-## func [Validate](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L43>)
+## func [Validate](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L47>)
 
 ```go
 func Validate(dagJSON []byte) error
@@ -67,7 +69,7 @@ func Validate(dagJSON []byte) error
 Validate reports whether dagJSON is a dag.json the engine registers, and every rule it breaks otherwise. A schedule that does not parse as a cron is refused here, as \`dexaflow compile\` refuses it: the server registers such a DAG but never schedules it.
 
 <a name="Limits"></a>
-## type [Limits](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L31-L37>)
+## type [Limits](<https://github.com/dexadata/dexaflow/blob/main/pkg/dagspec/dagspec.go#L35-L41>)
 
 Limits are the tenant limits a dag.json is checked against. A zero field is unlimited, as on a tenant created without limits.
 

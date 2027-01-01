@@ -22,6 +22,7 @@ request that adds a feature, or moves one to another level, updates this page.
 | Dexa Engine image `dexaflow-engine` | nothing uses it yet | [published images](/reference/published-images/) |
 | Incremental scheduler tick (`shadow`, `on`) | `scheduler.incremental_tick` | [ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/) |
 | MCP server | separate binary | [MCP server](/mcp/) |
+| Go package `pkg/mcp` | imported by a program that builds its own MCP server | [Go packages](/reference/go/#compatibility-of-the-public-packages) |
 
 Stream and remote task kinds, the `streams` section of `dexaflow.yaml` and
 dynamic task mapping (`expand()`) are not in any release yet. They will be
@@ -38,4 +39,14 @@ Experimental when they land.
 Everything else that is documented: the surfaces listed in
 [ADR 0133](/project/adrs/0133-the-1.0-contract-and-the-road-to-it/#1-what-100-promises)
 and the features of the [Airflow compatibility](/reference/compatibility/)
-page marked as supported.
+page marked as supported. For operators that embed or integrate the server,
+that includes by name:
+
+- the Go packages `pkg/server`, `pkg/authn`, `pkg/admission`, `pkg/logsink`,
+  `pkg/xcomstore`, `pkg/client` and `pkg/dagspec` ([Go packages](/reference/go/));
+- the operator service API under `/api/v2/service/` (tenants, users,
+  suspension and usage events), authenticated by the service token and
+  described in `docs/api/openapi.yaml`.
+
+A package added under `pkg/` starts Experimental until the pull request that
+adds it lists it here.

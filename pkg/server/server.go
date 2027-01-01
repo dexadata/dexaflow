@@ -2,9 +2,10 @@
 // (ADR 0099). Run with no options behaves exactly as the dexaflow-server
 // binary, which is itself a thin caller of this package.
 //
-// Compatibility: a patch release never breaks an exported identifier of this
-// package. A minor may, after the identifier was marked Deprecated in the
-// previous minor, with a changelog entry that says what to use instead.
+// Compatibility: everything exported here is Stable (ADR 0133). Within the
+// 1.x line it only gains things, and a removal waits for 2.0.0 after a
+// deprecation of two minors. Before 1.0.0 the pkg/ rule of ADR 0099 applies:
+// no break in a patch, and a removal one minor after a deprecation.
 package server
 
 import (

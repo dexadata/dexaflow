@@ -11,6 +11,10 @@
 // server's own configuration (the resource unit, deploy.require_digest, source
 // mode and the execution allowlist) and max_dags, which needs the tenant's
 // count, are checked only by the server.
+//
+// Everything exported here is Stable (ADR 0133): within the 1.x line it only
+// gains things, and a removal waits for 2.0.0 after a deprecation of two
+// minors. Before 1.0.0 the pkg/ rule of ADR 0099 applies.
 package dagspec
 
 import (

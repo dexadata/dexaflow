@@ -12,7 +12,7 @@ Package authn is the contract of the two sign\-in seams a program built on pkg/s
 
 A replaced component never decides more than it is given here. The server keeps minting its own session, agent and API tokens, keeps authorizing every request by the [User](<#User>)'s roles and permissions, and clears the fields of a User that only it may set \(see [User](<#User>)\).
 
-Everything exported here follows the pkg/ compatibility rule of ADR 0099: no breaking change in a patch release.
+Everything exported here is Stable \(ADR 0133\): within the 1.x line it only gains things, and a removal waits for 2.0.0 after a deprecation of two minors. Before 1.0.0 the pkg/ rule of ADR 0099 applies.
 
 ## Index
 
@@ -49,7 +49,7 @@ var ErrIssuerUnavailable = errors.New("trusted issuer unavailable")
 ```
 
 <a name="Authenticator"></a>
-## type [Authenticator](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L143-L146>)
+## type [Authenticator](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L144-L147>)
 
 Authenticator checks the token of a request and issues tokens for a username and password.
 
@@ -63,7 +63,7 @@ type Authenticator interface {
 ```
 
 <a name="Credentials"></a>
-## type [Credentials](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L128-L132>)
+## type [Credentials](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L129-L133>)
 
 Credentials are what POST /api/v2/auth/token was sent: the tenant name \("default" when the request named none\), the username and the password. The tenant and the username are trimmed of surrounding space; the password never is.
 
@@ -76,7 +76,7 @@ type Credentials struct {
 ```
 
 <a name="Identity"></a>
-## type [Identity](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L149-L164>)
+## type [Identity](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L150-L165>)
 
 Identity is what a trusted issuer's token says about its holder.
 
@@ -100,7 +100,7 @@ type Identity struct {
 ```
 
 <a name="Permission"></a>
-## type [Permission](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L45-L48>)
+## type [Permission](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L46-L49>)
 
 Permission is an action on a resource, such as \{Action: "read", Resource: "dag"\}. The action "admin" grants every action on its resource, and the resource "\*" every resource.
 
@@ -112,7 +112,7 @@ type Permission struct {
 ```
 
 <a name="TrustedIssuer"></a>
-## type [TrustedIssuer](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L170-L177>)
+## type [TrustedIssuer](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L171-L178>)
 
 TrustedIssuer verifies the handoff tokens of the operator's trusted issuer \(POST /api/v2/auth/session\). A verified token opens a UI session for the active user of the identity's tenant that is linked to Provider under the identity's Subject. A token never creates a user and never brings roles.
 
@@ -128,7 +128,7 @@ type TrustedIssuer interface {
 ```
 
 <a name="User"></a>
-## type [User](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L52-L89>)
+## type [User](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L53-L90>)
 
 User is an authenticated principal: who it is, the tenant it acts in, and what it may do there.
 
@@ -174,7 +174,7 @@ type User struct {
 ```
 
 <a name="User.HasPermission"></a>
-### func \(\*User\) [HasPermission](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L112>)
+### func \(\*User\) [HasPermission](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L113>)
 
 ```go
 func (u *User) HasPermission(action, resource string) bool
@@ -219,7 +219,7 @@ true
 </details>
 
 <a name="User.HasScope"></a>
-### func \(\*User\) [HasScope](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L92>)
+### func \(\*User\) [HasScope](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L93>)
 
 ```go
 func (u *User) HasScope(scope string) bool
@@ -228,7 +228,7 @@ func (u *User) HasScope(scope string) bool
 HasScope reports whether the principal's token carries scope.
 
 <a name="User.MayDeployDAG"></a>
-### func \(\*User\) [MayDeployDAG](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L98>)
+### func \(\*User\) [MayDeployDAG](<https://github.com/dexadata/dexaflow/blob/main/pkg/authn/authn.go#L99>)
 
 ```go
 func (u *User) MayDeployDAG(dagID string) bool

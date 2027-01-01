@@ -14,7 +14,7 @@ A hook sees a copy of the attempt \([Request](<#Request>)\) and answers with a [
 
 What a hook may change is limited on purpose: the node selector, tolerations, priority class, service account, and labels and annotations outside the keys Dexaflow reserves. The image, the command, the environment, the namespace and the resources stay as the server chose them, so the attempt is charged the pool slots it was admitted with.
 
-Everything exported here follows the pkg/ compatibility rule of ADR 0099: no breaking change in a patch release.
+Everything exported here is Stable \(ADR 0133\): within the 1.x line it only gains things, and a removal waits for 2.0.0 after a deprecation of two minors. Before 1.0.0 the pkg/ rule of ADR 0099 applies.
 
 <details><summary>Example</summary>
 <p>
@@ -87,7 +87,7 @@ true weekly maintenance freeze until 06:00 UTC
 
 
 <a name="IsReservedKey"></a>
-## func [IsReservedKey](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L138>)
+## func [IsReservedKey](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L139>)
 
 ```go
 func IsReservedKey(key string) bool
@@ -96,7 +96,7 @@ func IsReservedKey(key string) bool
 IsReservedKey reports whether a label or annotation key falls under one of ReservedPrefixes.
 
 <a name="ReservedPrefixes"></a>
-## func [ReservedPrefixes](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L134>)
+## func [ReservedPrefixes](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L135>)
 
 ```go
 func ReservedPrefixes() []string
@@ -105,7 +105,7 @@ func ReservedPrefixes() []string
 ReservedPrefixes returns the label and annotation key prefixes a hook may not set: the server decides what a pod is from keys under them.
 
 <a name="Changes"></a>
-## type [Changes](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L115-L128>)
+## type [Changes](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L116-L129>)
 
 Changes are what a hook may change on the attempt. A zero field changes nothing: map entries are merged over the task's own \(the hook's keys win\), tolerations are appended, and a non\-empty string replaces the task's value.
 
@@ -127,7 +127,7 @@ type Changes struct {
 ```
 
 <a name="Changes.IsZero"></a>
-### func \(Changes\) [IsZero](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L148>)
+### func \(Changes\) [IsZero](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L149>)
 
 ```go
 func (c Changes) IsZero() bool
@@ -136,7 +136,7 @@ func (c Changes) IsZero() bool
 IsZero reports whether c changes nothing.
 
 <a name="Decision"></a>
-## type [Decision](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L162-L166>)
+## type [Decision](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L163-L167>)
 
 Decision is a hook's answer. Its zero value admits the attempt unchanged.
 
@@ -147,7 +147,7 @@ type Decision struct {
 ```
 
 <a name="Admit"></a>
-### func [Admit](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L169>)
+### func [Admit](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L170>)
 
 ```go
 func Admit() Decision
@@ -156,7 +156,7 @@ func Admit() Decision
 Admit runs the attempt as it is.
 
 <a name="AdmitWith"></a>
-### func [AdmitWith](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L172>)
+### func [AdmitWith](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L173>)
 
 ```go
 func AdmitWith(c Changes) Decision
@@ -165,7 +165,7 @@ func AdmitWith(c Changes) Decision
 AdmitWith runs the attempt with c applied.
 
 <a name="Hold"></a>
-### func [Hold](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L179>)
+### func [Hold](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L180>)
 
 ```go
 func Hold(reason string) Decision
@@ -174,7 +174,7 @@ func Hold(reason string) Decision
 Hold keeps the attempt waiting and offers it again later, for a condition that passes \(a freeze window, a budget that resets\). It is not a failure of the hook: it never fails open and never counts toward skipping the hook. A held attempt waits within the same window as an unreachable cluster \(ADR 0093\) and fails with reason once that window is spent.
 
 <a name="Refuse"></a>
-### func [Refuse](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L183>)
+### func [Refuse](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L184>)
 
 ```go
 func Refuse(reason string) Decision
@@ -183,7 +183,7 @@ func Refuse(reason string) Decision
 Refuse fails the task for good, without retries, and the task instance shows reason. For a temporary condition use Hold.
 
 <a name="Decision.Changes"></a>
-### func \(Decision\) [Changes](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L192>)
+### func \(Decision\) [Changes](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L193>)
 
 ```go
 func (d Decision) Changes() Changes
@@ -192,7 +192,7 @@ func (d Decision) Changes() Changes
 Changes returns what d changes on an admitted attempt.
 
 <a name="Decision.Held"></a>
-### func \(Decision\) [Held](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L189>)
+### func \(Decision\) [Held](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L190>)
 
 ```go
 func (d Decision) Held() (string, bool)
@@ -201,7 +201,7 @@ func (d Decision) Held() (string, bool)
 Held reports whether d holds the attempt, and why.
 
 <a name="Decision.Refused"></a>
-### func \(Decision\) [Refused](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L186>)
+### func \(Decision\) [Refused](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L187>)
 
 ```go
 func (d Decision) Refused() (string, bool)
@@ -210,7 +210,7 @@ func (d Decision) Refused() (string, bool)
 Refused reports whether d refuses the attempt, and why.
 
 <a name="Execution"></a>
-## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L91-L98>)
+## type [Execution](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L92-L99>)
 
 Execution is the subset of a task's execution settings a hook sees.
 
@@ -226,7 +226,7 @@ type Execution struct {
 ```
 
 <a name="Hook"></a>
-## type [Hook](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L33-L35>)
+## type [Hook](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L34-L36>)
 
 Hook admits, changes, holds or refuses one task attempt. The server calls Admit once per attempt, with a deadline on ctx, and stops waiting when the deadline passes. A hook must return once ctx is done: one that ignores it keeps running in the background after the server moved on. Admit must not keep req after it returns.
 
@@ -237,7 +237,7 @@ type Hook interface {
 ```
 
 <a name="HookFunc"></a>
-## type [HookFunc](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L38>)
+## type [HookFunc](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L39>)
 
 HookFunc lets an ordinary function be a Hook.
 
@@ -246,7 +246,7 @@ type HookFunc func(ctx context.Context, req *Request) (Decision, error)
 ```
 
 <a name="HookFunc.Admit"></a>
-### func \(HookFunc\) [Admit](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L41>)
+### func \(HookFunc\) [Admit](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L42>)
 
 ```go
 func (f HookFunc) Admit(ctx context.Context, req *Request) (Decision, error)
@@ -255,7 +255,7 @@ func (f HookFunc) Admit(ctx context.Context, req *Request) (Decision, error)
 Admit calls f\(ctx, req\).
 
 <a name="Quantity"></a>
-## type [Quantity](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L84-L88>)
+## type [Quantity](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L85-L89>)
 
 Quantity holds Kubernetes quantities, for example "500m" or "1Gi". An empty string means not set.
 
@@ -268,7 +268,7 @@ type Quantity struct {
 ```
 
 <a name="Request"></a>
-## type [Request](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L48-L74>)
+## type [Request](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L49-L75>)
 
 Request describes the attempt about to run. It is a copy: changing it has no effect, a hook answers with a Decision instead. It never carries the task's environment, its source, secrets or the attempt's token.
 
@@ -303,7 +303,7 @@ type Request struct {
 ```
 
 <a name="Resources"></a>
-## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L77-L80>)
+## type [Resources](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L78-L81>)
 
 Resources are the task pod's requests and limits.
 
@@ -315,7 +315,7 @@ type Resources struct {
 ```
 
 <a name="Toleration"></a>
-## type [Toleration](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L102-L110>)
+## type [Toleration](<https://github.com/dexadata/dexaflow/blob/main/pkg/admission/admission.go#L103-L111>)
 
 Toleration is a Kubernetes pod toleration. Empty fields are left out of the pod.
 

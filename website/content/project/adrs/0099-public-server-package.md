@@ -105,7 +105,9 @@ internal type changes the public one without anyone deciding it.
    field to a struct is not a break; adding a method to an exported
    interface is, so an interface that may grow takes an optional second
    interface instead. ADR 0068 §2 item 4, which lists the public surfaces a
-   patch may only add to, is amended to include `pkg/`.
+   patch may only add to, is amended to include `pkg/`. From 1.0.0 the rule
+   on removals is replaced by ADR 0133 (see its amendment of 2027-01-01): a
+   Stable package only gains things within the 1.x line.
 
 6. **A custom authenticator cannot grant what only the server grants.** The
    server clears `DeployAudience`, `Scoped` and `Scopes` on a `User` that a

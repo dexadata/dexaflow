@@ -287,11 +287,18 @@ about ninety minutes: fix, pick, prepare, tag, release run).
 - **No global state** except metrics registries and configuration
   (`internal/config`).
 - **Interfaces live near their consumers,** in the package that uses them.
-- **`pkg/` is public API (ADR 0099).** A patch never breaks an exported
-  identifier of a package under `pkg/`. A minor may, once the identifier was
-  marked `Deprecated:` in the previous minor, with a `Changed` or `Removed`
-  changelog fragment that says what to use instead and the `breaking-change`
-  label (`scripts/api-compat.sh` checks every `pkg/` package with apidiff).
+- **`pkg/` is public API (ADR 0099, ADR 0133).** `pkg/server`, `pkg/authn`,
+  `pkg/admission`, `pkg/logsink`, `pkg/xcomstore`, `pkg/client` and
+  `pkg/dagspec` are Stable; `pkg/mcp` is Experimental, and a new package
+  starts Experimental unless its pull request lists it on the stability page.
+  Before 1.0.0 a patch never breaks an exported identifier and a minor may,
+  once the identifier was marked `Deprecated:` in the previous minor, with a
+  `Changed` or `Removed` changelog fragment that says what to use instead and
+  the `breaking-change` label. From 1.0.0 a Stable package only gains things
+  within the 1.x line and a removal waits for 2.0.0: there the rule of
+  ADR 0133 replaces the one of ADR 0099. `scripts/api-compat.sh` checks every
+  `pkg/` package with apidiff; a break in an Experimental one is listed, not
+  counted.
   Adding a function, an option, a struct field or a method to a struct is not a
   break; adding a method to an exported interface is, so an interface that may
   grow gets an optional second interface the server type-asserts. Contract

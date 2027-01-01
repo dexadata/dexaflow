@@ -54,3 +54,16 @@ actions:
     remove: true
   - target: $.paths['/api/v2/dags/{dag_id}/dagRuns/{dag_run_id}'].delete
     remove: true
+  # The operator service API (#1283, ADR 0096) was served before the spec
+  # listed it; documenting it must not add methods to ClientInterface. It is
+  # called with the service token by the operator's own platform, not with a
+  # user's credentials, so pkg/client gets no method for it: every exported
+  # identifier here is a 1.x promise (ADR 0133).
+  - target: $.paths['/api/v2/service/tenants/{tenant}']
+    remove: true
+  - target: $.paths['/api/v2/service/tenants/{tenant}/users/{subject}']
+    remove: true
+  - target: $.paths['/api/v2/service/tenants/{tenant}/suspension']
+    remove: true
+  - target: $.paths['/api/v2/service/usage']
+    remove: true

@@ -16,8 +16,9 @@
 // environment, the namespace and the resources stay as the server chose
 // them, so the attempt is charged the pool slots it was admitted with.
 //
-// Everything exported here follows the pkg/ compatibility rule of ADR 0099:
-// no breaking change in a patch release.
+// Everything exported here is Stable (ADR 0133): within the 1.x line it only
+// gains things, and a removal waits for 2.0.0 after a deprecation of two
+// minors. Before 1.0.0 the pkg/ rule of ADR 0099 applies.
 package admission
 
 import (

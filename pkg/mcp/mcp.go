@@ -14,6 +14,10 @@
 //	s := mcp.NewServer(api, serverURL, version, mcp.TransportHTTP)
 //	mcp.AddTool(s, &mcpsdk.Tool{Name: "runbook", Description: "..."}, runbook)
 //	http.ListenAndServe(addr, mcp.HTTPHandler(s, mcp.ProtectedResource{}))
+//
+// This package is Experimental, as the MCP server is (ADR 0133): it may change
+// or go away in any minor release, and the API break check lists its changes
+// without failing on them.
 package mcp
 
 import (

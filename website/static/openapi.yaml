@@ -2000,6 +2000,251 @@ paths:
         "503":
           $ref: "#/components/responses/AuthUnavailable"
 
+  /api/v2/service/tenants/{tenant}:
+    put:
+      summary: Create a tenant, or fill in what it lacks (operator service API)
+      description: >-
+        Part of the operator service API, for an operator whose own platform
+        embeds or integrates the server: it is served only when
+        auth.service_token is set, and every route of it is authenticated by
+        that token (serviceToken), never by a user session. The tenant ends
+        with the built-in roles and its default pool either way;
+        default_pool_slots, when given, sizes that pool, otherwise a new
+        tenant gets the size of the default tenant's. Each limit given is
+        stored, a limit left out (or null) keeps its stored value, and 0
+        makes it unlimited. Every call that reaches the store is recorded in
+        the audit log (service.tenant.ensure). On a single tenant install
+        (tenancy.mode single) a new tenant is refused with 403.
+      operationId: serviceEnsureTenant
+      tags: [Service]
+      security:
+        - serviceToken: []
+      parameters:
+        - $ref: "#/components/parameters/ServiceTenantName"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceTenantRequest" }
+      responses:
+        "200":
+          description: The tenant already existed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceTenant" }
+        "201":
+          description: The tenant was created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceTenant" }
+        "400": { $ref: "#/components/responses/ServiceBadRequest" }
+        "401": { $ref: "#/components/responses/ServiceUnauthorized" }
+        "403":
+          description: A new tenant on a single tenant install (tenancy.mode single)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/ServiceInternalError" }
+
+  /api/v2/service/tenants/{tenant}/users/{subject}:
+    put:
+      summary: Make sure a user linked to a trusted issuer subject exists (operator service API)
+      description: >-
+        Makes sure a passwordless user linked to the subject of the trusted
+        issuer (auth.trusted_issuer) exists in the tenant with exactly the
+        roles given, so the issuer's handoff can sign them in. Needs a
+        trusted issuer (409 without one) and a tenant the issuer may sign in
+        to (auth.trusted_issuer.allowed_tenants, 403 otherwise). A subject
+        linked in another tenant, or an email that belongs to another user of
+        the tenant, is 409. Recorded in the audit log (service.user.ensure).
+        Authenticated by the service token.
+      operationId: serviceEnsureIssuerUser
+      tags: [Service]
+      security:
+        - serviceToken: []
+      parameters:
+        - name: tenant
+          in: path
+          required: true
+          description: The tenant name.
+          schema: { type: string }
+        - name: subject
+          in: path
+          required: true
+          description: The subject the trusted issuer names the user by.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceUserRequest" }
+      responses:
+        "200":
+          description: The user already existed; its roles are now the ones given
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceUser" }
+        "201":
+          description: The user was created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceUser" }
+        "400": { $ref: "#/components/responses/ServiceBadRequest" }
+        "401": { $ref: "#/components/responses/ServiceUnauthorized" }
+        "403":
+          description: The trusted issuer may not sign in to this tenant
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: No such tenant; create it first
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: >-
+            No trusted issuer is configured, or the subject is linked in
+            another tenant, or the email belongs to another user of the tenant
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: A role is not a role of this tenant
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/ServiceInternalError" }
+
+  /api/v2/service/tenants/{tenant}/suspension:
+    get:
+      summary: Read whether a tenant is suspended (operator service API)
+      description: >-
+        The tenant's suspension; a tenant that is not suspended answers
+        suspended false and no other field. Authenticated by the service
+        token.
+      operationId: serviceGetTenantSuspension
+      tags: [Service]
+      security:
+        - serviceToken: []
+      parameters:
+        - $ref: "#/components/parameters/ServiceTenantName"
+      responses:
+        "200":
+          description: The tenant's suspension
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantSuspension" }
+        "400": { $ref: "#/components/responses/ServiceBadRequest" }
+        "401": { $ref: "#/components/responses/ServiceUnauthorized" }
+        "404": { $ref: "#/components/responses/ServiceTenantNotFound" }
+        "500": { $ref: "#/components/responses/ServiceInternalError" }
+    put:
+      summary: Suspend a tenant, or change its suspension (operator service API)
+      description: >-
+        From then on the tenant gets no new run, manual or scheduled, and its
+        DAGs keep their own paused flag. Under hold the work already queued
+        or running finishes; drain also dispatches no task of the tenant;
+        stop also fails its queued and running task instances, whose attempts
+        end on their next heartbeat. Calling it again changes the mode or the
+        reason and keeps the time the suspension started. Recorded in the
+        audit log (service.tenant.suspend). Authenticated by the service
+        token.
+      operationId: serviceSuspendTenant
+      tags: [Service]
+      security:
+        - serviceToken: []
+      parameters:
+        - $ref: "#/components/parameters/ServiceTenantName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TenantSuspensionRequest" }
+      responses:
+        "200":
+          description: The suspension as stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantSuspension" }
+        "400": { $ref: "#/components/responses/ServiceBadRequest" }
+        "401": { $ref: "#/components/responses/ServiceUnauthorized" }
+        "404": { $ref: "#/components/responses/ServiceTenantNotFound" }
+        "500": { $ref: "#/components/responses/ServiceInternalError" }
+    delete:
+      summary: Lift a tenant's suspension (operator service API)
+      description: >-
+        Lifts the suspension, also when the tenant was not suspended.
+        Scheduled DAGs pick up their due slots on the next tick. Recorded in
+        the audit log (service.tenant.resume). Authenticated by the service
+        token.
+      operationId: serviceResumeTenant
+      tags: [Service]
+      security:
+        - serviceToken: []
+      parameters:
+        - $ref: "#/components/parameters/ServiceTenantName"
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        "400": { $ref: "#/components/responses/ServiceBadRequest" }
+        "401": { $ref: "#/components/responses/ServiceUnauthorized" }
+        "404": { $ref: "#/components/responses/ServiceTenantNotFound" }
+        "500": { $ref: "#/components/responses/ServiceInternalError" }
+
+  /api/v2/service/usage:
+    get:
+      summary: Read the task attempt usage events (operator service API)
+      description: >-
+        The usage events of every tenant (ADR 0096), one each time a task
+        attempt ends and one each time it is marked afterwards, in an order where every event written later
+        sorts after the ones already served. A consumer stores the
+        next_cursor of each page, sends it back as after, and dedupes on
+        (task_instance_id, try_number, attempt_epoch, revision), so it misses
+        nothing and counts nothing twice; the latest revision is the
+        attempt's state. The cursor is opaque: send back only a value this
+        server returned. With usage.events.enabled off the route answers
+        404. Once retention (retention.usage_events_days) deleted events
+        after the cursor, it answers 410 with oldest_cursor, from where every
+        following event is still kept. Authenticated by the service token.
+      operationId: serviceListUsageEvents
+      tags: [Service]
+      security:
+        - serviceToken: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: >-
+            The cursor to read after: the next_cursor of the previous page,
+            or a cursor of an event. Left out, the first page starts at the
+            oldest event kept. A value this server did not issue is 400.
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          description: The most events to return.
+          schema: { type: integer, minimum: 1, maximum: 5000, default: 500 }
+      responses:
+        "200":
+          description: A page of usage events
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageEventPage" }
+        "400": { $ref: "#/components/responses/ServiceBadRequest" }
+        "401": { $ref: "#/components/responses/ServiceUnauthorized" }
+        "404":
+          description: Usage events are not recorded (usage.events.enabled is off)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410":
+          description: >-
+            Retention deleted events after the cursor; resume from
+            oldest_cursor
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/UsageGone" }
+        "500": { $ref: "#/components/responses/ServiceInternalError" }
+
   /healthz:
     get:
       summary: Liveness probe
@@ -2029,8 +2274,23 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: >-
+        The operator service token (auth.service_token), sent as
+        `Authorization: Bearer <token>`. It authenticates the operator
+        service API under /api/v2/service/ and nothing else; a user session
+        or an API token is refused there with 401. Without a configured
+        token the routes are absent.
 
   parameters:
+    ServiceTenantName:
+      name: tenant
+      in: path
+      required: true
+      description: The tenant name, 1 to 63 lowercase letters, digits or '-', starting and ending with a letter or digit.
+      schema: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
     Limit:
       name: limit
       in: query
@@ -2085,6 +2345,26 @@ components:
       schema: { type: string }
 
   responses:
+    ServiceBadRequest:
+      description: A malformed tenant name, body or query parameter
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ServiceUnauthorized:
+      description: The request does not carry the service token
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ServiceTenantNotFound:
+      description: No such tenant
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ServiceInternalError:
+      description: The store could not be read or written
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Error" }
     Unauthorized:
       description: Missing or invalid credentials
       content:
@@ -2120,6 +2400,112 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    ServiceTenantRequest:
+      type: object
+      description: Every field is optional, and so is the body.
+      properties:
+        display_name: { type: string, description: "The name the UI shows." }
+        default_pool_slots: { type: integer, minimum: 1, maximum: 2147483647, description: "The size of the tenant's default pool." }
+        max_dags: { type: integer, nullable: true, minimum: 0, maximum: 2147483647, description: "The most DAGs the tenant may register; 0 is unlimited." }
+        max_runs_per_day: { type: integer, nullable: true, minimum: 0, maximum: 2147483647, description: "The most runs the tenant may start in a day; 0 is unlimited." }
+        min_schedule_interval_seconds: { type: integer, nullable: true, minimum: 0, maximum: 2147483647, description: "The shortest schedule interval a DAG of the tenant may have; 0 is no floor." }
+        max_task_pool_slots: { type: integer, nullable: true, minimum: 0, maximum: 2147483647, description: "The most pool slots one task of the tenant may take; 0 is unlimited." }
+
+    ServiceTenant:
+      type: object
+      required: [name, created]
+      properties:
+        name: { type: string }
+        created: { type: boolean, description: "Whether this call created the tenant." }
+
+    ServiceUserRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string }
+        roles:
+          type: array
+          description: The user's roles, exactly; each must be a role of the tenant.
+          items: { type: string }
+
+    ServiceUser:
+      type: object
+      required: [id, tenant, email, roles, created]
+      properties:
+        id: { type: string }
+        tenant: { type: string }
+        email: { type: string }
+        roles:
+          type: array
+          items: { type: string }
+        created: { type: boolean, description: "Whether this call created the user." }
+
+    TenantSuspensionRequest:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [hold, drain, stop]
+          description: >-
+            hold lets queued and running work finish; drain also dispatches
+            no task of the tenant; stop also fails its queued and running
+            task instances.
+        reason: { type: string, description: "Why, as the audit log and the UI show it." }
+
+    TenantSuspension:
+      type: object
+      required: [tenant, suspended]
+      properties:
+        tenant: { type: string }
+        suspended: { type: boolean }
+        mode: { type: string, enum: [hold, drain, stop], description: "Present while suspended." }
+        reason: { type: string, description: "Present while suspended, when one was given." }
+        suspended_at: { type: string, format: date-time, description: "When the suspension started; present while suspended." }
+
+    UsageEvent:
+      type: object
+      required: [cursor, tenant, dag_id, run_id, task_instance_id, task_id, map_index, try_number, attempt_epoch, revision, state, previous_state, pool_slots, started_at, ended_at, recorded_at]
+      description: >-
+        One usage event. The attempt is (task_instance_id, try_number,
+        attempt_epoch); with revision it is the key a consumer dedupes on.
+      properties:
+        cursor: { type: string, description: "This event's cursor, opaque; send it back as after to read the events that follow it." }
+        tenant: { type: string }
+        dag_id: { type: string }
+        run_id: { type: string }
+        task_instance_id: { type: string }
+        task_id: { type: string }
+        map_index: { type: integer }
+        try_number: { type: integer }
+        attempt_epoch: { type: integer, description: "Grows when the platform re-places an attempt after an infrastructure fault, with the same try_number." }
+        revision: { type: integer, description: "0 for the attempt's end, then 1, 2 and so on for each later mark; the highest is the attempt's state." }
+        state: { type: string, description: "The state the task instance reached." }
+        previous_state: { type: string }
+        pool_slots: { type: integer }
+        started_at: { type: string, format: date-time, nullable: true, description: "Null for a task that never started." }
+        ended_at: { type: string, format: date-time, nullable: true }
+        last_failure_kind: { type: string, description: "infra on an attempt the platform failed; absent otherwise." }
+        recorded_at: { type: string, format: date-time }
+
+    UsageEventPage:
+      type: object
+      required: [events, next_cursor, has_more]
+      properties:
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/UsageEvent" }
+        next_cursor: { type: string, description: "The cursor of the last event of the page, or the after of the request when the page is empty. Store it once the page's events are stored." }
+        has_more: { type: boolean, description: "True when the page is full, so another may follow at once." }
+
+    UsageGone:
+      allOf:
+        - $ref: "#/components/schemas/Error"
+        - type: object
+          required: [oldest_cursor]
+          properties:
+            oldest_cursor: { type: string, description: "The cursor to resume from; every event after it is still kept." }
+
     Error:
       type: object
       properties:

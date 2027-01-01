@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  **The operator service API is in the OpenAPI document.** Its routes under `/api/v2/service/` (tenants, users linked to a trusted issuer, tenant suspension and usage events) are described in `docs/api/openapi.yaml` and the [API reference](https://dexaflow.dexadata.ai/reference/api/) under the `Service` tag, with the service token as their own security scheme, so the API break check covers them. The [stability levels](https://dexaflow.dexadata.ai/project/stability/) page now names the Stable Go packages, and `pkg/mcp` is Experimental, as the MCP server is.
+time: 2027-01-01T22:30:00.000000+00:00

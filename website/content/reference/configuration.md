@@ -1558,7 +1558,10 @@ provider, an internal platform team) creates tenants and their users from its
 own automation instead of writing to the database. Creating a tenant besides
 `default` needs `tenancy.mode: multi` ([Multitenancy](/operate/multitenancy/)). With `auth.service_token`
 set, the endpoints below accept `Authorization: Bearer <service token>`; a
-user session never reaches them. Each is idempotent.
+user session never reaches them. Each is idempotent. The routes, their bodies
+and their refusals are in the [API reference](/reference/api/) under the `Service` tag,
+with the service token as their security scheme; they are Stable from 1.0.0
+([ADR 0133](/project/adrs/0133-the-1.0-contract-and-the-road-to-it/#amendment-2027-01-01-the-go-packages-and-the-operator-service-api-by-name)).
 
 `PUT /api/v2/service/tenants/{tenant}` with an optional
 `{"display_name": "Acme Corp"}` creates the tenant (1-63 lowercase letters,

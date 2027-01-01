@@ -14,7 +14,7 @@ The server checks the size limit and the declared schema of a value before it re
 
 A [Backend](<#Backend>) that is also a [BatchBackend](<#BatchBackend>) reads several keys in one round trip, which the server uses when a task pulls many values at once; any other backend is read one key at a time.
 
-Everything exported here follows the pkg/ compatibility rule of ADR 0099: no breaking change in a patch release.
+Everything exported here is Stable \(ADR 0133\): within the 1.x line it only gains things, and a removal waits for 2.0.0 after a deprecation of two minors. Before 1.0.0 the pkg/ rule of ADR 0099 applies.
 
 ## Index
 
@@ -39,7 +39,7 @@ var ErrNotFound = errors.New("xcom not found")
 ```
 
 <a name="Backend"></a>
-## type [Backend](<https://github.com/dexadata/dexaflow/blob/main/pkg/xcomstore/xcomstore.go#L54-L59>)
+## type [Backend](<https://github.com/dexadata/dexaflow/blob/main/pkg/xcomstore/xcomstore.go#L55-L60>)
 
 Backend stores XCom entries with a time to live.
 
@@ -157,7 +157,7 @@ true
 </details>
 
 <a name="BatchBackend"></a>
-## type [BatchBackend](<https://github.com/dexadata/dexaflow/blob/main/pkg/xcomstore/xcomstore.go#L66-L68>)
+## type [BatchBackend](<https://github.com/dexadata/dexaflow/blob/main/pkg/xcomstore/xcomstore.go#L67-L69>)
 
 BatchBackend is an optional interface of a [Backend](<#Backend>) that reads several keys in one round trip. entries and found have the length of keys, and found\[i\] is false when keys\[i\] is absent or expired; err is for a failure of the whole read. An err wrapping [ErrCorruptEntry](<#ErrCorruptEntry>) makes the caller read the keys one by one instead, so a single undecodable entry fails alone.
 
@@ -168,7 +168,7 @@ type BatchBackend interface {
 ```
 
 <a name="Entry"></a>
-## type [Entry](<https://github.com/dexadata/dexaflow/blob/main/pkg/xcomstore/xcomstore.go#L34-L43>)
+## type [Entry](<https://github.com/dexadata/dexaflow/blob/main/pkg/xcomstore/xcomstore.go#L35-L44>)
 
 Entry is a stored XCom value together with its metadata.
 

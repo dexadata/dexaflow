@@ -20,6 +20,8 @@ mcp.AddTool(s, &mcpsdk.Tool{Name: "runbook", Description: "..."}, runbook)
 http.ListenAndServe(addr, mcp.HTTPHandler(s, mcp.ProtectedResource{}))
 ```
 
+This package is Experimental, as the MCP server is \(ADR 0133\): it may change or go away in any minor release, and the API break check lists its changes without failing on them.
+
 ## Index
 
 - [Constants](<#constants>)
@@ -47,7 +49,7 @@ const CapabilitiesURI = imcp.CapabilitiesURI
 ```
 
 <a name="AddTool"></a>
-## func [AddTool](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L95>)
+## func [AddTool](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L99>)
 
 ```go
 func AddTool[In, Out any](s *Server, t *mcpsdk.Tool, h ToolHandler[In, Out])
@@ -147,7 +149,7 @@ map[owners:[data-eng] url:https://wiki.example.com/runbooks/sales]
 </details>
 
 <a name="HTTPHandler"></a>
-## func [HTTPHandler](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L113>)
+## func [HTTPHandler](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L117>)
 
 ```go
 func HTTPHandler(s *Server, pr ProtectedResource) http.Handler
@@ -156,7 +158,7 @@ func HTTPHandler(s *Server, pr ProtectedResource) http.Handler
 HTTPHandler serves s over Streamable HTTP at POST /mcp, statelessly, with pr's metadata when it is set.
 
 <a name="LoadPlanKey"></a>
-## func [LoadPlanKey](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L59>)
+## func [LoadPlanKey](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L63>)
 
 ```go
 func LoadPlanKey(path string) ([]byte, error)
@@ -165,7 +167,7 @@ func LoadPlanKey(path string) ([]byte, error)
 LoadPlanKey reads a run control plan key of at least 32 bytes from path.
 
 <a name="ValidateUIBaseURL"></a>
-## func [ValidateUIBaseURL](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L62>)
+## func [ValidateUIBaseURL](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L66>)
 
 ```go
 func ValidateUIBaseURL(s string) error
@@ -174,7 +176,7 @@ func ValidateUIBaseURL(s string) error
 ValidateUIBaseURL reports whether s can be given to WithUIBaseURL.
 
 <a name="Option"></a>
-## type [Option](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L46>)
+## type [Option](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L50>)
 
 Option configures NewServer.
 
@@ -183,7 +185,7 @@ type Option = imcp.Option
 ```
 
 <a name="WithRunControl"></a>
-### func [WithRunControl](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L56>)
+### func [WithRunControl](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L60>)
 
 ```go
 func WithRunControl(key []byte) Option
@@ -192,7 +194,7 @@ func WithRunControl(key []byte) Option
 WithRunControl registers the run control tools \(trigger\_run, clear\_task, pause\_dag, unpause\_dag, apply\_plan\), with key signing their plans. A nil key draws a random one, enough for a single stdio process; replicas of an HTTP server must share a key, read with LoadPlanKey.
 
 <a name="WithUIBaseURL"></a>
-### func [WithUIBaseURL](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L50>)
+### func [WithUIBaseURL](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L54>)
 
 ```go
 func WithUIBaseURL(base string) Option
@@ -201,7 +203,7 @@ func WithUIBaseURL(base string) Option
 WithUIBaseURL makes results carry web\_url links into the Dexaflow UI served at base. Check base with ValidateUIBaseURL first; "" leaves links off.
 
 <a name="ProtectedResource"></a>
-## type [ProtectedResource](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L66>)
+## type [ProtectedResource](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L70>)
 
 ProtectedResource is the OAuth protected resource metadata \(RFC 9728\) the HTTP transport serves; the zero value serves none.
 
@@ -210,7 +212,7 @@ type ProtectedResource = imcp.ProtectedResource
 ```
 
 <a name="Server"></a>
-## type [Server](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L71-L73>)
+## type [Server](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L75-L77>)
 
 Server is a Dexaflow MCP server: the stock read tools, resources and prompts, the run control tools when enabled, and any tool added with AddTool.
 
@@ -221,7 +223,7 @@ type Server struct {
 ```
 
 <a name="NewServer"></a>
-### func [NewServer](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L78>)
+### func [NewServer](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L82>)
 
 ```go
 func NewServer(api *apiclient.ClientWithResponses, serverURL, version string, transport Transport, opts ...Option) *Server
@@ -230,7 +232,7 @@ func NewServer(api *apiclient.ClientWithResponses, serverURL, version string, tr
 NewServer builds a server that reaches the control plane at serverURL through api. On TransportHTTP, api should carry no token: each request's own bearer is used instead. version is reported to clients.
 
 <a name="Server.SDK"></a>
-### func \(\*Server\) [SDK](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L84>)
+### func \(\*Server\) [SDK](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L88>)
 
 ```go
 func (s *Server) SDK() *mcpsdk.Server
@@ -239,7 +241,7 @@ func (s *Server) SDK() *mcpsdk.Server
 SDK returns the go\-sdk server, to run it over a transport \(Run with &mcpsdk.StdioTransport\{\}\) or to add resources and prompts.
 
 <a name="ToolHandler"></a>
-## type [ToolHandler](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L89>)
+## type [ToolHandler](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L93>)
 
 ToolHandler handles a call of a tool added with AddTool. api is the control\-plane client of the caller; the other arguments and results are those of a go\-sdk typed tool handler.
 
@@ -248,7 +250,7 @@ type ToolHandler[In, Out any] func(ctx context.Context, api *apiclient.ClientWit
 ```
 
 <a name="Transport"></a>
-## type [Transport](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L34>)
+## type [Transport](<https://github.com/dexadata/dexaflow/blob/main/pkg/mcp/mcp.go#L38>)
 
 Transport selects the identity policy of a server.
 

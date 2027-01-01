@@ -10,7 +10,7 @@ import "github.com/dexadata/dexaflow/pkg/server"
 
 Package server runs the Dexaflow control plane from another Go program \(ADR 0099\). Run with no options behaves exactly as the dexaflow\-server binary, which is itself a thin caller of this package.
 
-Compatibility: a patch release never breaks an exported identifier of this package. A minor may, after the identifier was marked Deprecated in the previous minor, with a changelog entry that says what to use instead.
+Compatibility: everything exported here is Stable \(ADR 0133\). Within the 1.x line it only gains things, and a removal waits for 2.0.0 after a deprecation of two minors. Before 1.0.0 the pkg/ rule of ADR 0099 applies: no break in a patch, and a removal one minor after a deprecation.
 
 ## Index
 
@@ -37,7 +37,7 @@ var ErrDatabaseReplaced = serverapp.ErrDatabaseReplaced
 ```
 
 <a name="ExitCode"></a>
-## func [ExitCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L183>)
+## func [ExitCode](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L184>)
 
 ```go
 func ExitCode(err error) int
@@ -46,7 +46,7 @@ func ExitCode(err error) int
 ExitCode is the process exit code for an error Run returned: 0 for nil, 3 for ErrDatabaseReplaced, 1 for anything else.
 
 <a name="Run"></a>
-## func [Run](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L172>)
+## func [Run](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L173>)
 
 ```go
 func Run(ctx context.Context, opts ...Option) error
@@ -89,7 +89,7 @@ func main() {
 </details>
 
 <a name="Option"></a>
-## type [Option](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L33>)
+## type [Option](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L34>)
 
 Option changes how Run builds the server. More options come in later releases \(ADR 0099 §3\); adding one is not a breaking change.
 
@@ -98,7 +98,7 @@ type Option func(*settings)
 ```
 
 <a name="WithAdmission"></a>
-### func [WithAdmission](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L58>)
+### func [WithAdmission](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L59>)
 
 ```go
 func WithAdmission(h admission.Hook) Option
@@ -146,7 +146,7 @@ func main() {
 </details>
 
 <a name="WithAuthenticator"></a>
-### func [WithAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L134>)
+### func [WithAuthenticator](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L135>)
 
 ```go
 func WithAuthenticator(a authn.Authenticator) Option
@@ -218,7 +218,7 @@ func main() {
 </details>
 
 <a name="WithConfigFile"></a>
-### func [WithConfigFile](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L43>)
+### func [WithConfigFile](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L44>)
 
 ```go
 func WithConfigFile(path string) Option
@@ -259,7 +259,7 @@ func main() {
 </details>
 
 <a name="WithLogSink"></a>
-### func [WithLogSink](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L73>)
+### func [WithLogSink](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L74>)
 
 ```go
 func WithLogSink(sink logsink.Sink) Option
@@ -341,7 +341,7 @@ func main() {
 </details>
 
 <a name="WithTrustedIssuer"></a>
-### func [WithTrustedIssuer](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L154>)
+### func [WithTrustedIssuer](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L155>)
 
 ```go
 func WithTrustedIssuer(ti authn.TrustedIssuer, allowedOrigins ...string) Option
@@ -401,7 +401,7 @@ func main() {
 </details>
 
 <a name="WithUIServer"></a>
-### func [WithUIServer](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L113>)
+### func [WithUIServer](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L114>)
 
 ```go
 func WithUIServer(ui UIServer) Option
@@ -460,7 +460,7 @@ func main() {
 </details>
 
 <a name="WithXComBackend"></a>
-### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L89>)
+### func [WithXComBackend](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L90>)
 
 ```go
 func WithXComBackend(backend xcomstore.Backend) Option
@@ -553,7 +553,7 @@ func main() {
 </details>
 
 <a name="UIServer"></a>
-## type [UIServer](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L103-L106>)
+## type [UIServer](<https://github.com/dexadata/dexaflow/blob/main/pkg/server/server.go#L104-L107>)
 
 UIServer serves a web UI in place of the embedded one. The server mounts StaticHandler under /static/, with that prefix stripped from the request path, and calls Index for every other GET that matches no API or /ui/ route, with the base path the UI is served under. Index is reached only with a valid session: a visitor without one is redirected to the server's own sign\-in page first, so a UI never renders for a signed\-out visitor.
 
