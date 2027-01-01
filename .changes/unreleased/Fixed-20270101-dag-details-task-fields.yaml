@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **DAG details and tasks read as on Airflow.** `GET /api/v2/dags/{dag_id}/details` counts the running runs in `active_runs_count`, answers `allowed_run_types` and `rerun_with_latest_version` as `null` and gives each param its `source`; `allowed_run_types` is `null` on the DAG reads too. `GET /api/v2/dags/{dag_id}/tasks` lists each task's params (the DAG's with source `dag`, its own with source `task`), its queue as `default` and the `ui_color` of its operator class.
+time: 2027-01-01T00:45:00.000000+00:00

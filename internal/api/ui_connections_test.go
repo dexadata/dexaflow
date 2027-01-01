@@ -561,7 +561,7 @@ func TestConnectionListMarksAnUnreadableExtra(t *testing.T) {
 	if extra, present := lost["extra"]; !present || extra != nil {
 		t.Errorf("unreadable connection extra = %#v (present %v), want JSON null", extra, present)
 	}
-	if pg := got["pg"]; pg == nil || pg["extra"] != `{"sslmode":"require"}` {
+	if pg := got["pg"]; pg == nil || pg["extra"] != `{"sslmode": "require"}` {
 		t.Errorf("readable connection = %v", pg)
 	} else if _, flagged := pg["extra_unreadable"]; flagged {
 		t.Errorf("readable connection carries extra_unreadable: %v", pg)

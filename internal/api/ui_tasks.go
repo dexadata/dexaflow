@@ -131,6 +131,7 @@ func toTaskResponse(spec domain.DAGSpec, t domain.TaskSpec) taskResponseDTO {
 	if t.Retries != nil {
 		retries = *t.Retries
 	}
+	queue := defaultQueue
 	return taskResponseDTO{
 		TaskID:            t.TaskID,
 		TaskDisplayName:   t.TaskID,
@@ -150,11 +151,12 @@ func toTaskResponse(spec domain.DAGSpec, t domain.TaskSpec) taskResponseDTO {
 		PoolSlots:               t.EffectivePoolSlots(),
 		PriorityWeight:          1,
 		WeightRule:              "downstream",
-		UIColor:                 "#fff",
+		Queue:                   &queue,
+		UIColor:                 uiColorOf(t),
 		UIFgColor:               "#000",
 		TemplateFields:          templateFieldsOf(t),
 		ExtraLinks:              []string{},
-		Params:                  json.RawMessage("{}"),
+		Params:                  taskParamsDict(spec, t),
 	}
 }
 
