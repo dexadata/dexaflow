@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  **Trademark policy and adopters list.** Add `TRADEMARKS.md` (covering Dexaflow and Dexadata marks alongside the Apache Airflow trademark notice), add `ADOPTERS.md` with pull-request instructions for organizations running Dexaflow, update `NOTICE` to reflect the embedded Apache Airflow 3.4.1 UI bundle, and link them from `README.md` (#1581).
+time: 2027-01-01T18:02:00.000000+00:00
