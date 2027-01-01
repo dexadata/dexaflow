@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -126,8 +127,14 @@ type devOptions struct {
 	runtimeSrc  string
 	serverBin   string
 	agentBin    string
-	noUp        bool
-	postgres    string // "auto" (default), "docker", or "managed" (relocatable PG, no Docker)
+	// engineBin pins the Dexa Engine binary; empty, Local looks for it
+	// (resolveEngineBin). Used only with the engine on.
+	engineBin string
+	// engineMaxConnections bounds the connections one stream task opens
+	// (no pool does it in Local).
+	engineMaxConnections int
+	noUp                 bool
+	postgres             string // "auto" (default), "docker", or "managed" (relocatable PG, no Docker)
 	// Resolved from ~/.dexaflow/config.yaml (written by `dexaflow setup`), not flags.
 	adminHash  string
 	adminEmail string
@@ -414,6 +421,8 @@ func newLiteCommand() *cobra.Command {
 	cmd.Flags().StringVar(&o.runtimeSrc, "runtime-src", "runtime/python", "source of the leoflow_runtime package installed into the dev venv")
 	cmd.Flags().StringVar(&o.serverBin, "server-bin", "", "dexaflow-server binary (default: PATH, then ./bin)")
 	cmd.Flags().StringVar(&o.agentBin, "agent-bin", "", "dexaflow-agent binary (default: PATH, then ./bin)")
+	cmd.Flags().StringVar(&o.engineBin, "engine-bin", "", "dexaflow-engine binary for stream tasks, with DEXAFLOW_EXPERIMENTAL_ENGINE=true (default: DEXAFLOW_ENGINE_BINARY, beside this binary, ~/.dexaflow/bin, PATH, then ./bin)")
+	cmd.Flags().IntVar(&o.engineMaxConnections, "engine-max-connections", defaultLiteEngineConnections, "most connections one stream task opens to its source, with DEXAFLOW_EXPERIMENTAL_ENGINE=true (Local has no pool per connection)")
 	cmd.Flags().BoolVar(&o.noUp, "no-up", false, "skip docker compose (Dexaflow Local's own Postgres is already running; this does not point Local at another database); the dev DB + venv are still provisioned")
 	cmd.Flags().BoolVar(&o.fresh, "fresh", false, "drop the local dev database first, so the session starts with nothing registered (DESTRUCTIVE: registered DAGs, runs and history)")
 	cmd.Flags().StringVar(&o.postgres, "postgres", datastoreAuto, "Postgres backend: 'auto' (default; the managed PG when a restore or an earlier --postgres managed pinned this install to it, else the Docker postgres:18 when the Docker daemon answers and has the Compose v2 plugin, else a managed relocatable PG under ~/.dexaflow on a Unix socket, no Docker), 'docker', or 'managed' (best on full distros; minimal hosts may lack its system libs)")
@@ -496,6 +505,12 @@ func runDev(cmd *cobra.Command, dir string, o devOptions) error {
 		return berr
 	}
 
+	// With Dexa Engine on, the engine binary is found and the executor
+	// settled first: the k3d pods would not run the engine Local checks (#2954).
+	engineEnv, eerr := prepareLiteEngine(ctx, cmd, &o)
+	if eerr != nil {
+		return eerr
+	}
 	// "auto" (the default) uses k3d when Docker is present, else the unsandboxed
 	// subprocess executor so `dexaflow lite` still runs without Docker.
 	o.executor = autoExecutor(cmd, o.executor)
@@ -513,6 +528,7 @@ func runDev(cmd *cobra.Command, dir string, o devOptions) error {
 	if err != nil {
 		return err
 	}
+	serverEnv = slices.Concat(serverEnv, engineEnv)
 
 	server, serr := startDevServer(ctx, cmd, serverBin, serverEnv)
 	if serr != nil {

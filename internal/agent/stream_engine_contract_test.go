@@ -14,10 +14,11 @@ import (
 
 // TestStreamEngineContract drives the real agent runner against the real
 // engine binary (ADR 0126 item 6): the agent writes the task and connections
-// files, the engine reads them, logs the attempt with its keys and refuses
-// the source connection before it dials, since sslmode require does not
-// verify the server: exit 3, a failure a retry repeats, with no credential
-// anywhere in the log. It runs when DEXAFLOW_ENGINE_CONTRACT_BINARY names a built
+// files, the engine reads them, logs the attempt with its keys and the
+// connection limit the Local edition sets, and refuses the source connection
+// before it dials, since sslmode require does not verify the server: exit 3,
+// a failure a retry repeats, with no credential anywhere in the log. It runs
+// when DEXAFLOW_ENGINE_CONTRACT_BINARY names a built
 // dexaflow-engine (the Engine workflow builds one); otherwise it skips.
 func TestStreamEngineContract(t *testing.T) {
 	bin := os.Getenv("DEXAFLOW_ENGINE_CONTRACT_BINARY")
@@ -33,6 +34,7 @@ func TestStreamEngineContract(t *testing.T) {
 	sink := &recordingSink{}
 	r := newRunner(client, &fakeCmd{}, sink)
 	r.Cmd = NewExecRunner()
+	r.Env = append(os.Environ(), engineMaxConnectionsEnv+"=2")
 	r.ReturnPath = filepath.Join(t.TempDir(), "return_value.json")
 	r.FinalFailurePath = filepath.Join(t.TempDir(), "final_failure.txt")
 	r.TmpDir = filepath.Join(t.TempDir(), "tmp")
@@ -57,6 +59,7 @@ func TestStreamEngineContract(t *testing.T) {
 		`"attempt_epoch":3`,
 		`"source_conn_id":"pg_main","source_conn_type":"postgres"`,
 		`"sink_conn_id":"lake","sink_conn_type":"aws"`,
+		`"max_connections":2`,
 		`connection pg_main: invalid stream: sslmode \"require\" is not supported`,
 	} {
 		if !strings.Contains(log, want) {
