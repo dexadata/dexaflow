@@ -457,7 +457,10 @@ these differences:
   0.6.3 CLI.
 - **Operator names.** A graph node and a task instance's `operator` and
   `operator_name` carry the operator class (`BigQueryInsertJobOperator`,
-  `ExternalTaskSensor`), not the Dexaflow task type (#2847).
+  `ExternalTaskSensor`), not the Dexaflow task type (#2847). For a TaskFlow
+  task, `operator_name` is the decorator (`@task`, `@task.branch`) and
+  `operator` the class behind it (`_PythonDecoratedOperator`), as on Airflow
+  (#3112).
 - **Notes.** `PATCH .../dagRuns/{dag_run_id}` with `{"note": ...}` and
   `PATCH .../taskInstances/{task_id}` with `{"note": ...}` store the note;
   `null` or an empty string clears it, and `update_mask` limits the write to

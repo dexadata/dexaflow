@@ -308,3 +308,15 @@ func TestToDagRunDTOReportsTriggeredBy(t *testing.T) {
 		t.Errorf("an unknown run type reads triggered_by %q, want null", *got)
 	}
 }
+
+// TestTaskInstanceOperatorIsTheClass pins #3112: a task instance's operator is
+// the Airflow class and operator_name the name the UI shows.
+func TestTaskInstanceOperatorIsTheClass(t *testing.T) {
+	dto := toTaskInstanceDTO(domain.TaskInstance{TaskID: "a", Operator: "@task"})
+	if dto.Operator == nil || *dto.Operator != "_PythonDecoratedOperator" {
+		t.Errorf("operator = %v, want _PythonDecoratedOperator", dto.Operator)
+	}
+	if dto.OperatorName == nil || *dto.OperatorName != "@task" {
+		t.Errorf("operator_name = %v, want @task", dto.OperatorName)
+	}
+}

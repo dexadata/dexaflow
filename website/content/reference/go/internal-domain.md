@@ -35,6 +35,7 @@ Package domain defines the core Dexaflow types \(DAG, Task, project config\) and
 - [func Marked\(before, after DAGSpec\) \[\]string](<#Marked>)
 - [func MinScheduleInterval\(expr string\) \(time.Duration, bool\)](<#MinScheduleInterval>)
 - [func NewTenantSchemaCompiler\(\) \*jsonschema.Compiler](<#NewTenantSchemaCompiler>)
+- [func OperatorClassName\(stored string\) string](<#OperatorClassName>)
 - [func ParseCron\(expr string\) \(cron.Schedule, error\)](<#ParseCron>)
 - [func ParseCronIn\(expr, tz string\) \(cron.Schedule, error\)](<#ParseCronIn>)
 - [func Safef\(class error, format string, a ...any\) error](<#Safef>)
@@ -837,6 +838,15 @@ func NewTenantSchemaCompiler() *jsonschema.Compiler
 ```
 
 NewTenantSchemaCompiler returns a JSON Schema compiler for a schema a tenant wrote, such as a DAG param schema. Add the schema under TenantSchemaURL so errors never name a local path. It resolves references into the schema itself \(its "$defs"\) and the standard draft meta\-schemas the library ships, and refuses every other "$ref": no local file and no remote URL is loaded.
+
+<a name="OperatorClassName"></a>
+## func [OperatorClassName](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/operator_class.go#L140>)
+
+```go
+func OperatorClassName(stored string) string
+```
+
+OperatorClassName is the operator field of a task instance as Airflow serves it \(\#3112\): the class of the operator the instance ran, where the stored operator is the name the UI shows \(OperatorName\). A TaskFlow decorator's name gives the decorated operator's class, a type stored before \#2847 the class it stands for, and any other class stays as stored.
 
 <a name="ParseCron"></a>
 ## func [ParseCron](<https://github.com/dexadata/dexaflow/blob/main/internal/domain/schedule.go#L68>)
