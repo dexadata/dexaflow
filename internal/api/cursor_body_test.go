@@ -128,13 +128,14 @@ func TestDagRunsBodyCursorsWithoutKeysetStore(t *testing.T) {
 }
 
 // A client that sends no cursor (Airflow 3.2 and every existing integration)
-// gets the body it always got: no cursor fields.
+// keeps every field it always got; the cursor fields come as null, as Airflow
+// 3.3 itself answers such a request (#3112).
 func TestDagRunsNoCursorParamKeepsBody(t *testing.T) {
 	repo := &keysetRunRepo{fakeRunRepo: fakeRunRepo{runs: fiveRuns()}}
 	rec := authGet(keysetRunServer(repo), http.MethodGet, "/api/v2/dags/etl/dagRuns?limit=2", "")
-	_, _, keys := decodeRunPage(t, rec.Body.Bytes())
-	if len(keys) != 2 {
-		t.Fatalf("body keys = %v, want exactly dag_runs and total_entries", keys)
+	p := getCursorPage(t, func(string) (int, []byte) { return rec.Code, rec.Body.Bytes() }, "")
+	if p.runIDs() == "" || p.TotalEntries != 5 || p.NextCursor != nil || p.PreviousCursor != nil {
+		t.Fatalf("no-cursor body = %s, want the runs, total 5 and null cursors", rec.Body.String())
 	}
 }
 
@@ -189,15 +190,53 @@ func TestTaskInstancesBodyCursorsWalkBothWays(t *testing.T) {
 		t.Fatalf("previous of page 2 = %s, want a,b", back.taskIDs())
 	}
 
-	// Without a cursor parameter the body keeps its 3.2 shape.
+	// Without a cursor parameter the cursor fields are null.
 	code, body := get("/api/v2/dags/etl/dagRuns/r1/taskInstances?limit=2")
 	var raw map[string]json.RawMessage
-	if code != http.StatusOK || json.Unmarshal(body, &raw) != nil || len(raw) != 2 {
-		t.Fatalf("no-cursor body = %d %s, want exactly task_instances and total_entries", code, body)
+	if code != http.StatusOK || json.Unmarshal(body, &raw) != nil || string(raw["next_cursor"]) != "null" || string(raw["previous_cursor"]) != "null" {
+		t.Fatalf("no-cursor body = %d %s, want null cursor fields", code, body)
 	}
 
 	// A cursor this server did not issue is the client's error.
 	if code, _ := get(base + "garbage!"); code != http.StatusBadRequest {
 		t.Errorf("garbage cursor = %d, want 400", code)
+	}
+}
+
+// An offset page names the cursor fields too, as null, the way Airflow 3.3
+// answers every run and task instance list (#3112); total_entries is exact, so
+// total_entries_limit stays null on a cursor page as well.
+func TestCollectionsNameCursorFieldsAsNull(t *testing.T) {
+	repo := &keysetRunRepo{fakeRunRepo: fakeRunRepo{runs: fiveRuns()}}
+	srv := keysetRunServer(repo)
+	for _, path := range []string{
+		"/api/v2/dags/etl/dagRuns?limit=2",
+		"/api/v2/dags/etl/dagRuns?limit=2&cursor=",
+	} {
+		rec := authGet(srv, http.MethodGet, path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d (%s)", path, rec.Code, rec.Body.String())
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		for _, k := range []string{"next_cursor", "previous_cursor", "total_entries_limit"} {
+			if _, ok := raw[k]; !ok {
+				t.Errorf("GET %s: body has no %s", path, k)
+			}
+		}
+		if string(raw["total_entries_limit"]) != "null" {
+			t.Errorf("GET %s: total_entries_limit = %s, want null", path, raw["total_entries_limit"])
+		}
+	}
+	body, err := json.Marshal(taskInstanceCollectionDTO{TaskInstances: []taskInstanceDTO{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{`"next_cursor":null`, `"previous_cursor":null`, `"total_entries_limit":null`} {
+		if !strings.Contains(string(body), k) {
+			t.Errorf("task instance collection %s lacks %s", body, k)
+		}
 	}
 }
