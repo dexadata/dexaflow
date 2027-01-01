@@ -77,6 +77,8 @@ type checker struct {
 	excusedWindows map[time.Time]bool
 	excused        float64
 	lastExcused    float64
+	// inc is the memory of the incremental tick checks (incremental.go).
+	inc incrementalState
 }
 
 func newChecker(o options) *checker {
@@ -185,10 +187,11 @@ func (c *checker) expectedStepDowns(s sample, since float64) float64 {
 }
 
 // leaderWindowKinds are the declared faults that take leadership away by
-// design (test/soak/cluster/driver-entry.sh, cloudsql-drill.sh and upgrade.sh).
+// design (test/soak/cluster/driver-entry.sh, cloudsql-drill.sh and upgrade.sh,
+// and soak.sh's pgrestart and leaderloss, which end the leader's lock session).
 var leaderWindowKinds = map[string]bool{
 	"leaderkill": true, "standbytakeover": true, "zoneloss": true, "clockskew": true, "drain": true, "sqlfailover": true, "pitr": true,
-	"upgrade": true,
+	"upgrade": true, "pgrestart": true, "leaderloss": true,
 }
 
 // Check evaluates every invariant and returns the violations for this sample.
@@ -225,6 +228,7 @@ func (c *checker) Check(s sample) []violation {
 	// still worth catching, when the control plane that produced it has exited.
 	// Only the checks that describe a live system are suppressed.
 	c.checkCorrectness(s, add)
+	c.checkDrift(s, add)
 
 	// The same holds for the datastore (#1257). The monitor reads its
 	// invariants from the metadatabase, so with the database gone every DAG
@@ -252,6 +256,7 @@ func (c *checker) Check(s sample) []violation {
 	}
 	c.unreachable = 0
 
+	c.checkIncrementalActive(s, add)
 	c.checkWedges(s, add)
 	c.checkLiveness(s, add)
 	c.checkCadence(s, add)

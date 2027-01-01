@@ -23,9 +23,9 @@ import (
 // with no run and no active run before it is missed_slot, and fails the soak.
 
 // slotJudgeLag is how long after a slot came due the check waits before it
-// calls the slot missed. Lateness has its own check; this one only asks whether
-// the run exists, so it waits long enough that a late run is not mistaken for a
-// missing one.
+// calls the slot missed (--slot-judge-lag). Lateness has its own check; this
+// one only asks whether the run exists, so it waits long enough that a late run
+// is not mistaken for a missing one.
 const slotJudgeLag = 20 * time.Minute
 
 // slotLookback bounds each reconciliation to the recent past. Slots older than
@@ -34,7 +34,7 @@ const slotLookback = 3 * time.Hour
 
 // slotBootGrace skips the slots due while the harness was still bringing the
 // control plane up: a run cannot be created by a scheduler that does not exist
-// yet.
+// yet (--slot-boot-grace).
 const slotBootGrace = 10 * time.Minute
 
 // slotFinding is one due instant with no scheduled run.
@@ -110,11 +110,11 @@ func reconcileSlots(dagID string, slots []time.Time, runs []runSpan) []slotFindi
 // now-lag] and fills s.SlotFindings. The checker deduplicates across samples.
 func (c *collector) slots(ctx context.Context, s *sample, started time.Time) error {
 	now := s.At
-	from := started.Add(slotBootGrace)
+	from := started.Add(c.o.slotBootGrace)
 	if lb := now.Add(-slotLookback); lb.After(from) {
 		from = lb
 	}
-	to := now.Add(-slotJudgeLag)
+	to := now.Add(-c.o.slotJudgeLag)
 	if !from.Before(to) {
 		return nil
 	}

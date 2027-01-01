@@ -133,6 +133,18 @@ type sample struct {
 	StepDowns      metric `json:"scheduler_step_downs_total"`
 	Undispatchable metric `json:"tasks_undispatchable_total"`
 	DispatchAtCap  metric `json:"dispatch_at_capacity_total"`
+	// The incremental tick (ADR 0115), read only to judge
+	// --incremental-tick shadow or on. Cumulative per control-plane process,
+	// so a restart resets them.
+	ShadowDrift  metric `json:"scheduler_shadow_drift_total"`
+	ResyncDrift  metric `json:"scheduler_resync_drift_total"`
+	Failovers    metric `json:"scheduler_database_failovers_total"`
+	ViewNotReady metric `json:"scheduler_view_not_ready_total"`
+	// PlanFeed is whether the plan_changes switch is set into the future. A
+	// leader in shadow or on renews it every 30 s and a leader in off clears
+	// it (ADR 0115 section 1), so it is the proof that a leader in the mode
+	// under test is alive.
+	PlanFeed bool `json:"plan_feed_switch_on"`
 
 	// Budget. DBBytes is the metadatabase; DBClusterBytes is every database on
 	// the same volume (the operator leg writes into soak_warehouse), which is
@@ -267,7 +279,9 @@ func (c *collector) Sample(ctx context.Context, started time.Time) (sample, erro
 	// Liveness first: it is the one reading that is still meaningful when
 	// everything below fails.
 	s.SchedulerHealth, s.HealthSource, s.APIReachable = c.health(ctx)
-	s.StepDowns, s.Undispatchable, s.DispatchAtCap = c.counters(ctx)
+	sc := c.counters(ctx)
+	s.StepDowns, s.Undispatchable, s.DispatchAtCap = sc.StepDowns, sc.Undispatchable, sc.DispatchAtCap
+	s.ShadowDrift, s.ResyncDrift, s.Failovers, s.ViewNotReady = sc.ShadowDrift, sc.ResyncDrift, sc.Failovers, sc.ViewNotReady
 	s.FreeBytes = freeBytes(c.o.outDir)
 	s.DataBytes = dirsBytes(splitDirs(c.o.dataDir))
 
@@ -288,6 +302,7 @@ func (c *collector) Sample(ctx context.Context, started time.Time) (sample, erro
 	keep(c.cadence(qctx, &s, started))
 	keep(c.slots(qctx, &s, started))
 	keep(c.dbSize(qctx, &s))
+	keep(c.planFeedSwitch(qctx, &s))
 
 	// The probe goes last so a slow probe does not distort the gauges above, and
 	// the trivial round trip goes immediately before it so the two share their
@@ -578,28 +593,79 @@ func (c *collector) schedulerStatus(ctx context.Context, base string) (status st
 //
 // It parses the exposition format with a line scanner rather than pulling
 // prometheus/common into the module's direct requirements for three numbers.
-func (c *collector) counters(ctx context.Context) (stepDowns, undispatchable, atCapacity metric) {
+func (c *collector) counters(ctx context.Context) scraped {
+	none := scraped{
+		StepDowns: nanMetric(), Undispatchable: nanMetric(), DispatchAtCap: nanMetric(),
+		ShadowDrift: nanMetric(), ResyncDrift: nanMetric(), Failovers: nanMetric(), ViewNotReady: nanMetric(),
+	}
 	if c.o.metricsURL == "" {
-		return nanMetric(), nanMetric(), nanMetric()
+		return none
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.o.metricsURL, "/")+metricsPath(c.o.metricsURL), http.NoBody)
 	if err != nil {
-		return nanMetric(), nanMetric(), nanMetric()
+		return none
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nanMetric(), nanMetric(), nanMetric()
+		return none
 	}
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // best-effort close of a scrape response
 	if resp.StatusCode != http.StatusOK {
-		return nanMetric(), nanMetric(), nanMetric()
+		return none
 	}
-	sc := bufio.NewScanner(io.LimitReader(resp.Body, 8<<20))
+	return parseCounters(io.LimitReader(resp.Body, 8<<20))
+}
+
+// planFeedSwitch reads whether a leader keeps the plan_changes switch set.
+// A schema without the table (a release before 0.6.1) reads as off.
+func (c *collector) planFeedSwitch(ctx context.Context, s *sample) error {
+	const q = `SELECT coalesce(bool_or(enabled_until > now()), false) FROM plan_changes_switch`
+	if err := c.pool.QueryRow(ctx, q).Scan(&s.PlanFeed); err != nil {
+		if c.o.incrementalTick == "" || c.o.incrementalTick == "off" {
+			return nil
+		}
+		return fmt.Errorf("plan feed switch: %w", err)
+	}
+	return nil
+}
+
+// scraped is what one scrape of the metrics listener reads. Every value is
+// NaN when the page could not be read.
+type scraped struct {
+	StepDowns, Undispatchable, DispatchAtCap metric
+	// The incremental tick's families (ADR 0115). A labeled counter that
+	// never moved has no series at all, so on a page that was read an absent
+	// family is zero, not "not scraped".
+	ShadowDrift, ResyncDrift, Failovers, ViewNotReady metric
+}
+
+// counterIndex maps a family suffix (after dexaflow_ or leoflow_) to its slot
+// in parseCounters' accumulator.
+var counterIndex = map[string]int{
+	"scheduler_step_downs_total":   0,
+	"tasks_undispatchable_total":   1,
+	"dispatch_at_capacity_total":   2,
+	"scheduler_shadow_drift_total": 3,
+	"scheduler_resync_drift_total": 4,
+}
+
+// decisionIndex maps a dexaflow_scheduler_decisions_total decision_type to its
+// slot in parseCounters' accumulator.
+var decisionIndex = map[string]int{
+	"database_failover": 5,
+	"view_not_ready":    6,
+}
+
+// parseCounters reads an exposition page. It parses the format with a line
+// scanner rather than pulling prometheus/common into the module's direct
+// requirements for a handful of numbers.
+func parseCounters(r io.Reader) scraped {
+	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	// A control plane since the rename publishes each family twice, as
 	// dexaflow_* and leoflow_*; an older one only as leoflow_*. Sum per prefix
 	// and use dexaflow_ when it is there, so nothing is counted twice.
-	sums := map[string]*[3]metric{"dexaflow_": {}, "leoflow_": {}}
+	sums := map[string]*[7]metric{"dexaflow_": {}, "leoflow_": {}}
 	seen := map[string]bool{}
 	for sc.Scan() {
 		line := sc.Text()
@@ -615,16 +681,14 @@ func (c *collector) counters(ctx context.Context) (stepDowns, undispatchable, at
 			if !ok {
 				continue
 			}
-			switch suffix {
-			case "scheduler_step_downs_total":
-				acc[0] += metric(val)
-			case "tasks_undispatchable_total":
-				acc[1] += metric(val)
-			case "dispatch_at_capacity_total":
-				acc[2] += metric(val)
-			default:
+			i, ok := counterIndex[suffix]
+			if !ok && suffix == "scheduler_decisions_total" {
+				i, ok = decisionIndex[labelValue(line, "decision_type")]
+			}
+			if !ok {
 				continue
 			}
+			acc[i] += metric(val)
 			seen[prefix] = true
 		}
 	}
@@ -632,7 +696,20 @@ func (c *collector) counters(ctx context.Context) (stepDowns, undispatchable, at
 	if seen["dexaflow_"] {
 		use = sums["dexaflow_"]
 	}
-	return use[0], use[1], use[2]
+	return scraped{
+		StepDowns: use[0], Undispatchable: use[1], DispatchAtCap: use[2],
+		ShadowDrift: use[3], ResyncDrift: use[4], Failovers: use[5], ViewNotReady: use[6],
+	}
+}
+
+// labelValue returns the value of label key on one exposition line, or "".
+func labelValue(line, key string) string {
+	_, rest, ok := strings.Cut(line, key+`="`)
+	if !ok {
+		return ""
+	}
+	v, _, _ := strings.Cut(rest, `"`)
+	return v
 }
 
 // metricsPath appends /metrics unless the operator already pointed --metrics at
