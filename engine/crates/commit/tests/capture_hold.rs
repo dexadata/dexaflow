@@ -382,9 +382,9 @@ async fn a_truncate_can_hold_its_table() {
     let head = lake.head().read().await.unwrap().unwrap().0;
     assert_eq!(head.held["a"].reason, "truncated at the source");
     assert_eq!(head.held["a"].at, "10");
-    // Transaction 20 left nothing to publish, so the stream head was
-    // still at 10 when the second table was held.
-    assert_eq!(head.held["b"].at, "10");
+    // A table the transaction had not changed holds everything up to
+    // the transaction before.
+    assert_eq!(head.held["b"].at, "20");
     assert_eq!(ids(&lake.changes("b").await), [1]);
     assert_eq!(head.position, "30");
 }

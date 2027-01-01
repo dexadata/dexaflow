@@ -24,18 +24,33 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use arrow_array::{Array, Int64Array};
-use dexaflow_engine_core::{NoObserver, Snapshot, Step, StepObserver, StreamHeadStore};
+use dexaflow_engine_commit::OnTruncate;
+use dexaflow_engine_core::{
+    LogEvent, LogTable, NoObserver, Snapshot, Step, StepObserver, StreamHeadStore,
+};
 use object_store::local::LocalFileSystem;
 use object_store::{ObjectStore, ObjectStoreExt};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use support::{Lake, run, task, three};
+use support::{Lake, rows, run, source_schema, task, three};
 
 const ROOT_ENV: &str = "DEXAFLOW_CAPTURE_KILL_ROOT";
 const AT_ENV: &str = "DEXAFLOW_CAPTURE_KILL_AT";
 const FLUSH_ENV: &str = "DEXAFLOW_CAPTURE_KILL_FLUSH";
 const LOAD_ENV: &str = "DEXAFLOW_CAPTURE_KILL_LOAD";
+const HOLD_ENV: &str = "DEXAFLOW_CAPTURE_KILL_HOLD";
 const ACK_FILE: &str = "acknowledged";
 const TAG: &str = "CAPTUREKILL";
+
+/// What the scripted stream of an attempt does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Three transactions over two tables.
+    Plain,
+    /// The same, and the first table is loaded.
+    Load,
+    /// The same, with one table held and the other truncated.
+    Hold,
+}
 
 /// Freezes at the nth time a step is reached (`published#2`).
 struct Freeze {
@@ -79,11 +94,16 @@ async fn attempt(
     epoch: u64,
     flush_rows: u64,
     observer: Arc<dyn StepObserver>,
-    load: bool,
+    mode: Mode,
 ) {
+    let load = mode == Mode::Load;
     let lake = lake(root, observer);
-    let script = three();
+    let mut script = three();
     let mut task = task(epoch, flush_rows);
+    if mode == Mode::Hold {
+        script.raw = Some(held_and_truncated());
+        task.on_truncate = OnTruncate::Apply;
+    }
     if load {
         let held = (101..=106).collect();
         script.stored.lock().unwrap().insert("a".to_owned(), held);
@@ -98,6 +118,52 @@ async fn attempt(
         .unwrap();
     writeln!(file, "{told}").unwrap();
     result.unwrap();
+}
+
+/// The three transactions with a table held after the second and the
+/// other truncated in the third.
+fn held_and_truncated() -> Vec<LogEvent> {
+    let shape = |table: &str| {
+        LogEvent::Table(LogTable {
+            table: table.to_owned(),
+            schema: source_schema(),
+            key: vec!["id".to_owned()],
+        })
+    };
+    let begin = |position: u64| LogEvent::Begin {
+        position: position.to_string(),
+        commit_micros: None,
+        xid: None,
+    };
+    let commit = |position: u64| LogEvent::Commit {
+        position: position.to_string(),
+    };
+    let change = |table: &str, ids: &[i64]| LogEvent::Rows {
+        table: table.to_owned(),
+        batch: rows(ids),
+    };
+    vec![
+        shape("a"),
+        shape("b"),
+        begin(10),
+        change("a", &[1, 2]),
+        change("b", &[1]),
+        commit(10),
+        begin(20),
+        change("a", &[3]),
+        commit(20),
+        LogEvent::Held {
+            table: "b".to_owned(),
+            reason: "gone".to_owned(),
+        },
+        begin(30),
+        LogEvent::Truncated {
+            table: "a".to_owned(),
+        },
+        change("a", &[4]),
+        change("b", &[2, 3, 4]),
+        commit(30),
+    ]
 }
 
 /// The child entry point. Without the variables it does nothing.
@@ -124,7 +190,13 @@ fn child_process() {
         1,
         flush.parse().unwrap(),
         observer,
-        std::env::var(LOAD_ENV).is_ok(),
+        if std::env::var(LOAD_ENV).is_ok() {
+            Mode::Load
+        } else if std::env::var(HOLD_ENV).is_ok() {
+            Mode::Hold
+        } else {
+            Mode::Plain
+        },
     ));
     let mut out = std::io::stdout().lock();
     writeln!(out, "{TAG} DONE").unwrap();
@@ -134,13 +206,19 @@ fn child_process() {
 /// Runs the first attempt as a child and kills it at `at`. `false` when
 /// the attempt finished without reaching that step.
 fn killed_at(root: &FsPath, at: &str, flush_rows: u64) -> bool {
-    killed(root, at, flush_rows, false)
+    killed(root, at, flush_rows, Mode::Plain)
 }
 
-fn killed(root: &FsPath, at: &str, flush_rows: u64, load: bool) -> bool {
+fn killed(root: &FsPath, at: &str, flush_rows: u64, mode: Mode) -> bool {
     let mut command = Command::new(std::env::current_exe().unwrap());
-    if load {
-        command.env(LOAD_ENV, "1");
+    match mode {
+        Mode::Plain => {}
+        Mode::Load => {
+            command.env(LOAD_ENV, "1");
+        }
+        Mode::Hold => {
+            command.env(HOLD_ENV, "1");
+        }
     }
     let mut child = command
         .args([
@@ -215,7 +293,7 @@ fn check(root: &FsPath, what: &str) {
         .unwrap();
     rt.block_on(async {
         // The next attempt, with a newer epoch, runs to the end.
-        attempt(root, 2, 1000, Arc::new(NoObserver), false).await;
+        attempt(root, 2, 1000, Arc::new(NoObserver), Mode::Plain).await;
         let lake = lake(root, Arc::new(NoObserver));
         assert_eq!(
             visible(&lake, "a").await,
@@ -264,7 +342,7 @@ fn a_load_killed_at_any_step_then_run_again_loads_every_row_once() {
             for nth in 1..=4 {
                 let at = format!("{step}#{nth}");
                 let dir = tempfile::tempdir().unwrap();
-                if !killed(dir.path(), &at, flush_rows, true) {
+                if !killed(dir.path(), &at, flush_rows, Mode::Load) {
                     break;
                 }
                 kills += 1;
@@ -273,7 +351,7 @@ fn a_load_killed_at_any_step_then_run_again_loads_every_row_once() {
                     let mut epoch = 1;
                     loop {
                         epoch += 1;
-                        attempt(dir.path(), epoch, 1000, Arc::new(NoObserver), true).await;
+                        attempt(dir.path(), epoch, 1000, Arc::new(NoObserver), Mode::Load).await;
                         if lake.table_head("a").await.snapshot == Snapshot::Done {
                             break;
                         }
@@ -293,6 +371,69 @@ fn a_load_killed_at_any_step_then_run_again_loads_every_row_once() {
         }
     }
     assert!(kills >= 40, "only {kills} kills ran");
+}
+
+/// A stream that holds one table and truncates the other, killed at every
+/// step: the attempts after it end with the same tables and the same
+/// heads, whatever was stored when the first one died.
+#[test]
+fn a_hold_and_a_truncate_killed_at_any_step_end_the_same_after_the_next_attempts() {
+    let steps = [
+        "data_started",
+        "marker_written",
+        "commit_started",
+        "manifest_written",
+        "snapshot_written",
+        "published",
+        "cleaned_up",
+        "stream_head_stored",
+        "source_acknowledged",
+    ];
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut kills = 0;
+    for flush_rows in [1_u64, 1000] {
+        for step in steps {
+            for nth in 1..=5 {
+                let at = format!("{step}#{nth}");
+                let dir = tempfile::tempdir().unwrap();
+                if !killed(dir.path(), &at, flush_rows, Mode::Hold) {
+                    break;
+                }
+                kills += 1;
+                rt.block_on(async {
+                    let lake = lake(dir.path(), Arc::new(NoObserver));
+                    for epoch in 2..=3 {
+                        attempt(dir.path(), epoch, 1000, Arc::new(NoObserver), Mode::Hold).await;
+                    }
+                    let what = format!("killed at {at}, flush {flush_rows}");
+                    assert_eq!(
+                        visible(&lake, "a").await,
+                        (vec![1, 2, 3, 4], vec![0, 1, 2, 3]),
+                        "{what}"
+                    );
+                    assert_eq!(visible(&lake, "b").await, (vec![1], vec![0]), "{what}");
+                    let a = lake.table_head("a").await;
+                    assert_eq!(
+                        (a.loaded_from_seq, a.whole_at.as_deref(), a.next_seq),
+                        (Some(3), Some("30"), 4),
+                        "{what}"
+                    );
+                    let (stream, _) = lake.head().read().await.unwrap().unwrap();
+                    assert_eq!(stream.position, "30", "{what}");
+                    let hold = &stream.held["b"];
+                    assert_eq!(
+                        (hold.at.as_str(), hold.reason.as_str()),
+                        ("20", "gone"),
+                        "{what}"
+                    );
+                });
+            }
+        }
+    }
+    assert!(kills >= 30, "only {kills} kills ran");
 }
 
 /// Killed at every step of the publish path, with one publish for the

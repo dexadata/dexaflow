@@ -569,8 +569,18 @@ async fn a_truncate_and_a_dropped_table_leave_the_other_tables_captured() {
     capture_until!(|_: &dexaflow_engine_commit::CaptureReport| true);
     capture_until!(|_: &dexaflow_engine_commit::CaptureReport| true);
 
+    // A dropped column changes nothing in the sink: the capture goes on
+    // and the column takes nulls.
+    db.exec("ALTER TABLE orders DROP COLUMN qty").await;
+    db.exec("INSERT INTO orders VALUES (6, 'f')").await;
+    capture_until!(|_: &dexaflow_engine_commit::CaptureReport| true);
+    capture_until!(|_: &dexaflow_engine_commit::CaptureReport| true);
+    assert_eq!(ids(&lake, &orders).await, [1, 2, 3, 4, 5, 6]);
+    let columns = lake.table_head(&orders).await.columns;
+    let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["id", "name", "qty"]);
+
     // The sink kept what the source truncated, and the head says so.
-    assert_eq!(ids(&lake, &orders).await, [1, 2, 3, 4, 5]);
     let head = lake.table_head(&orders).await;
     let truncated_at = head.truncated_at.expect("the truncate is recorded");
     assert_eq!(ids(&lake, &items).await, [1]);
