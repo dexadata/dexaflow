@@ -18,7 +18,7 @@
 //! [`LOG_HEAD_MAX_BYTES`] is refused.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,29 @@ pub struct TableHead {
     /// such a row is no longer in the source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loaded_from_seq: Option<i64>,
+    /// Set when the source emptied the table (`TRUNCATE`) and the stream
+    /// keeps the rows the sink had: the position of that transaction.
+    /// From there the table is not the source table, until it is loaded
+    /// again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncated_at: Option<String>,
+}
+
+/// Why a table of a stream is held: its changes are no longer applied,
+/// while the other tables go on. The source is told positions past a held
+/// table, so its changes from [`Hold::at`] on are gone from the log and
+/// only a new load brings the table back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hold {
+    /// The position the table holds everything up to.
+    pub at: String,
+    /// Why, in words an operator reads.
+    pub reason: String,
+    /// The table's [`TableHead::load_request`] when it was held. A table
+    /// whose head took a later request is held no more.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub request: u32,
 }
 
 #[expect(
@@ -144,6 +167,7 @@ impl TableHead {
             whole_at: None,
             load_request: 0,
             loaded_from_seq: None,
+            truncated_at: None,
         }
     }
 
@@ -235,6 +259,10 @@ pub struct StreamHead {
     /// The captured tables, by the source's qualified name.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub tables: BTreeSet<String>,
+    /// The held tables, by name. The position and the watermark of this
+    /// head say nothing about them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub held: BTreeMap<String, Hold>,
 }
 
 impl StreamHead {
@@ -248,6 +276,7 @@ impl StreamHead {
             epoch,
             complete_to_micros: None,
             tables: BTreeSet::new(),
+            held: BTreeMap::new(),
         }
     }
 

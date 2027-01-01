@@ -24,8 +24,8 @@ pub use error::{BoxError, Error};
 pub const SOURCE_TYPE_KEY: &str = "dexaflow.source_type";
 pub use ids::{Attempt, CommitId, Generation, StreamRef, check_name};
 pub use log_head::{
-    HeadVersion, LOG_HEAD_MAX_BYTES, LOG_HEAD_WARN_BYTES, PositionOrder, Snapshot, StreamHead,
-    StreamHeadStore, TableHead,
+    HeadVersion, Hold, LOG_HEAD_MAX_BYTES, LOG_HEAD_WARN_BYTES, PositionOrder, Snapshot,
+    StreamHead, StreamHeadStore, TableHead,
 };
 pub use log_source::{LogChunk, LogEvent, LogReader, LogSource, LogTable};
 pub use observer::{NoObserver, Step, StepObserver};

@@ -27,7 +27,9 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::Int64Type;
 use arrow_array::{Array, RecordBatch};
 use common::Db;
-use dexaflow_engine_commit::{AssumeLive, CaptureTask, TableSinks, run_capture};
+use dexaflow_engine_commit::{
+    AssumeLive, CaptureTask, OnTableError, OnTruncate, TableSinks, run_capture,
+};
 use dexaflow_engine_core::{
     Attempt, Error, LogTable, NoObserver, OP, SEQ, Sink, Snapshot, StreamHead, StreamHeadStore,
     StreamRef, TableHead,
@@ -330,6 +332,8 @@ async fn captured(stored: i64) {
             flush_every: Duration::from_millis(15),
             snapshot_rows: if stored > 0 { 25 } else { 0 },
             loads: None,
+            on_truncate: OnTruncate::Keep,
+            on_table_error: OnTableError::HoldTable,
         };
         let life = Duration::from_millis(20 + (epoch * 37) % 90);
         if epoch % 2 == 0 {
@@ -428,6 +432,151 @@ async fn captured(stored: i64) {
     } else {
         assert_eq!((head.snapshot, head.whole_at), (Snapshot::Pending, None));
     }
+
+    db.exec(&format!(
+        "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots \
+         WHERE slot_name = '{name}' AND active"
+    ))
+    .await;
+    for _ in 0..100 {
+        let dropped = db
+            .client
+            .batch_execute(&format!("SELECT pg_drop_replication_slot('{name}')"))
+            .await;
+        if dropped.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    db.exec(&format!("DROP PUBLICATION {name}")).await;
+    db.drop().await;
+}
+
+/// The ids of the change rows of `table`, in `_seq` order.
+async fn ids(lake: &Lake, table: &str) -> Vec<i64> {
+    let mut rows: Vec<(i64, i64)> = Vec::new();
+    for b in lake.changes(table).await {
+        let seq = b
+            .column_by_name(SEQ)
+            .unwrap()
+            .as_primitive::<Int64Type>()
+            .clone();
+        let id = b
+            .column_by_name("id")
+            .unwrap()
+            .as_primitive::<Int64Type>()
+            .clone();
+        rows.extend(
+            seq.values()
+                .iter()
+                .copied()
+                .zip(id.values().iter().copied()),
+        );
+    }
+    rows.sort_unstable();
+    rows.into_iter().map(|(_, id)| id).collect()
+}
+
+/// A truncate and a dropped table used to end the stream for good. The
+/// truncate is recorded and the dropped table is held, and the table that
+/// is left goes on over several attempts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_truncate_and_a_dropped_table_leave_the_other_tables_captured() {
+    let Some(db) = Db::new().await else { return };
+    let level: String = db
+        .client
+        .query_one("SHOW wal_level", &[])
+        .await
+        .unwrap()
+        .get(0);
+    if level != "logical" {
+        db.drop().await;
+        return;
+    }
+    let name = db.schema.clone();
+    db.exec(
+        "CREATE TABLE orders (id bigint PRIMARY KEY, name text NOT NULL, qty bigint); \
+         CREATE TABLE items (id bigint PRIMARY KEY, sku text)",
+    )
+    .await;
+    db.exec(&format!(
+        "CREATE PUBLICATION {name} FOR TABLE {name}.orders, {name}.items"
+    ))
+    .await;
+    db.exec(&format!(
+        "SELECT pg_create_logical_replication_slot('{name}', 'pgoutput')"
+    ))
+    .await;
+    let config = db.config.clone();
+    let mut options = LogOptions::new(name.clone(), name.clone());
+    options.idle_every = Duration::from_millis(10);
+    options.status_every = Duration::from_millis(20);
+    let source = PostgresLogSource::new(
+        Arc::new(move || Ok((config.clone(), Tls::disabled()))),
+        options,
+    );
+    let (orders, items) = (format!("{name}.orders"), format!("{name}.items"));
+    let lake = Lake(Arc::new(InMemory::new()));
+    let heads = lake.head();
+    let mut epoch = 0;
+    // Runs attempts until `done` holds.
+    macro_rules! capture_until {
+        ($done:expr) => {
+            loop {
+                epoch += 1;
+                assert!(epoch < 400, "the capture did not get there");
+                let task = CaptureTask {
+                    run_id: "run".to_owned(),
+                    attempt: Attempt::new("capture", 1, epoch).unwrap(),
+                    tables: vec![orders.clone(), items.clone()],
+                    flush_rows: 1000,
+                    flush_every: Duration::from_millis(15),
+                    snapshot_rows: 0,
+                    loads: None,
+                    on_truncate: OnTruncate::Keep,
+                    on_table_error: OnTableError::HoldTable,
+                };
+                let stop = tokio::time::sleep(Duration::from_millis(150));
+                let report = run_capture(
+                    &source,
+                    &lake,
+                    &heads,
+                    &task,
+                    &AssumeLive,
+                    stop,
+                    &NoObserver,
+                )
+                .await
+                .unwrap();
+                if $done(&report) {
+                    break;
+                }
+            }
+        };
+    }
+
+    db.exec("INSERT INTO orders VALUES (1, 'a', 1), (2, 'b', 2)")
+        .await;
+    db.exec("INSERT INTO items VALUES (1, 'x')").await;
+    db.exec("BEGIN; TRUNCATE orders; INSERT INTO orders VALUES (3, 'c', 3); COMMIT")
+        .await;
+    db.exec("DROP TABLE items").await;
+    db.exec("INSERT INTO orders VALUES (4, 'd', 4)").await;
+    capture_until!(|r: &dexaflow_engine_commit::CaptureReport| r.held.contains_key(&items));
+    db.exec("INSERT INTO orders VALUES (5, 'e', 5)").await;
+    capture_until!(|_: &dexaflow_engine_commit::CaptureReport| true);
+    capture_until!(|_: &dexaflow_engine_commit::CaptureReport| true);
+
+    // The sink kept what the source truncated, and the head says so.
+    assert_eq!(ids(&lake, &orders).await, [1, 2, 3, 4, 5]);
+    let head = lake.table_head(&orders).await;
+    let truncated_at = head.truncated_at.expect("the truncate is recorded");
+    assert_eq!(ids(&lake, &items).await, [1]);
+    // The stream moved past both, and names the table it holds.
+    let (stream, _) = heads.read().await.unwrap().unwrap();
+    assert!(lsn(&truncated_at) <= lsn(&stream.position));
+    assert_eq!(stream.held.len(), 1);
+    assert_eq!(stream.held[&items].reason, "gone");
 
     db.exec(&format!(
         "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots \

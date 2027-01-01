@@ -203,6 +203,8 @@ struct Tx {
     tables: Vec<LogTable>,
     /// Row batches, in order.
     rows: Vec<(String, RecordBatch)>,
+    /// Truncates and holds, in order.
+    marks: Vec<String>,
 }
 
 impl Tx {
@@ -216,6 +218,7 @@ impl Tx {
 async fn tx(reader: &mut PostgresLogReader) -> Tx {
     let mut tables = Vec::new();
     let mut rows = Vec::new();
+    let mut marks = Vec::new();
     let mut begun: Option<(String, i64, String)> = None;
     loop {
         match next(reader).await.unwrap() {
@@ -233,6 +236,11 @@ async fn tx(reader: &mut PostgresLogReader) -> Tx {
                 assert!(begun.is_some(), "rows outside a transaction");
                 rows.push((table, batch));
             }
+            LogEvent::Truncated { table } => {
+                assert!(begun.is_some(), "a truncate outside a transaction");
+                marks.push(format!("truncated {table} after {} batches", rows.len()));
+            }
+            LogEvent::Held { table, reason } => marks.push(format!("held {table}: {reason}")),
             LogEvent::Commit { position } => {
                 let (began, commit_micros, xid) = begun.expect("commit without begin");
                 assert_eq!(position, began);
@@ -242,6 +250,7 @@ async fn tx(reader: &mut PostgresLogReader) -> Tx {
                     xid,
                     tables,
                     rows,
+                    marks,
                 };
             }
         }
@@ -591,7 +600,7 @@ async fn a_changed_table_is_a_new_shape_after_the_rows_of_the_old_one() {
     let mut events = Vec::new();
     loop {
         match next(&mut reader).await.unwrap() {
-            LogEvent::Idle { .. } => {}
+            LogEvent::Idle { .. } | LogEvent::Truncated { .. } | LogEvent::Held { .. } => {}
             LogEvent::Commit { .. } => break,
             LogEvent::Begin { .. } => events.push("begin".to_owned()),
             LogEvent::Table(t) => events.push(format!("table {}", t.schema.fields().len())),
@@ -636,12 +645,22 @@ async fn a_published_table_the_stream_does_not_capture_sends_no_rows() {
     assert_eq!(mixed.rows[0].0, c.table("orders"));
     drop(reader);
 
-    let unpublished = c.open_from(&from, &["orders", "nowhere"]).await;
+    // A table that exists and is not published is said to be.
+    c.db.exec("CREATE TABLE loose (id bigint PRIMARY KEY)")
+        .await;
+    let unpublished = c.open_from(&from, &["orders", "loose"]).await;
     assert!(
-        matches!(&unpublished, Err(Error::Invalid(m)) if m.contains("nowhere") && m.contains("publication")),
+        matches!(&unpublished, Err(Error::Invalid(m)) if m.contains("loose") && m.contains("publication")),
         "{:?}",
         unpublished.err()
     );
+    // A name that is no table is held once the log is read, and the
+    // tables that exist are read.
+    let mut reader = c.open_from(&from, &["orders", "nowhere"]).await.unwrap();
+    let (table, reason, rows) = held(&mut reader).await;
+    assert_eq!((table, reason.as_str()), (c.table("nowhere"), "gone"));
+    assert_eq!(rows, 1);
+    drop(reader);
     c.drop().await;
 }
 
@@ -817,7 +836,7 @@ async fn a_new_reader_takes_the_slot_from_one_that_still_holds_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_truncate_of_a_captured_table_stops_the_stream() {
+async fn a_truncate_of_a_captured_table_is_an_event_of_its_transaction() {
     let Some(c) = Capture::new(ORDERS, &["orders", "items"]).await else {
         return;
     };
@@ -826,24 +845,140 @@ async fn a_truncate_of_a_captured_table_stops_the_stream() {
         "INSERT INTO items VALUES (1, 1, 'x')",
         "TRUNCATE items",
         "INSERT INTO orders VALUES (1, 'a', 1)",
-        "TRUNCATE orders",
     ])
     .await;
     // A truncate of a table the stream does not capture changes nothing.
     assert!(tx(&mut reader).await.rows.is_empty());
-    assert!(tx(&mut reader).await.rows.is_empty());
+    let none = tx(&mut reader).await;
+    assert!(none.rows.is_empty() && none.marks.is_empty());
     assert_eq!(tx(&mut reader).await.rows.len(), 1);
-    let stopped = loop {
-        match next(&mut reader).await {
-            Ok(LogEvent::Idle { .. } | LogEvent::Begin { .. }) => {}
-            other => break other,
+
+    // The rows before the truncate in its transaction go first, the rows
+    // after it follow, and the stream goes on.
+    c.db.exec(
+        "BEGIN; INSERT INTO orders VALUES (2, 'b', 1); TRUNCATE orders, items; \
+         INSERT INTO orders VALUES (3, 'c', 1); COMMIT",
+    )
+    .await;
+    let t = tx(&mut reader).await;
+    let ids: Vec<Vec<Option<i64>>> = t.rows.iter().map(|(_, b)| longs(b, "id")).collect();
+    assert_eq!(ids, [vec![Some(2)], vec![Some(3)]]);
+    assert_eq!(
+        t.marks,
+        [format!("truncated {} after 1 batches", c.table("orders"))]
+    );
+    c.run(&["INSERT INTO orders VALUES (4, 'd', 1)"]).await;
+    assert_eq!(longs(tx(&mut reader).await.only(), "id"), [Some(4)]);
+    drop(reader);
+    c.drop().await;
+}
+
+/// The next event that holds a table, with the rows seen before it.
+async fn held(reader: &mut PostgresLogReader) -> (String, String, usize) {
+    let mut rows = 0;
+    loop {
+        match next(reader).await.unwrap() {
+            LogEvent::Held { table, reason } => return (table, reason, rows),
+            LogEvent::Rows { batch, .. } => rows += batch.num_rows(),
+            _ => {}
         }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renamed_table_is_held_at_its_next_change_or_when_the_log_is_idle() {
+    let Some(c) = Capture::new(ORDERS, &["orders", "items"]).await else {
+        return;
     };
-    assert!(
-        matches!(&stopped, Err(Error::Invalid(m)) if m.contains("orders was truncated")),
-        "{stopped:?}"
+    let (_, mut reader) = c.open(&["orders", "items"]).await;
+    c.run(&[
+        "INSERT INTO orders VALUES (1, 'a', 1)",
+        "INSERT INTO items VALUES (1, 1, 'x')",
+    ])
+    .await;
+    assert_eq!(tx(&mut reader).await.rows.len(), 1);
+    assert_eq!(tx(&mut reader).await.rows.len(), 1);
+
+    // The relation the stream read as orders comes back under a new name.
+    c.run(&[
+        "ALTER TABLE orders RENAME TO orders_old",
+        "INSERT INTO orders_old VALUES (2, 'b', 1)",
+    ])
+    .await;
+    let (table, reason, rows) = held(&mut reader).await;
+    assert_eq!(table, c.table("orders"));
+    assert_eq!(
+        reason,
+        format!("gone: renamed to {}", c.table("orders_old"))
+    );
+    assert_eq!(rows, 0, "rows of a table the stream does not capture");
+
+    // A table renamed or dropped with no change after it says nothing in
+    // the log: the reader finds it when the log is idle, once.
+    c.db.exec("DROP TABLE items").await;
+    let (table, reason, _) = held(&mut reader).await;
+    assert_eq!((table, reason.as_str()), (c.table("items"), "gone"));
+
+    // The name is a table again: its first change gives its shape, and
+    // nothing holds it a second time.
+    c.db.exec("CREATE TABLE orders (id bigint PRIMARY KEY, note text)")
+        .await;
+    c.db.exec(&format!(
+        "ALTER PUBLICATION {} ADD TABLE orders",
+        c.db.schema
+    ))
+    .await;
+    c.db.exec("INSERT INTO orders VALUES (7, 'n')").await;
+    let t = tx(&mut reader).await;
+    assert!(t.marks.is_empty(), "{:?}", t.marks);
+    assert_eq!(t.tables.len(), 1);
+    assert_eq!(longs(t.only(), "id"), [Some(7)]);
+    drop(reader);
+    c.db.exec("DROP TABLE IF EXISTS orders_old").await;
+    c.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_replaced_by_another_of_its_name_is_held_and_then_read_in_its_new_shape() {
+    let Some(c) = Capture::new(ORDERS, &["orders", "items"]).await else {
+        return;
+    };
+    let (_, mut reader) = c.open(&["orders"]).await;
+    c.run(&["INSERT INTO orders VALUES (1, 'a', 1)"]).await;
+    assert_eq!(tx(&mut reader).await.rows.len(), 1);
+
+    // What an online schema change does: a copy takes the name.
+    c.run(&[
+        "CREATE TABLE orders_new (LIKE orders INCLUDING ALL)",
+        "INSERT INTO orders_new VALUES (1, 'a', 1), (5, 'copied', 1)",
+        &format!("ALTER PUBLICATION {} ADD TABLE orders_new", c.db.schema),
+        "ALTER TABLE orders RENAME TO orders_old; ALTER TABLE orders_new RENAME TO orders",
+        "INSERT INTO orders VALUES (6, 'after', 1)",
+    ])
+    .await;
+    let mut events = Vec::new();
+    loop {
+        match next(&mut reader).await.unwrap() {
+            LogEvent::Held { table, reason } => events.push(format!("held {table}: {reason}")),
+            LogEvent::Table(t) => events.push(format!("table {}", t.table)),
+            LogEvent::Rows { batch, .. } => {
+                events.push(format!("rows {:?}", longs(&batch, "id")));
+                break;
+            }
+            _ => {}
+        }
+    }
+    let orders = c.table("orders");
+    assert_eq!(
+        events,
+        [
+            format!("held {orders}: replaced"),
+            format!("table {orders}"),
+            "rows [Some(6)]".to_owned()
+        ]
     );
     drop(reader);
+    c.db.exec("DROP TABLE IF EXISTS orders_old").await;
     c.drop().await;
 }
 
@@ -1006,6 +1141,8 @@ async fn a_server_silent_over_a_large_uncaptured_transaction_is_waited_for() {
             LogEvent::Table(_)
             | LogEvent::Idle { .. }
             | LogEvent::Begin { .. }
+            | LogEvent::Truncated { .. }
+            | LogEvent::Held { .. }
             | LogEvent::Commit { .. } => {}
         }
     };

@@ -22,7 +22,9 @@ use std::time::Duration;
 
 use arrow_array::{Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use dexaflow_engine_commit::{AssumeLive, CaptureTask, TableSinks, run_capture};
+use dexaflow_engine_commit::{
+    AssumeLive, CaptureTask, OnTableError, OnTruncate, TableSinks, run_capture,
+};
 use dexaflow_engine_core::{
     Attempt, Error, LogChunk, LogEvent, LogReader, LogSource, LogTable, NoObserver, OP,
     PositionOrder, Sink, StepObserver, StreamHeadStore, StreamRef, TableHead, UNCHANGED,
@@ -196,7 +198,7 @@ impl LogSource for Script {
         let from = n(from)?;
         if let Some(raw) = &self.raw {
             return Ok(Reader {
-                events: raw.clone().into_iter(),
+                events: after(raw, from).into_iter(),
                 sent: 0,
                 script: self.clone(),
                 end: from.to_string(),
@@ -234,6 +236,36 @@ impl LogSource for Script {
             end: end.to_string(),
         })
     }
+}
+
+/// The events of a raw script a reader opened at `from` sends: every
+/// shape, the transactions that committed after it, and what came between
+/// transactions from the last one at or before it.
+fn after(raw: &[LogEvent], from: u64) -> Vec<LogEvent> {
+    let mut out = Vec::new();
+    let mut last = 0;
+    let mut skip = false;
+    for event in raw {
+        match event {
+            LogEvent::Table(_) => out.push(event.clone()),
+            LogEvent::Begin { position, .. } => {
+                skip = n(position).unwrap() <= from;
+                if !skip {
+                    out.push(event.clone());
+                }
+            }
+            LogEvent::Commit { position } => {
+                last = n(position).unwrap();
+                if !skip {
+                    out.push(event.clone());
+                }
+                skip = false;
+            }
+            _ if skip || last < from => {}
+            _ => out.push(event.clone()),
+        }
+    }
+    out
 }
 
 /// One Parquet sink per table under one root.
@@ -344,6 +376,8 @@ pub fn task(epoch: u64, flush_rows: u64) -> CaptureTask {
         flush_every: Duration::from_secs(3600),
         snapshot_rows: 0,
         loads: None,
+        on_truncate: OnTruncate::Keep,
+        on_table_error: OnTableError::HoldTable,
     }
 }
 

@@ -66,6 +66,24 @@ pub enum LogEvent {
         /// The position reached.
         position: String,
     },
+    /// Every row of `table` was removed at the source at once
+    /// (`TRUNCATE`), inside the open transaction. Rows of the table
+    /// before this event in the transaction were removed by it; rows
+    /// after it were written to the empty table.
+    Truncated {
+        /// The table.
+        table: String,
+    },
+    /// The log can no longer give the changes of `table`: it was renamed,
+    /// dropped or replaced, or rows left it without being logged. The
+    /// reader sends no more rows of it. The other tables go on.
+    Held {
+        /// The table.
+        table: String,
+        /// Why, in a few words an operator reads: `gone`, `replaced`,
+        /// `rows removed without a log record`.
+        reason: String,
+    },
 }
 
 /// One chunk of a table's initial load.
