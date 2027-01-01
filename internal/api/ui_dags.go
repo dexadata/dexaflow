@@ -31,7 +31,7 @@ type dagTagDTO struct {
 	DagDisplayName string `json:"dag_display_name"`
 }
 
-// dagWithRunsDTO is the Airflow 3.3 DAGWithLatestDagRunsResponse: the shared
+// dagWithRunsDTO is the Airflow 3.4 DAGWithLatestDagRunsResponse: the shared
 // DAGResponse plus the fields only the UI list carries. See
 // docs/ui-compatibility.md.
 type dagWithRunsDTO struct {
@@ -40,6 +40,9 @@ type dagWithRunsDTO struct {
 	LatestDagRuns   []dagRunLightDTO `json:"latest_dag_runs"`
 	PendingActions  []any            `json:"pending_actions"`
 	IsFavorite      bool             `json:"is_favorite"`
+	// HasUnfinishedRuns tells the Airflow 3.4 pause toggle whether to offer
+	// the choice between pausing now and draining.
+	HasUnfinishedRuns bool `json:"has_unfinished_runs"`
 }
 
 type dagWithRunsCollectionDTO struct {
@@ -84,6 +87,25 @@ func pausedFilter(c *gin.Context) *bool {
 	return &b
 }
 
+// schedulingStateFilter reads the optional Airflow 3.4 ?scheduling_state=
+// list filter onto the paused filter. none reports a filter no DAG matches
+// (draining), and ok false a value it does not know, after answering 422.
+func schedulingStateFilter(c *gin.Context, paused *bool) (filter *bool, none, ok bool) {
+	raw, given := c.GetQuery("scheduling_state")
+	if !given || raw == "" {
+		return paused, false, true
+	}
+	switch raw {
+	case schedulingActive, schedulingPaused:
+		p := raw == schedulingPaused
+		return &p, false, true
+	case schedulingDraining:
+		return paused, true, true
+	}
+	AbortProblem(c, http.StatusUnprocessableEntity, "unprocessable entity", "scheduling_state must be active, paused or draining")
+	return nil, false, false
+}
+
 // favoriteFilter reads the optional ?is_favorite= query param. Absent or unparseable
 // returns nil (no filter); "true"/"false" returns a pointer to the bool.
 func favoriteFilter(c *gin.Context) *bool {
@@ -126,7 +148,7 @@ func strPtrOrNil(s string) *string {
 // uiDagsHandler implements GET /ui/dags: the UI DAG list with per-DAG embedded
 // latest runs, fetched in two constant queries (page of DAGs + one windowed
 // runs query), never per-DAG.
-func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites FavoriteStore) gin.HandlerFunc {
+func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites FavoriteStore, counts DagListCountsReader) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// #217 diagnostic: the SPA polls this every 1s on Lite and reportedly
 		// freezes when a DAG breaks. If a single slow ListDagsWithFilter or
@@ -136,16 +158,25 @@ func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites Fav
 		t0 := time.Now()
 		limit, offset := pagination(c)
 		tenant := tenantOf(c)
+		paused, none, ok := schedulingStateFilter(c, pausedFilter(c))
+		if !ok {
+			return
+		}
+		if none {
+			c.JSON(http.StatusOK, dagWithRunsCollectionDTO{Dags: []dagWithRunsDTO{}})
+			return
+		}
 		filter := domain.DagFilter{
 			DagIDPattern:                c.Query("dag_id_pattern"),
 			DagIDPrefixPattern:          c.Query("dag_id_prefix_pattern"),
 			DagDisplayNamePattern:       c.Query("dag_display_name_pattern"),
 			DagDisplayNamePrefixPattern: c.Query("dag_display_name_prefix_pattern"),
 			LastDagRunState:             c.Query("last_dag_run_state"),
-			Paused:                      pausedFilter(c),
+			Paused:                      paused,
 			Tags:                        parseQueryStrings(c, "tags"),
 			TagsMatchMode:               c.Query("tags_match_mode"),
 			Owners:                      parseQueryStrings(c, "owners"),
+			TimetableTypes:              parseQueryStrings(c, "timetable_type"),
 			IsFavorite:                  favoriteFilter(c),
 			UserID:                      favoriteUserID(c),
 			OrderBy:                     c.Query("order_by"),
@@ -184,14 +215,42 @@ func uiDagsHandler(dags DagRepository, latest DagLatestRunsReader, favorites Fav
 				favs = got
 			}
 		}
+		unfinished := unfinishedRuns(c, counts, ids, runsByDag)
 		now := time.Now()
 		out := dagWithRunsCollectionDTO{Dags: make([]dagWithRunsDTO, 0, len(ds)), TotalEntries: total}
 		for _, d := range ds {
 			dto := toDagWithRunsDTO(d, runsByDag[d.DagID], now)
 			dto.IsFavorite = favs[d.DagID]
+			dto.HasUnfinishedRuns = unfinished[d.DagID]
 			out.Dags = append(out.Dags, dto)
 		}
 		setPaginationLinks(c, total, limit, offset)
 		c.JSON(http.StatusOK, out)
 	}
+}
+
+// unfinishedRuns reports the DAGs of ids with a queued or running run. The
+// run state counts answer it for every run; without them, or when they fail,
+// the latest runs the page already read answer it, which misses an
+// unfinished run older than those.
+func unfinishedRuns(c *gin.Context, counts DagListCountsReader, ids []string, latest map[string][]domain.DagRun) map[string]bool {
+	out := make(map[string]bool, len(ids))
+	if counts != nil && len(ids) > 0 {
+		byDag, err := counts.DagRunStateCounts(c.Request.Context(), tenantOf(c), ids, 1)
+		if err == nil {
+			for id, sc := range byDag {
+				out[id] = sc[string(domain.DagRunStateQueued)]+sc[string(domain.DagRunStateRunning)] > 0
+			}
+			return out
+		}
+		slog.WarnContext(c.Request.Context(), "/ui/dags unfinished runs", "error", err)
+	}
+	for id, runs := range latest {
+		for _, r := range runs {
+			if r.State == domain.DagRunStateQueued || r.State == domain.DagRunStateRunning {
+				out[id] = true
+			}
+		}
+	}
+	return out
 }

@@ -26,6 +26,7 @@ func apiEmptyCollection(field string) gin.HandlerFunc {
 func registerAPIStubs(r gin.IRouter) {
 	// /api/v2/dagTags is owned by registerDagTags (real when a DagRepository is
 	// set, empty stub otherwise), see #1927.
+	// DAG warnings at registration are #3138.
 	r.GET("/api/v2/dagWarnings", apiEmptyCollection("dag_warnings"))
 	// /api/v2/importErrors is owned by registerImportErrors (real when an
 	// ImportErrorStore is set, empty stub otherwise).

@@ -4,7 +4,7 @@ aliases:
   - /reference/cli/leoflow_admin_dags_unpause/
 title: "dexaflow admin dags unpause"
 linkTitle: "admin dags unpause"
-weight: 5
+weight: 6
 ---
 
 Unpause a DAG (PATCH is_paused), or every DAG with --all.
@@ -33,5 +33,5 @@ dexaflow admin dags unpause [dag_id] [flags]
 
 ### SEE ALSO
 
-* [dexaflow admin dags](/reference/cli/dexaflow_admin_dags/)	 - Pause or unpause registered DAGs.
+* [dexaflow admin dags](/reference/cli/dexaflow_admin_dags/)	 - Pause or unpause registered DAGs, or list the ones that declare no secrets.
 

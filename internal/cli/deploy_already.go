@@ -62,6 +62,10 @@ type deployCheck struct {
 	// read is true when the details were read, so current is what the
 	// server said ("" for no current version), not a read that failed.
 	read bool
+	// dag is the DAG's state from the same read of its details, nil when
+	// they were not read. A deploy that changes nothing prints its next
+	// step from it instead of reading the details again.
+	dag *dagState
 }
 
 // inspectDeployed is checkDeployed with the versions it read.
@@ -72,6 +76,7 @@ func inspectDeployed(ctx context.Context, warn io.Writer, serverURL, token, dagI
 	base := strings.TrimRight(serverURL, "/") + "/api/v2/dags/" + url.PathEscape(dagID)
 	var details struct {
 		BundleVersion *string `json:"bundle_version"`
+		dagDetailsRead
 	}
 	found, ok, err := getControlPlaneJSONFound(ctx, warn, base+"/details", token, label, &details)
 	if err != nil {
@@ -90,7 +95,8 @@ func inspectDeployed(ctx context.Context, warn io.Writer, serverURL, token, dagI
 		current = *details.BundleVersion
 	}
 	if state := classifyLabel(label, current, nil); state != deployUnknown || current == "" {
-		return deployCheck{state: state, current: current, read: true}, nil
+		dag := dagStateFromDetails(dagID, details.dagDetailsRead)
+		return deployCheck{state: state, current: current, read: true, dag: &dag}, nil
 	}
 	versions, err := listRegisteredVersions(base, func(u string, page any) (bool, error) {
 		return getControlPlaneJSON(ctx, warn, u, token, label, page)

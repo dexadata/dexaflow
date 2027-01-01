@@ -10,7 +10,7 @@ redistribute the components listed here, not merely depend on them.
 Apache Airflow web UI (SPA bundle)
 --------------------------------------------------------------------------------
 
-Version 3.2.1, embedded under internal/ui/assets and compiled into the
+Apache Airflow 3.4.1, embedded under internal/ui/assets and compiled into the
 dexaflow-server binary and the container images built from it (ADR 0017).
 
   Copyright The Apache Software Foundation
@@ -18,10 +18,15 @@ dexaflow-server binary and the container images built from it (ADR 0017).
   https://github.com/apache/airflow
 
 Dexaflow serves this bundle to provide an Airflow-compatible interface (ADR 0007).
-The bundle's navigation links are rewritten to point at Dexaflow's own
-documentation; the bundle is otherwise unmodified. Dexaflow is not affiliated with
-or endorsed by the Apache Software Foundation, and "Apache", "Apache Airflow" and
-the Airflow logo are trademarks of the Apache Software Foundation.
+Dexaflow modifies the bundle: the navigation links point at Dexaflow's own
+documentation and repository, and some labels, messages and two dialogs (deleting
+a DAG, and pausing one with runs in progress) say and do what Dexaflow does. The
+`rebrand-ui` target of the Makefile and the scripts/relabel-ui-*.py scripts it runs
+hold every change.
+
+Dexaflow is not affiliated with or endorsed by the Apache Software Foundation, and
+"Apache", "Apache Airflow" and the Airflow logo are trademarks of the Apache
+Software Foundation.
 
 --------------------------------------------------------------------------------
 Go module dependencies

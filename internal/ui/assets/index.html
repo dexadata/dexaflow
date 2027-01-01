@@ -3,11 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <base href="{{ backend_server_base_url }}" />
+    {% for bundle_url in preload_bundle_urls %}
+    <link rel="modulepreload" href="{{ bundle_url }}" />
+    {% endfor %}
     <link rel="icon" type="image/png" href="./static/pin_32.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Airflow</title>
-    <script type="module" crossorigin src="./static/assets/index-1ifPC3Lo.js"></script>
-    <link rel="modulepreload" crossorigin href="./static/assets/rolldown-runtime-C0FnF6B9.js">
+    <script type="module" crossorigin src="./static/assets/index-iAiPbsoy.js"></script>
+    <link rel="modulepreload" crossorigin href="./static/assets/rolldown-runtime-9C0vUP4u.js">
     
   </head>
   <body style="height: 100%">

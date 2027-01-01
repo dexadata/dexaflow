@@ -15,7 +15,7 @@
 #
 # The prose is reconciled too, in the places a reader takes as current truth:
 # the `internal/ui` package godoc (which states the pin three times), README.md,
-# and docker-compose.yml's comment on the server service.
+# NOTICE, and docker-compose.yml's comment on the server service.
 #
 # Deliberately NOT scanned:
 #   - internal/api/**, where ~20 DTO godocs name the Airflow release whose
@@ -92,7 +92,7 @@ if m.group(1) != truth:
 # always accepted: they cannot go stale on a patch bump.
 VERSION_RE = re.compile(r"(?:Apache Airflow|Airflow|apache/airflow:)\s*(\d+\.\d+\.\d+)")
 
-targets = ["README.md", "docker-compose.yml"]
+targets = ["README.md", "NOTICE", "docker-compose.yml"]
 uidir = os.path.join(root, "internal", "ui")
 if not os.path.isdir(uidir):
 	fail("internal/ui/ does not exist: the package that owns the bundle moved")
@@ -118,7 +118,7 @@ for rel in targets:
 
 if seen == 0:
 	fail(
-		"no `Airflow <X.Y.Z>` reference found in README.md, docker-compose.yml or the\n"
+		"no `Airflow <X.Y.Z>` reference found in README.md, NOTICE, docker-compose.yml or the\n"
 		"internal/ui package. Either the prose stopped naming the pin (fine: delete this arm\n"
 		"in that change) or the scan targets moved; an empty scan must not report OK."
 	)
@@ -146,6 +146,7 @@ self_test() {
 	_makefile() { printf 'AIRFLOW_UI_VERSION ?= %s\n\nfetch-airflow-ui:\n\t@echo fetch\n' "$2" >"$1/Makefile"; }
 	_embed() { printf '// Package ui embeds the pinned Apache Airflow %s React SPA bundle,\n// extracted from the apache/airflow:%s image.\npackage ui\n' "$2" "$2" >"$1/internal/ui/embed.go"; }
 	_readme() { printf 'The Airflow %s UI ships embedded in the server.\n' "$2" >"$1/README.md"; }
+	_notice() { printf 'Apache Airflow %s, embedded under internal/ui/assets.\n' "$2" >"$1/NOTICE"; }
 	_compose() { printf 'services:\n  server:\n    # serves the embedded Airflow %s UI\n    image: leoflow-server\n' "$2" >"$1/docker-compose.yml"; }
 
 	_mkroot() { # <dir>
@@ -156,6 +157,7 @@ self_test() {
 		_embed "$d" 3.2.1
 		_readme "$d" 3.2.1
 		_compose "$d" 3.2.1
+		_notice "$d" 3.2.1
 	}
 
 	_case() { st_root_case "$@"; }
@@ -166,6 +168,7 @@ self_test() {
 	_pin_bumped_without_the_bundle() { _makefile "$1" 3.3.0; }
 	_godoc_lags() { _embed "$1" 3.2.0; }
 	_readme_lags() { _readme "$1" 3.1.4; }
+	_notice_lags() { _notice "$1" 3.1.4; }
 	_compose_comment_lags() { _compose "$1" 3.1.4; }
 	_generalized_prose_is_accepted() { _readme "$1" 3.2.x; }
 	_placeholder_marker() { _marker "$1" unknown; }
@@ -174,6 +177,7 @@ self_test() {
 	_nothing_names_the_pin() {
 		printf '// Package ui embeds the pinned Airflow SPA bundle.\npackage ui\n' >"$1/internal/ui/embed.go"
 		_readme "$1" 3.2.x
+		_notice "$1" 3.2.x
 		printf 'services:\n  server:\n    image: leoflow-server\n' >"$1/docker-compose.yml"
 	}
 	_a_new_ui_file_is_covered() { printf '// Server serves the embedded Airflow 3.1.4 SPA.\npackage ui\n' >"$1/internal/ui/handler.go"; }
@@ -182,6 +186,7 @@ self_test() {
 	_case "the pin moved but the bundle did not"    1 "AIRFLOW_UI_VERSION: 3.3.0" _pin_bumped_without_the_bundle
 	_case "a lagging package godoc"                 1 "names Airflow 3.2.0" _godoc_lags
 	_case "a lagging README sentence"               1 "README.md:1" _readme_lags
+	_case "a lagging NOTICE"                        1 "NOTICE:1" _notice_lags
 	_case "a lagging compose comment"               1 "docker-compose.yml:3" _compose_comment_lags
 	_case "generalized prose is accepted"           0 "agrees everywhere" _generalized_prose_is_accepted
 	_case "a placeholder marker is refused"         1 "not an \`X.Y.Z\` upstream tag" _placeholder_marker

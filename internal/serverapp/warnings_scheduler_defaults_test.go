@@ -22,9 +22,9 @@ func clusterDefaults() *config.ServerConfig {
 	return cfg
 }
 
-// A release installed before 0.5.10 keeps the legacy profile on every
-// upgrade, so it runs the server defaults the cluster profile replaced. Boot
-// names each one, so the operator learns what the profile would change.
+// A release that sets profile: legacy runs the server defaults the cluster
+// profile replaced. Boot names each one, so the operator learns what the
+// profile would change and how to get it (#3069).
 func TestSchedulerDefaultWarningsNameTheLegacyDefaults(t *testing.T) {
 	t.Parallel()
 	cfg := &config.ServerConfig{}
@@ -41,8 +41,8 @@ func TestSchedulerDefaultWarningsNameTheLegacyDefaults(t *testing.T) {
 		t.Fatalf("warned keys %v, want %v", got, want)
 	}
 	for _, w := range schedulerDefaultWarnings(cfg) {
-		if !strings.Contains(w.Msg, "profile: cluster") {
-			t.Errorf("%s: message %q does not point at the chart's cluster profile", w.Key, w.Msg)
+		if !strings.Contains(w.Msg, "remove profile: legacy") {
+			t.Errorf("%s: message %q does not say how to leave the legacy profile", w.Key, w.Msg)
 		}
 	}
 }

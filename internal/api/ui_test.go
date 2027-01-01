@@ -195,14 +195,20 @@ func TestUIMeIncludesRoles(t *testing.T) {
 		t.Fatalf("/ui/auth/me = %d, want 200", rec.Code)
 	}
 	var me struct {
-		Username string   `json:"username"`
-		Roles    []string `json:"roles"`
+		Username    string   `json:"username"`
+		DisplayName *string  `json:"display_name"`
+		Roles       []string `json:"roles"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
 		t.Fatal(err)
 	}
 	if len(me.Roles) != 1 || me.Roles[0] != "admin" {
 		t.Errorf("roles = %v, want [admin]", me.Roles)
+	}
+	// The Airflow 3.4 user menu reads display_name; without it, it shows
+	// "undefined".
+	if me.DisplayName == nil || *me.DisplayName != me.Username {
+		t.Errorf("display_name = %v, want the username %q", me.DisplayName, me.Username)
 	}
 }
 

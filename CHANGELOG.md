@@ -8,6 +8,8 @@ The 0.4 series and older are in docs/changelog/, one file per series: [0.4](docs
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-30
+
 ### Changed
 
 - **The Lite edition is called Local** (#2870). The command is `dexaflow local`, the UI pill reads LOCAL and the docs say Dexaflow Local. Every Lite name keeps working: `dexaflow lite` and `dexaflow dev` run the same command, the `lite_executor` and `lite_port` config keys are read (the new `local_executor` and `local_port` win when both are set), `ui.edition: lite` means `local`, and `DEXAFLOW_LITE_VENVS_ROOT` is still read. Nothing changes on disk, so an existing install needs nothing.

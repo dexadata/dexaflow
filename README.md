@@ -57,7 +57,7 @@
   </a>
 </p>
 
-<p align="center"><em>The unmodified Apache Airflow UI, served by a Go control plane.</em></p>
+<p align="center"><em>The Apache Airflow UI, with a few labels adapted, served by a Go control plane.</em></p>
 
 ---
 
@@ -68,7 +68,7 @@ Dexaflow ships in two editions. Pick the track that matches your target:
 ### Local, the full engine on a single host
 
 The **full Dexaflow control plane on one machine**: the same engine, the same
-Airflow 3.3 UI, the same `dag.py` + `dexaflow.yaml` as Cluster, in a one-command,
+Airflow UI, the same `dag.py` + `dexaflow.yaml` as Cluster, in a one-command,
 **no-Kubernetes** package. Light to run, powerful where it counts: real
 pod-per-task execution, a **durable** Postgres datastore, hot-reload, a real
 admin login. It is not a stripped-down demo: it is the whole engine scoped to
@@ -92,9 +92,9 @@ coexist out of the box.
 
 ```bash
 kubectl create namespace dexaflow
-helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.4 -n dexaflow \
-  --set image.tag=v0.6.4 \
-  --set migrations.image.tag=v0.6.4 \
+helm install dexaflow oci://ghcr.io/dexadata/charts/dexaflow --version 0.6.5 -n dexaflow \
+  --set image.tag=v0.6.5 \
+  --set migrations.image.tag=v0.6.5 \
   --set database.url='postgres://USER:PASS@HOST:5432/dexaflow?sslmode=verify-full' \
   --set redis.url='rediss://HOST:6380/0' \
   --set auth.jwtSecret="$(openssl rand -base64 64)" \
@@ -157,7 +157,7 @@ Dexaflow is a **GitOps-first, container-native workflow orchestrator** written i
 
 - **GitOps-first.** Your DAG is a versioned artifact (`dag.json` + container image), not live source code. CI builds it. The registry stores it. Rollback is a tag change.
 - **Container-native.** Each DAG is its own container image, with its own dependencies, its own Python version, its own everything. Built automatically from a one-page `dexaflow.yaml`: you never touch Docker unless you want to.
-- **Airflow-UI compatible.** The MVP runs the unmodified Apache Airflow 3.3 UI. Your team's muscle memory survives the migration. No new tool to learn.
+- **Airflow-UI compatible.** Dexaflow serves the Apache Airflow 3 UI, with a few [labels and dialogs adapted](NOTICE). Your team's muscle memory survives the migration. No new tool to learn.
 - **Go performance, Go discipline.** Static binary. No GIL. Goroutines for concurrency. Test-driven from the first commit. The full `golangci-lint` A+ stack enforced in CI.
 
 ## What It Looks Like to Use
@@ -287,8 +287,9 @@ in its own pod like any other (ADR 0040). Read
 🧪 **Experimental: pre-1.0.** The HTTP API (`/api/v2`), CLI, and Helm chart
 values may change between minor versions until **v1.0.0** locks them. **Local**
 (single host) is the recommended way to run Dexaflow today. **Cluster** (Kubernetes)
-is Helm-installable and in **active validation**: tested against GKE, not yet
-certified for production; pin to a specific tag, read the
+is Helm-installable and in **active validation**, tested against GKE. For
+production, run the [production profile](https://dexaflow.dexadata.ai/operate/production-profile/),
+the one configuration the release checks run on until 1.0. Pin to a specific tag, read the
 [upgrades guide](https://dexaflow.dexadata.ai/operate/upgrades/) before bumping, and exercise
 [backup/restore](https://dexaflow.dexadata.ai/operate/backup-restore/) before you need to.
 
@@ -306,7 +307,7 @@ supported and how features are deprecated is in the
 - **dbt**: a dbt project runs as a DAG (pod-per-model or fused groups); managed warehouse connections generate `profiles.yml` in-pod, with modern service-account auth (Snowflake key-pair, BigQuery keyless / Workload Identity, Databricks OAuth M2M).
 - **MCP + typed client**: an experimental [`dexaflow-mcp`](https://dexaflow.dexadata.ai/project/adrs/0050-mcp-server/) Model Context Protocol server (read tools + resources over stdio / Streamable HTTP) and a generated, typed Go client for `/api/v2` (`pkg/client`).
 
-**Not yet implemented:** load tests. Tracked refinements live in the [issue tracker](https://github.com/dexadata/dexaflow/issues); what is planned for each release is on the [public roadmap](https://github.com/orgs/dexadata/projects/4).
+**Not yet measured:** how many deferred sensors one control plane holds. The other measurements are in the [performance baseline](test/load/BASELINE.md). Tracked refinements live in the [issue tracker](https://github.com/dexadata/dexaflow/issues); what is planned for each release is on the [public roadmap](https://github.com/orgs/dexadata/projects/4).
 
 ## Features
 
@@ -381,7 +382,7 @@ TOKEN=$(./bin/dexaflow auth create-token --username admin@dexaflow.local --passw
 
 > **Two dev environments.** `make dev-up` runs Postgres + Redis as plain Docker containers on the host for a fast inner loop (control plane on the host). For full in-cluster execution (control plane and dependencies on a local Kubernetes cluster, mirroring production and exercising real task pods), the [Helm chart](helm/dexaflow/README.md) is installable on any K8s cluster: chart-test CI gates every change with `helm lint` + `helm-unittest` (41 tests) + kind install/upgrade smoke. Task execution is on Kubernetes only (ADR 0015); the host containers are dev dependencies, not the execution path.
 
-> The Airflow 3.3.2 UI ships embedded in the server and is served at `/` (see the one-command demo above and `docs/ui-compatibility.md`). The Scalar API reference is at `/docs`. Load tests are the remaining Phase 6 work.
+> The Airflow 3.4.1 UI ships embedded in the server and is served at `/` (see the one-command demo above and `docs/ui-compatibility.md`). The Scalar API reference is at `/docs`. Load tests are the remaining Phase 6 work.
 
 ## Comparison
 

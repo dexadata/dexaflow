@@ -1,0 +1,4 @@
+kind: Breaking
+body: |-
+  **Traces report `service.name=dexaflow-server` and the scope `dexaflow`.** The server's spans used `leoflow-server` and `leoflow`, so a tracing query, dashboard or alert that filters on the old service name stops matching new spans. The standard `OTEL_SERVICE_NAME` variable is now honored and overrides the service name, for example `OTEL_SERVICE_NAME=leoflow-server` to keep the old one while queries move ([the 0.7.0 notes](https://dexaflow.dexadata.ai/operate/upgrades/version-notes/#upgrading-to-070-traces-report-dexaflow-server)).
+time: 2026-12-31T22:40:00.000000+00:00

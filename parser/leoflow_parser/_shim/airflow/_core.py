@@ -37,6 +37,14 @@ SETUP_TEARDOWN_REFUSAL = (
 # not-supported suffix.
 MAPPING_REFUSAL = "dynamic task mapping (.expand/.partial/.expand_kwargs/.map/.zip)"
 
+# LOOP_REFUSAL is the message for task loops (Airflow 3.4, a decorated task
+# group's .loop()), which repeat the group at run time. Without it the shim
+# raised an opaque AttributeError.
+LOOP_REFUSAL = (
+    "task loops (task_group.loop()) are not supported by Dexaflow: the number of "
+    "iterations is decided at run time, and a compiled DAG has a fixed set of tasks"
+)
+
 # XCOM_INDEX_REFUSAL is the message for result["key"] on a task's output, the
 # multiple_outputs pattern (#2451).
 XCOM_INDEX_REFUSAL = (
@@ -459,6 +467,9 @@ def task_group(python_callable=None, **tg_kwargs):
         def _no_mapping(*_a, **_k):
             raise NotImplementedError(MAPPING_REFUSAL)
 
+        def _no_loop(*_a, **_k):
+            raise NotImplementedError(LOOP_REFUSAL)
+
         factory.__name__ = fn.__name__
         factory.__doc__ = fn.__doc__
         factory.__wrapped__ = fn
@@ -466,6 +477,7 @@ def task_group(python_callable=None, **tg_kwargs):
         factory.expand = _no_mapping
         factory.partial = _no_mapping
         factory.expand_kwargs = _no_mapping
+        factory.loop = _no_loop
         return factory
 
     return wrap(python_callable) if callable(python_callable) else wrap

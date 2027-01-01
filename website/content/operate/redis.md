@@ -2,7 +2,7 @@
 title: Redis requirements
 linkTitle: Redis requirements
 weight: 33
-description: "What a Cluster install keeps in Redis, the settings and topologies the production profile requires, how to size it, and what a flush or a lost instance costs."
+description: "What a Cluster install keeps in Redis, the settings and topologies an install that adds Redis needs, how to size it, and what a flush or a lost instance costs."
 ---
 
 Redis is an optional profile of a Cluster control plane (`redis.url`, or a
@@ -11,7 +11,9 @@ With `datastore: postgres` a Cluster install runs on Postgres alone, and Local
 never needs Redis ([ADR 0117](/project/adrs/0117-redis-optional-in-the-cluster-edition/),
 [ADR 0026](/project/adrs/0026-lite-datastore-no-redis/)).
 [Datastore profiles](/operate/datastore/) compares the two and says when to add
-Redis. This page applies to installs that keep Redis.
+Redis. This page applies to installs that keep Redis, which since 0.7.0 are
+outside the [production profile](/operate/production-profile/): it runs on
+Postgres alone.
 
 ## What Redis holds
 

@@ -101,6 +101,34 @@ func (d *DAGSpec) SecretReach(kind, policy string) SecretReach {
 	return SecretReach{Names: names}
 }
 
+// UndeclaredTasks lists, in spec order, the tasks of this version that
+// declare no secret of kind (SecretKindVariables or SecretKindConnections),
+// on their own or through the DAG's declaration, in a version not already
+// declared-only for kind. Under permissive they receive the whole tenant
+// vault of that kind and under enforce none of it, so they are what the move
+// to enforce takes something from (#3070); a task among them that reads no
+// secret of the kind loses nothing.
+func (d *DAGSpec) UndeclaredTasks(kind string) []string {
+	dagLevel, declaredOnly := d.Variables, d.VariablesDeclaredOnly
+	if kind == SecretKindConnections {
+		dagLevel, declaredOnly = d.Connections, d.ConnectionsDeclaredOnly
+	}
+	if declaredOnly || len(dagLevel) > 0 {
+		return nil
+	}
+	var out []string
+	for i := range d.Tasks {
+		declared := d.Tasks[i].Variables
+		if kind == SecretKindConnections {
+			declared = d.Tasks[i].Connections
+		}
+		if len(declared) == 0 {
+			out = append(out, d.Tasks[i].TaskID)
+		}
+	}
+	return out
+}
+
 // setDeclaredOnly marks the version declared-only for kind.
 func (d *DAGSpec) setDeclaredOnly(kind string) {
 	if kind == SecretKindConnections {

@@ -197,6 +197,10 @@ func runDeployCommand(cmd *cobra.Command, args []string, o deployOptions) error 
 // server set anywhere, a deploy used to go to http://localhost:8080 without a
 // prompt (#1705). On Lite the implicit server is the Lite port (#1912).
 func deployServerChoice(cmd *cobra.Command, o deployOptions) (*serverChoice, string, error) {
+	if o.serverMu != nil {
+		o.serverMu.Lock()
+		defer o.serverMu.Unlock()
+	}
 	choice, token, err := resolveServerChoiceToken(cmd, o.serverURL, o.token)
 	if err != nil {
 		return nil, "", err
@@ -218,13 +222,25 @@ func deployServerChoice(cmd *cobra.Command, o deployOptions) (*serverChoice, str
 // recording it in res. wasPaused is the state before an --active deploy. A
 // server that cannot answer leaves the line out.
 func printNextStep(ctx context.Context, out io.Writer, serverURL, token string, res *deployResult, wasPaused bool) error {
+	return printNextStepFrom(ctx, out, serverURL, token, res, wasPaused, nil)
+}
+
+// printNextStepFrom is printNextStep with the DAG's state already read
+// (known), which it then does not read again; nil reads it.
+func printNextStepFrom(ctx context.Context, out io.Writer, serverURL, token string, res *deployResult, wasPaused bool, known *dagState) error {
 	res.UIURL = dagUIURL(serverURL, res.DagID)
 	if _, err := fmt.Fprintln(out, "ui:         "+res.UIURL); err != nil {
 		return err
 	}
-	state, ok := fetchDagState(ctx, serverURL, token, res.DagID)
-	if !ok {
-		return nil
+	var state dagState
+	if known != nil {
+		state = *known
+	} else {
+		read, ok := fetchDagState(ctx, serverURL, token, res.DagID)
+		if !ok {
+			return nil
+		}
+		state = read
 	}
 	paused := state.IsPaused
 	res.IsPaused = &paused

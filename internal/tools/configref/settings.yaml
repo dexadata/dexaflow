@@ -321,7 +321,8 @@ settings:
       cascade over. Without `DEXAFLOW_DATABASE_SCHEDULER_MAX_CONNS` or
       `DEXAFLOW_SCHEDULER_LEASE_FENCING` (whose fenced pool is the scheduler's own) the
       scheduler shares the main pool, and with it this timeout: boot warns, so set
-      one of them too. The
+      one of them too. The Helm chart's cluster profile sets `30000` where the
+      scheduler has a pool of its own, since 0.7.0. The
       server applies it with `SET` as each connection opens, not as a startup parameter,
       so it also works through PgBouncer in session mode (no `ignore_startup_parameters`
       entry needed); in transaction mode a session `SET` does not stay on one server
@@ -676,9 +677,10 @@ settings:
       Connections, with a warning, to a task that declares none of that kind, and
       only the declared names to one that declares some), `enforce` (delivers only the declared subset: empty declaration
       ⇒ nothing), or `off` (no scoping). Operator-scoped, never author-settable.
-      Unset (the default), a cluster server takes the install default its
-      database recorded when it was upgraded to 0.6.2: `enforce` for an install
-      that had registered no DAG yet, `permissive` for one that had; Dexaflow Local takes
+      Unset (the default), a cluster server takes `enforce` since 0.7.0, an
+      install that had DAGs when it reached 0.6.2 included (before 0.7.0 such
+      an install took `permissive`, and boot now warns it once and names
+      `dexaflow admin dags undeclared-secrets`); Dexaflow Local takes
       `permissive`. Under `permissive` and `enforce`, registering a version or
       rolling one back without `use:variable` / `use:connection` may not give
       the DAG's tasks a secret its current version does not receive.
@@ -884,13 +886,16 @@ settings:
   auth.session_cookie_name:
     edition: both
     description: >-
-      Name of the browser session cookie. Set it to a name starting with `__Host-`
-      (for example `__Host-dexaflow`) on any deployment that serves several hosts
-      under one parent domain, such as one host per tenant (`<tenant>.example.com`):
-      a browser then accepts the cookie only when it is `Secure`, has `Path=/` and
-      no `Domain`, so a page on a sibling host can no longer plant a session on
-      this one (session fixation). The session cookie is always set that way, so
-      the prefix needs nothing else. Boot fails on a name a browser would not accept,
+      Name of the browser session cookie. Unset (the default), it is
+      `__Host-_token` when the cookie is `Secure` and `server.base_path` is
+      empty, and `_token` otherwise (since 0.7.0; before, always `_token`).
+      Under `__Host-_token` a session in `_token` from before the upgrade is
+      still read, and the next sign-in or sign-out expires it. A `__Host-` name
+      makes a browser accept the cookie only when it is `Secure`, has `Path=/`
+      and no `Domain`, so a page on a sibling host under the same parent domain
+      can no longer plant a session on this one (session fixation). Set a name
+      to choose it, for example `__Host-dexaflow`; a set name is used as is.
+      Boot fails on a name a browser would not accept,
       and on a `__Host-` or `__Secure-` name together with `DEXAFLOW_AUTH_SESSION_COOKIE_INSECURE`.
       Changing the name signs every browser out once: sessions under the old name
       are no longer read, and that cookie expires on its own. The bundled UI never
@@ -1193,7 +1198,8 @@ settings:
       twice the previous tick's duration, after the previous tick began; the loop
       interval stays the upper bound. `dexaflow_scheduler_woken_ticks_total` (also
       exported as `leoflow_scheduler_woken_ticks_total`) counts those early ticks. Max
-      active tasks and pool limits apply across the extra passes. Off by default.
+      active tasks and pool limits apply across the extra passes. On by default
+      since 0.7.0; set `false` to promote one step per loop interval, as before.
   scheduler.loop_interval_ms:
     edition: both
     description: >-
@@ -1602,6 +1608,23 @@ settings:
       only a CPU request also requests this memory, and warm worker pods carry it
       too); either may be set alone. Empty (the default) sets no limit. Helm:
       `executor.defaults.limits.memory`.
+  executor.defaults.requests_cpu:
+    edition: Cluster
+    description: >-
+      Default CPU **request** below the default CPU limit (e.g. `250m`). A task
+      whose resources leave the CPU request and limit empty reserves this
+      request and may burst up to `executor.defaults.limits_cpu` (Burstable QoS),
+      instead of Kubernetes setting the request to the limit. Needs the default
+      CPU limit, at least as large. A task's own request or limit wins. Empty
+      (the default) keeps request = limit. Not applied with `executor.unit`.
+      Helm: `executor.defaults.requests.cpu`.
+  executor.defaults.requests_memory:
+    edition: Cluster
+    description: >-
+      Default memory **request** below the default memory limit (e.g. `512Mi`).
+      Same rules as the CPU request above; it needs
+      `executor.defaults.limits_memory`. Empty (the default) keeps request =
+      limit. Helm: `executor.defaults.requests.memory`.
   execution.warm_pools_enabled:
     edition: Cluster
     description: >-
@@ -2100,9 +2123,10 @@ settings:
     edition: both
     description: >-
       OTLP/gRPC collector endpoint (when OTel is enabled). The exporter speaks
-      plaintext gRPC, so this is a collector inside the cluster. An empty
-      environment variable does not override the default, so with tracing on
-      and no endpoint set spans go to `localhost:4317` and boot logs a warning.
+      plaintext gRPC, so this is a collector inside the cluster. Required when
+      tracing is on: since 0.7.0 there is no default, and
+      `observability.otel.enabled: true` without an endpoint fails boot. A
+      collector in the same pod is `localhost:4317`, set explicitly.
       Helm: `observability.otel.endpoint`.
   observability.otel.sample_ratio:
     edition: both
@@ -2124,9 +2148,9 @@ settings:
     edition: both
     description: >-
       Stop publishing every `dexaflow_*` metric a second time under its pre-rename
-      `leoflow_*` name. The default keeps both, so dashboards and alerts on either
-      name work. An opt-in for operators who do not need the `leoflow_*` names;
-      it halves the scrape. Helm: `metrics.dropLegacyNames`.
+      `leoflow_*` name. On by default since 0.7.0, which halves the scrape; `false`
+      publishes both names again, for dashboards and alerts still written against
+      `leoflow_*`. Helm: `metrics.dropLegacyNames`.
   observability.usage_metrics:
     edition: both
     description: >-
@@ -2554,11 +2578,12 @@ environment:
   - name: AGENT_INSECURE
     group: task
     description: >-
-      `false` makes the agent dial the control plane over TLS. Any other value,
-      or unset, dials in plaintext. Set to `false` when the server has a gRPC
-      certificate. The Kubernetes executor sets `false` and Dexaflow Local's subprocess
-      executor sets `true`; an agent started with it unset logs a warning,
-      because the unset default becomes TLS in v1.0.0.
+      `true` makes the agent dial the control plane in plaintext. Unset, empty
+      or any other value dials over TLS (since 0.7.0; before, only `false` did).
+      Every built-in executor sets it: the Kubernetes executor sets `false`
+      with the CA from `executor.agent_tls_ca_configmap` and `true` without one,
+      and Dexaflow Local's subprocess executor sets `true`. Only an agent you
+      start yourself can reach the default.
   - name: AGENT_PARENT_PID
     group: task
     description: >-

@@ -90,6 +90,24 @@ again.
 The "DCO" check on every pull request names each commit without a sign-off
 from its author. Merge commits and Dependabot's commits are exempt.
 
+#### Use of AI Tools
+
+AI tools are welcome in this project, and maintainers use them too. The same
+rules apply to every change, however it was written:
+
+- The person who submits a change is responsible for it, and can explain what
+  it does and how it was tested.
+- Your DCO sign-off covers AI-assisted code. Submit only what you have the
+  right to contribute.
+- Never put secrets, private data or an unpublished vulnerability into an AI
+  tool.
+- Commits carry no attribution to a tool. You may mention AI use in the pull
+  request; it is not required.
+- Maintainers may close a change its author cannot explain.
+
+Maintainers may follow a different review process, and are responsible for what
+they merge.
+
 #### 4. Record the Change
 
 Every pull request that changes shipped behavior records what changed. It does

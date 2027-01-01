@@ -475,16 +475,10 @@ type ObservabilitySection struct {
 // MetricsSection configures the Prometheus scrape.
 type MetricsSection struct {
 	// DropLegacyNames stops publishing every dexaflow_* family a second time
-	// under its pre-rename leoflow_* name. Off by default (ADR 0062 gate), so
-	// dashboards and alerts written against the old names keep working.
+	// under its pre-rename leoflow_* name. On by default since 0.7.0 (#3058);
+	// false keeps both names for dashboards and alerts on the old ones.
 	DropLegacyNames bool `mapstructure:"drop_legacy_names"`
 }
-
-// DefaultOTelEndpoint is the default of observability.otel.endpoint, the
-// OTLP/gRPC port of a collector in the same pod. An empty value from the
-// environment does not override it, so tracing turned on with no endpoint
-// exports here; boot warns about it (#3051).
-const DefaultOTelEndpoint = "localhost:4317"
 
 // OTelSection configures OpenTelemetry export.
 type OTelSection struct {

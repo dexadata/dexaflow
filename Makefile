@@ -19,7 +19,7 @@ OAPI_CODEGEN_VERSION  ?= v2.8.0
 CHANGIE_VERSION       ?= v1.24.0
 
 # ─── Pinned Airflow UI (see ADR 0017 / docs/ui-compatibility.md) ───
-AIRFLOW_UI_VERSION ?= 3.3.2
+AIRFLOW_UI_VERSION ?= 3.4.1
 UI_ASSETS_DIR      := internal/ui/assets
 
 # ─── Paths ───
@@ -145,6 +145,7 @@ rebrand-ui: ## Rewrite the embedded SPA's Docs/GitHub nav links from Airflow (or
 	@python3 scripts/relabel-ui-dag-gaps.py $(UI_ASSETS_DIR)/i18n/locales
 	@python3 scripts/relabel-ui-dag-delete.py $(UI_ASSETS_DIR)/i18n/locales
 	@python3 scripts/relabel-ui-reparse.py $(UI_ASSETS_DIR)/i18n/locales
+	@python3 scripts/relabel-ui-drain.py $(UI_ASSETS_DIR)/i18n/locales
 
 .PHONY: e2e-lite
 e2e-lite: ## End-to-end Lite happy path (setup -> control plane -> login); needs local Postgres+Redis (DESTRUCTIVE: resets leoflow_dev)

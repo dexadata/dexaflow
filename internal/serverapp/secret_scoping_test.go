@@ -26,10 +26,14 @@ func TestResolveSecretScoping(t *testing.T) {
 	}{
 		{"a set value wins", "off", "", readerOf("enforce", true, nil), "off"},
 		{"new install default", "", "", readerOf("enforce", true, nil), "enforce"},
-		{"upgraded install default", "", "", readerOf("permissive", true, nil), "permissive"},
-		{"schema before 069", "", "", readerOf("", false, nil), "permissive"},
-		{"unknown stored value", "", "", readerOf("bogus", true, nil), "permissive"},
-		{"lite never reads the database", "", config.EditionLite, readerOf("enforce", true, nil), "permissive"},
+		// Since 0.7.0 (#3070) an install that had DAGs at migration 069 is
+		// scoped too: the recorded permissive is only a reason to warn.
+		{"upgraded install default", "", "", readerOf("permissive", true, nil), "enforce"},
+		{"schema before 069", "", "", readerOf("", false, nil), "enforce"},
+		{"unknown stored value", "", "", readerOf("bogus", true, nil), "enforce"},
+		{"permissive set explicitly", "permissive", "", readerOf("permissive", true, nil), "permissive"},
+		{"read error", "", "", readerOf("", false, errors.New("down")), "enforce"},
+		{"local never reads the database", "", config.EditionLite, readerOf("enforce", true, nil), "permissive"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,17 +48,14 @@ func TestResolveSecretScoping(t *testing.T) {
 			}
 		})
 	}
-	cfg := &config.ServerConfig{}
-	if err := resolveSecretScoping(context.Background(), cfg, readerOf("", false, errors.New("down")), quiet); err == nil {
-		t.Fatal("a read error must stop the boot rather than guess a policy")
-	}
 }
 
-// An upgraded install keeps permissive scoping, which hands a DAG that
-// declares nothing the whole tenant vault. Boot says so at WARN, with the
-// setting that ends it; a new install (enforce) and a value the operator set
-// stay at INFO or say nothing.
-func TestResolveSecretScopingWarnsWhenAnUpgradeKeepsPermissive(t *testing.T) {
+// An install that had DAGs at migration 069 ran permissive until 0.7.0 and
+// runs enforce now (#3070): a DAG of it that reads secrets without declaring
+// them receives none. Boot says so at WARN, with the command that lists those
+// DAGs and the value that keeps the old behavior; a new install and a value
+// the operator set say nothing at WARN.
+func TestResolveSecretScopingWarnsWhenAnUpgradeMovesToEnforce(t *testing.T) {
 	cases := []struct {
 		name string
 		set  string
@@ -64,7 +65,8 @@ func TestResolveSecretScopingWarnsWhenAnUpgradeKeepsPermissive(t *testing.T) {
 		{"upgraded install", "", readerOf("permissive", true, nil), true},
 		{"schema before 069", "", readerOf("", false, nil), true},
 		{"new install", "", readerOf("enforce", true, nil), false},
-		{"operator chose permissive", "permissive", readerOf("enforce", true, nil), false},
+		{"operator chose permissive", "permissive", readerOf("permissive", true, nil), false},
+		{"operator chose enforce", "enforce", readerOf("permissive", true, nil), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -80,8 +82,13 @@ func TestResolveSecretScopingWarnsWhenAnUpgradeKeepsPermissive(t *testing.T) {
 			if warned != tc.warn {
 				t.Fatalf("warned = %v, want %v; log:\n%s", warned, tc.warn, out)
 			}
-			if tc.warn && !strings.Contains(out, "auth.secret_scoping") {
-				t.Errorf("warning does not name auth.secret_scoping:\n%s", out)
+			if !tc.warn {
+				return
+			}
+			for _, want := range []string{"dexaflow admin dags undeclared-secrets", "auth.secret_scoping: permissive"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("warning does not name %q:\n%s", want, out)
+				}
 			}
 		})
 	}
