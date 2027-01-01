@@ -86,9 +86,11 @@ fn protocol(text: &str) -> Error {
 pub(crate) trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 
-/// The longest message the server sends: 1 GiB, the most its memory
-/// allocator gives one value. A longer one is a stream read out of step.
-const MAX_MESSAGE: usize = 0x4000_0000;
+/// The longest message the server sends. It builds a message in one
+/// buffer, which its memory allocator keeps under 1 GiB (0x3fff_ffff
+/// bytes), and the length counts its own 4 bytes. A longer one is a
+/// stream read out of step.
+const MAX_MESSAGE: usize = 0x3fff_ffff + 4;
 
 /// The most room made ahead for one message.
 const ROOM: usize = 1 << 20;
