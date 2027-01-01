@@ -273,6 +273,59 @@ func (q *Queries) ListXComEntries(ctx context.Context, arg ListXComEntriesParams
 	return items, nil
 }
 
+const listXComKeysOfTasks = `-- name: ListXComKeysOfTasks :many
+SELECT ti.task_id AS task_id, ti.state::text AS state, (ti.started_at IS NOT NULL)::boolean AS started, x.key AS key
+FROM task_instances ti
+LEFT JOIN xcom_index x
+  ON x.dag_run_id = ti.dag_run_id AND x.task_id = ti.task_id
+ AND x.tenant_id = ti.tenant_id AND x.expires_at > now()
+WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2 AND ti.task_id = ANY($3::text[])
+ORDER BY ti.task_id, x.key
+`
+
+type ListXComKeysOfTasksParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	DagRunID pgtype.UUID `json:"dag_run_id"`
+	TaskIds  []string    `json:"task_ids"`
+}
+
+type ListXComKeysOfTasksRow struct {
+	TaskID  string  `json:"task_id"`
+	State   string  `json:"state"`
+	Started bool    `json:"started"`
+	Key     *string `json:"key"`
+}
+
+// The state of each named task of one run, whether it started, and the live
+// XCom keys it stored,
+// one row per key (key NULL for a task that stored none), for the agent to
+// deliver an ancestor's keys to ti.xcom_pull (#3110). A mapped task has one
+// row per instance; XCom carries no map index.
+func (q *Queries) ListXComKeysOfTasks(ctx context.Context, arg ListXComKeysOfTasksParams) ([]ListXComKeysOfTasksRow, error) {
+	rows, err := q.db.Query(ctx, listXComKeysOfTasks, arg.TenantID, arg.DagRunID, arg.TaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListXComKeysOfTasksRow{}
+	for rows.Next() {
+		var i ListXComKeysOfTasksRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.State,
+			&i.Started,
+			&i.Key,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDagRunForDelete = `-- name: LockDagRunForDelete :one
 SELECT id FROM dag_runs
 WHERE tenant_id = $1 AND dag_id = $2 AND run_id = $3

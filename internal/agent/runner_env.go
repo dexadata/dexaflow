@@ -88,11 +88,11 @@ func (r *Runner) buildEnv(ctx context.Context, spec *agentv1.TaskSpec) ([]string
 	// line per frame.
 	env = append(env, "PYTHONUNBUFFERED=1", "PYTHONIOENCODING=UTF-8", logEventsEnv+"=1")
 	env = append(env, runContextEnv(spec, r.clockOffset)...)
-	byTaskEnv, err := xcomByTaskEnv(ctx, fetcher, spec, r.XComDir)
+	pullEnv, err := r.upstreamPullEnv(ctx, fetcher, spec)
 	if err != nil {
 		return nil, err
 	}
-	env = append(env, byTaskEnv...)
+	env = append(env, pullEnv...)
 	if callArgs := spec.GetCallArgsJson(); callArgs != "" {
 		// TaskFlow literal call args (#115). The runtime decodes this and merges
 		// values into the user function's kwargs. XCom upstreams take precedence

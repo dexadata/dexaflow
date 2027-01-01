@@ -120,7 +120,7 @@ func TestBuildEnvKeyGoneSinceListed(t *testing.T) {
 func TestBuildEnvKeysPastTheBound(t *testing.T) {
 	big := []byte(`"` + strings.Repeat("x", 250*1024) + `"`)
 	keyed := map[string][]byte{}
-	var names []string
+	names := make([]string, 0, 40)
 	for i := range 40 { // 40 x 250 KiB is past the 8 MiB bound
 		name := fmt.Sprintf("k%03d", i)
 		names = append(names, name)

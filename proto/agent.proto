@@ -39,6 +39,12 @@ service AgentService {
     // and the agent falls back to FetchXCom per value.
     rpc FetchXComBatch (FetchXComBatchRequest) returns (FetchXComBatchResponse);
 
+    // Agent lists the XCom keys the task's ancestors stored, so ti.xcom_pull
+    // with a key other than return_value can be answered (#3110). Each task is
+    // authorized like FetchXCom. An older control plane answers Unimplemented
+    // and the agent delivers return values only, as before.
+    rpc ListXComKeys (ListXComKeysRequest) returns (ListXComKeysResponse);
+
     // Agent pushes an XCom value (typically the task return value).
     rpc PushXCom (PushXComRequest) returns (PushXComResponse);
 
@@ -253,6 +259,20 @@ message FetchXComBatchItem {
 
 message FetchXComBatchResponse {
     repeated FetchXComBatchItem items = 1;        // one per request item, in request order
+}
+
+message ListXComKeysRequest {
+    repeated string upstream_task_ids = 1;        // at most 256 ids
+}
+
+message XComKeys {
+    string upstream_task_id = 1;
+    repeated string keys = 2;                     // the live keys the task stored, return_value included, in name order
+    bool complete = 3;                            // true when keys is every key the task pushed: it ended without failing
+}
+
+message ListXComKeysResponse {
+    repeated XComKeys tasks = 1;                  // one per requested id, in request order
 }
 
 message PushXComRequest {

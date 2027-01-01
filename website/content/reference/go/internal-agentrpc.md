@@ -63,6 +63,7 @@ Package agentrpc implements the control\-plane side of the agent gRPC protocol: 
   - [func \(s \*Server\) GetTaskState\(ctx context.Context, req \*agentv1.GetTaskStateRequest\) \(\*agentv1.GetTaskStateResponse, error\)](<#Server.GetTaskState>)
   - [func \(s \*Server\) GetVariables\(ctx context.Context, \_ \*agentv1.GetVariablesRequest\) \(\*agentv1.GetVariablesResponse, error\)](<#Server.GetVariables>)
   - [func \(s \*Server\) Heartbeat\(ctx context.Context, \_ \*agentv1.HeartbeatRequest\) \(\*agentv1.HeartbeatResponse, error\)](<#Server.Heartbeat>)
+  - [func \(s \*Server\) ListXComKeys\(ctx context.Context, req \*agentv1.ListXComKeysRequest\) \(\*agentv1.ListXComKeysResponse, error\)](<#Server.ListXComKeys>)
   - [func \(s \*Server\) PushXCom\(ctx context.Context, req \*agentv1.PushXComRequest\) \(\*agentv1.PushXComResponse, error\)](<#Server.PushXCom>)
   - [func \(s \*Server\) Register\(ctx context.Context, \_ \*agentv1.RegisterRequest\) \(\*agentv1.RegisterResponse, error\)](<#Server.Register>)
   - [func \(s \*Server\) ReportState\(ctx context.Context, req \*agentv1.ReportStateRequest\) \(\*agentv1.ReportStateResponse, error\)](<#Server.ReportState>)
@@ -646,7 +647,7 @@ func NewServer(authn Authenticator, store Store, xcomSvc XComService) *Server
 NewServer builds an AgentService server backed by the given authenticator, store, and XCom service.
 
 <a name="Server.AuthStreamInterceptor"></a>
-### func \(\*Server\) [AuthStreamInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L104>)
+### func \(\*Server\) [AuthStreamInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L105>)
 
 ```go
 func (s *Server) AuthStreamInterceptor() grpc.StreamServerInterceptor
@@ -655,7 +656,7 @@ func (s *Server) AuthStreamInterceptor() grpc.StreamServerInterceptor
 AuthStreamInterceptor is AuthUnaryInterceptor for the streaming RPCs. It authenticates once, when the stream opens.
 
 <a name="Server.AuthUnaryInterceptor"></a>
-### func \(\*Server\) [AuthUnaryInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L92>)
+### func \(\*Server\) [AuthUnaryInterceptor](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/authz_interceptor.go#L93>)
 
 ```go
 func (s *Server) AuthUnaryInterceptor() grpc.UnaryServerInterceptor
@@ -778,6 +779,15 @@ func (s *Server) Heartbeat(ctx context.Context, _ *agentv1.HeartbeatRequest) (*a
 ```
 
 Heartbeat stamps the per\-TI liveness signal \(\#128\) and returns the server clock so the agent can detect skew. A storage error stamping the heartbeat is logged but does not fail the RPC: failing the call would risk the agent terminating itself unnecessarily on a transient DB blip. The scheduler reaper would, in the worst case, fail the TI as agent\_lost on the next tick; correct under "do no harm" \(ADR 0031\).
+
+<a name="Server.ListXComKeys"></a>
+### func \(\*Server\) [ListXComKeys](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/xcom_keys.go#L24>)
+
+```go
+func (s *Server) ListXComKeys(ctx context.Context, req *agentv1.ListXComKeysRequest) (*agentv1.ListXComKeysResponse, error)
+```
+
+ListXComKeys lists the XCom keys each requested ancestor stored in the caller's run, and whether that is every key it pushed \(\#3110\). Every task is authorized like FetchXCom before anything is read: one the task may not read denies the whole request. An XComService that cannot list keys answers Unimplemented, and the agent then delivers return values only.
 
 <a name="Server.PushXCom"></a>
 ### func \(\*Server\) [PushXCom](<https://github.com/dexadata/dexaflow/blob/main/internal/agentrpc/server.go#L641>)

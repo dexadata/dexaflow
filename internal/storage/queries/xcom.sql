@@ -89,3 +89,17 @@ RETURNING state;
 SELECT count(*) FROM task_instances
 WHERE tenant_id = sqlc.arg(tenant_id) AND dag_run_id = sqlc.arg(dag_run_id)
   AND task_id = sqlc.arg(task_id) AND type = 'task';
+
+-- name: ListXComKeysOfTasks :many
+-- The state of each named task of one run, whether it started, and the live
+-- XCom keys it stored,
+-- one row per key (key NULL for a task that stored none), for the agent to
+-- deliver an ancestor's keys to ti.xcom_pull (#3110). A mapped task has one
+-- row per instance; XCom carries no map index.
+SELECT ti.task_id AS task_id, ti.state::text AS state, (ti.started_at IS NOT NULL)::boolean AS started, x.key AS key
+FROM task_instances ti
+LEFT JOIN xcom_index x
+  ON x.dag_run_id = ti.dag_run_id AND x.task_id = ti.task_id
+ AND x.tenant_id = ti.tenant_id AND x.expires_at > now()
+WHERE ti.tenant_id = $1 AND ti.dag_run_id = $2 AND ti.task_id = ANY(@task_ids::text[])
+ORDER BY ti.task_id, x.key;
