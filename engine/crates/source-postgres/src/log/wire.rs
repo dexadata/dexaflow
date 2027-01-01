@@ -782,10 +782,11 @@ mod tests {
     #[tokio::test]
     async fn a_message_longer_than_the_server_sends_is_refused_before_it_is_waited_for() {
         let _watch = watch();
-        // The largest message of the protocol is 1 GiB. A longer one is
+        // The server builds a message in one buffer of at most 1 GiB, and
+        // the length counts its own 4 bytes. A longer one is
         // a stream read out of step: it is refused at its first bytes,
         // and no room is made for it.
-        for (len, fits) in [(0x4000_0000_u32, true), (0x4000_0001, false)] {
+        for (len, fits) in [(0x4000_0003_u32, true), (0x4000_0004, false)] {
             let (client, mut server) = tokio::io::duplex(64);
             let mut conn = Conn::new(Box::new(client));
             let mut head = vec![b'd'];
