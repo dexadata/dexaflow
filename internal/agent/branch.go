@@ -42,6 +42,10 @@ func branchEnv(spec *agentv1.TaskSpec, path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	ancestorsJSON, err := json.Marshal(branchAncestors(spec))
+	if err != nil {
+		return nil, err
+	}
 	// A file left by an earlier attempt on this worker must never stand for
 	// this attempt's decision.
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -53,7 +57,29 @@ func branchEnv(spec *agentv1.TaskSpec, path string) ([]string, error) {
 		"LEOFLOW_BRANCH_TASK_IDS=" + string(ids),
 		"LEOFLOW_BRANCH_DOWNSTREAM=" + string(children),
 		"LEOFLOW_BRANCH_GROUPS=" + string(groupsJSON),
+		"LEOFLOW_BRANCH_ANCESTORS=" + string(ancestorsJSON),
 	}, nil
+}
+
+// branchAncestors combines the task's direct and transitive upstream task ids
+// (DependsOn + XcomAncestors) without duplicates, so a branch returning an
+// upstream id knows it skips none of its downstream children (#3098).
+func branchAncestors(spec *agentv1.TaskSpec) []string {
+	seen := make(map[string]bool, len(spec.GetDependsOn())+len(spec.GetXcomAncestors()))
+	out := make([]string, 0, len(spec.GetDependsOn())+len(spec.GetXcomAncestors()))
+	for _, id := range spec.GetDependsOn() {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range spec.GetXcomAncestors() {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func nonNil(s []string) []string {

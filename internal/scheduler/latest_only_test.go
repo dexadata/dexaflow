@@ -179,3 +179,61 @@ func TestScheduledLatestOnlyIsSettledNotDispatched(t *testing.T) {
 		t.Fatalf("plan = %+v, want %+v", got, want)
 	}
 }
+
+type recordedBranchXCom struct {
+	tenantID, dagID, runID, taskID, key string
+	value                               string
+}
+
+type fakeBranchXComWriter struct {
+	pushed []recordedBranchXCom
+}
+
+func (f *fakeBranchXComWriter) PushBranchXCom(_ context.Context, tenantID, dagID, runID, taskID, key string, value []byte) error {
+	f.pushed = append(f.pushed, recordedBranchXCom{
+		tenantID: tenantID, dagID: dagID, runID: runID, taskID: taskID, key: key, value: string(value),
+	})
+	return nil
+}
+
+func TestStepSettlesLatestOnlyAndPushesXCom(t *testing.T) {
+	t.Run("latest run skips nothing and pushes skipmixin_key and return_value", func(t *testing.T) {
+		store := newFakeStore(latestOnlyRun("scheduled", "2026-12-01T10:00:00Z", time.Date(2026, 12, 1, 10, 0, 5, 0, time.UTC)))
+		xcomWriter := &fakeBranchXComWriter{}
+		s := newScheduler(store)
+		s.SetBranchXComWriter(xcomWriter)
+		if err := s.Step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, p := range xcomWriter.pushed {
+			got[p.key] = p.value
+		}
+		if got["skipmixin_key"] != `{"followed":["a","b"]}` {
+			t.Errorf("skipmixin_key = %q, want %q", got["skipmixin_key"], `{"followed":["a","b"]}`)
+		}
+		if got["return_value"] != `["a","b"]` {
+			t.Errorf("return_value = %q, want %q", got["return_value"], `["a","b"]`)
+		}
+	})
+
+	t.Run("backfill skips children and pushes skipmixin_key without return_value", func(t *testing.T) {
+		store := newFakeStore(latestOnlyRun("backfill", "2026-11-01T10:00:00Z", time.Date(2026, 12, 1, 10, 0, 5, 0, time.UTC)))
+		xcomWriter := &fakeBranchXComWriter{}
+		s := newScheduler(store)
+		s.SetBranchXComWriter(xcomWriter)
+		if err := s.Step(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, p := range xcomWriter.pushed {
+			got[p.key] = p.value
+		}
+		if got["skipmixin_key"] != `{"followed":[]}` {
+			t.Errorf("skipmixin_key = %q, want %q", got["skipmixin_key"], `{"followed":[]}`)
+		}
+		if _, hasRV := got["return_value"]; hasRV {
+			t.Errorf("backfill latest_only should not push return_value, got %q", got["return_value"])
+		}
+	})
+}

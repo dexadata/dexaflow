@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **Branching XCom parity and clear compile errors (#3098).** Branch and short-circuit tasks now push `return_value` only when their decision skips nothing, matching Apache Airflow 3.3. A branch returning an upstream ancestor now records its followed direct children in `skipmixin_key`, a falsy short-circuit with `ignore_downstream_trigger_rules=True` records all skipped descendants, and scheduler-decided branch tasks (`LatestOnlyOperator`, `BranchDateTimeOperator`, `BranchDayOfWeekOperator`) now persist `skipmixin_key` (plus `return_value` for `LatestOnlyOperator` when skipping nothing). Unsupported `@task.branch_*`, `@task.setup`, `@task.teardown`, and `.expand(...)` on `@task.branch` now emit clear compile refusal messages instead of `AttributeError`.
+time: 2027-01-01T18:22:00.000000+00:00

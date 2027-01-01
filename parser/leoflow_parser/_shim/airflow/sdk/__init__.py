@@ -215,7 +215,7 @@ def _task_branch(fn=None, **dec_kwargs):
     """@task.branch: the function returns the task ids to follow."""
 
     def wrap(func):
-        return _task_factory(func, _TaskBranchOperator, dec_kwargs, mappable=False)
+        return _task_factory(func, _TaskBranchOperator, dec_kwargs, mappable=True)
 
     return wrap(fn) if callable(fn) else wrap
 
@@ -224,7 +224,7 @@ def _task_short_circuit(fn=None, **dec_kwargs):
     """@task.short_circuit: a falsy result skips the downstream tasks."""
 
     def wrap(func):
-        return _task_factory(func, _TaskShortCircuitOperator, dec_kwargs, mappable=False)
+        return _task_factory(func, _TaskShortCircuitOperator, dec_kwargs, mappable=True)
 
     return wrap(fn) if callable(fn) else wrap
 
@@ -234,7 +234,7 @@ def _task_sensor(fn=None, **dec_kwargs):
     PokeReturnValue. It runs as the standard PythonSensor (#2339)."""
 
     def wrap(func):
-        return _task_factory(func, _TaskSensorOperator, dec_kwargs, mappable=False)
+        return _task_factory(func, _TaskSensorOperator, dec_kwargs, mappable=True)
 
     return wrap(fn) if callable(fn) else wrap
 
@@ -244,7 +244,7 @@ def _task_bash(fn=None, **dec_kwargs):
     never calls it; the runtime does, in the pod, and runs the result."""
 
     def wrap(func):
-        return _task_factory(func, _TaskBashOperator, dec_kwargs, mappable=False)
+        return _task_factory(func, _TaskBashOperator, dec_kwargs, mappable=True)
 
     return wrap(fn) if callable(fn) else wrap
 
@@ -256,9 +256,14 @@ _IMAGE_TASK_ADVICE = (
     "run the work as a task of the DAG's own image (a @task, or a BashOperator "
     "calling the tool), with its dependencies declared in dexaflow.yaml")
 
-# TaskFlow decorators Dexaflow cannot run (#2450, #2451), each with why and
-# what to do instead. Using one raises at decoration, which the compiler reports
-# with the message as given.
+_BRANCH_TASK_ADVICE = (
+    "use @task.branch (or BranchPythonOperator, BranchDateTimeOperator, "
+    "BranchDayOfWeekOperator, BranchSQLOperator, or a BaseBranchOperator subclass) "
+    "with dependencies declared in dexaflow.yaml")
+
+# TaskFlow decorators Dexaflow cannot run (#2450, #2451, #3098), each with why
+# and what to do instead. Using one raises at decoration, which the compiler
+# reports with the message as given.
 _REFUSED_DECORATORS = {
     "docker": ("needs a Docker daemon, which a task pod does not have",
                _IMAGE_TASK_ADVICE),
@@ -267,6 +272,18 @@ _REFUSED_DECORATORS = {
                    _IMAGE_TASK_ADVICE),
     "virtualenv": ("builds a virtualenv per task", _DEPENDENCIES_ADVICE),
     "external_python": ("runs another interpreter", _DEPENDENCIES_ADVICE),
+    "branch_virtualenv": ("builds a virtualenv per task", _BRANCH_TASK_ADVICE),
+    "branch_external_python": ("runs another interpreter", _BRANCH_TASK_ADVICE),
+    "branch_kubernetes": ("starts a pod of its own, outside the admission, pools, "
+                          "secret scoping and log capture Dexaflow applies to every task",
+                          _BRANCH_TASK_ADVICE),
+    "branch_docker": ("needs a Docker daemon, which a task pod does not have",
+                      _BRANCH_TASK_ADVICE),
+    "branch_cmd": ("runs an external command to pick a branch", _BRANCH_TASK_ADVICE),
+    "setup": ("declares a setup/teardown pair, which Dexaflow does not model yet",
+              "use a regular @task and downstream trigger_rule='all_done' for cleanup"),
+    "teardown": ("declares a setup/teardown pair, which Dexaflow does not model yet",
+                 "use a regular @task with trigger_rule='all_done' for cleanup"),
     "pyspark": ("needs a Spark session from a Spark connection",
                 "create the session inside a @task"),
     "run_if": ("skips the task on a condition, which needs skip support Dexaflow "

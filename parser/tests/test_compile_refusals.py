@@ -808,3 +808,40 @@ def test_templates_dict_is_carried_in_call_args(monkeypatch, tmp_path):
                            templates_dict={"day": "{{ ds }}"})
     """)
     assert _task(spec, "t")["call_args"] == {"templates_dict": {"day": "{{ ds }}"}}
+
+
+@pytest.mark.parametrize("decorator,needle", [
+    ("branch_virtualenv", "@task.branch"),
+    ("branch_external_python", "@task.branch"),
+    ("branch_kubernetes", "@task.branch"),
+    ("branch_docker", "@task.branch"),
+    ("branch_cmd", "@task.branch"),
+    ("teardown", "@task.teardown"),
+    ("setup", "@task.setup"),
+])
+def test_unsupported_taskflow_branch_and_setup_teardown_decorators_give_clear_error(
+    monkeypatch, tmp_path, decorator, needle
+):
+    message = _refusal(monkeypatch, tmp_path, f"""
+        from airflow.sdk import DAG, task
+        @task.{decorator}
+        def pick():
+            return "a"
+        with DAG("g"):
+            pick()
+    """)
+    assert "has no attribute" not in message
+    assert needle in message
+
+
+def test_branch_task_expand_gives_dynamic_mapping_refusal(monkeypatch, tmp_path):
+    message = _refusal(monkeypatch, tmp_path, """
+        from airflow.sdk import DAG, task
+        @task.branch
+        def pick(x):
+            return "a"
+        with DAG("g"):
+            pick.expand(x=[1, 2])
+    """)
+    assert "has no attribute" not in message
+    assert "dynamic task mapping" in message.lower()

@@ -229,6 +229,9 @@ func startScheduler(ctx context.Context, cfg *config.ServerConfig, pg *storage.P
 	if repo != nil {
 		sched.SetRunTriggerer(repo)
 	}
+	if svc, ok := xcoms.(*xcom.Service); ok && svc != nil {
+		sched.SetBranchXComWriter(schedulerBranchXCom{svc: svc})
+	}
 	// Bound the dispatch work of one tick, and of one tenant in a tick, so a
 	// wide fan-out cannot stall every other run and cron creation (#1596).
 	sched.SetDispatchTickBudget(cfg.Scheduler.Dispatch.TickBudget)
@@ -368,4 +371,21 @@ func newLineageEmitter(cfg config.LineageSection, xcoms lineage.XComFetcher, obs
 		emitter.SetDatasets(lineage.NewXComDatasets(xcoms))
 	}
 	return emitter
+}
+
+// schedulerBranchXCom adapts *xcom.Service to scheduler.BranchXComWriter so
+// scheduler-decided branch tasks persist skipmixin_key and return_value (#3098).
+type schedulerBranchXCom struct {
+	svc *xcom.Service
+}
+
+// PushBranchXCom writes one JSON XCom entry for a scheduler-decided branch task.
+func (a schedulerBranchXCom) PushBranchXCom(ctx context.Context, tenantID, dagID, runID, taskID, key string, value []byte) error {
+	return a.svc.Push(ctx, xcom.Key{
+		TenantID: tenantID,
+		DagID:    dagID,
+		RunID:    runID,
+		TaskID:   taskID,
+		Name:     key,
+	}, value, "application/json", nil)
 }

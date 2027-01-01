@@ -297,10 +297,12 @@ def run(entrypoint: str) -> None:
         # test stubs exec out.
         _exec_task_bash(fn_name, result)
         return
-    _write_return(result)
     # A branch or short-circuit task writes its decision for the agent (ADR 0064
     # D1); an invalid result raises here and fails the task, as on Airflow.
-    branch.record(result, context["ti"].pushed, _lifecycle)
+    # Airflow pushes return_value only when the branch decision skips nothing (#3098).
+    skipped = branch.record(result, context["ti"].pushed, _lifecycle)
+    if not skipped:
+        _write_return(result)
     # A @task can push custom-keyed XComs via context["ti"].xcom_push: ship them the
     # same way operators do (multi-key XCom parity for native tasks, ADR 0040).
     _write_xcom_pushes(context["ti"].pushed)
@@ -346,8 +348,9 @@ def _run_branch_operator(module_name: str) -> None:
         context["exception"] = exc
         _maybe_fire_on_failure_callback(context, on_failure_callback, module_name)
         raise
-    _write_return(result)
-    branch.record(result, context["ti"].pushed, _lifecycle)
+    skipped = branch.record(result, context["ti"].pushed, _lifecycle)
+    if not skipped:
+        _write_return(result)
     _write_xcom_pushes(context["ti"].pushed)
 
 
