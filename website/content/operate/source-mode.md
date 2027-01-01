@@ -463,3 +463,82 @@ packages, even with `warm_pools` on, and the register's execution report says
 later refuses the attempts of package versions at dispatch, with a message
 that names the setting.
 
+## Cutting first-pull time on fresh nodes
+
+The first source-mode task scheduled onto a Kubernetes node that has never
+pulled the runtime image waits while containerd downloads and unpacks it. The
+`data` variant (`dexaflow-runtime:py3.11-data-{{< latest-version v >}}`) is
+about **758 MiB compressed** (one layer of about 628 MiB holds the Airflow
+providers and dbt) and roughly **2 GB unpacked** on node disk. Whenever the
+cluster autoscaler adds a node, a spot node is preempted, a node pool upgrades,
+or a new Dexaflow release changes the runtime digest, the first task pod on
+each fresh node can wait tens of seconds before starting.
+
+### Recommended on GKE: Image Streaming (Artifact Registry)
+
+On Google Kubernetes Engine, mirror the pinned runtime image into a regional
+**Artifact Registry** repository in the same region as the cluster and enable
+**Image Streaming** on the node pool (`--enable-image-streaming`). Containerd
+then mounts image layers on demand over the network so task pods start in a
+few seconds without waiting for the full 758 MiB download. Point
+`execution.sourceMode.image` at the Artifact Registry digest-pinned reference.
+
+### Any Kubernetes cluster: pre-pull DaemonSet
+
+On clusters without image streaming (EKS, AKS, self-managed Kubernetes, or GKE
+Standard without Image Streaming), run a lightweight `DaemonSet` on your task
+node pool that pulls the exact digest configured in
+`execution.sourceMode.image` onto every node as soon as the node joins:
+
+```yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dexaflow-runtime-prepull
+  namespace: dexaflow
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dexaflow-runtime-prepull
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dexaflow-runtime-prepull
+    spec:
+      # Match the nodeSelector / tolerations of your task pods so every task
+      # node warms the image on join.
+      initContainers:
+        - name: prepull
+          # Pin to the exact digest configured in execution.sourceMode.image.
+          image: ghcr.io/dexadata/dexaflow-runtime:py3.11-data-{{< latest-version v >}}@sha256:<digest>
+          command: ["true"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause:3.10
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              memory: 16Mi
+```
+
+Update the `initContainers[0].image` digest in the same release step that
+updates `execution.sourceMode.image`, so a rolling upgrade of the DaemonSet
+pre-pulls the new runtime image across existing nodes before task pods switch
+to it.
+
+### Node disk sizing and image garbage collection
+
+Kubelet's image garbage collector evicts unused images whenever node ephemeral
+storage crosses its high threshold (default `imageGCHighThresholdPercent: 85`).
+If a node runs tight on disk, kubelet can evict the cached runtime image and
+bring the cold first-pull wait back on the next task pod. Size node boot disks
+with comfortable headroom for the `data` image (**about 2 GB unpacked**, plus
+any previous digest kept in `execution.sourceMode.previousImages` during a
+rollout, and your custom DAG images).
+
