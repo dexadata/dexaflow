@@ -35,6 +35,24 @@ use dexaflow_source_postgres::{LogOptions, PostgresLogReader, PostgresLogSource,
 struct Capture {
     db: Db,
     source: PostgresLogSource,
+    /// Ends the test process when the test still runs after a minute.
+    _watch: std::sync::mpsc::Sender<()>,
+}
+
+/// Ends the test process when the test that holds the answer still runs
+/// after a minute: longer than any wait of these tests. A reader that
+/// spins without waiting cannot be stopped from inside its test, and would
+/// hang the suite instead of failing it.
+fn watch() -> std::sync::mpsc::Sender<()> {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let waited = rx.recv_timeout(Duration::from_secs(60));
+        if waited == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            eprintln!("a test of the log ran for over 60 s");
+            std::process::abort();
+        }
+    });
+    tx
 }
 
 impl Capture {
@@ -76,7 +94,11 @@ impl Capture {
         ))
         .await;
         let source = source(&db, &name, &name, tune);
-        Some(Self { db, source })
+        Some(Self {
+            db,
+            source,
+            _watch: watch(),
+        })
     }
 
     /// Runs each of `statements` as a transaction of its own.

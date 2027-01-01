@@ -580,6 +580,21 @@ mod tests {
         Conn, Frame, Options, Stream, copy_data, format_lsn, handshake, start_replication, status,
     };
 
+    /// Ends the test process when the test that holds the answer still
+    /// runs after ten seconds. A connection that spins without waiting
+    /// cannot be stopped from inside its test, and would hang the suite
+    /// instead of failing it.
+    fn watch() -> std::sync::mpsc::Sender<()> {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let waited = rx.recv_timeout(Duration::from_secs(10));
+            if waited == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                std::process::abort();
+            }
+        });
+        tx
+    }
+
     fn options() -> Options {
         Options {
             slot: "s".into(),
@@ -716,6 +731,7 @@ mod tests {
 
     #[tokio::test]
     async fn messages_are_read_whole_across_reads() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(64);
         let mut conn = Conn::new(Box::new(client));
         let whole = message(b'N', b"note");
@@ -741,6 +757,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_message_with_an_impossible_length_is_refused() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(64);
         let mut conn = Conn::new(Box::new(client));
         server.write_all(&[b'N', 0, 0, 0, 3, 0]).await.unwrap();
@@ -749,6 +766,7 @@ mod tests {
 
     #[tokio::test]
     async fn startup_asks_for_logical_replication_and_answers_a_password_request() {
+        let _watch = watch();
         for (code, extra, want) in [
             (3, &b""[..], "secret".to_owned()),
             // md5(md5(password + user) + salt), as the server computes it.
@@ -799,6 +817,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scram_exchange_answers_each_step_and_checks_the_servers_proof() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(4096);
         let cfg = config("host=h user=ana password=secret");
         let task = tokio::spawn(async move { handshake(Box::new(client), &cfg).await.map(|_| ()) });
@@ -842,6 +861,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scram_step_out_of_turn_or_another_mechanism_is_refused() {
+        let _watch = watch();
         for (code, extra) in [(11, &b"r=x"[..]), (10, &b"SCRAM-SHA-1\0\0"[..])] {
             let (client, mut server) = tokio::io::duplex(4096);
             let cfg = config("host=h user=ana password=secret");
@@ -861,6 +881,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_server_that_refuses_tls_is_not_spoken_to_in_plain_text() {
+        let _watch = watch();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tokio::spawn(async move {
@@ -888,6 +909,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_servers_process_id_is_kept_when_it_is_whole() {
+        let _watch = watch();
         for (key, want) in [
             (&[0, 0, 1, 2, 9, 9, 9, 9][..], Some(258)),
             // Cut short: no id, and no fault.
@@ -909,6 +931,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_database_defaults_to_the_user() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(4096);
         let cfg = config("host=h user=ana application_name=mine");
         let task = tokio::spawn(async move { handshake(Box::new(client), &cfg).await.map(|_| ()) });
@@ -933,6 +956,7 @@ mod tests {
 
     #[tokio::test]
     async fn startup_failures_say_what_to_change() {
+        let _watch = watch();
         // (connection, what the server sends, the error's kind and text)
         let cases: Vec<(&str, Vec<u8>, bool, &str)> = vec![
             (
@@ -1031,6 +1055,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_start_is_the_servers_error() {
+        let _watch = watch();
         let (client, mut server) = tokio::io::duplex(4096);
         let task = tokio::spawn(Stream::over(Conn::new(Box::new(client)), options()));
         read_message(&mut server).await;
@@ -1046,6 +1071,7 @@ mod tests {
 
     #[tokio::test]
     async fn data_and_keepalives_arrive_in_order_and_a_keepalive_is_answered() {
+        let _watch = watch();
         let (mut stream, mut server) = started(options()).await;
         // The first tick of the timer.
         assert_eq!(read_status(&mut server).await, (0x10, 0x10, 1));
@@ -1070,6 +1096,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_server_is_told_what_the_head_holds_and_never_less() {
+        let _watch = watch();
         let (stream, mut server) = started(options()).await;
         assert_eq!(read_status(&mut server).await, (0x10, 0x10, 1));
         stream.flushed(0x80).unwrap();
@@ -1080,6 +1107,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_status_keeps_going_while_the_reader_is_busy() {
+        let _watch = watch();
         let (mut stream, mut server) = started(Options {
             status_every: Duration::from_millis(20),
             queue: 1,
@@ -1103,6 +1131,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_way_the_stream_ends_is_an_error_and_stays_one() {
+        let _watch = watch();
         // A server error.
         let (mut stream, mut server) = started(options()).await;
         server
@@ -1136,6 +1165,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_silent_server_is_told_to_the_reader_once_for_each_limit() {
+        let _watch = watch();
         let (mut stream, mut server) = started(Options {
             status_every: Duration::from_millis(10),
             silence: Duration::from_millis(40),
@@ -1156,6 +1186,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reader_that_is_slow_is_not_a_silent_server() {
+        let _watch = watch();
         let (mut stream, mut server) = started(Options {
             status_every: Duration::from_millis(10),
             silence: Duration::from_millis(60),
@@ -1176,6 +1207,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_the_stream_closes_the_connection() {
+        let _watch = watch();
         let (stream, mut server) = started(options()).await;
         drop(stream);
         let mut rest = BytesMut::new();
