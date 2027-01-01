@@ -23,6 +23,7 @@ left out on both sides, so it may change in any minor.
 Usage:
   surface-compat.py <old-checkout> <new-checkout>   exit 1 when something was removed
   surface-compat.py --list <checkout>               print every item it reads
+  surface-compat.py --experimental <checkout>       print the Experimental names
   surface-compat.py --self-test
 
 Exit status: 0 nothing removed, 1 something removed (listed on stdout), 2 a
@@ -224,6 +225,10 @@ def main(argv: list[str]) -> int:
         if len(argv) == 2 and argv[0] == "--list":
             for i in sorted(surfaces(argv[1])):
                 print(i)
+            return 0
+        if len(argv) == 2 and argv[0] == "--experimental":
+            for n in experimental(argv[1]):
+                print(n)
             return 0
         if len(argv) != 2:
             print(__doc__.split("Usage:")[1].split("Exit status")[0], file=sys.stderr)

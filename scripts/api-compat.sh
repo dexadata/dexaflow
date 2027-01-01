@@ -13,7 +13,10 @@
 # This compares each surface against the base branch:
 #   - proto/          buf breaking, with the rules buf.yaml selects
 #   - OpenAPI         oasdiff breaking, failing on ERR level changes
-#   - every package under pkg/   apidiff, incompatible changes only
+#   - every package under pkg/   apidiff, incompatible changes only; a
+#     package the Experimental table of the stability page names (pkg/mcp)
+#     is compared and its breaks are listed, but they do not fail the check,
+#     since an Experimental surface may change in any minor (ADR 0133)
 #   - the Helm values, dexaflow.yaml, the DAG schema, the CLI and the server
 #     settings, which ADR 0133 also declares stable: scripts/surface-compat.py,
 #     where a removed value, key, variable, command or flag is a break and
@@ -58,6 +61,9 @@ OPENAPI="docs/api/openapi.yaml"
 # run() unless set (the self-test sets it). A package the base does not have
 # yet is new, so it has nothing to break.
 GO_PKGS=()
+# The packages under pkg/ that the stability page marks Experimental, as
+# ./pkg/<path>: set by run() from the base and the head (the self-test sets it).
+GO_EXPERIMENTAL=()
 FRAGMENT_DIR=".changes/unreleased"
 ANNOUNCE_KINDS_RE='^(Breaking|Changed|Removed)$'
 
@@ -115,7 +121,7 @@ decide() {
 		echo "OK: no breaking change to a public API."
 		return 0
 	fi
-	if printf '%s\n' "$kinds" | grep -qE "$ANNOUNCE_KINDS_RE"; then announced=1; fi
+	if grep -qE "$ANNOUNCE_KINDS_RE" <<<"$kinds"; then announced=1; fi
 	if [ "$label" = 1 ] && [ "$announced" = 1 ]; then
 		echo "OK: the breaking change above is intended (label '$LABEL') and announced in a changelog fragment."
 		return 0
@@ -149,7 +155,7 @@ openapi_breaks() { # <base-dir>
 	[ "$rc" -eq 0 ] && return 0
 	# --fail-on ERR exits 1 on an ERR level change; an unreadable document
 	# also exits non-zero, but says so without listing any change.
-	if printf '%s\n' "$out" | grep -qE '^error[[:space:]]'; then return 1; fi
+	if grep -qE '^error[[:space:]]' <<<"$out"; then return 1; fi
 	return 2
 }
 
@@ -167,12 +173,34 @@ go_breaks() { # <base-dir>
 		if ! out=$(cd "$ROOT" && apidiff -incompatible "$tmp/old" "$pkg" 2>&1); then
 			printf '%s\n' "$out"; rm -rf "$tmp"; return 2
 		fi
-		if [ -n "$(printf '%s' "$out" | awk 'NF')" ]; then
-			printf '%s:\n%s\n' "$pkg" "$out"; found=1
+		[ -n "$(printf '%s' "$out" | awk 'NF')" ] || continue
+		if go_pkg_experimental "$pkg"; then
+			printf '%s (Experimental on the stability page: listed, not counted):\n%s\n' "$pkg" "$out"
+			continue
 		fi
+		printf '%s:\n%s\n' "$pkg" "$out"; found=1
 	done
 	rm -rf "$tmp"
 	return "$found"
+}
+
+# go_pkg_experimental <./pkg/path>: true when the package, or a package it is
+# under, is in GO_EXPERIMENTAL.
+go_pkg_experimental() {
+	local e
+	for e in "${GO_EXPERIMENTAL[@]}"; do
+		[ "$1" = "$e" ] || [[ "$1" == "$e"/* ]] && return 0
+	done
+	return 1
+}
+
+# experimental_go_pkgs <checkout>...: the pkg/ names the Experimental table of
+# each checkout's stability page lists, as ./pkg/<path>, one per line.
+experimental_go_pkgs() {
+	local root
+	for root in "$@"; do
+		python3 "$ROOT/scripts/surface-compat.py" --experimental "$root"
+	done | sed -nE 's#^(\./)?(pkg/[A-Za-z0-9_./-]+)$#./\2#p' | sed 's#/$##' | sort -u
 }
 
 surfaces_breaks() { # <base-dir>
@@ -196,6 +224,9 @@ run() { # <base-dir>
 	if [ "${#GO_PKGS[@]}" -eq 0 ]; then
 		mapfile -t GO_PKGS < <(public_go_pkgs) || true
 		[ "${#GO_PKGS[@]}" -gt 0 ] || { echo "FAIL: no Go package found under pkg/" >&2; return 2; }
+	fi
+	if [ "${#GO_EXPERIMENTAL[@]}" -eq 0 ]; then
+		mapfile -t GO_EXPERIMENTAL < <(experimental_go_pkgs "$base" "$ROOT") || true
 	fi
 	local against="${API_COMPAT_AGAINST:-base}" what="the base branch"
 	# Against the GA a listed break is a warning: whether it fails depends on
@@ -294,13 +325,18 @@ self_test() {
 		done
 		printf 'package client\n\nfunc Keep() {}\n\nfunc Gone() {}\n' >"$tmp/go/b/pkg/client/c.go"
 		printf 'package client\n\nfunc Keep() {}\n\nfunc Added() {}\n' >"$tmp/go/h/pkg/client/c.go"
-		_expect "apidiff: a removed exported func is a break" 1 "Gone" -- env ROOT="$tmp/go/h" bash -c "$(declare -f go_breaks); GO_PKGS=(./pkg/client); go_breaks $tmp/go/b"
-		_expect "apidiff: an added func is not" 0 "" -- env ROOT="$tmp/go/b" bash -c "$(declare -f go_breaks); GO_PKGS=(./pkg/client); go_breaks $tmp/go/b"
+		_expect "apidiff: a removed exported func is a break" 1 "Gone" -- env ROOT="$tmp/go/h" bash -c "$(declare -f go_breaks go_pkg_experimental); GO_PKGS=(./pkg/client); go_breaks $tmp/go/b"
+		_expect "apidiff: an added func is not" 0 "" -- env ROOT="$tmp/go/b" bash -c "$(declare -f go_breaks go_pkg_experimental); GO_PKGS=(./pkg/client); go_breaks $tmp/go/b"
 		mkdir -p "$tmp/go/h/pkg/extra/sub"
 		printf 'package sub\n\nfunc New() {}\n' >"$tmp/go/h/pkg/extra/sub/s.go"
 		[ "$(env ROOT="$tmp/go/h" bash -c "$(declare -f public_go_pkgs); public_go_pkgs" | tr '\n' ' ')" = "./pkg/client ./pkg/extra/sub " ] ||
 			{ echo "  FAIL public_go_pkgs did not list every package under pkg/"; fail=1; }
-		_expect "apidiff: a package new in the head has nothing to break" 0 "not in the base" -- env ROOT="$tmp/go/h" bash -c "$(declare -f go_breaks); GO_PKGS=(./pkg/extra/sub); go_breaks $tmp/go/b"
+		mkdir -p "$tmp/go/b/pkg/exp" "$tmp/go/h/pkg/exp"
+		printf 'package exp\n\nfunc Gone() {}\n' >"$tmp/go/b/pkg/exp/e.go"
+		printf 'package exp\n' >"$tmp/go/h/pkg/exp/e.go"
+		_expect "apidiff: a break in an Experimental package is listed, not counted" 0 "listed, not counted" -- env ROOT="$tmp/go/h" bash -c "$(declare -f go_breaks go_pkg_experimental); GO_PKGS=(./pkg/exp); GO_EXPERIMENTAL=(./pkg/exp); go_breaks $tmp/go/b"
+		_expect "apidiff: the same break in a stable package counts" 1 "Gone" -- env ROOT="$tmp/go/h" bash -c "$(declare -f go_breaks go_pkg_experimental); GO_PKGS=(./pkg/exp); GO_EXPERIMENTAL=(); go_breaks $tmp/go/b"
+		_expect "apidiff: a package new in the head has nothing to break" 0 "not in the base" -- env ROOT="$tmp/go/h" bash -c "$(declare -f go_breaks go_pkg_experimental); GO_PKGS=(./pkg/extra/sub); go_breaks $tmp/go/b"
 	else
 		echo "  skip apidiff fixtures: apidiff not installed"
 	fi
@@ -317,6 +353,18 @@ self_test() {
 	else
 		echo "  skip buf fixtures: buf not installed"
 	fi
+
+	# The Experimental pkg/ names come from the stability page.
+	mkdir -p "$tmp/st/website/content/project"
+	# shellcheck disable=SC2016 # the backticks are the page's, not a command
+	printf '# s\n\n## Experimental\n\n| Feature | How | Record |\n|---|---|---|\n| MCP | `pkg/mcp` | x |\n| Tick | `scheduler.incremental_tick` | y |\n\n## Beta\n' >"$tmp/st/website/content/project/stability.md"
+	[ "$(experimental_go_pkgs "$tmp/st" "$tmp/nope")" = "./pkg/mcp" ] ||
+		{ echo "  FAIL experimental_go_pkgs did not read pkg/mcp from the stability page"; fail=1; }
+	# shellcheck disable=SC2329 # _expect runs it
+	go_pkg_experimental_check() { GO_EXPERIMENTAL=(./pkg/mcp); go_pkg_experimental "$1"; }
+	_expect "a package under an Experimental one is Experimental" 0 "" -- go_pkg_experimental_check ./pkg/mcp/tools
+	_expect "a package that only shares a prefix is not" 1 "" -- go_pkg_experimental_check ./pkg/mcpx
+	GO_EXPERIMENTAL=()
 
 	# A missing base is an error, never a pass.
 	_expect "a missing base checkout fails" 2 "not a directory" -- run "$tmp/nope"
