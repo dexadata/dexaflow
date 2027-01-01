@@ -118,6 +118,9 @@ def compile_dag(
     default_args = _default_args(config)
     if default_args:
         spec["default_args"] = default_args
+    shown_default_args = _shown_default_args(dag)
+    if shown_default_args:
+        spec["airflow_default_args"] = shown_default_args
     params = _params(dag)
     if params:
         spec["params"] = params
@@ -1991,6 +1994,77 @@ def _default_args_owner(dag) -> str | None:
     if isinstance(owner, str) and owner and owner != "airflow":
         return owner
     return None
+
+
+# default_args keys Airflow never serializes: it stores a has_<key> flag when
+# the value is set (_HAS_FLAG_FIELDS in airflow/serialization).
+_DEFAULT_ARGS_FLAG_KEYS = frozenset(
+    f"on_{x}_callback" for x in ("execute", "failure", "success", "retry", "skipped")
+) | {"retry_policy"}
+
+# Past this size the DAG details serve {} rather than grow every version row.
+_SHOWN_DEFAULT_ARGS_MAX_BYTES = 64 * 1024
+
+
+def _iso_duration(value: timedelta) -> str:
+    """A timedelta as an ISO 8601 duration, the way pydantic writes it, which is
+    how Airflow's API serves one ("PT5M", "P1DT2H", "-PT30S")."""
+    sign = "-" if value < timedelta(0) else ""
+    value = abs(value)
+    years, days = divmod(value.days, 365)
+    hours, rest = divmod(value.seconds, 3600)
+    minutes, seconds = divmod(rest, 60)
+    out = "P" + (f"{years}Y" if years else "") + (f"{days}D" if days else "")
+    clock = (f"{hours}H" if hours else "") + (f"{minutes}M" if minutes else "")
+    if value.microseconds:
+        clock += f"{seconds}.{value.microseconds:06d}".rstrip("0") + "S"
+    elif seconds:
+        clock += f"{seconds}S"
+    if clock:
+        out += "T" + clock
+    elif out == "P":
+        out = "PT0S"
+    return sign + out
+
+
+def _shown_value(value: Any) -> Any:
+    """A default_args value as Airflow's API serves it: JSON values as they
+    are, durations and dates as ISO strings, anything else as its str()."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, timedelta):
+        return _iso_duration(value)
+    if isinstance(value, datetime):
+        text = value.isoformat()
+        if value.utcoffset() == timedelta(0):
+            text = text[: -len("+00:00")] + "Z" if text.endswith("+00:00") else text
+        return text
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(k): _shown_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_shown_value(v) for v in value]
+    return str(value)
+
+
+def _shown_default_args(dag) -> dict[str, Any] | None:
+    """The DAG's default_args as GET /api/v2/dags/{dag_id}/details shows them on
+    Airflow (#3112), or None when there are none or they are too large to keep.
+    Display only: the scheduler reads the typed default_args."""
+    default_args = getattr(dag, "default_args", None) or {}
+    if not default_args:
+        return None
+    out: dict[str, Any] = {}
+    for key, value in default_args.items():
+        if key in _DEFAULT_ARGS_FLAG_KEYS:
+            if value:
+                out[f"has_{key}"] = True
+            continue
+        out[str(key)] = _shown_value(value)
+    if not out or len(json.dumps(out, default=str)) > _SHOWN_DEFAULT_ARGS_MAX_BYTES:
+        return None
+    return out
 
 
 def _add_operator_default_args(task, dag, operator_args: dict[str, Any]) -> None:

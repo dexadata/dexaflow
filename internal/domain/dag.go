@@ -126,6 +126,10 @@ type DAGSpec struct {
 	// never changes whether the DAG is paused (#1705).
 	IsPausedUponCreation *bool        `json:"is_paused_upon_creation,omitempty"`
 	DefaultArgs          *DefaultArgs `json:"default_args,omitempty"`
+	// AirflowDefaultArgs is the DAG's default_args as Airflow's DAG details
+	// show them (durations as ISO 8601, callbacks as has_<name> flags), kept
+	// by the compiler for display only (#3112): the scheduler reads DefaultArgs.
+	AirflowDefaultArgs json.RawMessage `json:"airflow_default_args,omitempty"`
 	// Staging, when enabled, requests an ephemeral RWX volume shared by the run's
 	// tasks at /staging (ADR 0022). nil/disabled means no staging volume.
 	Staging *StagingConfig `json:"staging,omitempty"`

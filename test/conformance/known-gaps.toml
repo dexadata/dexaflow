@@ -99,7 +99,7 @@ paths = ["*/next_cursor", "*/previous_cursor", "*/total_entries_limit"]
 [[gap]]
 id = "dag-read-fields"
 issue = 3112
-reason = "GET dags/{id} and dags/{id}/details differ: default_args empty, max_active_tasks and concurrency null (no server default), description empty instead of null on the public routes, no last_parse_duration."
+reason = "GET dags/{id} and dags/{id}/details differ: max_active_tasks and concurrency null (no server default), description empty instead of null on the public routes, no last_parse_duration."
 paths = ["ctx_python/dag/*", "ctx_python/dag_details/*"]
 
 # ---------------------------------------------------------------- variables, connections, pools

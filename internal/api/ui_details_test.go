@@ -284,3 +284,33 @@ func TestDagDetailsDocMd(t *testing.T) {
 		})
 	}
 }
+
+// TestDagDetailsDefaultArgs: details serves the DAG's default_args as the
+// compiler kept them from the DAG (#3112), and {} when the spec has none (a
+// DAG compiled before) or cannot be read.
+func TestDagDetailsDefaultArgs(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reader *fakeSpecReader
+		want   string
+	}{
+		{"set", &fakeSpecReader{spec: domain.DAGSpec{DagID: "etl", AirflowDefaultArgs: json.RawMessage(`{"owner":"data","retry_delay":"PT5M"}`)}}, `{"owner":"data","retry_delay":"PT5M"}`},
+		{"unset", &fakeSpecReader{spec: domain.DAGSpec{DagID: "etl"}}, "{}"},
+		{"read error", &fakeSpecReader{err: errors.New("boom")}, "{}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := uiDagsServerWithSpecs([]domain.DAG{{DagID: "etl"}}, &fakeLatestRuns{}, tc.reader)
+			rec := authGet(srv, http.MethodGet, "/api/v2/dags/etl/details", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("details = %d (%s)", rec.Code, rec.Body.String())
+			}
+			var d map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(d["default_args"]); got != tc.want {
+				t.Errorf("default_args = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
