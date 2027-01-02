@@ -24,30 +24,45 @@ fix a user waits for), and a minor every two to three months (0.5.0 on
 2026-10-02, 0.6.0 on 2026-12-08), as the
 [versioning policy](/project/versioning/) describes.
 
-### Now: the last 0.5 patches
+### Now: 0.6.5, the last release with features
+
+[v0.6.5](https://github.com/dexadata/dexaflow/milestone/25) is the last 0.6
+release that adds features. After it, `main` takes fixes and the changes the
+1.0 contract needs, and nothing else until 1.0.0 ships.
+
+### Next: 0.7.0, the default changes
 
 | Release | Target | Focus |
 |---|---|---|
-| [v0.5.11](https://github.com/dexadata/dexaflow/milestone/15) | 2026-11-20 | Scheduler standby and failover, scheduler read cost, multi-tenant fixes |
-| [v0.5.12](https://github.com/dexadata/dexaflow/milestone/16) | 2026-11-27 | The last 0.5 patch: tenant isolation tests on every route, audit of admin writes, shared rate limits, live log tail cost, release notes and governance |
-
-### Next: 0.6
-
-| Release | Target | Focus |
-|---|---|---|
-| [v0.6.0](https://github.com/dexadata/dexaflow/milestone/6) | 2026-12-11 (candidate about 2026-12-01) | Reliability and security for production: row level security as an option, lease and failover hardening, the gaps of the production readiness review |
-| [v0.6.1](https://github.com/dexadata/dexaflow/milestone/17) | 2026-12-18 | Follow-ups of 0.6.0 and features moved out of 0.5 |
-| [v0.6.2](https://github.com/dexadata/dexaflow/milestone/18) | 2027-01-08 | |
-| [v0.6.3](https://github.com/dexadata/dexaflow/milestone/19) | 2027-01-15 | |
+| [v0.7.0](https://github.com/dexadata/dexaflow/milestone/26) | mid January 2027 | Only the defaults that change behavior on upgrade, so 1.0 changes none: the legacy Helm profile ends, secret scoping is enforced on clusters, a statement timeout on clusters, the run state from its leaf tasks, the chart contract for 1.0. The [upgrade notes](/operate/upgrades/) list each one |
 
 ### Later: 1.0
 
-[v1.0.0](https://github.com/dexadata/dexaflow/milestone/22) targets the end
-of February 2027. Its exit criteria are in
-[#1958](https://github.com/dexadata/dexaflow/issues/1958) and their tracking in
-[#2317](https://github.com/dexadata/dexaflow/issues/2317): what a production
-install needs to be supported, the API and configuration surfaces that become
-stable, and the evidence (soak, chaos, upgrade tests) a release must carry.
+[v1.0.0](https://github.com/dexadata/dexaflow/milestone/22): the first
+release candidate between 2027-01-22 and 2027-01-29, and the final release
+targeted for 2027-02-26. The final release waits for the defect rate, not
+the calendar: no earlier than 14 days after the last P0 or P1 bug in Airflow
+compatibility, upgrade or data loss was found. If the candidate slips or the
+rate has not fallen, the target moves to 2027-03-26.
+
+What 1.0 promises is in [ADR 0133](/project/adrs/0133-the-1.0-contract-and-the-road-to-it/):
+
+- **Stable surfaces.** The `/api/v2/` API, `dexaflow.yaml`, the Helm values,
+  the CLI, the configuration settings and the DAG surface listed as Stable on
+  the [stability page](/project/stability/) do not break within 1.x. A break
+  needs 2.0; a deprecation is announced a minor before the removal.
+- **Experimental stays experimental.** What the stability page lists as
+  Experimental, the Dexa Engine and the MCP server among them, may change in
+  a minor.
+- **Evidence.** The gates of the
+  [v1.0.0 milestone](https://github.com/dexadata/dexaflow/milestone/22):
+  conformance tests with Apache Airflow as the reference, a generated
+  compatibility matrix ([#3073](https://github.com/dexadata/dexaflow/issues/3073)), a break check
+  against the last GA tag, a cap on each task's log, a Postgres outage
+  scenario and a managed Postgres 18 drill, upgrades from installs older than
+  0.5.10, and the process items of a supported project.
+
+Dynamic task mapping and assets are planned for the minors after 1.0.
 
 ## Archive: the road to v0.1
 
