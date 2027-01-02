@@ -24,6 +24,17 @@ type LogsSection struct {
 	Sink ObjectLogSection `mapstructure:"sink"`
 	// Tail configures the live-tail fan-out of task log lines.
 	Tail LogTailSection `mapstructure:"tail"`
+	// MaxBytesPerAttempt bounds the bytes one attempt's log stream stores
+	// (#3076). The line that would cross it is replaced by a marker that names
+	// this setting, and the rest of the attempt's output is not stored or
+	// tailed. 512 MiB by default from 0.7.0; 0 bounds nothing.
+	MaxBytesPerAttempt int64 `mapstructure:"max_bytes_per_attempt"`
+	// MaxBytesPerSecond bounds the rate of one log stream, as a token bucket
+	// that holds two seconds of it (#3076). A line over the rate is dropped,
+	// never queued, so no other stream waits on it, and the next stored line
+	// is preceded by a marker that counts what was dropped. 8 MiB per second
+	// by default from 0.7.0; 0 bounds nothing.
+	MaxBytesPerSecond int64 `mapstructure:"max_bytes_per_second"`
 }
 
 // Live-tail publish modes (logs.tail.publish).
@@ -157,6 +168,12 @@ func (c *ServerConfig) validateLogs() error {
 	}
 	if c.Logs.Tail.Publish == LogTailPublishAlways && c.PostgresTail() {
 		return fmt.Errorf(`logs.tail.publish %q needs Redis: on the Postgres datastore every NOTIFY takes the database's commit lock, so the live tail publishes only while someone follows (leave it unset or set %q, ADR 0117)`, LogTailPublishAlways, LogTailPublishOnDemand)
+	}
+	if c.Logs.MaxBytesPerAttempt < 0 {
+		return fmt.Errorf("logs.max_bytes_per_attempt must not be negative (got %d); 0 means no cap", c.Logs.MaxBytesPerAttempt)
+	}
+	if c.Logs.MaxBytesPerSecond < 0 {
+		return fmt.Errorf("logs.max_bytes_per_second must not be negative (got %d); 0 means no rate limit", c.Logs.MaxBytesPerSecond)
 	}
 	if c.Logs.Tail.ReplayBudgetBytes < 0 {
 		return fmt.Errorf("logs.tail.replay_budget_bytes must not be negative (got %d); 0 means no budget", c.Logs.Tail.ReplayBudgetBytes)

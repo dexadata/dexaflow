@@ -971,11 +971,15 @@ leader keeps the feed's switch set.
 
 | Mode | What the tick does |
 |---|---|
-| `off` (default) | Reads and plans every active run, as before. The leader clears the feed's switch and empties the feed once per leadership. |
+| `off` (server default; the chart's legacy profile and `dexaflow local`) | Reads and plans every active run, as before. The leader clears the feed's switch and empties the feed once per leadership. |
 | `shadow` | Reads the feed and keeps the view, and in the same database snapshot also reads every active run. It compares the runs the view would plan with the full read and counts each run planned differently in `dexaflow_scheduler_shadow_drift_total{kind}`, then applies the full tick's decisions. |
-| `on` | Plans the runs the feed or a timer names against the kept view of all the others. Every `scheduler.resync_interval` (60 s) it re-reads every run in the same snapshot as the feed; a difference on a run the feed did not name is logged, counted in `dexaflow_scheduler_resync_drift_total{field}`, and the fresh value replaces the kept one. |
+| `on` (the chart's cluster profile, since 0.7.0) | Plans the runs the feed or a timer names against the kept view of all the others. Every `scheduler.resync_interval` (60 s) it re-reads every run in the same snapshot as the feed; a difference on a run the feed did not name is logged, counted in `dexaflow_scheduler_resync_drift_total{field}`, and the fresh value replaces the kept one. |
 
-Both `shadow` and `on` require `scheduler.lease_fencing`. To turn it on, run
+Both `shadow` and `on` require `scheduler.lease_fencing`, which the chart's
+cluster profile also turns on; with `config.scheduler.leaseFencing: false` the
+chart renders no tick setting, so the server keeps `off`. To keep the full
+tick under the cluster profile, set `config.scheduler.incrementalTick: "off"`.
+On an install that chose its own value, to turn it on, run
 `shadow` first under real load and keep it while
 `dexaflow_scheduler_shadow_drift_total` stays at zero; a non-zero count is a
 bug to report, with the warning the leader logs for each run. Then set `on`

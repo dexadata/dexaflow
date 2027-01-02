@@ -141,6 +141,12 @@ type Metrics struct {
 	// dropped to stay under it (#1621).
 	LogTailReplayBytes     prometheus.Gauge
 	LogTailReplayEvictions prometheus.Counter
+	// LogLimited counts the cuts of logs.max_bytes_per_attempt (reason
+	// "size", once per attempt) and logs.max_bytes_per_second (reason
+	// "rate", once per run of dropped lines), and LogLimitedBytes the bytes
+	// they dropped (#3076).
+	LogLimited      *prometheus.CounterVec
+	LogLimitedBytes *prometheus.CounterVec
 
 	// SchedulerTenantPlanSeconds and SchedulerTenantTaskInstancesPlanned are the
 	// leader tick's time spent planning, and the task instance rows it read,
@@ -433,6 +439,16 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 				"A follower of a dropped stream reads the dropped lines from the stored log.",
 		}),
 
+		LogLimited: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_log_limited_total",
+			Help: "Task log streams cut by a log limit: reason size is an attempt truncated at logs.max_bytes_per_attempt (once per attempt), " +
+				"reason rate a run of lines dropped over logs.max_bytes_per_second (once per run). The stored log carries a marker line at each cut.",
+		}, []string{"reason"}),
+		LogLimitedBytes: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "dexaflow_log_limited_bytes_total",
+			Help: "Bytes of task log lines a log limit dropped instead of storing, by reason (size or rate, as dexaflow_log_limited_total).",
+		}, []string{"reason"}),
+
 		SchedulerTenantPlanSeconds: f.NewCounterVec(prometheus.CounterOpts{
 			Name: "dexaflow_scheduler_tenant_plan_seconds_total",
 			Help: "Seconds the leader's ticks spent advancing the active runs of each tenant, planning, state writes and dispatch included " +
@@ -719,6 +735,16 @@ func (m *Metrics) SetLogTailReplayBytes(n int64) {
 		return
 	}
 	m.LogTailReplayBytes.Set(float64(n))
+}
+
+// RecordTaskLogLimited counts one cut of a log limit and the bytes it
+// dropped (agentrpc.LogLimitMeter). No-op on a nil receiver.
+func (m *Metrics) RecordTaskLogLimited(reason string, droppedBytes int64) {
+	if m == nil {
+		return
+	}
+	m.LogLimited.WithLabelValues(reason).Inc()
+	m.LogLimitedBytes.WithLabelValues(reason).Add(float64(droppedBytes))
 }
 
 // RecordLogTailReplayEviction counts a replay ring the budget dropped. No-op

@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **`NOTICE`, the README and the docs describe the embedded Airflow UI as it ships.** `NOTICE` named version 3.2.1 and said only the links differ from upstream; it now names the embedded version and the labels and dialogs Dexaflow adapts. The README points to the production profile for Cluster, as the editions page does.
+time: 2027-01-01T19:00:00.000000+00:00

@@ -33,7 +33,7 @@ choice.
 | **Dependencies per DAG** | **One image per DAG**: each DAG carries its own dependencies. No shared `/dags`, no conflicts. |
 
 ## What you keep
-- The **Apache Airflow 3.4.1 UI** (grid, graph, dashboard), unmodified. ([UI compatibility](/concepts/ui-compatibility/))
+- The **Apache Airflow 3.4.1 UI** (grid, graph, dashboard), with a few labels adapted. ([UI compatibility](/concepts/ui-compatibility/))
 - The **vocabulary**: DAGs, tasks, runs, XCom, trigger rules. ([Concepts](/concepts/core-concepts/))
 - The **TaskFlow** authoring you already know. ([DAG authoring](/author-dags/dag-authoring/))
 

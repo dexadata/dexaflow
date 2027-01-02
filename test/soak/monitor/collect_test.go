@@ -133,9 +133,11 @@ func TestCountersReportNaNWhenUnreachable(t *testing.T) {
 		o:    options{metricsURL: "http://127.0.0.1:1"},
 		http: &http.Client{Timeout: time.Second},
 	}
-	a, b, d := c.counters(t.Context())
-	if !math.IsNaN(float64(a)) || !math.IsNaN(float64(b)) || !math.IsNaN(float64(d)) {
-		t.Errorf("counters against an unreachable endpoint = %v/%v/%v, want NaN", a, b, d)
+	sc := c.counters(t.Context())
+	for name, v := range map[string]metric{"step_downs": sc.StepDowns, "undispatchable": sc.Undispatchable, "at_capacity": sc.DispatchAtCap, "shadow_drift": sc.ShadowDrift, "resync_drift": sc.ResyncDrift} {
+		if !math.IsNaN(float64(v)) {
+			t.Errorf("%s against an unreachable endpoint = %v, want NaN", name, v)
+		}
 	}
 }
 
@@ -153,10 +155,10 @@ func TestCountersRejectANon200Scrape(t *testing.T) {
 			_, _ = w.Write([]byte("404 page not found\n"))
 		}))
 		c := &collector{o: options{metricsURL: srv.URL}, http: srv.Client()}
-		a, b, d := c.counters(t.Context())
+		sc := c.counters(t.Context())
 		srv.Close()
-		if !math.IsNaN(float64(a)) || !math.IsNaN(float64(b)) || !math.IsNaN(float64(d)) {
-			t.Errorf("counters against a %d response = %v/%v/%v, want NaN", code, a, b, d)
+		if !math.IsNaN(float64(sc.StepDowns)) || !math.IsNaN(float64(sc.ShadowDrift)) || !math.IsNaN(float64(sc.ResyncDrift)) {
+			t.Errorf("counters against a %d response = %+v, want NaN", code, sc)
 		}
 	}
 }
@@ -175,7 +177,8 @@ go_goroutines 42
 	}))
 	defer srv.Close()
 	c := &collector{o: options{metricsURL: srv.URL}, http: srv.Client()}
-	steps, undisp, atCap := c.counters(t.Context())
+	sc := c.counters(t.Context())
+	steps, undisp, atCap := sc.StepDowns, sc.Undispatchable, sc.DispatchAtCap
 	if steps != 3 {
 		t.Errorf("step downs = %v, want 3 (summed across labels)", steps)
 	}
@@ -271,7 +274,8 @@ leoflow_tasks_undispatchable_total 4
 	}))
 	defer srv.Close()
 	c := &collector{o: options{metricsURL: srv.URL}, http: srv.Client()}
-	steps, undisp, atCap := c.counters(t.Context())
+	sc := c.counters(t.Context())
+	steps, undisp, atCap := sc.StepDowns, sc.Undispatchable, sc.DispatchAtCap
 	if steps != 2 || undisp != 4 || atCap != 0 {
 		t.Errorf("counters = %v/%v/%v, want 2/4/0 (each family once)", steps, undisp, atCap)
 	}

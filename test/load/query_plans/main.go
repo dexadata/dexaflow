@@ -170,6 +170,20 @@ func runCases(ctx context.Context, pool *pgxpool.Pool, tenant string, queries ma
 // queryCase is one measured call: a sqlc query with the arguments a real
 // caller would pass. args lists the positional ($N) arguments first, then one
 // value per sqlc.arg/sqlc.narg name in order of first appearance.
+// auditFilters is the audit page's filter arguments for one DAG, in the order
+// of the audit queries: resource, run, task, try, map index, owner, three event
+// lists, before, after, four patterns, event patterns and four prefixes. An
+// unset list is empty, not NULL: the queries test its cardinality.
+func auditFilters(dagID string) []any {
+	return []any{
+		dagID, nil, nil, nil, nil, nil,
+		[]string{}, []string{}, []string{},
+		nil, nil,
+		nil, nil, nil, nil, []string{},
+		nil, nil, nil, nil,
+	}
+}
+
 type queryCase struct {
 	name   string
 	query  string
@@ -199,9 +213,9 @@ func cases(tenant, dag string) []queryCase {
 		{"ListRunningTasks", "ListRunningTasks", "pod-lost reaper", []any{60.0, time.Unix(0, 0), "00000000-0000-0000-0000-000000000000", 100}},
 		{"ListActiveStagingVolumes", "ListActiveStagingVolumes", "staging GC", nil},
 		{"PoolSlotUsage", "PoolSlotUsage", "/api/v2/pools", []any{tenant}},
-		{"CountAuditLogs (dag)", "CountAuditLogs", "audit page", []any{tenant, probeDagID}},
-		{"ListAuditLogs (dag)", "ListAuditLogs", "audit page", []any{tenant, 50, 0, probeDagID}},
-		{"ListAuditLogsAfter (dag)", "ListAuditLogsAfter", "audit page by cursor", []any{tenant, probeDagID, deepAudit, int64(1 << 62), 51}},
+		{"CountAuditLogs (dag)", "CountAuditLogs", "audit page", append([]any{tenant}, auditFilters(probeDagID)...)},
+		{"ListAuditLogs (dag)", "ListAuditLogs", "audit page", append([]any{tenant, 50, 0}, auditFilters(probeDagID)...)},
+		{"ListAuditLogsAfter (dag)", "ListAuditLogsAfter", "audit page by cursor", append(append([]any{tenant}, auditFilters(probeDagID)...), deepAudit, int64(1<<62), 51)},
 		{"ListDagRunsByDagAfter", "ListDagRunsByDagAfter", "/api/v2 dag runs by cursor", []any{tenant, dag, []string{}, deepRun, "~", 51}},
 		{"DeleteDag", "DeleteDag", "DAG deletion", []any{tenant, deleteTarget}},
 	}

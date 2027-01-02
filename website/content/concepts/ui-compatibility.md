@@ -11,8 +11,8 @@ description: "What the Airflow-compatible UI supports, and where it intentionall
 {{% alert title="Status update: superseded by the implementation" color="success" %}}
 This began as a **Phase 5 investigation (2026-05-22)** arguing the *naive* goal
 (unmodified Airflow UI on `/api/v2` alone) was not viable. **That realistic path
-was taken and it works:** Dexaflow serves the unmodified Apache Airflow 3.4.1
-React SPA **and** implements the internal `/ui/*` API (ADR 0017 / ADR 0018). The
+was taken and it works:** Dexaflow serves the Apache Airflow 3.4.1
+React SPA, with its navigation links and a few labels and dialogs adapted, **and** implements the internal `/ui/*` API (ADR 0017 / ADR 0018). The
 grid, graph, dashboard, and run views run against Dexaflow today (Demo + Local,
 browser-verified). The standing risk below is real and accepted: `/ui/*` is
 internal/unstable (AIP-84), so a new Airflow UI version can break a screen: we
@@ -202,7 +202,7 @@ same reason is served in full as `failure_reason` on the task-instance API.
 ## Serving & auth architecture
 
 ```
-browser ──▶ static SPA assets (Airflow 3.4.1, unmodified)
+browser ──▶ static SPA assets (Airflow 3.4.1, a few labels adapted)
         ──▶ /ui/*    ─┐
         ──▶ /api/v2/* ─┼─▶ dexaflow-server   (reverse proxy serves assets + routes API)
                        ─┘
@@ -365,10 +365,15 @@ those that did not validate. See [UI plugins](/operate/ui-plugins/).
 
 The bundle is the `airflow/ui/dist` directory of the pinned Airflow release.
 `make fetch-airflow-ui` extracts it from the `apache/airflow:<version>` image
-(the same files ship in the `apache-airflow-core` wheel on PyPI), writes the
-`VERSION` marker and rebrands the Docs and GitHub nav links. The bundle is
-unverified until the contract sweep (`test/ui-contract/run.sh`) and the UI smoke
-(`test/e2e/ui-smoke.js`) pass against it.
+(the same files ship in the `apache-airflow-core` wheel on PyPI), copies the
+matching OpenAPI documents (`v2-rest-api-generated.yaml` and `_private_ui.yaml`)
+into `internal/api/testdata/airflow-openapi/`, writes both `VERSION` markers,
+and rebrands the Docs and GitHub nav links. `TestEmbeddedBundleOpenAPIContract`
+validates every GET response and write request body called by the embedded
+bundle against those pinned OpenAPI specs (failing on any unlisted gap or stale
+entry in `known-gaps.yaml`). The bundle is unverified until the OpenAPI
+contract test, the browser contract sweep (`test/ui-contract/run.sh`), and the
+UI smoke (`test/e2e/ui-smoke.js`) pass against it.
 
 ### 3.2.1 to 3.3.2 (v0.5.4)
 

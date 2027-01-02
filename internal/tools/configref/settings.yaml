@@ -1174,8 +1174,11 @@ settings:
       the two plan differently in `dexaflow_scheduler_shadow_drift_total`, and
       applies the full tick's decisions; turn `on` only after shadow has run with
       that counter at zero. In `on` the leader plans from its view and the feed,
-      with a full resync every `scheduler.resync_interval`. A leader that finds the
-      database failed over or the feed not yet readable runs the full tick.
+      with a full resync every `scheduler.resync_interval`. The chart sets `on`
+      under its cluster profile while lease fencing is on (Helm
+      `config.scheduler.incrementalTick`); the legacy profile and `dexaflow local`
+      keep `off`. A leader that finds the database failed over or the feed not yet
+      readable runs the full tick.
   scheduler.resync_interval:
     edition: Cluster
     description: >-
@@ -1831,6 +1834,29 @@ settings:
       anyone was following. The default is 64 MiB from 0.6.1 (#2356); `0` means
       no budget, the default until 0.6.0; a negative value fails boot. Helm: set
       it through `extraEnv`.
+  logs.max_bytes_per_attempt:
+    edition: both
+    description: >-
+      The most bytes one attempt's log stream stores, counted as the stored
+      JSON lines (#3076). The line that would cross it is replaced by a marker
+      line that names this setting, and the rest of the attempt's output is
+      neither stored nor tailed; `dexaflow_log_limited_total{reason="size"}`
+      counts the cut and `dexaflow_log_limited_bytes_total` what it dropped. A
+      stream the agent re-opens after a control-plane restart counts from zero
+      again. The default is 512 MiB from 0.7.0; `0` means no cap, the only
+      behavior before it; a negative value fails boot. Helm: set it through
+      `extraEnv`.
+  logs.max_bytes_per_second:
+    edition: both
+    description: >-
+      The rate one log stream may store at, as a token bucket that holds two
+      seconds of it (#3076). A line over the rate is dropped, never queued, so
+      the task and the other streams never wait on it, and the next line stored
+      is preceded by a marker that counts the lines and bytes dropped;
+      `dexaflow_log_limited_total{reason="rate"}` counts each run of dropped
+      lines. The default is 8 MiB per second from 0.7.0; `0` means no limit, the
+      only behavior before it; a negative value fails boot. Helm: set it
+      through `extraEnv`.
   logs.sink.bucket:
     edition: Cluster
     description: >-

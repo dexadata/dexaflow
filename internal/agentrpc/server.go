@@ -240,6 +240,7 @@ type Server struct {
 	// it is read atomically.
 	publicURL        atomic.Pointer[string]
 	tailBudget       *tailBudget
+	logLimits        LogLimits
 	secrets          SecretsStore
 	secretAudit      SecretScopeAuditor
 	emptyScopeWarned emptyScopeWarnings
@@ -383,6 +384,12 @@ func (s *Server) SetLogPublisher(p LogPublisher) { s.tail = p }
 // only while a probe finds a follower, replaying the lines held since the last
 // probe that found none (see tailGate).
 func (s *Server) SetTailPublishOnDemand(on bool) { s.tailOnDemand = on }
+
+// SetLogLimits bounds what each log stream stores: its bytes per attempt and
+// its rate (logs.max_bytes_per_attempt, logs.max_bytes_per_second, #3076).
+// The zero value, the default for an embedder that never calls it, bounds
+// nothing. Set before the server serves.
+func (s *Server) SetLogLimits(limits LogLimits) { s.logLimits = limits }
 
 // SetTailReplayBudget bounds what the on_demand gates of all streams hold for
 // replay together (logs.tail.replay_budget_bytes, see tailBudget); 0 bounds
@@ -838,6 +845,9 @@ func (s *Server) streamLogs(stream grpc.ServerStream, batches bool, drain func(s
 		defer gate.close()
 		publish = func(line string) { gate.publish(stream.Context(), line) }
 	}
+	// The limits wrap the writer the deferred Close above reads, so that Close
+	// also counts what they cut.
+	w, publish = newLogLimiter(s.logLimits, time.Now).wrap(w, publish)
 	return drain(s.shutdown, w, publish, attemptAttrs(id))
 }
 

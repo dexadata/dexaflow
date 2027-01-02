@@ -1,0 +1,9 @@
+kind: Changed
+body: |-
+  **The CLI image (`ghcr.io/dexadata/dexaflow-cli`) ships uv 0.14.0**, used by
+  the daemonless dependency layer of `dexaflow deploy`. uv 0.14 refuses a wheel
+  with two entries for the same path and treats the file size a package index
+  reports as an upper limit, so a private index that underreports sizes can
+  fail a deploy; uv's `ignore-file-sizes = true` on that index entry restores
+  the old behavior.
+time: 2026-12-30T21:30:00.000000+00:00

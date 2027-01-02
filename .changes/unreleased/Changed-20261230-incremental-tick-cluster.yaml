@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+  **The chart's cluster profile runs the incremental scheduler tick** (ADR 0115): `config.scheduler.incrementalTick` is new, and unset it renders `scheduler.incremental_tick: on` under the cluster profile while lease fencing is on (as the profile already sets it). The leader keeps its view of active runs between ticks and reads only what a committed change or a due timer names, with a full resync every minute, so the tick stops growing with the number of active task instances. Set `config.scheduler.incrementalTick: "off"` to keep the full tick, or `shadow` to compare both first; the legacy profile and `dexaflow local` keep `off`. Any mode but `off` with `config.scheduler.leaseFencing: false` is refused at render.
+time: 2026-12-30T21:20:00.000000+00:00

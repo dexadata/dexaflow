@@ -780,7 +780,9 @@ as a `NameError`, is not a refusal and keeps its own class and traceback.
   refused at compile from 0.5.10. A run never timed out and the DAG never
   paused after failed runs, so the DAG behaved as if they were unset. Their
   defaults (`None`, `0`) still compile. Use `execution_timeout` on the tasks
-  to bound a run.
+  to bound a run. A run timeout and deadline alerts are tracked in
+  [#3137](https://github.com/dexadata/dexaflow/issues/3137); the `alerts:`
+  block fires on failure only, so it does not stand in for them.
 - **More DAG arguments Dexaflow does not honor**, refused at compile from
   0.5.11 when set to anything but their default: `sla_miss_callback`, `fail_fast`, `deadline`, `access_control` (access
   follows Dexaflow's roles), `allowed_run_types`, and the template options

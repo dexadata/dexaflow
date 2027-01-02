@@ -639,14 +639,14 @@ scenario_durable_outcome_recovery() {
 # itself the assertion "this never happened".
 decision_from() {
   printf '%s\n' "$1" \
-    | awk -v d="$2" '$0 ~ "^leoflow_scheduler_decisions_total\\{decision_type=\"" d "\"\\}" {print $2; exit}' \
+    | awk -v d="$2" '$0 ~ "^dexaflow_scheduler_decisions_total\\{decision_type=\"" d "\"\\}" {print $2; exit}' \
     | awk 'NF{print; found=1} END{if(!found) print 0}'
 }
 
 decision_count() {
   local want="$1" line
   line="$(curl -fsS --max-time 10 "http://localhost:${SCHED_METRICS_PORT}/metrics" 2>/dev/null \
-    | awk -v d="$want" '$0 ~ "^leoflow_scheduler_decisions_total\\{decision_type=\"" d "\"\\}" {print $2; exit}')"
+    | awk -v d="$want" '$0 ~ "^dexaflow_scheduler_decisions_total\\{decision_type=\"" d "\"\\}" {print $2; exit}')"
   printf '%s' "${line:-0}"
 }
 
@@ -890,7 +890,7 @@ scenario_outage_recovery() {
   local metrics skips valve lost_pod lost_agent
   metrics="$(curl -fsS --max-time 10 "http://localhost:${SCHED_METRICS_PORT}/metrics" 2>/dev/null)"
   case "$metrics" in
-    *leoflow_scheduler_decisions_total*) : ;;
+    *dexaflow_scheduler_decisions_total*) : ;;
     *) bad "D: could not scrape the restarted scheduler's decisions, every counter assertion below would pass vacuously"; return ;;
   esac
   skips="$(decision_from "$metrics" reap_settling_skip)"
