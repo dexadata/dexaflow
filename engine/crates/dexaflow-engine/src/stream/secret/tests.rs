@@ -66,4 +66,9 @@ fn a_credential_is_known_by_its_name_with_or_without_the_prefix() {
 fn a_null_key_file_is_unset() {
     let mut extras = map(json!({"keyfile_dict": null, "key_path": "/k.json"}));
     assert!(lift(&mut extras).is_empty());
+    // Another type is refused as a key, not ignored: the task would run as
+    // the pod's identity instead of the one the connection names.
+    let mut extras = map(json!({"keyfile_dict": [1]}));
+    let key = lift(&mut extras).remove("keyfile_dict");
+    assert_eq!(key.as_ref().map(Secret::expose), Some("[1]"));
 }

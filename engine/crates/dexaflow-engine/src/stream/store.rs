@@ -294,10 +294,13 @@ pub fn gcs_store(
     if anonymous {
         b = b.with_skip_signature(true);
     }
-    let store = b.build().map_err(|e| {
-        // The error of a key that does not parse quotes the key.
+    let store = b.build().map_err(|_| {
+        // The error of a key that does not parse quotes the key, also of one in
+        // the application default credentials file.
         let why = match key_from {
-            None => e.to_string(),
+            None => {
+                "no Cloud Storage client; check the application default credentials file".into()
+            }
             Some((name, file)) => match file.map(std::fs::File::open) {
                 Some(Err(e)) => format!("{name}: {e}"),
                 _ => format!("{name} is not a usable service account key (JSON)"),

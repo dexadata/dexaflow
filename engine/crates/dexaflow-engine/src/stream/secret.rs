@@ -85,7 +85,7 @@ pub(super) fn lift(extras: &mut Map<String, Value>) -> BTreeMap<String, Secret> 
         }
         let secret = if let Value::String(s) = value {
             std::mem::take(s)
-        } else if value.is_object() && name.ends_with(KEYFILE_EXTRA) {
+        } else if !value.is_null() && name.ends_with(KEYFILE_EXTRA) {
             // Room for the whole key at once: a buffer that grows leaves
             // parts of it behind.
             let mut key = String::with_capacity(KEYFILE_ROOM);
