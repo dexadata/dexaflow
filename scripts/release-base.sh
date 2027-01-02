@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
-# Print the branch a version is cut from (ADR 0102, amending ADR 0062).
+# Print the branch a version is cut from (ADR 0102 and ADR 0118, amending
+# ADR 0062).
 #
-#   X.Y.0 and its candidates          main
+#   X.Y.0-rc.1                        main: its publication opens release-X.Y
+#   X.Y.0-rc.N (N > 1) and X.Y.0      release-X.Y once .github/patch-branches.txt
+#                                     maps X.Y, main otherwise
 #   X.Y.Z (Z > 0) and its candidates  main, unless .github/patch-branches.txt
 #                                     maps the minor X.Y to a release branch
+#
+# A minor's rc.1 is always cut from main, because nothing exists to cut it
+# from yet. Right after it is published, release-X.Y is created from the rc.1
+# tag and mapped here (ADR 0118), so the minor's later candidates and its GA
+# are validated and tagged on the branch while main takes the next release's
+# work. A minor that was never mapped is released from main, as before.
 #
 # Patches come from main for as long as everything on main may ship in the
 # next patch of the current minor. The first change that may not (a feature
@@ -43,9 +52,10 @@ mapping() {
 
 # base_for <version>: reads the mapping on stdin, prints the base branch.
 base_for() {
-	local v="${1#v}" patch minor b
+	local v="${1#v}" pre="" patch minor b
+	[ "${v%%-*}" != "$v" ] && pre="${v#*-}"
 	v="${v%%-*}"; patch="${v##*.}"; minor="${v%.*}"
-	if [ "$patch" = 0 ]; then printf 'main'; return; fi
+	if [ "$patch" = 0 ] && [ "$pre" = rc.1 ]; then printf 'main'; return; fi
 	b="$(sed 's/#.*//' | awk -v m="$minor" '($1 "") == (m "") { print $2; exit }')"
 	printf '%s' "${b:-main}"
 }
@@ -54,8 +64,13 @@ self_test() {
 	local fail=0 map
 	_eq() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; fail=1; fi; }
 	map=$'# minor branch\n0.4 release-0.4\n0.5 release-0.5 # opened for 0.6 work\n'
-	_eq "a minor GA is cut from main"            "$(printf '%s' "$map" | base_for 0.5.0)"      main
-	_eq "a minor rc is cut from main"            "$(printf '%s' "$map" | base_for 0.6.0-rc.2)" main
+	_eq "an unmapped minor GA is cut from main"  "$(printf '%s' "$map" | base_for 0.6.0)"      main
+	_eq "an unmapped minor rc is cut from main"  "$(printf '%s' "$map" | base_for 0.6.0-rc.2)" main
+	_eq "a minor rc.1 is cut from main, mapped or not" "$(printf '%s' "$map" | base_for 0.5.0-rc.1)" main
+	_eq "a mapped minor's rc.2 uses its branch"  "$(printf '%s' "$map" | base_for 0.5.0-rc.2)" release-0.5
+	_eq "a mapped minor's rc.10 uses its branch" "$(printf '%s' "$map" | base_for v0.5.0-rc.10)" release-0.5
+	_eq "a mapped minor's GA uses its branch"    "$(printf '%s' "$map" | base_for 0.5.0)"      release-0.5
+	_eq "a patch rc.1 of a mapped minor uses its branch" "$(printf '%s' "$map" | base_for 0.5.3-rc.1)" release-0.5
 	_eq "a mapped patch uses its branch"          "$(printf '%s' "$map" | base_for 0.5.3)"      release-0.5
 	_eq "a mapped patch rc uses its branch"       "$(printf '%s' "$map" | base_for v0.4.9-rc.1)" release-0.4
 	_eq "an unmapped patch is cut from main"      "$(printf '%s' "$map" | base_for 0.6.4)"      main

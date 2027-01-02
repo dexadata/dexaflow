@@ -98,10 +98,17 @@ jobs:
             push:refs/heads/release-*)
               minor="${GITHUB_REF_NAME#release-}"
               patch="$(git tag -l "v$minor.*" | sed -nE "s/^v${minor//./\\.}\.([0-9]+)$/\1/p" | sort -n | tail -1)"
-              # release-X.Y is created from vX.Y.0 (RELEASING.md); without it
-              # there is no previous GA on the branch to count from.
-              [ -n "$patch" ] || { echo "::notice::no vX.Y.N GA tag for $GITHUB_REF_NAME: nothing to judge"; exit 0; }
-              version="$minor.$((patch + 1))" ;;
+              if [ -n "$patch" ]; then
+                version="$minor.$((patch + 1))"
+              elif git rev-parse -q --verify "refs/tags/v$minor.0-rc.1" >/dev/null; then
+                # A minor's rc.1 opened the branch (ADR 0118) and its GA is
+                # not out yet: the next release from it is the minor itself.
+                version="$minor.0"
+              else
+                # release-X.Y is created from vX.Y.0 or from vX.Y.0-rc.1
+                # (RELEASING.md); without either there is nothing to count from.
+                echo "::notice::no vX.Y.N GA tag and no vX.Y.0-rc.1 for $GITHUB_REF_NAME: nothing to judge"; exit 0
+              fi ;;
           esac
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$version' is not a version (X.Y.Z)"; exit 1; }
           # Both checks judge the commit this run checked out, which must be

@@ -97,9 +97,18 @@ held_for_later() {
 
 # gap <repo> <version> <main-ref> <release-ref>: prints the commits main has
 # since vX.Y.0 that the release branch lacks and no decision holds back.
+# A minor released from its branch (ADR 0118) has no vX.Y.0 on main: the
+# branch was created from vX.Y.0-rc.1, its later candidates and its GA were
+# tagged there, and the picks made before the GA count for its patches too.
+# Its range starts at the rc.1 tag, for the minor itself and for its patches.
 gap() {
   local repo="$1" version="$2" main_ref="$3" rel_ref="$4" minor base
   minor="${version%.*}"; base="v$minor.0"
+  if ! { git -C "$repo" rev-parse -q --verify "refs/tags/$base^{commit}" >/dev/null &&
+    git -C "$repo" merge-base --is-ancestor "$base" "$main_ref" 2>/dev/null; } &&
+    git -C "$repo" rev-parse -q --verify "refs/tags/$base-rc.1^{commit}" >/dev/null; then
+    base="$base-rc.1"
+  fi
   git -C "$repo" rev-parse -q --verify "refs/tags/$base^{commit}" >/dev/null || die "tag $base not found"
   git -C "$repo" rev-parse -q --verify "$main_ref^{commit}" >/dev/null || die "$main_ref not found"
   git -C "$repo" rev-parse -q --verify "$rel_ref^{commit}" >/dev/null || die "$rel_ref not found"
@@ -208,6 +217,28 @@ self_test() {
   _g checkout -q release-0.9; printf '#3 ADR only\n#4 held for 1.0\n%s held for 1.0\n' "$(git -C "$tmp" rev-parse --short=8 main)" >"$tmp/$SKIP_FILE"; _g add -A; _g commit -qm "skip by sha"
   _g checkout -q main
   _eq "$(gap "$tmp" 0.9.1 main release-0.9)" "" "a sha prefix skips too; an empty gap prints nothing"
+
+  # A minor's later candidates and its GA (ADR 0118): release-0.10 starts at
+  # v0.10.0-rc.1, which has no vX.Y.0 tag yet, and a fix milestoned for the
+  # minor itself must be picked, while one for the next patch is held.
+  milestone_of() { case "$1" in 31) echo v0.10.0 ;; 32) echo v0.10.1 ;; esac; }
+  _g checkout -q main
+  _c r1 "release: prepare v0.10.0-rc.1"; _g tag v0.10.0-rc.1
+  _c f31 "fix: found on rc.1 (#31)"; local f31; f31="$(git -C "$tmp" rev-parse HEAD)"
+  _c f32 "feat: next patch (#32)"
+  _c f33 "fix: no milestone (#33)"
+  _g checkout -q -b release-0.10 v0.10.0-rc.1
+  _g checkout -q main
+  out="$(gap "$tmp" 0.10.0 main release-0.10)"
+  _eq "$(printf '%s\n' "$out" | sed 's/^[0-9a-f]* //')" "$(printf 'fix: found on rc.1 (#31)\nfix: no milestone (#33)')" \
+    "a minor's gap counts from its rc.1 and holds only what a later milestone names"
+  _g checkout -q release-0.10; _g cherry-pick -x "$f31"; _g checkout -q main
+  out="$(gap "$tmp" 0.10.0 main release-0.10)"
+  _eq "$(printf '%s\n' "$out" | sed 's/^[0-9a-f]* //')" "fix: no milestone (#33)" "a picked fix leaves the minor's gap"
+  _g checkout -q release-0.10; _c ga "release: prepare v0.10.0"; _g tag v0.10.0; _g checkout -q main
+  out="$(gap "$tmp" 0.10.1 main release-0.10)"
+  _eq "$(printf '%s\n' "$out" | sed 's/^[0-9a-f]* //')" "$(printf 'feat: next patch (#32)\nfix: no milestone (#33)')" \
+    "a patch of that minor counts from rc.1 too: a pick made before the GA stays picked, and v0.10.1 work now ships"
 
   if [ "$fail" = 0 ]; then echo "self-test: PASS"; else echo "self-test: FAIL"; return 1; fi
 }

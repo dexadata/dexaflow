@@ -31,10 +31,11 @@
 # tag's annotation and .release-<tag>.log.
 #
 # Which branch a cut lands on follows from the version (ADR 0102, amending ADR
-# 0062), and scripts/release-base.sh is the one place that decides it: X.Y.0
-# and its candidates are prepared and tagged on main, and so is every later
-# patch (X.Y.Z-rc.N and X.Y.Z with Z > 0) unless .github/patch-branches.txt on
-# main maps the minor to release-X.Y, which must then exist. The docs root
+# 0062, and ADR 0118), and scripts/release-base.sh is the one place that
+# decides it: X.Y.0-rc.1 is prepared and tagged on main, and so is every later
+# candidate, the GA and every patch of the minor unless
+# .github/patch-branches.txt on main maps the minor to release-X.Y, which must
+# then exist. A minor's rc.1 opens that branch (RELEASING.md). The docs root
 # promotion always targets main, whichever branch the tag came from.
 #
 # A `-rc.N` version keeps CHANGELOG `[Unreleased]`; a GA version (no `-rc`) moves
@@ -103,9 +104,9 @@ is_rc() { case "$1" in *-rc.*) return 0 ;; *) return 1 ;; esac; }
 valid_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; }
 # minor_of: "0.5.1-rc.2" -> "0.5".
 minor_of() { local v="${1#v}"; v="${v%%-*}"; printf '%s' "${v%.*}"; }
-# release_base: the branch a version is cut from (ADR 0102). main, unless the
-# version is a patch of a minor that .github/patch-branches.txt maps to its
-# release branch. scripts/release-base.sh owns the decision; a base it cannot
+# release_base: the branch a version is cut from (ADR 0102, ADR 0118). main,
+# unless .github/patch-branches.txt maps the version's minor to its release
+# branch and the version is not that minor's rc.1. scripts/release-base.sh owns the decision; a base it cannot
 # answer for stops the cut rather than guessing.
 release_base() {
   local b
@@ -115,8 +116,9 @@ release_base() {
 # is_patch <version>: true for X.Y.Z with Z > 0, rc or GA.
 is_patch() { local v="${1#v}"; v="${v%%-*}"; [ "${v##*.}" != 0 ]; }
 
-# wants_changelog_sync <version>: true for a patch GA cut from release-X.Y, the
-# one kind of cut whose fold happens off main and never reaches it. An rc
+# wants_changelog_sync <version>: true for a GA cut from release-X.Y, a patch
+# or a minor (ADR 0118), the one kind of cut whose fold happens off main and
+# never reaches it. An rc
 # folds there too, but into [Unreleased], and its GA carries it on.
 wants_changelog_sync() {
   is_rc "$1" && return 1
@@ -253,8 +255,11 @@ self_test() {
   _eq "$(minor_of 0.5.1-rc.2)"        "0.5"          "minor_of drops patch and rc"
   _eq "$(minor_of 10.20.30)"          "10.20"        "minor_of multi-digit"
   local pbf; pbf="$(mktemp)"; printf '0.5 release-0.5\n10.20 release-10.20\n' >"$pbf"
-  _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.5.0)"      "main"          "a minor GA is cut from main"
-  _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.5.0-rc.3)" "main"          "a minor rc is cut from main"
+  _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.6.0)"      "main"          "an unmapped minor GA is cut from main"
+  _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.6.0-rc.3)" "main"          "an unmapped minor rc is cut from main"
+  _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.5.0-rc.1)" "main"          "a minor rc.1 is cut from main: it opens the branch (ADR 0118)"
+  _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.5.0-rc.3)" "release-0.5"   "a mapped minor's later rc is cut from its release branch"
+  _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.5.0)"      "release-0.5"   "a mapped minor's GA is cut from its release branch"
   _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.5.1)"      "release-0.5"   "a mapped patch GA is cut from its release branch"
   _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 0.5.1-rc.1)" "release-0.5"   "a mapped patch rc is cut from its release branch"
   _eq "$(PATCH_BRANCHES_FILE="$pbf" release_base 10.20.3)"    "release-10.20" "multi-digit release branch"
@@ -769,13 +774,15 @@ JSON
   _eq "$(grep -c 'missing check-other.sh; unexpected check-renamed.sh' <<<"$gerr")" "1" "and the message names both sides"
   rm -rf "$gd"
 
-  # The changelog sync runs after a patch GA tagged off main and only then: a
-  # minor GA, and a patch GA cut from main, are dated on main itself, and an
-  # rc leaves [Unreleased] for its GA to date.
+  # The changelog sync runs after a GA tagged off main and only then: a patch
+  # or a minor GA (ADR 0118) cut from release-X.Y. A GA cut from main is dated
+  # on main itself, and an rc leaves [Unreleased] for its GA to date.
   _ws() { if PATCH_BRANCHES_FILE="$pbf" wants_changelog_sync "$1"; then echo sync; else echo no; fi; }
   _eq "$(_ws 0.5.4)"       "sync" "a patch GA from a release branch syncs its changelog to main"
   _eq "$(_ws 0.5.10)"      "sync" "patch 10 is a patch"
-  _eq "$(_ws 0.6.0)"       "no"   "a minor GA was dated on main already"
+  _eq "$(_ws 0.6.0)"       "no"   "an unmapped minor GA was dated on main already"
+  _eq "$(_ws 0.5.0)"       "sync" "a mapped minor GA was dated on its branch and syncs to main"
+  _eq "$(_ws 0.5.0-rc.2)"  "no"   "a mapped minor's later rc has nothing dated to sync"
   _eq "$(_ws 0.6.3)"       "no"   "a patch GA cut from main was dated on main already"
   _eq "$(_ws 0.5.4-rc.1)"  "no"   "an rc has nothing dated to sync"
   # sync_changelog_pr runs past the tag push, so it must return 0 whatever the
@@ -1413,7 +1420,10 @@ main() {
   if [ "$base" != main ]; then
     git ls-remote --exit-code --heads origin "$base" >/dev/null 2>&1 || base_ok=0
     if [ "$base_ok" = 0 ] && [ "$dry" != 1 ]; then
-      die "$base does not exist on origin. Create it from the minor's GA tag first: git push origin v$(minor_of "$version").0^{commit}:refs/heads/$base"
+      if is_patch "$version"; then
+        die "$base does not exist on origin. Create it from the minor's GA tag first: git push origin v$(minor_of "$version").0^{commit}:refs/heads/$base"
+      fi
+      die "$base does not exist on origin. A minor's later candidates and its GA come from the branch its rc.1 opened: git push origin v$(minor_of "$version").0-rc.1^{commit}:refs/heads/$base (ADR 0118)"
     fi
   fi
 
@@ -1538,7 +1548,12 @@ main() {
       pending="$(git ls-tree --name-only "origin/$base" .changes/unreleased/ 2>/dev/null | grep -cE '\.ya?ml$')"
     fi
     local base_note="" from_chart
-    [ "$base_ok" = 1 ] || base_note=" (MISSING on origin: create it from v$(minor_of "$version").0 before the real cut)"
+    if [ "$base_ok" != 1 ]; then
+      case "$version" in
+        *.0|*.0-rc.*) base_note=" (MISSING on origin: create it from v$(minor_of "$version").0-rc.1 before the real cut)" ;;
+        *) base_note=" (MISSING on origin: create it from v$(minor_of "$version").0 before the real cut)" ;;
+      esac
+    fi
     from_chart="$(git show "origin/$base:helm/dexaflow/Chart.yaml" 2>/dev/null | awk '/^version:/{print $2; exit}')"
     printf '  base:          %s%s\n  branch:        release/%s\n  tag:           %s\n  chart version: %s -> %s\n  kind:          %s\n  fragments:     %s\n  changelog:     %s\n  main sync:     %s\n' \
       "$base" "$base_note" "$tag" "$tag" "${from_chart:-$(read_chart_version)}" "$cv" \

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# changelog-sync.sh: bring a patch release's changelog back to main.
+# changelog-sync.sh: bring the changelog of a release cut from release-X.Y
+# back to main: a patch, or a minor GA (ADR 0118).
 #
 #   scripts/changelog-sync.sh 0.5.4            # edit this checkout (CHANGELOG.md + .changes/unreleased)
 #   scripts/changelog-sync.sh 0.5.4 --check    # would syncing change origin/main? exit 1 if so
 #   scripts/changelog-sync.sh 0.5.4 --pr       # sync origin/main in a scratch worktree and open the PR
-#   scripts/changelog-sync.sh --check-all      # --check for the newest patch tag of every minor
+#   scripts/changelog-sync.sh --check-all      # --check for the newest patch tag of every minor,
+#                                              # and every minor GA tagged off main
 #   scripts/changelog-sync.sh --self-test      # fixture repository, no network
 #
 # Add --fetch to refresh origin/main and the tags first.
@@ -228,6 +230,15 @@ sync_tree() {
 		done
 	fi
 
+	# 1c. A minor GA cut from release-X.Y (ADR 0118): main still holds, in
+	#     [Unreleased], what its rc.1 folded there and the GA dated on the
+	#     branch. Those entries shipped; the rest of [Unreleased] stays.
+	if [ "${ver##*.}" = 0 ]; then
+		local before; before="$(cksum <"$dir/CHANGELOG.md")"
+		strip_unreleased "$dir/CHANGELOG.md" "$work/released.md"
+		[ "$(cksum <"$dir/CHANGELOG.md")" = "$before" ] || cs_log "removed from [Unreleased] the entries v$ver shipped"
+	fi
+
 	# 2. Fragments.
 	local consumed released f name text removed=0 by_content=0 kept=0
 	consumed="$(git -C "$repo" log --diff-filter=D --name-only --format= "v$minor.0..v$ver" -- "$FRAGMENT_SUBDIR" 2>/dev/null |
@@ -253,6 +264,74 @@ sync_tree() {
 	rm -rf "$work"
 	cs_log "v$ver: $inserted section(s) inserted, $removed fragment(s) removed ($by_content by content), $kept kept for review"
 	return "$rc"
+}
+
+# strip_unreleased <changelog> <released-sections>: drop from [Unreleased]
+# every entry whose text is in the released sections, then every `### `
+# heading left with no entry under it. Used for a minor GA cut from its
+# release branch (ADR 0118): the minor's rc.1 folded main's fragments into
+# main's [Unreleased], the GA dated them on the branch, and without this the
+# next cut from main would publish them a second time. An entry is a `- `
+# line and everything up to the next entry, heading or unindented line
+# (wrapped lines and indented follow-up paragraphs are part of it). Text
+# that is not an entry (a hand note) is always kept.
+strip_unreleased() {
+	local cl="$1" rel tmp
+	rel="$(released_text "$2")"
+	tmp="$(mktemp)"
+	REL="$rel" awk '
+		function norm(t) { gsub(/[ \t\r\n]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); return t }
+		function flush(   i, j, k, item, txt, keep, out, n, has) {
+			# 1. Group the lines into items: entries, headings, other.
+			n = 0
+			for (i = 1; i <= nb; i++) {
+				if (b[i] ~ /^- /) {
+					n++; kind[n] = "e"; first[n] = i; last[n] = i
+					for (j = i + 1; j <= nb; j++) {
+						if (b[j] ~ /^[ \t]+[^ \t]/) { last[n] = j; continue }
+						if (b[j] ~ /^[ \t]*$/) {
+							for (k = j + 1; k <= nb && b[k] ~ /^[ \t]*$/; k++) ;
+							if (k <= nb && b[k] ~ /^[ \t]+[^ \t]/) { last[n] = k; j = k; continue }
+						}
+						break
+					}
+					i = last[n]
+				} else if (b[i] ~ /^### /) { n++; kind[n] = "h"; first[n] = i; last[n] = i }
+				else if (b[i] !~ /^[ \t]*$/) { n++; kind[n] = "o"; first[n] = i; last[n] = i }
+			}
+			# 2. Entries whose text shipped are dropped.
+			for (i = 1; i <= n; i++) {
+				keep[i] = 1
+				if (kind[i] != "e") continue
+				txt = ""
+				for (j = first[i]; j <= last[i]; j++) txt = txt " " b[j]
+				if (index(ENVIRON["REL"], " " norm(txt) " ") > 0) keep[i] = 0
+			}
+			# 3. A heading with nothing kept under it goes too.
+			for (i = 1; i <= n; i++) {
+				if (kind[i] != "h") continue
+				has = 0
+				for (j = i + 1; j <= n && kind[j] != "h"; j++) if (keep[j]) { has = 1; break }
+				if (!has) keep[i] = 0
+			}
+			# 4. Print the kept items, one blank line around headings and
+			#    between groups as the fold writes them.
+			out = 0
+			for (i = 1; i <= n; i++) {
+				if (!keep[i]) continue
+				if (out && (kind[i] == "h" || kind[prev] == "h" || kind[i] != kind[prev] || first[i] > last[prev] + 1)) print ""
+				for (j = first[i]; j <= last[i]; j++) print b[j]
+				out = 1; prev = i
+			}
+			if (out) print ""
+			delete kind; delete first; delete last; delete keep
+		}
+		state == 0 { print; if ($0 ~ /^## \[Unreleased\]/) { state = 1; print "" }; next }
+		state == 1 && (/^## / || /^\[[^]]+\]: /) { flush(); state = 2 }
+		state == 1 { if (nb > 0 || $0 !~ /^[ \t]*$/) b[++nb] = $0; next }
+		{ print }
+		END { if (state == 1) flush() }
+	' "$cl" >"$tmp" && mv "$tmp" "$cl"
 }
 
 # materialize <ref> <dir>: CHANGELOG.md and the pending fragments of <ref>,
@@ -301,19 +380,35 @@ newest_patch_tags() {
 		while IFS= read -r v; do printf '%s %s\n' "$(semver_key "$v")" "$v"; done | sort | cut -d' ' -f2
 }
 
-# check_all <ref>: check_one for every newest_patch_tags entry, except a
-# minor whose sections moved to $CHANGELOG_ARCHIVE_DIR/X.Y.md on <ref> (#2986):
-# its history is complete there, so the sync must not ask it back.
+# off_main_minor_tags <ref>: every minor GA (X.Y.0) with no patch yet whose
+# tag <ref> does not reach, oldest first: a minor cut from release-X.Y
+# (ADR 0118) dated its changelog there. A minor GA tagged on main is in main's
+# history, and its section with it, so there is nothing to check.
+off_main_minor_tags() {
+	local v
+	git -C "$CHANGELOG_SYNC_REPO" tag -l 'v[0-9]*' | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
+		awk -F. '{ k = $1 "." $2; if (!(k in m) || $3 + 0 > m[k] + 0) m[k] = $3 }
+			END { for (k in m) if (m[k] + 0 == 0) print k ".0" }' |
+		while IFS= read -r v; do
+			git -C "$CHANGELOG_SYNC_REPO" merge-base --is-ancestor "v$v" "$1" 2>/dev/null && continue
+			printf '%s %s\n' "$(semver_key "$v")" "$v"
+		done | sort | cut -d' ' -f2
+}
+
+# check_all <ref>: check_one for every newest_patch_tags and
+# off_main_minor_tags entry, except a minor whose sections moved to
+# $CHANGELOG_ARCHIVE_DIR/X.Y.md on <ref> (#2986): its history is complete
+# there, so the sync must not ask it back.
 check_all() {
 	local ref="$1" v rc=0 r
-	for v in $(newest_patch_tags); do
+	for v in $(newest_patch_tags) $(off_main_minor_tags "$ref"); do
 		if git -C "$CHANGELOG_SYNC_REPO" cat-file -e "$ref:$CHANGELOG_ARCHIVE_DIR/${v%.*}.md" 2>/dev/null; then
 			continue
 		fi
 		r=0; check_one "$v" "$ref" || r=$?
 		[ "$r" -gt "$rc" ] && rc="$r"
 	done
-	[ "$rc" = 0 ] && cs_log "$ref carries the changelog of every patch release"
+	[ "$rc" = 0 ] && cs_log "$ref carries the changelog of every release cut off it"
 	return "$rc"
 }
 
@@ -350,7 +445,7 @@ sync_pr() {
 		cs_log "updated the open pull request #$pr ($branch)"
 	else
 		body="$(printf '%s\n\n%s\n\n%s\n' \
-			"Brings the changelog of v$ver from its tag back to main: the dated sections of the v${ver%.*}.x patches that main lacks, and the deletion of the fragments those releases already folded on release-${ver%.*}." \
+			"Brings the changelog of v$ver from its tag back to main: the dated sections of the v${ver%.*}.x releases cut from release-${ver%.*} that main lacks, the deletion of the fragments those releases already folded there and, for a minor GA, of the [Unreleased] entries it shipped." \
 			"Without it the next minor cut from main would fold those fragments again and publish them as new. Opened by \`scripts/changelog-sync.sh $ver --pr\`; re-running it changes nothing once this is merged." \
 			"Release mechanics: no changelog entry of its own (skip-changelog) and no milestone (the milestone guard exempts \`changelog/sync-v*\`).")"
 		gh pr create --repo "$CHANGELOG_SYNC_SLUG" --base main --head "$branch" --label skip-changelog \
@@ -535,6 +630,41 @@ self_test() {
 	rc=0
 	(export PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_OPEN="$tmp/gh.open"; sync_pr 0.9.3) >/dev/null 2>&1 || rc=$?
 	_eq "$rc|$(grep -c 'pr create' "$tmp/gh.log")" "0|0" "--pr on a synced main opens nothing"
+
+	# A minor GA cut from its release branch (ADR 0118): rc.1 folded main's
+	# fragments into main's [Unreleased], release-0.10 was created from the
+	# rc.1 tag, a fix was picked, and the GA dated everything on the branch.
+	r="$tmp/minor"
+	mkdir -p "$r"; _g init -q -b main
+	printf '%s\n' '# Changelog' '' '## [Unreleased]' '' '## [0.9.0] - 2026-01-01' '' '### Added' '' '- the start' >"$r/CHANGELOG.md"
+	_g add -A; _g commit -qm "release: promote v0.9.0 GA"; _g tag v0.9.0
+	printf '%s\n' '# Changelog' '' '## [Unreleased]' '' '### Fixed' '' '- Fix x (#10).' '- Fix y (#11), with' '  a wrapped line.' '' '  And a second paragraph.' '' '## [0.9.0] - 2026-01-01' '' '### Added' '' '- the start' >"$r/CHANGELOG.md"
+	_g add -A; _g commit -qm "release: prepare v0.10.0-rc.1"; _g tag v0.10.0-rc.1
+	_g checkout -q -b release-0.10 v0.10.0-rc.1
+	_frag z.yaml Fixed 'Fix z (#12).'; _g add -A; _g commit -qm "pick z"
+	printf '%s\n' '# Changelog' '' '## [Unreleased]' '' '## [0.10.0] - 2026-02-01' '' '### Fixed' '' '- Fix x (#10).' '- Fix y (#11), with' '  a wrapped line.' '' '  And a second paragraph.' '- Fix z (#12).' '' '## [0.9.0] - 2026-01-01' '' '### Added' '' '- the start' >"$r/CHANGELOG.md"
+	rm -f "$r/.changes/unreleased/"*.yaml; _g add -A; _g commit -qm "release: prepare v0.10.0"; _g tag v0.10.0
+	_g checkout -q main
+	_frag z.yaml Fixed 'Fix z (#12).'; _frag w.yaml Added 'Add w (#13), for 0.11.'
+	printf '%s\n' '# Changelog' '' '## [Unreleased]' '' 'A hand note.' '' '### Added' '' '- Add v (#14), typed by hand.' '' '### Fixed' '' '- Fix x (#10).' '- Fix y (#11), with' '  a wrapped line.' '' '  And a second paragraph.' '' '## [0.9.0] - 2026-01-01' '' '### Added' '' '- the start' >"$r/CHANGELOG.md"
+	_g add -A; _g commit -qm "main moves on"; _g update-ref refs/remotes/origin/main HEAD
+	export CHANGELOG_SYNC_REPO="$r"
+	_eq "$(off_main_minor_tags origin/main | tr '\n' ' ')" "0.10.0 " "a minor GA tagged off main is checked; one tagged on main is not"
+	rc=0; check_all origin/main >/dev/null 2>&1 || rc=$?
+	_eq "$rc" "1" "check-all: main without the minor GA's changelog is drift"
+	rc=0; sync_tree "$r" 0.10.0 2>"$tmp/log" || rc=$?
+	_eq "$rc" "0" "the minor GA syncs with nothing for a person"
+	_eq "$(grep '^## ' "$r/CHANGELOG.md" | tr '\n' '|')" "## [Unreleased]|## [0.10.0] - 2026-02-01|## [0.9.0] - 2026-01-01|" "[0.10.0] lands between [Unreleased] and [0.9.0]"
+	_eq "$(section_of "$r/CHANGELOG.md" Unreleased | tr '\n' '|')" "## [Unreleased]||A hand note.||### Added||- Add v (#14), typed by hand.|" \
+		"[Unreleased] keeps the hand note and main's own entry, and loses what the GA shipped with its emptied heading"
+	_eq "$(cd "$r/.changes/unreleased" && ls | tr '\n' ' ')" "w.yaml " "the picked fragment goes, the next minor's stays"
+	_eq "$(grep -c 'removed from \[Unreleased\]' "$tmp/log")" "1" "the [Unreleased] cleanup is reported"
+	cp "$r/CHANGELOG.md" "$tmp/before.md"
+	sync_tree "$r" 0.10.0 2>/dev/null
+	_eq "$(cmp -s "$tmp/before.md" "$r/CHANGELOG.md" && echo same)" "same" "a re-run of the minor sync changes nothing"
+	_g add -A; _g commit -qm "changelog: sync v0.10.0 to main"; _g update-ref refs/remotes/origin/main HEAD
+	rc=0; check_all origin/main >/dev/null 2>&1 || rc=$?
+	_eq "$rc" "0" "check-all: a synced main is clean"
 
 	unset CHANGELOG_SYNC_REPO GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
 	rm -rf "$tmp"
