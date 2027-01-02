@@ -825,3 +825,22 @@ fn a_stream_task_runs_without_core_dumps() {
         Ok(rustix::process::DumpableBehavior::NotDumpable)
     ));
 }
+
+#[test]
+fn a_refused_task_leaves_no_connections_file_and_says_when_it_could_not_remove_it() {
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, "{}", &connections_json());
+    let (_, err) = run_with(&env);
+    assert!(!Path::new(&env[CONNECTIONS_FILE_ENV]).exists());
+    assert!(!err.contains("could not be removed"), "{err}");
+
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, "{}", &connections_json());
+    std::fs::remove_file(&env[CONNECTIONS_FILE_ENV]).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::create_dir(&env[CONNECTIONS_FILE_ENV]).unwrap_or_else(|e| panic!("{e}"));
+    let (_, err) = run_with(&env);
+    assert!(
+        err.contains("the connections file could not be removed"),
+        "{err}"
+    );
+}

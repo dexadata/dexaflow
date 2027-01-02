@@ -61,3 +61,9 @@ fn a_credential_is_known_by_its_name_with_or_without_the_prefix() {
         assert!(!is_secret(name), "{name}");
     }
 }
+
+#[test]
+fn a_null_key_file_is_unset() {
+    let mut extras = map(json!({"keyfile_dict": null, "key_path": "/k.json"}));
+    assert!(lift(&mut extras).is_empty());
+}
