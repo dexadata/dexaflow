@@ -29,7 +29,7 @@ use dexaflow_engine_commit::{
 };
 use dexaflow_engine_core::{
     Attempt, CommitOutcome, CommitPlan, Cursor, Error, Generation, LoadMode, NameFold, NoObserver,
-    Session, Sink, SourceCost, SourcePlan, StopReason, StreamRef, WorkRegistry,
+    Session, Sink, SourceCost, SourcePlan, StreamRef, WorkRegistry,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use dexaflow_source_mysql::MySqlSource;
@@ -51,6 +51,7 @@ use super::connector::{
 };
 use super::endpoint::Credentials;
 use super::report::{Counts, Log};
+use super::stop::Stop;
 use super::transform::Transform;
 use super::values::{CommitOutput, DataOutput, Output, PlanOutput, Upstream, VALUE_VERSION};
 use super::{
@@ -128,30 +129,6 @@ pub struct Finished {
     pub counts: Counts,
 }
 
-/// How long a stop waits for the servers to accept the cancels of the
-/// task's remote work: well inside the agent's default stop grace of 10 s
-/// (ADR 0123), so the task still exits before it is killed.
-const CANCEL_WITHIN: Duration = Duration::from_secs(3);
-
-/// `stop`, then the cancels of the work in `work`, bounded by
-/// [`CANCEL_WITHIN`], recorded on the task's span. The agent does not say
-/// yet why it stops a task, so work a retry could pick up is kept.
-async fn stopping(
-    stop: impl std::future::Future<Output = ()> + Send,
-    work: Arc<WorkRegistry>,
-    cx: Context,
-) {
-    stop.await;
-    let report = tokio::time::timeout(CANCEL_WITHIN, work.cancel_all(StopReason::Unknown)).await;
-    let mut attrs = vec![KeyValue::new("dexaflow.timed_out", report.is_err())];
-    if let Ok(r) = report {
-        attrs.push(KeyValue::new("dexaflow.cancelled", i64::from(r.cancelled)));
-        attrs.push(KeyValue::new("dexaflow.kept", i64::from(r.kept)));
-        attrs.push(KeyValue::new("dexaflow.failed", i64::from(r.failed)));
-    }
-    cx.span().add_event("remote_work.cancel", attrs);
-}
-
 /// Runs one stream task to its end. `stop` completes on SIGTERM; then the
 /// task cancels the remote work it owns (the source's running queries) and
 /// a plan or data task ends as stopped. A commit task runs on: its publish
@@ -216,7 +193,7 @@ async fn run_with<C: Connector>(
             work: &work,
         },
     )?;
-    let stop = stopping(stop, work, cx.clone());
+    let mut stop = Stop::new(stop, work, cx.clone());
     let stream = StreamRef::new(&tenant(&inv.task.tenant_id), &inv.task.dag_id, &spec.name)
         .map_err(|e| RunError::Contract(e.to_string()))?;
     let conn = inv.sink_connection();
@@ -228,7 +205,8 @@ async fn run_with<C: Connector>(
             // them.
             let sink = match spec.role {
                 Role::Plan => sink,
-                Role::Data | Role::Commit => sink.at_catalog_table().await?,
+                Role::Data => stop.or(sink.at_catalog_table()).await?,
+                Role::Commit => sink.at_catalog_table().await?,
             };
             dispatch(inv, &source, &sink, stream, mode, &budget, log, stop, cx).await
         }
@@ -261,15 +239,15 @@ async fn dispatch<C: Connector, S: PlanSink>(
     mode: LoadMode,
     budget: &Budget,
     log: &mut Log<'_>,
-    stop: impl std::future::Future<Output = ()> + Send,
+    mut stop: Stop<'_>,
     cx: &Context,
 ) -> Result<Ended, RunError> {
     let spec = &inv.stream;
     match spec.role {
-        Role::Plan => tokio::select! {
-            r = plan(inv, source, sink, stream, mode, log, cx) => r.map(|f| Ended::Finished(Box::new(f))),
-            () = stop => Err(RunError::Failed(Error::Stopped)),
-        },
+        Role::Plan => stop
+            .or(plan(inv, source, sink, stream, mode, log, cx))
+            .await
+            .map(|f| Ended::Finished(Box::new(f))),
         Role::Data => data(inv, source, sink, stream, budget, log, stop, cx).await,
         Role::Commit => commit(inv, sink, stream, log, cx).await,
     }
@@ -923,7 +901,7 @@ async fn data<C: Connector, S: PlanSink>(
     stream: StreamRef,
     budget: &Budget,
     log: &mut Log<'_>,
-    stop: impl std::future::Future<Output = ()> + Send,
+    mut stop: Stop<'_>,
     cx: &Context,
 ) -> Result<Ended, RunError> {
     let up = upstream(inv)?;
@@ -948,15 +926,16 @@ async fn data<C: Connector, S: PlanSink>(
     let pinned = sink.pinned(up.plan.table_schema.as_deref())?;
     let sink = pinned.as_ref().unwrap_or(sink);
     let conn = inv.source_connection();
-    let session = traced(
+    let open = traced(
         cx,
         "source.open",
         SpanKind::Client,
         C::client_attributes(conn, "open"),
         source.open(&planned),
-    )
-    .await
-    .map_err(|e| RunError::Failed(Error::store(e)))?;
+    );
+    let session = stop
+        .or(async { open.await.map_err(|e| RunError::Failed(Error::store(e))) })
+        .await?;
     let stage = telemetry::start(cx, "sink.stage", SpanKind::Internal, Vec::new());
     let marker = {
         let session = &session;
@@ -973,6 +952,7 @@ async fn data<C: Connector, S: PlanSink>(
                 )
             })
             .flatten_unordered(width);
+        let (batches, stop) = stop.hold(batches);
         let r = run_data_task(sink, &task, batches, stop, &NoObserver).await;
         telemetry::end(stage, &r, Vec::new());
         r

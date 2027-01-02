@@ -911,15 +911,19 @@ fn execute(
     };
     let started = std::time::Instant::now();
     let result = runtime.block_on(async {
-        let stop = async {
-            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        // Caught from here on, not from the first time the stop is polled:
+        // SIGTERM would otherwise kill a data task that is still opening its
+        // source, and a commit task, which never polls the stop, anywhere.
+        let term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate());
+        let stop = async move {
+            match term {
                 Ok(mut term) => {
                     term.recv().await;
                 }
                 Err(_) => std::future::pending::<()>().await,
             }
         };
-        etl::run(inv, log, stop, cx).await
+        Box::pin(etl::run(inv, log, stop, cx)).await
     });
     let seconds = started.elapsed().as_secs_f64();
     match result {
@@ -1021,6 +1025,7 @@ pub mod etl;
 pub mod offload;
 pub mod postgres;
 pub mod report;
+pub mod stop;
 pub mod store;
 pub mod transform;
 pub mod values;
