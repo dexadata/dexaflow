@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+  **pgx 5.14.1.** Bump the control plane's Postgres driver from 5.13.0 (GHSA-w722-7wvf-5whx, GHSA-xj8m-whmx-jxhc, GHSA-6h54-xp68-7vc5, GHSA-m6r9-8553-h4xj). A `database.url` with `sslmode=verify-ca` and no root certificate (`sslrootcert`) now also verifies the host name, as `verify-full` does, so such a connection can fail when the host does not match the server certificate: set `sslrootcert`. With a root certificate nothing changes.
+time: 2027-01-01T22:30:00.000000-03:00
