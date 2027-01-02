@@ -22,11 +22,15 @@ contributor can tell whether the suite that stayed silent was meant to speak.
 | `test/conformance/` | that the DAG set behaves on Dexaflow Local as on Apache Airflow, the reference: task and run states, tries, XCom, the template context and the main `/api/v2/` reads and actions, apart from the known gaps it lists | anything about the Kubernetes paths, or speed | nightly and on rc tags (`airflow-conformance.yaml`), which also records the reference again on a live Airflow |
 | `test/om-contract/`, `test/ui-contract/` | that our API and UI keep the contracts they claim | that the behavior behind the contract is right | every pull request |
 
-## When the heavy Kubernetes jobs are skipped
+## When the heavy jobs are skipped
 
 The four k3d jobs (`operator-e2e`, `split-e2e`, `e2e-dbt`, `deploy-e2e`) cost
-about six to eight minutes each. A pull request that touches **only** the paths
-below cannot change what they test, so `scripts/ci-heavy-gate.sh` skips them:
+about six to eight minutes each, and the Lite, SSO, UI smoke and integration
+jobs (`e2e-lite`, `e2e-lite-gates`, `e2e-db-outage`, `e2e-sso-login`,
+`ui-smoke`, `integration`) up to 40. A change that touches **only** the paths
+below cannot change what they test, so `scripts/ci-heavy-gate.sh` skips them on
+a pull request and in the merge queue. A push to `main` or `release-*` always
+runs them, since a release is cut only from a commit whose run is green:
 
 ```skip-paths
 docs/
@@ -34,16 +38,18 @@ spec/
 test/load/
 website/
 \.changes/
+NOTICE$
 .*\.md$
 ```
 
-| path | what it is | why it cannot affect a cluster run |
+| path | what it is | why it cannot affect these jobs |
 | --- | --- | --- |
 | `docs/` | generated API and CLI reference | rendered output, never executed |
 | `spec/` | specification sources | not built into any image |
 | `test/load/` | the load harness | a different suite, run on demand |
 | `website/` | the documentation site | built and deployed by its own workflows |
 | `.changes/` | changelog fragments (see `.changie.yaml`) | inert data the release cut reads |
+| `NOTICE` | the third party notices at the root | prose |
 | `*.md` | prose anywhere in the tree | prose |
 
 Anything else runs them, including `Makefile`, `scripts/`, `.github/` and the

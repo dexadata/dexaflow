@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Decide whether a pull request needs the heavy k3d end-to-end jobs.
+# Decide whether a pull request or a merge queue entry needs the heavy jobs.
 #
-# Four jobs ask this question: operator-e2e, split-e2e, e2e-dbt and deploy-e2e.
+# The k3d jobs ask this question (operator-e2e, split-e2e, e2e-dbt and
+# deploy-e2e), and so do the Lite, SSO, UI and integration jobs (#3313).
 # The answer used to be a regex pasted into each of them, four copies of one
 # decision with nothing reconciling them and no way to ask "would this file list
 # run or skip?" short of opening a pull request and watching.
@@ -28,7 +29,7 @@
 # the push. When no diff can be computed it runs, like the default scope.
 #
 # Usage:
-#   scripts/ci-heavy-gate.sh <event-name> <base-ref>   # writes run=… to $GITHUB_OUTPUT
+#   scripts/ci-heavy-gate.sh <event-name> <base-ref-or-sha>   # writes run=… to $GITHUB_OUTPUT
 #   scripts/ci-heavy-gate.sh --scope warm-pools <event-name> <base-ref-or-sha>
 #   scripts/ci-heavy-gate.sh --decide                  # reads a file list on stdin, prints run|skip
 #   scripts/ci-heavy-gate.sh --decide-warm             # the same for the warm-pools scope
@@ -44,7 +45,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # cannot affect a cluster run, in test/README.md. A self-test below reads that
 # table and fails when the two disagree, so the prose cannot rot into a third
 # copy of this decision.
-SKIP_RE='^(docs/|spec/|test/load/|website/|\.changes/|.*\.md$)'
+SKIP_RE='^(docs/|spec/|test/load/|website/|\.changes/|NOTICE$|.*\.md$)'
 
 # decide: read a newline-separated file list on stdin, print `run` or `skip`.
 #
@@ -123,6 +124,9 @@ self_test() {
 	_eq "$(printf '%s\n' 'README.md' '.changes/unreleased/x.yaml' | decide)" "skip" "docs plus a changelog fragment still skips"
 	_eq "$(printf '%s\n' '.changes/unreleased/x.yaml' | decide)" "skip" "a fragment alone skips"
 
+	_eq "$(printf '%s\n' 'NOTICE' 'README.md' | decide)" "skip" "NOTICE counts as prose"
+	_eq "$(printf '%s\n' 'internal/NOTICE' 'NOTICE.go' | decide)" "run" "only the NOTICE at the root is skipped"
+
 	# One file outside the allowlist is enough, wherever it sits in the list.
 	_eq "$(printf '%s\n' 'docs/a.md' 'Makefile' 'website/b.md' | decide)" "run" "one non-doc file anywhere forces a run"
 	_eq "$(printf '%s\n' 'scripts/ci-heavy-gate.sh' | decide)" "run" "a change to this gate itself runs"
@@ -134,6 +138,27 @@ self_test() {
 	# An empty diff must never be read as "docs only".
 	_eq "$(printf '' | decide)" "run" "an empty file list runs, it does not skip"
 	_eq "$(printf '\n\n' | decide)" "run" "a blank file list runs too"
+
+	# The merge queue decides by path, against the queue's base commit (#3313).
+	# A push always runs: cut-release.sh tags only a commit whose run is green.
+	local repo docs code self="$ROOT/scripts/ci-heavy-gate.sh"
+	repo="$(mktemp -d)"
+	_git() { git -C "$repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@"; }
+	_commit() { _git add -A; _git commit -qm "$1"; _git rev-parse HEAD; }
+	_event() { # <event> <base> -> the run= value the jobs read
+		: >"$repo/.git/out"
+		(cd "$repo" && GITHUB_OUTPUT="$repo/.git/out" bash "$self" "$@" >/dev/null 2>&1) || true
+		cat "$repo/.git/out"
+	}
+	_git init -q
+	echo a >"$repo/main.go"; code="$(_commit code)"
+	echo a >"$repo/README.md"; docs="$(_commit docs)"
+	_eq "$(_event merge_group "$code")" "run=false" "queue: a docs-only entry skips"
+	_eq "$(_event push "$code")" "run=true" "push: a docs-only commit still runs"
+	_eq "$(_event merge_group "")" "run=true" "queue: no base commit runs"
+	echo b >"$repo/main.go"; _commit more >/dev/null
+	_eq "$(_event merge_group "$docs")" "run=true" "queue: a code entry runs"
+	rm -rf "$repo"
 
 	# The documented table and the allowlist are one decision in two places.
 	local documented; documented="$(documented_skip_paths | awk 'NF' | sort)"
@@ -205,8 +230,8 @@ emit() { # <run|skip>
 		fi
 		return
 	fi
-	if [ "$run" = true ]; then echo "Code change detected, running the heavy k3d E2E."
-	else echo "Docs or tooling only change, skipping the heavy k3d E2E."; fi
+	if [ "$run" = true ]; then echo "Code change detected, running the heavy jobs."
+	else echo "Docs or tooling only change, skipping the heavy jobs."; fi
 }
 
 # The warm-pools scope decides by path on every event. Outside a pull request
@@ -226,8 +251,18 @@ if [ "$scope" = warm-pools ] && [ "$event" != "pull_request" ]; then
 	exit 0
 fi
 
+# The merge queue decides by path too, against the queue's base commit (#3313).
+if [ "$event" = merge_group ] && [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
+	git cat-file -e "${base}^{commit}" 2>/dev/null || git fetch origin "$base" >/dev/null 2>&1 ||
+		{ echo "FAIL: could not fetch base commit '${base}'" >&2; exit 1; }
+	files="$(git diff --name-only "${base}...HEAD")"
+	echo "Changed files:"; printf '%s\n' "$files" | sed 's/^/  /'
+	emit "$(printf '%s\n' "$files" | decide)"
+	exit 0
+fi
+
 if [ "$event" != "pull_request" ]; then
-	echo "Not a pull_request event, running the heavy k3d E2E."
+	echo "No pull request or merge queue base for event '$event', running the heavy jobs."
 	[ -n "${GITHUB_OUTPUT:-}" ] && echo "run=true" >> "$GITHUB_OUTPUT"
 	exit 0
 fi
