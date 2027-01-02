@@ -423,6 +423,14 @@ gen-chart-schema: ## Regenerate helm/dexaflow/values.schema.json from values.yam
 gen-chart-schema-check: ## Fail when helm/dexaflow/values.schema.json is stale (also run by go test)
 	go run ./internal/tools/chartschema -check
 
+.PHONY: gen-compat-matrix
+gen-compat-matrix: ## Regenerate the Airflow compatibility matrix from the parser's refusal tables (#3073)
+	cd parser && python3 -m leoflow_parser.compat_matrix --write
+
+.PHONY: gen-compat-matrix-check
+gen-compat-matrix-check: ## Fail when website/content/author-dags/compatibility-matrix.md is stale (also run by pytest)
+	cd parser && python3 -m leoflow_parser.compat_matrix --check
+
 .PHONY: gen-metrics-reference
 gen-metrics-reference: ## Regenerate the metrics reference table from the registered collectors
 	go run ./internal/tools/metricsref

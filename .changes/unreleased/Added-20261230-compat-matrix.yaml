@@ -1,0 +1,3 @@
+kind: Added
+body: 'Docs: a compatibility matrix page lists every Airflow construct, operator, decorator and argument the compiler refuses, with the reason or the plan. It is generated from the parser''s refusal tables, and the parser tests fail when it is stale (#3073).'
+time: 2026-12-30T22:30:00.000000Z
