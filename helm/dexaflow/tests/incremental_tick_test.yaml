@@ -1,0 +1,105 @@
+suite: incremental scheduler tick on under the cluster profile (ADR 0115)
+# The cluster profile turns scheduler.incremental_tick on, since it already
+# fences the leader's writes by the lease term, which every mode but off
+# requires. A set value wins over the profile; a mode but off without lease
+# fencing is refused at render, as the server would refuse it at boot.
+templates:
+  - deployment.yaml
+  - secret.yaml
+release:
+  name: dexaflow
+  namespace: dexaflow
+set:
+  database.url: postgres://h/d
+  auth.jwtSecret: s
+tests:
+  - it: a fresh install (cluster profile) runs the incremental tick
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK, value: "on"}
+
+  - it: the legacy profile keeps the server default (off)
+    template: deployment.yaml
+    set:
+      profile: legacy
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK}
+          any: true
+
+  - it: lease fencing turned off keeps the profile from turning the tick on
+    template: deployment.yaml
+    set:
+      config.scheduler.leaseFencing: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK}
+          any: true
+
+  - it: a set value wins over the profile, off included
+    template: deployment.yaml
+    set:
+      config.scheduler.incrementalTick: "off"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK, value: "off"}
+
+  - it: shadow can be chosen under the cluster profile
+    template: deployment.yaml
+    set:
+      config.scheduler.incrementalTick: shadow
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK, value: shadow}
+
+  - it: legacy with lease fencing set may opt in
+    template: deployment.yaml
+    set:
+      profile: legacy
+      config.scheduler.leaseFencing: true
+      config.scheduler.incrementalTick: "on"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK, value: "on"}
+
+  - it: refuses a mode but off without lease fencing
+    template: deployment.yaml
+    set:
+      config.scheduler.leaseFencing: false
+      config.scheduler.incrementalTick: "on"
+    asserts:
+      - failedTemplate:
+          errorPattern: "incrementalTick.*requires.*leaseFencing"
+
+  - it: refuses an unknown mode
+    template: deployment.yaml
+    set:
+      config.scheduler.incrementalTick: fast
+    asserts:
+      - failedTemplate:
+          errorPattern: "incrementalTick must be off, shadow or on"
+
+  - it: a bare off in values.yaml (read as false) renders off
+    template: deployment.yaml
+    set:
+      config.scheduler.incrementalTick: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK, value: "off"}
+
+  - it: a bare on in values.yaml (read as true) renders on
+    template: deployment.yaml
+    set:
+      config.scheduler.incrementalTick: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DEXAFLOW_SCHEDULER_INCREMENTAL_TICK, value: "on"}

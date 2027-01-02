@@ -2936,3 +2936,26 @@ The API request span carries `http.request.method` and
 notes said, are gone. Before upgrading, change any trace query, dashboard or
 alert that filters on the old names to the stable ones, which carry the same
 values.
+
+## Upgrading to 0.7.0: the incremental scheduler tick
+
+Under the chart's cluster profile the scheduler leader now runs
+`scheduler.incremental_tick: on`
+([ADR 0115](/project/adrs/0115-control-plane-loops-cost-what-changed/)): it
+keeps its view of active runs between ticks and reads only the runs a
+committed change or a due timer names, with a full resync every
+`scheduler.resync_interval` (60 s). Nothing to do for most installs. The
+switch, the feed and its triggers have been in the schema since 0.6.2
+(migration 068), so the upgrade runs no migration for it. Watch
+`dexaflow_scheduler_resync_drift_total`, which should stay at zero, and the
+`DexaflowPlanFeedXminStuck` and `DexaflowPlanFeedRowsHigh` alerts.
+
+- To keep the full tick, set `config.scheduler.incrementalTick: "off"`. To
+  compare both before switching, set `shadow` and watch
+  `dexaflow_scheduler_shadow_drift_total`.
+- With `config.scheduler.leaseFencing: false` the chart renders no tick
+  setting and the server keeps `off`. Setting a mode but `off` together with
+  `leaseFencing: false` fails at render.
+- The legacy profile and `dexaflow local` keep `off`.
+- To roll back, set `config.scheduler.incrementalTick: "off"` and upgrade:
+  the leader clears the switch and empties the feed on its next leadership.

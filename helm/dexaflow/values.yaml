@@ -308,6 +308,8 @@ config:
       workers: null
     # -- (bool) Fence the leader's writes by its lease term (`scheduler.lease_fencing`, ADR 0106, #2329): every acquisition of leadership takes a new term, the scheduler's writers run on a dedicated pool (`database.schedulerMaxConns`, or 8 connections when unset) whose sessions carry it, a new leader ends the sessions of older terms, and the database refuses a write to runs or task instances from an older term, so a deposed leader cannot change them after a failover. Unset: on under the cluster profile, off under legacy. A set value wins over the profile.
     leaseFencing: null
+    # -- (string) The scheduler tick of ADR 0115 (`scheduler.incremental_tick`): `off` reads and plans every active run each tick; `on` keeps the leader's view of active runs between ticks and reads only the runs a committed change or a due timer names, with a full resync every `scheduler.resync_interval` (60 s); `shadow` runs both and applies the full tick, counting any difference in `dexaflow_scheduler_shadow_drift_total`. Unset: `on` under the cluster profile while lease fencing is on, nothing rendered otherwise (the server default, `off`). A set value wins over the profile. Any mode but `off` needs `leaseFencing`; the chart refuses that combination.
+    incrementalTick: null
     # -- How long a task held only by its pool waits before the pool is reserved for it (`scheduler.pool_starvation_threshold`, ADR 0066), so smaller tasks cannot keep a larger one out forever. A duration such as `2m`; `0s` disables it. Empty renders nothing and keeps the server default of 60s.
     poolStarvationThreshold: ""
   cors:
