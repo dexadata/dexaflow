@@ -48,7 +48,7 @@ const SECRET_EXTRAS: &[&str] = &["token", "aws_session_token", KEYFILE_EXTRA];
 const KEYFILE_EXTRA: &str = "keyfile_dict";
 
 /// More than a service account key takes, which is about 2.5 kB.
-const KEYFILE_ROOM: usize = 16 * 1024;
+const KEYFILE_ROOM: usize = 16_384;
 
 /// Whether the extra `name` is a credential, so that it is a [`Secret`] and
 /// null among the plain extras. Every reader of a plain extra asserts it is
