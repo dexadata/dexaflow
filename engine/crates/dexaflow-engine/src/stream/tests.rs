@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::{
     CONNECTIONS_FILE_ENV, ContractError, EXIT_CONTRACT, EXIT_SKIP, EXIT_UNSUPPORTED,
-    FINAL_FAILURE_FILE_ENV, Invocation, Mode, Role, SKIP_FILE_ENV, SchemaChange, TASK_FILE_ENV,
-    final_failure, run, skip,
+    FINAL_FAILURE_FILE_ENV, Invocation, Limits, MAX_CONNECTIONS, Mode, Role, SKIP_FILE_ENV,
+    SchemaChange, TASK_FILE_ENV, final_failure, run, skip,
 };
 
 const SECRET: &str = "s3cr3t-p@ss";
@@ -690,6 +690,98 @@ fn a_catalog_namespace_with_an_empty_level_is_refused() {
             "{namespace}: {text}"
         );
     }
+}
+
+fn task_json_with_limits(limits: &str) -> String {
+    format!(
+        r#"{{"version":2,"task":{{"task_id":"orders.data"}},"stream":{STREAM},"limits":{limits}}}"#
+    )
+}
+
+#[test]
+fn a_task_file_without_limits_leaves_the_connector_default() {
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let inv = load(&env).unwrap_or_else(|e| panic!("load: {e}"));
+    assert_eq!(inv.limits, Limits::default());
+    assert_eq!(inv.limits.max_connections, None);
+}
+
+#[test]
+fn reads_the_connection_limit_the_agent_sets() {
+    for n in [1, 3, MAX_CONNECTIONS] {
+        let scratch = Scratch::new();
+        let task = task_json_with_limits(&format!(r#"{{"max_connections":{n}}}"#));
+        let env = env_of(&scratch, &task, &connections_json());
+        let inv = load(&env).unwrap_or_else(|e| panic!("load {n}: {e}"));
+        assert_eq!(inv.limits.max_connections, Some(n));
+    }
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json_with_limits("{}"), &connections_json());
+    let inv = load(&env).unwrap_or_else(|e| panic!("load empty limits: {e}"));
+    assert_eq!(inv.limits.max_connections, None);
+}
+
+#[test]
+fn refuses_a_connection_limit_out_of_range() {
+    for n in [0, MAX_CONNECTIONS + 1] {
+        let text = refusal(
+            &task_json_with_limits(&format!(r#"{{"max_connections":{n}}}"#)),
+            &connections_json(),
+        );
+        assert!(text.contains("limits.max_connections"), "{n}: {text}");
+        assert!(text.contains(&MAX_CONNECTIONS.to_string()), "{n}: {text}");
+    }
+}
+
+#[test]
+fn refuses_a_limit_this_engine_cannot_honor() {
+    // A limit is behavior: an engine that does not know one must not run as
+    // if it were not set.
+    for limits in [
+        r#"{"max_rows_per_second":10}"#,
+        r#"{"max_connections":-1}"#,
+        r#""4""#,
+    ] {
+        let text = refusal(&task_json_with_limits(limits), &connections_json());
+        assert!(text.contains("task file"), "{limits}: {text}");
+    }
+}
+
+#[test]
+fn run_logs_the_connection_limit_it_starts_with() {
+    let scratch = Scratch::new();
+    let env = env_of(
+        &scratch,
+        &task_json_with_limits(r#"{"max_connections":2}"#),
+        &connections_json(),
+    );
+    let (_, err) = run_with(&env);
+    let started: serde_json::Value = serde_json::from_str(err.lines().next().unwrap_or_default())
+        .unwrap_or_else(|e| panic!("{e}: {err}"));
+    assert_eq!(started["msg"], "stream task started", "{err}");
+    assert_eq!(started["max_connections"], 2, "{err}");
+    let scratch = Scratch::new();
+    let env = env_of(&scratch, &task_json(STREAM), &connections_json());
+    let (_, err) = run_with(&env);
+    let started: serde_json::Value = serde_json::from_str(err.lines().next().unwrap_or_default())
+        .unwrap_or_else(|e| panic!("{e}: {err}"));
+    assert_eq!(started["max_connections"], serde_json::Value::Null, "{err}");
+}
+
+#[test]
+fn limits_need_version_2_and_version_2_needs_limits() {
+    // Version 2 is the file with limits: an engine that predates them refuses
+    // it instead of running without the bound (version skew in Local, where
+    // the binary may come from PATH).
+    let v1_with = format!(
+        r#"{{"version":1,"task":{{}},"stream":{STREAM},"limits":{{"max_connections":2}}}}"#
+    );
+    assert!(refusal(&v1_with, &connections_json()).contains("version 1"));
+    let v2_without = format!(r#"{{"version":2,"task":{{}},"stream":{STREAM}}}"#);
+    assert!(refusal(&v2_without, &connections_json()).contains("version 2"));
+    let v3 = format!(r#"{{"version":3,"task":{{}},"stream":{STREAM}}}"#);
+    assert!(refusal(&v3, &connections_json()).contains("version 3"));
 }
 
 #[test]

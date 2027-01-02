@@ -10,19 +10,21 @@
 )]
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use dexaflow_engine_commit::{AssumeLive, DataTask, Liveness, run_commit_task, run_data_task};
 use dexaflow_engine_core::{
     Attempt, CommitId, CommitOutcome, CommitPlan, CommitStatus, Cursor, Error, Expected,
-    Generation, LoadMode, NoObserver, Sink, Step, StepObserver, StreamRef,
+    Generation, LoadMode, NoObserver, Sink, StagedWriter, Step, StepObserver, StreamRef,
 };
 use dexaflow_sink_parquet::{ParquetSink, WriterOptions};
 use futures::TryStreamExt;
 use object_store::memory::InMemory;
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt};
+use tokio::sync::Notify;
 
 fn schema() -> SchemaRef {
     Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]))
@@ -159,6 +161,47 @@ async fn a_stopped_data_task_writes_no_marker_and_leaves_no_file() {
     let r = run_data_task(&sink, &task("a", 1), src, async {}, &NoObserver).await;
     assert!(matches!(r, Err(Error::Stopped)), "{r:?}");
     assert_eq!(objects(&store).await.len(), 0);
+}
+
+#[tokio::test]
+async fn a_stop_ends_a_data_task_whose_sink_does_not_open() {
+    let (_, inner) = fixture();
+    let sink = RacedSink {
+        inner,
+        rival: Mutex::new(None),
+        open_hangs: true,
+        write_waits: None,
+    };
+    let src = futures::stream::iter([Ok(batch(0..3))]);
+    let stop = tokio::time::sleep(Duration::from_millis(10));
+    let t = task("a", 1);
+    let run = run_data_task(&sink, &t, src, stop, &NoObserver);
+    let r = tokio::time::timeout(Duration::from_secs(5), run).await;
+    assert!(matches!(r, Ok(Err(Error::Stopped))), "{r:?}");
+}
+
+/// The stop cancels the source's queries, so it must run while a write
+/// stalls. Here the write ends only after the stop did its work.
+#[tokio::test]
+async fn a_stop_does_its_work_while_a_write_stalls() {
+    let (store, inner) = fixture();
+    let cancelled = Arc::new(Notify::new());
+    let sink = RacedSink {
+        inner,
+        rival: Mutex::new(None),
+        open_hangs: false,
+        write_waits: Some(Arc::clone(&cancelled)),
+    };
+    let src = futures::stream::iter([Ok(batch(0..3)), Ok(batch(3..6))]);
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        cancelled.notify_one();
+    };
+    let t = task("a", 1);
+    let run = run_data_task(&sink, &t, src, stop, &NoObserver);
+    let r = tokio::time::timeout(Duration::from_secs(5), run).await;
+    assert!(matches!(r, Ok(Err(Error::Stopped))), "{r:?}");
+    assert_eq!(objects(&store).await, Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -311,10 +354,31 @@ async fn a_commit_reports_its_steps_in_order() {
 struct RacedSink {
     inner: ParquetSink,
     rival: Mutex<Option<dexaflow_engine_core::Manifest>>,
+    open_hangs: bool,
+    /// What a write waits for, when it waits.
+    write_waits: Option<Arc<Notify>>,
+}
+
+/// A writer whose first write waits for the sink's `write_waits`.
+struct WaitingWriter(<ParquetSink as Sink>::Writer, Option<Arc<Notify>>);
+
+impl StagedWriter for WaitingWriter {
+    async fn write(&mut self, batch: &RecordBatch) -> Result<(), Error> {
+        if let Some(n) = self.1.take() {
+            n.notified().await;
+        }
+        self.0.write(batch).await
+    }
+    async fn prepare(self) -> Result<String, Error> {
+        self.0.prepare().await
+    }
+    async fn abort(self) {
+        self.0.abort().await;
+    }
 }
 
 impl Sink for RacedSink {
-    type Writer = <ParquetSink as Sink>::Writer;
+    type Writer = WaitingWriter;
     fn class(&self, mode: LoadMode) -> dexaflow_engine_core::SinkClass {
         self.inner.class(mode)
     }
@@ -331,7 +395,11 @@ impl Sink for RacedSink {
         a: &Attempt,
         sc: SchemaRef,
     ) -> Result<Self::Writer, Error> {
-        self.inner.open(s, g, a, sc).await
+        if self.open_hangs {
+            std::future::pending::<()>().await;
+        }
+        let w = self.inner.open(s, g, a, sc).await?;
+        Ok(WaitingWriter(w, self.write_waits.clone()))
     }
     async fn read_marker(&self, location: &str) -> Result<dexaflow_engine_core::DoneMarker, Error> {
         let rival = self.rival.lock().unwrap().take();
@@ -373,6 +441,8 @@ async fn markers_deleted_by_a_racing_commit_count_as_applied() {
     let sink = RacedSink {
         inner,
         rival: Mutex::new(Some(manifest)),
+        open_hangs: false,
+        write_waits: None,
     };
     let rep = run_commit_task(&sink, plan(), &[m], &AssumeLive, &NoObserver)
         .await

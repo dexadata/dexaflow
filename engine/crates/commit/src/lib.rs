@@ -88,24 +88,35 @@ where
     F: Future<Output = ()> + Send,
 {
     observer.reached(Step::DataStarted);
-    let mut writer = sink
-        .open(
-            &task.stream,
-            &task.generation,
-            &task.attempt,
-            task.schema.clone(),
-        )
-        .await?;
-    let mut batches = pin!(batches);
     let mut stop = pin!(stop);
+    let open = pin!(sink.open(
+        &task.stream,
+        &task.generation,
+        &task.attempt,
+        task.schema.clone(),
+    ));
+    let mut writer = match select(stop.as_mut(), open).await {
+        Either::Left(((), _)) => return Err(Error::Stopped),
+        Either::Right((writer, _)) => writer?,
+    };
+    let mut batches = pin!(batches);
     loop {
         let failed = match select(stop.as_mut(), batches.next()).await {
             Either::Left(((), _)) => Error::Stopped,
             Either::Right((None, _)) => break,
-            Either::Right((Some(Ok(batch)), _)) => match writer.write(&batch).await {
-                Ok(()) => continue,
-                Err(e) => e,
-            },
+            Either::Right((Some(Ok(batch)), _)) => {
+                let write = pin!(writer.write(&batch));
+                // The stop does its work while a write stalls. The write is
+                // not dropped halfway: it ends before the attempt is aborted.
+                match select(stop.as_mut(), write).await {
+                    Either::Left(((), write)) => {
+                        let _ = write.await;
+                        Error::Stopped
+                    }
+                    Either::Right((Ok(()), _)) => continue,
+                    Either::Right((Err(e), _)) => e,
+                }
+            }
             Either::Right((Some(Err(e)), _)) => e,
         };
         writer.abort().await;

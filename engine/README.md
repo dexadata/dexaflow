@@ -18,6 +18,29 @@ environment variables and exit codes, so the engine needs no gRPC client.
 | `crates/source-mysql` | The MySQL source: its own client of the protocol, binary rows decoded straight into Arrow, TLS verified by default, snapshot or windowed plans. |
 | `crates/source-object-store` | Parquet and CSV files on S3, GCS, Azure or a local folder: reads pinned to the versions the plan listed, strict CSV types, splits by row groups and files. |
 
+## Running it in the Local edition
+
+```sh
+cargo build --release --manifest-path engine/Cargo.toml
+DEXAFLOW_EXPERIMENTAL_ENGINE=true dexaflow local --engine-bin engine/target/release/dexaflow-engine dags/orders
+```
+
+Local finds the binary from `--engine-bin`, `DEXAFLOW_ENGINE_BINARY`, beside
+the `dexaflow` binary, `~/.dexaflow/bin`, `PATH` or `./bin`, refuses a release
+engine of another version than the CLI, runs every task as a subprocess, and
+passes `DEXAFLOW_ENGINE_MAX_CONNECTIONS` (`--engine-max-connections`, default 2)
+to the agent, which writes it into the task file as `limits.max_connections`.
+
+## Task file versions
+
+The task file ignores unknown top level fields, as it ignores unknown fields
+of `task`: a newer agent may add descriptive ones. A field that changes
+behavior gets a new version instead, because an engine that ignored it would
+run without it. Version 1 has no `limits`; version 2 is the same file with a
+`limits` object, so an engine that predates limits refuses it (exit 3)
+instead of opening more connections than the operator allowed. The `limits`
+object itself refuses unknown fields.
+
 ## Working here
 
 The toolchain is pinned in `rust-toolchain.toml`; `rustup` installs it on the
@@ -238,7 +261,8 @@ skip file).
 On SIGTERM (a stop, ADR 0123) a plan or data task cancels the queries it
 runs on the source server within 3 s, records the outcome on its span and
 ends as stopped (exit 1, retried); a commit task runs on, since its publish
-is short and fenced (ADR 0127). Remote work a retry can pick up again, such
+is short and fenced (ADR 0127). The agent still reports a stopped commit as
+failed when it published, and a retry then finds the publish done. Remote work a retry can pick up again, such
 as a warehouse job with a deterministic id, is kept unless the stop is
 requested or a timeout; the agent does not report the reason yet, so it is
 kept for now.

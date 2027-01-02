@@ -83,6 +83,9 @@ struct Fixture {
     pg_sink: bool,
     /// Another sink and its connection, in place of the local directory.
     other_sink: Option<(Value, Value)>,
+    /// The operator's connection limit, which the task file carries under
+    /// `limits` (version 2), as the Local edition sets it.
+    max_connections: Option<u32>,
 }
 
 impl Fixture {
@@ -119,6 +122,7 @@ impl Fixture {
             catalog: None,
             pg_sink: false,
             other_sink: None,
+            max_connections: None,
         }
     }
 
@@ -355,7 +359,7 @@ impl Attempt<'_> {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), v.clone()))
             .collect();
-        let body = json!({
+        let mut body = json!({
             "version": 1,
             "task": {
                 "tenant_id": "default", "dag_id": "lake_load", "dag_version": "v1",
@@ -365,6 +369,10 @@ impl Attempt<'_> {
             "stream": stream,
             "upstream": upstream,
         });
+        if let Some(n) = self.fx.max_connections {
+            body["version"] = json!(2);
+            body["limits"] = json!({"max_connections": n});
+        }
         std::fs::write(&task, body.to_string()).unwrap();
         std::fs::write(&conns, self.fx.connections().to_string()).unwrap();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_dexaflow-engine"));
@@ -1926,12 +1934,158 @@ fn a_stopped_data_task_cancels_its_query_on_the_server() {
     assert!(killed.success());
     let status = child.wait().unwrap();
     assert!(!status.success(), "a stopped task does not succeed");
+    ends_on_the_server(&conn, &marker);
+}
+
+/// Holds an exclusive lock on `table` from a session of its own until it is
+/// dropped.
+struct TableLock {
+    free: Option<tokio::sync::oneshot::Sender<()>>,
+    session: Option<std::thread::JoinHandle<()>>,
+}
+
+impl TableLock {
+    fn take(conn: &str, table: &str) -> Self {
+        let (free, wait) = tokio::sync::oneshot::channel::<()>();
+        let (locked, ready) = std::sync::mpsc::channel::<()>();
+        let sql = format!("BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE");
+        let conn = conn.to_owned();
+        let session = std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(async {
+                let (client, connection) = tokio_postgres::connect(&conn, tokio_postgres::NoTls)
+                    .await
+                    .unwrap();
+                tokio::spawn(connection);
+                client.batch_execute(&sql).await.unwrap();
+                locked.send(()).unwrap();
+                let _ = wait.await;
+                client.batch_execute("ROLLBACK").await.unwrap();
+            });
+        });
+        ready.recv().unwrap();
+        Self {
+            free: Some(free),
+            session: Some(session),
+        }
+    }
+}
+
+impl Drop for TableLock {
+    fn drop(&mut self) {
+        drop(self.free.take());
+        if let Some(s) = self.session.take() {
+            let _ = s.join();
+        }
+    }
+}
+
+/// Waits for the queries that name `marker` to end: a server acts on a
+/// cancel a moment after it took the request.
+fn ends_on_the_server(conn: &str, marker: &str) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while running(&conn, &marker) > 0 {
+    while running(conn, marker) > 0 {
         assert!(
             std::time::Instant::now() < deadline,
             "the query still runs on the server after the task stopped"
         );
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+
+/// Sends SIGTERM to `child` once a query that names `marker` runs.
+fn stop_once_running(conn: &str, marker: &str, child: &std::process::Child) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while running(conn, marker) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the query never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let killed = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+}
+
+#[test]
+fn a_stop_while_the_snapshot_waits_on_a_lock_cancels_the_wait() {
+    let Some(conn) = pg() else { return };
+    let fx = Fixture::new(&conn);
+    let plan = attempt(&fx, "r1", "plan", "replace").ok();
+    let mut data = attempt(&fx, "r1", "data", "replace");
+    data.upstream = vec![("orders.plan", plan)];
+    let (mut cmd, _, _) = data.command();
+    let _lock = TableLock::take(&conn, &format!("{}.orders", fx.schema));
+    let mut child = cmd.spawn().unwrap();
+    stop_once_running(&conn, &fx.schema, &child);
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(1), "the task ends as stopped: {status}");
+    ends_on_the_server(&conn, &fx.schema);
+}
+
+#[test]
+fn a_stopped_commit_task_runs_on_and_publishes() {
+    let Some(conn) = pg() else { return };
+    let mut fx = Fixture::new(&conn);
+    fx.pg_sink = true;
+    let commit = |run: &'static str| {
+        let plan = attempt(&fx, run, "plan", "replace").ok();
+        let mut data = attempt(&fx, run, "data", "replace");
+        data.upstream = vec![("orders.plan", plan.clone())];
+        let marker = data.ok();
+        let mut commit = attempt(&fx, run, "commit", "replace");
+        commit.upstream = vec![("orders.plan", plan), ("orders.data", marker)];
+        commit
+    };
+    commit("r1").ok();
+    fx.add_orders(ROWS + 1, ROWS + 1);
+    let second = commit("r2");
+    let (mut cmd, _, _) = second.command();
+    let lock = TableLock::take(&conn, &format!("{}.orders_copy", fx.schema));
+    let mut child = cmd.spawn().unwrap();
+    stop_once_running(&conn, &fx.schema, &child);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    drop(lock);
+    let status = child.wait().unwrap();
+    assert!(status.success(), "a commit task runs on: {status}");
+    assert_eq!(fx.visible_rows(), ROWS as u64 + 1);
+}
+
+/// The fields of the first log line of `log` whose message is `msg`.
+fn logged(log: &str, msg: &str) -> Value {
+    log.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["msg"] == msg)
+        .unwrap_or_else(|| panic!("no {msg:?} line in:\n{log}"))
+}
+
+#[test]
+fn the_operators_connection_limit_bounds_what_the_plan_and_its_data_task_open() {
+    let Some(conn) = pg() else { return };
+    let run = |limit: Option<u32>| {
+        let mut fx = Fixture::new(&conn);
+        fx.max_connections = limit;
+        let (plan, log) = attempt(&fx, "run1", "plan", "replace").ok_logged();
+        let planned = logged(&log, "stream planned")["connections"]
+            .as_u64()
+            .unwrap();
+        let mut d = attempt(&fx, "run1", "data", "replace");
+        d.upstream = vec![("orders.plan", plan.clone())];
+        let (data, log) = d.ok_logged();
+        let width = logged(&log, "memory budget")["read_width"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(data["rows"].as_u64(), Some(ROWS as u64));
+        (planned, width)
+    };
+    let (default_planned, _) = run(None);
+    let (planned, width) = run(Some(1));
+    assert_eq!(planned, 1, "a limit of 1 plans one connection");
+    assert!(width <= 1, "read width {width} under a limit of 1");
+    // The default plans a snapshot holder and a reader, so the limit is what
+    // brought it down to one.
+    assert!(default_planned > planned, "{default_planned} <= {planned}");
 }

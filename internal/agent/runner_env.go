@@ -138,9 +138,15 @@ func (r *Runner) finishEnv(ctx context.Context, spec *agentv1.TaskSpec, env []st
 // exported, and the engine starts from an allow list (engineEnvAllowed). The
 // return values of the task's upstreams go in the task file, which is how a
 // stream's plan, data and commit tasks hand each other the generation and the
-// done markers (ADR 0127 items 2 and 4). The directory of the contract files
-// is removed once the engine exits (removeStreamFiles).
+// done markers (ADR 0127 items 2 and 4). The operator's connection limit, read
+// from the agent's own environment and never the task's, goes in the task file
+// too (streamLimitsOf). The directory of the contract files is removed once
+// the engine exits (removeStreamFiles).
 func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []string, fetcher xcomFetcher) ([]string, error) {
+	limits, err := streamLimitsOf(r.Env)
+	if err != nil {
+		return nil, err
+	}
 	_, conns, err := r.resolveSecrets(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -157,7 +163,7 @@ func (r *Runner) engineEnv(ctx context.Context, spec *agentv1.TaskSpec, env []st
 	if root == "" {
 		root = r.TmpDir
 	}
-	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, upstream, root, streamOutputs{result: r.ReturnPath, skip: r.SkipPath, finalFailure: r.FinalFailurePath})
+	env, dir, err := streamEnv(spec, append(env, pathEnv...), conns, upstream, limits, root, streamOutputs{result: r.ReturnPath, skip: r.SkipPath, finalFailure: r.FinalFailurePath})
 	r.streamDir = dir
 	if err != nil {
 		r.removeStreamFiles()

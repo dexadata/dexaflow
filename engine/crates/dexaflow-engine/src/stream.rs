@@ -50,8 +50,19 @@ pub const SKIP_FILE_ENV: &str = "DEXAFLOW_STREAM_SKIP_FILE";
 /// reports the failure as final, so the task's retries are not spent on it.
 pub const FINAL_FAILURE_FILE_ENV: &str = "DEXAFLOW_STREAM_FINAL_FAILURE_FILE";
 
-/// The task file shape this engine reads.
+/// The task file shape without limits.
 pub const TASK_FILE_VERSION: u32 = 1;
+
+/// The task file shape with a `limits` object. A file that carries limits has
+/// this version, so an engine that predates limits refuses it instead of
+/// running without the bound; one without limits stays at
+/// [`TASK_FILE_VERSION`], so an older agent's file reads as before.
+pub const TASK_FILE_VERSION_LIMITS: u32 = 2;
+
+/// The largest connection limit the engine accepts, the same bound the agent
+/// checks: past any one task's need, so a typo fails instead of opening
+/// thousands of connections.
+pub const MAX_CONNECTIONS: u32 = 1024;
 
 /// Exit code of a task or connections file the engine refuses. A retry reads
 /// the same files, so it fails the same way.
@@ -596,12 +607,44 @@ impl StreamSpec {
     }
 }
 
+/// What the operator lets one task take, where no pool does it for the task
+/// (the Local edition). Absent from the task file, every field is `None` and
+/// the connector keeps its default.
+///
+/// Unlike [`Identity`], an unknown field is refused: a limit is behavior, and
+/// an engine that does not know one must not run as if it were not set.
+#[derive(Debug, Deserialize, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    /// The most connections the task opens to its source at once, the holder
+    /// of a snapshot and its readers together (ADR 0128 item 2).
+    #[serde(default)]
+    pub max_connections: Option<u32>,
+}
+
+impl Limits {
+    fn validate(self) -> Result<(), String> {
+        match self.max_connections {
+            Some(n) if n == 0 || n > MAX_CONNECTIONS => Err(format!(
+                "limits.max_connections is {n}; it must be from 1 to {MAX_CONNECTIONS}"
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The task file. Unknown top level fields are ignored, as in [`Identity`]:
+/// a newer agent may add descriptive fields. Anything that changes behavior
+/// comes with a new version instead, as `limits` did, because an engine that
+/// ignored it would run without it.
 #[derive(Deserialize)]
 struct TaskFile {
     version: u32,
     #[serde(default)]
     task: Identity,
     stream: StreamSpec,
+    #[serde(default)]
+    limits: Option<Limits>,
     /// The recorded return values of the tasks this one depends on, by
     /// task id: the plan's for a data task, the plan's and the data tasks'
     /// for a commit task. An agent that predates the map sends none.
@@ -643,6 +686,8 @@ pub enum ContractError {
     Version(u32),
     /// The stream spec breaks a rule.
     Invalid(String),
+    /// A limit is out of its range.
+    Limits(String),
     /// The connections file lacks a connection the stream names.
     MissingConnection(String),
 }
@@ -659,9 +704,11 @@ impl fmt::Display for ContractError {
             }
             Self::Version(v) => write!(
                 f,
-                "the task file has version {v}; this engine reads version {TASK_FILE_VERSION}"
+                "the task file has version {v}; this engine reads version {TASK_FILE_VERSION} \
+                 without limits and {TASK_FILE_VERSION_LIMITS} with them"
             ),
             Self::Invalid(why) => write!(f, "the task file's stream is invalid: {why}"),
+            Self::Limits(why) => write!(f, "the task file's limits are invalid: {why}"),
             Self::MissingConnection(id) => write!(
                 f,
                 "the connections file has no connection {id:?}, which the stream names; declare it under the task's connections"
@@ -681,6 +728,8 @@ pub struct Invocation {
     pub stream: StreamSpec,
     /// The return values of the tasks this one depends on, by task id.
     pub upstream: BTreeMap<String, Value>,
+    /// What the task may take from its connections.
+    pub limits: Limits,
     connections: BTreeMap<String, Connection>,
     /// Why the connections file is still there, when it could not be removed.
     connections_file_left: Option<std::io::ErrorKind>,
@@ -696,10 +745,17 @@ impl Invocation {
     /// Returns why the files are refused.
     pub fn load(env: &dyn Fn(&str) -> Option<String>) -> Result<Self, ContractError> {
         let task: TaskFile = read_json(env, TASK_FILE_ENV, "task file")?;
-        if task.version != TASK_FILE_VERSION {
+        let want = if task.limits.is_some() {
+            TASK_FILE_VERSION_LIMITS
+        } else {
+            TASK_FILE_VERSION
+        };
+        if task.version != want {
             return Err(ContractError::Version(task.version));
         }
+        let limits = task.limits.unwrap_or_default();
         task.stream.validate().map_err(ContractError::Invalid)?;
+        limits.validate().map_err(ContractError::Limits)?;
         let (path, body) = read_file(env, CONNECTIONS_FILE_ENV, "connections file")?;
         let connections_file_left = std::fs::remove_file(path).err().map(|e| e.kind());
         let conns: ConnectionsFile = parse_json(&body, "connections file")?;
@@ -720,6 +776,7 @@ impl Invocation {
             task: task.task,
             stream: task.stream,
             upstream: task.upstream,
+            limits,
             connections: conns.connections,
             connections_file_left,
         })
@@ -836,6 +893,7 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
                 Value::from(inv.sink_connection().conn_type.clone()),
             ),
             ("attempt_epoch", Value::from(inv.task.attempt_epoch)),
+            ("max_connections", Value::from(inv.limits.max_connections)),
         ],
     )?;
     if let Err(e) = hardened {
@@ -918,15 +976,19 @@ fn execute(
     };
     let started = std::time::Instant::now();
     let result = runtime.block_on(async {
-        let stop = async {
-            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        // Caught from here on, not from the first time the stop is polled:
+        // SIGTERM would otherwise kill a data task that is still opening its
+        // source, and a commit task, which never polls the stop, anywhere.
+        let term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate());
+        let stop = async move {
+            match term {
                 Ok(mut term) => {
                     term.recv().await;
                 }
                 Err(_) => std::future::pending::<()>().await,
             }
         };
-        etl::run(inv, log, stop, cx).await
+        Box::pin(etl::run(inv, log, stop, cx)).await
     });
     let seconds = started.elapsed().as_secs_f64();
     match result {
@@ -1029,6 +1091,7 @@ pub mod offload;
 pub mod postgres;
 pub mod report;
 pub mod secret;
+pub mod stop;
 pub mod store;
 pub mod transform;
 pub mod values;
