@@ -130,7 +130,7 @@ pub fn open_at(place: &Place<'_>, conn: &Connection, role: &str) -> Result<Opene
 
 /// A string extra, under its name or Airflow's prefixed form.
 pub(super) fn extra<'a>(conn: &'a Connection, prefix: &str, name: &str) -> Option<&'a str> {
-    debug_assert!(!super::secret::is_secret(name), "{name} is a credential");
+    assert!(!super::secret::is_secret(name), "{name} is a credential");
     conn.extras
         .get(name)
         .or_else(|| conn.extras.get(&format!("extra__{prefix}__{name}")))
@@ -272,10 +272,13 @@ pub fn gcs_store(
     let (bucket, path) = bucket_of(place, conn, "gs", P)?;
     let mut b = GoogleCloudStorageBuilder::new().with_bucket_name(&bucket);
     // Airflow keeps it as a JSON string; a JSON object works too.
+    let mut key_from = None;
     if let Some(key) = secret_extra(conn, P, "keyfile_dict") {
         b = b.with_service_account_key(key);
+        key_from = Some(("keyfile_dict", None));
     } else if let Some(file) = extra(conn, P, "key_path") {
         b = b.with_service_account_path(file);
+        key_from = Some(("key_path", Some(file)));
     }
     let anonymous = flag(conn, "anonymous");
     if let Some(url) = extra(conn, P, "endpoint_url") {
@@ -291,9 +294,17 @@ pub fn gcs_store(
     if anonymous {
         b = b.with_skip_signature(true);
     }
-    let store = b
-        .build()
-        .map_err(|e| RunError::Contract(format!("connection {}: {e}", place.conn_id)))?;
+    let store = b.build().map_err(|e| {
+        // The error of a key that does not parse quotes the key.
+        let why = match key_from {
+            None => e.to_string(),
+            Some((name, file)) => match file.map(std::fs::File::open) {
+                Some(Err(e)) => format!("{name}: {e}"),
+                _ => format!("{name} is not a usable service account key (JSON)"),
+            },
+        };
+        RunError::Contract(format!("connection {}: {why}", place.conn_id))
+    })?;
     Ok((store, root(&path, place)?, format!("gs://{bucket}/{path}")))
 }
 

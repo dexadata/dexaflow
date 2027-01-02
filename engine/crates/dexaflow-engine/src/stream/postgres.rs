@@ -17,8 +17,11 @@
 use dexaflow_sink_postgres::PostgresSink;
 use dexaflow_source_postgres::TableRef;
 
+use zeroize::Zeroizing;
+
 use super::connector::POSTGRES_TYPES;
 use super::etl::{RETENTION_EXTRA, RunError, retention};
+use super::secret::Extras;
 use super::{Connection, Secret, StreamSpec};
 
 /// The Postgres sink of `spec` on `conn`.
@@ -39,9 +42,9 @@ pub fn sink(spec: &StreamSpec, conn: &Connection) -> Result<PostgresSink, RunErr
     let id = &spec.sink.conn_id;
     let contract = |e: &dyn std::fmt::Display| RunError::Contract(format!("connection {id}: {e}"));
     // The driver reads the connection's extras less the sink's own.
-    let mut extras = serde_json::Map::clone(&conn.extras);
-    extras.remove(RETENTION_EXTRA);
-    let stage_schema = match extras.remove(STAGE_SCHEMA_EXTRA) {
+    let mut extras = Zeroizing::new(Extras(serde_json::Map::clone(&conn.extras)));
+    extras.0.remove(RETENTION_EXTRA);
+    let stage_schema = match extras.0.remove(STAGE_SCHEMA_EXTRA) {
         None | Some(serde_json::Value::Null) => None,
         // An empty name is refused below with the sink's own rule.
         Some(serde_json::Value::String(s)) => Some(s),

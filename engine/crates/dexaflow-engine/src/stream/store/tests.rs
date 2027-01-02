@@ -314,14 +314,14 @@ fn no_error_shows_a_service_account_key_that_cannot_be_read() {
         ("keyfile_dict", twice.as_str()),
         ("key_path", file.to_str().unwrap()),
     ] {
-        let c = json!({"conn_type": "gcs", "extras": {name: value}});
-        let text = err(opened("gs://b/t", c)).to_string();
+        let c = json!({"conn_type": "gcs", "extras": {"path": "gs://b/p", name: value}});
+        let text = err(opened("t", c)).to_string();
         assert!(text.contains(name), "{text}");
         assert!(!text.contains("KEYMATERIAL"), "{text}");
     }
     std::fs::remove_file(&file).unwrap();
-    let c = json!({"conn_type": "gcs", "extras": {"key_path": file.to_str().unwrap()}});
-    let text = err(opened("gs://b/t", c)).to_string();
+    let c = json!({"conn_type": "gcs", "extras": {"path": "gs://b/p", "key_path": file.to_str().unwrap()}});
+    let text = err(opened("t", c)).to_string();
     assert!(
         text.contains("key_path") && text.contains("No such file"),
         "{text}"

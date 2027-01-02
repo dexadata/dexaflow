@@ -3,10 +3,11 @@
 //! another process of the same user.
 //!
 //! What a connector or a library copies out of a [`Secret`] is its own, and
-//! is not wiped here.
+//! is not wiped here. Neither is the JSON parser's own buffer, which a string
+//! with escapes passes through: a `keyfile_dict` always does.
 
 use std::collections::BTreeMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -46,6 +47,9 @@ const SECRET_EXTRAS: &[&str] = &["token", "aws_session_token", KEYFILE_EXTRA];
 /// A service account key, as a JSON string or a JSON object.
 const KEYFILE_EXTRA: &str = "keyfile_dict";
 
+/// More than a service account key takes, which is about 2.5 kB.
+const KEYFILE_ROOM: usize = 16 * 1024;
+
 /// Whether the extra `name` is a credential, so that it is a [`Secret`] and
 /// null among the plain extras. Every reader of a plain extra asserts it is
 /// not: the null would read as an extra nobody set.
@@ -81,8 +85,12 @@ pub(super) fn lift(extras: &mut Map<String, Value>) -> BTreeMap<String, Secret> 
         }
         let secret = if let Value::String(s) = value {
             std::mem::take(s)
-        } else if name.ends_with(KEYFILE_EXTRA) {
-            value.to_string()
+        } else if value.is_object() && name.ends_with(KEYFILE_EXTRA) {
+            // Room for the whole key at once: a buffer that grows leaves
+            // parts of it behind.
+            let mut key = String::with_capacity(KEYFILE_ROOM);
+            let _ = write!(key, "{value}");
+            key
         } else {
             continue;
         };
@@ -108,18 +116,20 @@ pub(super) fn wipe(value: &mut Value) {
 ///
 /// # Errors
 ///
-/// The error of the system call that was refused.
+/// The error of a system call that was refused. The other one still took
+/// effect.
 pub(super) fn harden() -> std::io::Result<()> {
     use rustix::process::{Resource, Rlimit, setrlimit};
-    setrlimit(
+    let core = setrlimit(
         Resource::Core,
         Rlimit {
             current: Some(0),
             maximum: Some(0),
         },
-    )?;
+    );
     #[cfg(target_os = "linux")]
     rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    core?;
     Ok(())
 }
 

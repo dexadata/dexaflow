@@ -854,6 +854,9 @@ fn parse_json<T: for<'de> Deserialize<'de>>(
     })
 }
 
+const UNPROTECTED: &str = "the task's memory is not protected from core dumps and other processes";
+const FILE_LEFT: &str = "the connections file could not be removed";
+
 /// Runs one stream task: reads the contract, runs the task's role on its
 /// connectors (see [`etl`]), writes the return value to the result file and
 /// the counts to the metrics file, and returns the exit code. Every line on
@@ -869,6 +872,14 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
         Ok(inv) => inv,
         Err(e) => {
             writeln!(stderr, "stream: {e}")?;
+            if let Err(e) = hardened {
+                writeln!(stderr, "stream: {UNPROTECTED}: {e}")?;
+            }
+            // A refusal can come before the file was read.
+            let left = env(CONNECTIONS_FILE_ENV).and_then(|p| std::fs::remove_file(p).err());
+            if let Some(e) = left.filter(|e| e.kind() != std::io::ErrorKind::NotFound) {
+                writeln!(stderr, "stream: {FILE_LEFT}: {}", e.kind())?;
+            }
             if let Err(why) = final_failure(env, &e.to_string()) {
                 writeln!(stderr, "stream: {why}")?;
             }
@@ -899,14 +910,14 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
     if let Err(e) = hardened {
         log.line(
             "WARN",
-            "the task's memory is not protected from core dumps and other processes",
+            UNPROTECTED,
             &[("error", Value::from(e.to_string()))],
         )?;
     }
     if let Some(kind) = inv.connections_file_left {
         log.line(
             "WARN",
-            "the connections file could not be removed",
+            FILE_LEFT,
             &[("error", Value::from(kind.to_string()))],
         )?;
     }
