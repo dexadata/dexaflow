@@ -68,10 +68,17 @@ const KNOWN_EXTRAS: &[&str] = &[
 ];
 
 fn text<'a>(conn: &'a Connection, name: &str) -> Option<&'a str> {
+    assert!(!super::secret::is_secret(name), "{name} is a credential");
     conn.extras
         .get(name)
         .and_then(Value::as_str)
         .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
+fn secret_text<'a>(conn: &'a Connection, name: &str) -> Option<&'a str> {
+    conn.secret_extra(name)
+        .map(|s| s.expose().trim())
         .filter(|v| !v.is_empty())
 }
 
@@ -144,13 +151,17 @@ pub fn config(catalog: &SinkCatalog, conn: &Connection) -> Result<CatalogConfig,
 
 /// A bearer token, or the `OAuth2` client of the login and password.
 fn bearer(id: &str, conn: &Connection) -> Result<CatalogAuth, RunError> {
-    if text(conn, "aws_session_token").is_some() || text(conn, "region_name").is_some() {
+    if secret_text(conn, "aws_session_token").is_some() || text(conn, "region_name").is_some() {
         return Err(RunError::Contract(format!(
             "connection {id}: aws_session_token and region_name are read for a catalog that signs with AWS SigV4 only"
         )));
     }
     Ok(
-        match (text(conn, "token"), conn.user.as_deref(), &conn.secret) {
+        match (
+            secret_text(conn, "token"),
+            conn.user.as_deref(),
+            &conn.secret,
+        ) {
             (Some(_), Some(_), _) => {
                 return Err(RunError::Contract(format!(
                     "connection {id}: set a token or a client id and secret, not both"
@@ -187,7 +198,7 @@ fn bearer(id: &str, conn: &Connection) -> Result<CatalogAuth, RunError> {
 /// them). The region is `region_name`, else the one in the host
 /// (`glue.<region>.amazonaws.com`), else the pod's.
 fn sigv4(id: &str, conn: &Connection, uri: &str, service: &str) -> Result<CatalogAuth, RunError> {
-    if text(conn, "token").is_some() || text(conn, "scope").is_some() {
+    if secret_text(conn, "token").is_some() || text(conn, "scope").is_some() {
         return Err(RunError::Contract(format!(
             "connection {id}: the catalog signs with AWS SigV4; token and scope do not apply"
         )));
@@ -206,7 +217,7 @@ fn sigv4(id: &str, conn: &Connection, uri: &str, service: &str) -> Result<Catalo
             b = b
                 .with_access_key_id(k)
                 .with_secret_access_key(secret.expose());
-            if let Some(t) = text(conn, "aws_session_token") {
+            if let Some(t) = secret_text(conn, "aws_session_token") {
                 b = b.with_token(t);
             }
         }

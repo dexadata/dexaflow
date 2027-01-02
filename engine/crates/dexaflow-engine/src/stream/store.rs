@@ -130,11 +130,20 @@ pub fn open_at(place: &Place<'_>, conn: &Connection, role: &str) -> Result<Opene
 
 /// A string extra, under its name or Airflow's prefixed form.
 pub(super) fn extra<'a>(conn: &'a Connection, prefix: &str, name: &str) -> Option<&'a str> {
+    assert!(!super::secret::is_secret(name), "{name} is a credential");
     conn.extras
         .get(name)
         .or_else(|| conn.extras.get(&format!("extra__{prefix}__{name}")))
         .and_then(Value::as_str)
         .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
+/// A credential extra, under its name or Airflow's prefixed form.
+fn secret_extra<'a>(conn: &'a Connection, prefix: &str, name: &str) -> Option<&'a str> {
+    conn.secret_extra(name)
+        .or_else(|| conn.secret_extra(&format!("extra__{prefix}__{name}")))
+        .map(|s| s.expose().trim())
         .filter(|v| !v.is_empty())
 }
 
@@ -262,19 +271,14 @@ pub fn gcs_store(
     const P: &str = "google_cloud_platform";
     let (bucket, path) = bucket_of(place, conn, "gs", P)?;
     let mut b = GoogleCloudStorageBuilder::new().with_bucket_name(&bucket);
-    if let Some(key) = conn
-        .extras
-        .get("keyfile_dict")
-        .or_else(|| conn.extras.get(&format!("extra__{P}__keyfile_dict")))
-    {
-        // Airflow keeps it as a JSON string; a JSON object works too.
-        let key = match key {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        };
+    // Airflow keeps it as a JSON string; a JSON object works too.
+    let mut key_from = None;
+    if let Some(key) = secret_extra(conn, P, "keyfile_dict") {
         b = b.with_service_account_key(key);
+        key_from = Some(("keyfile_dict", None));
     } else if let Some(file) = extra(conn, P, "key_path") {
         b = b.with_service_account_path(file);
+        key_from = Some(("key_path", Some(file)));
     }
     let anonymous = flag(conn, "anonymous");
     if let Some(url) = extra(conn, P, "endpoint_url") {
@@ -290,9 +294,20 @@ pub fn gcs_store(
     if anonymous {
         b = b.with_skip_signature(true);
     }
-    let store = b
-        .build()
-        .map_err(|e| RunError::Contract(format!("connection {}: {e}", place.conn_id)))?;
+    let store = b.build().map_err(|_| {
+        // The error of a key that does not parse quotes the key, also of one in
+        // the application default credentials file.
+        let why = match key_from {
+            None => {
+                "no Cloud Storage client; check the application default credentials file".into()
+            }
+            Some((name, file)) => match file.map(std::fs::File::open) {
+                Some(Err(e)) => format!("{name}: {e}"),
+                _ => format!("{name} is not a usable service account key (JSON)"),
+            },
+        };
+        RunError::Contract(format!("connection {}: {why}", place.conn_id))
+    })?;
     Ok((store, root(&path, place)?, format!("gs://{bucket}/{path}")))
 }
 
@@ -324,7 +339,7 @@ fn s3(place: &Place<'_>, conn: &Connection) -> Result<Opened, RunError> {
             b = b
                 .with_access_key_id(id)
                 .with_secret_access_key(secret.expose());
-            if let Some(token) = extra(conn, P, "aws_session_token") {
+            if let Some(token) = secret_extra(conn, P, "aws_session_token") {
                 b = b.with_token(token);
             }
         }

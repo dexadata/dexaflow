@@ -1127,11 +1127,13 @@ dependencies = [
  "opentelemetry_sdk",
  "parquet",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",
  "tokio-postgres",
  "url",
+ "zeroize",
 ]
 
 [[package]]

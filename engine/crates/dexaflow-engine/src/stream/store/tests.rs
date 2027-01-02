@@ -273,3 +273,57 @@ fn a_source_path_that_leaves_its_connection_names_source_table() {
         "{e}"
     );
 }
+
+/// A reader that asks the plain extras for a credential gets a null, as if
+/// nobody had set it; it fails here instead of running without it.
+#[test]
+#[should_panic(expected = "keyfile_dict is a credential")]
+fn a_credential_read_as_a_plain_extra_fails_the_test() {
+    let conn: Connection = serde_json::from_value(serde_json::json!({
+        "conn_type": "gcs", "extras": {"keyfile_dict": "{}"}
+    }))
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let _ = extra(&conn, "google_cloud_platform", "keyfile_dict");
+}
+
+#[test]
+fn a_credential_extra_is_read_trimmed_under_either_name_and_empty_is_unset() {
+    let token = |extras| {
+        let c = conn(json!({"conn_type": "aws", "extras": extras}));
+        secret_extra(&c, "aws", "aws_session_token").map(str::to_owned)
+    };
+    assert_eq!(
+        token(json!({"aws_session_token": " t "})).as_deref(),
+        Some("t")
+    );
+    let prefixed = json!({"extra__aws__aws_session_token": "t"});
+    assert_eq!(token(prefixed).as_deref(), Some("t"));
+    assert_eq!(token(json!({"aws_session_token": " "})), None);
+    assert_eq!(token(json!({})), None);
+}
+
+/// The parser quotes what it could not read, so its error would put the key
+/// in the task log.
+#[test]
+fn no_error_shows_a_service_account_key_that_cannot_be_read() {
+    let key = json!({"private_key": "KEYMATERIAL"}).to_string();
+    let twice = json!(key).to_string();
+    let file = std::env::temp_dir().join(format!("dexaflow-key-{}.json", std::process::id()));
+    std::fs::write(&file, &twice).unwrap();
+    for (name, value) in [
+        ("keyfile_dict", twice.as_str()),
+        ("key_path", file.to_str().unwrap()),
+    ] {
+        let c = json!({"conn_type": "gcs", "extras": {"path": "gs://b/p", name: value}});
+        let text = err(opened("t", c)).to_string();
+        assert!(text.contains(name), "{text}");
+        assert!(!text.contains("KEYMATERIAL"), "{text}");
+    }
+    std::fs::remove_file(&file).unwrap();
+    let c = json!({"conn_type": "gcs", "extras": {"path": "gs://b/p", "key_path": file.to_str().unwrap()}});
+    let text = err(opened("t", c)).to_string();
+    assert!(
+        text.contains("key_path") && text.contains("No such file"),
+        "{text}"
+    );
+}

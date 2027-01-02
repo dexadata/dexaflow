@@ -11,7 +11,8 @@
 //!
 //! Nothing in this module shows a credential: `Secret` has no `Display` and a
 //! redacted `Debug`, extras show their keys only, and a parse error reports a
-//! position, never the text around it.
+//! position, never the text around it. The connections file is removed once
+//! it is read, and the process is kept out of core dumps ([`secret`]).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -23,8 +24,11 @@ use opentelemetry::trace::{SpanKind, TraceContextExt};
 use opentelemetry::{Context, KeyValue};
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use zeroize::Zeroizing;
 
 use crate::fanout::MAX_DATA_TASKS;
+
+pub use secret::Secret;
 
 /// Names the task file.
 pub const TASK_FILE_ENV: &str = "DEXAFLOW_STREAM_TASK_FILE";
@@ -76,51 +80,70 @@ pub const EXIT_FAILED: u8 = 1;
 /// the agent reads it as a failure.
 pub const EXIT_SKIP: u8 = 99;
 
-/// A credential. It is read from the connections file and handed to a
-/// connector; it is never displayed, and its `Debug` is redacted.
-#[derive(Deserialize, Clone, PartialEq, Eq)]
-#[serde(transparent)]
-pub struct Secret(String);
-
-impl Secret {
-    /// The credential, for the connector that authenticates with it.
-    #[must_use]
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for Secret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Secret(***)")
-    }
-}
-
 /// One connection's typed fields, as the agent derives them from the
-/// connection the task was given.
-#[derive(Deserialize, Clone)]
-#[serde(deny_unknown_fields)]
+/// connection the task was given. Its text extras are wiped with it.
+#[derive(Deserialize)]
+#[serde(from = "ConnectionFields")]
 pub struct Connection {
     /// The Airflow `conn_type`, which selects the connector.
     pub conn_type: String,
     /// The host, possibly a whole URL.
-    #[serde(default)]
     pub host: Option<String>,
     /// The port.
-    #[serde(default)]
     pub port: Option<u16>,
     /// The database, schema or path.
-    #[serde(default)]
     pub database: Option<String>,
     /// The user or key id.
-    #[serde(default)]
     pub user: Option<String>,
     /// The password or secret key.
-    #[serde(default)]
     pub secret: Option<Secret>,
-    /// The connection's extra, as a JSON object.
+    /// The connection's extra, as a JSON object. A credential among them is
+    /// null here and read with [`Connection::secret_extra`].
+    pub extras: Zeroizing<secret::Extras>,
+    secret_extras: BTreeMap<String, Secret>,
+}
+
+/// The fields of a connection as the connections file holds them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectionFields {
+    conn_type: String,
     #[serde(default)]
-    pub extras: Map<String, Value>,
+    host: Option<String>,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default)]
+    database: Option<String>,
+    #[serde(default)]
+    user: Option<String>,
+    #[serde(default)]
+    secret: Option<Secret>,
+    #[serde(default)]
+    extras: Map<String, Value>,
+}
+
+impl From<ConnectionFields> for Connection {
+    fn from(mut f: ConnectionFields) -> Self {
+        let secret_extras = secret::lift(&mut f.extras);
+        Self {
+            conn_type: f.conn_type,
+            host: f.host,
+            port: f.port,
+            database: f.database,
+            user: f.user,
+            secret: f.secret,
+            extras: Zeroizing::new(secret::Extras(f.extras)),
+            secret_extras,
+        }
+    }
+}
+
+impl Connection {
+    /// The credential the extra `name` holds, as the connection has it.
+    #[must_use]
+    pub fn secret_extra(&self, name: &str) -> Option<&Secret> {
+        self.secret_extras.get(name)
+    }
 }
 
 impl fmt::Debug for Connection {
@@ -133,6 +156,7 @@ impl fmt::Debug for Connection {
             .field("user", &self.user)
             .field("secret", &self.secret)
             .field("extras", &self.extras.keys().collect::<Vec<_>>())
+            .field("secret_extras", &self.secret_extras)
             .finish()
     }
 }
@@ -707,11 +731,14 @@ pub struct Invocation {
     /// What the task may take from its connections.
     pub limits: Limits,
     connections: BTreeMap<String, Connection>,
+    /// Why the connections file is still there, when it could not be removed.
+    connections_file_left: Option<std::io::ErrorKind>,
 }
 
 impl Invocation {
     /// Reads and checks the contract files named by `env`, a lookup of the
-    /// process environment.
+    /// process environment. The connections file is removed once it is read,
+    /// whether or not it parses.
     ///
     /// # Errors
     ///
@@ -729,7 +756,10 @@ impl Invocation {
         let limits = task.limits.unwrap_or_default();
         task.stream.validate().map_err(ContractError::Invalid)?;
         limits.validate().map_err(ContractError::Limits)?;
-        let conns: ConnectionsFile = read_json(env, CONNECTIONS_FILE_ENV, "connections file")?;
+        let (path, body) = read_file(env, CONNECTIONS_FILE_ENV, "connections file")?;
+        let connections_file_left = std::fs::remove_file(path).err().map(|e| e.kind());
+        let conns: ConnectionsFile = parse_json(&body, "connections file")?;
+        drop(body);
         // The agent hands over every connection the task declares, so a
         // connector that needs a third one (staging, catalog) reads it by
         // name; the two the stream names must be among them.
@@ -748,6 +778,7 @@ impl Invocation {
             upstream: task.upstream,
             limits,
             connections: conns.connections,
+            connections_file_left,
         })
     }
 
@@ -790,20 +821,41 @@ fn read_json<T: for<'de> Deserialize<'de>>(
     var: &'static str,
     what: &'static str,
 ) -> Result<T, ContractError> {
+    parse_json(&read_file(env, var, what)?.1, what)
+}
+
+/// The path `var` names and the file's content, wiped when it is dropped.
+fn read_file(
+    env: &dyn Fn(&str) -> Option<String>,
+    var: &'static str,
+    what: &'static str,
+) -> Result<(String, Zeroizing<Vec<u8>>), ContractError> {
     let path = env(var)
         .filter(|p| !p.is_empty())
         .ok_or(ContractError::MissingVariable(var))?;
-    let body = std::fs::read(&path).map_err(|e| ContractError::Unreadable {
-        what,
-        path: path.clone(),
-        kind: e.kind(),
-    })?;
-    serde_json::from_slice(&body).map_err(|e| ContractError::Malformed {
+    match std::fs::read(&path) {
+        Ok(body) => Ok((path, Zeroizing::new(body))),
+        Err(e) => Err(ContractError::Unreadable {
+            what,
+            path,
+            kind: e.kind(),
+        }),
+    }
+}
+
+fn parse_json<T: for<'de> Deserialize<'de>>(
+    body: &[u8],
+    what: &'static str,
+) -> Result<T, ContractError> {
+    serde_json::from_slice(body).map_err(|e| ContractError::Malformed {
         what,
         line: e.line(),
         column: e.column(),
     })
 }
+
+const UNPROTECTED: &str = "the task's memory is not protected from core dumps and other processes";
+const FILE_LEFT: &str = "the connections file could not be removed";
 
 /// Runs one stream task: reads the contract, runs the task's role on its
 /// connectors (see [`etl`]), writes the return value to the result file and
@@ -814,10 +866,20 @@ fn read_json<T: for<'de> Deserialize<'de>>(
 ///
 /// Returns the error of a failed write to `stderr`.
 pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std::io::Result<u8> {
+    // Before the credentials are in memory.
+    let hardened = secret::harden();
     let inv = match Invocation::load(env) {
         Ok(inv) => inv,
         Err(e) => {
             writeln!(stderr, "stream: {e}")?;
+            if let Err(e) = hardened {
+                writeln!(stderr, "stream: {UNPROTECTED}: {e}")?;
+            }
+            // A refusal can come before the file was read.
+            let left = env(CONNECTIONS_FILE_ENV).and_then(|p| std::fs::remove_file(p).err());
+            if let Some(e) = left.filter(|e| e.kind() != std::io::ErrorKind::NotFound) {
+                writeln!(stderr, "stream: {FILE_LEFT}: {}", e.kind())?;
+            }
             if let Err(why) = final_failure(env, &e.to_string()) {
                 writeln!(stderr, "stream: {why}")?;
             }
@@ -845,6 +907,20 @@ pub fn run(env: &dyn Fn(&str) -> Option<String>, stderr: &mut dyn Write) -> std:
             ("max_connections", Value::from(inv.limits.max_connections)),
         ],
     )?;
+    if let Err(e) = hardened {
+        log.line(
+            "WARN",
+            UNPROTECTED,
+            &[("error", Value::from(e.to_string()))],
+        )?;
+    }
+    if let Some(kind) = inv.connections_file_left {
+        log.line(
+            "WARN",
+            FILE_LEFT,
+            &[("error", Value::from(kind.to_string()))],
+        )?;
+    }
     let telemetry = match crate::telemetry::Telemetry::init(env) {
         Ok(t) => t,
         Err(e) => {
@@ -1025,6 +1101,7 @@ pub mod etl;
 pub mod offload;
 pub mod postgres;
 pub mod report;
+pub mod secret;
 pub mod stop;
 pub mod store;
 pub mod transform;
